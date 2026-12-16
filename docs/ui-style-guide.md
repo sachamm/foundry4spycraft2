@@ -412,6 +412,10 @@ A row whose states exclude one another (an objective that is Open, Done or Not h
 - Segments are at least 28px tall with 13px text. The row's name truncates; the choice never wraps. In a 300px column the choice goes under the name.
 - The accessible name gives the row, its kind, the state and the other choices ("Alarm grid, security: Counted. Choose Overcome, Bypassed or Not here"). The pressed state is shown by fill and weight, never by colour alone.
 
+### 6.13 Figures the GC sets by hand
+
+Principle 2 in one pattern: a figure the rules work out and the GC may change (a mission's base XP, a row's story-scene count) is drawn as a **value button**, borderless until hover or focus. Click, Enter or Space turns it into a number field in place, focused and selected; Enter or leaving the field keeps the figure (one named operation), a blank field gives the rule's figure back, and Esc keeps the old one. A figure the GC set reads "1,200 (set by GC)" with a quiet **Clear** beside it, and its tooltip gives the rule's figure ("By the rules: 1,325"). Inside a dialog that confirms deliberately (9.1), Enter in the field belongs to the field and never confirms the dialog. Never lock a figure instead: a value the GC cannot set here is reached by a named path (Mission details, the sheet).
+
 ---
 
 ## 7. Surface patterns

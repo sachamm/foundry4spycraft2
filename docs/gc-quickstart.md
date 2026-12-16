@@ -34,12 +34,13 @@ back.
 Before the guide, make the agents: each player creates an agent actor and follows the setup list on its sheet. The
 Sample Agents compendium has finished characters if you want to start at once.
 
-1. **Create a mission.** Press **New mission…**, type a name and press Enter. The season, Caliber and team have
-   usable defaults; tick the agents who are going. The mission opens in Prep with an **Intel Phase** (the briefing)
-   already in its plan.
+1. **Create a mission.** Press **New mission…**, type a name and press Enter. The team, Caliber and season are
+   filled in for you; tick the agents who are going. The date, a code and the rest wait under **More details**. The
+   mission opens in Prep with an **Intel Phase** (the briefing) already in its plan.
 2. **Add two story scenes; make one dramatic.** Type a title in the field under the story-scene list and press Enter,
    then the next. **Make dramatic** is in a row's menu. A mission wants at least two story scenes after the Intel
-   Phase, and one of them dramatic (pp.423, 435).
+   Phase, and one of them dramatic (pp.423, 435). Or skip planning: Start works with just a name (see Quick mission
+   below).
 3. **Link a map** (optional). **Pick a map…** opens the first story scene's editor at its maps. If the world has no
    maps yet, the picker can create one in the mission's maps folder. **Skip** if you play without maps.
 4. **Add an objective to a story scene.** In the editor's objective field type `3 Find the manifest !` and press
@@ -75,10 +76,13 @@ objectives, complications and NPCs this story scene lists.
 - Each row under At stake has its state as a row of choices. Press **Done** when the team completes an objective, or
   **Overcome** or **Bypassed** for a complication. Rows start where they usually end up (an objective is Open, an NPC
   Not faced), and a fight marks the NPCs in it as faced, so most rows need no press.
-- When the story moves on, press **Next story scene** (Alt+Shift+N). Its dialog lists what the ending story scene
-  counted, so you can untick anything that did not happen, and lets you pick what comes next: the next one planned,
-  another one, or an extra story scene you name on the spot. It can activate the next map for the players in the
-  same step. One Undo note in chat takes the whole step back.
+- When the story moves on, press **Next story scene** (Alt+Shift+N). It moves straight to the next planned story
+  scene and activates its map for the players; with none left it starts an extra one. One Undo note in chat takes
+  the whole step back. To go somewhere else, or to untick something the ending story scene should not count, press
+  **Choose…** beside it instead: its dialog lists what is counted and every story scene you can go to, or an extra
+  one you name on the spot.
+- Something happened that the plan did not have? **Add what happened here** under At stake takes a line such as
+  `3 Saved the defector` and marks it done in this story scene.
 - Stopping for the night needs no press. Next session, press Begin session and carry on.
 
 ## The first combat
@@ -109,13 +113,16 @@ back, with the NPCs that fought marked as faced.
 ## When the operation is over (Wrap-up)
 
 **End mission…** is for the end of the whole operation, not the end of a session. On the last planned story scene
-Play shows it in a line of its own; it is also Wrap-up's filled button. Its dialog closes the last story scene and
-asks about anything the plan had that did not happen.
+Play shows it in a line of its own; it is also Wrap-up's filled button. Its dialog closes the last story scene, asks
+about anything the plan had that did not happen and shows the base XP, which you can change. **Post the XP report**
+is ticked; tick **File it now** too and the same confirm files the mission, skipping the steps below that you do not
+need.
 
 Wrap-up then lists the closing steps in order, and its filled button moves down them:
 
 1. **Post XP report** shows the base XP and each character's total in chat.
-2. **Settle XP**: each player settles from their own sheet, or you press **Settle…** beside the agent's name.
+2. **Settle XP**: each player presses the button with their agent's name on the XP report card, or you press
+   **Settle…** beside the agent's name in Wrap-up.
 3. **Record exposure…** and **Award standing…**, when they apply.
 4. **File mission…** keeps the mission among the filed ones. Its Mission summary now leads with the outcome, and an
    empty After-action notes page is added for your own account.
@@ -126,6 +133,23 @@ mission's row in Campaign both say who is still to settle. For an agent who will
 press **Won't settle**.
 
 The next mission is then one press away: the Campaign view's filled button is the first planned mission's Start.
+
+## Quick mission
+
+A mission does not need a plan. For a one-evening operation you run from your head:
+
+1. **New mission…**, type the name, Enter.
+2. **Start (name)…**, then Ctrl+Enter.
+3. Play the evening. Each time the story moves on, press **Next story scene**: with nothing planned it starts "Extra
+   story scene 1", "Extra story scene 2" and so on. Type a line in **What happened** if you want a note of it. When
+   the team does something worth XP, type it in **Add what happened here**: `3 Saved the defector` (an objective of
+   grade 3, done), `Kray 300` with NPC picked (faced) or `Collapsed stairs 40` with Complication picked (overcome).
+4. **End mission…**: check the base XP (click it to set your own), tick **File it now**, confirm.
+5. Each player presses their agent's button on the XP report card.
+
+Readiness notes never stop a start; every step above is the full console with its usual choices taken, so you can
+plan more of the next mission whenever you like. Any figure the console works out can be set by hand: see "Setting
+figures and states by hand" in [gc-tools.md](gc-tools.md).
 
 ## What stays with you
 

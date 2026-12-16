@@ -76,20 +76,20 @@ Add any other pages you like. A page you add starts hidden from players.
 ### Campaign view
 
 - **Missions** lists the mission in play, then the Planned ones in planned order, then closed groups for Filed and Deleted missions. Filter by season or decade, and sort by planned order or by in-world date. Drag a Planned row, or press Alt+Up or Alt+Down, to change the planned order.
-- A row's menu has Open in Prep, Start mission…, Duplicate, Open journal, Open maps folder, Move to top, Undo file (for the mission last filed, until the next Start) and Delete….
+- A row's menu has Open in Prep, Edit details…, Start mission… (Planned), Duplicate, Open journal, Open maps folder, Move to top, Undo file (for the mission last filed, until the next Start) and Delete….
 - **Delete…** moves the journal to a **Deleted missions** folder, where **Restore** brings it back. Nothing is lost until you empty that folder yourself, and a mission's maps are never deleted. The mission in play, or the one last filed until the next Start, cannot be deleted.
 - **Duplicate** copies a Planned or in-play mission's plan, without any results. For a Filed mission it asks whether to run it again now (the season in force, no date, the last mission's team) or to make an exact copy of the plan as it was.
 - A Filed row says how many of its agents are still to settle.
 - **Played order and dates…**, in the Filed group's menu, puts missions filed by an older version into the order and dates they were played.
-- **Seasons**, **Agents** (the next team first, with standing, open injuries and missions played) and **Organizations** follow.
+- **Seasons**, **Agents** (the next team first) and **Organizations** follow.
 
 ### New mission and Mission details
 
-**New mission…** asks for the name, a short code (used on map badges and made unique for you), the season, the in-world date, the Caliber and the team. **Copy from** starts from another mission's plan. **Make a maps folder** (ticked) makes a folder named after the mission under Missions in the Scenes directory. The new mission opens in Prep with an Intel Phase and an empty Briefing.
+**New mission…** shows the name, team, Caliber and season, each already filled in (the last mission's team and Caliber, the season in force), so a name and Enter is enough. **More details** holds the rest and stays open once you have opened it: a short code (used on map badges and made unique for you), **Copy from** another mission's plan, the in-world date, **Make a maps folder** (a folder named after the mission under Missions in the Scenes directory) and a line about the mission, which goes on its Briefing. The new mission opens in Prep with an Intel Phase.
 
-**Edit details…** (Prep's header menu, or the Caliber or Threat Level fact) opens the same form with more fields: the maps folder, an own year for a mission set in the past, the Threat Level adjustment or a fixed Threat Level, and a **Published** tick for a mission written for publication, which keeps its fixed figures and hides the per-story-scene XP warning. Nothing is locked once a mission has started; the form says what each change does to a mission in play.
+**Edit details…** (Prep's header menu, or the Caliber or Threat Level fact) opens the same form with more fields: the maps folder, an own year for a mission set in the past, the Threat Level adjustment or a fixed Threat Level, and a **Published** tick for a mission written for publication, which keeps its fixed figures and hides the per-story-scene XP warning. Nothing is locked once a mission has started; the form says what each change does to a mission in play. For a mission that is not in play, Mission details also has its **State** (see Setting figures and states by hand).
 
-- **Threat Level** is the team's career levels added together, divided by 5 and rounded up (p.423), with an optional adjustment of −2 to +2. It is set when the mission starts and stays fixed after that unless you press **Recalculate Threat Level**.
+- **Threat Level** is the team's career levels added together, divided by 5 and rounded up (p.423), with an optional adjustment of −2 to +2. It is set when the mission starts and stays fixed after that: type another in Mission details to set it by hand, or press **Recalculate Threat Level** in Prep to work it out again from the team.
 - **Caliber** runs from I to V. **Raise the Caliber…** raises it under the rules during a mission, which also gives the GC 2 dice for each step (p.398).
 
 NPCs with **Follow mission TL** ticked use the Threat Level of the mission in play instead of their own number.
@@ -101,7 +101,7 @@ Prep shows one mission: the one you last opened, else the one in play, else the 
 - **Facts**: Caliber, Threat Level, base XP and the average per story scene. The last two open the XP breakdown. As a guide, aim for about 500 base XP a story scene; over 750 in one draws a note (p.440).
 - **Readiness** lists what the plan still lacks, each note with a **Fix** button that opens the place to fix it. The notes inform and never block: a mission can be started with any of them open.
 - **Story scenes**: the Intel Phase, then the numbered story scenes. Type a title in the field under the list and press Enter to add one. A row opens its editor; its menu has Make dramatic or Make standard, Move to top and Remove. Drag a row or press Alt+Up or Alt+Down to reorder; the numbers follow.
-- **Objectives**, **Antagonists** and **Complications** list every row of the mission with its XP, wherever it is listed.
+- **Objectives**, **Antagonists** and **Complications** list every row of the mission with its XP, wherever it is listed. Each has a quick-add line: `3 Steal the plans !` adds an objective (grade first, `!` for a critical one), `Dock guard 120` an antagonist with that XP, and `Alarm grid 50` a complication. Enter adds the row and keeps the line ready for the next. An antagonist added this way needs no NPC actor; link one later with Edit, which **Place on map…** needs.
 - **Notes and More mission tools** holds the GC notes page and the rare tools.
 - A line above the header appears when it matters: another mission is in play, this one has ended or is filed, or an agent has not settled.
 
@@ -113,7 +113,7 @@ Prep shows one mission: the one you last opened, else the one in play, else the 
 - The Intel Phase's editor has the Briefing and handouts in place of objectives, each with Show to players.
 - Removing a story scene, a row, a map link, a handout or an event leaves an Undo line. A story scene that has been played cannot be removed.
 
-Dropping works as well: a map on a story-scene row links it, an NPC is listed as an antagonist, and a journal page becomes its notes.
+Dropping works in the editor as well: a map links it, an NPC opens Add antagonist with it chosen, and a journal page becomes its notes. In Prep's list, dragging a story-scene row moves it.
 
 ### What the mission is worth
 
@@ -123,7 +123,26 @@ Dropping works as well: a map on a story-scene row links it, an NPC is listed as
 - **Scripted dramatic story scenes**: the first is free, each further one that runs adds 100 XP, and a mission with none, or where none ran or was bypassed, loses 50 XP. One the team bypassed counts half.
 - **Mission-wide complications**: a time limit (+50), campaign qualities, gear restrictions (Table 7.8), exposure objectives (Table 7.7), mission bundle picks (−10 XP per Caliber, −1 per Common Item). Marking one **ignored** halves it, rounded up. While the mission runs, a gear restriction takes its picks off every agent's sheet, where the player (or the GC, as the row says) chooses which categories lose them; for the two list restrictions, enter the allowed weapons or Mechanisms one per line and the sheet flags picks that are not on the list.
 
-Before a mission starts, these are worked out from the plan. Once it is in play they follow what happened: each row counts for the story scenes it was counted in. In Wrap-up you can set your own count on any row ("2 story scenes (set by GC)"), and Clear goes back to the worked-out one.
+Before a mission starts, these are worked out from the plan. Once it is in play they follow what happened: each row counts for the story scenes it was counted in. Any of these figures can be set by hand; see the next section.
+
+## Setting figures and states by hand
+
+The console works the figures out by the rules, and you can change any of them. A figure you set reads "(set by GC)", with **Clear** beside it to go back to the rules; the rules' own figure stays in its tooltip ("By the rules: 1,325").
+
+| What | Where |
+| --- | --- |
+| How many story scenes a row counts for | Its row in Wrap-up's Objectives, Antagonists and Complications (**Set…**) |
+| A row's XP, an objective's grade | The row, in Prep (a grade above 5 is kept, with a warning) |
+| Whether a row was done or faced | **Mark done** or **Mark faced** on its row in Wrap-up; for one story scene, Wrap-up's **Open what was at stake in…** opens the states of any played story scene |
+| The mission's base XP | The End mission dialog, and Wrap-up's step 2: click the figure, type, Enter |
+| How many story scenes were played, for a mission played with no story scenes planned | The End mission dialog |
+| Threat Level, Caliber, team, date, season | Mission details, in any state |
+
+**Marking a mission filed, or Planned again.** Mission details' **State** changes a mission that is not in play between Planned and Filed: to record a mission played before you used the console, or to plan a filed one again. It changes nothing on the agents: no XP, standing, healing or rolls, so settle anything earned by hand on their sheets. Making a mission Planned again clears its results (story scenes played, rows marked, XP figures) and keeps its plan; it asks first, and is refused while an agent still has to settle it. The mission in play only changes state through Start, End, Resume, File and Undo file.
+
+**Treat as a filed mission…**, in the Journal directory's menu of an ordinary journal entry, turns that entry into a filed mission placed last in the played order, keeping its pages as its written record. Date it and move it with **Played order and dates…** in Campaign.
+
+Per-agent XP, standing, healing and dice keep their usual GC controls on the agent's sheet and in the settle prompt.
 
 ## Seasons, dates and the year
 
@@ -192,16 +211,18 @@ The panel at the top of Play is the story scene being played:
 
   A fight marks its listed NPCs as faced by itself. **All at stake** lists every row of the mission; **Count here** counts a row in this story scene that the plan did not list here.
 - **Events held here**, each with **Spend…** at its cost in GC action dice (p.399).
+- **Add what happened here**, for something the plan did not have: pick Objective, NPC or Complication and type `3 Saved the defector` or `Kray 300`. Enter adds the row, lists it in this story scene and marks it done, faced or overcome.
 - During the **Intel Phase** the panel shows the Briefing and handouts with Show to players, and reminds you that mission gear is picked now.
 
-Below the panel: **Next story scene**, **Ask for a check**, **Directed check** and **Add NPC to map**; then Combat, GC action dice, Dramatic Conflicts, and Game clock and Reference.
+Below the panel: **Next story scene** with **Choose…**, **Ask for a check**, **Directed check** and **Add NPC to map**; then Combat, GC action dice, Dramatic Conflicts, and Game clock and Reference.
 
-**Next story scene** (Alt+Shift+N) opens a dialog that closes the current story scene and opens the next:
+**Next story scene** (Alt+Shift+N) acts at once with its usual choices: what the panel shows as counted, the next planned story scene (or a new extra one, "Extra story scene 1", when none is left), dramatic as planned, its map activated, the clock unmoved. One Undo note in chat takes it back. **Choose…** beside it, the map menu's Go to … here… and Play's map offer open the dialog instead:
 
 - **Count it toward the mission** is ticked; untick it for a brief transition the table did not play out. Under it, **Counted in it** lists what this story scene pays for; untick anything that did not happen here.
 - **Next**: the next planned story scene, any other unplayed one, or **An extra story scene** with a title. A story scene you skip stays in the plan and earns nothing unless it is played later.
 - Ticks to run a planned dramatic story scene as planned, to activate its map for players and to move the clock on.
 - Confirming brings back once-per-story-scene uses, clears standard NPCs' damage and ends a dramatic state. One Undo note in chat takes all of it back.
+- **What happened (optional)**: one line of your own about the story scene, also on Play's panel. It is kept with the story scene.
 
 It is not offered during a fight. Stopping for the night needs no press: the story scene stays as it is until the next session.
 
@@ -209,13 +230,13 @@ With no mission in play, sessions, checks and fights still work; Play only lacks
 
 ### End mission and Wrap-up
 
-**End mission…** is for the end of the operation, not the end of a session. Besides its summary and settling note, it closes the last story scene as Next story scene does, asks for each scripted dramatic story scene that did not run whether the team bypassed it or it did not come up (p.435), lists rows that were counted less often than planned, offers the ignored ticks for mission-wide complications and records the end date.
+**End mission…** is for the end of the operation, not the end of a session. It closes the last story scene as Next story scene does, asks for each scripted dramatic story scene that did not run whether the team bypassed it or it did not come up (p.435), lists rows that were counted less often than planned, offers the ignored ticks for mission-wide complications and records the end date. Then it shows the **base XP**, which you can set by hand, and two ticks: **Post the XP report** (ticked) and **File it now** (unticked; the console remembers your choice). With both ticked, one confirm ends the mission, posts the report and files it; anything still open stays in Wrap-up.
 
 Wrap-up then numbers the closing steps. None of them blocks the next.
 
 1. **End mission.** **Resume mission** reopens the mission with nothing changed.
-2. **Post XP report** posts the base XP and each character's total: (base + 25 per awarded action die, capped at 25 × level) × the lower of career level and Threat Level.
-3. **Settle XP**, for each agent: **Settle…** here, or the player's own sheet. **Won't settle** is for an agent who was killed, retired or rewarded by hand; it leaves an Undo note.
+2. **Post XP report** posts the base XP and each character's total: (base + 25 per awarded action die, capped at 25 × level) × the lower of career level and Threat Level. The base XP figure here can be set by hand. The report card has a **Settle (name)'s XP** button for each agent, which that agent's player or a GC can press; a card posted before the mission's results changed says it is out of date and sends you to Wrap-up.
+3. **Settle XP**, for each agent: **Settle…** here, the report card, or the player's own sheet. **Won't settle** is for an agent who was killed, retired or rewarded by hand; it leaves an Undo note. When the figures change after an agent settled, the row shows both and offers **Settle again…** or **Leave it**.
 4. **Record exposure…**: an infraction lowers that agent's Reputation or Net Worth at once; committing it to prevent an equal or worse one costs half, rounded up.
 5. **Award standing…** pays Table 7.10's reward by Caliber, shifted by Table 7.5 when the Threat Level was adjusted.
 6. **File mission…** keeps the mission as a filed one, adds the After-action notes page, and offers to move the maps folder into Filed and to hide the pages you showed to players. Steps still open are listed with their buttons; Wrap-up keeps them until the next Start.
@@ -231,7 +252,7 @@ The base XP is fixed when the mission ends. A later change to a filed mission in
 - **A similar mission**: Duplicate on its Campaign row, or Copy from in New mission.
 - **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. An imported mission always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
 - **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy, except that a filed mission the world no longer has returns as filed.
-- **An older journal**: the Journal directory's menu has **Treat as a filed mission…** for an ordinary journal entry that should count among the filed missions.
+- **An older journal**: **Treat as a filed mission…** (see Setting figures and states by hand).
 
 ## With more than one GC
 
