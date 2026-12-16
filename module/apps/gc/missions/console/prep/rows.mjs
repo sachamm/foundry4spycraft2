@@ -23,6 +23,7 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
+import { ROW_RESULT_KEYS } from "../../copies.mjs";
 import { rowKey, rowState } from "../../counts.mjs";
 import { PLAN_OPS } from "./plan.mjs";
 
@@ -363,9 +364,9 @@ const REMOVABLE = {
 
 /** Whether a row already has a result that XP is worked out from: it then stays in the mission. */
 function hasResult(record, list, key, row) {
-  if (list === "objectives" && row.complete) return true;
-  if (list === "antagonists" && row.encountered) return true;
-  if (row.counted || row.overcomeIn || row.doneIn) return true;
+  // Any result play left on the row itself (the same keys a copy strips, copies.mjs), "ignored" included: an ignored
+  // complication still earns half its XP (missionBaseXP), so it stays whether listed anywhere or mission-wide.
+  if (row.counted || ROW_RESULT_KEYS.some(field => row[field])) return true;
   if (!REMOVABLE[list] || list === "scriptedEvents") return false;
   // A state pressed in a played story scene, or one a played story scene counts from its listing alone (a listed
   // complication counts there with nothing pressed, counts.mjs `rowState`, which reads a pressed state first).

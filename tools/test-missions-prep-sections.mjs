@@ -233,6 +233,16 @@ test("a row that already has a result in play stays in the mission", () => {
   ])
     assert.throws(() => apply("removeRow", { list, key }, record), /already has a result in play: it stays/);
   assert.doesNotThrow(() => apply("removeRow", { list: "objectives", key: "o3" }, record));
+  // Ignored still earns half its XP: kept, listed in no story scene or mission-wide alike.
+  const ignored = paperMoon();
+  ignored.security[0].ignored = true;
+  ignored.otherComplications[0].ignored = true;
+  ignored.storyScenes.a.complications = [];
+  for (const [list, key] of [
+    ["security", "s1"],
+    ["otherComplications", "c1"]
+  ])
+    assert.throws(() => apply("removeRow", { list, key }, ignored), /already has a result in play: it stays/);
 });
 
 test("a complication a played story scene counts from its listing alone also stays", () => {
