@@ -197,9 +197,20 @@ const VIEW = {
         await app.showView("prep", { focus: QUICK_ADD });
         return;
       }
-      await runPlanOp("addStoryScene", { journalId: app.missionId, id: newId(), title });
-      input.value = "";
-      memory(app).draft = "";
+      const kept = memory(app);
+      // A second Enter on the same title while the first is on its way to the lead GC adds nothing.
+      if (kept.adding?.has(title)) return;
+      (kept.adding ??= new Set()).add(title);
+      try {
+        await runPlanOp("addStoryScene", { journalId: app.missionId, id: newId(), title });
+      } finally {
+        kept.adding.delete(title);
+      }
+      // Only the title just added is cleared: anything typed while the write was on its way stays. The redraw may
+      // have made a new field, so it is read again.
+      if ((kept.draft ?? "").trim() === title) kept.draft = "";
+      const field = app.element?.querySelector(QUICK_ADD);
+      if (field && field.value.trim() === title) field.value = "";
       app.announce(loc`Added ${title}.`);
     },
     async addIntelPhase(event, target, app) {

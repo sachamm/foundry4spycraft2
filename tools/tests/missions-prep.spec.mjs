@@ -53,6 +53,8 @@ const ops = new Map();
 export const registerMissionOp = (name, definition) => ops.set(name, definition);
 export async function missionOp(name, args) {
   const w = globalThis.__world, record = w.records[args.journalId];
+  // A test can hold the write, as a slow lead GC would.
+  if (w.hold) await w.hold;
   try {
     const changes = ops.get(name).apply({ journalId: args.journalId, inPlay: w.inPlay === args.journalId, record,
       sceneState: { storySceneId: w.storySceneId ?? null } }, args);
@@ -363,6 +365,28 @@ test("quick-add: Enter adds a story scene at the end and the field keeps the key
   await field.fill("");
   expect((await ops(page)).length).toBe(2);
   await expect(page.locator(".gc-live")).toHaveText("Added Airfield.");
+});
+
+test("quick-add: a title typed while the lead GC is slow to answer stays, and a second Enter adds nothing", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  const field = view(page).locator('input[name="prepNewStoryScene"]');
+  await field.fill("Safe house");
+  await field.press("Enter");
+  await field.press("Enter");
+  await field.fill("Cellar");
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.locator(".gc-live")).toHaveText("Added Safe house.");
+  await expect(field).toHaveValue("Cellar");
+  expect(await ops(page)).toEqual(["addStoryScene"]);
 });
 
 test("a row's menu makes it dramatic, moves it to the top and removes it; Undo puts it back", async ({ page }) => {

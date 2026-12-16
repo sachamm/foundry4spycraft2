@@ -182,7 +182,18 @@ function restoreStoryScene(current, { id, scene, leadsFrom = [] } = {}) {
   const planned = plannedIds(record),
     at = planned.findIndex(other => (Number(scenes[other].sort) || 0) >= (Number(scene.sort) || 0));
   if (isPlanned(scene)) planned.splice(at < 0 ? planned.length : at, 0, key);
-  scenes[key] = { ...defaultStoryScene(scene.kind), ...scene, leadsTo: (scene.leadsTo ?? []).filter(to => scenes[to]) };
+  // A row deleted between the removal and the Undo does not come back as a dangling listing.
+  const restored = {
+    ...defaultStoryScene(scene.kind),
+    ...scene,
+    leadsTo: (scene.leadsTo ?? []).filter(to => scenes[to])
+  };
+  for (const [list, spec] of Object.entries(LISTS)) {
+    if (!spec.rows || !Array.isArray(restored[list])) continue;
+    const keys = new Set(rowsOf(record, list).map(rowKey));
+    restored[list] = restored[list].filter(listing => keys.has(list === "antagonists" ? listing?.key : listing));
+  }
+  scenes[key] = restored;
   for (const link of leadsFrom) {
     const from = typeof link === "string" ? link : link?.id,
       links = [...(scenes[from]?.leadsTo ?? [])];

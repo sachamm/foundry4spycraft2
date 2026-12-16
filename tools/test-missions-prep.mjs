@@ -210,6 +210,19 @@ test("a removed story scene comes back where it was, with the links that led to 
   const mended = after("restoreStoryScene", cut.result, current({ ...linked, ...cut.record }));
   assert.deepEqual(mended.storyScenes.a.leadsTo, ["b", "c"]);
 
+  // A row deleted between the removal and the Undo does not come back as a dangling listing.
+  const embassy = apply("removeStoryScene", { id: "a" });
+  const thinned = {
+    ...paperMoon(),
+    ...embassy.record,
+    objectives: paperMoon().objectives.filter(row => row.id !== "o2"),
+    antagonists: []
+  };
+  const reAdded = after("restoreStoryScene", embassy.result, current(thinned));
+  assert.deepEqual(reAdded.storyScenes.a.objectives, ["o1"]);
+  assert.deepEqual(reAdded.storyScenes.a.antagonists, []);
+  assert.deepEqual(reAdded.storyScenes.a.maps, ["m1"]);
+
   // The Intel Phase may be removed (4.3) and put back.
   const noIntel = apply("removeStoryScene", { id: "i" });
   assert.equal(noIntel.record.storyScenes.i, undefined);
@@ -434,7 +447,14 @@ test("the mission picker groups In play, Planned and Filed, and tells two missio
   assert.deepEqual(
     missionPicker([missions[1]], "pm").map(group => group.label),
     ["Planned"]
+  ); // A mission moved to Deleted missions while shown stays the selected choice, under its own group.
+  const gone = missionPicker([missions[1]], "go", { name: "Glass Orchard" });
+  assert.deepEqual(
+    gone.map(group => group.label),
+    ["Planned", "Deleted"]
   );
+  assert.deepEqual(gone[1].choices, [{ id: "go", name: "Glass Orchard", selected: true }]);
+  assert.equal(gone[0].choices.filter(choice => choice.selected).length, 0);
 });
 
 test("the Start button names the mission and is filled only for the first Planned one with nothing in play", () => {

@@ -87,7 +87,7 @@ export function prepBanner({
 }
 
 /** The header's mission picker: every mission, grouped In play, Planned, Filed, the one shown selected. */
-export function missionPicker(missions = [], shown = null) {
+export function missionPicker(missions = [], shown = null, shownMission = null) {
   const names = new Map();
   for (const mission of missions) names.set(mission.name, (names.get(mission.name) ?? 0) + 1);
   // Two missions with one name both show their codes (6.1).
@@ -101,12 +101,20 @@ export function missionPicker(missions = [], shown = null) {
     { label: loc`Planned`, states: ["planned"] },
     { label: loc`Filed`, states: ["filed"] }
   ];
-  return groups
+  const out = groups
     .map(group => ({
       label: group.label,
       choices: missions.filter(mission => group.states.includes(mission.state)).map(option)
     }))
     .filter(group => group.choices.length);
+  // The mission shown but not listed (moved to Deleted missions) stays the selected choice, so the picker never
+  // shows one mission while edits go to another, and choosing any listed one is a change.
+  if (shown && !missions.some(mission => mission.id === shown))
+    out.push({
+      label: loc`Deleted`,
+      choices: [{ id: shown, name: shownMission?.name || loc`Unnamed mission`, selected: true }]
+    });
+  return out;
 }
 
 /**
@@ -352,7 +360,7 @@ export function prepModel({
     banner: prepBanner({ mission, ...world, inPlay: world.inPlay ?? null }),
     chip: stateChip(state),
     state,
-    picker: missionPicker(missions, missionId),
+    picker: missionPicker(missions, missionId, mission),
     date: prepDate(record, season),
     start: startButton({
       mission,
