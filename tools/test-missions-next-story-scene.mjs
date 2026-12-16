@@ -13,6 +13,7 @@ import {
   closeStoryScene,
   closingRows,
   facedChanges,
+  ranDramaticChanges,
   rowId,
   rowStateChanges
 } from "../module/apps/gc/missions/plans/closing.mjs";
@@ -572,4 +573,15 @@ test("Undo keeps a mark corrected by hand after the new story scene gave it", as
   // Not corrected: the mark goes with the story scene that gave it.
   const plain = apply(record, undoNextStorySceneChanges({ record, sceneState }, { undo: note.undo }).record);
   assert.equal(plain.objectives.find(entry => entry.key === "o2" || entry.id === "o2").complete, false);
+});
+
+test("a planned dramatic story scene made scripted dramatic after it began counts as run", () => {
+  const record = mission();
+  record.storyScenes.a3.played = { ...begun(4), ranDramatic: false };
+  const patch = ranDramaticChanges(record, { sceneId: "a3" });
+  assert.equal(patch.storyScenes.a3.played.ranDramatic, true);
+  // Already so, not a dramatic story scene, or not played: nothing to change.
+  assert.equal(ranDramaticChanges(apply(record, patch), { sceneId: "a3" }), null);
+  assert.equal(ranDramaticChanges(record, { sceneId: "a2" }), null);
+  assert.equal(ranDramaticChanges(mission(), { sceneId: "a3" }), null);
 });

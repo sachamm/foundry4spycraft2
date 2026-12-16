@@ -8,7 +8,8 @@
  * fight never depends on the new console; `plans/next-story-scene-ops.mjs` fills the two functions in.
  *
  *   faced(actors)   NPCs in a running fight have been met: their rows are Faced in the story scene being played
- *   added(actors)   NPCs the end-of-fight offer added to the mission: listed in that story scene and Faced
+ *   added(actors)   NPCs the end-of-fight offer or Add NPC to map added to the mission: listed in that story scene
+ *                   and Faced
  *
  * Each returns a promise of how many rows changed.
  */

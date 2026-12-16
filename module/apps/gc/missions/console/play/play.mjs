@@ -21,6 +21,7 @@ import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { countHereState, storySceneInPlay } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
+import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
 import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
 import { consoleFact, registerConsolePanel, registerConsoleView } from "../registry.mjs";
@@ -350,6 +351,12 @@ registerConsoleView("play", {
   prepare,
   actions: {
     ...todaysActions(),
+    // Today's "Scripted dramatic scene", then the planned dramatic story scene being played is marked as run.
+    dramaticOn: async (event, target, app) => {
+      const known = GCConsole.DEFAULT_OPTIONS.actions?.dramaticOn;
+      await known?.call(app, event, target);
+      return noteScriptedDramatic();
+    },
     nextStoryScene: () => goToNextStoryScene(),
     goToWrapup: (event, target, app) => app.showView("wrapup"),
     /** A state choice (the shell calls it with the row's group once the choice has settled). */

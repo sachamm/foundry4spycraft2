@@ -11,6 +11,8 @@ import { loc } from "../../i18n.mjs";
 import { cancellable, cancelButton, freeCancel, holdUntilValid } from "../dialog-kit.mjs";
 import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
 import { getMission, missionEpoch, teamActors } from "./state.mjs";
+import { missionsNextEnabled } from "./missions/gate.mjs";
+import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
 import { PICK_CANCELLED, pickScenePoint } from "./pick-square.mjs";
@@ -410,6 +412,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   let joined = false,
     combatants = null,
     recorded = null;
+  // GC Console plan 4.3: with a story scene being played, an NPC that walks into the fight is Faced there (the scene
+  // gives the reward), so recording it does not pre-set "met". Dark until the switch-over.
+  const foughtIn = missionsNextEnabled() && fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
   if (input.join && fight) {
     // A fight deleted meanwhile leaves the tokens placed; the notice says they did not join.
     combatants = game.combats?.get?.(fight.id) ? await joinFight(fight, tokens).catch(() => null) : null;
@@ -423,7 +428,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
     (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)]))
   ) {
     // An NPC that walks straight into a fight has been faced.
-    recorded = await recordAntagonist(actor, { encountered: joined });
+    recorded = await recordAntagonist(actor, { encountered: joined && !foughtIn });
     const entry = recorded;
     done.push(
       entry?.xp
@@ -434,7 +439,15 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // A type already on the list is faced once it walks into a fight; Undo takes that mark back with the tokens.
   const rowBefore = !recorded && joined ? antagonistRowFor(actor) : null,
     wasOpen = rowBefore && !rowBefore.encountered ? structuredClone(rowBefore) : null;
-  if (joined) await markAntagonistsFaced([actor]).catch(() => 0);
+  if (joined) {
+    const viaScene = foughtIn
+      ? await Promise.resolve(recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor])).catch(
+          () => 0
+        )
+      : 0;
+    // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
+    if (!viaScene) await markAntagonistsFaced([actor]).catch(() => 0);
+  }
   ui.notifications.info(done.join(" "));
   // A slip (the wrong NPC, too many) is taken back from the note: the tokens go, and their combatants with them.
   await postUndo(

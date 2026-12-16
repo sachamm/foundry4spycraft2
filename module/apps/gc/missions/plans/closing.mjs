@@ -477,3 +477,17 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
     : record;
   return withRowStates(listed, sceneId, states);
 }
+
+/**
+ * The `ranDramatic` operation: a planned dramatic story scene begun without its dramatic state, made scripted dramatic
+ * later from the GC dice tools, did run dramatic (p.435): its `played.ranDramatic` is set. Null when nothing changes
+ * (not a planned dramatic story scene, not played, or already so).
+ */
+export function ranDramaticChanges(record, { sceneId } = {}) {
+  if (!record || missionState(record) !== "active") return null;
+  const scene = record.storyScenes?.[sceneId];
+  if (scene?.kind !== "dramatic" || !scene.played || scene.played.ranDramatic) return null;
+  return {
+    storyScenes: { ...record.storyScenes, [sceneId]: { ...scene, played: { ...scene.played, ranDramatic: true } } }
+  };
+}
