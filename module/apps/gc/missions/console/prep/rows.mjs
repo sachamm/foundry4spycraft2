@@ -222,8 +222,12 @@ function changed(record, list, key, changes, fields, gone) {
       [list]: rows.map(entry => {
         if (rowKey(entry) !== key) return entry;
         const next = { ...entry, ...patch };
-        // A standard NPC is never a full special one, whichever of the two changed.
-        if (list === "antagonists" && next.type !== "special" && next.full) next.full = false;
+        // A standard NPC is never a full special one. Made standard, it stops being full; asked to be full while it
+        // is standard (another GC may have changed its type meanwhile), it is refused so the GC sees why.
+        if (list === "antagonists" && next.type !== "special" && next.full) {
+          if (patch.full === true) throw new Refusal(loc`A full NPC is a special one: ${next.name} is standard now.`);
+          next.full = false;
+        }
         return next;
       })
     }

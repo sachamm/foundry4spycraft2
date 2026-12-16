@@ -85,11 +85,12 @@ test("an objective's and an antagonist's own fields change one operation at a ti
   assert.deepEqual(npc, { id: "n2", name: "Gate sergeant", type: "special", xp: 55, full: true });
   assert.equal(after("updateAntagonist", { id: "n2", changes: { xp: -3, type: "villain" } }).antagonists[1].xp, 0);
   // Made standard, a full special NPC stops being full; a number too large to be finite is 0.
-  const plain = after("updateAntagonist", { id: "n2", changes: { type: "standard", full: true, xp: "1e309" } })
+  const special = paperMoon({ antagonists: [paperMoon().antagonists[0], npc] });
+  const plain = after("updateAntagonist", { id: "n2", changes: { type: "standard", xp: "1e309" } }, special)
     .antagonists[1];
   assert.deepEqual([plain.type, plain.full, plain.xp], ["standard", false, 0]);
-  // Ticking "full" alone on a standard NPC does not make it full.
-  assert.equal(after("updateAntagonist", { id: "n2", changes: { full: true } }).antagonists[1].full, false);
+  // Asked to be full while standard (another GC may have changed its type): refused, so the GC sees why.
+  assert.throws(() => apply("updateAntagonist", { id: "n2", changes: { full: true } }), /is standard now/);
   assert.throws(() => apply("updateAntagonist", { id: "n2", changes: { encountered: true } }), RangeError);
   const other = after("updateComplication", { key: "c1", changes: { name: "The buyer is late", xp: 30.7 } })
     .otherComplications[0];

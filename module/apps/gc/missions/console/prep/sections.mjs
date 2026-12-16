@@ -18,6 +18,7 @@ import { rowKey } from "../../counts.mjs";
 import { seasonQualityIds } from "../../seasons.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { addAntagonistDialog, addObjectiveDialog, objectiveForm } from "./add-rows.mjs";
+import { shownLine } from "./editor-view.mjs";
 import { NAME_MAX } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
 import { prepWorld } from "./world.mjs";
@@ -365,6 +366,10 @@ export const SECTIONS = {
             flags: { spycraft2: { gcNotes: true } }
           }
         ]);
+      // Kept private by default: if a GC has since shown it to players, say so before more notes are typed there.
+      const line = shownLine([page]);
+      if (line)
+        ui.notifications.warn(loc`These GC notes are not private: ${line}. Hide the page before writing secrets.`);
       await journal.sheet.render(true, { pageId: page.id });
     }
   }

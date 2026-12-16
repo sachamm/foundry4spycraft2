@@ -721,7 +721,13 @@ function editorClass() {
         }
       }
       if (!shown) throw new Refusal(loc`${doc.name} could not be shown: it is not a journal page of this world.`);
-      ui.notifications.info(loc`${doc.name} is shown to the players.`);
+      // Said as it now is: a player's own "None" on the page keeps it from them, and Show does not override that.
+      const line = shownLine([doc]);
+      if (!line)
+        throw new Refusal(
+          loc`${doc.name} was opened, but no player can read it: a player's own setting on it keeps it hidden.`
+        );
+      ui.notifications.info(loc`${doc.name}: ${line}.`);
     }
 
     /**
