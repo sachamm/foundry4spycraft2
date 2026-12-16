@@ -27,9 +27,7 @@ import { wrapupModel } from "./model.mjs";
 import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
 import { owedMissions, settleLate, standingOf, wontSettle } from "./settle.mjs";
-import { openAllAtStake } from "../play/dialogs.mjs";
-import { stakeRowsHtml } from "../play/play.mjs";
-import { allAtStake } from "../play/play-view.mjs";
+import { openPlayedStoryScene } from "../play/play.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
@@ -288,18 +286,9 @@ registerConsoleView("wrapup", {
     settleLate: (event, target) => settleLate(lateKey(target).journalId, lateKey(target).actorId),
     wontSettleLate: (event, target) => wontSettle(lateKey(target).journalId, lateKey(target).actorId),
     forgetNextStart: () => forgetWaitingStart(),
-    // M's All at stake, drawn for the played story scene chosen. The mission has ended, so the rows are read only:
-    // a count is changed with a row's override here, or by Resume.
-    openPlayed(event, target) {
-      const sceneId = target.dataset.storySceneId;
-      return openAllAtStake({
-        rowsHtml: () => {
-          const record = getMission();
-          return stakeRowsHtml(record?.storyScenes?.[sceneId]?.played ? allAtStake(record, sceneId) : [], true);
-        },
-        setRowState: () => refuse(loc`The mission has ended. Change a count with its override in Wrap-up, or Resume.`)
-      });
-    },
+    // M's All at stake for the played story scene chosen (play.mjs `openPlayedStoryScene`): its row states stay
+    // editable after End, so the GC fixes a count in place.
+    openPlayed: (event, target) => openPlayedStoryScene({ storySceneId: target.dataset.storySceneId }),
     setScenesOverride,
     clearScenesOverride: (event, target) =>
       run("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
