@@ -29,6 +29,7 @@ import { loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { systemDialog } from "../../dialog-theme.mjs";
 import { esc } from "../../../html.mjs";
+import { getSceneState } from "../state.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "./access.mjs";
 import { missionState } from "./record.mjs";
@@ -73,7 +74,8 @@ export function mapsWorld() {
       record: missionRecordOf(journal)
     })),
     inPlayId: inPlay?.id ?? null,
-    storySceneId: setting("sceneState").storySceneId ?? null,
+    // Through the period-aware reader: a saved story scene from an earlier scene usage period is not being played.
+    storySceneId: getSceneState().storySceneId ?? null,
     folders: [...(game.folders ?? [])]
       .filter(folder => folder.type === "Scene")
       .map(folder => ({
@@ -183,7 +185,14 @@ const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
  * folders. Safe to run again: it works from the world as it is then. Until it has run, `inFiledMaps` counts every
  * Filed folder as Filed.
  */
-export const mergeDuplicateMapsFolders = () => oneAtATime(mergeDuplicatesNow);
+export async function mergeDuplicateMapsFolders() {
+  // Missions linked straight to an extra folder are linked to the kept one first, outside the folder queue (see
+  // makeMapsFolder: an operation is never awaited while holding it).
+  for (const { keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
+    for (const mission of mapsWorld().missions.filter(entry => extraIds.includes(entry.record?.mapsFolderId)))
+      await missionOp("setMapsFolder", { journalId: mission.id, folderId: keepId });
+  return oneAtATime(mergeDuplicatesNow);
+}
 async function mergeDuplicatesNow() {
   let merged = 0;
   for (const { keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
@@ -194,10 +203,7 @@ async function mergeDuplicatesNow() {
       if (childFolders.length) await foundry.documents.Folder.implementation.updateDocuments(childFolders.map(into));
       const childMaps = mapsWorld().scenes.filter(scene => scene.folderId === extraId);
       if (childMaps.length) await foundry.documents.Scene.implementation.updateDocuments(childMaps.map(into));
-      // A mission whose maps folder is the extra folder itself is linked to the kept one first.
-      for (const mission of mapsWorld().missions.filter(entry => entry.record?.mapsFolderId === extraId))
-        await missionOp("setMapsFolder", { journalId: mission.id, folderId: keepId });
-      // Taken away only once empty: a move a module stopped leaves it, to be tried again next time.
+      // Taken away only once empty and no mission links it: a move a module stopped leaves it, to be tried again next time.
       const after = mapsWorld();
       const empty =
         !after.folders.some(folder => folder.parentId === extraId) &&
@@ -264,21 +270,28 @@ registerMissionEffect(FILE_MAPS_EFFECT, fileMaps);
  * the top level when Missions sits too deep), and link it. A mission that has a folder keeps it.
  * @returns {Promise<string|null>} the folder's id, or null when the mission is gone or the link was refused
  */
-export const makeMapsFolder = (journalId, options) => oneAtATime(() => makeMapsFolderNow(journalId, options));
-async function makeMapsFolderNow(journalId, { name } = {}) {
-  const journal = game.journal?.get(journalId);
-  const record = missionRecordOf(journal);
-  if (!record) return null;
-  if (record.mapsFolderId && game.folders?.get(record.mapsFolderId)) return record.mapsFolderId;
-  const place = mapsFolderPlaceNow();
-  const parent = place.topLevel ? null : await rootFolderId();
-  const folder = await foundry.documents.Folder.implementation.create({
-    name: name || journal.name,
-    type: "Scene",
-    folder: parent
+export async function makeMapsFolder(journalId, { name } = {}) {
+  // Only the folder's making waits in this client's folder queue. The link is a mission operation and is awaited
+  // outside it: the lead runs File's `fileMaps` effect inside its operation queue and that effect waits for the
+  // folder queue, so holding the folder queue across an operation could leave each waiting for the other.
+  const made = await oneAtATime(async () => {
+    const journal = game.journal?.get(journalId);
+    const record = missionRecordOf(journal);
+    if (!record) return { linked: null };
+    if (record.mapsFolderId && game.folders?.get(record.mapsFolderId)) return { linked: record.mapsFolderId };
+    const place = mapsFolderPlaceNow();
+    const parent = place.topLevel ? null : await rootFolderId();
+    const folder = await foundry.documents.Folder.implementation.create({
+      name: name || journal.name,
+      type: "Scene",
+      folder: parent
+    });
+    // A module's hook can stop the folder being made without an error.
+    return folder ? { folder } : { linked: null };
   });
-  // A module's hook can stop the folder being made without an error.
-  if (!folder) return null;
+  if (!made.folder) return made.linked;
+  const { folder } = made;
+  // Two requests at once each make a folder; the operation links the first and answers the second with it.
   const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id, ifNone: true });
   // Another GC may have linked a folder in the meantime: the lead's answer says whose folder won. (A repaired
   // operation answers without a result; the record is read then.)

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 /* Maps bound to Foundry (module/apps/gc/missions/maps.mjs, maps-directory.mjs), against a stand-in for the globals. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
 const hooks = {};
-const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {} };
+const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
 const collection = () => {
   const map = new Map();
   return Object.assign(map, { [Symbol.iterator]: () => map.values() });
@@ -146,7 +146,7 @@ globalThis.game = {
   }
 };
 
-const { missionOp, registerMissionOps } = await import("../module/apps/gc/missions/ops.mjs");
+const { missionOp, registerMissionOp, registerMissionOps } = await import("../module/apps/gc/missions/ops.mjs");
 const { completeMissionRecord, defaultStoryScene } = await import("../module/apps/gc/missions/record.mjs");
 const maps = await import("../module/apps/gc/missions/maps.mjs");
 const directory = await import("../module/apps/gc/missions/maps-directory.mjs");
@@ -165,7 +165,14 @@ const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
 function reset() {
   for (const store of [journals, folders, scenes]) store.clear();
   folders._expanded = {};
-  Object.assign(settings, { missionsNext: true, mission: {}, sceneState: {}, campaign: {}, seasons: {} });
+  Object.assign(settings, {
+    missionsNext: true,
+    mission: {},
+    sceneState: {},
+    campaign: {},
+    seasons: {},
+    usagePeriods: {}
+  });
   [confirms.length, confirmAnswer, whileAsking, whileCreating, inputs] = [0, true, null, null, 0];
   blockedScenes.clear();
   blockedFolders.clear();
@@ -452,7 +459,7 @@ test("Go to … here… goes to the story scene the menu named, or says it no lo
     missionId: "pm",
     storyScenes: { a: scene(1, "Pier"), b: scene(2, "Quay"), c: scene(3, "Yard") }
   };
-  settings.sceneState = { storySceneId: "c" };
+  settings.sceneState = { scene: "initial", storySceneId: "c" };
   const went = [];
   directory.setGoToStoryScene(async to => went.push(to));
   const entries = [];
@@ -473,11 +480,11 @@ test("Go to … here… goes to the story scene the menu named, or says it no lo
   // The menu named Pier; play moves to Pier meanwhile: nothing is opened.
   assert.equal(entries[2].condition(target), true);
   assert.equal(entries[2].name, "Go to Pier (1) here…");
-  settings.sceneState = { storySceneId: "a" };
+  settings.sceneState = { scene: "initial", storySceneId: "a" };
   await click();
   assert.deepEqual(went, []);
   // Unchanged, the named story scene is the one opened.
-  settings.sceneState = { storySceneId: "c" };
+  settings.sceneState = { scene: "initial", storySceneId: "c" };
   assert.equal(entries[2].condition(target), true);
   await click();
   assert.deepEqual(went, [{ missionId: "pm", storySceneId: "a", sceneId: "docks" }]);
@@ -630,4 +637,33 @@ test("a Missions or Filed folder made twice is merged into the one every client 
   blockedFolders.add(stuck.id);
   assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
   assert.equal(folders.has(again.id), true);
+});
+
+test("making a folder while File's maps effect runs in an operation finishes both", async () => {
+  await paperMoon();
+  journalDoc("nf", "No folder", planned("No folder"));
+  registerMissionOp("testThen", { writes: ["mission"], apply: (_current, { then }) => ({ pending: { then } }) });
+  // The folder's making waits; meanwhile an operation runs File's effect, which uses the same folder queue.
+  let release;
+  const paused = new Promise(resolve => (release = resolve));
+  whileCreating = () => ((whileCreating = null), paused);
+  const making = maps.makeMapsFolder("nf");
+  await new Promise(resolve => setImmediate(resolve));
+  const filing = missionOp("testThen", { then: [{ effect: "fileMaps", args: { journalId: "pm" } }] });
+  await new Promise(resolve => setImmediate(resolve));
+  release();
+  const late = new Promise(resolve => setTimeout(() => resolve("stuck"), 2000));
+  const [made, filed] = await Promise.race([Promise.all([making, filing]), late.then(() => ["stuck", "stuck"])]);
+  assert.notEqual(made, "stuck", "neither waits for the other");
+  assert.equal(recordOf("nf").mapsFolderId, made);
+  assert.equal(filed.ok, true);
+});
+
+test("a story scene saved in an earlier scene usage period is not the one being played", () => {
+  settings.missionsNext = true;
+  settings.sceneState = { scene: "old", storySceneId: "a" };
+  settings.usagePeriods = { scene: "new" };
+  assert.equal(maps.mapsWorld().storySceneId, null);
+  settings.sceneState = { scene: "new", storySceneId: "a" };
+  assert.equal(maps.mapsWorld().storySceneId, "a");
 });

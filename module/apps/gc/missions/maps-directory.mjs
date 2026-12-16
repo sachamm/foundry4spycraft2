@@ -337,7 +337,8 @@ export function registerMissionMapsDirectory() {
   });
   Hooks.on("hotbarDrop", onMissionHotbarDrop);
   const settingChanged = setting => {
-    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`].includes(setting?.key)) refreshBadges();
+    // usagePeriods: a new scene usage period ends the story scene being played ("now").
+    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`, `${SYSTEM}.usagePeriods`].includes(setting?.key)) refreshBadges();
     // Switching the new missions on or off draws or clears every badge.
     else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) renderScenes();
   };
