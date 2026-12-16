@@ -37,3 +37,32 @@ export async function configureGlassWakeMission({ mission, emptyMission, partici
   );
   await game.spycraft2.gc.open();
 }
+
+/**
+ * Serialized into the adventure's GM macro, "Open Glass Wake in Prep" (docs/design/gc-console.md 4.7); keep it
+ * independent of imports and closures. The adventure brings the mission as a Planned mission journal, so the macro
+ * only opens the console's Prep view on it. While the new console is still switched off (`missionsNext`, until the
+ * switch-over, #491) it runs today's setup, `legacy`, instead.
+ */
+export async function openGlassWakeMission({ missionJournalId, ...setup }, legacy) {
+  if (!game.user.isGM) return ui.notifications.warn("Only the GM can open this mission.");
+  if (game.system.id !== "spycraft2")
+    return ui.notifications.error("Operation Glass Wake requires The Field Agent's Handbook system.");
+  let next;
+  try {
+    next = game.settings.get("spycraft2", "missionsNext") === true;
+  } catch {
+    next = false;
+  }
+  if (!next) return legacy(setup);
+  // An import keeps the journal's id unless one with that id was already in the world; then it has a new one.
+  const ours = [...game.journal].filter(
+    journal => journal.flags?.spycraft2?.glassWake === "mission" && journal.flags?.spycraft2?.mission
+  );
+  const journal =
+    game.journal.get(missionJournalId) ?? ours.find(j => j.flags?.spycraft2?.mission?.state === "planned") ?? ours[0];
+  if (!journal)
+    return ui.notifications.warn("Import the Operation Glass Wake adventure first: its mission comes with it.");
+  const app = await game.spycraft2.gc.open();
+  await app?.showView?.("prep", { missionId: journal.id });
+}
