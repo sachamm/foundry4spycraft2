@@ -445,11 +445,14 @@ export function goToStorySceneFromMap({ missionId = null, storySceneId = null, s
 }
 
 /** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
-async function goOnToNextStoryScene() {
-  // The story scene the GC saw being played: if another GC moves on while the saves below wait, the dialog opens
-  // on what stands instead of the click going on from a story scene the button never named.
+async function goOnToNextStoryScene(target) {
+  // The story scene the button was drawn for (the shell may have flushed writes before this runs): if another GC
+  // moved on meanwhile, the dialog opens on what stands instead of the click going on from a later story scene.
   const record = getMission();
-  const expect = { run: missionRun(record), fromId: record ? storySceneInPlay(record, getSceneState()) : null };
+  const drawn = target?.dataset?.run !== undefined;
+  const expect = drawn
+    ? { run: target.dataset.run, fromId: target.dataset.from || null }
+    : { run: missionRun(record), fromId: record ? storySceneInPlay(record, getSceneState()) : null };
   if (!(await saveNoteDraft())) return null;
   await flushWrites();
   return quickNextStoryScene({ expect });
@@ -474,7 +477,9 @@ async function saveNoteDraft() {
 /** The panel's "What happened" line: saved when the GC leaves the field, by the write path, one save at a time. */
 const noteSaves = new WeakMap();
 function saveStorySceneNote(input) {
-  const saving = (noteSaves.get(input) ?? Promise.resolve()).then(() => writeStorySceneNote(input));
+  // Leaving the field fires both change and blur: one save answers both, so a refusal is never retried unasked.
+  if (noteSaves.has(input)) return noteSaves.get(input);
+  const saving = writeStorySceneNote(input).finally(() => noteSaves.delete(input));
   noteSaves.set(input, saving);
   return saving;
 }
@@ -513,7 +518,7 @@ registerConsoleView("play", {
       return noteScriptedDramatic();
     },
     // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
-    nextStoryScene: () => goOnToNextStoryScene(),
+    nextStoryScene: (event, target) => goOnToNextStoryScene(target),
     chooseNextStoryScene: () => goToNextStoryScene(),
     goToWrapup: (event, target, app) => app.showView("wrapup"),
     /** A state choice (the shell calls it with the row's group once the choice has settled). */

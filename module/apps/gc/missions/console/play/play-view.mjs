@@ -128,7 +128,10 @@ export function playPanel(record, world = {}) {
       label: unplayed.length
         ? loc`Next story scene: ${storySceneLabel(record, unplayed[0].id)}`
         : loc`Next story scene: ${nextExtraTitle(record)}`,
-      tooltip: loc`Goes on at once with what the panel shows; Undo is in chat. Stopping for tonight? Nothing to press.`
+      tooltip: loc`Goes on at once with what the panel shows; Undo is in chat. Stopping for tonight? Nothing to press.`,
+      // What the button was drawn for: a click that waits behind other writes goes on only from this story scene.
+      run: missionRun(record),
+      from: sceneId ?? ""
     },
     endTooltip: loc`When the operation is over, not at the end of a session.`
   };
