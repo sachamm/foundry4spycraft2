@@ -920,3 +920,19 @@ test("a mission draft keeps the plan and none of a run's results", async () => {
   assert.deepEqual([plan.infractions, plan.standingPaid], [[], {}]);
   assert.equal("recordId" in plan || "startedAt" in plan, false);
 });
+
+test("an objective graded above the rules' 5 counts as the GC typed it, with a warning", () => {
+  const xp = missionBaseXP({
+    ...defaultMission(),
+    objectives: [{ name: "Big job", grade: 7, critical: true, complete: true, scenes: 2 }]
+  });
+  const row = xp.rows.find(entry => entry.group === "Objectives");
+  assert.equal(row.xp, 7 * 25 * 2);
+  assert.deepEqual(xp.warnings, ["Big job: grade 7 is above the rules' 5 (p.430)."]);
+  // A grade that is not a whole number of 1 or more still asks for one and counts nothing.
+  for (const grade of [0, 2.5, "3", null]) {
+    const odd = missionBaseXP({ ...defaultMission(), objectives: [{ name: "Odd", grade, complete: true }] });
+    assert.equal(odd.rows.filter(entry => entry.group === "Objectives").length, 0, String(grade));
+    assert.match(odd.warnings[0], /choose a grade from 1 to 5/);
+  }
+});
