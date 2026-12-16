@@ -15,16 +15,23 @@ import { esc } from "../../../../../html.mjs";
 import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { seasonInForce } from "../../seasons.mjs";
-import { DETAIL_FIELDS, detailsChanges, detailsNotes, detailsValues } from "./mission-details.mjs";
+import { DETAIL_FIELDS, detailsChanges, detailsNotes, detailsValues, owingLine } from "./mission-details.mjs";
 import { missionFormOf, newMissionContext, NEW_MISSION_TEMPLATE, wireNewMission } from "./new-mission-dialog.mjs";
 import { campaignWorld } from "./world.mjs";
+
+/** An agent as cards call it: the code name, else the name; the id when the actor is gone. */
+const callName = (agents = [], id) => {
+  const agent = agents.find(entry => entry.id === id);
+  return String(agent?.codename ?? "").trim() || agent?.name || id;
+};
 
 /** The form's context for one mission: New mission's, with the mission's values and its state's lines. */
 export function missionDetailsContext(world, mission, { field = "name", uid = "mission-details" } = {}) {
   const values = detailsValues(mission.record, mission.name),
     notes = detailsNotes(mission.record, {
       seasonInForce: seasonInForce(world.seasons, world.campaign)?.name ?? null,
-      isSetting: !!world.settingId && world.settingId === mission.id
+      isSetting: !!world.settingId && world.settingId === mission.id,
+      owing: (mission.owing ?? []).map(id => callName(world.agents, id))
     }),
     at = DETAIL_FIELDS.includes(field) ? field : "name";
   return {
@@ -104,6 +111,16 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
  */
 async function setStateByHandAsked(journalId, mission, state) {
   if (state === "planned") {
+    // The rewards are on the agents, which the operation does not read: check the world as it is now, just before.
+    const now = campaignWorld(),
+      fresh = now.missions.find(entry => entry.id === journalId);
+    if (fresh?.owing?.length)
+      throw new Refusal(
+        owingLine(
+          fresh.owing.map(id => callName(now.agents, id)),
+          fresh.name
+        )
+      );
     const sure = await systemDialog.confirm({
       window: { title: loc`Make ${mission.name} Planned again` },
       content: `<p>${esc(

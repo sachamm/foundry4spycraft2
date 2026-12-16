@@ -156,5 +156,13 @@ export async function deleteSeason(id) {
   });
   if (!answer) return false;
   if (state.missions && !(await run("moveSeasonMissions", { from: id, to: answer.to }))) return false;
-  return !!(await run("deleteSeason", { id }));
+  if (!state.missions) return !!(await run("deleteSeason", { id }));
+  // The missions have moved; if the delete then stops, say so rather than leave the move unexplained.
+  const name = season.name,
+    partly = loc`The missions of ${name} moved, but ${name} was not deleted. Delete it again to finish.`;
+  const deleted = await run("deleteSeason", { id }).catch(error => {
+    throw new Refusal(`${partly} ${error?.message ?? ""}`.trim());
+  });
+  if (!deleted) globalThis.ui?.notifications?.warn(partly);
+  return !!deleted;
 }

@@ -55,7 +55,11 @@ export function seasonFormModel(season, { qualities = [], maps = [] } = {}) {
       { value: "", label: loc`None`, selected: !now.introMapId },
       ...[...maps]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map(map => ({ value: map.id, label: map.name, selected: map.id === now.introMapId }))
+        .map(map => ({ value: map.id, label: map.name, selected: map.id === now.introMapId })),
+      // A map this world no longer lists stays chosen until the GC picks another.
+      ...(now.introMapId && !maps.some(map => map.id === now.introMapId)
+        ? [{ value: now.introMapId, label: loc`Unknown map`, selected: true }]
+        : [])
     ]
   };
 }

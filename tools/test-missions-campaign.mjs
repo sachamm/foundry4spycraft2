@@ -1382,3 +1382,24 @@ test("Mission details keeps a stored hour the form has no field for", () => {
     hour: 21
   });
 });
+
+test("a team in another order is no change, even with a member the form could not show in the middle", () => {
+  const form = { ...detailsValues(PAPER_MOON, "Paper Moon"), team: ["g", "k"] };
+  assert.deepEqual(detailsChanges(PAPER_MOON, "Paper Moon", form, { shownAgents: new Set(["k", "g"]) }), {});
+});
+
+test("a Filed mission someone owes for offers no Planned again, and names who owes", () => {
+  const filed = record({ ...PAPER_MOON, state: "filed", periodKey: "p1" });
+  const notes = detailsNotes(filed, { owing: ["Gannet"] });
+  assert.equal(notes.stateOptions, null);
+  assert.equal(notes.stateLine, "Gannet has not settled Paper Moon: settle or answer Won't settle first.");
+  assert.ok(detailsNotes(filed, { owing: [] }).stateOptions);
+});
+
+test("a season's intro map this world no longer lists stays chosen", () => {
+  const model = seasonFormModel({ name: "S", introMapId: "gone" }, { maps: [{ id: "a", name: "Alpha" }] });
+  assert.deepEqual(
+    model.maps.filter(map => map.selected).map(map => [map.value, map.label]),
+    [["gone", "Unknown map"]]
+  );
+});

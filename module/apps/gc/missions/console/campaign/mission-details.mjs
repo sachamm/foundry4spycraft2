@@ -16,7 +16,7 @@
  * as filed, or make it Planned again. It changes nothing on agents. To Planned clears its results as `copyReset`
  * does; the answer's `result.undo` puts the record back as it was.
  */
-import { loc } from "../../../../../i18n.mjs";
+import { countNoun, loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { GC_DATA } from "../../../../../rules/gc-tables.mjs";
 import { copyReset, lastOrder, uniqueCode } from "../../copies.mjs";
@@ -64,7 +64,7 @@ export function detailsValues(record = {}, name = record.name) {
 }
 
 /** The lines the dialog adds for a mission's state (6.2's table): what an edit does and does not change. */
-export function detailsNotes(record = {}, { seasonInForce = null, isSetting = false } = {}) {
+export function detailsNotes(record = {}, { seasonInForce = null, isSetting = false, owing = [] } = {}) {
   const state = missionState(record),
     playing = state === "active" || state === "ended";
   return {
@@ -88,15 +88,26 @@ export function detailsNotes(record = {}, { seasonInForce = null, isSetting = fa
       : "",
     threatLevel: whole(record.threatLevel, 1, 20) ?? "",
     // Start, End, Resume and File move the mission in play; this is only for the others (plan 19.1).
+    // A Filed mission someone still owes for stays filed until they settle or are waived (19.1, 6.5).
     stateOptions:
-      !isSetting && (state === "planned" || state === "filed")
+      !isSetting && (state === "planned" || (state === "filed" && !owing.length))
         ? [
             { value: "planned", label: loc`Planned`, selected: state === "planned" },
             { value: "filed", label: loc`Filed`, selected: state === "filed" }
           ]
         : null,
-    stateLine: isSetting || playing ? loc`State: use End or Resume for the mission in play.` : ""
+    stateLine:
+      isSetting || playing
+        ? loc`State: use End or Resume for the mission in play.`
+        : state === "filed" && owing.length
+          ? owingLine(owing, record.name)
+          : ""
   };
+}
+
+/** Why a Filed mission cannot go back to Planned yet: who has still to settle it. */
+export function owingLine(owing, name) {
+  return loc`${owing.join(", ")} ${countNoun(owing.length, loc`has`, loc`have`)} not settled ${name || loc`this mission`}: settle or answer Won't settle first.`;
 }
 
 /** A form as the dialog hands it back, tidied; the fields New mission lacks are read here. */
@@ -123,8 +134,12 @@ export function detailsChanges(record, name, form, { shownAgents = null } = {}) 
   if (Number.isSafeInteger(before.date?.hour) && after.date)
     after.date = storedDate({ ...after.date, hour: before.date.hour }) ?? after.date;
   // Team members the form had no box for (an agent deleted or not in this world) stay on the team.
-  if (shownAgents)
+  if (shownAgents) {
     after.team = [...after.team, ...before.team.filter(id => !shownAgents.has(id) && !after.team.includes(id))];
+    // The same members in another order are no change: the stored order stands.
+    if (after.team.length === before.team.length && after.team.every(id => before.team.includes(id)))
+      after.team = before.team;
+  }
   const changes = {};
   for (const key of DETAIL_KEYS) {
     if (fixed ? key === "threatAdjust" || key === "threatOverride" : key === "threatLevel") continue;
