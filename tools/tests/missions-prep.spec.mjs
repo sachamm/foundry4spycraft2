@@ -388,9 +388,10 @@ test("past 720px the header and facts span both columns", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } }, { width: 760 });
   const header = await box(view(page).locator(".gc-prep-header")),
     readiness = await box(view(page).locator(".gc-prep-readiness")),
-    scenes = await box(view(page).locator(".gc-prep-frame"));
+    second = await box(view(page).locator(".gc-section").last());
   expect(header.width).toBeGreaterThan(700);
-  expect(scenes.left).toBeGreaterThan(readiness.right);
+  // The shell balances the sections over two columns: the last one sits in the second.
+  expect(second.left).toBeGreaterThan(readiness.right);
 });
 
 test("quick-add: Enter adds a story scene at the end and the field keeps the keyboard", async ({ page }) => {
