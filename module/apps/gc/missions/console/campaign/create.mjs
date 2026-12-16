@@ -148,8 +148,10 @@ export async function createMission(given, world) {
     rules = { missions: world.missions, seasons: world.seasons, newId },
     source = form.copyFrom ? game.journal.get(form.copyFrom) : null;
   // Another GC may have deleted or cleared the source while the dialog was open; refuse before making any folder.
-  const from = source ? missionRecordOf(source) : null;
-  if (form.copyFrom && !from) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
+  const from = source ? missionRecordOf(source) : null,
+    sourceDeleted = !!world.missions?.find(mission => mission.id === form.copyFrom)?.deleted;
+  if (form.copyFrom && (!from || sourceDeleted))
+    throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
   const folder = await ensureMissionsFolder();
   let data, options;
   if (source) {

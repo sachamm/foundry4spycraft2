@@ -51,6 +51,7 @@ import { menuPlace } from "../module/apps/gc/missions/console/campaign/row-menu.
 import {
   detailsChanges,
   detailsNotes,
+  detailsSteps,
   detailsValues,
   setStateByHand,
   tidyDetailsForm,
@@ -1125,6 +1126,14 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     assert.equal(gcPage.ownership.default, 0);
     assert.match(gcPage.text.content, /Safe house &lt;b&gt;&amp;&lt;\/b&gt;/);
     assert.equal(noted.pages.find(page => page.name === "Briefing").text?.content ?? "", "");
+    // A copy source moved to Deleted missions while the dialog was open is refused before any folder is made.
+    const folders = made.folders.length;
+    globalThis.game.journal.get = id => (id === "pm" ? { id, flags: { spycraft2: { mission: PAPER_MOON } } } : null);
+    await assert.rejects(
+      () => createMission({ ...form, copyFrom: "pm" }, { ...world, missions: [{ id: "pm", deleted: true }] }),
+      /copy from is gone/
+    );
+    assert.equal(made.folders.length, folders);
   } finally {
     Object.assign(globalThis, saved);
   }
@@ -1463,4 +1472,38 @@ test("Planned again is refused when an agent comes to owe while the GC is answer
     true
   );
   assert.equal(sent, 1);
+});
+
+test("Planned again goes before the edited fields; Mark as filed after them", () => {
+  assert.deepEqual(detailsSteps({ team: ["k", "n"] }, "filed", "planned"), ["state", "details"]);
+  assert.deepEqual(detailsSteps({ name: "x" }, "planned", "filed"), ["details", "state"]);
+  assert.deepEqual(detailsSteps({ name: "x" }, "filed", "filed"), ["details"]);
+  assert.deepEqual(detailsSteps({}, "filed", "planned"), ["state"]);
+  assert.deepEqual(detailsSteps({}, "filed", undefined), []);
+});
+
+test("rewards that could not be read keep a Filed mission filed; the reset refuses a gone mission", async () => {
+  const filed = record({ ...PAPER_MOON, state: "filed", periodKey: "p1" });
+  const notes = detailsNotes(filed, { owing: null });
+  assert.equal(notes.stateOptions, null);
+  assert.match(notes.stateLine, /could not be read/);
+  globalThis.foundry ??= {};
+  globalThis.foundry.utils ??= { randomID: () => "id" };
+  const { setStateByHandAsked } =
+    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+  const go = world =>
+    setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
+      world: () => world,
+      confirm: async () => true,
+      run: async () => assert.fail("nothing is sent")
+    });
+  await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
+  await assert.rejects(
+    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
+    /could not be read/
+  );
+  await assert.rejects(
+    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
+    /journal is gone/
+  );
 });

@@ -15,7 +15,15 @@ import { esc } from "../../../../../html.mjs";
 import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { seasonInForce } from "../../seasons.mjs";
-import { DETAIL_FIELDS, detailsChanges, detailsNotes, detailsValues, owingLine } from "./mission-details.mjs";
+import {
+  DETAIL_FIELDS,
+  UNKNOWN_OWING,
+  detailsChanges,
+  detailsNotes,
+  detailsSteps,
+  detailsValues,
+  owingLine
+} from "./mission-details.mjs";
 import { missionFormOf, newMissionContext, NEW_MISSION_TEMPLATE, wireNewMission } from "./new-mission-dialog.mjs";
 import { campaignWorld } from "./world.mjs";
 
@@ -31,7 +39,7 @@ export function missionDetailsContext(world, mission, { field = "name", uid = "m
     notes = detailsNotes(mission.record, {
       seasonInForce: seasonInForce(world.seasons, world.campaign)?.name ?? null,
       isSetting: !!world.settingId && world.settingId === mission.id,
-      owing: (mission.owing ?? []).map(id => callName(world.agents, id))
+      owing: Array.isArray(mission.owing) ? mission.owing.map(id => callName(world.agents, id)) : null
     }),
     at = DETAIL_FIELDS.includes(field) ? field : "name";
   return {
@@ -91,16 +99,20 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
     shownAgents: new Set((world.agents ?? []).map(agent => agent.id))
   });
   let saved = false;
-  if (Object.keys(changes).length) {
+  for (const step of detailsSteps(changes, missionState(mission.record), form.state)) {
+    if (step === "state") {
+      const moved = await setStateByHandAsked(journalId, mission, form.state);
+      // A Planned again the GC called off leaves the edits unsaved too: they were made for the reset.
+      if (!moved && form.state === "planned") return saved;
+      saved = moved || saved;
+      continue;
+    }
     const result = await missionOp("updateMissionDetails", { journalId, changes });
-    if (result?.cancelled) return false;
+    if (result?.cancelled) return saved;
     if (!result?.ok)
       throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
     saved = true;
   }
-  const state = missionState(mission.record);
-  if (form.state && form.state !== state && ["planned", "filed"].includes(form.state))
-    saved = (await setStateByHandAsked(journalId, mission, form.state)) || saved;
   return saved;
 }
 
@@ -120,7 +132,10 @@ export async function setStateByHandAsked(
   const refuseIfOwing = () => {
     const now = world(),
       fresh = now.missions.find(entry => entry.id === journalId);
-    if (fresh?.owing?.length)
+    // Fails closed: a mission gone, or rewards that could not be read, stop the reset.
+    if (!fresh || fresh.deleted) throw new Refusal(loc`That mission's journal is gone.`);
+    if (!Array.isArray(fresh.owing)) throw new Refusal(UNKNOWN_OWING);
+    if (fresh.owing.length)
       throw new Refusal(
         owingLine(
           fresh.owing.map(id => callName(now.agents, id)),

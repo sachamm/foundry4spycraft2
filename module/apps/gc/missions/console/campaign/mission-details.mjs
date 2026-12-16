@@ -90,7 +90,7 @@ export function detailsNotes(record = {}, { seasonInForce = null, isSetting = fa
     // Start, End, Resume and File move the mission in play; this is only for the others (plan 19.1).
     // A Filed mission someone still owes for stays filed until they settle or are waived (19.1, 6.5).
     stateOptions:
-      !isSetting && (state === "planned" || (state === "filed" && !owing.length))
+      !isSetting && (state === "planned" || (state === "filed" && Array.isArray(owing) && !owing.length))
         ? [
             { value: "planned", label: loc`Planned`, selected: state === "planned" },
             { value: "filed", label: loc`Filed`, selected: state === "filed" }
@@ -99,10 +99,29 @@ export function detailsNotes(record = {}, { seasonInForce = null, isSetting = fa
     stateLine:
       isSetting || playing
         ? loc`State: use End or Resume for the mission in play.`
-        : state === "filed" && owing.length
-          ? owingLine(owing, record.name)
-          : ""
+        : state === "filed" && !Array.isArray(owing)
+          ? UNKNOWN_OWING
+          : state === "filed" && owing.length
+            ? owingLine(owing, record.name)
+            : ""
   };
+}
+
+/** Said when the agents' rewards could not be read, so nobody can tell who has settled. */
+export const UNKNOWN_OWING = loc`Who has settled this mission could not be read, so it stays filed for now.`;
+
+/**
+ * The order a saved Mission details form is written in: back to Planned first, checked against the team as filed,
+ * then the edited fields, so a team change never makes the old mission owed or blocks its own reset.
+ */
+export function detailsSteps(changes = {}, fromState, toState) {
+  const state = toState && toState !== fromState && ["planned", "filed"].includes(toState) ? toState : null,
+    details = Object.keys(changes).length > 0;
+  return [
+    ...(state === "planned" ? ["state"] : []),
+    ...(details ? ["details"] : []),
+    ...(state === "filed" ? ["state"] : [])
+  ];
 }
 
 /** Why a Filed mission cannot go back to Planned yet: who has still to settle it. */

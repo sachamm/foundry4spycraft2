@@ -71,7 +71,8 @@ export function campaignWorld({ prepMissionId = null } = {}) {
   const missions = safe(() => missionJournals({ deleted: true }), [])
     .map(journal => {
       const record = safe(() => missionRecordOf(journal), null),
-        owing = record ? safe(() => teamOwing(record, rewardsOf), []) : [];
+        // null when the agents' rewards could not be read: unknown, never "nobody owes".
+        owing = record ? safe(() => teamOwing(record, rewardsOf), null) : [];
       return record
         ? {
             id: journal.id,
@@ -80,7 +81,7 @@ export function campaignWorld({ prepMissionId = null } = {}) {
             deleted: !kept.has(journal.id),
             notes: writtenPages(journal),
             owing,
-            toSettle: owing.length
+            toSettle: owing?.length ?? 0
           }
         : null;
     })
