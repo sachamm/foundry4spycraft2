@@ -854,6 +854,35 @@ test("a new objective typed but not added is left alone when the GC moves on or 
   expect(await page.evaluate(() => globalThis.__notices ?? [])).toEqual([]);
 });
 
+test("Use it sits right after its field: Tab from the field reaches it before anything else", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const count = editor(page).locator('input[name="place-n1"]');
+  await count.fill("3");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.antagonists[0].place = 5;
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(editor(page).locator(".gc-editor-remote span")).toHaveText("Changed elsewhere: 5");
+  await count.focus();
+  await page.keyboard.press("Tab");
+  await expect(editor(page).locator(".gc-editor-remote button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(count).toHaveValue("5");
+  expect(await ops(page)).toEqual([]);
+});
+
+test("a new objective typed but not added survives a redraw from a tick elsewhere", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("Steal the plans");
+  await editor(page).locator('input[name="kind"]').last().check();
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  await expect(line).toHaveValue("Steal the plans");
+});
+
 test("a count being typed survives a change made elsewhere, and is written when left", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   await openEditor(page, "a");
@@ -900,6 +929,13 @@ test("in the story scene being played, unticking a row that still counts asks be
     "Photograph the ledger still counts in this story scene. Also stop counting it here?"
   );
   await expect(ask.locator("button").first()).toBeFocused();
+  // A redraw from elsewhere leaves the keyboard on the same answer.
+  await ask.locator('button[data-answer="keep"]').focus();
+  await page.evaluate(async origin => {
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("cl");
+  }, ORIGIN);
+  await expect(ask.locator('button[data-answer="keep"]')).toBeFocused();
   // Nothing is written until the answer; the tick is back meanwhile.
   expect(await ops(page)).toEqual([]);
   await expect(editor(page).locator('input[data-list="objectives"][data-key="o1"]')).toBeChecked();

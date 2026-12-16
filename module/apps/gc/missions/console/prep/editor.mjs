@@ -170,6 +170,8 @@ function editorClass() {
       this.ask = null;
       /** The last removal a tick cannot put back. */
       this.removed = null;
+      /** A new objective typed but not yet added. */
+      this.objectiveDraft = "";
       /** A value changed elsewhere while its field was being typed in. */
       this.remote = null;
       this.focusNext = null;
@@ -271,6 +273,9 @@ function editorClass() {
         this.remote = { name: held.name, value: heldInput.value };
         heldInput.value = held.value;
       } else if (held) this.deferred = null;
+      // A new objective typed but not yet added keeps its text through any redraw, focused or not.
+      const line = this.field("objectiveLine");
+      if (line && this.objectiveDraft && !line.value) line.value = this.objectiveDraft;
       // An offer about a field no longer drawn, or one the field already holds, is dropped.
       const offered = this.remote ? this.field(this.remote.name) : null;
       if (this.remote && (!offered || offered.value === this.remote.value)) this.remote = null;
@@ -280,6 +285,9 @@ function editorClass() {
         root.dataset.sc2Editor = "true";
         root.addEventListener("change", event => this.changed(event));
         root.addEventListener("keydown", event => this.key(event));
+        root.addEventListener("input", event => {
+          if (event.target?.name === "objectiveLine") this.objectiveDraft = event.target.value;
+        });
         // A press on "Use it" must not first write the text it replaces: the field keeps the keyboard.
         root.addEventListener("mousedown", event => {
           if (event.target.closest?.('[data-action="editorUseRemote"]')) event.preventDefault();
@@ -311,6 +319,9 @@ function editorClass() {
       if (!line) return;
       const remote = this.remote;
       line.hidden = !remote;
+      // The offer sits right after its field, so Tab from the field reaches Use it first.
+      const field = remote ? this.field(remote.name) : null;
+      if (field) (field.closest("label") ?? field).after(line);
       line.querySelector("span").textContent = remote ? loc`Changed elsewhere: ${remote.value || loc`(blank)`}` : "";
     }
 
@@ -394,6 +405,7 @@ function editorClass() {
         const objective = parseObjectiveLine(input.value);
         if (!objective) return;
         input.value = "";
+        this.objectiveDraft = "";
         this.focusNext = 'input[name="objectiveLine"]';
         return this.run(async () => {
           await runPlanOp("addObjective", {
@@ -546,12 +558,13 @@ function selectorOf(target) {
     const value = target.type === "radio" ? `[value="${CSS.escape(target.value)}"]` : "";
     return `[name="${CSS.escape(target.name)}"]${key}${value}`;
   }
-  const { action, key, list } = target.dataset;
+  const { action, key, list, answer } = target.dataset;
   if (!action) return null;
   return (
     `[data-action="${CSS.escape(action)}"]` +
     (list ? `[data-list="${CSS.escape(list)}"]` : "") +
-    (key ? `[data-key="${CSS.escape(key)}"]` : "")
+    (key ? `[data-key="${CSS.escape(key)}"]` : "") +
+    (answer ? `[data-answer="${CSS.escape(answer)}"]` : "")
   );
 }
 

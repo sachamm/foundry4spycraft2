@@ -257,7 +257,10 @@ function listInStoryScene(
           // "May turn up" is for full and promoted NPCs only (4.3).
           mayTurnUp: perScene && (mayTurnUp === undefined ? !!known?.mayTurnUp : !!mayTurnUp)
         };
-      next.antagonists = known ? before.map(other => (other?.key === entry ? listing : other)) : [...before, listing];
+      // An Undo (`after` given) of a row listed again meanwhile keeps that listing as the other client left it.
+      if (known && after !== undefined) next.antagonists = before;
+      else
+        next.antagonists = known ? before.map(other => (other?.key === entry ? listing : other)) : [...before, listing];
     } else next.antagonists = before.filter(listing => listing?.key !== entry);
   } else {
     const before = scene[list] ?? [];

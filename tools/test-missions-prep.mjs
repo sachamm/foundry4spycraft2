@@ -279,6 +279,9 @@ test("Undo puts a played state back only if nobody changed the row since the rem
   const relisted = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 2 }, live(off));
   const twice = after("listInStoryScene", undo, live(relisted));
   assert.equal(twice.storyScenes.a.played.rows.n1, relisted.storyScenes.a.played.rows.n1);
+  // ...and keeps that listing's count and "may turn up" as the other client left them.
+  assert.deepEqual(twice.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
+  assert.equal(twice.storyScenes.a.antagonists[0].place, 2);
 });
 
 test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {
