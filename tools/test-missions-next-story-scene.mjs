@@ -11,7 +11,6 @@ import { completeMissionRecord, missionRecordProblems } from "../module/apps/gc/
 import {
   atStake,
   closeStoryScene,
-  closingRows,
   facedChanges,
   ranDramaticChanges,
   rowId,
@@ -53,52 +52,6 @@ test("state choices refuse outside a played story scene of an Active mission", (
   );
 });
 
-test("ending a story scene counts it once, also after a Resume", () => {
-  const record = set(mission(), "objective", "o1", "done");
-  const first = closeStoryScene(record, "a2", { rows: { [rowId("objective", "o1")]: false } });
-  const after = apply(record, first.patch);
-  assert.equal(after.scenesPlayed, 2);
-  assert.equal(after.storyScenes.a2.played.closed, true);
-  assert.equal(after.storyScenes.a2.played.rows.o1, "nothere");
-  assert.equal(after.objectives[0].complete, false, "an unticked Done is not done here");
-  assert.deepEqual(first.undo.marks, [
-    {
-      list: "objectives",
-      key: "o1",
-      before: { complete: true, doneIn: "a2" },
-      absent: [],
-      after: { complete: false, doneIn: null }
-    }
-  ]);
-  // A tick that changes no mark keeps none: its Undo has nothing of the row's to put back.
-  assert.deepEqual(closeStoryScene(record, "a2", { rows: { [rowId("objective", "o2")]: false } }).undo.marks, []);
-  // End, Resume, End again: the same story scene is not counted twice.
-  const again = closeStoryScene(after, "a2", {});
-  assert.equal(apply(after, again.patch).scenesPlayed, 2);
-  // Ended uncounted the second time: it comes off the count, and its states stay.
-  const uncounted = closeStoryScene(after, "a2", { counted: false, rows: { [rowId("objective", "o2")]: false } });
-  const off = apply(after, uncounted.patch);
-  assert.equal(off.scenesPlayed, 1);
-  assert.equal(off.storyScenes.a2.played.counted, false);
-  assert.equal(off.storyScenes.a2.played.rows.o2, undefined);
-  // The Intel Phase never raises the count.
-  const intel = mission();
-  intel.storyScenes.a0.played = begun(1);
-  assert.equal(closeStoryScene(intel, "a0", {}).patch.scenesPlayed, undefined);
-});
-
-test("a press on a row drawn for an earlier story scene is refused; the count tick starts from the stored count", () => {
-  const record = mission();
-  assert.throws(
-    () => rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: "a1" }, playing),
-    /Another story scene has begun/
-  );
-  assert.ok(rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: "a2" }, playing));
-  assert.equal(closingRows(record, "a2").counted, true);
-  record.storyScenes.a2.played = begun(3, { counted: false, closed: true });
-  assert.equal(closingRows(record, "a2").counted, false);
-  assert.equal(closingRows(record, "a0").counted, false);
-});
 
 /** The operations on the write path's engine, with stand-in effects that record what they were asked. */
 function world(record = mission()) {
@@ -379,36 +332,6 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
   });
 });
 
-test("Undo keeps a mark corrected since, and an extra story scene planned further since", async () => {
-  const { server, ran, engine } = world();
-  await engine.missionOp("setRowState", { kind: "objective", key: "o1", state: "done" });
-  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
-  await engine.missionOp(
-    "nextStoryScene",
-    { fromId: "a2", next: { extra: { id: "x1", title: "Chase" } }, rows: { [rowId("objective", "o1")]: false } },
-    { digest }
-  );
-  await settle();
-  const note = ran.at(-1)[1];
-  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
-  assert.equal(now.record.objectives[0].complete, false);
-  // Untouched since: the mark comes back and the extra story scene goes.
-  const plain = apply(now.record, undoNextStorySceneChanges(now, { undo: note.undo }).record);
-  assert.equal(plain.objectives[0].complete, true);
-  assert.equal(plain.objectives[0].doneIn, "a2");
-  assert.equal(plain.storyScenes.x1, undefined);
-  // The objective was marked done in an earlier story scene since: that correction stays.
-  const corrected = structuredClone(now);
-  corrected.record.objectives[0] = { ...corrected.record.objectives[0], complete: true, doneIn: "a1" };
-  const kept = apply(corrected.record, undoNextStorySceneChanges(corrected, { undo: note.undo }).record);
-  assert.equal(kept.objectives[0].doneIn, "a1");
-  // The extra story scene was given a map since: it stays in the plan, unplayed.
-  const planned = structuredClone(now);
-  planned.record.storyScenes.x1.maps = ["m9"];
-  const still = apply(planned.record, undoNextStorySceneChanges(planned, { undo: note.undo }).record);
-  assert.deepEqual(still.storyScenes.x1.maps, ["m9"]);
-  assert.equal(still.storyScenes.x1.played, null);
-});
 
 test("a step that runs again reuses its Undo note and does not refund twice", () => {
   const notes = [

@@ -736,9 +736,12 @@ async function undoRecord(message, record) {
     );
   }
   // A placing that Faced its NPC in a story scene (GC Console plan 4.3): that state goes first, while the row is there.
+  // Only within the run of the mission that placed: a copy or a later run keeps the same scene ids and keys.
   if (record.storyFaced && game.user.isGM) {
     const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
-    await Promise.resolve(fightHandoff.unface?.(record.storyFaced)).catch(error =>
+    const { missionEpoch } = await import("./gc/state.mjs");
+    const samePeriod = record.storyFaced.period === undefined || record.storyFaced.period === missionEpoch();
+    await Promise.resolve(samePeriod ? fightHandoff.unface?.(record.storyFaced) : null).catch(error =>
       ui.notifications.warn(loc`The Faced state was not put back: ${error.message}`)
     );
   }
