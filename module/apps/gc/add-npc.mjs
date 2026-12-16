@@ -415,6 +415,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // GC Console plan 4.3: with a story scene being played, an NPC that walks into the fight is Faced there (the scene
   // gives the reward), so recording it does not pre-set "met". Dark until the switch-over.
   const foughtIn = missionsNextEnabled() && fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
+  // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
+  const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
+  const notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
   if (input.join && fight) {
     // A fight deleted meanwhile leaves the tokens placed; the notice says they did not join.
     combatants = game.combats?.get?.(fight.id) ? await joinFight(fight, tokens).catch(() => null) : null;
@@ -437,16 +440,14 @@ export async function addNpcToScene({ uuid = null } = {}) {
     );
   }
   // A type already on the list is faced once it walks into a fight; Undo takes that mark back with the tokens.
-  const rowBefore = !recorded && joined ? antagonistRowFor(actor) : null,
-    wasOpen = rowBefore && !rowBefore.encountered ? structuredClone(rowBefore) : null;
-  // What this placing newly Faces in the story scene, for its Undo: only the keys the hand-off itself turned Faced.
-  const notFacedBefore = joined && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
+  const wasOpen = !recorded && joined && rowAtFirst && !rowAtFirst.encountered ? rowAtFirst : null;
+  // What this placing newly Faces in the story scene, for its Undo: only the keys that turned Faced since.
   let newlyFaced = [];
   if (joined) {
     const viaScene = foughtIn
-      ? await Promise.resolve(recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor])).catch(
-          () => 0
-        )
+      ? await Promise.resolve(
+          recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor], foughtIn)
+        ).catch(() => 0)
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
     if (!viaScene) await markAntagonistsFaced([actor]).catch(() => 0);
@@ -466,7 +467,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
       // The antagonist row this placing recorded goes too; a row that was there before stays.
       ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: missionEpoch() } } : {}),
       // A row that was there before stays, but loses the faced mark this placing gave it.
-      ...(wasOpen && antagonistRowFor(actor)?.encountered
+      // Only when no story scene took the encounter: there, its Faced state below is what Undo takes back.
+      ...(wasOpen && !newlyFaced.length && antagonistRowFor(actor)?.encountered
         ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: missionEpoch() } }
         : {}),
       // Its Faced state in the story scene goes too (only while it still reads Faced there).
