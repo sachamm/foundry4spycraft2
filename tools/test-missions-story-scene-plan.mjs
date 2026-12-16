@@ -16,6 +16,7 @@ import {
   closingRows,
   actorRowKeys,
   facedChanges,
+  ranDramaticChanges,
   rowId,
   rowStateChanges,
   shownKey,
@@ -1006,4 +1007,32 @@ test("an NPC with its own row credits only that row, not a type made from the sa
     "boss",
     "guard"
   ]);
+});
+test("a planned dramatic story scene made scripted dramatic after it began counts as run", () => {
+  const record = mission();
+  record.storyScenes.a3.played = { ...begun(4), ranDramatic: false };
+  const patch = ranDramaticChanges(record, { sceneId: "a3" });
+  assert.equal(patch.storyScenes.a3.played.ranDramatic, true);
+  // Already so, not a dramatic story scene, or not played: nothing to change.
+  assert.equal(ranDramaticChanges(apply(record, patch), { sceneId: "a3" }), null);
+  assert.equal(ranDramaticChanges(record, { sceneId: "a2" }), null);
+  assert.equal(ranDramaticChanges(mission(), { sceneId: "a3" }), null);
+});
+test("a played story scene's count or dramatic run changing under the dialog asks again", () => {
+  const record = mission();
+  record.storyScenes.a1.played = { ...begun(1) };
+  const before = digestOf(nextStorySceneLines(record, playing));
+  const uncounted = structuredClone(record);
+  uncounted.storyScenes.a1.played.counted = false;
+  assert.notEqual(digestOf(nextStorySceneLines(uncounted, playing)), before);
+  const ran = structuredClone(record);
+  ran.storyScenes.a1.played.ranDramatic = true;
+  assert.notEqual(digestOf(nextStorySceneLines(ran, playing)), before);
+  const bypassed = structuredClone(record);
+  bypassed.storyScenes.a1.dramaticBypassed = true;
+  assert.notEqual(digestOf(nextStorySceneLines(bypassed, playing)), before);
+  // A scripted dramatic mark asked for in another run is refused.
+  record.storyScenes.a3 = { ...record.storyScenes.a3, kind: "dramatic", played: { ...begun(4), ranDramatic: false } };
+  const args = { sceneId: "a3", run: "other:1" };
+  assert.throws(() => ranDramaticChanges({ ...record, recordId: "r1", startedAt: 5 }, args), /mission in play changed/);
 });
