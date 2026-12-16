@@ -151,10 +151,12 @@ export async function openPlayedOrder(world, { dialog = systemDialog.input } = {
   });
   if (!answer || !rows) return false;
   // What each row showed when the dialog opened, so only the fields the GC changed are written.
-  const opened = new Map(legacyRows(world.missions).map(row => [row.id, row]));
+  const opened = new Map(legacyRows(world.missions).map(row => [row.id, row])),
+    records = new Map((world.missions ?? []).map(mission => [mission.id, mission.record]));
   for (const row of rows) {
     const was = opened.get(row.journalId);
-    if (was) row.was = { seasonId: was.seasonId, date: { year: was.year, month: was.month }, team: was.team };
+    // The whole stored date (day and hour too), so another GC's change to either is noticed.
+    if (was) row.was = { seasonId: was.seasonId, date: records.get(row.journalId)?.date ?? null, team: was.team };
   }
   const result = await missionOp("setPlayedOrder", { rows, opened: [...opened.keys()] });
   if (result?.cancelled) return false;

@@ -1879,6 +1879,34 @@ test("Played order and dates: old missions in played order, sorted by dates in p
       ),
     /changed the played order while the dialog was open/
   );
+  // An old mission restored or filed meanwhile keeps the place it was given when this GC only dated a row.
+  const inserted = swapped.map(entry =>
+    entry.id === "c" ? { ...entry, record: { ...entry.record, playedOrder: 2 } } : entry
+  );
+  const placed = setPlayedOrder(
+    {
+      journals: inserted.map(entry =>
+        entry.id === "a" ? { ...entry, record: { ...entry.record, playedOrder: 3 } } : entry
+      )
+    },
+    { rows: [row("b", null), row("a", 1961)], opened: ["b", "a"] }
+  );
+  assert.equal(placed.journals.c, undefined);
+  assert.deepEqual(placed.journals.a.record, { date: { year: 1961, month: null, day: null, hour: null } });
+  assert.throws(
+    () => setPlayedOrder({ journals: inserted }, { rows: [row("a", 1962), row("b", null)], opened: ["b", "a"] }),
+    /changed the played order/
+  );
+  // Another GC's day or hour, changed meanwhile, is not cleared by this GC's month change.
+  const opening = { seasonId: null, date: { year: 1962, month: 5 }, team: [] };
+  const dayed = journals.map(entry =>
+    entry.id === "a" ? { ...entry, record: { ...entry.record, date: { year: 1962, month: 5, day: 3 } } } : entry
+  );
+  assert.throws(
+    () =>
+      setPlayedOrder({ journals: dayed }, { rows: [{ journalId: "a", date: { year: 1962, month: 6 }, was: opening }] }),
+    /Alpha was changed while the dialog was open/
+  );
 });
 
 test("Played order and dates keeps a season it no longer lists as it is stored", async () => {

@@ -62,20 +62,17 @@ export function setPlayedOrder(current, { rows: given = [], opened = null } = {}
   for (const id of ids)
     if (!legacy.some(journal => journal.id === id))
       throw new Refusal(loc`An old mission in the list changed meanwhile. Open Played order and dates again.`);
-  // `opened`: the listed ids in the order the dialog showed. Another GC may have reordered meanwhile: when this GC kept
-  // the order, theirs stands (only this GC's field edits apply); when both reordered, nothing is written.
+  // `opened`: the ids in the order the dialog showed. Another GC may have reordered, restored or filed an old mission
+  // meanwhile: when this GC kept the order, the current order stands whole (only this GC's field edits apply); when
+  // this GC reordered too, nothing is written.
   if (Array.isArray(opened)) {
-    const now = legacy
-      .filter(journal => ids.includes(journal.id))
-      .sort(byPlayed)
-      .map(journal => journal.id);
-    const listed = opened.filter(id => ids.includes(id));
+    const now = [...legacy].sort(byPlayed).map(journal => journal.id);
     const same = (a, b) => a.length === b.length && a.every((id, at) => id === b[at]);
-    if (!same(now, listed)) {
-      if (!same(ids, listed))
+    if (!same(now, opened)) {
+      if (!same(ids, opened))
         throw new Refusal(loc`Another GC changed the played order while the dialog was open. Open it again.`);
       const byRow = new Map(rows.map(row => [row.journalId, row]));
-      rows = now.map(id => byRow.get(id));
+      rows = now.map(id => byRow.get(id) ?? { journalId: id, keep: true });
       ids.splice(0, ids.length, ...now);
     }
   }
@@ -99,6 +96,11 @@ export function setPlayedOrder(current, { rows: given = [], opened = null } = {}
       patch = {};
     number += 1;
     if (record.playedOrder !== number) patch.playedOrder = number;
+    if (row.keep) {
+      // An old mission the dialog did not list: it keeps its fields and only takes its place.
+      if (Object.keys(patch).length) changes[row.journalId] = { record: patch };
+      continue;
+    }
     // `row.was` holds the values the dialog opened with: a field the GC left as it was is not written, so another
     // GC's edit made meanwhile stands; a field both changed is refused rather than overwritten.
     const was = row.was ?? null,
@@ -119,13 +121,11 @@ export function setPlayedOrder(current, { rows: given = [], opened = null } = {}
     const before = storedDate(record.date) ?? null,
       year = whole(row.date?.year, 1, 9999),
       month = whole(row.date?.month, 1, 12);
-    const left = was && (was.date?.year ?? null) === year && (was.date?.month ?? null) === month;
+    const opening = was ? (storedDate(was.date) ?? null) : null,
+      left = was && (opening?.year ?? null) === year && (opening?.month ?? null) === month;
     if (!left && ((before?.year ?? null) !== year || (before?.month ?? null) !== month)) {
-      if (
-        was &&
-        ((before?.year ?? null) !== (was.date?.year ?? null) || (before?.month ?? null) !== (was.date?.month ?? null))
-      )
-        throw clash();
+      // The whole stored date (day and hour too) must be as the dialog opened it.
+      if (was && JSON.stringify(before) !== JSON.stringify(opening)) throw clash();
       patch.date = storedDate({ year, month }) ?? null;
     }
     const stored = record.team ?? [],
