@@ -23,10 +23,11 @@
 .chat-message.sc2-card .dice-formula {
   font-family: var(--sc2-num);
   font-size: var(--sc2-text-s);
-  color: var(--sc2-ink-muted);
+  color: var(--sc2-ink);
   background: transparent;
   border: 0;
   box-shadow: none;
+  opacity: 1;
 }
 .chat-message.sc2-card .dice-total {
   font: 700 28px/1.15 var(--sc2-num);
@@ -216,10 +217,6 @@
 }
 .chat-message.sc2-card .message-content {
   color: var(--sc2-ink);
-}
-.chat-message.sc2-card .dice-formula {
-  color: var(--sc2-ink);
-  opacity: 1;
 }
 .chat-message.sc2-card .message-content a:not(.sc2-icon-button) {
   color: var(--sc2-action);
