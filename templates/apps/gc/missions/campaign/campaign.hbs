@@ -1,0 +1,60 @@
+{{!-- The Campaign view (docs/design/gc-console.md 6.1). Every string comes from campaign.mjs; rows and groups from campaign-view.mjs. --}}
+<details class="gc-section gc-campaign-missions" data-section="missions" open>
+  <summary><span class="gc-section-title">{{t.missions}}</span>{{#if t.inForce}}<span class="gc-note">{{t.inForce}}</span>{{/if}}</summary>
+  {{#if list.empty}}
+  <p class="gc-note gc-campaign-empty">{{t.empty}}</p>
+  <p class="controls"><button type="button" class="{{#if newFilled}}gc-primary{{/if}}" data-action="newMission"
+    data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button></p>
+  {{else}}
+  <p class="controls gc-campaign-main">{{#if start}}<button type="button" class="gc-campaign-start{{#if start.filled}} gc-primary{{/if}}"
+    data-action="startMission" data-key="{{start.id}}" data-mission-id="{{start.id}}" data-tooltip="{{start.label}}"><span
+    class="gc-mission-name">{{start.label}}</span></button>{{/if}}<button type="button" class="{{#if newFilled}}gc-primary{{/if}}"
+    data-action="newMission" data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button></p>
+  <p class="gc-campaign-filters">
+    <select data-campaign-choice="season" aria-label="{{t.seasonFilter}}">{{#each list.seasonOptions}}<option value="{{value}}"
+      {{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+    <select data-campaign-choice="decade" aria-label="{{t.decadeFilter}}">{{#each list.decadeOptions}}<option value="{{value}}"
+      {{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+    <select data-campaign-choice="sort" aria-label="{{t.sortLabel}}">{{#each list.sortOptions}}<option value="{{value}}"
+      {{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+  </p>
+  {{/if}}
+  {{#if list.noMatch}}<p class="gc-note gc-campaign-nomatch">{{t.noMatch}} <button type="button"
+    data-action="clearMissionFilters">{{t.clearFilters}}</button></p>{{/if}}
+  {{#each list.groups}}
+  {{#if fold}}<details class="gc-mission-group" data-campaign-group="{{id}}" data-find-block{{#if open}} open{{/if}}>
+    <summary><span class="gc-group-title">{{title}}</span>{{#if note}}<span class="gc-note gc-tag-warn">{{note}}</span>{{/if}}</summary>{{/if}}
+  {{#if rows.length}}<div role="grid" class="gc-mission-grid" aria-label="{{label}}" data-grid="{{id}}"
+    {{#if reorder}} data-reorder="reorderMission"{{/if}}>{{#each rows}}{{#if gap}}
+    <div role="row" class="gc-mission-gap"><div role="gridcell" class="gc-note">{{gap}}</div></div>{{else}}
+    <div role="row" class="gc-mission-row" data-key="{{id}}" data-name="{{name}}" data-state="{{state}}"{{#if deleted}}
+      data-deleted{{/if}}>
+      <div role="gridcell" class="gc-mission-main"><span class="sc2-chip gc-state-chip" data-state="{{state}}">{{chip}}</span>{{#if
+        deleted}}<b class="gc-mission-name" data-tooltip="{{name}}">{{label}}</b>{{else}}<button
+        type="button" class="gc-mission-open" data-action="openMission" data-key="{{id}}" data-tooltip="{{name}}"><span
+        class="gc-mission-name">{{label}}</span></button>{{/if}}{{#if undated}}<span
+        class="sc2-chip gc-mission-undated">{{@root.t.undated}}</span>{{/if}}{{#if date}}<span
+        class="gc-mission-date">{{date}}</span>{{/if}}{{#if detail}}<span
+        class="gc-mission-detail{{#if toSettle}} gc-tag-warn{{/if}}">{{detail}}</span>{{/if}}</div>
+      <div role="gridcell" class="gc-mission-tools">{{#if deleted}}<button type="button" data-action="restoreMission"
+        data-key="{{id}}">{{@root.t.restore}}</button>{{else}}<button type="button" class="gc-row-menu" data-row-menu
+        data-action="missionMenu" data-key="{{id}}" aria-haspopup="menu" aria-label="{{name}}: {{@root.t.menu}}"
+        data-tooltip="{{@root.t.menu}}"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>{{/if}}</div>
+    </div>{{/if}}{{/each}}</div>{{/if}}
+  {{#if more}}<p class="controls gc-campaign-more"><button type="button" data-action="morePlanned">{{more}}</button></p>{{/if}}
+  {{#if pager}}<p class="controls gc-campaign-pages"><button type="button" data-action="missionsPage" data-page="{{pager.previousPage}}"
+    {{#unless pager.hasPrevious}} disabled{{/unless}}>{{@root.t.previous}}</button><span class="gc-note"
+    role="status">{{pager.pageLabel}}</span><button type="button" data-action="missionsPage" data-page="{{pager.nextPage}}"
+    {{#unless pager.hasNext}} disabled{{/unless}}>{{@root.t.next}}</button></p>{{/if}}
+  {{#if fold}}</details>{{/if}}
+  {{/each}}
+</details>
+<details class="gc-section gc-campaign-seasons" data-section="seasons">
+  <summary><span class="gc-section-title">{{t.seasons}}</span></summary>
+  <div role="grid" class="gc-mission-grid gc-season-grid" aria-label="{{t.seasonsGrid}}" data-grid="seasons">{{#each seasonList}}
+    <div role="row" class="gc-mission-row" data-key="{{id}}" data-name="{{name}}">
+      <div role="gridcell" class="gc-mission-main"><b class="gc-mission-name">{{name}}</b>{{#if inForce}}<span
+        class="sc2-chip gc-state-chip" data-state="active">{{inForceLabel}}</span>{{/if}}{{#if year}}<span
+        class="gc-mission-date">{{year}}</span>{{/if}}<span class="gc-mission-detail" data-tooltip="{{qualities}} · {{missions}}">{{qualities}} · {{missions}}</span></div>
+    </div>{{/each}}</div>
+</details>
