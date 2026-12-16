@@ -169,6 +169,24 @@
 .gc-console-dialog .gc-next-scene [hidden] {
   display: none;
 }
+/* "What happened": one line, the field takes what the caption leaves (plan 19.2). */
+.gc-shell .gc-play-happened > label,
+.gc-console-dialog .gc-next-happened {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gc-shell .gc-play-happened > label {
+  flex: 1 1 0;
+}
+:is(.gc-shell .gc-play-happened, .gc-console-dialog .gc-next-happened) input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+}
+.gc-console-dialog .gc-next-happened {
+  margin-top: 6px;
+}
 .gc-console-dialog .gc-next-title {
   display: flex;
   align-items: center;
@@ -198,4 +216,18 @@
   height: 28px;
   padding: 0 8px;
   line-height: 26px;
+}
+/* "+ Add what happened here": the kind takes its own width, the line what is left, Add its label (plan 19.3). */
+.gc-shell .gc-play-add-happened {
+  gap: 6px;
+}
+.gc-shell .gc-play-add-happened select {
+  flex: 0 0 auto;
+  width: auto;
+  height: 28px;
+}
+.gc-shell .gc-play-add-happened input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
 }

@@ -15,6 +15,9 @@
     <button type="button" class="sc2-action" data-action="viewStoryMap" data-id="{{storyMap.id}}">{{t.viewMap}}</button>{{/unless}}{{#unless storyMap.active}}
     <button type="button" class="sc2-action" data-action="activateStoryMap" data-id="{{storyMap.id}}"
       data-tooltip="{{t.activateHint}}">{{t.activate}}</button>{{/unless}}{{/unless}}</p>{{/if}}
+  {{#if happened}}<p class="gc-play-line gc-play-happened"><label class="gc-play-text"><span class="sc2-caption">{{t.happened}}</span>
+    <input type="text" name="storySceneNote" data-sc2-enter-own data-scene-id="{{happened.sceneId}}" value="{{happened.value}}"
+      data-run="{{happened.run}}" data-play="{{happened.play}}" maxlength="2000" placeholder="{{t.happenedHint}}"{{#if readOnly}} disabled{{/if}}></label></p>{{/if}}
   {{#if onMap}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{t.onMap}} {{onMap}}"><span class="sc2-caption">{{t.onMap}}</span> {{onMap}}</span></p>{{/if}}
   {{#if intel}}
   {{#each intel.handouts}}<p class="gc-play-line"><span class="gc-play-text">{{text}}{{#if shown}} <span class="gc-note">{{shown}}</span>{{/if}}</span>
@@ -35,10 +38,18 @@
   {{{stakeHtml}}}
   {{#if stake.more}}<p class="gc-play-line gc-note"><button type="button" class="sc2-action" data-action="allAtStake"
     data-focus-key="stake-more">{{stake.more}}</button></p>{{/if}}
+  {{#if addHappened}}<p class="gc-play-line gc-quick-add gc-play-add-happened">
+    <select name="addHappenedKind" aria-label="{{t.addHappenedKind}}">{{#each addHappened.kinds}}
+      <option value="{{value}}"{{#if chosen}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+    <input type="text" name="addHappened" data-sc2-enter-own data-scene-id="{{addHappened.sceneId}}"
+      data-run="{{addHappened.run}}" data-play="{{addHappened.play}}" maxlength="120" data-focus-key="add-happened"
+      aria-label="{{t.addHappened}}" placeholder="{{addHappened.placeholder}}">
+    <button type="button" class="sc2-action" data-action="addHappenedHere"
+      data-tooltip="{{t.addHappened}}">{{t.add}}</button></p>{{/if}}
   {{#if events}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{events}}">{{events}}</span>
     <button type="button" class="sc2-action" data-action="spendDice" data-focus-key="event-spend">{{t.spend}}</button></p>{{/if}}
   {{#if lastLine}}<p class="gc-play-line"><span class="gc-play-text">{{lastLine}}</span>
-    <button type="button" class="sc2-action" data-action="endMission" data-focus-key="last-end"
+    <button type="button" class="sc2-action" data-action="endMissionFromPlay" data-focus-key="last-end"
       data-tooltip="{{endTooltip}}">{{t.endMission}}</button></p>{{/if}}
   {{/if}}
   {{#if ended}}<p class="gc-play-line gc-note"><span>{{ended.note}}</span></p>{{/if}}
@@ -51,7 +62,9 @@
 <p class="controls gc-play-main">{{#if beginSessionMain}}
   <button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button>{{/if}}
   <button type="button"{{#if nextPrimary}} class="gc-primary"{{/if}} data-action="nextStoryScene" data-tooltip="{{next.tooltip}}"
-    aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button></p>
+    data-run="{{next.run}}" data-from="{{next.from}}" data-from-play="{{next.fromPlay}}" data-to="{{next.to}}"
+    aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button>
+  <button type="button" data-action="chooseNextStoryScene" data-tooltip="{{t.chooseHint}}">{{t.chooseNext}}</button></p>
 {{/if}}
 {{/if}}
 {{#unless inFight}}{{#if none}}{{#if beginSessionMain}}

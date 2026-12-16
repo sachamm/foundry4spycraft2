@@ -824,5 +824,7 @@ test("a failed critical objective is charged to an agent once, however many GCs 
   const first = END_OPS.addInfractions.apply({ inPlay: true, record }, { rows: [row] });
   assert.equal(first.record.infractions.length, (record.infractions ?? []).length + 1);
   const again = END_OPS.addInfractions.apply({ inPlay: true, record: { ...record, ...first.record } }, { rows: [row] });
-  assert.deepEqual(again.result, { changed: false });
+  assert.deepEqual(again.result, { changed: false, accepted: [] });
+  // The first names the rows it kept, so the caller takes back a deduction the op turned away.
+  assert.deepEqual(first.result.accepted, [row.id]);
 });

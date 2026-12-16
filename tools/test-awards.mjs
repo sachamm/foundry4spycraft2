@@ -257,6 +257,26 @@ test("a mission settled late books under its own period, and the mission running
     actor.settleMissionXP({ baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true }),
     /already settled/
   );
+  // Settle again names the one settlement it replaces: it is not reopened first, and pays only the difference.
+  const kept = actor.system.missionXPRewards.old,
+    beforeAgain = actor.system.xp;
+  await assert.rejects(
+    actor.settleMissionXP({
+      settlement: { ...late.settlement, resettle: "another" },
+      baseXP: 400,
+      missionCompleteConfirmed: true
+    }),
+    /already settled/
+  );
+  assert.equal(kept.reopened ?? false, false);
+  await actor.settleMissionXP({
+    settlement: { ...late.settlement, baseXP: 400, resettle: kept.settlementId },
+    missionCompleteConfirmed: true
+  });
+  const again = actor.system.missionXPRewards.old;
+  assert.equal(again.baseXP, 400);
+  assert.notEqual(again.settlementId, kept.settlementId);
+  assert.equal(actor.system.xp - beforeAgain, again.totalXP - kept.totalXP);
 });
 test("settlement applies the p.440 total once, records its components and excludes later awards until a new mission", async () => {
   reset();

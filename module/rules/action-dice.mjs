@@ -276,7 +276,8 @@ export function missionXPPlan(
     actorUuid = system.actorUuid,
     additionalExcludesCrossroads = false,
     at = 0,
-    triumph = false
+    triumph = false,
+    resettle = null
   } = {}
 ) {
   const level = system.level ?? 0;
@@ -294,7 +295,10 @@ export function missionXPPlan(
     throw new Refusal(loc`Record the source of additional post-multiplier XP.`);
   const key = encodeURIComponent(String(mission)).replaceAll(".", "%2E");
   const previous = system.missionXPRewards?.[key] ?? null;
-  if (previous && !previous.reopened) throw new Refusal(loc`This mission’s XP was already settled.`);
+  // `resettle` (Wrap-up's Settle again): that one settlement settles again without being reopened first, so a
+  // cancelled or lost prompt leaves nothing reopened.
+  if (previous && !previous.reopened && !(resettle && previous.settlementId === resettle))
+    throw new Refusal(loc`This mission’s XP was already settled.`);
   const count = system.actionDieAwards?.[key]?.count ?? 0;
   if (!Number.isSafeInteger(count) || count < 0) throw new Refusal(loc`Review the mission’s action-die award ledger.`);
   const crossroads = crossroadsMissionXPPolicy(system, { mission, actorUuid });
