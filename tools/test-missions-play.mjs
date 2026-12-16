@@ -110,7 +110,7 @@ test("the panel of an Active mission: title, map, tokens, At stake within the ro
   assert.equal(panel.next.label, "Next story scene: Cellar (3)");
   assert.equal(panel.stake.all, "All at stake (6)");
   // Six rows, three flexible rows left after What happened and Not placed: two shown and "+4 more".
-  assert.deepEqual(panel.happened, { sceneId: "a2", value: "" });
+  assert.deepEqual(panel.happened, { sceneId: "a2", value: "", run: ":", play: "" });
   assert.equal(panel.stake.rows.length, FLEXIBLE_ROWS - 3);
   assert.equal(panel.stake.more, "+4 more");
   const alarm = allAtStake(mission(), "a2").find(row => row.key === "sec1");

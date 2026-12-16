@@ -17,6 +17,7 @@ import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
+import { missionRun } from "../../plans/closing.mjs";
 import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
 import {
   dramaticCost,
@@ -123,6 +124,20 @@ function wire(root, plan) {
   refresh({ chosen: true });
 }
 
+/**
+ * The map the GC chose the story scene from (the map menu on its second map, say) is the one offered for it, while
+ * that map is still linked to it; otherwise the plan's own first map stands.
+ */
+function withChosenMap(plan, record, storySceneId, mapId) {
+  if (!mapId || !storySceneId || !(record?.storyScenes?.[storySceneId]?.maps ?? []).includes(mapId)) return plan;
+  const name = game.scenes?.get(mapId)?.name;
+  if (!name || !plan.choices) return plan;
+  return {
+    ...plan,
+    choices: plan.choices.map(choice => (choice.id === storySceneId ? { ...choice, map: { id: mapId, name } } : choice))
+  };
+}
+
 /** What the GC chose, read from the dialog's form. */
 function readChoices(form, plan) {
   const data = new FormData(form);
@@ -147,14 +162,14 @@ function readChoices(form, plan) {
  * Open Next story scene. `storySceneId` chooses that story scene instead of the planned next one (the map menu and
  * the map line). Resolves to the operation's result, or null when the GC cancels or the dialog may not open.
  */
-export async function openNextStoryScene({ storySceneId = null } = {}) {
+export async function openNextStoryScene({ storySceneId = null, mapId = null } = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
   let message = null;
   for (;;) {
     const record = getMission(),
       world = planWorld(),
-      plan = nextStoryScenePlan(record, world);
+      plan = withChosenMap(nextStoryScenePlan(record, world), record, storySceneId, mapId);
     if (plan.refuse) return refuse(plan.refuse);
     const digest = nextStorySceneDigest(record, world.sceneState);
     const first = plan.choices.find(choice => choice.id === storySceneId) ?? plan.choices[0] ?? null;
@@ -166,7 +181,8 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
       clockSteps: steps.map(step => ({ ...step, chosen: step.seconds === HOUR })),
       t: labels()
     });
-    let endMission = false;
+    let endMission = false,
+      endNote = null;
     const choices = await consoleDialog("input", {
       window: { title: loc`Next story scene` },
       rejectClose: false,
@@ -189,6 +205,7 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         });
         root.querySelector("[data-next-end]")?.addEventListener("click", () => {
           endMission = true;
+          endNote = root.querySelector('[name="note"]')?.value ?? null;
           dialog.close();
         });
         // Enter confirms: the keyboard starts on the filled button (5.1).
@@ -197,6 +214,16 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
     });
     // End mission is its own view's action (it need not have a button on screen, as with no planned story scene).
     if (endMission) {
+      // What happened in the last story scene, typed here, is saved before the mission ends.
+      if (plan.ending && endNote !== null && endNote !== (plan.ending.happened ?? "")) {
+        const saved = await missionOp("setStorySceneNote", {
+          sceneId: plan.ending.id,
+          note: endNote,
+          run: missionRun(record),
+          play: record.storyScenes?.[plan.ending.id]?.played?.play ?? ""
+        });
+        if (!saved.ok) return refuse(saved.message ?? loc`That note could not be saved.`);
+      }
       const end = consoleAction("endMission");
       return end ? end(null, null, ui.gc) : refuse(loc`End mission is not available in this console yet.`);
     }

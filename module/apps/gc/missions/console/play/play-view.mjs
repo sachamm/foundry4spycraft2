@@ -9,7 +9,14 @@
  */
 import { countNoun, loc } from "../../../../../i18n.mjs";
 import { missionState } from "../../record.mjs";
-import { atStake, stateWord, storySceneInPlay, storySceneLabel, storySceneLong } from "../../plans/closing.mjs";
+import {
+  atStake,
+  missionRun,
+  stateWord,
+  storySceneInPlay,
+  storySceneLabel,
+  storySceneLong
+} from "../../plans/closing.mjs";
 import { numberedStoryScenes } from "../shell-view.mjs";
 import { nextExtraTitle } from "../../plans/next-story-scene.mjs";
 
@@ -143,7 +150,13 @@ export function playPanel(record, world = {}) {
   // The GC's own words for the story scene being played (the quick, narrated way to keep a record): one line, taken
   // from At stake's rows. The Intel Phase has its briefing rows instead.
   if (scene?.played) {
-    panel.happened = { sceneId, value: typeof scene.played.note === "string" ? scene.played.note : "" };
+    panel.happened = {
+      sceneId,
+      value: typeof scene.played.note === "string" ? scene.played.note : "",
+      // The play the line belongs to: a note typed for it is never saved into a later run or play of the scene.
+      run: missionRun(record),
+      play: scene.played.play ?? ""
+    };
     flexible -= 1;
   }
   if (world.notPlaced?.length) {

@@ -405,6 +405,12 @@ test("the panel's What happened line is saved on a played story scene; an Undo r
     undefined
   );
   assert.throws(() => storySceneNoteChanges(record, { sceneId: "a4", note: "x" }), /has not been played/);
+  // A note typed for one play of the story scene is refused once the scene was taken back and played again.
+  const play = record.storyScenes.a2.played.play ?? "";
+  const run = `${record.recordId ?? ""}:${record.startedAt ?? ""}`;
+  assert.ok(storySceneNoteChanges(record, { sceneId: "a2", note: "x", run, play }));
+  assert.throws(() => storySceneNoteChanges(record, { sceneId: "a2", note: "x", run, play: "other" }), /played again/);
+  assert.throws(() => storySceneNoteChanges(record, { sceneId: "a2", note: "x", run: "r:0", play }), /played again/);
 
   const { server, ran, engine } = world();
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));

@@ -20,7 +20,7 @@ import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
-import { countHereState, shownKey, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
+import { countHereState, missionRun, shownKey, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
 import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
@@ -391,6 +391,9 @@ export async function openPlayedStoryScene({ storySceneId, journalId = null }) {
   if (!first.record?.storyScenes?.[storySceneId]?.played)
     return refuse(loc`That story scene has not been played, so nothing can be counted in it.`);
   const filed = missionState(first.record) === "filed";
+  // The run and play shown: an open dialog never changes a story scene taken back and played again since.
+  const run = missionRun(first.record);
+  const play = first.record.storyScenes[storySceneId].played.play ?? "";
   return openAllAtStake({
     title: loc`At stake: ${storySceneLong(first.record, storySceneId)}`,
     intro: filed
@@ -404,6 +407,8 @@ export async function openPlayedStoryScene({ storySceneId, journalId = null }) {
       const result = await missionOp("setRowState", {
         ...(first.journalId ? { journalId: first.journalId } : {}),
         sceneId: storySceneId,
+        run,
+        play,
         kind,
         key,
         state: state ?? countHereState(kind)
@@ -418,10 +423,11 @@ registerConsoleActions("playedStoryScene", {
     openPlayedStoryScene({ storySceneId: target?.dataset?.storySceneId, journalId: target?.dataset?.journalId || null })
 });
 
-/** Open Next story scene (Choose…, the map menu, the map line). */
-export async function goToNextStoryScene({ storySceneId = null } = {}) {
+/** Open Next story scene (Choose…, the map menu, the map line). `mapId`: the map the GC chose it from. */
+export async function goToNextStoryScene({ storySceneId = null, mapId = null } = {}) {
+  await saveNoteDraft();
   await flushWrites();
-  return openNextStoryScene({ storySceneId });
+  return openNextStoryScene({ storySceneId, mapId });
 }
 
 /**
@@ -429,16 +435,17 @@ export async function goToNextStoryScene({ storySceneId = null } = {}) {
  * opens Next story scene with that story scene chosen, only while that mission is the one in play (story scene ids
  * are unique only within a mission).
  */
-export function goToStorySceneFromMap({ missionId = null, storySceneId = null } = {}) {
+export function goToStorySceneFromMap({ missionId = null, storySceneId = null, sceneId = null } = {}) {
   const inPlay = game.settings.get("spycraft2", "mission")?.missionId ?? null;
   const record = getMission();
   if (!missionId || missionId !== inPlay || missionState(record) !== "active")
     return refuse(loc`That map belongs to a mission that is not in play.`);
-  return goToNextStoryScene({ storySceneId });
+  return goToNextStoryScene({ storySceneId, mapId: sceneId });
 }
 
 /** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
 async function goOnToNextStoryScene() {
+  await saveNoteDraft();
   await flushWrites();
   return quickNextStoryScene();
 }
@@ -449,15 +456,27 @@ async function goOnToNextStoryScene() {
  */
 const noteDrafts = new Map();
 const noteDraftKey = input =>
-  `${game.settings.get("spycraft2", "mission")?.missionId ?? ""}:${input.dataset.sceneId ?? ""}`;
+  `${game.settings.get("spycraft2", "mission")?.missionId ?? ""}:${input.dataset.sceneId ?? ""}@${input.dataset.run ?? ""}@${input.dataset.play ?? ""}`;
 
-/** The panel's "What happened" line: saved when the GC leaves the field, by the write path. */
-async function saveStorySceneNote(input) {
+/** Save the panel's What happened line before the story scene moves on, typed or put back after a redraw. */
+async function saveNoteDraft() {
+  for (const input of document.querySelectorAll('input[name="storySceneNote"]')) await saveStorySceneNote(input);
+}
+
+/** The panel's "What happened" line: saved when the GC leaves the field, by the write path, one save at a time. */
+const noteSaves = new WeakMap();
+function saveStorySceneNote(input) {
+  const saving = (noteSaves.get(input) ?? Promise.resolve()).then(() => writeStorySceneNote(input));
+  noteSaves.set(input, saving);
+  return saving;
+}
+async function writeStorySceneNote(input) {
   const sceneId = input.dataset.sceneId;
   const note = input.value;
   const key = noteDraftKey(input);
   if (!sceneId || note === input.defaultValue) return noteDrafts.delete(key);
-  const result = await missionOp("setStorySceneNote", { sceneId, note });
+  const { run, play } = input.dataset;
+  const result = await missionOp("setStorySceneNote", { sceneId, note, run, play });
   if (result.ok) {
     input.defaultValue = note;
     if (noteDrafts.get(key) === note) noteDrafts.delete(key);
@@ -551,6 +570,8 @@ registerConsoleView("play", {
     if (input && noteDrafts.has(noteDraftKey(input))) input.value = noteDrafts.get(noteDraftKey(input));
     input?.addEventListener("input", () => noteDrafts.set(noteDraftKey(input), input.value));
     input?.addEventListener("change", () => saveStorySceneNote(input));
+    // A draft put back after a redraw is not a change the field sees: leaving it saves it too.
+    input?.addEventListener("blur", () => saveStorySceneNote(input));
     // The line keeps its own Enter: it saves, and nothing else on the console runs.
     input?.addEventListener("keydown", event => {
       if (event.key !== "Enter") return;
