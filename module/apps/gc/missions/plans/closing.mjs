@@ -496,6 +496,24 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
 }
 
 /**
+ * The antagonist rows a fight's actors stand for, one actor at a time: the rows of the actor itself (its own or its
+ * base actor's uuid) first; the compendium source only for an actor that has none, so an NPC with its own row
+ * never also credits an ordinary type made from the same compendium entry. `actors`: `[{ own: [uuid], source }]`.
+ */
+export function actorRowKeys(antagonists, actors) {
+  const keys = new Set();
+  for (const { own = [], source = null } of actors ?? []) {
+    const mine = (antagonists ?? []).filter(entry => own.includes(entry.typeKey) || own.includes(entry.uuid));
+    const rows =
+      mine.length || !source
+        ? mine
+        : (antagonists ?? []).filter(entry => entry.typeKey === source || entry.uuid === source);
+    for (const entry of rows) keys.add(entry.key ?? entry.id);
+  }
+  return [...keys];
+}
+
+/**
  * The `ranDramatic` operation: a planned dramatic story scene begun without its dramatic state, made scripted dramatic
  * later from the GC dice tools, did run dramatic (p.435): its `played.ranDramatic` is set. Null when nothing changes
  * (not a planned dramatic story scene, not played, or already so).

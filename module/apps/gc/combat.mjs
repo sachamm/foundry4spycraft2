@@ -1451,9 +1451,11 @@ export function installFluidInitiativeHooks() {
     // 0 from the hand-off: nothing recorded, no mission in play, or a refused write. Marked met as before (a no-op
     // in the first two cases), and the GC is told, so no XP is lost.
     // The mission run the fight was in: when another starts meanwhile, nothing falls back onto it.
+    // And the story scene it was in (null: none), so a write that lands after a transition credits this one.
     const run = fightHandoff.run?.(),
-      epoch = missionEpoch();
-    return Promise.resolve(fightHandoff.faced(actors, undefined, run))
+      epoch = missionEpoch(),
+      sceneId = fightHandoff.scene?.() ?? null;
+    return Promise.resolve(fightHandoff.faced(actors, sceneId, run))
       .catch(() => 0)
       .then(async count => {
         if (count || missionEpoch() !== epoch || fightHandoff.run?.() !== run) return count;
@@ -2309,13 +2311,20 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     // Checked before every write: a mission started while one was being recorded gets none of the rest.
     const sameFight = () => missionEpoch() === foughtInRun && (!foughtRun || fightHandoff.run?.() === foughtRun);
     // Those recorded are handed off even when a later one fails, so none of them loses its Faced mark.
-    const recorded = [];
+    const recorded = [],
+      failed = [];
     for (const actor of picked) {
       if (!sameFight()) break;
-      const entry = await Promise.resolve(recordAntagonist(actor, { encountered: !viaScene })).catch(() => null);
-      if (entry) recorded.push(actor);
+      const entry = await Promise.resolve(recordAntagonist(actor, { encountered: !viaScene })).catch(() => failed);
+      if (entry === failed) failed.push(actor);
+      else if (entry) recorded.push(actor);
     }
     const count = recorded.length;
+    // Named, so the GC can add them by hand: the fight is gone and the offer will not come again for it.
+    if (failed.length)
+      ui.notifications.warn(
+        loc`These could not be added to mission XP: ${failed.map(actor => characterName(actor)).join(", ")}. Add them under Antagonists.`
+      );
     // Without a story scene they were recorded as met already: no hand-off, which could reach another mission.
     if (count && viaScene && missionsNextEnabled() && sameFight()) {
       const marked = await Promise.resolve(fightHandoff.added?.(recorded, foughtIn, foughtRun)).catch(() => 0);

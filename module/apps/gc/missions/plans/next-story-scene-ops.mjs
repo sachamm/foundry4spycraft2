@@ -39,7 +39,14 @@ import { damageSaveState } from "../../npc-damage-save.mjs";
 import { npcIsSpecial } from "../../../../rules/gc/npc-state.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getCampaign, getMission, getSceneState } from "../../state.mjs";
-import { facedChanges, missionRun, ranDramaticChanges, rowStateChanges, storySceneInPlay } from "./closing.mjs";
+import {
+  actorRowKeys,
+  facedChanges,
+  missionRun,
+  ranDramaticChanges,
+  rowStateChanges,
+  storySceneInPlay
+} from "./closing.mjs";
 import { missionState } from "../record.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
 import {
@@ -434,19 +441,13 @@ registerMissionEffect(
 
 /** The antagonist rows of the mission in play that these actors stand for (by actor, token source or compendium source). */
 function rowKeysOf(actors) {
-  const ids = new Set(
-    [...(actors ?? [])]
-      .filter(Boolean)
-      .flatMap(actor => [
-        actor.uuid,
-        actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid,
-        actor._stats?.compendiumSource ?? actor.baseActor?._stats?.compendiumSource ?? null
-      ])
-      .filter(Boolean)
+  return actorRowKeys(
+    getMission().antagonists,
+    [...(actors ?? [])].filter(Boolean).map(actor => ({
+      own: [actor.uuid, actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid],
+      source: actor._stats?.compendiumSource ?? actor.baseActor?._stats?.compendiumSource ?? null
+    }))
   );
-  return (getMission().antagonists ?? [])
-    .filter(entry => ids.has(entry.typeKey) || ids.has(entry.uuid))
-    .map(entry => entry.key ?? entry.id);
 }
 /** Mark NPCs met in a fight; nothing is sent when no row would change. */
 /** How many NPCs are Faced as asked: all of them when nothing was left to change, 0 when the write failed. */
@@ -467,7 +468,9 @@ async function markFaced(actors, { list = false, sceneId, run } = {}) {
   return result.ok ? keys.length : 0;
 }
 // A placing names the story scene it read before joining, so a late write cannot credit another one.
-fightHandoff.faced = (actors, sceneId, run) => markFaced(actors, { ...(sceneId ? { sceneId } : {}), run });
+// `sceneId` null (no story scene was being played) is kept as asked: the write never picks up a later one.
+fightHandoff.faced = (actors, sceneId, run) =>
+  markFaced(actors, { ...(sceneId !== undefined ? { sceneId } : {}), run });
 // When the story scene the fight was in is no longer played, the NPCs are still marked met, but 0 is returned so
 // the caller tells the GC that no story scene took them.
 fightHandoff.added = async (actors, sceneId, run) => {
