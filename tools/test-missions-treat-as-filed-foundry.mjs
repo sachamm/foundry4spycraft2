@@ -1,0 +1,196 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+/* "Treat as a filed mission…" bound to Foundry (module/apps/gc/missions/treat-as-filed.mjs), against a stand-in. */
+const clone = value => (value === undefined ? undefined : structuredClone(value));
+const hooks = {};
+const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
+const collection = () => {
+  const map = new Map();
+  return Object.assign(map, { [Symbol.iterator]: () => map.values() });
+};
+const journals = collection();
+const folders = Object.assign(collection(), { _expanded: {} });
+const scenes = collection();
+const users = new Map([["ana", { id: "ana", active: true, isGM: true, name: "Ana" }]]);
+let ids = 0;
+const confirms = [];
+let confirmAnswer = true;
+let whileAsking = null;
+let whileCreating = null;
+const blockedScenes = new Set();
+const blockedFolders = new Set();
+
+function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1)}`) {
+  const doc = {
+    id,
+    uuid: `Folder.${id}`,
+    name,
+    type,
+    flags,
+    parentId: folder,
+    get folder() {
+      return folders.get(doc.parentId) ?? null;
+    },
+    async delete() {
+      folders.delete(id);
+    },
+    async update(change) {
+      if (blockedFolders.has(id)) return undefined;
+      if ("folder" in change) doc.parentId = change.folder;
+      if ("name" in change) doc.name = change.name;
+      return doc;
+    }
+  };
+  folders.set(id, doc);
+  return doc;
+}
+function journalDoc(id, name, record, createdTime = 0) {
+  const doc = {
+    id,
+    name,
+    folder: null,
+    pages: [],
+    ownership: { default: 0 },
+    _stats: { createdTime },
+    flags: record ? { spycraft2: { mission: record } } : {},
+    async createEmbeddedDocuments(_name, data) {
+      doc.pages.push(...data.map(page => ({ ownership: {}, ...clone(page), id: page._id ?? `p${(ids += 1)}` })));
+    },
+    async updateEmbeddedDocuments(_name, updates) {
+      for (const { _id, ...change } of updates) Object.assign(doc.pages.find(page => page.id === _id) ?? {}, change);
+    },
+    async deleteEmbeddedDocuments(_name, ids) {
+      doc.pages = doc.pages.filter(page => !ids.includes(page.id));
+    },
+    async update(change, options = {}) {
+      hooks.preUpdateJournalEntry?.forEach(fn => fn(doc, change, options, "ana"));
+      for (const [key, value] of Object.entries(change)) {
+        if (key === "name") doc.name = value;
+        else if (key === "flags.spycraft2.==mission") (doc.flags.spycraft2 ??= {}).mission = clone(value);
+        else if (key === "ownership") doc.ownership = value;
+        else throw new RangeError(`unexpected update key ${key}`);
+      }
+      hooks.updateJournalEntry?.forEach(fn => fn(doc, change, options, "ana"));
+      return doc;
+    }
+  };
+  journals.set(id, doc);
+  return doc;
+}
+
+class SceneDirectory {}
+class ActorDirectory {}
+globalThis.HTMLElement = class {};
+globalThis.CONST = { FOLDER_MAX_DEPTH: 4 };
+globalThis.foundry = {
+  utils: {
+    deepClone: clone,
+    randomID: () => `r${(ids += 1)}`,
+    escapeHTML: text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  },
+  applications: {
+    sidebar: { tabs: { SceneDirectory, ActorDirectory } },
+    api: {
+      DialogV2: {
+        confirm: async options => (confirms.push(options.content), await whileAsking?.(), confirmAnswer),
+        prompt: async () => true,
+        input: async () => null
+      }
+    }
+  },
+  documents: {
+    Folder: {
+      implementation: {
+        create: async data => (await whileCreating?.(data), folderDoc(data)),
+        async updateDocuments(updates) {
+          for (const { _id, folder } of updates) await folders.get(_id).update({ folder });
+        }
+      }
+    },
+    Scene: {
+      implementation: {
+        async updateDocuments(updates) {
+          for (const { _id, folder } of updates) if (!blockedScenes.has(_id)) scenes.get(_id).folderId = folder;
+        },
+        createDialog: async data => ({ created: data })
+      }
+    }
+  }
+};
+globalThis.CONFIG = { queries: {} };
+globalThis.Hooks = {
+  on: (name, fn) => (hooks[name] ??= []).push(fn),
+  once: (name, fn) => (hooks[name] ??= []).push(fn),
+  callAll: (name, ...args) => hooks[name]?.forEach(fn => fn(...args))
+};
+globalThis.ui = { notifications: { warn() {}, error() {}, info() {} } };
+globalThis.game = {
+  user: users.get("ana"),
+  users: Object.assign(users, { activeGM: users.get("ana") }),
+  time: { serverTime: 5000 },
+  journal: journals,
+  folders,
+  scenes,
+  actors: new Map([["guard", { id: "guard", uuid: "Actor.guard", name: "Dock guard", type: "npc" }]]),
+  i18n: { has: () => false, localize: key => key, format: key => key },
+  settings: {
+    get(scope, key) {
+      if (!(key in settings)) throw new RangeError(`"${key}" is not a registered setting`);
+      return settings[key];
+    },
+    async set(scope, key, value) {
+      settings[key] = clone(value);
+      hooks.updateSetting?.forEach(fn => fn({ key: `${scope}.${key}` }));
+    }
+  }
+};
+
+const { registerMissionOps } = await import("../module/apps/gc/missions/ops.mjs");
+const { completeMissionRecord } = await import("../module/apps/gc/missions/record.mjs");
+const filed = await import("../module/apps/gc/missions/treat-as-filed.mjs");
+registerMissionOps();
+filed.registerTreatAsFiled();
+class JournalDirectory {}
+foundry.applications.sidebar.tabs.JournalDirectory = JournalDirectory;
+const recordOf = id => journals.get(id).flags.spycraft2?.mission ?? null;
+const target = id => Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: id } }) });
+const menu = () => {
+  const entries = [];
+  hooks.getJournalEntryContextOptions.forEach(fn => fn(new JournalDirectory(), entries));
+  return entries;
+};
+
+test("the Journal menu offers the entry for a plain world journal only, and only with the switch on", () => {
+  journalDoc("note", "Cold Lantern", null, 20);
+  journalDoc("pm", "Paper Moon", { ...completeMissionRecord({ name: "Paper Moon" }), playedOrder: 1 });
+  const others = [];
+  hooks.getJournalEntryContextOptions.forEach(fn => fn({}, others));
+  assert.deepEqual(others, [], "only the Journal directory gets the entry");
+  const [entry] = menu();
+  assert.equal(entry.name, "Treat as a filed mission…");
+  assert.equal(Boolean(entry.condition(target("note"))), false, "switch off");
+  settings.missionsNext = true;
+  assert.equal(Boolean(entry.condition(target("note"))), true);
+  assert.equal(Boolean(entry.condition(target("pm"))), false, "already a mission");
+  assert.equal(Boolean(entry.condition(target("gone"))), false);
+});
+
+test("treating an entry as filed asks once, then gives it a filed record placed in the played order", async () => {
+  confirmAnswer = false;
+  assert.equal(await filed.treatAsFiled("note"), false);
+  assert.equal(recordOf("note"), null, "Cancel changes nothing");
+  assert.match(confirms.at(-1), /Cold Lantern becomes a filed mission, the first one played\./);
+  confirmAnswer = true;
+  assert.equal(await filed.treatAsFiled("note"), true);
+  const record = recordOf("note");
+  assert.deepEqual([record.state, record.legacy, record.playedOrder, record.name], ["filed", true, 1, "Cold Lantern"]);
+  assert.equal(typeof record.recordId, "string");
+  assert.equal(recordOf("pm").playedOrder, 2, "an old record goes before the missions played with the console");
+  assert.deepEqual(
+    journals.get("note").pages.map(page => page.type),
+    ["mission"],
+    "it gets its Mission summary"
+  );
+  assert.equal(await filed.treatAsFiled("note"), false, "a mission is not offered again");
+});

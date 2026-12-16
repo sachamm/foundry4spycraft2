@@ -1,0 +1,57 @@
+/**
+ * "Treat as a filed mission…" without Foundry (docs/design/gc-console.md 4.5, migration step 6): the operation's
+ * changes and the question's line. `treat-as-filed.mjs` binds them to the world; the Node tests call them directly.
+ */
+import { loc } from "../../../i18n.mjs";
+import { Refusal } from "../../../error-notices.mjs";
+import { legacyInsertPlan, legacyRecord } from "./migrate.mjs";
+import { newMissionSeasonId } from "./seasons.mjs";
+
+const whole = value => Number.isInteger(value) && value > 0;
+
+/** The played missions as `legacyInsertPlan` reads them, deleted ones too (their numbers stay unique if restored). */
+const playedRecords = journals =>
+  (journals ?? [])
+    .filter(journal => whole(journal.record?.playedOrder))
+    .map(journal => ({
+      id: journal.id,
+      playedOrder: journal.record.playedOrder,
+      legacy: Boolean(journal.record.legacy),
+      date: journal.record.date ?? null,
+      createdTime: journal.createdTime ?? 0
+    }));
+
+/**
+ * What the operation writes (pure): the whole record given to the entry, and the played number of every mission at
+ * or after its place raised by one.
+ * @param {object} current  the lead's snapshot: `target` (the plain journal), `journals`, `seasons`, `campaign`
+ * @param {{ recordId: string, date?: object|null }} args
+ */
+export function treatAsFiledChanges(current, { recordId, date = null }) {
+  const target = current.target;
+  // Refusals that protect data only: the entry is gone, or something made it a mission meanwhile.
+  if (!target) throw new Refusal(loc`That journal is gone, or it already holds a mission.`);
+  const { playedOrder, shifts } = legacyInsertPlan(playedRecords(current.journals), {
+    date,
+    createdTime: target.createdTime ?? 0
+  });
+  const seasonId = newMissionSeasonId({ seasons: current.seasons, campaign: current.campaign });
+  const record = {
+    ...legacyRecord({ name: target.name ?? "", seasonId, playedOrder, recordId }),
+    ...(date ? { date } : {})
+  };
+  const journals = { [target.id]: { record, give: true } };
+  for (const shift of shifts) journals[shift.id] = { record: { playedOrder: shift.playedOrder } };
+  return { journals, result: { playedOrder } };
+}
+
+/** The line the question shows: where the entry lands among the played missions. */
+export function treatAsFiledLine(name, journals, createdTime) {
+  const played = playedRecords(journals);
+  const { playedOrder } = legacyInsertPlan(played, { createdTime: createdTime ?? 0 });
+  const before = played.find(record => record.playedOrder === playedOrder - 1);
+  const named = before ? journals.find(journal => journal.id === before.id)?.name : null;
+  return named
+    ? loc`${name} becomes a filed mission, played after ${named}. You can date it and move it in the played order later.`
+    : loc`${name} becomes a filed mission, the first one played. You can date it and move it in the played order later.`;
+}

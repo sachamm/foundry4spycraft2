@@ -1,0 +1,92 @@
+/**
+ * The Journal directory's "Treat as a filed mission…" (docs/design/gc-console.md 4.5, migration step 6): a plain
+ * journal entry, such as an old mission write-up kept outside the "Mission records" folder, becomes a filed mission.
+ * Its record is the one migration gives an old filed record (`legacyRecord`), placed among the played missions by
+ * `legacyInsertPlan` without reordering the others. Nothing here runs unless `spycraft2.missionsNext` is on.
+ *
+ * The rules are in `treat-as-filed-core.mjs`.
+ *
+ * Operation (run with `missionOp`): treatAsFiled { journalId, recordId, date? }
+ *   `recordId` is made by the sender, so the operation stays the same when the lead repairs it.
+ */
+import { loc } from "../../../i18n.mjs";
+import { systemDialog } from "../../dialog-theme.mjs";
+import { esc } from "../../../html.mjs";
+import { missionsNextEnabled } from "./gate.mjs";
+import { isWorldMissionJournal, missionJournals, missionRecordOf } from "./access.mjs";
+import { treatAsFiledChanges, treatAsFiledLine } from "./treat-as-filed-core.mjs";
+import { missionOp, registerMissionOp } from "./ops.mjs";
+import { ensureOwnership } from "./ownership.mjs";
+import { ensureMissionPage } from "./summary-page/index.mjs";
+
+registerMissionOp("treatAsFiled", {
+  writes: ["mission", "journal"],
+  apply: treatAsFiledChanges
+});
+
+/** True for a world journal entry that is not a mission yet: the only kind the entry is offered for. */
+export function canTreatAsFiled(journal) {
+  if (!journal || journal.pack || journal.inCompendium || isWorldMissionJournal(journal)) return false;
+  return game.journal?.get?.(journal.id) === journal;
+}
+
+/** The menu entry's action: one question, then the operation, then the entry's pages and ownership as a mission's. */
+export async function treatAsFiled(journalId) {
+  const journal = game.journal?.get(journalId);
+  if (!canTreatAsFiled(journal)) return false;
+  const journals = missionJournals({ deleted: true }).map(entry => ({
+    id: entry.id,
+    name: entry.name,
+    deleted: !missionJournals().includes(entry),
+    createdTime: entry._stats?.createdTime ?? null,
+    record: missionRecordOf(entry)
+  }));
+  const yes = await systemDialog.confirm({
+    window: { title: loc`Treat as a filed mission` },
+    content: `<p>${esc(treatAsFiledLine(journal.name, journals, journal._stats?.createdTime))}</p>`,
+    yes: { label: loc`Treat as filed`, default: true },
+    no: { label: loc`Cancel` },
+    rejectClose: false
+  });
+  if (!yes) return false;
+  const result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });
+  if (!result.ok) {
+    if (result.message) ui.notifications?.warn(result.message);
+    return false;
+  }
+  // It gets its Mission summary (migration step 9; the lead GC makes it), then its pages keep what players could read
+  // before (step 7: an inheriting page takes the entry's level, the summary stays GC only).
+  await ensureMissionPage(journal, { ownership: "never" });
+  await ensureOwnership(journal, { inherit: "entry" });
+  ui.notifications?.info(loc`${journal.name} is now a filed mission.`);
+  return true;
+}
+
+const elementOf = target => (target instanceof HTMLElement ? target : (target?.[0] ?? null));
+const entryId = target => {
+  const element = elementOf(target)?.closest?.("[data-entry-id], [data-document-id]");
+  return element?.dataset.entryId ?? element?.dataset.documentId ?? null;
+};
+
+/** The Journal directory's entry. */
+export function journalMenuEntry() {
+  return {
+    name: loc`Treat as a filed mission…`,
+    icon: '<i class="fa-solid fa-box-archive"></i>',
+    condition: target =>
+      missionsNextEnabled() && Boolean(game.user?.isGM) && canTreatAsFiled(game.journal?.get(entryId(target))),
+    callback: target => {
+      const id = entryId(target);
+      if (id)
+        treatAsFiled(id).catch(error => console.error(loc`Field Agent's Handbook | Treat as a filed mission`, error));
+    }
+  };
+}
+
+/** Called once in `init`; the entry is offered only while the switch is on. */
+export function registerTreatAsFiled() {
+  Hooks.on("getJournalEntryContextOptions", (app, entries) => {
+    const Directory = foundry.applications?.sidebar?.tabs?.JournalDirectory;
+    if (Directory && app instanceof Directory) entries.push(journalMenuEntry());
+  });
+}
