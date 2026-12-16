@@ -206,7 +206,9 @@ export const SECTIONS = {
       await addObjectiveDialog({ missionId: app.missionId });
     },
     async prepEditObjective(event, target, app) {
-      const row = rowOf(app.missionId, "objectives", target.dataset.key);
+      // The mission this was opened on: the GC may pick another while the dialog is open.
+      const missionId = app.missionId,
+        row = rowOf(missionId, "objectives", target.dataset.key);
       if (!row) throw new Refusal(loc`That objective is no longer in the mission.`);
       const input = await formDialog(
         loc`Edit ${row.name}`,
@@ -216,7 +218,7 @@ export const SECTIONS = {
       );
       if (!input) return;
       await runPlanOp("updateObjective", {
-        journalId: app.missionId,
+        journalId: missionId,
         id: target.dataset.key,
         changes: {
           name: input.name,
@@ -231,14 +233,16 @@ export const SECTIONS = {
       await addAntagonistDialog({ missionId: app.missionId });
     },
     async prepEditAntagonist(event, target, app) {
-      const row = rowOf(app.missionId, "antagonists", target.dataset.key);
+      // The mission this was opened on: the GC may pick another while the dialog is open.
+      const missionId = app.missionId,
+        row = rowOf(missionId, "antagonists", target.dataset.key);
       if (!row) throw new Refusal(loc`That NPC is no longer among the mission's antagonists.`);
       const input = await formDialog(loc`Edit ${row.name}`, antagonistEditForm(row), loc`Save antagonist`, values =>
         String(values.name ?? "").trim() ? "" : loc`Name the antagonist.`
       );
       if (!input) return;
       await runPlanOp("updateAntagonist", {
-        journalId: app.missionId,
+        journalId: missionId,
         id: target.dataset.key,
         changes: { name: input.name, type: input.type, xp: Number(input.xp), full: !!input.full }
       });
@@ -249,7 +253,9 @@ export const SECTIONS = {
     },
     /** An "other" complication's name and XP; the other kinds are removed and added again. */
     async prepEditComplication(event, target, app) {
-      const row = rowOf(app.missionId, "otherComplications", target.dataset.key);
+      // The mission this was opened on: the GC may pick another while the dialog is open.
+      const missionId = app.missionId,
+        row = rowOf(missionId, "otherComplications", target.dataset.key);
       if (!row) throw new Refusal(loc`That complication is no longer in the mission.`);
       const input = await formDialog(
         loc`Edit ${row.name}`,
@@ -261,18 +267,20 @@ export const SECTIONS = {
       );
       if (!input) return;
       await runPlanOp("updateComplication", {
-        journalId: app.missionId,
+        journalId: missionId,
         key: target.dataset.key,
         changes: { name: input.name, xp: Number(input.xp) }
       });
     },
     /** A removed row leaves a line with Undo in its section. */
     async prepRemoveRow(event, target, app) {
-      const { list, key, name } = target.dataset;
-      const removed = await runPlanOp("removeRow", { journalId: app.missionId, list, key });
+      const { list, key, name } = target.dataset,
+        // Captured before the write: the GC may pick another mission while the lead GC answers.
+        missionId = app.missionId;
+      const removed = await runPlanOp("removeRow", { journalId: missionId, list, key });
       // A change the lead GC found already made answers with no result: then there is nothing to undo from here.
       if (!removed?.row) return;
-      kept(app).removed = { missionId: app.missionId, ...removed, name: name || loc`the row` };
+      kept(app).removed = { missionId, ...removed, name: name || loc`the row` };
       app.focusAfter?.('[data-action="prepUndoRow"]');
       app.announce(loc`Removed ${name || loc`the row`}.`);
     },

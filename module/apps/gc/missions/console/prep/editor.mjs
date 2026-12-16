@@ -689,9 +689,19 @@ function editorClass() {
       const doc = pageId ? journal?.pages.get(pageId) : await Promise.resolve(fromUuid(uuid)).catch(() => null);
       const pages = doc?.pages ? [...doc.pages] : doc ? [doc] : [];
       if (!pages.length) throw new Refusal(loc`That page is gone.`);
-      const { showToPlayers } = await import("../../ownership.mjs");
+      const { showToPlayers } = await import("../../ownership.mjs"),
+        { isWorldMissionJournal } = await import("../../access.mjs");
       let shown = 0;
-      for (const page of pages) if (await showToPlayers(page)) shown += 1;
+      for (const page of pages) {
+        // A mission journal's page follows the mission sharing rule (#481). A page of an ordinary world journal is
+        // shown as core's Show Players does (its own ownership only), so its sibling pages keep what they had.
+        if (isWorldMissionJournal(page.parent)) {
+          if (await showToPlayers(page)) shown += 1;
+        } else if (!page.pack && page.parent && !page.parent.pack) {
+          await game.journal.constructor.show(page, { force: true });
+          shown += 1;
+        }
+      }
       if (!shown) throw new Refusal(loc`${doc.name} could not be shown: it is not a journal page of this world.`);
       ui.notifications.info(loc`${doc.name} is shown to the players.`);
     }
