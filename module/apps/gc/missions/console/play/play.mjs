@@ -443,14 +443,25 @@ async function goOnToNextStoryScene() {
   return quickNextStoryScene();
 }
 
+/**
+ * What this GC has typed on the "What happened" line and not saved yet, by mission and story scene: another GC's
+ * write redraws the console, and the new line must keep the text rather than show the saved note again.
+ */
+const noteDrafts = new Map();
+const noteDraftKey = input =>
+  `${game.settings.get("spycraft2", "mission")?.missionId ?? ""}:${input.dataset.sceneId ?? ""}`;
+
 /** The panel's "What happened" line: saved when the GC leaves the field, by the write path. */
 async function saveStorySceneNote(input) {
   const sceneId = input.dataset.sceneId;
   const note = input.value;
-  if (!sceneId || note === input.defaultValue) return;
+  const key = noteDraftKey(input);
+  if (!sceneId || note === input.defaultValue) return noteDrafts.delete(key);
   const result = await missionOp("setStorySceneNote", { sceneId, note });
-  if (result.ok) input.defaultValue = note;
-  else refuse(result.message ?? loc`That note could not be saved.`);
+  if (result.ok) {
+    input.defaultValue = note;
+    if (noteDrafts.get(key) === note) noteDrafts.delete(key);
+  } else refuse(result.message ?? loc`That note could not be saved.`);
 }
 
 registerConsoleView("play", {
@@ -537,6 +548,8 @@ registerConsoleView("play", {
     applyConsoleButtonTips(element);
     explainUnavailableControls(element);
     const input = element.querySelector?.('input[name="storySceneNote"]');
+    if (input && noteDrafts.has(noteDraftKey(input))) input.value = noteDrafts.get(noteDraftKey(input));
+    input?.addEventListener("input", () => noteDrafts.set(noteDraftKey(input), input.value));
     input?.addEventListener("change", () => saveStorySceneNote(input));
     // The line keeps its own Enter: it saves, and nothing else on the console runs.
     input?.addEventListener("keydown", event => {
