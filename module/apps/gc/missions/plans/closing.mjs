@@ -537,14 +537,16 @@ export function storySceneNoteChanges(record, { sceneId, note } = {}) {
  */
 export function actorRowKeys(antagonists, actors) {
   const keys = new Set();
-  for (const { own = [], source = null } of actors ?? []) {
-    const mine = (antagonists ?? []).filter(entry => own.includes(entry.typeKey) || own.includes(entry.uuid));
-    const rows =
-      mine.length || !source
-        ? mine
-        : (antagonists ?? []).filter(entry => entry.typeKey === source || entry.uuid === source);
-    for (const entry of rows) keys.add(entry.key ?? entry.id);
-  }
+  const rowsOf = id => (antagonists ?? []).filter(entry => id && (entry.typeKey === id || entry.uuid === id));
+  // The most specific match wins: the actor's own uuid (an unlinked token's synthetic one), then its base actor's,
+  // then the compendium source.
+  for (const { own = [], source = null } of actors ?? [])
+    for (const id of [...own, source]) {
+      const rows = rowsOf(id);
+      if (!rows.length) continue;
+      for (const entry of rows) keys.add(entry.key ?? entry.id);
+      break;
+    }
   return [...keys];
 }
 

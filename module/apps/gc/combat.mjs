@@ -1445,6 +1445,8 @@ export function installFluidInitiativeHooks() {
   const faced = combatants => {
     if (!isLeadGM()) return false;
     const actors = [...combatants].map(combatant => game.actors?.get?.(combatant.actorId));
+    // The hand-off reads each combatant's own actor (an unlinked token's synthetic one has its own uuid and row).
+    const ownActors = [...combatants].map(combatant => combatant.actor ?? game.actors?.get?.(combatant.actorId));
     // GC Console plan 4.3: with the new missions the row is Faced in the story scene being played. Dark until the switch-over.
     if (!(missionsNextEnabled() && fightHandoff.faced))
       return Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
@@ -1455,7 +1457,7 @@ export function installFluidInitiativeHooks() {
     const run = fightHandoff.run?.(),
       epoch = missionEpoch(),
       sceneId = fightHandoff.scene?.() ?? null;
-    return Promise.resolve(fightHandoff.faced(actors, sceneId, run))
+    return Promise.resolve(fightHandoff.faced(ownActors, sceneId, run))
       .catch(() => 0)
       .then(async count => {
         if (count || missionEpoch() !== epoch || fightHandoff.run?.() !== run) return count;

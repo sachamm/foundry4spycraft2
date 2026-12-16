@@ -53,6 +53,10 @@ test("an NPC with its own row credits only that row, not a type made from the sa
   ];
   const boss = { own: ["Actor.boss"], source: "Compendium.npcs.guard" };
   assert.deepEqual(actorRowKeys(antagonists, [boss]), ["boss"]);
+  // An unlinked token's own actor (its synthetic uuid) finds the row recorded for that token.
+  const token = { key: "t1", uuid: "Scene.s.Token.t.Actor.boss", typeKey: "Scene.s.Token.t.Actor.boss" };
+  const own = { own: ["Scene.s.Token.t.Actor.boss", "Actor.boss"], source: null };
+  assert.deepEqual(actorRowKeys([...antagonists, token], [own]), ["t1"]);
   assert.deepEqual(actorRowKeys(antagonists, [{ own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), ["guard"]);
   assert.deepEqual(actorRowKeys(antagonists, [boss, { own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), [
     "boss",
@@ -69,6 +73,9 @@ test("a played story scene's count or dramatic run changing under the dialog ask
   const ran = structuredClone(record);
   ran.storyScenes.a1.played.ranDramatic = true;
   assert.notEqual(digestOf(nextStorySceneLines(ran, playing)), before);
+  const bypassed = structuredClone(record);
+  bypassed.storyScenes.a1.dramaticBypassed = true;
+  assert.notEqual(digestOf(nextStorySceneLines(bypassed, playing)), before);
   // A scripted dramatic mark asked for in another run is refused.
   record.storyScenes.a3 = { ...record.storyScenes.a3, kind: "dramatic", played: { ...begun(4), ranDramatic: false } };
   const args = { sceneId: "a3", run: "other:1" };
