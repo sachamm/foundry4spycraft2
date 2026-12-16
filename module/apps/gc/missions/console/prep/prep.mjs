@@ -24,28 +24,26 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
-import { missionOp, registerMissionOp } from "../../ops.mjs";
+import { registerMissionOp } from "../../ops.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { openStoryScene, refreshStorySceneEditors } from "./editor.mjs";
 import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
+import { ROW_OPS } from "./rows.mjs";
+import { runPlanOp } from "./run.mjs";
 import { missionXPRows, prepWorld } from "./world.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
 const QUICK_ADD = 'input[name="prepNewStoryScene"]';
 
 /** What later slices and other workstreams plug in. */
-export const prepHooks = { editor: null };
+export const prepHooks = { editor: openStoryScene };
 
 const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
 const newId = () => foundry.utils.randomID();
 
-/** Run a named operation; a refusal becomes the notice the shell shows. Returns the operation's own result. */
-export async function runPlanOp(name, args) {
-  const answer = await missionOp(name, args);
-  if (!answer?.ok) throw new Refusal(answer?.message || loc`That change could not be made.`);
-  return answer.result ?? null;
-}
+export { runPlanOp };
 
 /** What this window remembers between redraws: open sections, the open row menu, the last removal. */
 const memory = app => (app._prep ??= { open: {}, menu: null, removed: null });
@@ -359,7 +357,20 @@ let registered = false;
 export function registerPrepView() {
   if (registered) return;
   registered = true;
-  for (const [name, definition] of Object.entries(PLAN_OPS)) registerMissionOp(name, definition);
+  for (const [name, definition] of Object.entries({ ...PLAN_OPS, ...ROW_OPS })) registerMissionOp(name, definition);
+  // A change to a mission, here or on another client, redraws its open story scene editors.
+  // Every open editor: the journal may be a mission or a handout one lists.
+  globalThis.Hooks?.on("updateJournalEntry", () => refreshStorySceneEditors());
+  // A handout (a journal or one of its pages) renamed or deleted: every open editor may list it.
+  for (const hook of ["updateJournalEntryPage", "deleteJournalEntryPage"])
+    globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
+  // A mission journal deleted shows its editors' "gone" state; an actor or a map deleted updates Place on map….
+  globalThis.Hooks?.on("deleteJournalEntry", () => refreshStorySceneEditors());
+  for (const hook of ["deleteActor", "deleteScene", "updateScene"])
+    globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
+  globalThis.Hooks?.on("updateSetting", setting => {
+    if (setting.key === "spycraft2.mission") refreshStorySceneEditors();
+  });
   registerConsoleView("prep", VIEW);
   // For the first mission guide's last step: how many Readiness notes a mission has.
   registerConsoleFact("readinessCount", () => missionId => prepWorld(missionId)?.readiness.notes.length ?? 0);

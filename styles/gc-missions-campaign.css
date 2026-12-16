@@ -245,3 +245,117 @@
   width: fit-content;
   cursor: pointer;
 }
+.sc2-dialog .gc-mission-dialog .gc-mission-line {
+  padding: 4px 8px;
+  border: 1px solid var(--sc2-rule-strong);
+}
+
+/* ---------- Season dialog ---------- */
+/* Sixty qualities: two columns in a list that scrolls by itself, so the dialog's own fields stay in view. */
+.sc2-dialog .gc-season-dialog .gc-season-quality-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  max-height: 216px;
+  overflow-y: auto;
+}
+.sc2-dialog .gc-season-dialog .gc-season-quality-list label {
+  min-width: 0;
+}
+.sc2-dialog .gc-season-dialog fieldset legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.sc2-dialog .gc-season-switch {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+/* ---------- Agents and Organizations ---------- */
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-chip {
+  color: var(--sc2-warn);
+  border-color: var(--sc2-warn);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-grid .gc-mission-main > .gc-mission-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li {
+  overflow-wrap: anywhere;
+}
+/* An NPC dragged over an organization: the row a drop links it to is outlined. */
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li.gc-drop-target {
+  outline: 2px dashed var(--sc2-action);
+  outline-offset: 2px;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-npc,
+.gc-shell .gc-view[data-view="campaign"] .gc-org-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-hair);
+}
+
+/* ---------- Played order and dates dialog ---------- */
+.sc2-dialog .gc-played-order {
+  display: grid;
+  gap: var(--sc2-space-1);
+}
+.sc2-dialog .gc-played-order > * {
+  margin: 0;
+}
+.sc2-dialog .gc-played-list {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sc2-dialog .gc-played-list > li {
+  display: grid;
+  gap: var(--sc2-space-hair);
+  padding: var(--sc2-space-1);
+  border: 1px solid var(--sc2-rule);
+}
+.sc2-dialog .gc-played-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+}
+.sc2-dialog .gc-played-head .gc-played-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc2-dialog .gc-played-head button {
+  flex: none;
+  width: var(--sc2-control);
+  min-height: var(--sc2-control);
+}
+.sc2-dialog .gc-played-place {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--sc2-ink-muted);
+}
+.sc2-dialog .gc-played-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sc2-space-1);
+}
+.sc2-dialog .gc-played-team {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-hair) var(--sc2-space-2);
+  margin: 0;
+  border: 1px solid var(--sc2-rule);
+}

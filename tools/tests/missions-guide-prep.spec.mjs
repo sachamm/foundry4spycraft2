@@ -113,10 +113,51 @@ class FakeTab {
     return this;
   }
 }
+// Prep's story scene editor is a window of its own.
+class FakeApp {
+  constructor(options = {}) {
+    this.id = options.id;
+    this.options = { actions: this.constructor.DEFAULT_OPTIONS.actions };
+    this.rendered = false;
+  }
+  async _prepareContext() { return {}; }
+  async _preRender() {}
+  _onRender() {}
+  bringToFront() {}
+  async minimize() { this.minimized = true; }
+  async maximize() { this.minimized = false; }
+  async render() {
+    const context = await this._prepareContext({});
+    if (!this.element) {
+      this.element = document.createElement("div");
+      this.element.id = this.id;
+      this.element.className = "application " + this.constructor.DEFAULT_OPTIONS.classes.join(" ");
+      this.element.innerHTML = '<header class="window-header"><h1 class="window-title"></h1></header><div class="window-content"></div>';
+      document.getElementById("host").append(this.element);
+      this.element.addEventListener("click", event => {
+        const target = event.target.closest("[data-action]");
+        if (target) this.options.actions[target.dataset.action]?.call(this, event, target);
+      });
+    }
+    await this._preRender(context, {});
+    const focus = this.element.querySelector(":focus"),
+      again = focus?.id ? "#" + CSS.escape(focus.id) : focus?.name ? '[name="' + CSS.escape(focus.name) + '"]' : null;
+    this.element.querySelector(".window-content").innerHTML = await renderHbs(this.constructor.PARTS.body.template, JSON.parse(JSON.stringify(context)));
+    if (again) this.element.querySelector(again)?.focus();
+    this.rendered = true;
+    this._onRender(context, {});
+    return this;
+  }
+  async close() {
+    this.element?.remove();
+    this.element = null;
+    this.rendered = false;
+  }
+}
 globalThis.foundry = {
   utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10), escapeHTML: text => text },
   applications: {
-    api: { HandlebarsApplicationMixin: Base => Base },
+    api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: FakeApp },
     sidebar: { AbstractSidebarTab: FakeTab },
     handlebars: {
       renderTemplate: (path, { shell, ...data }) => renderHbs(path, JSON.parse(JSON.stringify(data)))
@@ -284,6 +325,8 @@ test("steps 3 to 5 go to Prep's own story-scene action with the story scene and 
   await expect(button).toHaveAttribute("data-at", "maps");
   await button.click();
   await expect(view(page)).toBeVisible();
+  // The story scene editor opens on that story scene.
+  await expect(page.locator(".gc-story-scene-editor .gc-editor")).toHaveAttribute("data-scene", "a");
   expect(await page.evaluate(() => globalThis.__notices)).toEqual([]);
 });
 

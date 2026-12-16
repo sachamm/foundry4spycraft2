@@ -17,8 +17,15 @@
  *   moveStoryScene     { id, to }                      `to`: the new place among the planned ones, from 0
  *   removeStoryScene   { id }                          result `{ id, scene, leadsFrom }`, what restore takes
  *   restoreStoryScene  { id, scene, leadsFrom? }       the Undo of a removal
- *   listInStoryScene   { id, list, key, listed?, place?, mayTurnUp?, keepCounting? }
+ *   listInStoryScene   { id, list, key, listed?, place?, mayTurnUp?, keepCounting?, at? }
+ *                      `at`: where a new entry of a plain list goes (an Undo puts a map back as the main one)
+ *                      `state`: an Undo's played-row state to put back with the listing (null: none recorded)
+ *                      `undo`: an Undo; a row already listed again keeps its listing as it is
+ *                      `after`: the state the removal left; `state` is put back only if the row still has it and
+ *                      is still off the list (another client may have relisted it or pressed a result since)
  *                      list: objectives | complications | antagonists | events | maps | handouts | leadsTo
+ *   claimNotesPage     { id, pageId, gone? }   a story scene's notes page, first one written wins: an id already
+ *                      recorded is kept (and returned) unless it is `gone`, the page the caller found missing
  *   setOwnYear         { year }   and   clearDate {}   Readiness's two answers to "A flashback?"
  */
 import { loc } from "../../../../../i18n.mjs";
@@ -138,6 +145,19 @@ function updateStoryScene(current, { id, changes = {} } = {}) {
   return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
 }
 
+function claimNotesPage(current, { id, pageId, gone = null } = {}) {
+  const record = recordOf(current),
+    scene = sceneOf(record, id),
+    page = String(pageId ?? "");
+  if (!page) throw new TypeError("claimNotesPage needs a page id.");
+  const held = scene.notesPageId ?? null;
+  if (held && held !== page && held !== gone) return { record: {}, result: { pageId: held } };
+  return {
+    record: { storyScenes: { ...record.storyScenes, [id]: { ...scene, notesPageId: page } } },
+    result: { pageId: page }
+  };
+}
+
 function moveStoryScene(current, { id, to } = {}) {
   const record = recordOf(current),
     scene = sceneOf(record, id);
@@ -210,7 +230,10 @@ function restoreStoryScene(current, { id, scene, leadsFrom = [] } = {}) {
 
 const rowsOf = (record, list) => LISTS[list].rows.flatMap(name => record[name] ?? []);
 
-function listInStoryScene(current, { id, list, key, listed = true, place, mayTurnUp, keepCounting = false } = {}) {
+function listInStoryScene(
+  current,
+  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null, state, after, undo = false } = {}
+) {
   const record = recordOf(current),
     scene = sceneOf(record, id),
     spec = Object.hasOwn(LISTS, list) ? LISTS[list] : null;
@@ -235,7 +258,10 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
           // "May turn up" is for full and promoted NPCs only (4.3).
           mayTurnUp: perScene && (mayTurnUp === undefined ? !!known?.mayTurnUp : !!mayTurnUp)
         };
-      next.antagonists = known ? before.map(other => (other?.key === entry ? listing : other)) : [...before, listing];
+      // An Undo of a row listed again meanwhile keeps that listing as the other client left it.
+      if (known && undo) next.antagonists = before;
+      else
+        next.antagonists = known ? before.map(other => (other?.key === entry ? listing : other)) : [...before, listing];
     } else next.antagonists = before.filter(listing => listing?.key !== entry);
   } else {
     const before = scene[list] ?? [];
@@ -246,7 +272,11 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
         if (!target || entry === id || target.kind === "intel")
           throw new Refusal(loc`A story scene leads to another story scene of this mission.`);
       }
-      next[list] = before.includes(entry) ? before : [...before, entry];
+      if (before.includes(entry)) next[list] = before;
+      else {
+        const spot = Number.isSafeInteger(at) ? Math.max(0, Math.min(at, before.length)) : before.length;
+        next[list] = [...before.slice(0, spot), entry, ...before.slice(spot)];
+      }
     } else next[list] = before.filter(other => other !== entry);
   }
   // The story scene being played (4.3): listing an objective or a complication also starts it here; unlisting a
@@ -271,7 +301,27 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
       : rowStartState(record, id, spec.kind, entry);
     next.played = { ...scene.played, rows };
   }
-  return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
+  // An Undo of a removal puts back the state the row had here, as well as the listing.
+  const untouched = after === undefined || (scene.played?.rows?.[entry] ?? null) === after;
+  if (listed && !wasListed && untouched && scene.played && spec.kind && state !== undefined) {
+    const restored = { ...(next.played?.rows ?? rows) };
+    if (state === null) delete restored[entry];
+    else restored[entry] = String(state);
+    next.played = { ...scene.played, ...next.played, rows: restored };
+  }
+  // A removal answers with what it took off, read inside this serialized write, so the editor's Undo puts back
+  // exactly that: the antagonist listing's count and "may turn up", or a plain entry's place in its list, and what
+  // the row had recorded here before and after it (a played story scene only).
+  if (listed || !wasListed) return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
+  const taken = list === "antagonists" ? (scene.antagonists ?? []).find(listing => listing?.key === entry) : null,
+    spot = list === "antagonists" ? -1 : (scene[list] ?? []).indexOf(entry);
+  return {
+    record: { storyScenes: { ...record.storyScenes, [id]: next } },
+    result: {
+      ...(taken ? { place: taken.place, mayTurnUp: !!taken.mayTurnUp } : spot >= 0 ? { at: spot } : {}),
+      ...(scene.played ? { state: scene.played?.rows?.[entry] ?? null, after: next.played?.rows?.[entry] ?? null } : {})
+    }
+  };
 }
 
 function setOwnYear(current, { year } = {}) {
@@ -289,6 +339,7 @@ export const PLAN_OPS = Object.freeze(
     Object.entries({
       addStoryScene,
       updateStoryScene,
+      claimNotesPage,
       moveStoryScene,
       removeStoryScene,
       restoreStoryScene,

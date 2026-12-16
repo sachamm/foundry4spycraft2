@@ -1,0 +1,23 @@
+{{!-- New season and Edit season (docs/design/gc-console.md 4.8). Every string comes from season-dialog.mjs. --}}
+<div class="spycraft2-roll-options gc-mission-dialog gc-season-dialog">
+  <label>{{t.name}} <input type="text" name="name" value="{{name}}" maxlength="120" required data-sc2-first autocomplete="off"></label>
+  <fieldset class="gc-season-qualities">
+    <legend>{{t.qualities}}</legend>
+    <p class="hint">{{t.qualitiesHint}}</p>
+    <div class="gc-season-quality-list">
+      {{#each qualities}}<label data-tooltip="{{hint}}"><input type="checkbox" name="quality.{{id}}"{{#if ticked}} checked{{/if}}
+        {{#if historical}} data-historical="true"{{/if}}> {{label}}</label>{{/each}}
+    </div>
+  </fieldset>
+  <fieldset class="gc-season-year"{{#unless historical}} hidden{{/unless}}>
+    <legend>{{t.year}}</legend>
+    <label><input type="radio" name="yearMode" value="dates"{{#if yearDates}} checked{{/if}}> {{t.yearDates}}</label>
+    <label><input type="radio" name="yearMode" value="fixed"{{#if yearFixed}} checked{{/if}}> {{t.yearFixed}}</label>
+    <label>{{t.fixedYear}} <input type="number" name="fixedYear" value="{{fixedYear}}" min="1" max="9999" step="1" inputmode="numeric"></label>
+    <label><input type="checkbox" name="flashback"{{#if flashback}} checked{{/if}}> {{t.flashback}}</label>
+    <p class="hint">{{t.flashbackHint}}</p>
+  </fieldset>
+  <label>{{t.introMap}} <select name="introMapId">{{#each maps}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <p class="hint">{{t.introMapHint}}</p>
+  <label>{{t.notes}} <textarea name="notes" rows="3">{{notes}}</textarea></label>
+</div>

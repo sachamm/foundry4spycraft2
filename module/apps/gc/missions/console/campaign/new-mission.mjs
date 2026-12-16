@@ -11,6 +11,7 @@
  * agents: [{ id, name, codename, level, hasPlayer }] }`; a form as `{ name, code, copyFrom, seasonId,
  * date: { year, month, day }, caliber, team: [actorId], threatAdjust, mapsFolder }`.
  */
+import { esc } from "../../../../../html.mjs";
 import { loc } from "../../../../../i18n.mjs";
 import { GC_DATA } from "../../../../../rules/gc-tables.mjs";
 import { defaultThreatLevel, threatLevel } from "../../../../../rules/gc/mission.mjs";
@@ -27,6 +28,8 @@ const whole = (value, min, max) => {
 };
 const ROMAN = ["I", "II", "III", "IV", "V"];
 export const CALIBERS = Object.freeze([1, 2, 3, 4, 5]);
+/** The most the New mission notes box keeps: a few paragraphs; a longer write-up goes in the journal. */
+export const NOTES_MAX = 4000;
 
 /** A short code for map badges from a mission's name: the initials of its words, without a leading "Operation". */
 export function suggestCode(name) {
@@ -57,6 +60,19 @@ export function lastTeam({ missions = [], settingId = null, agents = [] } = {}) 
   return agents.filter(agent => agent.hasPlayer).map(agent => agent.id);
 }
 
+/** The Caliber a new mission starts with: the last mission's (the setting's, else the last one started), else I. */
+export function lastCaliber({ missions = [], settingId = null } = {}) {
+  const setting = missions.find(mission => mission.id === settingId);
+  const started = missions
+    .filter(mission => !mission.deleted && missionState(mission.record) !== "planned")
+    .sort((a, b) => (Number(b.record?.playedOrder) || 0) - (Number(a.record?.playedOrder) || 0));
+  for (const mission of [setting, ...started].filter(Boolean)) {
+    const caliber = whole(mission.record?.caliber, 1, 5);
+    if (caliber) return caliber;
+  }
+  return 1;
+}
+
 /** The Threat Level line for a ticked team: the figure and how it comes about (p.423). */
 export function threatLine(levels = [], adjust = 0) {
   const valid = levels.filter(level => Number.isSafeInteger(level) && level > 0);
@@ -71,12 +87,18 @@ export function threatLine(levels = [], adjust = 0) {
   return loc`${tl.value}: ${how} gives ${base}, ${shift}.`;
 }
 
-/** What the dialog shows when it opens. */
-export function newMissionModel(world = {}) {
+/**
+ * What the dialog shows when it opens. `initial` holds a mission's own values for Mission details (`name`, `code`,
+ * `seasonId`, `date`, `caliber`, `team`, `threatAdjust`); New mission leaves it out and gets the defaults.
+ */
+export function newMissionModel(world = {}, initial = null) {
   const { missions = [], seasons = {}, campaign = {}, prepMissionId = null, agents = [] } = world,
     prep = missions.find(mission => mission.id === prepMissionId)?.record ?? null,
-    seasonId = newMissionSeasonId({ prepRecord: prep, seasons, campaign }),
-    team = new Set(lastTeam(world)),
+    seasonId = initial ? (initial.seasonId ?? null) : newMissionSeasonId({ prepRecord: prep, seasons, campaign }),
+    team = new Set(initial ? (initial.team ?? []) : lastTeam(world)),
+    date = storedDate(initial?.date) ?? {},
+    caliber = initial ? (whole(initial.caliber, 1, 5) ?? 1) : lastCaliber(world),
+    adjust = whole(initial?.threatAdjust, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust) ?? 0,
     max = M.threatLevel.maxAdjust;
   const agentRows = agents.map(agent => {
     const call = text(agent.codename),
@@ -86,18 +108,31 @@ export function newMissionModel(world = {}) {
       id: agent.id,
       label: [name, level].filter(Boolean).join(" "),
       level: Number.isSafeInteger(agent.level) ? agent.level : 0,
-      ticked: agent.hasPlayer && team.has(agent.id),
+      // A mission's own team stands as listed; a new one starts without agents nobody plays.
+      ticked: team.has(agent.id) && (initial ? true : agent.hasPlayer),
       note: agent.hasPlayer ? "" : loc`(no player; tick to include)`
     };
   });
+  const seasonRows = sortedSeasons(seasons).map(season => ({
+    value: season.id,
+    label: season.name,
+    selected: season.id === seasonId,
+    needsYear: seasonUsesMissionDates(season),
+    yearWarning: seasonUsesMissionDates(season) ? yearWarning(season.name) : ""
+  }));
+  // A season the world no longer has (an import) stays chosen until the GC picks another.
+  if (seasonId && !seasonRows.some(row => row.selected))
+    seasonRows.unshift({ value: seasonId, label: loc`Unknown season`, selected: true, needsYear: false });
+  // A mission with no season keeps none until the GC picks one.
+  if (initial && !seasonId && seasonRows.length)
+    seasonRows.unshift({ value: "", label: loc`No season`, selected: true, needsYear: false });
   return {
     seasonId,
-    seasons: sortedSeasons(seasons).map(season => ({
-      value: season.id,
-      label: season.name,
-      selected: season.id === seasonId,
-      needsYear: seasonUsesMissionDates(season)
-    })),
+    name: text(initial?.name),
+    code: text(initial?.code),
+    year: date.year ?? "",
+    day: date.day ?? "",
+    seasons: seasonRows,
     copies: [
       { value: "", label: loc`Blank mission`, selected: true },
       ...[...missions]
@@ -108,20 +143,31 @@ export function newMissionModel(world = {}) {
         }))
     ],
     months: [
-      { value: "", label: "", selected: true },
-      ...Array.from({ length: 12 }, (_, index) => ({ value: String(index + 1), label: monthLabel(index + 1) }))
+      { value: "", label: "", selected: !date.month },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        value: String(index + 1),
+        label: monthLabel(index + 1),
+        selected: date.month === index + 1
+      }))
     ],
-    calibers: CALIBERS.map(caliber => ({ value: String(caliber), label: ROMAN[caliber - 1], selected: caliber === 1 })),
+    calibers: CALIBERS.map(value => ({ value: String(value), label: ROMAN[value - 1], selected: value === caliber })),
     agents: agentRows,
     noAgents: !agentRows.length,
     adjusts: Array.from({ length: 2 * max + 1 }, (_, index) => {
       const value = index - max;
-      return { value: String(value), label: value > 0 ? `+${value}` : String(value), selected: value === 0 };
+      return { value: String(value), label: value > 0 ? `+${value}` : String(value), selected: value === adjust };
     }),
-    threat: threatLine(
-      agentRows.filter(agent => agent.ticked).map(agent => agent.level),
-      0
-    )
+    adjusted: adjust !== 0,
+    // Open when a shift or a fixed level is set, so what makes the line is in view.
+    adjustOpen: adjust !== 0 || whole(initial?.threatOverride, 1, 20) !== null,
+    // A Threat Level the GC fixed by hand shows as the change handler shows it.
+    threat:
+      whole(initial?.threatOverride, 1, 20) !== null
+        ? loc`${whole(initial.threatOverride, 1, 20)}, fixed.`
+        : threatLine(
+            agentRows.filter(agent => agent.ticked).map(agent => agent.level),
+            adjust
+          )
   };
 }
 
@@ -141,20 +187,48 @@ export function tidyMissionForm(form = {}) {
     caliber: whole(form.caliber, 1, 5) ?? 1,
     team: [...new Set((Array.isArray(form.team) ? form.team : []).map(text).filter(Boolean))],
     threatAdjust: whole(form.threatAdjust, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust) ?? 0,
-    mapsFolder: form.mapsFolder !== false
+    mapsFolder: form.mapsFolder !== false,
+    notes: String(form.notes ?? "")
+      .replace(/\r\n?/g, "\n")
+      .trim()
+      .slice(0, NOTES_MAX)
   };
 }
 
-/** Why this form cannot make a mission, or "". Nothing else is refused: the plan can be filled in later. */
+/**
+ * Why this form cannot make a mission, or "": only a missing name, or a season deleted while the dialog was open.
+ * Nothing else is refused (Sacha, 2026-12-16: the GC's value stands; a rule may only warn).
+ */
 export function newMissionRefusal(form, { seasons = {} } = {}) {
   const tidy = tidyMissionForm(form);
   if (!tidy.name) return loc`A mission needs a name.`;
-  // Another GC may have deleted the season while the dialog was open.
   if (tidy.seasonId && !seasons[tidy.seasonId]) return loc`That season is no longer in this world. Pick another.`;
-  const season = tidy.seasonId && seasons[tidy.seasonId] ? normalSeason(seasons[tidy.seasonId]) : null;
-  if (season && seasonUsesMissionDates(season) && !tidy.date)
-    return loc`${season.name} takes its prices and gear from each mission's date, so this mission needs a year.`;
   return "";
+}
+
+/**
+ * What the rules would ask of this form, as a warning the dialog shows and does not enforce: "" when nothing.
+ * @param {{ ownYear?: number|null }} [extra]  Mission details' own year, which stands in for a date
+ */
+export function newMissionWarning(form, { seasons = {} } = {}, { ownYear = null } = {}) {
+  const tidy = tidyMissionForm(form);
+  const season = tidy.seasonId && seasons[tidy.seasonId] ? normalSeason(seasons[tidy.seasonId]) : null;
+  if (season && seasonUsesMissionDates(season) && !tidy.date && !ownYear) return yearWarning(season.name);
+  return "";
+}
+
+const yearWarning = name =>
+  loc`${name} takes its prices and gear from each mission's date. With no year here, Start dates it from the game clock.`;
+
+/** The New mission notes box as HTML for the GC notes page: a paragraph per blank-line block, "" when empty. */
+export function notesHTML(notes) {
+  return String(notes ?? "")
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)
+    .map(block => block.trim())
+    .filter(Boolean)
+    .map(block => `<p>${block.split("\n").map(esc).join("<br>")}</p>`)
+    .join("");
 }
 
 /**
@@ -237,5 +311,5 @@ export function newMissionCollides(journal, missions = []) {
  */
 export function placingWarning(name, placed) {
   if (placed && !placed.error) return "";
-  return loc`${name} was made, but it may share a code or a planned place with another mission. Give it a code of its own in its details and drag its row into place.`;
+  return loc`${name} was made, but it may share a code or a planned place with another mission. Give it a code of its own with Edit details… and drag its row into place.`;
 }

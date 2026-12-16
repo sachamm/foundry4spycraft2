@@ -278,7 +278,12 @@ export async function recordForXPAfterPlacing(actor, placedNames, confirm = syst
   return answer === true;
 }
 
-export async function addNpcToScene({ uuid = null } = {}) {
+/**
+ * Add NPC to scene: choose an NPC, how many and how it stands, then click the map. `uuid`, `copies` and `hidden`
+ * fill the dialog in (the story scene editor's Place on map… passes its row's count and Hidden); the GC can change
+ * them before placing.
+ */
+export async function addNpcToScene({ uuid = null, copies = null, hidden = false } = {}) {
   if (!game.user.isGM) return null;
   if (!canvas?.ready || !canvas.scene) return refuse(loc`View a scene first, then add the NPC to it.`);
   const sceneId = canvas.scene.id;
@@ -310,9 +315,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
           `<optgroup label="${esc(source)}">${rows.map(row => `<option value="${esc(row.uuid)}"${uuid && row.uuid === uuid ? " selected" : ""}>${esc(row.name)}${row.kind ? ` (${esc(row.kind)})` : ""}</option>`).join("")}</optgroup>`
       )
       .join("")}</select></label>
-      <label>${loc`How many`} <input name="copies" type="number" min="1" max="20" placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
+      <label>${loc`How many`} <input name="copies" type="number" min="1" max="20"${Number.isSafeInteger(copies) && copies >= 1 ? ` value="${Math.min(copies, 20)}"` : ""} placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
       <label>${loc`Stands toward the team as`} <select name="disposition"><option value="hostile" selected>${loc`Hostile`}</option><option value="neutral">${loc`Neutral`}</option><option value="friendly">${loc`Friendly`}</option><option value="keep" data-detail="${esc(loc`Use the disposition already set on this NPC's token.`)}">${loc`Keep token default`}</option></select></label>
-      <label><input type="checkbox" name="hidden" /> ${loc`Hidden from the players`}</label>
+      <label><input type="checkbox" name="hidden"${hidden ? " checked" : ""} /> ${loc`Hidden from the players`}</label>
       <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
       ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
       <p class="hint">${loc`A compendium NPC is imported once and reused after that.`}

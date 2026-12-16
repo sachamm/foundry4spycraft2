@@ -13,8 +13,8 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordOf } from "../../access.mjs";
 import { duplicatePlan } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
-import { newMissionRecord, newMissionRefusal, tidyMissionForm } from "./new-mission.mjs";
-import { deletedMissionsFolder, mapsRootFolder, missionsRootFolder } from "./world.mjs";
+import { newMissionRecord, newMissionRefusal, notesHTML, tidyMissionForm } from "./new-mission.mjs";
+import { deletedMissionsFolder, missionsRootFolder } from "./world.mjs";
 
 const SYSTEM = "spycraft2";
 const newId = () => foundry.utils.randomID();
@@ -31,7 +31,7 @@ const made = folder => {
 /**
  * Make a first-use folder once on this client: two New missions pressed together wait for one create instead of
  * each making a folder. Two GCs on different clients can still each make one; that is harmless, since every reader
- * finds missions, the Deleted folder and the maps root by their flags, never by a single folder, and each finder
+ * finds the Missions and Deleted folders by their flags, never by a single folder, and each finder
  * picks the same one (the world's folder order is the same on every client).
  * @param {string} key
  * @param {() => object|null} find
@@ -79,20 +79,6 @@ export function ensureDeletedFolder() {
   });
 }
 
-/** A maps folder named after the mission, under the Scene folder "Missions" (made on first use). */
-async function makeMapsFolder(name) {
-  const root = await folderOnce("maps", mapsRootFolder, async () =>
-    made(
-      await Folder().create({
-        name: loc`Missions`,
-        type: "Scene",
-        flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
-      })
-    )
-  );
-  return made(await Folder().create({ name, type: "Scene", folder: root.id }));
-}
-
 /** The empty Briefing page a new mission's Intel Phase keeps its notes on, shown to nobody. */
 const briefingPage = id => ({
   _id: id,
@@ -103,12 +89,43 @@ const briefingPage = id => ({
 });
 
 /**
+ * The pages with New mission's notes on the GC notes page (the Prep view's, `flags.spycraft2.gcNotes`): put before
+ * what a copied one already says, or on a new page shown to nobody.
+ */
+export function withGcNotes(pages, html) {
+  if (!html) return pages;
+  const at = pages.findIndex(page => page.flags?.[SYSTEM]?.gcNotes === true && page.type === "text");
+  if (at < 0)
+    return [
+      ...pages,
+      {
+        _id: newId(),
+        name: loc`GC notes`,
+        type: "text",
+        text: { content: html, format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML },
+        ownership: { default: NONE() },
+        flags: { [SYSTEM]: { gcNotes: true } }
+      }
+    ];
+  return pages.map((page, index) =>
+    index === at
+      ? {
+          ...page,
+          // Notes typed here are the GC's own, whatever the copied page allowed players.
+          ownership: { default: NONE() },
+          text: { ...page.text, content: html + String(page.text?.content ?? "") }
+        }
+      : page
+  );
+}
+
+/**
  * Make a Planned mission from the New mission form.
  * @param {object} form  the tidied form (new-mission.mjs)
  * @param {object} world  `campaignWorld()`
  * @returns {Promise<JournalEntry>}
  */
-export async function createMission(given, world) {
+export async function createMission(given, world, { maps = null } = {}) {
   const refusal = newMissionRefusal(given, world);
   if (refusal) throw new Refusal(refusal);
   // The tidied form names the journal and the record alike.
@@ -116,13 +133,14 @@ export async function createMission(given, world) {
   const Journal = foundry.documents.JournalEntry.implementation,
     rules = { missions: world.missions, seasons: world.seasons, newId },
     source = form.copyFrom ? game.journal.get(form.copyFrom) : null;
-  if (form.copyFrom && !source) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
+  // Another GC may have deleted or cleared the source while the dialog was open; refuse before making any folder.
+  const from = source ? missionRecordOf(source) : null,
+    sourceDeleted = !!world.missions?.find(mission => mission.id === form.copyFrom)?.deleted;
+  if (form.copyFrom && (!from || sourceDeleted))
+    throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
   const folder = await ensureMissionsFolder();
   let data, options;
   if (source) {
-    const from = missionRecordOf(source);
-    // Another GC may have cleared the source while the dialog was open.
-    if (!from) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
     const plan = duplicatePlan(
         { id: source.id, entry: source.toObject(), record: from },
         { missions: world.missions, newId, seasonId: form.seasonId, lastTeam: form.team },
@@ -152,18 +170,20 @@ export async function createMission(given, world) {
     };
     options = { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } };
   }
+  data.pages = withGcNotes(data.pages ?? [], notesHTML(form.notes));
   const record = data.flags[SYSTEM][MISSION_FLAG];
-  let madeFolder = null;
-  if (form.mapsFolder && !record.mapsFolderId) {
-    madeFolder = await makeMapsFolder(form.name);
-    record.mapsFolderId = madeFolder.id;
-  }
-  let journal = null;
-  try {
-    journal = await Journal.create(data, options);
-  } finally {
-    // A journal that was not made leaves no empty maps folder behind.
-    if (!journal && madeFolder && !madeFolder.contents?.length) await madeFolder.delete().catch(() => {});
+  const journal = await Journal.create(data, options);
+  // The maps folder is made once the journal exists, by the maps workstream, which links it through an operation.
+  // A folder that could not be made leaves the mission without one; Mission details can pick one later.
+  if (journal && form.mapsFolder && !record.mapsFolderId) {
+    let folderId = null;
+    try {
+      folderId = await (maps ?? (await import("../../maps.mjs"))).makeMapsFolder(journal.id, { name: form.name });
+    } catch (error) {
+      console.error(loc`Field Agent's Handbook | Maps folder`, error);
+    }
+    if (!folderId)
+      ui.notifications?.warn(loc`${form.name} was made, but its maps folder was not. Pick one in Mission details.`);
   }
   return journal;
 }
