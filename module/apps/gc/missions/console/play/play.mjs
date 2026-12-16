@@ -446,9 +446,13 @@ export function goToStorySceneFromMap({ missionId = null, storySceneId = null, s
 
 /** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
 async function goOnToNextStoryScene() {
+  // The story scene the GC saw being played: if another GC moves on while the saves below wait, the dialog opens
+  // on what stands instead of the click going on from a story scene the button never named.
+  const record = getMission();
+  const expect = { run: missionRun(record), fromId: record ? storySceneInPlay(record, getSceneState()) : null };
   if (!(await saveNoteDraft())) return null;
   await flushWrites();
-  return quickNextStoryScene();
+  return quickNextStoryScene({ expect });
 }
 
 /**

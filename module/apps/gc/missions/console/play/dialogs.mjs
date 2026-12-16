@@ -165,7 +165,8 @@ function readChoices(form, plan) {
 export async function openNextStoryScene({ storySceneId = null, mapId = null } = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
-  let message = null;
+  let message = null,
+    kept = null;
   for (;;) {
     const record = getMission(),
       world = planWorld(),
@@ -183,6 +184,10 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
     });
     let endMission = false,
       endNote = null;
+    // What happened, typed before a retry (a stale line, dice spent): put back while the same play is still ending.
+    const endingPlay = plan.ending
+      ? `${missionRun(record)}@${plan.ending.id}@${record.storyScenes?.[plan.ending.id]?.played?.play ?? ""}`
+      : null;
     const choices = await consoleDialog("input", {
       window: { title: loc`Next story scene` },
       rejectClose: false,
@@ -196,6 +201,10 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
       render: (event, dialog) => {
         const root = dialog?.element ?? event?.target;
         wire(root, plan);
+        const noteField = root.querySelector('[name="note"]');
+        // Not over a note another GC saved meanwhile: the field then shows theirs, and the refusal says why.
+        if (noteField && kept && kept.play === endingPlay && kept.was === (plan.ending?.happened ?? ""))
+          noteField.value = kept.value;
         // "What happened" keeps its own Enter: it ends the line and goes on to the confirm button.
         root.querySelector('[name="note"]')?.addEventListener("keydown", key => {
           if (key.key !== "Enter") return;
@@ -225,6 +234,7 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
         });
         // A note changed meanwhile: the dialog opens again on the fresh one, with the refusal above it.
         if (!saved.ok) {
+          kept = { play: endingPlay, was: plan.ending?.happened ?? "", value: endNote };
           message = saved.message ?? loc`That note could not be saved.`;
           continue;
         }
@@ -233,6 +243,7 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
       return end ? end(null, null, ui.gc) : refuse(loc`End mission is not available in this console yet.`);
     }
     if (!choices || choices === "cancel") return null;
+    if (choices.note !== undefined) kept = { play: endingPlay, was: plan.ending?.happened ?? "", value: choices.note };
     // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
     if (choices.paidDramatic && gcDiceNow() < dramaticCost()) {
       message = loc`The GC no longer has the action dice a dramatic scene costs.`;
@@ -281,7 +292,7 @@ function beginNext(plan, digest, choices) {
  * the panel shows them, a planned dramatic story scene runs as planned, its map is made active and the clock stays.
  * The Undo note it leaves is the way back; Choose… opens the dialog.
  */
-export async function quickNextStoryScene() {
+export async function quickNextStoryScene({ expect = null } = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
   const record = getMission(),
@@ -289,6 +300,9 @@ export async function quickNextStoryScene() {
     plan = nextStoryScenePlan(record, world);
   if (plan.refuse) return refuse(plan.refuse);
   const first = plan.choices[0] ?? null;
+  // `expect`: the run and story scene the click was made on; moved on since, the dialog shows what stands now.
+  if (expect && (expect.run !== missionRun(record) || expect.fromId !== (plan.ending?.id ?? null)))
+    return openNextStoryScene({ storySceneId: first?.id ?? null });
   const choices = {
     next: first ? { id: first.id } : { extra: { id: foundry.utils.randomID(8), title: "" } },
     counted: plan.ending?.countLabel ? plan.ending.counted : true,
