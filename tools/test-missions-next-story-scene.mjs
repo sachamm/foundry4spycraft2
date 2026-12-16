@@ -8,7 +8,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf, registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord, missionRecordProblems } from "../module/apps/gc/missions/record.mjs";
-import { facedChanges, ranDramaticChanges, rowId, rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
+import {
+  facedChanges,
+  ranDramaticChanges,
+  rowId,
+  rowStateChanges,
+  shownKey
+} from "../module/apps/gc/missions/plans/closing.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
@@ -271,4 +277,15 @@ test("promoting an NPC under the open dialog changes what the GC confirmed", () 
   renamed.storyScenes.a2.title = "Docks at dawn";
   assert.notEqual(digestOf(nextStorySceneLines(renamed, playing)), before);
   assert.notEqual(digestOf(nextStorySceneLines({ ...record, caliber: 5 }, playing)), before);
+});
+test("a row or a dialog drawn for another run of the same mission is refused", () => {
+  const record = { ...mission(), recordId: "r1", startedAt: 100 };
+  const rerun = { ...record, startedAt: 200 };
+  const shown = shownKey(record, "a2");
+  assert.ok(rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing));
+  assert.throws(
+    () => rowStateChanges(rerun, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing),
+    /mission in play changed/
+  );
+  assert.notEqual(digestOf(nextStorySceneLines(rerun, playing)), digestOf(nextStorySceneLines(record, playing)));
 });

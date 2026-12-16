@@ -259,10 +259,16 @@ function withRowStates(record, sceneId, states) {
 
 export const endedLine = name => loc`${name || loc`The mission`} has ended.`;
 
+/** Which run of the mission something was drawn for: a copy or a later run keeps the same scene ids and row keys. */
+export const missionRun = record => `${record?.recordId ?? ""}:${record?.startedAt ?? ""}`;
+/** What a drawn row sends as `shownIn`: the story scene it was drawn for, in that run. */
+export const shownKey = (record, sceneId) => (sceneId ? `${sceneId}@${missionRun(record)}` : "");
+
 /**
  * The `setRowState` operation (4.3): one row's state in a played story scene, by default the one being played.
  * @param {object} record  the mission in play
- * `shownIn` is the story scene the pressed row was drawn for: when another has begun since, the press is refused.
+ * `shownIn` is the story scene the pressed row was drawn for (`shownKey`, with the mission run): when another has
+ * begun since, or another run is in play, the press is refused.
  * @param {{ sceneId?: string, shownIn?: string, kind?: string, key: string, state: string }} args
  * @param {{ storySceneId?: string }} [sceneState]
  * @returns {object} a top-level record patch
@@ -274,8 +280,13 @@ export function rowStateChanges(record, args = {}, sceneState = {}) {
       loc`${endedLine(record.name)} Set another count with a row's override in Wrap-up, or Resume to change story-scene states.`
     );
   if (state !== "active") throw new Refusal(loc`No mission is in play.`);
-  if (args.shownIn && args.shownIn !== storySceneInPlay(record, sceneState))
-    throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
+  if (args.shownIn) {
+    const [shownScene, run] = String(args.shownIn).split("@");
+    if (run !== undefined && run !== missionRun(record))
+      throw new Refusal(loc`The mission in play changed since that row was shown. Look again, then choose.`);
+    if (shownScene !== storySceneInPlay(record, sceneState))
+      throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
+  }
   const sceneId = args.sceneId ?? sceneState?.storySceneId ?? null;
   if (!sceneId || !record.storyScenes?.[sceneId]?.played)
     throw new Refusal(loc`That story scene has not been played, so nothing can be counted in it.`);
