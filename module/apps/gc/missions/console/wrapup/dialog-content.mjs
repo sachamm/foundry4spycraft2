@@ -155,11 +155,14 @@ export function wireValueButtons(root) {
       input.focus();
       input.select?.();
     });
+    // Enter keeps the figure typed and puts the button back showing it; it never submits the dialog. Esc drops it.
+    // Leaving the field keeps it open with its figure, which the dialog's OK sends.
     input.addEventListener("keydown", event => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" && event.key !== "Enter") return;
       event.preventDefault();
       event.stopPropagation();
-      input.value = "";
+      if (event.key === "Escape") input.value = "";
+      else if (input.value.trim() !== "") button.textContent = input.value.trim();
       input.hidden = true;
       button.hidden = false;
       button.focus();

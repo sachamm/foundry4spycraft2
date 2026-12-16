@@ -215,6 +215,10 @@ export async function fileMissionDialog(app = null) {
       }
     });
     if (step) {
+      // Only for the mission this dialog was opened on: another GC may have filed it and started the next since.
+      const now = getMission();
+      if (settingJournalId() !== journalId || (now?.periodKey ?? null) !== (record?.periodKey ?? null))
+        return refuse(loc`The mission in the setting changed since this dialog opened. Open File mission again.`);
       await consoleAction(step)?.call(app, null, null, app);
       continue;
     }
