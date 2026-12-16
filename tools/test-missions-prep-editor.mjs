@@ -265,6 +265,14 @@ test("with no map linked, Place on map says to link one first", () => {
   assert.deepEqual([model.antagonists[0].canPlace, model.antagonists[0].placeHint], [false, "Link a map first"]);
 });
 
+test("an antagonist whose NPC actor was deleted cannot be placed, and says why", () => {
+  const model = editorModel(paperMoon(), "a", world({ goneActors: ["Actor.kray"] }));
+  assert.deepEqual(
+    [model.antagonists[0].canPlace, model.antagonists[0].placeHint],
+    [false, "Its NPC actor was deleted"]
+  );
+});
+
 test("a flashback story scene has its own year; a dramatic one is marked", () => {
   const model = editorModel(paperMoon(), "b", world());
   assert.deepEqual(model.ownYear, { value: 1944 });
@@ -443,6 +451,13 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
   assert.deepEqual(
     [placed.typeKey, placed.actorName, placed.xp, placed.type, placed.place],
     ["Actor.g", "Guard 2", 40, "standard", 0]
+  );
+  // A compendium NPC, imported to place it, keeps its compendium uuid as the row's identity.
+  const imported = { ...actor, uuid: "Actor.copy" };
+  const fromPack = antagonistArgs({}, imported, "Compendium.sc2.npcs.Actor.kray");
+  assert.deepEqual(
+    [fromPack.uuid, fromPack.typeKey],
+    ["Compendium.sc2.npcs.Actor.kray", "Compendium.sc2.npcs.Actor.kray"]
   );
   // An NPC whose build is unfinished has no reward: the XP typed is kept.
   const unfinished = { ...actor, system: { npcType: "standard", npcBuild: { xp: null } } };

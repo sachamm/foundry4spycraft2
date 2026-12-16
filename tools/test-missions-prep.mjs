@@ -81,6 +81,7 @@ test("every plan operation registers with the write path and leaves a record tha
   for (const [name, definition] of Object.entries(PLAN_OPS)) registerMissionOp(name, definition, { into });
   assert.deepEqual([...into.keys()].sort(), [
     "addStoryScene",
+    "claimNotesPage",
     "clearDate",
     "listInStoryScene",
     "moveStoryScene",
@@ -92,6 +93,7 @@ test("every plan operation registers with the write path and leaves a record tha
   const samples = [
     ["addStoryScene", { id: "e", title: "Safe house" }],
     ["updateStoryScene", { id: "a", changes: { title: "Gala", kind: "dramatic", style: "montage", ownYear: 1955 } }],
+    ["claimNotesPage", { id: "a", pageId: "p1" }],
     ["moveStoryScene", { id: "d", to: 0 }],
     ["removeStoryScene", { id: "c" }],
     ["listInStoryScene", { id: "d", list: "complications", key: "s1" }],
@@ -248,6 +250,17 @@ test("Undo of an antagonist taken off the story scene being played puts its face
   // Nothing recorded before: the Undo leaves nothing recorded.
   const blank = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", state: null }, again);
   assert.equal("n1" in blank.storyScenes.a.played.rows, false);
+});
+
+test("two GCs creating a story scene's notes page: the first one recorded is the one both use", () => {
+  const record = paperMoon();
+  const first = after("claimNotesPage", { id: "a", pageId: "p1" }, current(record));
+  assert.equal(first.storyScenes.a.notesPageId, "p1");
+  const second = PLAN_OPS.claimNotesPage.apply(current(first), { id: "a", pageId: "p2" });
+  assert.deepEqual(second.result, { pageId: "p1" });
+  // A recorded page the caller found deleted is replaced.
+  const again = PLAN_OPS.claimNotesPage.apply(current(first), { id: "a", pageId: "p3", gone: "p1" });
+  assert.equal(again.result.pageId, "p3");
 });
 
 test("Undo puts a played state back only if nobody changed the row since the removal", () => {

@@ -23,6 +23,8 @@
  *                      `after`: the state the removal left; `state` is put back only if the row still has it and
  *                      is still off the list (another client may have relisted it or pressed a result since)
  *                      list: objectives | complications | antagonists | events | maps | handouts | leadsTo
+ *   claimNotesPage     { id, pageId, gone? }   a story scene's notes page, first one written wins: an id already
+ *                      recorded is kept (and returned) unless it is `gone`, the page the caller found missing
  *   setOwnYear         { year }   and   clearDate {}   Readiness's two answers to "A flashback?"
  */
 import { loc } from "../../../../../i18n.mjs";
@@ -140,6 +142,19 @@ function updateStoryScene(current, { id, changes = {} } = {}) {
     next[key] = FIELDS[key](value, scene);
   }
   return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
+}
+
+function claimNotesPage(current, { id, pageId, gone = null } = {}) {
+  const record = recordOf(current),
+    scene = sceneOf(record, id),
+    page = String(pageId ?? "");
+  if (!page) throw new TypeError("claimNotesPage needs a page id.");
+  const held = scene.notesPageId ?? null;
+  if (held && held !== page && held !== gone) return { record: {}, result: { pageId: held } };
+  return {
+    record: { storyScenes: { ...record.storyScenes, [id]: { ...scene, notesPageId: page } } },
+    result: { pageId: page }
+  };
 }
 
 function moveStoryScene(current, { id, to } = {}) {
@@ -308,6 +323,7 @@ export const PLAN_OPS = Object.freeze(
     Object.entries({
       addStoryScene,
       updateStoryScene,
+      claimNotesPage,
       moveStoryScene,
       removeStoryScene,
       restoreStoryScene,

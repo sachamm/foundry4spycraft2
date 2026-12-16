@@ -173,15 +173,18 @@ async function worldActor(uuid) {
 }
 
 /** What `addAntagonist` (rows.mjs) is told for the dialog's answers and the actor chosen, if any. */
-export function antagonistArgs(input, actor = null) {
+export function antagonistArgs(input, actor = null, chosen = null) {
+  // A compendium NPC keeps its compendium uuid as the row's identity, as a compendium NPC dropped on the mission
+  // does (gc/mission.mjs): picked twice, it is found as the same antagonist and its XP counts once.
+  const source = String(chosen ?? "").startsWith("Compendium.") ? String(chosen) : null;
   // An unfinished build has no reward (`xp: null`): the XP typed in the dialog is used then.
   const reward = actor?.system?.npcBuild?.xp,
     built = typeof reward === "number" || (typeof reward === "string" && reward.trim()) ? Number(reward) : NaN,
     base = actor?.isToken ? (actor.token?.baseActor ?? actor) : actor;
   return {
     name: String(input.name ?? "").trim() || actor?.name || "",
-    uuid: actor?.uuid ?? null,
-    typeKey: base?.uuid ?? null,
+    uuid: source ?? actor?.uuid ?? null,
+    typeKey: source ?? base?.uuid ?? null,
     actorName: actor ? actor.token?.name || actor.name : null,
     xp: Number.isFinite(built) ? built : Number(input.xp) || 0,
     type: input.type || (["special", "villain"].includes(actor?.system?.npcType) ? "special" : "standard"),
@@ -224,7 +227,7 @@ export async function addAntagonistDialog({ missionId, sceneId = null, uuid = ""
     journalId: missionId,
     id: newId(),
     sceneId,
-    ...antagonistArgs(input, actor)
+    ...antagonistArgs(input, actor, input.uuid)
   });
   if (!input.another) return added;
   ui.notifications.info(loc`Added ${added.name}.`);

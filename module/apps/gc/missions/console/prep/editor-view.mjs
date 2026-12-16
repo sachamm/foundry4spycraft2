@@ -60,6 +60,8 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
     maps = world.maps ?? {},
     docs = world.docs ?? {},
     pages = world.pages ?? {},
+    // The NPC actors that can no longer be found (null: not checked, all taken as there).
+    goneActors = new Set(world.goneActors ?? []),
     live = world.nowId === sceneId,
     style = foldStyle(scene.style);
 
@@ -98,8 +100,14 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       // "May turn up" is offered for full and promoted NPCs only (4.3).
       perScene: !!(npc?.full || npc?.promoted),
       mayTurnUp: !!listing?.mayTurnUp,
-      canPlace: !!mainMap && !!npc?.uuid,
-      placeHint: !mainMap ? loc`Link a map first` : !npc?.uuid ? loc`This row has no NPC actor to place` : ""
+      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid),
+      placeHint: !mainMap
+        ? loc`Link a map first`
+        : !npc?.uuid
+          ? loc`This row has no NPC actor to place`
+          : goneActors.has(npc.uuid)
+            ? loc`Its NPC actor was deleted`
+            : ""
     };
   });
 

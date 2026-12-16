@@ -58,6 +58,10 @@ export function editorWorld(missionId, sceneId) {
           .filter(([, name]) => name)
       ),
       pages: Object.fromEntries([...(journal?.pages ?? [])].map(page => [page.id, page.name])),
+      // Place on map… is off for a row whose actor is gone: the picker would otherwise offer another NPC.
+      goneActors: (found.record.antagonists ?? [])
+        .map(row => row?.uuid)
+        .filter(uuid => uuid && !safe(() => fromUuidSync(uuid), null)),
       nowId: found.world.nowId,
       xp: found.xp?.scenes ?? [],
       // Readiness's exception is for a published mission (record.published), whatever its state.
@@ -510,7 +514,12 @@ function editorClass() {
       if (!page) {
         const name = this.model?.intel ? loc`Briefing` : this.model?.title || this.model?.name || loc`Story scene`;
         [page] = await journal.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text" }]);
-        await this.op("updateStoryScene", { changes: { notesPageId: page.id } });
+        // Two GCs opening the notes at once: the first page written down is the one both use; the other is removed.
+        const kept = await this.op("claimNotesPage", { pageId: page.id, gone: this.model?.notes.pageId || null });
+        if (kept?.pageId && kept.pageId !== page.id && journal.pages.get(kept.pageId)) {
+          await page.delete().catch(() => {});
+          page = journal.pages.get(kept.pageId);
+        }
       }
       await journal.sheet.render(true, { pageId: page.id });
     }
