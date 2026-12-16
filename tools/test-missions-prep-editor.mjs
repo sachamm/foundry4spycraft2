@@ -18,6 +18,7 @@ import {
   countsHere,
   editorLabels,
   editorModel,
+  keptLevels,
   shownLine,
   sceneStyles,
   storySceneName
@@ -612,6 +613,25 @@ test("who a page is shown to: every player, some by name, a player's own None, a
   // Foundry's own permission test is used where the page has one.
   const page = { ownership: {}, testUserPermission: user => user.id === "u2" };
   assert.equal(shownLine(page, players), "shown to Lev");
+});
+
+test("a page shown out of its journal keeps each player's own level from the journal, a None included", () => {
+  const players = [
+    { id: "u1", name: "Mara" },
+    { id: "u2", name: "Lev" },
+    { id: "u3", name: "Ines" }
+  ];
+  // The journal hides from everyone, makes Mara its owner and sets Lev to None; Ines has her own level on the page.
+  const page = {
+    ownership: { default: -1, u3: 1 },
+    parent: { ownership: { default: 0, u1: 3, u2: 0, u3: 3, gm: 2 } }
+  };
+  const kept = keptLevels(page, 2);
+  assert.deepEqual(kept, { "ownership.u1": 3, "ownership.u2": 0 });
+  // As Show to players writes it: Lev stays hidden, Mara stays owner, Ines keeps the page's own level.
+  const shown = { ownership: { ...page.ownership, default: 2, u1: 3, u2: 0 } };
+  assert.equal(shownLine(shown, players), "shown to Mara");
+  assert.deepEqual(keptLevels({ ownership: {}, parent: { ownership: { default: 0, u1: -1, u2: "x" } } }, 2), {});
 });
 
 test("Edit objective keeps a grade the GC set above the rules' 5", () => {

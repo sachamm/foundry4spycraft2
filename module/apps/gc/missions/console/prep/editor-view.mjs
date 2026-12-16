@@ -293,6 +293,24 @@ export function countsHere(record, sceneId, list, key) {
 }
 
 /**
+ * The per-player levels a page takes over from its journal when it stops inheriting (Show to players sets its own
+ * default): every explicit level the journal gives a player, higher or lower than the new default, so an owner stays
+ * owner and a player set to None stays hidden. Levels the page already sets for a player are its own and stay.
+ * @param {{ownership?: object, parent?: {ownership?: object}}} page
+ * @param {number} newDefault  the default the page is given
+ * @returns {Record<string, number>}  update keys, `ownership.<userId>`
+ */
+export function keptLevels(page, newDefault) {
+  const kept = {};
+  for (const [id, value] of Object.entries(page?.parent?.ownership ?? {})) {
+    const level = Number(value);
+    if (id === "default" || !Number.isInteger(level) || level < 0 || level === newDefault) continue;
+    if (!Object.hasOwn(page.ownership ?? {}, id)) kept[`ownership.${id}`] = level;
+  }
+  return kept;
+}
+
+/**
  * "shown to players" or "shown to Mara, Lev" for a page, or every page of a journal, that players can read now,
  * else "". A journal's line names only the players who can read all of its pages.
  */

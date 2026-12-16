@@ -16,7 +16,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { addAntagonistDialog, addObjectiveDialog } from "./add-rows.mjs";
-import { countsHere, editorLabels, editorModel, shownLine } from "./editor-view.mjs";
+import { countsHere, editorLabels, editorModel, keptLevels, shownLine } from "./editor-view.mjs";
 import { TITLE_MAX } from "./plan.mjs";
 import { parseObjectiveLine } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
@@ -708,12 +708,8 @@ function editorClass() {
             own = Number(page.ownership?.default),
             level = own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT ? Number(page.parent.ownership?.default) : own;
           if (!(level >= observer)) {
-            // Breaking inheritance keeps every player's higher level from the journal (an owner stays owner).
-            const kept = {};
-            if (own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT)
-              for (const [id, value] of Object.entries(page.parent.ownership ?? {}))
-                if (id !== "default" && Number(value) > observer && !Object.hasOwn(page.ownership ?? {}, id))
-                  kept[`ownership.${id}`] = Number(value);
+            // Breaking inheritance keeps each player's own level from the journal, higher or lower (a "None" stays).
+            const kept = own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT ? keptLevels(page, observer) : {};
             await page.update({ "ownership.default": observer, ...kept });
           }
           await game.journal.constructor.show(page, { force: false });
