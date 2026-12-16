@@ -14,7 +14,8 @@
  * (⌘+Enter on macOS), a click on the confirm button, or Enter or Space on that button once focused, do; a plain
  * Enter anywhere else writes `hint` to the footer's status line. Put `data-sc2-first` on what should take the
  * focus first (never the confirm button), and name the keys with `confirmKeyLabel()`. A field marked
- * `data-sc2-enter-own` (a figure typed in place, `value-button.mjs`) handles its own plain Enter.
+ * `data-sc2-enter-own` (a figure typed in place, `value-button.mjs`) handles its own plain Enter; a confirm, by any
+ * key or click, waits for the writes such a figure announces (`sc2-commit`).
  *
  * After a redraw of a dialog's content, `refocusConsoleDialog(element, { step, action })` puts the focus back: the
  * same `data-step`, else the filled button, else the same action, else the dialog's heading. On a deliberate
@@ -63,6 +64,41 @@ export function wireConsoleDialog(element, deliberate = null) {
     (element.ownerDocument.defaultView?.requestAnimationFrame ?? setTimeout)(fill);
   };
   let confirmed = false;
+  // A figure typed in place announces its write (`sc2-commit`, value-button.mjs). Every way of confirming (Ctrl+Enter,
+  // a click on the confirm button, Enter or Space on it) waits for those writes, so the confirm reads the new
+  // figure; a write that fails does not confirm.
+  const pending = new Set();
+  element.addEventListener("sc2-commit", event => {
+    const write = event.detail?.write;
+    if (!write?.then) return;
+    pending.add(write);
+    const done = () => pending.delete(write);
+    write.then(done, done);
+  });
+  const press = () => {
+    confirmed = true;
+    try {
+      confirm()?.click();
+    } finally {
+      confirmed = false;
+    }
+  };
+  const afterWrites = then =>
+    Promise.all([...pending]).then(
+      () => element.isConnected && then(),
+      () => undefined
+    );
+  element.addEventListener(
+    "click",
+    event => {
+      const button = confirm();
+      if (confirmed || !pending.size || !button?.contains(event.target)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      afterWrites(press);
+    },
+    true
+  );
   element.addEventListener(
     "keydown",
     event => {
@@ -72,23 +108,10 @@ export function wireConsoleDialog(element, deliberate = null) {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
-        const press = () => {
-          confirmed = true;
-          try {
-            confirm()?.click();
-          } finally {
-            confirmed = false;
-          }
-        };
-        // A figure being typed in place is kept first (its blur commits it), and the confirm waits for that write
-        // (`sc2Commit`, value-button.mjs), so it reads the new figure. A write that fails does not confirm.
-        const own = event.target?.closest?.("[data-sc2-enter-own]");
-        own?.blur?.();
-        if (!own?.sc2Commit) return press();
-        own.sc2Commit.then(
-          () => element.isConnected && press(),
-          () => undefined
-        );
+        // A figure being typed in place is kept first (its blur commits it), and the confirm waits for the writes.
+        event.target?.closest?.("[data-sc2-enter-own]")?.blur?.();
+        if (!pending.size) return press();
+        afterWrites(press);
         return;
       }
       // A field that takes its own Enter (a figure typed in place, plan v18 19.1) is left to it.

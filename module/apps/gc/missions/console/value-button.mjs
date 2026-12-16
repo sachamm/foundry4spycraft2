@@ -56,6 +56,8 @@ export function valueButtonModel({ name, value, rule, set = false, label = "", f
     name,
     value: Number.isFinite(value) ? value : null,
     dataValue: Number.isFinite(value) ? String(value) : "",
+    ruleValue: Number.isFinite(rule) ? String(rule) : "",
+    label,
     shown,
     set: Boolean(set),
     field: Boolean(field),
@@ -82,6 +84,7 @@ export function valueButtonHtml(input) {
     `<span class="gc-value-wrap" data-value-for="${esc(m.name)}">`,
     m.field ? `<input type="hidden" name="${esc(m.name)}" value="${esc(m.fieldValue)}">` : "",
     `<button type="button" class="gc-value" data-value-button data-name="${esc(m.name)}" data-value="${esc(m.dataValue)}"`,
+    ` data-rule="${esc(m.ruleValue)}" data-label="${esc(m.label)}"`,
     ` data-tooltip="${esc(m.tooltip)}" aria-label="${esc(m.aria)}">${esc(m.shown)}</button>`,
     m.set
       ? ` <span class="gc-value-set">${esc(m.setText)}</span> <button type="button" class="gc-value-clear" data-value-clear data-name="${esc(m.name)}" aria-label="${esc(m.clearAria)}">${esc(m.clear)}</button>`
@@ -111,6 +114,24 @@ function setField(wrap, value) {
   hidden.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** Draw a control again for the figure now saved (`null`: the rule's figure), and return its new button. */
+function redrawControl(wrap, value) {
+  const button = wrap?.querySelector("[data-value-button]");
+  if (!button?.isConnected) return null;
+  const rule = button.dataset.rule === "" ? null : Number(button.dataset.rule),
+    html = valueButtonHtml({
+      name: button.dataset.name,
+      value: value ?? rule,
+      rule,
+      set: value !== null,
+      label: button.dataset.label ?? "",
+      field: Boolean(wrap.querySelector('input[type="hidden"]'))
+    });
+  const fresh = wrap.ownerDocument.createRange().createContextualFragment(html).firstElementChild;
+  wrap.replaceWith(fresh);
+  return fresh.querySelector("[data-value-button]");
+}
+
 /** Turn one value button into its number field. */
 function typeOver(button, { onSet, onClear, min }) {
   const name = button.dataset.name,
@@ -121,9 +142,18 @@ function typeOver(button, { onSet, onClear, min }) {
   field.dataset.sc2EnterOwn = "true";
   field.setAttribute("aria-label", button.getAttribute("aria-label") ?? "");
   // `refocus`: Enter and Esc put the focus back on the figure; leaving the field (Tab, a click) keeps it where it went.
-  // The first Enter, Esc or blur settles the field; its promise stays on the field as `sc2Commit`, so a dialog's
-  // Ctrl+Enter (dialog.mjs) waits for an asynchronous write before it confirms.
-  const finish = (keep, refocus) => (field.sc2Commit ??= commit(keep, refocus));
+  // The first Enter, Esc or blur settles the field: `settled` is set before anything else runs, so the blur that
+  // putting the button back sends never settles it a second time. The write is announced from the field
+  // (`sc2-commit`, bubbling), so a console dialog waits for it before it confirms (dialog.mjs).
+  let settled = null;
+  const finish = (keep, refocus) => {
+    if (settled) return settled;
+    let release;
+    settled = new Promise((resolve, reject) => (release = { resolve, reject }));
+    field.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write: settled } }));
+    commit(keep, refocus).then(release.resolve, release.reject);
+    return settled;
+  };
   const commit = async (keep, refocus) => {
     const value = keep ? typedValue(field.value, { min }) : undefined,
       before = button.dataset.value === "" ? null : Number(button.dataset.value);
@@ -132,7 +162,9 @@ function typeOver(button, { onSet, onClear, min }) {
     if (value === undefined || (value !== null && value === before)) return refocus ? button.focus() : undefined;
     if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
     else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
-    if (refocus && button.isConnected) button.focus();
+    // A callback that saved without drawing the view again leaves this control: it now shows what was saved.
+    const shown = button.isConnected ? redrawControl(wrap, value) : null;
+    if (refocus) shown?.focus();
   };
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -168,6 +200,9 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     event.stopPropagation();
     if (button.hasAttribute("data-value-button")) return typeOver(button, { onSet, onClear, min });
     const wrap = button.closest(".gc-value-wrap");
-    return onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null);
+    // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
+    return Promise.resolve(onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null)).then(() =>
+      redrawControl(wrap, null)?.focus()
+    );
   });
 }

@@ -34,7 +34,7 @@ async function open(page, { callbacks = true, set = false, slow = false } = {}) 
         <footer class="form-footer"><button type="submit" data-action="cancel">Cancel</button><button type="submit" data-action="ok">Start</button></footer>
       </form></div></div>`);
   await page.evaluate(
-    async ({ origin, callbacks }) => {
+    async ({ origin, callbacks, slow }) => {
       globalThis.foundry = { applications: { api: { DialogV2: {} } } };
       const { wireConsoleDialog } = await import(`${origin}/module/apps/gc/missions/console/dialog.mjs`);
       const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
@@ -153,6 +153,50 @@ test("Ctrl+Enter waits for a write that lands later before the dialog confirms",
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__submitted)).toBe("12");
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+});
+
+test("a click on the confirm button, or Tab then Ctrl+Enter, also waits for a write that lands later", async ({
+  page
+}) => {
+  let dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("13");
+  await dialog.locator('button[data-action="ok"]').click();
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("13");
+
+  dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("14");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Control+Enter");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("14");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 14]]);
+});
+
+test("a callback that saves without drawing again: the control shows the saved figure, once, and Clear goes back", async ({
+  page
+}) => {
+  const dialog = await open(page);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator("button.gc-value")).toHaveText("12");
+  await expect(dialog.locator("button.gc-value")).toBeFocused();
+  await expect(dialog.locator(".gc-value-set")).toHaveText("(set by GC)");
+  await dialog.locator("button.gc-value").click();
+  await expect(dialog.locator("input.gc-value-field")).toHaveValue("12");
+  await page.keyboard.press("Escape");
+  await dialog.locator("button.gc-value-clear").click();
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
+  await expect(dialog.locator(".gc-value-set")).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([
+    ["set", "gcDice", 12],
+    ["clear", "gcDice"]
+  ]);
 });
 
 test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {
