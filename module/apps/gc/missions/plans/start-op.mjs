@@ -17,10 +17,10 @@
  *     agent(id)                { liquidationMissions, downtimeFrom, care: { [injuryId]: care } }, or null when gone
  *     writeAgent(id, change)   change = { liquidationMissions?, downtimeFrom?, care?: { [injuryId]: { healingTotal,
  *                              missions } } }; care is merged over what the agent holds now, healed worked out
- *                              from it; returns what it wrote ({ [path]: value }) or null when the agent is gone
+ *                              from it; returns what it wrote ([path, value] pairs) or null when the agent is gone
  *     post(key, kind, data, start)   one chat message per key and start, made only if not posted yet
  *     adjustSessionDice()      the session's starting-dice adjustment, with its own Undo note (converges)
- *     setGCDice(pool)          store { value, caliber, caliberShortfall } on the GC's pool
+ *     changeGCDice(change)     under the pool's lock, write what change(pool) returns (null: nothing)
  *     setClock(date)           move the game clock's date (never world time)
  *     activateMap(sceneId)
  *   }
@@ -44,7 +44,7 @@ import { digestOf } from "../ops-core.mjs";
 import { missionState } from "../record.mjs";
 import { sizeGCDice } from "./start-dice.mjs";
 import { agentWrite } from "./start-healing.mjs";
-import { startConfirmedLines, startDigestLines, startPlan, startRecord } from "./start.mjs";
+import { startConfirmedLines, startPlan, startRecord } from "./start.mjs";
 
 const inPlayStates = ["active", "ended"];
 const count = value => Math.max(0, Math.trunc(Number(value) || 0));
@@ -105,13 +105,21 @@ export function startOperation(host) {
   }
   /** An agent's Marked for Death event on the record, once: an earlier copy for the same agent is replaced. */
   async function writeEvent(tools, id, entry, write) {
-    // No event when the liquidation count was left as someone else set it: the roll was against a stale target.
-    if (!entry?.event || !("liquidationMissions" in (write ?? {}))) return;
+    if (!entry?.event) return;
     const events = tools.read().record?.scriptedEvents ?? [];
+    // No event when the liquidation count was left as someone else set it: the roll was against a stale target. An
+    // earlier pass that saved this start's event before it stopped is taken back (the same key).
+    if (!("liquidationMissions" in (write ?? {}))) {
+      if (events.some(event => event?.key === entry.event.key))
+        await tools.writeRecord({ scriptedEvents: events.filter(event => event?.key !== entry.event.key) });
+      return;
+    }
     await tools.writeRecord({
       scriptedEvents: [...events.filter(event => !(event?.source === "liquidation" && event.actor === id)), entry.event]
     });
   }
+  const startShownDigest = (current, choices = {}) =>
+    digestOf(startConfirmedLines(current.record, worldOf(current, choices ?? {})));
   const pendingOf = state => state.setting.pending ?? {};
   /** Whether the plan is still the one the GC confirmed (`pending.confirmed`, stored as Start began). */
   const stillConfirmed = state => {
@@ -207,6 +215,8 @@ export function startOperation(host) {
       async run(state, tools) {
         const plan = pendingOf(state).plan,
           agents = {};
+        // Nothing adopted (the step before was skipped): nothing to roll.
+        if (!plan) return;
         const entryFor = (id, name) =>
           (agents[id] ??= { name, before: host.agent(id), liquidation: null, care: {}, anchor: null, event: null });
         for (const row of plan.liquidation) {
@@ -229,6 +239,9 @@ export function startOperation(host) {
             };
         }
         for (const row of plan.healing) {
+          // A row the preview shows with nothing to write (a tick left clear, an anchor already counted) gets no entry:
+          // Start does not touch that agent, so no note may call them skipped or unfinished.
+          if (!row.anchorTo && !row.injuries.length) continue;
           const entry = entryFor(row.id, row.name);
           // The downtime day the plan counted from is the one "before": had someone moved it between the plan and
           // this step, the write sees a day changed since and leaves the agent's healing alone (see `agentWrite`).
@@ -239,10 +252,22 @@ export function startOperation(host) {
             const held = entry.before?.care?.[injury.id]?.healingTotal,
               known = injury.total ?? (Number.isSafeInteger(held) ? held : null),
               roll = known === null ? await host.roll(injury.formula) : null;
+            // The count the plan worked from is the one "before", as for liquidation: a count someone set between
+            // the plan and this step is then a count changed since, and the write leaves it (see `agentWrite`).
+            const from = Number.isSafeInteger(injury.missionsBefore)
+              ? injury.missionsBefore
+              : count(entry.before?.care?.[injury.id]?.missions);
+            if (entry.before) {
+              const care = entry.before.care ?? {};
+              entry.before = {
+                ...entry.before,
+                care: { ...care, [injury.id]: { ...(care[injury.id] ?? {}), missions: from } }
+              };
+            }
             entry.care[injury.id] = {
               name: injury.name,
               healingTotal: known ?? roll.total,
-              missions: count(entry.before?.care?.[injury.id]?.missions) + injury.steps,
+              missions: from + injury.steps,
               steps: injury.steps,
               roll
             };
@@ -257,6 +282,8 @@ export function startOperation(host) {
       id: "agents",
       async run(state, tools) {
         const plan = pendingOf(state).plan;
+        // No rolls stored (that step was skipped): no agent to write.
+        if (!plan || !effectsOf(tools)) return;
         const setAside = async (id, name) => {
           const now = effectsOf(tools);
           await post(state, `gone:${id}`, "agentSkipped", { name, mission: plan.name });
@@ -405,23 +432,25 @@ export function startOperation(host) {
           );
         if (liquidation.length) await post(state, "undoLiquidation", "undoLiquidation", { agents: liquidation });
         if (healing.length) await post(state, "undoHealing", "undoHealing", { agents: healing });
-        await post(state, "gcNote", "gcNote", {
-          name: plan.name,
-          agents: Object.entries(effects.agents).map(([id, entry]) => ({
-            id,
-            ...entry,
-            skipped: effects.skipped.includes(id),
-            // "Skip the rest" passed over the agents step: an agent it never finished may be partly written (a write
-            // that landed before the step stopped), so the note asks the GC to look rather than guess.
-            unfinished: !(effects.done ?? []).includes(id),
-            // What went on the agent, which can be less than was planned.
-            applied: effects.applied?.[id] ?? null,
-            unposted: (effects.unposted ?? []).includes(id),
-            lostEvent: (effects.lostEvents ?? []).includes(id)
-          })),
-          undoLiquidation: liquidation.length > 0,
-          undoHealing: healing.length > 0
-        });
+        // Start touched no agent: the GC's note would hold its heading alone, so there is none.
+        if (Object.keys(effects.agents).length)
+          await post(state, "gcNote", "gcNote", {
+            name: plan.name,
+            agents: Object.entries(effects.agents).map(([id, entry]) => ({
+              id,
+              ...entry,
+              skipped: effects.skipped.includes(id),
+              // "Skip the rest" passed over the agents step: an agent it never finished may be partly written (a write
+              // that landed before the step stopped), so the note asks the GC to look rather than guess.
+              unfinished: !(effects.done ?? []).includes(id),
+              // What went on the agent, which can be less than was planned.
+              applied: effects.applied?.[id] ?? null,
+              unposted: (effects.unposted ?? []).includes(id),
+              lostEvent: (effects.lostEvents ?? []).includes(id)
+            })),
+            undoLiquidation: liquidation.length > 0,
+            undoHealing: healing.length > 0
+          });
       }
     }
   ];
@@ -432,7 +461,9 @@ export function startOperation(host) {
     writes: ["mission", "journal", "sceneState", "campaign"],
     adopts: true,
     steps,
-    digest: current => digestOf(startDigestLines(current.record, worldOf(current))),
+    // The lines the GC saw with the ticks they set: a change in the world that alters any of them, whatever the
+    // ticks, refuses with the fresh digest. The dialog redraws on every tick, so its digest follows its ticks.
+    digest: (current, args = {}) => startShownDigest(current, args.choices),
     changed: () => loc`Something the Start preview shows changed while it was open. Look again, then start.`,
     apply(current, args = {}) {
       if (!current.record || !current.journalId) throw new Refusal(loc`That mission's journal is gone.`);
@@ -457,5 +488,5 @@ export function startOperation(host) {
     startClock: ({ to }) => host.setClock(to),
     startMap: ({ sceneId }) => host.activateMap(sceneId)
   };
-  return { def, effects, worldOf };
+  return { def, effects, worldOf, startShownDigest };
 }

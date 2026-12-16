@@ -9,7 +9,7 @@
  *    agents }]`) and what settles them.
  */
 import { esc } from "../../../../html.mjs";
-import { loc } from "../../../../i18n.mjs";
+import { countNoun, loc } from "../../../../i18n.mjs";
 import { injuryHealingDice, validateCriticalInjuryRecord } from "../../../../rules/critical-injuries.mjs";
 import { missionStanding, sessionDiceApplied } from "../../../../rules/gc/mission.mjs";
 import { standingStatus } from "../../../../rules/standing.mjs";
@@ -22,9 +22,9 @@ import { applySessionDiceAdjustments } from "../../mission.mjs";
 import { gmRecipients } from "../../ui.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
-import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
+import { registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { startOperation } from "./start-op.mjs";
-import { caliberLabel, startDigestLines, startPlan } from "./start.mjs";
+import { caliberLabel, startPlan } from "./start.mjs";
 
 const SYSTEM = "spycraft2";
 const FLAGS = `flags.${SYSTEM}`;
@@ -171,6 +171,13 @@ async function withStampedUndo(stamp, label, post) {
 }
 // A module's hook can stop a chat message without an error: Foundry then answers nothing. The step stops so
 // that it can be run again, since a lost Undo note could not be made later.
+const UNDO_PATHS = {
+  undoLiquidation: [`${FLAGS}.liquidationMissions`],
+  undoHealing: [`${FLAGS}.criticalInjuryCare.`, `${FLAGS}.downtimeFrom`]
+};
+/** The Undo note's entries: an agent deleted since their write has none (`undoEntryFor` gives null). */
+const undoEntries = (kind, agents) => agents.map(agent => undoEntryFor(agent, UNDO_PATHS[kind])).filter(Boolean);
+
 const notPosted = () => {
   throw new RangeError(loc`A module on this world stopped a chat message of the mission's start.`);
 };
@@ -212,23 +219,13 @@ const POSTS = {
         loc`Mission ${name} begins.`,
         loc`Threat Level ${threat.value}${shift}, Caliber ${caliberLabel(caliber)}.`,
         loc`Base standing reward: Reputation ${standing.reputation} or Net Worth ${money(standing.netWorth)}.`,
-        loc`GC action dice: ${team.length + 2 * caliber} at each Begin session (${team.length} agents + 2 × Caliber, p.396).`,
+        loc`GC action dice: ${team.length + 2 * caliber} at each Begin session (${team.length} ${countNoun(team.length, loc`agent`, loc`agents`)} + 2 × Caliber, p.396).`,
         ...(clock ? [loc`Clock: ${clock.from ? dateLabel(clock.from) : loc`no date`} → ${dateLabel(clock.to)}`] : [])
       ])
     };
   },
-  undoLiquidation: ({ agents }) =>
-    postUndo(
-      UNDO_LABELS.undoLiquidation(),
-      agents.map(agent => undoEntryFor(agent, [`${FLAGS}.liquidationMissions`])).filter(Boolean)
-    ),
-  undoHealing: ({ agents }) =>
-    postUndo(
-      UNDO_LABELS.undoHealing(),
-      agents
-        .map(agent => undoEntryFor(agent, [`${FLAGS}.criticalInjuryCare.`, `${FLAGS}.downtimeFrom`]))
-        .filter(Boolean)
-    ),
+  undoLiquidation: ({ agents }) => postUndo(UNDO_LABELS.undoLiquidation(), undoEntries("undoLiquidation", agents)),
+  undoHealing: ({ agents }) => postUndo(UNDO_LABELS.undoHealing(), undoEntries("undoHealing", agents)),
   gcNote({ name, agents, undoLiquidation, undoHealing }) {
     const lines = [loc`${name}'s start, for the GC:`];
     for (const agent of agents) {
@@ -313,7 +310,9 @@ const host = {
     return {
       ...(flags?.liquidationMissions !== undefined ? { liquidationMissions: flags.liquidationMissions } : {}),
       downtimeFrom: flags?.downtimeFrom ?? null,
-      care: foundry.utils.deepClone(flags?.criticalInjuryCare ?? {})
+      care: foundry.utils.deepClone(flags?.criticalInjuryCare ?? {}),
+      // The injuries the agent still has: one removed while Start was stopped gets no healing (see `agentWrite`).
+      injuries: Object.keys(flags?.criticalInjuryRolls ?? {})
     };
   },
   /** Applies what `agentWrite` decided. Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
@@ -358,6 +357,9 @@ const host = {
     // Every message is created with its stamp, never stamped afterwards. An Undo note is posted by its own helper,
     // so its stamp is added as it is created; the rest are plain data created here.
     if (UNDO_LABELS[kind]) {
+      // Every agent on the note deleted since their write: there is nothing to undo, so there is no note. Posting
+      // none is not a failed post, which would stop Start for good (the agents stay deleted).
+      if (!undoEntries(kind, prepared.agents).length) return;
       const made = await withStampedUndo(stamp, UNDO_LABELS[kind](), () => POSTS[kind](prepared));
       if (!made) notPosted();
       if (made.flags?.[SYSTEM]?.missionStart !== stamp) await made.setFlag(SYSTEM, "missionStart", stamp);
@@ -388,12 +390,17 @@ const host = {
       time = Math.max(0, Math.floor(Number(game.time.worldTime) || 0)),
       epoch = clockEpoch(),
       shown = epoch === null ? { hour: 8, minute: 0, second: 0 } : calendar.timeToComponents(time + epoch);
+    // A date with an hour starts on that hour; one without keeps the time of day shown. A missing month or day is
+    // the first.
+    const month = Number.isSafeInteger(date.month) ? date.month : 1,
+      day = Number.isSafeInteger(date.day) ? date.day : 1,
+      onTheHour = Number.isSafeInteger(date.hour);
     const target = calendar.componentsToTime({
       year: date.year,
-      day: daysBefore(calendar, date.year, date.month - 1) + date.day - 1,
-      hour: date.hour ?? shown.hour ?? 0,
-      minute: shown.minute ?? 0,
-      second: shown.second ?? 0
+      day: daysBefore(calendar, date.year, month - 1) + day - 1,
+      hour: onTheHour ? date.hour : (shown.hour ?? 0),
+      minute: onTheHour ? 0 : (shown.minute ?? 0),
+      second: onTheHour ? 0 : (shown.second ?? 0)
     });
     if (target - time !== epoch) await game.settings.set(SYSTEM, "clock", { epoch: target - time });
   },
@@ -432,6 +439,6 @@ export function startPreview(journalId, choices = {}) {
   };
   return {
     plan: startPlan(record, operation.worldOf(current, choices)),
-    digest: digestOf(startDigestLines(record, operation.worldOf(current)))
+    digest: operation.startShownDigest(current, choices)
   };
 }

@@ -11,7 +11,7 @@
  * instead" (`{ [agentId]: true }`). It returns one entry per agent that heals or whose anchor is worth showing:
  *
  *   { id, name, onTeam, anchor, anchorState, months, steps, anchorTo, injuries: [{ id, name, formula, total,
- *     leftBefore, leftAfter, healed, steps }] }
+ *     leftBefore, leftAfter, healed, steps, missionsBefore }] }
  *
  *  - `anchorState`: "counted" (months counted from the anchor), "none" (no anchor yet), "ahead" (the anchor is after
  *    the clock: nothing counted, shown with its tick), "fromClock" (ahead, and the tick is set) or "noClock".
@@ -73,7 +73,9 @@ export function agentWrite(live = {}, change = {}, before = null) {
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null),
     out = { care: {} };
   if ("liquidationMissions" in change) {
-    // A liquidation count changed since `before` (an Undo note pressed, a correction) is left as it is too.
+    // A liquidation count changed since `before` (an Undo note pressed, a correction) is left as it is too. A
+    // correction to exactly the count Start writes cannot be told from Start's own landed write and is taken as it
+    // (accepted limit: the outcome is the count both wanted).
     const now = count(live?.liquidationMissions),
       changedSince = before && now !== count(before.liquidationMissions) && now !== count(change.liquidationMissions);
     if (!changedSince) out.liquidationMissions = change.liquidationMissions;
@@ -86,6 +88,8 @@ export function agentWrite(live = {}, change = {}, before = null) {
     out.downtimeFrom = change.downtimeFrom;
   }
   for (const [id, care] of Object.entries(change.care ?? {})) {
+    // An injury removed since the plan (`live.injuries` lists those the agent still has) is not healed.
+    if (Array.isArray(live?.injuries) && !live.injuries.includes(id)) continue;
     const now = live?.care?.[id] ?? {},
       total = Number.isSafeInteger(now.healingTotal) ? now.healingTotal : care.healingTotal,
       countedSince =
@@ -131,7 +135,14 @@ export function healingPlan(agents = [], { team = [], clock = null, fromClock = 
       const total = Number.isSafeInteger(injury.care?.healingTotal)
         ? injury.care.healingTotal
         : (injury.dice?.fixed ?? null);
-      const base = { id: injury.id, name: injury.name, formula: total === null ? injury.dice.formula : null, steps };
+      const base = {
+        id: injury.id,
+        name: injury.name,
+        formula: total === null ? injury.dice.formula : null,
+        steps,
+        // The count this plan adds to; Start compares against it, so a count set by hand after the plan is kept.
+        missionsBefore: count(injury.care?.missions)
+      };
       if (total === null) return { ...base, total: null, leftBefore: null, leftAfter: null, healed: null };
       const after = healedCare(injury.care, total, steps);
       return {

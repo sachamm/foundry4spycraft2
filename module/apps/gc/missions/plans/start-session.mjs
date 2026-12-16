@@ -62,7 +62,7 @@ export function beginSessionPlan({
   if (fights) lines.push(loc`A fight is running (${fights}).`);
   lines.push(loc`Start a new session: abilities usable once per session come back and each agent's action dice reset.`);
   // A mission's first session names the story scene in play.
-  if (active && storyScene && !(began !== null && began >= Number(mission.startedAt)))
+  if (active && storyScene && !(began !== null && began >= (Number(mission.startedAt) || 0)))
     lines.push(loc`${missionName}'s first session. Story scene in play: ${storyScene}.`);
   if (active && mission.threatLevel) {
     const extra = threatBonusActionDice(mission.threatLevel, levels);
