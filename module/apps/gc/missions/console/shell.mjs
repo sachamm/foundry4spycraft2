@@ -22,6 +22,7 @@ import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
 import { consoleAction, consolePanels, consoleView } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
+import { loadValueButtonPartial } from "./value-button.mjs";
 import { flushWrites } from "./writes.mjs";
 
 // The console's dialogs follow one rule; views open theirs through these.
@@ -133,6 +134,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   async #draw(definition, shell) {
     try {
       const data = (await definition.prepare(shell)) ?? {};
+      // The shared figure-by-hand partial (plan v18 19.1) is there for every view's template.
+      await loadValueButtonPartial();
       return { html: await renderTemplate(definition.template, { ...data, shell }), data, ok: true };
     } catch (error) {
       console.error(`spycraft2 | console block "${definition.id}" failed`, error);

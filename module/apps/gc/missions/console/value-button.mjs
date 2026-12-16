@@ -1,0 +1,159 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * A figure the GC can set by hand (plan v18, 19.1 "Overrides: one pattern"): the rules give a figure, the GC types
+ * another and it stands. One shared control for every view (Start's GC dice, Prep's and Wrap-up's Base XP, …).
+ *
+ * The figure is a borderless button. Click (or Enter, or Space) turns it into a number field in place, focused and
+ * selected; Enter or leaving the field keeps what was typed, a blank field gives the rule's figure back, Esc keeps
+ * the old figure. Set by the GC, it reads "1,200 (set by GC) [Clear]" and the rule's figure is in the tooltip
+ * ("By the rules: 1,325").
+ *
+ *   valueButtonModel({ name, value, rule, set, label, field })   what the partial draws
+ *   valueButtonHtml(input)                                       the same markup, for views built as strings
+ *   VALUE_BUTTON_TEMPLATE                                        the partial: {{> (VALUE_BUTTON_TEMPLATE) model}}
+ *   wireValueButtons(root, { onSet, onClear })                   the click, Enter, Esc and blur wiring
+ *   typedValue(text, { min })                                    what a typed figure means
+ *
+ * `name` keys the figure (`data-name`). `value` is the figure shown (the GC's while `set`), `rule` the rules' own,
+ * `label` names the figure for screen readers ("Base XP"). With `field: true` the control also carries a hidden
+ * input named `name`: "" while the rule's figure stands, else the GC's, so a dialog reads it with its other fields.
+ *
+ * In a console view's template: `{{> "systems/spycraft2/templates/apps/gc/missions/value-button.hbs" model}}` (the
+ * shell loads the partial before it draws a view, `loadValueButtonPartial()`), then `wireValueButtons(viewElement,
+ * …)` in the view's `onRender`. A dialog built as a string uses `valueButtonHtml`.
+ *
+ * `onSet(name, value, control)` and `onClear(name, control)` write the override (one named operation) and normally
+ * redraw the view. Without them, a control with a field sets its hidden input and sends a bubbling `change` from it,
+ * so a dialog that redraws on change picks the figure up. A field typed in a deliberate console dialog keeps its own
+ * Enter (`data-sc2-enter-own`, see `dialog.mjs`).
+ */
+import { loc } from "../../../../i18n.mjs";
+
+export const VALUE_BUTTON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/value-button.hbs";
+
+let partial = null;
+/** Register the partial once, so any console view's template can include it (the shell calls this). */
+export function loadValueButtonPartial() {
+  return (partial ??= Promise.resolve(
+    globalThis.foundry?.applications?.handlebars?.loadTemplates?.([VALUE_BUTTON_TEMPLATE])
+  ));
+}
+
+const shownOf = value => (Number.isFinite(value) ? value.toLocaleString("en-US") : String(value ?? ""));
+
+/** What the control draws (the partial's context). */
+export function valueButtonModel({ name, value, rule, set = false, label = "", field = false } = {}) {
+  const shown = shownOf(value),
+    byRules = shownOf(rule);
+  return {
+    name,
+    value: Number.isFinite(value) ? value : null,
+    dataValue: Number.isFinite(value) ? String(value) : "",
+    shown,
+    set: Boolean(set),
+    field: Boolean(field),
+    fieldValue: set && Number.isFinite(value) ? String(value) : "",
+    tooltip: loc`By the rules: ${byRules}`,
+    aria: label ? loc`${label}: ${shown}. Type another figure.` : loc`${shown}. Type another figure.`,
+    setText: loc`(set by GC)`,
+    clear: loc`Clear`,
+    clearAria: label ? loc`Clear ${label}: back to ${byRules}` : loc`Clear: back to ${byRules}`
+  };
+}
+
+const esc = text =>
+  String(text ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+/** The partial's markup, from the same model (a Node test keeps the two the same). */
+export function valueButtonHtml(input) {
+  const m = input?.tooltip ? input : valueButtonModel(input);
+  return [
+    `<span class="gc-value-wrap" data-value-for="${esc(m.name)}">`,
+    m.field ? `<input type="hidden" name="${esc(m.name)}" value="${esc(m.fieldValue)}">` : "",
+    `<button type="button" class="gc-value" data-value-button data-name="${esc(m.name)}" data-value="${esc(m.dataValue)}"`,
+    ` data-tooltip="${esc(m.tooltip)}" aria-label="${esc(m.aria)}">${esc(m.shown)}</button>`,
+    m.set
+      ? ` <span class="gc-value-set">${esc(m.setText)}</span> <button type="button" class="gc-value-clear" data-value-clear data-name="${esc(m.name)}" aria-label="${esc(m.clearAria)}">${esc(m.clear)}</button>`
+      : "",
+    `</span>`
+  ].join("");
+}
+
+/**
+ * What a typed figure means: a whole number at least `min`, `null` for a blank field (the rule's figure back), or
+ * `undefined` for anything else (the old figure stays). Thousands separators are allowed.
+ */
+export function typedValue(text, { min = 0 } = {}) {
+  const plain = String(text ?? "")
+    .trim()
+    .replaceAll(",", "");
+  if (plain === "") return null;
+  const value = Number(plain);
+  return Number.isSafeInteger(value) && value >= min ? value : undefined;
+}
+
+/** The hidden field of a control drawn with `field: true`, set and announced (the default when no callback). */
+function setField(wrap, value) {
+  const hidden = wrap?.querySelector('input[type="hidden"]');
+  if (!hidden) return;
+  hidden.value = value === null ? "" : String(value);
+  hidden.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Turn one value button into its number field. */
+function typeOver(button, { onSet, onClear, min }) {
+  const name = button.dataset.name,
+    wrap = button.closest(".gc-value-wrap"),
+    field = button.ownerDocument.createElement("input");
+  Object.assign(field, { type: "text", value: button.dataset.value ?? "", inputMode: "numeric" });
+  field.className = "gc-value-field";
+  field.dataset.sc2EnterOwn = "true";
+  field.setAttribute("aria-label", button.getAttribute("aria-label") ?? "");
+  let done = false;
+  const finish = async keep => {
+    if (done) return;
+    done = true;
+    const value = keep ? typedValue(field.value, { min }) : undefined,
+      before = button.dataset.value === "" ? null : Number(button.dataset.value);
+    // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
+    if (field.isConnected) field.replaceWith(button);
+    if (value === undefined || (value !== null && value === before)) return button.focus();
+    if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
+    else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
+    if (button.isConnected) button.focus();
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    // The field takes its Enter (no form submit, no dialog confirm) and its Esc (the window stays open).
+    event.preventDefault();
+    event.stopPropagation();
+    finish(event.key === "Enter");
+  });
+  field.addEventListener("change", event => event.stopPropagation());
+  field.addEventListener("blur", () => finish(true));
+  button.replaceWith(field);
+  field.focus();
+  field.select();
+}
+
+/** Wire every value button inside `root` (safe to call again after a redraw: the listener goes on `root` once). */
+export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 } = {}) {
+  if (!root?.addEventListener || root.dataset?.sc2ValueButtons) return;
+  root.dataset.sc2ValueButtons = "true";
+  root.addEventListener("click", event => {
+    const button = event.target?.closest?.("[data-value-button], [data-value-clear]");
+    if (!button || !root.contains(button)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (button.hasAttribute("data-value-button")) return typeOver(button, { onSet, onClear, min });
+    const wrap = button.closest(".gc-value-wrap");
+    return onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null);
+  });
+}

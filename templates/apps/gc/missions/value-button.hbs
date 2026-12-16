@@ -1,0 +1,8 @@
+{{!-- A figure the GC can set by hand (plan v18 19.1); module/apps/gc/missions/console/value-button.mjs draws the same. --}}
+<span class="gc-value-wrap" data-value-for="{{name}}">
+  {{~#if field}}<input type="hidden" name="{{name}}" value="{{fieldValue}}">{{/if~}}
+  <button type="button" class="gc-value" data-value-button data-name="{{name}}" data-value="{{dataValue}}" data-tooltip="{{tooltip}}"
+    aria-label="{{aria}}">{{shown}}</button>
+  {{~#if set}} <span class="gc-value-set">{{setText}}</span> <button type="button" class="gc-value-clear" data-value-clear
+    data-name="{{name}}" aria-label="{{clearAria}}">{{clear}}</button>{{/if~}}
+</span>

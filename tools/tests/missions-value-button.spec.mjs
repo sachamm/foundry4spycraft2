@@ -1,0 +1,123 @@
+/**
+ * The shared value button (docs/design/gc-console.md, v18 19.1) in a browser: the real module, markup and
+ * stylesheets, inside a deliberate console dialog wired by the console's own dialog rule, as Start uses it.
+ */
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT } from "../lib/hbs-harness.mjs";
+import { systemCss } from "../lib/system-css.mjs";
+import { valueButtonHtml } from "../../module/apps/gc/missions/console/value-button.mjs";
+
+const ORIGIN = "http://sc2.test";
+
+/** One dialog: a line with a figure the GC can type over, set either through callbacks or through its field. */
+async function open(page, { callbacks = true, set = false } = {}) {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.route(`${ORIGIN}/**`, route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>value</title>" });
+    return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(ROOT, path), "utf8") });
+  });
+  await page.goto(`${ORIGIN}/`);
+  const button = valueButtonHtml({
+    name: "gcDice",
+    value: set ? 9 : 5,
+    rule: 5,
+    set,
+    field: !callbacks,
+    label: "GC dice"
+  });
+  await page.setContent(`<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style>
+    <div class="application spycraft2 sc2-dialog" style="position:fixed;top:8px;left:400px;width:560px">
+      <div class="window-content"><form><div class="dialog-content"><p class="line">GC dice 7 → ${button} (p.397).</p></div>
+        <footer class="form-footer"><button type="submit" data-action="cancel">Cancel</button><button type="submit" data-action="ok">Start</button></footer>
+      </form></div></div>`);
+  await page.evaluate(
+    async ({ origin, callbacks }) => {
+      globalThis.foundry = { applications: { api: { DialogV2: {} } } };
+      const { wireConsoleDialog } = await import(`${origin}/module/apps/gc/missions/console/dialog.mjs`);
+      const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+      const dialog = document.querySelector(".application"),
+        form = dialog.querySelector("form");
+      globalThis.__submits = [];
+      globalThis.__calls = [];
+      globalThis.__changes = [];
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        globalThis.__submits.push(event.submitter?.dataset.action ?? "none");
+      });
+      form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
+      wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
+      wireValueButtons(
+        dialog,
+        callbacks
+          ? {
+              onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
+              onClear: name => globalThis.__calls.push(["clear", name])
+            }
+          : {}
+      );
+    },
+    { origin: ORIGIN, callbacks }
+  );
+  return page.locator(".application");
+}
+
+test("the figure is a borderless button; click gives a focused, selected field and Enter keeps the figure", async ({
+  page
+}) => {
+  const dialog = await open(page);
+  const button = dialog.locator("button.gc-value");
+  await expect(button).toHaveText("5");
+  await expect(button).toHaveAttribute("data-tooltip", "By the rules: 5");
+  await expect(button).toHaveAccessibleName("GC dice: 5. Type another figure.");
+  expect(await button.evaluate(el => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
+  await button.click();
+  const field = dialog.locator("input.gc-value-field");
+  await expect(field).toBeFocused();
+  expect(await field.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  // The deliberate dialog neither confirmed nor said how to start, and the form was not submitted.
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await expect(dialog.locator(".gc-dialog-status")).toHaveCount(0);
+  await expect(dialog.locator("button.gc-value")).toBeFocused();
+});
+
+test("Esc keeps the old figure and the window; a blank field gives the rule's figure back; blur keeps what was typed", async ({
+  page
+}) => {
+  const dialog = await open(page);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("40");
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([]);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("1,200");
+  await dialog.locator(".line").click({ position: { x: 2, y: 2 } });
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([
+    ["clear", "gcDice"],
+    ["set", "gcDice", 1200]
+  ]);
+});
+
+test("without callbacks the hidden field carries the figure and announces it; Clear empties it", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, set: true });
+  await expect(dialog.locator(".gc-value-set")).toHaveText("(set by GC)");
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("9");
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("3");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("3");
+  await dialog.locator("button.gc-value-clear").click();
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+  expect(await page.evaluate(() => globalThis.__changes)).toEqual(["gcDice=3", "gcDice="]);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+});
