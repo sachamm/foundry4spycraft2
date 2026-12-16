@@ -12,7 +12,7 @@ import { valueButtonHtml } from "../../module/apps/gc/missions/console/value-but
 const ORIGIN = "http://sc2.test";
 
 /** One dialog: a line with a figure the GC can type over, set either through callbacks or through its field. */
-async function open(page, { callbacks = true, set = false, slow = false, two = false } = {}) {
+async function open(page, { callbacks = true, set = false, slow = false, two = false, scope = "" } = {}) {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.route(`${ORIGIN}/**`, route => {
     const path = new URL(route.request().url()).pathname.slice(1);
@@ -26,7 +26,8 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
     rule: 5,
     set,
     field: !callbacks,
-    label: "GC dice"
+    label: "GC dice",
+    scope
   });
   // `two`: a second figure on its own line (the harness's slow writer fills each figure's own hidden field).
   const second = two
@@ -38,7 +39,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
         <footer class="form-footer"><button type="submit" data-action="cancel">Cancel</button><button type="submit" data-action="ok">Start</button></footer>
       </form></div></div>`);
   await page.evaluate(
-    async ({ origin, callbacks, slow }) => {
+    async ({ origin, callbacks, slow, scope }) => {
       globalThis.foundry = { applications: { api: { DialogV2: {} } } };
       const { wireConsoleDialog } = await import(`${origin}/module/apps/gc/missions/console/dialog.mjs`);
       const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
@@ -59,12 +60,21 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       // `slow`: a callback whose write lands a while later; it writes no markup (the control then shows the saved
       // figure, and fills its hidden field, by itself).
       // `slow: "fail"`: the write is refused at once.
-      const later = (name, value) =>
+      // With `scope`, each call also records the scope it was given (and, for a Clear, whether it got a control).
+      const later = (name, value, control, given) =>
         slow === "fail" || (slow === "failOnce" && !globalThis.__failedOnce++)
           ? Promise.reject(new TypeError("broken"))
           : new Promise(resolve =>
               setTimeout(() => {
-                globalThis.__calls.push(value === null ? ["clear", name] : ["set", name, value]);
+                globalThis.__calls.push(
+                  scope
+                    ? value === null
+                      ? ["clear", name, given, control ? "control" : null]
+                      : ["set", name, value, given]
+                    : value === null
+                      ? ["clear", name]
+                      : ["set", name, value]
+                );
                 resolve();
               }, 150)
             );
@@ -77,7 +87,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       wireValueButtons(
         dialog,
         slow
-          ? { onSet: later, onClear: name => later(name, null) }
+          ? { onSet: later, onClear: (name, control, given) => later(name, null, control, given) }
           : callbacks
             ? {
                 onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
@@ -86,7 +96,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
             : {}
       );
     },
-    { origin: ORIGIN, callbacks, slow }
+    { origin: ORIGIN, callbacks, slow, scope }
   );
   return page.locator(".application");
 }
@@ -564,4 +574,36 @@ test("a refused save after Ctrl+Enter closed the field leaves the focus on the f
   await expect(dialog.locator("button.gc-value")).toBeFocused();
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+});
+
+test("a Clear queued behind a save, after the view reused the control for another mission, clears the first one", async ({
+  page
+}) => {
+  const dialog = await open(page, { slow: true, set: true, scope: "m1" });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    const wrap = document.querySelector(".gc-value-wrap");
+    wrap.dataset.valueScope = "m2";
+  });
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 11, "m1"],
+      ["clear", "gcDice", "m1", null]
+    ]);
+});
+
+test("Enter, then Tab to Clear during the save: the focus stays on Clear once the save lands", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("button.gc-value-clear")).toBeFocused();
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 11]]);
+  await page.waitForTimeout(50);
+  await expect(dialog.locator("button.gc-value-clear")).toBeFocused();
 });

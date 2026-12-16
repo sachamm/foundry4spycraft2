@@ -27,11 +27,13 @@
  * shell loads the partial before it draws a view, `loadValueButtonPartial()`), then `wireValueButtons(viewElement,
  * …)` in the view's `onRender`. A dialog built as a string uses `valueButtonHtml`.
  *
- * `onSet(name, value, control)` and `onClear(name, control)` write the override (one named operation) and normally
- * redraw the view. They write the figure where it is kept, never into the control they are given (by the time a slow
- * write lands the view may have drawn it again, or reused it for another mission): once the write lands, the control
- * of that figure and `scope` shows the saved figure by itself. Without them, a control with a field sets its hidden input and sends a bubbling `change` from it,
- * so a dialog that redraws on change picks the figure up. A field typed in a deliberate console dialog keeps its own
+ * `onSet(name, value, control, scope)` and `onClear(name, control, scope)` write the override (one named operation)
+ * and normally redraw the view. They write the figure where it is kept, for `scope` (the control's when the GC acted),
+ * never into the control they are given: by the time a slow write lands the view may have drawn it again or reused it
+ * for another mission, and a Clear queued behind a save gets `null` once no control of that scope is drawn. Once the
+ * write lands, the control of that figure and scope shows the saved figure by itself. Without callbacks, a control
+ * with a field sets its hidden input and sends a bubbling `change` from it, so a dialog that redraws on change picks
+ * the figure up. A field typed in a deliberate console dialog keeps its own
  * Enter (`data-sc2-enter-own`, see `dialog.mjs`).
  */
 import { refuseOrThrow } from "../../../../error-notices.mjs";
@@ -259,8 +261,8 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
     if (field.isConnected) field.replaceWith(button);
     if (refocus) button.focus();
     try {
-      if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
-      else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
+      if (value === null) await (onClear ? onClear(name, wrap, scope) : setField(wrap, null));
+      else await (onSet ? onSet(name, value, wrap, scope) : setField(wrap, value));
     } catch (error) {
       // A refused write leaves the focus on the figure rather than on the page (after Enter, or after a Ctrl+Enter that
       // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there.
@@ -273,7 +275,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
     // the one a redraw of the view put in its place meanwhile.
     const shown = showSaved(root, wrap, name, scope, value, busy);
     // The focus comes back only if it is still here (or nowhere): a GC already typing another figure keeps it.
-    if (refocus && focusFree(wrap, shown)) shown?.focus();
+    // Focus already on the new control (Tab to its Clear during the save) stays where it is.
+    const active = shown?.ownerDocument.activeElement;
+    if (refocus && !shown?.parentElement?.contains(active) && focusFree(wrap, shown)) shown?.focus();
   };
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -346,7 +350,8 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
           if (target && !target.querySelector(".gc-value-set")) return;
           if (!target && !onClear) return;
         }
-        await (onClear ? onClear(name, target ?? wrap) : setField(target, null));
+        // The callback gets the scope of the click, and no control if none of this scope is drawn any more.
+        await (onClear ? onClear(name, target, scope) : setField(target, null));
         const shown = showSaved(root, target, name, scope, null, busy);
         if (focusFree(target, shown)) shown?.focus();
       },
