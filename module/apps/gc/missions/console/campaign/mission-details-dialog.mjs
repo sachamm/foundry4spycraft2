@@ -14,6 +14,7 @@ import { systemDialog, formValues } from "../../../../dialog-theme.mjs";
 import { esc } from "../../../../../html.mjs";
 import { missionOp } from "../../ops.mjs";
 import { sendMapsFolder } from "./copy-maps.mjs";
+import { postCampaignUndo } from "./campaign-undo.mjs";
 import { missionState } from "../../record.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import {
@@ -160,15 +161,14 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
 }
 
 /**
- * Mark as filed, or make Planned again (plan 19.1). Back to Planned clears the results, so it is asked first while
- * no Undo note can be posted for it (the Play view's `postMissionUndo` is not on main yet; the operation already
- * returns `result.undo`).
+ * Mark as filed, or make Planned again (plan 19.1), then leave the operation's Undo note in chat. Back to Planned
+ * clears the results, so it is still asked first.
  */
 export async function setStateByHandAsked(
   journalId,
   mission,
   state,
-  { world = campaignWorld, confirm = systemDialog.confirm, run = missionOp } = {}
+  { world = campaignWorld, confirm = systemDialog.confirm, run = missionOp, postUndo = postCampaignUndo } = {}
 ) {
   // The rewards are on the agents, which the operation does not read: check the world as it is now, before asking
   // and again once the GC has answered, just before the request.
@@ -191,7 +191,7 @@ export async function setStateByHandAsked(
     const sure = await confirm({
       window: { title: loc`Make ${mission.name} Planned again` },
       content: `<p>${esc(
-        loc`Its results (story scenes played, rows marked, XP figures) are cleared; its plan stays. Agents keep everything they were paid.`
+        loc`Its results (story scenes played, rows marked, XP figures) are cleared; its plan stays. Agents keep what they were paid. Undo in chat puts them back.`
       )}</p>`,
       yes: { label: loc`Make it Planned` },
       rejectClose: false
@@ -202,5 +202,6 @@ export async function setStateByHandAsked(
   const result = await run("setStateByHand", { journalId, state });
   if (result?.cancelled) return false;
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
+  await postUndo(result.result?.undo);
   return true;
 }
