@@ -32,6 +32,7 @@ import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/app
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
+import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
 import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
@@ -292,6 +293,7 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
+  registerMissionChoices();
   registerMissionOps();
   registerMissionOpDialogs();
   installSeasonOps();
