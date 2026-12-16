@@ -388,7 +388,11 @@ function editorClass() {
           list,
           key,
           name: name || loc`the row`,
-          listing: listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}
+          listing: {
+            ...(listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}),
+            // What the row had recorded here, so Undo puts its result back too (null: nothing recorded).
+            ...(scene.played ? { state: scene.played.rows?.[key] ?? null } : {})
+          }
         };
         this.focusNext = '[data-action="editorUndo"]';
       }
@@ -446,7 +450,9 @@ function editorClass() {
       await this.minimize();
       try {
         if (canvas?.scene?.id !== map.id) await map.view();
-        await addNpcToScene({ uuid: row.uuid, copies: row.place, hidden: true });
+        // A token's own actor is not in Add NPC to scene's list: its base NPC is placed instead.
+        const uuid = row.uuid.includes(".Token.") && row.typeKey ? row.typeKey : row.uuid;
+        await addNpcToScene({ uuid, copies: row.place, hidden: true });
       } finally {
         await this.maximize();
         this.focusNext = `[data-action="editorPlace"][data-key="${CSS.escape(key)}"]`;
@@ -468,7 +474,8 @@ function editorClass() {
 
     /** Close and Esc write the field being typed in first (6.4). */
     async close(options) {
-      const input = this.element?.querySelector("input[data-was]:focus");
+      // Any field being typed in, a text or a count, is written before the window goes.
+      const input = this.element?.querySelector("input:focus");
       if (input && Object.hasOwn(TEXT_CHANGES, input.name)) this.commitText(input);
       else if (input) input.dispatchEvent(new Event("change", { bubbles: true }));
       this.writeDeferred();

@@ -93,6 +93,7 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       missing: !npc,
       kind: npc ? kindOf(npc) : "",
       uuid: npc?.uuid ?? "",
+      typeKey: npc?.typeKey ?? "",
       place: Number.isSafeInteger(listing?.place) ? listing.place : 1,
       // "May turn up" is offered for full and promoted NPCs only (4.3).
       perScene: !!(npc?.full || npc?.promoted),

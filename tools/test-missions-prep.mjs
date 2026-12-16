@@ -232,6 +232,24 @@ test("a removed story scene comes back where it was, with the links that led to 
   );
 });
 
+test("Undo of an antagonist taken off the story scene being played puts its faced state back too", () => {
+  const record = paperMoon({ state: "active" });
+  record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
+  const live = current(record, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live);
+  assert.equal(off.storyScenes.a.played.rows.n1, "notfaced");
+  const again = current(off, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const back = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced" }, again);
+  assert.equal(back.storyScenes.a.played.rows.n1, "faced");
+  assert.deepEqual(
+    back.storyScenes.a.antagonists.map(listing => listing.key),
+    ["n1"]
+  );
+  // Nothing recorded before: the Undo leaves nothing recorded.
+  const blank = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", state: null }, again);
+  assert.equal("n1" in blank.storyScenes.a.played.rows, false);
+});
+
 test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {
   const record = paperMoon();
   record.storyScenes.a.maps = ["m1", "m4"];
