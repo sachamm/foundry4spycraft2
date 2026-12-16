@@ -50,6 +50,9 @@ export function campaignChoices(stored = {}) {
     allPlanned: stored?.allPlanned === true,
     filed: stored?.filed === true,
     deleted: stored?.deleted === true,
+    // The view's own sections: Missions starts open, Seasons closed.
+    missions: stored?.missions !== false,
+    seasons: stored?.seasons === true,
     page: Math.max(0, Number.parseInt(stored?.page, 10) || 0)
   };
 }
