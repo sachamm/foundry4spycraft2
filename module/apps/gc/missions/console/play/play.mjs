@@ -456,8 +456,9 @@ async function goOnToNextStoryScene() {
 }
 
 /**
- * What this GC has typed on the "What happened" line and not saved yet, by mission and story scene: another GC's
- * write redraws the console, and the new line must keep the text rather than show the saved note again.
+ * What this GC has typed on the "What happened" line and not saved yet, by mission and story scene, with the saved
+ * note it was typed over (`was`): another GC's write redraws the console, and the new line keeps the text, while a
+ * note that other GC saved meanwhile is still caught when this one saves.
  */
 const noteDrafts = new Map();
 const noteDraftKey = input =>
@@ -486,13 +487,17 @@ async function writeStorySceneNote(input) {
     return true;
   }
   const { run, play } = input.dataset;
-  const result = await missionOp("setStorySceneNote", { sceneId, note, run, play, was: input.defaultValue });
+  const draft = noteDrafts.get(key);
+  const was = draft?.was ?? input.defaultValue;
+  const result = await missionOp("setStorySceneNote", { sceneId, note, run, play, was });
   if (!result.ok) {
     refuse(result.message ?? loc`That note could not be saved.`);
+    // Refused over another GC's note: the line keeps this text, and saving it again (now told) replaces theirs.
+    if (draft) draft.was = input.defaultValue;
     return false;
   }
   input.defaultValue = note;
-  if (noteDrafts.get(key) === note) noteDrafts.delete(key);
+  if (noteDrafts.get(key)?.value === note) noteDrafts.delete(key);
   return true;
 }
 
@@ -580,8 +585,11 @@ registerConsoleView("play", {
     applyConsoleButtonTips(element);
     explainUnavailableControls(element);
     const input = element.querySelector?.('input[name="storySceneNote"]');
-    if (input && noteDrafts.has(noteDraftKey(input))) input.value = noteDrafts.get(noteDraftKey(input));
-    input?.addEventListener("input", () => noteDrafts.set(noteDraftKey(input), input.value));
+    if (input && noteDrafts.has(noteDraftKey(input))) input.value = noteDrafts.get(noteDraftKey(input)).value;
+    input?.addEventListener("input", () => {
+      const key = noteDraftKey(input);
+      noteDrafts.set(key, { value: input.value, was: noteDrafts.get(key)?.was ?? input.defaultValue });
+    });
     input?.addEventListener("change", () => saveStorySceneNote(input));
     // A draft put back after a redraw is not a change the field sees: leaving it saves it too.
     input?.addEventListener("blur", () => saveStorySceneNote(input));
