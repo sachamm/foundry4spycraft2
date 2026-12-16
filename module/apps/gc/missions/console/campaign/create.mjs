@@ -106,7 +106,7 @@ const briefingPage = id => ({
  * The pages with New mission's notes on the GC notes page (the Prep view's, `flags.spycraft2.gcNotes`): put before
  * what a copied one already says, or on a new page shown to nobody.
  */
-function withGcNotes(pages, html) {
+export function withGcNotes(pages, html) {
   if (!html) return pages;
   const at = pages.findIndex(page => page.flags?.[SYSTEM]?.gcNotes === true && page.type === "text");
   if (at < 0)

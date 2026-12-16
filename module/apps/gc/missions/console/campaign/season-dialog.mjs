@@ -74,7 +74,8 @@ export function wireSeasonForm(root) {
     const fixed = form.querySelector('[name="yearMode"][value="fixed"]')?.checked === true;
     for (const name of ["fixedYear", "flashback"]) {
       const field = form.querySelector(`[name="${name}"]`);
-      if (field) field.disabled = !fixed;
+      // Hidden with Historical unticked, so never left to block the save.
+      if (field) field.disabled = !fixed || !tick?.checked;
     }
   };
   form.addEventListener("change", sync);

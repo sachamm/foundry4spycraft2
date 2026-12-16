@@ -109,10 +109,16 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
  * no Undo note can be posted for it (the Play view's `postMissionUndo` is not on main yet; the operation already
  * returns `result.undo`).
  */
-async function setStateByHandAsked(journalId, mission, state) {
-  if (state === "planned") {
-    // The rewards are on the agents, which the operation does not read: check the world as it is now, just before.
-    const now = campaignWorld(),
+export async function setStateByHandAsked(
+  journalId,
+  mission,
+  state,
+  { world = campaignWorld, confirm = systemDialog.confirm, run = missionOp } = {}
+) {
+  // The rewards are on the agents, which the operation does not read: check the world as it is now, before asking
+  // and again once the GC has answered, just before the request.
+  const refuseIfOwing = () => {
+    const now = world(),
       fresh = now.missions.find(entry => entry.id === journalId);
     if (fresh?.owing?.length)
       throw new Refusal(
@@ -121,7 +127,10 @@ async function setStateByHandAsked(journalId, mission, state) {
           fresh.name
         )
       );
-    const sure = await systemDialog.confirm({
+  };
+  if (state === "planned") {
+    refuseIfOwing();
+    const sure = await confirm({
       window: { title: loc`Make ${mission.name} Planned again` },
       content: `<p>${esc(
         loc`Its results (story scenes played, rows marked, XP figures) are cleared; its plan stays. Agents keep everything they were paid.`
@@ -130,8 +139,9 @@ async function setStateByHandAsked(journalId, mission, state) {
       rejectClose: false
     });
     if (!sure) return false;
+    refuseIfOwing();
   }
-  const result = await missionOp("setStateByHand", { journalId, state });
+  const result = await run("setStateByHand", { journalId, state });
   if (result?.cancelled) return false;
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
   return true;

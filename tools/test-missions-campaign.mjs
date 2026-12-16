@@ -1119,6 +1119,12 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     // A form the rules refuse never reaches Foundry.
     await assert.rejects(() => createMission({ name: "" }, world), /needs a name/);
     assert.equal(made.journals.length, 1);
+    // Notes typed under More details go to a GC notes page nobody else sees; the Briefing stays empty.
+    const noted = await createMission({ ...form, name: "Salt Run", notes: "Safe house <b>&</b>" }, world);
+    const gcPage = noted.pages.find(page => page.flags?.spycraft2?.gcNotes);
+    assert.equal(gcPage.ownership.default, 0);
+    assert.match(gcPage.text.content, /Safe house &lt;b&gt;&amp;&lt;\/b&gt;/);
+    assert.equal(noted.pages.find(page => page.name === "Briefing").text?.content ?? "", "");
   } finally {
     Object.assign(globalThis, saved);
   }
@@ -1402,4 +1408,59 @@ test("a season's intro map this world no longer lists stays chosen", () => {
     model.maps.filter(map => map.selected).map(map => [map.value, map.label]),
     [["gone", "Unknown map"]]
   );
+});
+
+test("notes on a copy go first on its GC notes page, which is made private whatever the copied page allowed", async () => {
+  const saved = { CONST: globalThis.CONST, foundry: globalThis.foundry };
+  globalThis.CONST = { DOCUMENT_OWNERSHIP_LEVELS: { NONE: 0 }, JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 } };
+  try {
+    const { withGcNotes } = await import("../module/apps/gc/missions/console/campaign/create.mjs");
+    const briefing = { _id: "b", name: "Briefing", type: "text", text: { content: "" } };
+    const copied = [
+      briefing,
+      {
+        _id: "n",
+        type: "text",
+        ownership: { default: 2 },
+        flags: { spycraft2: { gcNotes: true } },
+        text: { content: "<p>old</p>" }
+      }
+    ];
+    const pages = withGcNotes(copied, "<p>new</p>");
+    assert.equal(pages[0], briefing, "the Briefing is untouched");
+    assert.deepEqual([pages[1].ownership, pages[1].text.content], [{ default: 0 }, "<p>new</p><p>old</p>"]);
+    assert.equal(withGcNotes(copied, ""), copied, "no notes, no change");
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("Planned again is refused when an agent comes to owe while the GC is answering the confirm", async () => {
+  // The dialog's module loads the write path, which reads Foundry's id maker at load.
+  globalThis.foundry ??= {};
+  globalThis.foundry.utils ??= { randomID: () => "id" };
+  const { setStateByHandAsked } =
+    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+  let owing = [],
+    sent = 0;
+  const world = () => ({
+    missions: [{ id: "cl", name: "Cold Lantern", owing }],
+    agents: [{ id: "g", name: "Gannet" }]
+  });
+  const confirm = async () => {
+    owing = ["g"];
+    return true;
+  };
+  const run = async () => (sent++, { ok: true });
+  await assert.rejects(
+    () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
+    /Gannet has not settled Cold Lantern/
+  );
+  assert.equal(sent, 0);
+  owing = [];
+  assert.equal(
+    await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
+    true
+  );
+  assert.equal(sent, 1);
 });
