@@ -124,7 +124,9 @@ test("a new story scene goes to the end of the plan; an Intel Phase goes first a
   assert.equal(apply("addStoryScene", { id: "e" }).result.id, "e");
   assert.equal(after("addStoryScene", { id: "e", title: "x".repeat(200) }).storyScenes.e.title.length, TITLE_MAX);
   assert.throws(() => apply("addStoryScene", { id: "a", title: "Again" }), refused(/already in the plan/));
-  assert.throws(() => apply("addStoryScene", { id: "x", kind: "intel" }), refused(/already has an Intel Phase/));
+  // A second Intel Phase is the GC's to add: Readiness notes it, nothing refuses it (v18 19.1).
+  const second = after("addStoryScene", { id: "x", kind: "intel" });
+  assert.deepEqual([second.storyScenes.x.kind, second.storyScenes.x.sort], ["intel", 0]);
   assert.throws(() => apply("addStoryScene", { id: "Actor.x" }), TypeError);
   assert.throws(() => apply("addStoryScene", { id: "x", kind: "epilogue" }), RangeError);
 
@@ -685,6 +687,10 @@ test("Readiness is open while it has notes, and closed with the guide's line whi
   assert.equal(readinessBlock({ notes }, { missionId: "pm", open: false }).open, false);
   const held = readinessBlock({ notes: notes.slice(0, 2) }, { missionId: "pm", held: true, open: true });
   assert.deepEqual([held.summary, held.open], ["Readiness: 2 more notes after the guide", false]);
+  // A narrated mission (no numbered story scene): closed, and it says the notes are optional (v18 19.2).
+  const narrated = readinessBlock({ notes }, { missionId: "pm", narrated: true });
+  assert.deepEqual([narrated.summary, narrated.open], ["Readiness: 3 notes (optional)", false]);
+  assert.equal(readinessBlock({ notes }, { missionId: "pm", narrated: true, open: true }).open, true);
 });
 
 test("the story-scene list: Intel Phase, numbered story scenes with tags and facts, and each row's menu", () => {

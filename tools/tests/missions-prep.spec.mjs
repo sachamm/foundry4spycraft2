@@ -678,7 +678,9 @@ test("the story scene editor is 560px wide, opens on Title, and nothing in it is
   expect(await fits(long)).toBe(true);
   // An NPC row with no actor, or no map to place it on, says why Place on map… is off.
   await expect(editor(page).locator('[data-action="editorPlace"]')).toBeDisabled();
-  await expect(editor(page).locator(".gc-editor-place .gc-note")).toHaveText("This row has no NPC actor to place");
+  await expect(editor(page).locator(".gc-editor-place .gc-note")).toHaveText(
+    "Link an NPC first: Edit in Prep's Antagonists"
+  );
   // Close sits at the foot, right-aligned.
   const close = await box(editor(page).locator('[data-action="editorClose"]'));
   expect(frame.bottom - close.bottom).toBeLessThanOrEqual(12);
@@ -1157,12 +1159,57 @@ test("removing a row leaves an Undo line in its section; Undo puts it back where
   expect(await ops(page)).toEqual(["removeRow", "restoreRow"]);
 });
 
+test("quick-add lines: a typed objective, antagonist and complication each take one Enter, and the field keeps the keyboard", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: rich() } });
+  const line = list => section(page, list).locator('input[name="prepQuickRow"]');
+  await section(page, "objectives").locator("summary").click();
+  await line("objectives").fill("4 Steal the plans !");
+  await line("objectives").press("Enter");
+  await expect(section(page, "objectives").locator(".gc-section-title")).toHaveText("Objectives (4)");
+  await expect(line("objectives")).toBeFocused();
+  await expect(line("objectives")).toHaveValue("");
+  await section(page, "antagonists").locator("summary").click();
+  await line("antagonists").fill("Dock guard 120");
+  await line("antagonists").press("Enter");
+  await expect(line("antagonists")).toBeFocused();
+  await expect(page.locator(".gc-live")).toHaveText("Added Dock guard.");
+  await section(page, "complications").locator("summary").click();
+  await line("complications").fill("Rain all night");
+  await line("complications").press("Enter");
+  await expect(page.locator(".gc-live")).toHaveText("Added Rain all night, 0 XP: Edit sets its XP.");
+  const record = await page.evaluate(() => globalThis.__world.records.pm);
+  expect(record.objectives.at(-1)).toMatchObject({ name: "Steal the plans", grade: 4, critical: true });
+  expect(record.antagonists.at(-1)).toMatchObject({ name: "Dock guard", xp: 120, type: "standard", uuid: null });
+  expect(record.otherComplications.at(-1)).toMatchObject({ name: "Rain all night", xp: 0 });
+  expect(await ops(page)).toEqual(["addObjective", "addAntagonist", "addComplication"]);
+  // An empty line adds nothing.
+  await line("antagonists").press("Enter");
+  expect((await ops(page)).length).toBe(3);
+});
+
+test("a grade above the rules' 5 is kept and its row says so", async ({ page }) => {
+  const record = rich();
+  record.objectives[0].grade = 7;
+  await openPrep(page, { records: { pm: record } });
+  await section(page, "objectives").locator("summary").click();
+  await expect(section(page, "objectives").locator("li").first().locator(".gc-note")).toContainText(
+    "grade 7, above the rules' 5"
+  );
+});
+
 test("the sidebar tab at 300px: the lower sections fit, and their rows wrap under the name", async ({ page }) => {
   await openPrep(page, { records: { pm: rich() } }, { popout: false, width: 300 });
   for (const id of ["objectives", "antagonists", "complications", "more"])
     await section(page, id).locator("summary").click();
   const frame = await box(view(page));
-  for (const part of await view(page).locator(".gc-prep-rows li, .gc-prep-rows summary, .gc-prep-tools button").all())
+  // The quick-add field keeps a usable width; Add and the dialog's button go under it.
+  for (const id of ["objectives", "antagonists", "complications"])
+    expect((await box(section(page, id).locator('input[name="prepQuickRow"]'))).width).toBeGreaterThan(150);
+  for (const part of await view(page)
+    .locator(".gc-prep-rows li, .gc-prep-rows summary, .gc-prep-quick-row > *, .gc-prep-tools button")
+    .all())
     expect((await box(part)).right).toBeLessThanOrEqual(frame.right + 0.5);
   expect(await fits(view(page))).toBe(true);
   await shot(page, "sections-narrow");

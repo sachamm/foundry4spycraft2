@@ -30,7 +30,7 @@ import { consoleFact, registerConsoleFact, registerConsoleView } from "../regist
 import { openStoryScene, refreshStorySceneEditors } from "./editor.mjs";
 import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
-import { ROW_OPS } from "./rows.mjs";
+import { ROW_OPS, quickRowArgs } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionState } from "../../record.mjs";
@@ -41,6 +41,8 @@ import { missionXPRows, prepWorld } from "./world.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
 const QUICK_ADD = 'input[name="prepNewStoryScene"]';
+/** The quick-add line of Prep's Objectives, Antagonists or Complications section. */
+const QUICK_ROW = list => `input[name="prepQuickRow"][data-list="${CSS.escape(list)}"]`;
 
 /** What later slices and other workstreams plug in. */
 export const prepHooks = { editor: openStoryScene };
@@ -67,6 +69,12 @@ const labels = () => ({
   newTitle: loc`New story scene title`,
   newTitlePlaceholder: loc`New story scene title…`,
   add: loc`Add`,
+  quickObjective: loc`New objective: grade, name, ! if critical`,
+  quickObjectivePlaceholder: loc`3 Steal the plans !`,
+  quickAntagonist: loc`New antagonist: name, then XP`,
+  quickXpPlaceholder: loc`Dock guard 120`,
+  quickComplication: loc`New complication: name, then XP`,
+  quickComplicationPlaceholder: loc`Alarm grid 50`,
   noScenes: loc`No story scenes yet. A story scene is one stretch of the mission: a place, its objectives and its NPCs.`,
   open: loc`Open`,
   makeDramatic: loc`Make dramatic`,
@@ -105,6 +113,7 @@ function prepared(shell, missionId, found) {
   if (kept.missionId !== missionId) {
     kept.menu = null;
     kept.draft = "";
+    kept.rowDrafts = {};
   }
   kept.missionId = missionId;
   // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
@@ -132,9 +141,10 @@ function prepared(shell, missionId, found) {
     }
   });
   const gone = removedRow(app)?.missionId === missionId ? removedRow(app) : null;
-  const section = (block, lists, add, edit) => ({
+  const section = (block, lists, add, edit, quick) => ({
     ...block,
     add,
+    quick,
     rows: block.rows.map(row => ({ ...row, list: row.list ?? lists[0], edit: row.list && !row.canEdit ? "" : edit })),
     removed: gone && lists.includes(gone.list) ? { text: loc`Removed ${gone.name}.` } : null
   });
@@ -145,19 +155,22 @@ function prepared(shell, missionId, found) {
         lower.objectives,
         ["objectives"],
         { action: "prepAddObjective", label: sectionLabels().addObjective },
-        "prepEditObjective"
+        "prepEditObjective",
+        { list: "objectives", label: t.quickObjective, placeholder: t.quickObjectivePlaceholder }
       ),
       section(
         lower.antagonists,
         ["antagonists"],
         { action: "prepAddAntagonist", label: sectionLabels().addAntagonist },
-        "prepEditAntagonist"
+        "prepEditAntagonist",
+        { list: "antagonists", label: t.quickAntagonist, placeholder: t.quickXpPlaceholder }
       ),
       section(
         lower.complications,
         ["qualities", "security", "gearRestrictions", "exposure", "bundle", "otherComplications", "scriptedEvents"],
         { action: "prepAddComplication", label: sectionLabels().addComplication },
-        "prepEditComplication"
+        "prepEditComplication",
+        { list: "complications", label: t.quickComplication, placeholder: t.quickComplicationPlaceholder }
       )
     ],
     more: lower.more,
@@ -265,6 +278,36 @@ const VIEW = {
       if (field && field.value.trim() === title) field.value = "";
       app.announce(loc`Added ${title}.`);
     },
+    /**
+     * A quick-add line of Objectives, Antagonists or Complications (v18 19.2): Enter adds the row typed and the field
+     * keeps the keyboard; an empty line goes to the field. The same care as the story-scene line: a second Enter on
+     * the same text while the first is on its way adds nothing, and text typed meanwhile stays.
+     */
+    async prepQuickRow(event, target, app) {
+      const list = target.dataset.list,
+        kept = memory(app),
+        input = app.element.querySelector(QUICK_ROW(list)),
+        text = input?.value.trim() ?? "";
+      const quick = quickRowArgs(list, text, newId());
+      if (!quick) {
+        kept.open[list] = true;
+        await app.showView("prep", { focus: QUICK_ROW(list) });
+        return;
+      }
+      const pending = `${list}\n${text}`;
+      if (kept.adding?.has(pending)) return;
+      (kept.adding ??= new Set()).add(pending);
+      try {
+        await runPlanOp(quick.op, { journalId: app.missionId, ...quick.args });
+      } finally {
+        kept.adding.delete(pending);
+      }
+      kept.rowDrafts ??= {};
+      if ((kept.rowDrafts[list] ?? "").trim() === text) kept.rowDrafts[list] = "";
+      const field = app.element?.querySelector(QUICK_ROW(list));
+      if (field && field.value.trim() === text) field.value = "";
+      app.announce(quick.noXp ? loc`Added ${quick.name}, 0 XP: Edit sets its XP.` : loc`Added ${quick.name}.`);
+    },
     async addIntelPhase(event, target, app) {
       await runPlanOp("addStoryScene", { journalId: target.dataset.key || app.missionId, id: newId(), kind: "intel" });
     },
@@ -363,6 +406,19 @@ function onRender(element, context, app) {
     // The field itself is the action's target, so the focus comes back to it after the redraw (9).
     app.runAction(VIEW.actions.addStoryScene, event, input);
   });
+  kept.rowDrafts ??= {};
+  for (const field of element.querySelectorAll('input[name="prepQuickRow"]')) {
+    const list = field.dataset.list;
+    if (kept.rowDrafts[list] && !field.value) field.value = kept.rowDrafts[list];
+    field.addEventListener("input", () => {
+      kept.rowDrafts[list] = field.value;
+    });
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      app.runAction(VIEW.actions.prepQuickRow, event, field);
+    });
+  }
   for (const section of element.querySelectorAll("details[data-section]"))
     section.addEventListener("toggle", () => {
       // A section Find opened is not the GC's own choice.

@@ -23,7 +23,13 @@ import {
   sceneStyles,
   storySceneName
 } from "../module/apps/gc/missions/console/prep/editor-view.mjs";
-import { NAME_MAX, ROW_OPS, parseObjectiveLine } from "../module/apps/gc/missions/console/prep/rows.mjs";
+import {
+  NAME_MAX,
+  ROW_OPS,
+  parseNamedXpLine,
+  parseObjectiveLine,
+  quickRowArgs
+} from "../module/apps/gc/missions/console/prep/rows.mjs";
 import { showPage } from "../module/apps/gc/missions/console/prep/show.mjs";
 
 globalThis.foundry ??= {
@@ -119,6 +125,57 @@ test("an objective typed as one line: an optional grade first, then the name, an
   assert.equal(parseObjectiveLine("  "), null);
   assert.equal(parseObjectiveLine("3 !"), null);
   assert.equal(parseObjectiveLine(`1 ${"x".repeat(300)}`).name.length, NAME_MAX);
+});
+
+test("an antagonist or complication typed as one line: the name, then its XP as the last word", () => {
+  assert.deepEqual(parseNamedXpLine("Dock guard 120"), { name: "Dock guard", xp: 120 });
+  assert.deepEqual(parseNamedXpLine("Alarm grid 50 XP"), { name: "Alarm grid", xp: 50 });
+  assert.deepEqual(parseNamedXpLine("Rain −25"), { name: "Rain", xp: -25 });
+  assert.deepEqual(parseNamedXpLine("Rain all night"), { name: "Rain all night", xp: null });
+  // A lone number is a name, not an XP.
+  assert.deepEqual(parseNamedXpLine("120"), { name: "120", xp: null });
+  assert.equal(parseNamedXpLine("   "), null);
+});
+
+test("the quick-add lines make an objective, an antagonist with no NPC actor, and an other complication", () => {
+  const objective = quickRowArgs("objectives", "3 Steal the plans !", "o9");
+  assert.deepEqual(objective, {
+    op: "addObjective",
+    args: { id: "o9", name: "Steal the plans", grade: 3, critical: true },
+    name: "Steal the plans"
+  });
+  const guard = quickRowArgs("antagonists", "Dock guard 120", "n9");
+  assert.deepEqual(guard.args, { id: "n9", name: "Dock guard", xp: 120, type: "standard" });
+  const added = after(guard.op, guard.args);
+  assert.deepEqual(
+    (({ uuid, typeKey, xp, type, full }) => ({ uuid, typeKey, xp, type, full }))(added.antagonists.at(-1)),
+    { uuid: null, typeKey: null, xp: 120, type: "standard", full: false }
+  );
+  const alarm = quickRowArgs("complications", "Alarm grid", "c9");
+  assert.equal(alarm.noXp, true);
+  assert.deepEqual(after(alarm.op, alarm.args).otherComplications.at(-1), { key: "c9", name: "Alarm grid", xp: 0 });
+  assert.equal(quickRowArgs("objectives", "", "x"), null);
+  assert.throws(() => quickRowArgs("maps", "x", "x"), RangeError);
+});
+
+test("an antagonist typed with no NPC actor is linked to one later by Edit", () => {
+  const typed = after("addAntagonist", { id: "n9", name: "Dock guard", xp: 120 });
+  const linked = after(
+    "updateAntagonist",
+    { id: "n9", changes: { uuid: "Actor.g", typeKey: "Actor.g", actorName: "Guard" } },
+    current(typed)
+  ).antagonists.find(row => row.id === "n9");
+  assert.deepEqual([linked.uuid, linked.typeKey, linked.actorName, linked.xp], ["Actor.g", "Actor.g", "Guard", 120]);
+});
+
+test("a grade above the rules' 5 is the GC's: it is kept, never cut back", () => {
+  assert.equal(after("addObjective", { id: "o9", name: "Big job", grade: 7 }).objectives.at(-1).grade, 7);
+  assert.equal(
+    after("updateObjective", { id: "o1", changes: { grade: 9 } }).objectives.find(row => row.id === "o1").grade,
+    9
+  );
+  assert.equal(after("addObjective", { id: "o9", name: "Odd", grade: 0 }).objectives.at(-1).grade, 1);
+  assert.match(objectiveForm({ values: { name: "Big job", grade: 7 } }), /name="grade" min="1" step="1" value="7"/);
 });
 
 test("a new objective joins the mission and is listed in the story scene it was added from", () => {
@@ -289,7 +346,7 @@ test("the editor's model: maps, ticks with where else, antagonists to place, eve
   );
   assert.deepEqual(
     [guard.kind, guard.place, guard.perScene, guard.canPlace, guard.placeHint],
-    ["standard", 4, false, false, "This row has no NPC actor to place"]
+    ["standard", 4, false, false, "Link an NPC first: Edit in Prep's Antagonists"]
   );
   assert.deepEqual([lost.name, lost.missing], ["NPC deleted", true]);
   assert.deepEqual(model.complications, [{ key: "s1", name: "Alarm grid", kind: "security", listed: true }]);
@@ -502,11 +559,12 @@ test("each state of the editor renders one root element, as Foundry's Handlebars
     assert.equal(roots(html), 1, html.slice(0, 120));
 });
 
-test("Add objective: a name, a grade with its XP from Table 7.6, critical, secondary and Add another", () => {
+test("Add objective: a name, a typed grade with its XP per grade from Table 7.6, critical, secondary and Add another", () => {
   assert.deepEqual(gradeXP(), { 1: 25, 2: 50, 3: 75, 4: 100, 5: 125 });
   const form = objectiveForm({ another: true });
   assert.match(form, new RegExp(`name="name" maxlength="${NAME_MAX}" value="" data-sc2-first`));
-  assert.equal(count(form, /<option value="[1-5]"(?: selected)?>Grade [1-5] \(\d+ XP\)/g), 5);
+  assert.match(form, /name="grade" min="1" step="1" value="1"/);
+  assert.match(form, /Each grade pays 25 XP\. The rules go from 1 to 5; a higher grade is kept\./);
   assert.match(form, /name="another" checked/);
   assert.doesNotMatch(objectiveForm(), /name="another" checked/);
 });
@@ -637,7 +695,7 @@ test("a page shown out of its journal keeps each player's own level from the jou
 
 test("Edit objective keeps a grade the GC set above the rules' 5", () => {
   const html = objectiveForm({ values: { name: "Crack seven safes", grade: 7 } });
-  assert.match(html, /<option value="7" selected>/);
+  assert.match(html, /name="grade" min="1" step="1" value="7"/);
   assert.equal(
     ROW_OPS.updateObjective.apply(
       { record: { objectives: [{ id: "o1", name: "x", grade: 2 }] } },

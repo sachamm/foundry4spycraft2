@@ -224,6 +224,24 @@
 .gc-shell .gc-view[data-view="prep"] .gc-prep-unlisted {
   flex-wrap: wrap;
 }
+/* A section's quick-add line (v18 19.2): the field takes the room; Add and the full dialog's button keep theirs and
+   go under it when the panel is narrow. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 4px 6px;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-quick-row > input {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-quick-row > button {
+  flex: none;
+  width: auto;
+}
 .gc-shell .gc-view[data-view="prep"] .gc-prep-removed > span {
   flex: 1 1 auto;
 }

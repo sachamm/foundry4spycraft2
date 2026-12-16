@@ -149,6 +149,13 @@ test("a complication of each kind joins its own list", () => {
   valid(record);
   assert.throws(() => apply("addComplication", { kind: "other", key: "k9", name: " " }), /Name the complication/);
   assert.throws(() => apply("addComplication", { kind: "security", key: "k9", id: "lock" }), TypeError);
+  // A direct caller's empty Power Rating is left out, and negative XP is 0, as the dialog makes it.
+  const bare = after("addComplication", { kind: "security", key: "kz", id: "lock", pr: "", xp: -20 }).security.at(-1);
+  assert.deepEqual([bare.pr, bare.xp], [undefined, 0]);
+  assert.equal(
+    after("addComplication", { kind: "security", key: "kn", id: "lock", pr: null, xp: 5 }).security.at(-1).pr,
+    undefined
+  );
   assert.throws(() => apply("addComplication", { kind: "weather", key: "k9" }), RangeError);
   assert.throws(() => apply("addComplication", { kind: "other", key: "a.b", name: "Dotted" }), TypeError);
 });
@@ -233,6 +240,9 @@ test("a row that already has a result in play stays in the mission", () => {
   ])
     assert.throws(() => apply("removeRow", { list, key }, record), /already has a result in play: it stays/);
   assert.doesNotThrow(() => apply("removeRow", { list: "objectives", key: "o3" }, record));
+  // "Not here", what Stop counting writes down, is no result.
+  record.storyScenes.a.played.rows.o2 = "nothere";
+  assert.doesNotThrow(() => apply("removeRow", { list: "objectives", key: "o2" }, record));
   // Ignored still earns half its XP: kept, listed in no story scene or mission-wide alike.
   const ignored = paperMoon();
   ignored.security[0].ignored = true;
@@ -427,6 +437,15 @@ test("Add complication: one form for six kinds, and what each tells the operatio
     kind: "exposure",
     id: exposure.id
   });
+  // One already there with a result in play: refused while the dialog is still open.
+  assert.throws(
+    () =>
+      complicationArgs(
+        { kind: "exposure", exposure: exposure.id },
+        { record: { exposure: [{ key: "x1", id: exposure.id, counted: true }] } }
+      ),
+    /already has a result in play/
+  );
   assert.deepEqual(complicationArgs({ kind: "bundle", name: " Night glasses ", caliber: "2", count: "" }), {
     kind: "bundle",
     name: "Night glasses",
@@ -448,6 +467,13 @@ test("Edit antagonist shows the row's own name, type, XP and full special tick",
   assert.match(form, /name="xp" min="0" value="120"/);
   assert.match(form, /name="full" checked/);
   assert.doesNotMatch(antagonistEditForm({ name: "Guard" }), /checked|value="special" selected/);
+  // A row typed with no NPC actor offers one to link; a linked row does not.
+  const choices = [{ uuid: "Actor.g", name: "Guard", source: "World" }];
+  assert.match(
+    antagonistEditForm({ name: "Dock guard" }, choices),
+    /<select name="uuid"><option value="" selected>None yet<\/option><option value="Actor.g">Guard \(World\)<\/option>/
+  );
+  assert.doesNotMatch(antagonistEditForm({ name: "Guard", uuid: "Actor.g" }, choices), /name="uuid"/);
 });
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
@@ -461,12 +487,13 @@ test("Prep draws the three sections and More, every button named and found again
   const block = (part, add, edit) => ({
     ...part,
     add,
+    quick: { list: part.id, label: `New ${part.id}`, placeholder: "Dock guard 120" },
     rows: part.rows.map(row => ({ ...row, list: row.list ?? part.id, edit: row.list && !row.canEdit ? "" : edit })),
     removed: part.id === "objectives" ? { text: "Removed Tail the courier." } : null
   });
   const context = {
     missionId: "pm",
-    t: {},
+    t: { add: "Add" },
     s,
     lower: [
       block(blocks.objectives, { action: "prepAddObjective", label: s.addObjective }, "prepEditObjective"),
@@ -492,6 +519,10 @@ test("Prep draws the three sections and More, every button named and found again
   assert.match(lower, /aria-label="Remove: Alarm grid \(PR 3\) × 2"/);
   assert.match(lower, /grade 3, critical · In: 1, 2<\/span>/);
   assert.match(lower, /data-action="prepGcNotes"/);
+  // Each section's quick-add line (v18 19.2): a named field, its Add, then the full dialog's button.
+  assert.equal([...lower.matchAll(/<input type="text" name="prepQuickRow" data-list="(\w+)"/g)].length, 3);
+  assert.match(lower, /data-focus-key="quick-antagonists" maxlength="120"\s+aria-label="New antagonists"/);
+  assert.equal([...lower.matchAll(/data-action="prepQuickRow" data-list="\w+">Add<\/button>/g)].length, 3);
   assert.match(lower, /data-action="showGuide" data-key="pm">Show the first mission guide<\/button>/);
   // A summary holds text only (style guide 6.9).
   for (const [, summary] of lower.matchAll(/<summary>([\s\S]*?)<\/summary>/g))
@@ -512,7 +543,7 @@ test("Prep draws the three sections and More, every button named and found again
   );
   // Every action the sections draw is one the view registers, or another workstream's tool drawn from data.
   for (const [, action] of lower.matchAll(/data-action="(prep\w+)"/g))
-    assert.ok(action === "prepXPBreakdown" || action in SECTIONS.actions, action);
+    assert.ok(["prepXPBreakdown", "prepQuickRow"].includes(action) || action in SECTIONS.actions, action);
 });
 
 test("an Edit dialog sends only what the GC changed, a field drawn from a missing value included", () => {
