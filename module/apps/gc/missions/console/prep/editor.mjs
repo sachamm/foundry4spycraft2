@@ -59,9 +59,13 @@ export function editorWorld(missionId, sceneId) {
       ),
       pages: Object.fromEntries([...(journal?.pages ?? [])].map(page => [page.id, page.name])),
       // Place on map… is off for a row whose actor is gone: the picker would otherwise offer another NPC.
+      // The actor checked is the one Place on map… would use: a token's own actor is placed as its base NPC.
       goneActors: (found.record.antagonists ?? [])
-        .map(row => row?.uuid)
-        .filter(uuid => uuid && !safe(() => fromUuidSync(uuid), null)),
+        .filter(row => {
+          const placed = row?.uuid?.includes(".Token.") && row.typeKey ? row.typeKey : row?.uuid;
+          return placed && !safe(() => fromUuidSync(placed), null);
+        })
+        .map(row => row.uuid),
       nowId: found.world.nowId,
       xp: found.xp?.scenes ?? [],
       // Readiness's exception is for a published mission (record.published), whatever its state.
@@ -139,6 +143,9 @@ function editorClass() {
           return this.run(() => this.addMap(), target);
         },
         editorAddObjective(event, target) {
+          // A line typed beside the button is added as Enter would; an empty or unreadable one opens the dialog.
+          const line = this.field("objectiveLine");
+          if (line && parseObjectiveLine(line.value)) return this.addObjectiveLine(line);
           return this.run(async () => {
             await addObjectiveDialog({ missionId: this.missionId, sceneId: this.sceneId });
           }, target);
@@ -259,6 +266,8 @@ function editorClass() {
       if (input) {
         const drawn = input.value;
         if (drawn !== typing.was && drawn !== typing.value) this.remote = { name: typing.name, value: drawn };
+        // The other client saved what is being typed: an older offer is no longer a choice.
+        else if (drawn === typing.value && this.remote?.name === typing.name) this.remote = null;
         input.value = typing.value;
       }
       // A draft held back while the keyboard is on "Use it" keeps its text through a redraw, and the newest other
@@ -402,31 +411,36 @@ function editorClass() {
       });
     }
 
+    /** The new objective line ("3 Steal the plans !") is added to this story scene. */
+    addObjectiveLine(input) {
+      const objective = parseObjectiveLine(input.value);
+      if (!objective) return;
+      const typed = input.value;
+      input.value = "";
+      this.objectiveDraft = "";
+      this.focusNext = 'input[name="objectiveLine"]';
+      return this.run(async () => {
+        try {
+          await runPlanOp("addObjective", {
+            journalId: this.missionId,
+            id: newId(),
+            sceneId: this.model?.intel ? null : this.sceneId,
+            ...objective
+          });
+        } catch (error) {
+          // Refused: the text comes back, unless another objective has been typed since.
+          if (!this.objectiveDraft) this.objectiveDraft = typed;
+          throw error;
+        }
+      });
+    }
+
     key(event) {
       if (event.key !== "Enter" || event.isComposing) return;
       const input = event.target;
       if (input?.name === "objectiveLine") {
         event.preventDefault();
-        const objective = parseObjectiveLine(input.value);
-        if (!objective) return;
-        const typed = input.value;
-        input.value = "";
-        this.objectiveDraft = "";
-        this.focusNext = 'input[name="objectiveLine"]';
-        return this.run(async () => {
-          try {
-            await runPlanOp("addObjective", {
-              journalId: this.missionId,
-              id: newId(),
-              sceneId: this.model?.intel ? null : this.sceneId,
-              ...objective
-            });
-          } catch (error) {
-            // Refused: the text comes back, unless another objective has been typed since.
-            if (!this.objectiveDraft) this.objectiveDraft = typed;
-            throw error;
-          }
-        });
+        return this.addObjectiveLine(input);
       }
       if (input?.matches?.("input[data-was]")) {
         event.preventDefault();
@@ -450,9 +464,9 @@ function editorClass() {
       const listing = list === "antagonists" ? (scene.antagonists ?? []).find(entry => entry?.key === key) : null,
         // Undo puts a plain entry back in its place: the first map is the main one.
         at = list === "antagonists" ? -1 : (scene[list] ?? []).indexOf(key);
-      await this.op("listInStoryScene", { list, key, listed: false, keepCounting: !!keepCounting });
+      // The removal itself says what the row had recorded before and after it (null result: not played).
+      const recorded = await this.op("listInStoryScene", { list, key, listed: false, keepCounting: !!keepCounting });
       if (undo && !["objectives", "complications"].includes(list)) {
-        const left = editorWorld(this.missionId, this.sceneId)?.record?.storyScenes?.[this.sceneId]?.played;
         this.removed = {
           list,
           key,
@@ -464,7 +478,7 @@ function editorClass() {
             undo: true,
             ...(listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}),
             // What the row had recorded here, so Undo puts its result back too (null: nothing recorded).
-            ...(scene.played ? { state: scene.played.rows?.[key] ?? null, after: left?.rows?.[key] ?? null } : {})
+            ...(recorded ? { state: recorded.state, after: recorded.after } : {})
           }
         };
         this.focusNext = '[data-action="editorUndo"]';

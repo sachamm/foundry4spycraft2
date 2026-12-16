@@ -884,6 +884,37 @@ test("Tab from a count just typed moves on: the write does not pull the keyboard
   await expect(editor(page).locator('[data-action="editorAddAntagonist"]')).toBeFocused();
 });
 
+test("Add objective… beside a typed line adds that line, as Enter does", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("3 Steal the plans");
+  await editor(page).locator('[data-action="editorAddObjective"]').click();
+  await expect.poll(() => ops(page)).toEqual(["addObjective"]);
+  await expect(line).toHaveValue("");
+});
+
+test("an older offer goes when another change elsewhere saves what is being typed", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  const elsewhere = async value =>
+    page.evaluate(
+      async ({ origin, value }) => {
+        globalThis.__world.records.pm.storyScenes.a.title = value;
+        const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+        refreshStorySceneEditors("pm");
+      },
+      { origin: ORIGIN, value }
+    );
+  await title.fill("My draft");
+  await elsewhere("The cipher vault");
+  await expect(editor(page).locator(".gc-editor-remote")).toBeVisible();
+  await elsewhere("My draft");
+  await expect(editor(page).locator(".gc-editor-remote")).toBeHidden();
+  await expect(title).toHaveValue("My draft");
+});
+
 test("a new objective typed but not added survives a redraw from a tick elsewhere", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   await openEditor(page, "a");

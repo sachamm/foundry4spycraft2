@@ -176,7 +176,9 @@ async function worldActor(uuid) {
 export function antagonistArgs(input, actor = null, chosen = null) {
   // A compendium NPC keeps its compendium uuid as the row's identity, as a compendium NPC dropped on the mission
   // does (gc/mission.mjs): picked twice, it is found as the same antagonist and its XP counts once.
-  const source = String(chosen ?? "").startsWith("Compendium.") ? String(chosen) : null;
+  const source = String(chosen ?? "").startsWith("Compendium.") ? String(chosen) : null,
+    // A world copy imported from a compendium counts as that compendium NPC's type (XP once, the same row found).
+    copied = actor?.isToken ? null : (actor?._stats?.compendiumSource ?? null);
   // An unfinished build has no reward (`xp: null`): the XP typed in the dialog is used then.
   const reward = actor?.system?.npcBuild?.xp,
     built = typeof reward === "number" || (typeof reward === "string" && reward.trim()) ? Number(reward) : NaN,
@@ -184,7 +186,7 @@ export function antagonistArgs(input, actor = null, chosen = null) {
   return {
     name: String(input.name ?? "").trim() || actor?.name || "",
     uuid: source ?? actor?.uuid ?? null,
-    typeKey: source ?? base?.uuid ?? null,
+    typeKey: source ?? copied ?? base?.uuid ?? null,
     actorName: actor ? actor.token?.name || actor.name : null,
     xp: Number.isFinite(built) ? built : Number(input.xp) || 0,
     type: input.type || (["special", "villain"].includes(actor?.system?.npcType) ? "special" : "standard"),

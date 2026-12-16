@@ -108,7 +108,12 @@ function addAntagonist(
 ) {
   const record = recordOf(current),
     before = record.antagonists ?? [],
-    known = uuid ? before.find(entry => entry.uuid === uuid) : null,
+    // The same actor, or a world copy of the compendium NPC a row was added from (its typeKey is that row's uuid).
+    known = uuid
+      ? (before.find(entry => entry.uuid === uuid) ??
+        (typeKey && typeKey !== uuid ? before.find(entry => entry.uuid === typeKey) : null) ??
+        null)
+      : null,
     key = known ? rowKey(known) : idOf(id);
   let antagonists = before;
   if (!known) {

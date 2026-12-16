@@ -309,7 +309,13 @@ function listInStoryScene(
     else restored[entry] = String(state);
     next.played = { ...scene.played, ...next.played, rows: restored };
   }
-  return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
+  // A removal answers with what the row had recorded here before and after it, read inside this serialized write,
+  // so the editor's Undo compares against exactly what this removal did.
+  const recorded = { before: scene.played?.rows?.[entry] ?? null, after: next.played?.rows?.[entry] ?? null };
+  return {
+    record: { storyScenes: { ...record.storyScenes, [id]: next } },
+    ...(!listed && scene.played ? { result: { state: recorded.before, after: recorded.after } } : {})
+  };
 }
 
 function setOwnYear(current, { year } = {}) {

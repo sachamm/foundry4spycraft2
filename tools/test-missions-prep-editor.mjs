@@ -184,6 +184,18 @@ test("a new antagonist is listed with how many to place; an NPC already among th
   assert.equal("antagonists" in again.record, false);
   assert.deepEqual(again.record.storyScenes.c.antagonists, [{ key: "n1", place: 3, mayTurnUp: false }]);
 
+  // A world copy of a compendium NPC already in the mission is found as that row: its XP counts once.
+  const pack = paperMoon();
+  pack.antagonists.push({ id: "n7", name: "Guard", uuid: "Compendium.p.a.Actor.g", typeKey: "Compendium.p.a.Actor.g" });
+  const copy = ROW_OPS.addAntagonist.apply(current(pack), {
+    id: "n8",
+    name: "Guard",
+    uuid: "Actor.copy",
+    typeKey: "Compendium.p.a.Actor.g",
+    sceneId: "c"
+  });
+  assert.deepEqual(copy.result, { id: "n7", name: "Guard", reused: true });
+
   const named = ROW_OPS.addAntagonist.apply(current(), { id: "n4", name: "The buyer", xp: -5 });
   assert.equal(named.record.antagonists.at(-1).uuid, null);
   assert.equal(named.record.antagonists.at(-1).xp, 0);
@@ -459,6 +471,9 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
     [fromPack.uuid, fromPack.typeKey],
     ["Compendium.sc2.npcs.Actor.kray", "Compendium.sc2.npcs.Actor.kray"]
   );
+  // A world copy imported from a compendium carries that compendium NPC as its type.
+  const worldCopy = { ...actor, uuid: "Actor.copy", _stats: { compendiumSource: "Compendium.sc2.npcs.Actor.kray" } };
+  assert.equal(antagonistArgs({}, worldCopy, "Actor.copy").typeKey, "Compendium.sc2.npcs.Actor.kray");
   // An NPC whose build is unfinished has no reward: the XP typed is kept.
   const unfinished = { ...actor, system: { npcType: "standard", npcBuild: { xp: null } } };
   assert.equal(antagonistArgs({ xp: "60" }, unfinished).xp, 60);

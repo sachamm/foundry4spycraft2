@@ -269,6 +269,11 @@ test("Undo puts a played state back only if nobody changed the row since the rem
   const live = extra => current(extra, { inPlay: true, sceneState: { storySceneId: "a" } });
   const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record));
   const undo = { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced", after: "notfaced", undo: true };
+  // The removal itself answers with what the row had recorded before and after it.
+  assert.deepEqual(
+    apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record)).result,
+    { state: "faced", after: "notfaced" }
+  );
   // Untouched since: the result comes back.
   assert.equal(after("listInStoryScene", undo, live(off)).storyScenes.a.played.rows.n1, "faced");
   // Another client pressed a result since: Undo lists the row again and keeps that newer result.
