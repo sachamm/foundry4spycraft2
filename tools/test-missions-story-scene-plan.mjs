@@ -467,6 +467,28 @@ test("an extra story scene is made, played and removed again by its Undo", async
   assert.match(late.message, /no longer be taken back/);
 });
 
+test("a played-scene correction with journalId writes the filed mission, not the one in play", async () => {
+  const { server, engine } = world();
+  server.journals.set("j0", {
+    id: "j0",
+    folderId: null,
+    name: "Old Lantern",
+    record: mission({ state: "filed", active: false, ended: true })
+  });
+  const inPlay = JSON.stringify(server.settings.mission);
+  const done = await engine.missionOp("setRowState", {
+    journalId: "j0",
+    kind: "objective",
+    key: "o1",
+    state: "done",
+    sceneId: "a2"
+  });
+  await settle();
+  assert.notEqual(done.status, "refused", done.message);
+  assert.equal(server.journals.get("j0").record.storyScenes.a2.played.rows.o1, "done");
+  assert.equal(JSON.stringify(server.settings.mission), inPlay, "the mission in play is untouched");
+});
+
 test("Next story scene refuses when a shown line changed, and when the next one was played", async () => {
   const { server, engine } = world();
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));

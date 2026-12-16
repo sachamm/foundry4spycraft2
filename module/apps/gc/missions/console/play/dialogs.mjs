@@ -186,19 +186,10 @@ export async function openNextStoryScene({
       return stop(loc`That map belongs to a mission that is not in play.`);
     const digest = nextStorySceneDigest(record, world.sceneState);
     // `strict` (a map's "Go to … here…"): that story scene or nothing, also on a retry after it was played meanwhile.
-    if (strict && storySceneId && !plan.choices.some(choice => choice.id === storySceneId))
+    if (strict && (!storySceneId || !plan.choices.some(choice => choice.id === storySceneId)))
       return stop(loc`That story scene was played or taken out of the plan meanwhile.`);
     const first = plan.choices.find(choice => choice.id === storySceneId) ?? plan.choices[0] ?? null;
-    const steps = clockSteps();
-    const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
-      ...plan,
-      choices: plan.choices.map(choice => ({ ...choice, chosen: choice === first })),
-      extra: { ...plan.extra, chosen: !first },
-      clockSteps: steps.map(step => ({ ...step, chosen: step.seconds === HOUR })),
-      t: labels()
-    });
-    let endMission = false,
-      endNote = null;
+    // Before the template is drawn, so `message` (shown above the content) carries what is said here.
     // What happened, typed before a retry (a stale line, dice spent): put back while the same play is still ending.
     const endingPlay = plan.ending
       ? `${missionRun(record)}@${plan.ending.id}@${record.storyScenes?.[plan.ending.id]?.played?.play ?? ""}`
@@ -221,6 +212,16 @@ export async function openNextStoryScene({
       message = [message, loc`Another GC changed What happened. Yours was: "${kept.value.trim()}"`]
         .filter(Boolean)
         .join(" ");
+    const steps = clockSteps();
+    const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
+      ...plan,
+      choices: plan.choices.map(choice => ({ ...choice, chosen: choice === first })),
+      extra: { ...plan.extra, chosen: !first },
+      clockSteps: steps.map(step => ({ ...step, chosen: step.seconds === HOUR })),
+      t: labels()
+    });
+    let endMission = false,
+      endNote = null;
     const choices = await consoleDialog("input", {
       window: { title: loc`Next story scene` },
       rejectClose: false,
