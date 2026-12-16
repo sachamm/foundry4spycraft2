@@ -121,7 +121,16 @@ function addAntagonist(
   let antagonists = before;
   // Found through its type, a world copy's row takes the actor picked now (the copy it had may be gone); the row's id
   // and what it recorded stay. A compendium row keeps its compendium uuid.
-  if (known && uuid && known.uuid !== uuid && known.uuid && !String(known.uuid).startsWith("Compendium."))
+  // A row keyed by its uuid (an old row with no id) is not rebound: its key, listings and results would be lost.
+  if (
+    known &&
+    uuid &&
+    known.uuid !== uuid &&
+    known.uuid &&
+    !String(known.uuid).startsWith("Compendium.") &&
+    key &&
+    rowKey({ ...known, uuid }) === key
+  )
     antagonists = before.map(entry => (entry === known ? { ...entry, uuid } : entry));
   if (!known) {
     const label = nameOf(name);

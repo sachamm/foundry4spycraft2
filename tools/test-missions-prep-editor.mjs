@@ -214,6 +214,17 @@ test("a new antagonist is listed with how many to place; an NPC already among th
   });
   assert.deepEqual(rebound.result, { id: "n7", name: "Guard", reused: true });
   assert.equal(rebound.record.antagonists.find(row => row.id === "n7").uuid, "Actor.copy2");
+  // An old row with no id or key is found but not rebound.
+  const legacy = paperMoon();
+  legacy.antagonists.push({ name: "Guard", uuid: "Actor.copy", typeKey: "Compendium.p.a.Actor.g" });
+  const kept = ROW_OPS.addAntagonist.apply(current(legacy), {
+    id: "n9",
+    name: "Guard",
+    uuid: "Actor.copy2",
+    typeKey: "Compendium.p.a.Actor.g"
+  });
+  assert.equal(kept.result.reused, true);
+  assert.equal("antagonists" in kept.record, false);
 
   const named = ROW_OPS.addAntagonist.apply(current(), { id: "n4", name: "The buyer", xp: -5 });
   assert.equal(named.record.antagonists.at(-1).uuid, null);

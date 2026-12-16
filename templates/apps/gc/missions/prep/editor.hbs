@@ -94,11 +94,11 @@
           <button type="button" data-action="editorUnlist" data-list="antagonists" data-key="{{key}}"
             data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button>
           {{#unless missing}}
-          <span class="gc-editor-place"><label>{{@root.t.toPlace}} <input type="number" name="place-{{key}}"
+          <div class="gc-editor-place"><label>{{@root.t.toPlace}} <input type="number" name="place-{{key}}"
                 data-list="antagonists" data-key="{{key}}" value="{{place}}" data-was="{{place}}" min="0" max="99" step="1" /></label>
             <button type="button" data-action="editorPlace" data-key="{{key}}" aria-label="{{@root.t.place}} {{name}}"
               {{#unless canPlace}}disabled{{/unless}} {{#if placeHint}}data-tooltip="{{placeHint}}"{{/if}}>{{@root.t.place}}</button>
-            {{#unless canPlace}}<span class="gc-note">{{placeHint}}</span>{{/unless}}</span>
+            {{#unless canPlace}}<span class="gc-note">{{placeHint}}</span>{{/unless}}</div>
           {{/unless}}
         </li>
         {{/each}}

@@ -925,6 +925,21 @@ test("a new objective typed but not added survives a redraw from a tick elsewher
   await expect(line).toHaveValue("Steal the plans");
 });
 
+test("Close right after typing over a value changed elsewhere still writes the draft first", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await title.fill("My draft");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
 test("a count being typed survives a change made elsewhere, and is written when left", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   await openEditor(page, "a");

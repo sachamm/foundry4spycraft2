@@ -223,6 +223,8 @@ function editorClass() {
     async interact(work, target = null) {
       if (this.asking) return;
       this.asking = true;
+      // Found again after the dialog: a write it made may have redrawn the editor, replacing the button.
+      const back = target?.dataset && this.element?.contains(target) ? selectorOf(target) : null;
       try {
         await this.queue;
         await work();
@@ -232,7 +234,9 @@ function editorClass() {
       } finally {
         this.asking = false;
       }
-      if (this.rendered) return this.run(() => {}, target);
+      if (!this.rendered) return;
+      this.focusNext ??= back;
+      return this.run(() => {});
     }
 
     async _prepareContext() {
@@ -389,12 +393,14 @@ function editorClass() {
      */
     textChanged(input) {
       if (this.remote?.name !== input.name) return this.commitText(input);
-      setTimeout(() => {
+      // The choice waits in the queue, so a press that follows (Remove, Close, Place on map…) waits for it too.
+      return this.run(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
         const active = input.ownerDocument?.activeElement;
         if (active?.closest?.('[data-action="editorUseRemote"]'))
           this.deferred = { name: input.name, value: input.value };
-        else this.commitText(input);
-      }, 0);
+        else await this.commitField(input)?.();
+      });
     }
 
     /** The draft held back while the keyboard was on "Use it" is written after all. */
@@ -409,7 +415,13 @@ function editorClass() {
 
     /** Write a typed field (a text or an antagonist's count) unless it holds what was drawn. */
     commitText(input) {
-      if (!typedField(input)) return this.queue;
+      const work = this.commitField(input);
+      return work ? this.run(work) : this.queue;
+    }
+
+    /** What writing a typed field takes, or null when there is nothing to write. Marks the field as written. */
+    commitField(input) {
+      if (!typedField(input)) return null;
       const value = input.value.trim();
       if (value === input.dataset.was) {
         // Typed back to what is stored: the other value is no longer a choice to make.
@@ -417,7 +429,7 @@ function editorClass() {
           this.remote = null;
           this.showRemote();
         }
-        return this.queue;
+        return null;
       }
       input.dataset.was = value;
       if (this.remote?.name === input.name) this.remote = null;
@@ -425,11 +437,11 @@ function editorClass() {
         { list, key } = input.dataset;
       // No control is named: the keyboard stays where the GC took it (Tab, a click), not back on the field. The
       // browser moves the keyboard after "change", so the write waits a turn for it to land before the redraw.
-      return this.run(async () => {
+      return async () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         if (changes) await this.op("updateStoryScene", { changes: changes(value) });
         else await this.op("listInStoryScene", { list, key, place: Number(value) });
-      });
+      };
     }
 
     /** The new objective line ("3 Steal the plans !") is added to this story scene. */
@@ -564,7 +576,8 @@ function editorClass() {
         if (!(await fromUuid(uuid).catch(() => null))) throw new Refusal(loc`Its NPC actor was deleted`);
         await addNpcToScene({ uuid, copies: row.place, hidden: true });
       } finally {
-        await this.maximize();
+        // The editor may have been closed while the placement was open.
+        if (this.rendered) await this.maximize();
         this.focusNext = `[data-action="editorPlace"][data-key="${CSS.escape(key)}"]`;
       }
     }
