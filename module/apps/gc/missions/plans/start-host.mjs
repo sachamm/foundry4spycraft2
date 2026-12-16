@@ -11,7 +11,7 @@
 import { esc } from "../../../../html.mjs";
 import { loc } from "../../../../i18n.mjs";
 import { injuryHealingDice, validateCriticalInjuryRecord } from "../../../../rules/critical-injuries.mjs";
-import { missionStanding } from "../../../../rules/gc/mission.mjs";
+import { missionStanding, sessionDiceApplied } from "../../../../rules/gc/mission.mjs";
 import { standingStatus } from "../../../../rules/standing.mjs";
 import { gcDiceStatus, withGCDicePool } from "../../../../services/gc-dice.mjs";
 import { startUsagePeriod } from "../../../../services/periods.mjs";
@@ -68,7 +68,11 @@ const plainAgent = actor => ({
   targeted: Boolean(standingStatus(actor.system).liquidation),
   liquidationMissions: whole(actor.flags?.[SYSTEM]?.liquidationMissions),
   downtimeFrom: actor.flags?.[SYSTEM]?.downtimeFrom ?? null,
-  injuries: openInjuries(actor)
+  injuries: openInjuries(actor),
+  // For the session's action dice line: what Start's adjustment would change (see `applySessionDiceAdjustments`).
+  startingDice: actor.system?.actionDice?.max ?? 0,
+  diceMultiplier: actor.system?.actionDice?.gainMultiplier ?? 1,
+  sessionDice: sessionDiceApplied(actor.flags?.[SYSTEM]?.sessionDiceAdjusted, String(periods().session ?? "initial"))
 });
 
 /** What `startPlan` reads from this world beyond the mission settings (see `start.mjs`). */
@@ -230,6 +234,12 @@ const POSTS = {
     for (const agent of agents) {
       if (agent.skipped) {
         lines.push(loc`${agent.name}: left as they were.`);
+        continue;
+      }
+      if (agent.unfinished) {
+        lines.push(
+          loc`${agent.name}: Start stopped before finishing this agent and is on no Undo note. Check their liquidation count, injuries and downtime day, and set them by hand.`
+        );
         continue;
       }
       if (agent.liquidation && agent.applied && !("liquidationMissions" in agent.applied))

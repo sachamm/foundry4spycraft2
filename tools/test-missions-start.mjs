@@ -690,6 +690,36 @@ test("a mission with no team adjusts nobody's action dice, session or not", () =
   );
 });
 
+test("the session's action dice line shows the net change, losses included", () => {
+  const given = change => ({ sessionDice: { change }, startingDice: 4 });
+  // The last mission gave +2 this session; this one has no bonus: the dice come back off.
+  const lower = startPlan(
+    mission({ threatOverride: 1 }),
+    world({
+      session: { running: true },
+      agents: [
+        agent("kestrel", "Kestrel", given(2)),
+        agent("gannet", "Gannet", given(2)),
+        agent("tinker", "Tinker", given(0))
+      ]
+    })
+  );
+  assert.equal(
+    lower.will.find(line => line.id === "sessionDice").text,
+    "this session's action dice: Kestrel −2, Gannet −2 (Threat Level 1, team average 3, bonus 0; campaign qualities included; p.61);"
+  );
+  // Already given exactly this: no line, though the adjustment still runs (and changes nothing).
+  const same = startPlan(
+    mission({ threatOverride: 1 }),
+    world({ session: { running: true }, agents: ["kestrel", "gannet", "tinker"].map(id => agent(id, id, given(0))) })
+  );
+  assert.equal(
+    same.will.some(line => line.id === "sessionDice"),
+    false
+  );
+  assert.notEqual(same.sessionDice, null);
+});
+
 test("a healthy team agent whose anchor is ahead of the clock still gets the line and its tick", () => {
   const agents = [
     agent("kestrel", "Kestrel"),

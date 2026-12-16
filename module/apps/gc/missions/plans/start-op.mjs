@@ -411,6 +411,9 @@ export function startOperation(host) {
             id,
             ...entry,
             skipped: effects.skipped.includes(id),
+            // "Skip the rest" passed over the agents step: an agent it never finished may be partly written (a write
+            // that landed before the step stopped), so the note asks the GC to look rather than guess.
+            unfinished: !(effects.done ?? []).includes(id),
             // What went on the agent, which can be less than was planned.
             applied: effects.applied?.[id] ?? null,
             unposted: (effects.unposted ?? []).includes(id),

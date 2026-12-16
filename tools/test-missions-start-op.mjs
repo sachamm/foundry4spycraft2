@@ -452,6 +452,23 @@ test("Skip this agent on an agent already written keeps them written, with their
   );
 });
 
+test("Skip the rest after an agent's write landed: the GC's note names that agent to check by hand", async () => {
+  const { server, ana, start } = table();
+  server.failAfterAgent = { id: "gannet", times: 2 };
+  const failed = await start();
+  assert.equal(failed.step, "agents");
+  const report = await ana.ops.reconcileMissions({ skip: "rest", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  const note = server.messages.gcNote.agents;
+  assert.equal(note.find(agent => agent.id === "gannet").unfinished, true, "Gannet may be partly written");
+  assert.equal(note.find(agent => agent.id === "kestrel").unfinished, false, "Kestrel was finished before Gannet");
+  assert.equal(
+    (server.messages.undoLiquidation?.agents ?? []).some(agent => agent.id === "gannet"),
+    false,
+    "an unfinished agent is on no Undo note, and the GC's note says so"
+  );
+});
+
 test("a roll message that will not post: Skip gives the message up and keeps the agent written and undoable", async () => {
   const { server, ana, start } = table();
   server.brokenMessage = "liquidation:gannet";
