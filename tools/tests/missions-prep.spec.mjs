@@ -1217,6 +1217,28 @@ test("a quick-add line clears on Enter, so the next line typed during a slow wri
   expect(record.antagonists.filter(row => row.name === "Scout")).toHaveLength(0);
 });
 
+test("an empty section takes two quick-add lines in a row without a click: it stays open and keeps the keyboard", async ({
+  page
+}) => {
+  const record = paperMoon();
+  record.antagonists = [];
+  for (const scene of Object.values(record.storyScenes)) scene.antagonists = [];
+  await openPrep(page, { records: { pm: record } });
+  const line = section(page, "antagonists").locator('input[name="prepQuickRow"]');
+  await expect(line).toBeVisible();
+  await line.fill("Dock guard 120");
+  await line.press("Enter");
+  await expect(page.locator(".gc-live")).toHaveText("Added Dock guard.");
+  await expect(line).toBeVisible();
+  await expect(line).toBeFocused();
+  await line.fill("Lookout 80");
+  await line.press("Enter");
+  await expect(page.locator(".gc-live")).toHaveText("Added Lookout.");
+  await expect(line).toBeFocused();
+  const names = await page.evaluate(() => globalThis.__world.records.pm.antagonists.map(row => row.name));
+  expect(names).toEqual(["Dock guard", "Lookout"]);
+});
+
 test("a grade above the rules' 5 is kept and its row says so", async ({ page }) => {
   const record = rich();
   record.objectives[0].grade = 7;

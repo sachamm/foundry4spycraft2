@@ -313,6 +313,8 @@ const VIEW = {
         pending = `${missionId}\n${list}\n${text}`;
       if (kept.adding?.has(pending)) return;
       (kept.adding ??= new Set()).add(pending);
+      // Kept open after the write: an empty section is drawn open, and once it has a row it would otherwise close.
+      kept.open[list] = true;
       // Cleared now, so the next line typed right after Enter starts empty; given back if the write is refused.
       kept.rowDrafts ??= {};
       if ((kept.rowDrafts[list] ?? "").trim() === text) kept.rowDrafts[list] = "";
@@ -329,7 +331,8 @@ const VIEW = {
       } finally {
         kept.adding.delete(pending);
       }
-      app.announce(quick.noXp ? loc`Added ${quick.name}, 0 XP: Edit sets its XP.` : loc`Added ${quick.name}.`);
+      if (app.missionId === missionId)
+        app.announce(quick.noXp ? loc`Added ${quick.name}, 0 XP: Edit sets its XP.` : loc`Added ${quick.name}.`);
     },
     async addIntelPhase(event, target, app) {
       await runPlanOp("addStoryScene", { journalId: target.dataset.key || app.missionId, id: newId(), kind: "intel" });
