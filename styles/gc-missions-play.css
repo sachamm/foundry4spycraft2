@@ -217,3 +217,17 @@
   padding: 0 8px;
   line-height: 26px;
 }
+/* "+ Add what happened here": the kind takes its own width, the line what is left, Add its label (plan 19.3). */
+.gc-shell .gc-play-add-happened {
+  gap: 6px;
+}
+.gc-shell .gc-play-add-happened select {
+  flex: 0 0 auto;
+  width: auto;
+  height: 28px;
+}
+.gc-shell .gc-play-add-happened input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+}

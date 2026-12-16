@@ -19,6 +19,19 @@ import {
 } from "../../plans/closing.mjs";
 import { numberedStoryScenes } from "../shell-view.mjs";
 import { nextExtraTitle } from "../../plans/next-story-scene.mjs";
+import { HAPPENED_KINDS } from "../../plans/add-happened.mjs";
+
+/** The quick-add's kinds as the select shows them, and the example line each one puts in the empty field. */
+export const HAPPENED_LABELS = {
+  objective: () => loc`Objective`,
+  antagonist: () => loc`NPC`,
+  complication: () => loc`Complication`
+};
+export const HAPPENED_HINTS = {
+  objective: () => loc`For example: 3 Saved the defector`,
+  antagonist: () => loc`For example: Kray 300`,
+  complication: () => loc`For example: Collapsed stairs 40`
+};
 
 const ROMAN = ["I", "II", "III", "IV", "V"];
 export const roman = value => ROMAN[Number(value) - 1] ?? String(value ?? "");
@@ -161,6 +174,18 @@ export function playPanel(record, world = {}) {
       // The play the line belongs to: a note typed for it is never saved into a later run or play of the scene.
       run: missionRun(record),
       play: scene.played.play ?? ""
+    };
+    flexible -= 1;
+  }
+  // "+ Add what happened here": a row that turned up in play, typed as one line, added already counted (19.3).
+  if (scene?.played && !ended && !intel) {
+    const kind = HAPPENED_KINDS.includes(world.happenedKind) ? world.happenedKind : "objective";
+    panel.addHappened = {
+      sceneId,
+      run: missionRun(record),
+      play: scene.played.play ?? "",
+      kinds: HAPPENED_KINDS.map(value => ({ value, label: HAPPENED_LABELS[value](), chosen: value === kind })),
+      placeholder: HAPPENED_HINTS[kind]()
     };
     flexible -= 1;
   }

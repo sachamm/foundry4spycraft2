@@ -51,6 +51,7 @@ import {
 } from "./closing.mjs";
 import { missionState } from "../record.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
+import { addHappenedChanges } from "./add-happened.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
@@ -192,6 +193,8 @@ registerMissionOp("setRowState", {
   writes: ["mission"],
   apply: (current, args) => ({ record: rowStateChanges(current.record, args, current.sceneState) })
 });
+// "+ Add what happened here": a typed line becomes a row, listed in the story scene being played and counted there.
+registerMissionOp("addHappenedHere", { writes: ["mission"], apply: addHappenedChanges });
 registerMissionOp("setStorySceneNote", {
   writes: ["mission"],
   apply: (current, args) => ({ record: storySceneNoteChanges(current.record, args) })

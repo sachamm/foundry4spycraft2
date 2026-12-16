@@ -38,6 +38,14 @@
   {{{stakeHtml}}}
   {{#if stake.more}}<p class="gc-play-line gc-note"><button type="button" class="sc2-action" data-action="allAtStake"
     data-focus-key="stake-more">{{stake.more}}</button></p>{{/if}}
+  {{#if addHappened}}<p class="gc-play-line gc-quick-add gc-play-add-happened">
+    <select name="addHappenedKind" aria-label="{{t.addHappenedKind}}">{{#each addHappened.kinds}}
+      <option value="{{value}}"{{#if chosen}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+    <input type="text" name="addHappened" data-sc2-enter-own data-scene-id="{{addHappened.sceneId}}"
+      data-run="{{addHappened.run}}" data-play="{{addHappened.play}}" maxlength="120" data-focus-key="add-happened"
+      aria-label="{{t.addHappened}}" placeholder="{{addHappened.placeholder}}">
+    <button type="button" class="sc2-action" data-action="addHappenedHere"
+      data-tooltip="{{t.addHappened}}">{{t.add}}</button></p>{{/if}}
   {{#if events}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{events}}">{{events}}</span>
     <button type="button" class="sc2-action" data-action="spendDice" data-focus-key="event-spend">{{t.spend}}</button></p>{{/if}}
   {{#if lastLine}}<p class="gc-play-line"><span class="gc-play-text">{{lastLine}}</span>
