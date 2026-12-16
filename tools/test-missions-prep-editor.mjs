@@ -130,6 +130,10 @@ test("an objective typed as one line: an optional grade first, then the name, an
 test("an antagonist or complication typed as one line: the name, then its XP as the last word", () => {
   assert.deepEqual(parseNamedXpLine("Dock guard 120"), { name: "Dock guard", xp: 120 });
   assert.deepEqual(parseNamedXpLine("Alarm grid 50 XP"), { name: "Alarm grid", xp: 50 });
+  // Grouped as the console writes XP.
+  assert.deepEqual(parseNamedXpLine("Guard 1,000 XP"), { name: "Guard", xp: 1000 });
+  assert.deepEqual(parseNamedXpLine("Vault -1,250"), { name: "Vault", xp: -1250 });
+  assert.deepEqual(parseNamedXpLine("Room 1,00"), { name: "Room 1,00", xp: null });
   assert.deepEqual(parseNamedXpLine("Rain −25"), { name: "Rain", xp: -25 });
   assert.deepEqual(parseNamedXpLine("Rain all night"), { name: "Rain all night", xp: null });
   // A lone number is a name, not an XP.
