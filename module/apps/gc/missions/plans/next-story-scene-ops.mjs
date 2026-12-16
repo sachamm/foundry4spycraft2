@@ -11,6 +11,7 @@
  *   setRowState         { sceneId?, kind, key, state }   a row's state in a played story scene (default: the one played)
  *   setFaced            { keys, list? }   NPC rows met in a fight: Faced in the story scene being played
  *   setStorySceneNote   { sceneId, note } the GC's "What happened" line for a played story scene
+ *   markRanDramatic     { sceneId }       a planned dramatic story scene made scripted dramatic after it began
  *   nextStoryScene      see `nextStorySceneChanges`; a dialog operation, digest from `nextStorySceneDigest(record, sceneState)`
  *   undoNextStoryScene  the data its Undo note kept
  *
@@ -37,7 +38,13 @@ import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getMission, getSceneState } from "../../state.mjs";
-import { facedChanges, rowStateChanges, storySceneInPlay, storySceneNoteChanges } from "./closing.mjs";
+import {
+  facedChanges,
+  ranDramaticChanges,
+  rowStateChanges,
+  storySceneInPlay,
+  storySceneNoteChanges
+} from "./closing.mjs";
 import { missionState } from "../record.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
 import {
@@ -154,6 +161,10 @@ registerMissionOp("setRowState", {
 registerMissionOp("setStorySceneNote", {
   writes: ["mission"],
   apply: (current, args) => ({ record: storySceneNoteChanges(current.record, args) })
+});
+registerMissionOp("markRanDramatic", {
+  writes: ["mission"],
+  apply: (current, args) => ({ record: ranDramaticChanges(current.record, args) ?? {} })
 });
 registerMissionOp("setFaced", {
   writes: ["mission"],
@@ -328,6 +339,20 @@ async function markFaced(actors, { list = false, sceneId } = {}) {
 fightHandoff.faced = actors => markFaced(actors);
 fightHandoff.added = (actors, sceneId) => markFaced(actors, { list: true, sceneId });
 fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
+
+/**
+ * After the GC dice tools made the scene scripted dramatic: the planned dramatic story scene being played ran dramatic.
+ * A paid dramatic scene ("spent") never counts as the scripted one (p.398).
+ */
+export async function noteScriptedDramatic() {
+  const record = getMission(),
+    scene = getSceneState();
+  const sceneId = storySceneInPlay(record, scene);
+  if (!sceneId || scene.dramatic !== true || scene.source !== "scripted") return null;
+  if (!ranDramaticChanges(record, { sceneId })) return null;
+  const result = await missionOp("markRanDramatic", { sceneId });
+  return result.ok ? result : refuse(result.message ?? loc`The dramatic story scene could not be marked as run.`);
+}
 
 /** The chat hook for mission Undo notes. Called once in `init`; it returns at once while the switch is off. */
 export function registerStorySceneOps() {

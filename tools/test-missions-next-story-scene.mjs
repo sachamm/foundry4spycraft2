@@ -13,6 +13,7 @@ import {
   closeStoryScene,
   closingRows,
   facedChanges,
+  ranDramaticChanges,
   rowId,
   rowStateChanges
 } from "../module/apps/gc/missions/plans/closing.mjs";
@@ -365,22 +366,6 @@ test("the digest moves when the story scene being played was ended and resumed w
   assert.notEqual(digestOf(nextStorySceneLines(record, playing)), digestOf(nextStorySceneLines(closed, playing)));
 });
 
-test("Undo refuses after an End and Resume, and after the ended story scene was corrected", async () => {
-  const { server, ran, engine } = world();
-  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
-  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
-  await settle();
-  const note = ran.at(-1)[1];
-  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
-  assert.ok(undoNextStorySceneChanges(now, { undo: note.undo }));
-  const resumed = structuredClone(now);
-  resumed.record.storyScenes.a3.played.closed = true;
-  assert.throws(() => undoNextStorySceneChanges(resumed, { undo: note.undo }), /ended and resumed since/);
-  const corrected = structuredClone(now);
-  corrected.record.storyScenes.a2.played.rows = { o1: "done" };
-  assert.throws(() => undoNextStorySceneChanges(corrected, { undo: note.undo }), /was changed since/);
-});
-
 test("a dramatic scene bought in the dialog is a step of the operation, and its Undo refunds what was paid", () => {
   const current = { record: mission(), sceneState: playing, gcDice: 5, dramaticCost: 4 };
   const args = { fromId: "a2", next: { id: "a4" }, dramatic: true, paidDramatic: true };
@@ -474,54 +459,6 @@ test("an Undo note is run only for a GC's note naming an allowed operation", () 
   assert.equal(missionUndoTrusted({ note: null, authorIsGM: true }, allowed), false);
 });
 
-test("Next story scene refuses when a shown line changed, and when the next one was played", async () => {
-  const { server, engine } = world();
-  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
-  await engine.missionOp("setRowState", { kind: "objective", key: "o2", state: "done" });
-  const stale = await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
-  assert.equal(stale.status, "changed");
-  assert.match(stale.message, /changed while this was open/);
-  const fresh = digestOf(nextStorySceneLines(server.settings.mission, playing));
-  const played = await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a1" } }, { digest: fresh });
-  assert.equal(played.status, "refused");
-  assert.match(played.message, /already been played/);
-  const moved = await engine.missionOp("nextStoryScene", { fromId: "a1", next: { id: "a3" } }, { digest: fresh });
-  assert.equal(moved.status, "refused");
-  assert.match(moved.message, /now Docks at night \(2\)/);
-});
-
-test("an extra story scene is made, played and removed again by its Undo", async () => {
-  const { server, ran, engine } = world();
-  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
-  const before = server.settings.mission;
-  const done = await engine.missionOp(
-    "nextStoryScene",
-    { fromId: "a2", counted: false, next: { extra: { id: "x9", title: "Back alley" } }, dramatic: true },
-    { digest }
-  );
-  await settle();
-  assert.equal(done.result.label, "Extra: Back alley");
-  assert.equal(done.result.ranDramatic, false, "a paid dramatic scene is not a scripted one");
-  const after = server.settings.mission;
-  assert.equal(after.scenesPlayed, 1, "an uncounted transition does not count");
-  assert.equal(after.storyScenes.a2.played.counted, false);
-  assert.equal(after.storyScenes.x9.extra, true);
-  // A fight in the extra story scene faced the guard; taking the story scene back takes that mark with it.
-  await engine.missionOp("setRowState", { kind: "antagonist", key: "guard", state: "faced" });
-  assert.equal(server.settings.mission.antagonists[1].encountered, true);
-  const note = ran.find(entry => entry[0] === "note")[1];
-  await engine.missionOp("undoNextStoryScene", { undo: note.undo, sceneState: note.sceneState });
-  await settle();
-  const back = server.settings.mission;
-  assert.equal(back.storyScenes.x9, undefined);
-  assert.deepEqual(back.storyScenes, before.storyScenes);
-  assert.equal(back.antagonists[1].encountered, false);
-  // Once a later story scene has begun the note refuses.
-  const late = await engine.missionOp("undoNextStoryScene", { undo: note.undo, sceneState: note.sceneState });
-  assert.equal(late.status, "refused");
-  assert.match(late.message, /no longer be taken back/);
-});
-
 test("the clock step claims only its own move, also when a repair runs it again", () => {
   // First run: said from where it moves, moved, confirmed.
   assert.deepEqual(clockStepPlan({}, 100, { to: 3700 }), {
@@ -590,4 +527,15 @@ test("Undo keeps a mark corrected by hand after the new story scene gave it", as
   // Not corrected: the mark goes with the story scene that gave it.
   const plain = apply(record, undoNextStorySceneChanges({ record, sceneState }, { undo: note.undo }).record);
   assert.equal(plain.objectives.find(entry => entry.key === "o2" || entry.id === "o2").complete, false);
+});
+
+test("a planned dramatic story scene made scripted dramatic after it began counts as run", () => {
+  const record = mission();
+  record.storyScenes.a3.played = { ...begun(4), ranDramatic: false };
+  const patch = ranDramaticChanges(record, { sceneId: "a3" });
+  assert.equal(patch.storyScenes.a3.played.ranDramatic, true);
+  // Already so, not a dramatic story scene, or not played: nothing to change.
+  assert.equal(ranDramaticChanges(apply(record, patch), { sceneId: "a3" }), null);
+  assert.equal(ranDramaticChanges(record, { sceneId: "a2" }), null);
+  assert.equal(ranDramaticChanges(mission(), { sceneId: "a3" }), null);
 });

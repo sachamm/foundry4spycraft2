@@ -32,8 +32,10 @@ export default defineConfig({
     "dialog-space.spec.mjs",
     "missions-prep.spec.mjs",
     "missions-guide.spec.mjs",
+    "missions-guide-prep.spec.mjs",
     "missions-shell.spec.mjs",
     "missions-play.spec.mjs",
+    "missions-campaign.spec.mjs",
     "mission-summary.spec.mjs"
   ],
   fullyParallel: true,

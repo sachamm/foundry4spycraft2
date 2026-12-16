@@ -402,3 +402,66 @@ test("untitled extra story scenes are numbered in the order they are made", () =
   record.storyScenes.x1 = { ...record.storyScenes.a3, extra: true, title: "Rooftop chase" };
   assert.equal(nextExtraTitle(record), "Extra story scene 2");
 });
+test("an extra story scene is made, played and removed again by its Undo", async () => {
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  const before = server.settings.mission;
+  const done = await engine.missionOp(
+    "nextStoryScene",
+    { fromId: "a2", counted: false, next: { extra: { id: "x9", title: "Back alley" } }, dramatic: true },
+    { digest }
+  );
+  await settle();
+  assert.equal(done.result.label, "Extra: Back alley");
+  assert.equal(done.result.ranDramatic, false, "a paid dramatic scene is not a scripted one");
+  const after = server.settings.mission;
+  assert.equal(after.scenesPlayed, 1, "an uncounted transition does not count");
+  assert.equal(after.storyScenes.a2.played.counted, false);
+  assert.equal(after.storyScenes.x9.extra, true);
+  // A fight in the extra story scene faced the guard; taking the story scene back takes that mark with it.
+  await engine.missionOp("setRowState", { kind: "antagonist", key: "guard", state: "faced" });
+  assert.equal(server.settings.mission.antagonists[1].encountered, true);
+  const note = ran.find(entry => entry[0] === "note")[1];
+  await engine.missionOp("undoNextStoryScene", { undo: note.undo, sceneState: note.sceneState });
+  await settle();
+  const back = server.settings.mission;
+  assert.equal(back.storyScenes.x9, undefined);
+  assert.deepEqual(back.storyScenes, before.storyScenes);
+  assert.equal(back.antagonists[1].encountered, false);
+  // Once a later story scene has begun the note refuses.
+  const late = await engine.missionOp("undoNextStoryScene", { undo: note.undo, sceneState: note.sceneState });
+  assert.equal(late.status, "refused");
+  assert.match(late.message, /no longer be taken back/);
+});
+
+test("Next story scene refuses when a shown line changed, and when the next one was played", async () => {
+  const { server, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("setRowState", { kind: "objective", key: "o2", state: "done" });
+  const stale = await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
+  assert.equal(stale.status, "changed");
+  assert.match(stale.message, /changed while this was open/);
+  const fresh = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  const played = await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a1" } }, { digest: fresh });
+  assert.equal(played.status, "refused");
+  assert.match(played.message, /already been played/);
+  const moved = await engine.missionOp("nextStoryScene", { fromId: "a1", next: { id: "a3" } }, { digest: fresh });
+  assert.equal(moved.status, "refused");
+  assert.match(moved.message, /now Docks at night \(2\)/);
+});
+
+test("Undo refuses after an End and Resume, and after the ended story scene was corrected", async () => {
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
+  await settle();
+  const note = ran.at(-1)[1];
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  assert.ok(undoNextStorySceneChanges(now, { undo: note.undo }));
+  const resumed = structuredClone(now);
+  resumed.record.storyScenes.a3.played.closed = true;
+  assert.throws(() => undoNextStorySceneChanges(resumed, { undo: note.undo }), /ended and resumed since/);
+  const corrected = structuredClone(now);
+  corrected.record.storyScenes.a2.played.rows = { o1: "done" };
+  assert.throws(() => undoNextStorySceneChanges(corrected, { undo: note.undo }), /was changed since/);
+});

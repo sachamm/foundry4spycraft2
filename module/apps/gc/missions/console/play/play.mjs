@@ -22,6 +22,7 @@ import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { countHereState, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
+import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
 import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
 import { consoleFact, registerConsoleActions, registerConsolePanel, registerConsoleView } from "../registry.mjs";
@@ -430,6 +431,12 @@ registerConsoleView("play", {
   prepare,
   actions: {
     ...todaysActions(),
+    // Today's "Scripted dramatic scene", then the planned dramatic story scene being played is marked as run.
+    dramaticOn: async (event, target, app) => {
+      const known = GCConsole.DEFAULT_OPTIONS.actions?.dramaticOn;
+      await known?.call(app, event, target);
+      return noteScriptedDramatic();
+    },
     // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
     nextStoryScene: () => goOnToNextStoryScene(),
     chooseNextStoryScene: () => goToNextStoryScene(),
