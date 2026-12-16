@@ -24,6 +24,7 @@ import {
   nextStorySceneChanged,
   nextStorySceneChanges,
   nextStorySceneLines,
+  clockMove,
   mapOffer,
   nextStoryScenePlan,
   nextExtraTitle,
@@ -539,4 +540,58 @@ test("Undo keeps a mark corrected since, and an extra story scene planned furthe
   const still = apply(planned.record, undoNextStorySceneChanges(planned, { undo: note.undo }).record);
   assert.deepEqual(still.storyScenes.x1.maps, ["m9"]);
   assert.equal(still.storyScenes.x1.played, null);
+});
+test("Undo keeps a mark corrected by hand after the new story scene gave it", async () => {
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
+  await settle();
+  const note = ran.at(-1)[1];
+  const sceneState = server.settings.sceneState;
+  // Done in the new story scene, then the GC sets where it was done by hand.
+  let record = apply(
+    server.settings.mission,
+    rowStateChanges(server.settings.mission, { kind: "objective", key: "o2", state: "done" }, sceneState)
+  );
+  assert.equal(record.objectives.find(entry => entry.key === "o2" || entry.id === "o2").doneIn, "a3");
+  const corrected = structuredClone(record);
+  const o2 = corrected.objectives.find(entry => entry.key === "o2" || entry.id === "o2");
+  o2.doneIn = "a2";
+  const undone = apply(
+    corrected,
+    undoNextStorySceneChanges({ record: corrected, sceneState }, { undo: note.undo }).record
+  );
+  const after = undone.objectives.find(entry => entry.key === "o2" || entry.id === "o2");
+  assert.deepEqual([after.complete, after.doneIn], [true, "a2"]);
+  // Not corrected: the mark goes with the story scene that gave it.
+  const plain = apply(record, undoNextStorySceneChanges({ record, sceneState }, { undo: note.undo }).record);
+  assert.equal(plain.objectives.find(entry => entry.key === "o2" || entry.id === "o2").complete, false);
+});
+test("an Undo puts the map and clock back only from where its step left them", async () => {
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp(
+    "nextStoryScene",
+    { fromId: "a2", next: { id: "a3" }, activateMap: "m3", mapBefore: "m2", clockTo: 7200 },
+    { digest }
+  );
+  await settle();
+  const note = ran.at(-1)[1];
+  assert.deepEqual([note.mapAfter, note.clockAfter], ["m3", 7200]);
+  const undone = undoNextStorySceneChanges(
+    { record: server.settings.mission, sceneState: server.settings.sceneState },
+    { undo: note.undo, mapId: note.mapId, mapAfter: note.mapAfter, clockTo: 3600, clockAfter: note.clockAfter }
+  );
+  assert.deepEqual(undone.pending.then.slice(1), [
+    { effect: "storySceneMap", args: { sceneId: "m2", onlyFrom: "m3" } },
+    { effect: "storySceneClock", args: { to: 3600, back: true, onlyFrom: 7200 } }
+  ]);
+  // The clock step moves only toward its target, and a step back only from where the step left the clock: the
+  // note is given the time to go back to only when the step moved it (clockMove 0: nothing to take back).
+  assert.deepEqual(
+    [clockMove(3600, { to: 7200 }), clockMove(7200, { to: 7200 }), clockMove(9000, { to: 7200 })],
+    [3600, 0, 0]
+  );
+  assert.equal(clockMove(7200, { to: 3600, back: true, onlyFrom: 7200 }), -3600);
+  assert.equal(clockMove(9000, { to: 3600, back: true, onlyFrom: 7200 }), 0);
 });
