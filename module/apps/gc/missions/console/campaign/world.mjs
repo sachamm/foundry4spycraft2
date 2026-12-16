@@ -18,6 +18,8 @@ import {
 import { AFTER_ACTION_FLAG, SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { getSeasons } from "../../seasons.mjs";
 import { teamOwing } from "./campaign-view.mjs";
+import { standingStatus } from "../../../../../rules/standing.mjs";
+import { organizationRows } from "../../../organizations.mjs";
 
 const SYSTEM = "spycraft2";
 const safe = (read, fallback) => {
@@ -53,7 +55,8 @@ function agents() {
       name: actor.name,
       codename: actor.system?.codename ?? "",
       level: actor.system?.level ?? 0,
-      hasPlayer: actor.hasPlayerOwner === true
+      hasPlayer: actor.hasPlayerOwner === true,
+      standing: safe(() => standingStatus(actor.system), null)
     }))
     .sort((a, b) => Number(b.hasPlayer) - Number(a.hasPlayer) || a.name.localeCompare(b.name));
 }
@@ -92,7 +95,8 @@ export function campaignWorld({ prepMissionId = null } = {}) {
     campaign: safe(() => getCampaign(), {}),
     settingId: safe(() => getMission().missionId, null),
     prepMissionId,
-    agents: safe(agents, [])
+    agents: safe(agents, []),
+    organizations: safe(organizationRows, [])
   };
 }
 

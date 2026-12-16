@@ -65,3 +65,30 @@
         class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button></div>
     </div>{{/each}}</div>
 </details>
+<details class="gc-section gc-campaign-agents" data-section="agents" data-campaign-group="agents"{{#if open.agents}} open{{/if}}>
+  <summary><span class="gc-section-title">{{t.agents}}</span>{{#if t.nextTeam}}<span class="gc-note">{{t.nextTeam}}</span>{{/if}}</summary>
+  {{#if agents.total}}<div role="grid" class="gc-mission-grid gc-agent-grid" aria-label="{{t.agentsGrid}}" data-grid="agents">{{#each agents.rows}}
+    <div role="row" class="gc-mission-row{{#if next}} gc-agent-next{{/if}}" data-key="{{id}}">
+      <div role="gridcell" class="gc-mission-main">{{#if chip}}<span class="sc2-chip gc-state-chip gc-agent-chip"
+        data-tooltip="{{chipTip}}">{{chip}}</span>{{/if}}<button type="button" class="gc-mission-open" data-action="openAgent" data-key="{{id}}"
+        data-tooltip="{{#if fullName}}{{fullName}}: {{/if}}{{@root.t.openAgent}}"><span class="gc-mission-name">{{label}}</span></button>{{#if level}}<span
+        class="gc-mission-date">{{level}}</span>{{/if}}{{#if noPlayer}}<span class="gc-mission-date">{{@root.t.noPlayer}}</span>{{/if}}<span
+        class="gc-mission-detail">{{#if standing}}{{standing}} · {{/if}}{{played}}</span></div>
+    </div>{{/each}}</div>{{else}}<p class="gc-note">{{t.noAgents}}</p>{{/if}}
+</details>
+<details class="gc-section gc-campaign-organizations" data-section="organizations" data-campaign-group="organizations"{{#if open.organizations}} open{{/if}}>
+  <summary><span class="gc-section-title">{{t.organizations}}</span></summary>
+  <p class="controls gc-campaign-main"><button type="button" data-action="addOrganization"
+    data-tooltip="{{t.addOrganizationHint}}">{{t.addOrganization}}</button></p>
+  {{#if organizations.length}}<ul class="gc-org-list">{{#each organizations}}
+    <li data-organization="{{id}}"><b>{{name}}</b>{{#if agency}} ({{@root.t.theAgency}}){{/if}} · {{@root.t.ratings}} {{total}} ·
+      <span class="{{#if bad}}gc-tag-warn{{else}}gc-note{{/if}}">{{status}}</span>
+      {{#each npcs}}<span class="gc-org-npc"><button type="button" class="sc2-action" data-action="openOrganizationNpc" data-uuid="{{uuid}}">{{name}}</button><button
+        type="button" class="sc2-action" data-action="unlinkOrganizationNpc" data-key="{{../id}}" data-uuid="{{uuid}}"
+        aria-label="{{name}}: {{@root.t.unlink}}" data-tooltip="{{name}}: {{@root.t.unlink}}">×</button></span>{{/each}}
+      <span class="gc-org-tools"><button type="button" class="sc2-action" data-action="organizationCard" data-key="{{id}}"
+        aria-label="{{name}}: {{@root.t.postSummary}}" data-tooltip="{{@root.t.postSummaryHint}}">{{@root.t.postSummary}}</button><button type="button"
+        class="sc2-action" data-action="editOrganization" data-key="{{id}}" aria-label="{{name}}: {{@root.t.edit}}">{{@root.t.edit}}</button><button
+        type="button" class="sc2-action gc-danger" data-action="removeOrganization" data-key="{{id}}" aria-label="{{name}}: {{@root.t.remove}}">{{@root.t.remove}}</button></span></li>{{/each}}</ul>
+  {{else}}<p class="gc-note">{{t.noOrganizations}}</p>{{/if}}
+</details>

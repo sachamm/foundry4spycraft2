@@ -270,3 +270,31 @@
   margin: 0;
   padding-inline-start: 20px;
 }
+
+/* ---------- Agents and Organizations ---------- */
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-chip {
+  color: var(--sc2-warn);
+  border-color: var(--sc2-warn);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-grid .gc-mission-main > .gc-mission-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li {
+  overflow-wrap: anywhere;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-npc,
+.gc-shell .gc-view[data-view="campaign"] .gc-org-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-hair);
+}

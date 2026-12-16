@@ -64,7 +64,7 @@ export function detailsValues(record = {}, name = record.name) {
 }
 
 /** The lines the dialog adds for a mission's state (6.2's table): what an edit does and does not change. */
-export function detailsNotes(record = {}, { seasonInForce = null, isSetting = false, owing = [] } = {}) {
+export function detailsNotes(record = {}, { seasonInForce = null, isSetting = false, owing = [], name = null } = {}) {
   const state = missionState(record),
     playing = state === "active" || state === "ended";
   return {
@@ -102,7 +102,7 @@ export function detailsNotes(record = {}, { seasonInForce = null, isSetting = fa
         : state === "filed" && !Array.isArray(owing)
           ? UNKNOWN_OWING
           : state === "filed" && owing.length
-            ? owingLine(owing, record.name)
+            ? owingLine(owing, name ?? record.name)
             : ""
   };
 }
@@ -230,8 +230,7 @@ export function setStateByHand(current, { journalId, state, restore = null } = {
   const record = current.record;
   if (!record) throw new Refusal(loc`That mission's journal is gone.`);
   const id = journalId ?? current.journalId;
-  if (!journalId || current.setting?.missionId === id)
-    throw new Refusal(loc`This is the mission in play: use End or Resume.`);
+  if (!id || current.setting?.missionId === id) throw new Refusal(loc`This is the mission in play: use End or Resume.`);
   const from = missionState(record);
   if (!["planned", "filed"].includes(from))
     throw new Refusal(loc`Only a Planned or Filed mission can be changed here.`);

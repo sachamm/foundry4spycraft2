@@ -241,6 +241,7 @@ test("a row's menu follows its state", () => {
   const ids = (row, options) => missionMenu(row, options).map(item => item.id);
   assert.deepEqual(ids({ state: "planned", hasMapsFolder: true }, { reorder: true }), [
     "open",
+    "details",
     "start",
     "duplicate",
     "journal",
@@ -250,6 +251,7 @@ test("a row's menu follows its state", () => {
   ]);
   assert.deepEqual(ids({ state: "planned" }, { reorder: true, first: true }), [
     "open",
+    "details",
     "start",
     "duplicate",
     "journal",
@@ -257,13 +259,14 @@ test("a row's menu follows its state", () => {
   ]);
   assert.deepEqual(ids({ state: "filed", isSetting: true }, { canUndoFile: true }), [
     "open",
+    "details",
     "duplicate",
     "journal",
     "undoFile",
     "delete"
   ]);
-  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "duplicate", "journal", "delete"]);
-  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
   assert.equal(deleteRefusal({ name: "Paper Moon", state: "planned" }), "");
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "filed", isSetting: true }), /still holds its Undo file/);
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "active", isSetting: true }), /is in play/);
@@ -1446,32 +1449,36 @@ test("notes on a copy go first on its GC notes page, which is made private whate
 
 test("Planned again is refused when an agent comes to owe while the GC is answering the confirm", async () => {
   // The dialog's module loads the write path, which reads Foundry's id maker at load.
-  globalThis.foundry ??= {};
-  globalThis.foundry.utils ??= { randomID: () => "id" };
-  const { setStateByHandAsked } =
-    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
-  let owing = [],
-    sent = 0;
-  const world = () => ({
-    missions: [{ id: "cl", name: "Cold Lantern", owing }],
-    agents: [{ id: "g", name: "Gannet" }]
-  });
-  const confirm = async () => {
-    owing = ["g"];
-    return true;
-  };
-  const run = async () => (sent++, { ok: true });
-  await assert.rejects(
-    () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
-    /Gannet has not settled Cold Lantern/
-  );
-  assert.equal(sent, 0);
-  owing = [];
-  assert.equal(
-    await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
-    true
-  );
-  assert.equal(sent, 1);
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    let owing = [],
+      sent = 0;
+    const world = () => ({
+      missions: [{ id: "cl", name: "Cold Lantern", owing }],
+      agents: [{ id: "g", name: "Gannet" }]
+    });
+    const confirm = async () => {
+      owing = ["g"];
+      return true;
+    };
+    const run = async () => (sent++, { ok: true });
+    await assert.rejects(
+      () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
+      /Gannet has not settled Cold Lantern/
+    );
+    assert.equal(sent, 0);
+    owing = [];
+    assert.equal(
+      await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
+      true
+    );
+    assert.equal(sent, 1);
+  } finally {
+    globalThis.foundry = saved;
+  }
 });
 
 test("Planned again goes before the edited fields; Mark as filed after them", () => {
@@ -1487,23 +1494,201 @@ test("rewards that could not be read keep a Filed mission filed; the reset refus
   const notes = detailsNotes(filed, { owing: null });
   assert.equal(notes.stateOptions, null);
   assert.match(notes.stateLine, /could not be read/);
-  globalThis.foundry ??= {};
-  globalThis.foundry.utils ??= { randomID: () => "id" };
-  const { setStateByHandAsked } =
-    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
-  const go = world =>
-    setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
-      world: () => world,
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    const go = world =>
+      setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
+        world: () => world,
+        confirm: async () => true,
+        run: async () => assert.fail("nothing is sent")
+      });
+    await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
+    await assert.rejects(
+      () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
+      /could not be read/
+    );
+    await assert.rejects(
+      () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
+      /journal is gone/
+    );
+  } finally {
+    globalThis.foundry = saved;
+  }
+});
+
+test("Agents lists the next team first, with standing, a burned or targeted chip and missions played", async () => {
+  const { agentRows, nextTeam, standingLabel } =
+    await import("../module/apps/gc/missions/console/campaign/agents-view.mjs");
+  const agents = [
+    {
+      id: "k",
+      name: "Ruth Ambler",
+      codename: "Kestrel",
+      level: 5,
+      hasPlayer: true,
+      standing: { currency: "reputation", value: 12 }
+    },
+    {
+      id: "g",
+      name: "Leo Varga",
+      codename: "",
+      level: 4,
+      hasPlayer: true,
+      standing: { currency: "netWorth", value: -5000, burned: true }
+    },
+    {
+      id: "t",
+      name: "Sam Oduya",
+      codename: "Tinker",
+      level: 3,
+      hasPlayer: true,
+      standing: { currency: "reputation", value: -25, burned: true, liquidation: true }
+    },
+    { id: "s", name: "Spare", level: 2, hasPlayer: false, standing: null }
+  ];
+  const missions = [
+    mission("pm", "Paper Moon", { order: 1, team: ["t", "g"] }),
+    mission("cl", "Cold Lantern", { state: "filed", playedOrder: 1, team: ["k", "g"] }),
+    mission("gw", "Glass Wake", { state: "filed", playedOrder: 2, team: ["k"] }),
+    mission("old", "Dropped", { state: "filed", team: ["k"] }, { deleted: true })
+  ];
+  assert.deepEqual(nextTeam({ missions }), ["t", "g"]);
+  const list = agentRows({ agents, missions });
+  assert.deepEqual(
+    list.rows.map(row => [row.label, row.fullName, row.level, row.standing, row.chip, row.played, row.next]),
+    [
+      ["Leo Varga", "", "L4", "-$5,000", "burned", "1 mission", true],
+      ["Tinker", "Sam Oduya", "L3", "Rep -25", "targeted", "0 missions", true],
+      ["Kestrel", "Ruth Ambler", "L5", "Rep 12", "", "2 missions", false],
+      ["Spare", "", "L2", "", "", "0 missions", false]
+    ]
+  );
+  assert.deepEqual([list.total, list.nextCount], [4, 2]);
+  assert.equal(standingLabel(null), "");
+});
+
+test("Raise the Caliber: the mission in play raises with dice, another only changes, V is the top", async () => {
+  const { raisePlan, caliberRoseNow, playedCount } =
+    await import("../module/apps/gc/missions/console/campaign/caliber.mjs");
+  const active = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+  const plan = raisePlan(active, { settingId: "pm" });
+  assert.deepEqual([plan.to, plan.inPlay, plan.label], [3, true, "Raise to III"]);
+  assert.match(plan.lines[0], /While GC dice are in play the GC gains 2/);
+  assert.equal(plan.lines.length, 1);
+  const last = raisePlan(mission("pm", "Paper Moon", { state: "active", caliber: 2, storyScenes: scenes(2, 2) }), {
+    settingId: "pm"
+  });
+  assert.match(last.lines[1], /any story scene but the last/);
+  const planned = raisePlan(mission("sl", "Salt Line", { caliber: 1 }), { settingId: "pm" });
+  assert.deepEqual([planned.to, planned.inPlay], [2, false]);
+  assert.match(raisePlan(mission("x", "Top", { caliber: 5 })).refusal, /already at Caliber V/);
+  // The fact holds while the same story scene is being played at the raised Caliber, and is gone after the next
+  // one or once an Undo puts the Caliber back.
+  const raised = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 1) });
+  const world = { missions: [raised], settingId: "pm" };
+  const memory = { missionId: "pm", played: playedCount(active.record), caliber: 3 };
+  assert.equal(caliberRoseNow(world, memory), "III");
+  assert.equal(caliberRoseNow({ missions: [active], settingId: "pm" }, memory), null, "undone: back at II");
+  const moved = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 2) });
+  assert.equal(caliberRoseNow({ missions: [moved], settingId: "pm" }, memory), null);
+  assert.equal(caliberRoseNow(world, null), null);
+});
+
+test("Make it Planned again waits while an agent still owes for the mission", () => {
+  const filed = record({ name: "Cold Lantern", state: "filed" });
+  const owed = detailsNotes(filed, { owing: ["Gannet"] });
+  assert.equal(owed.stateOptions, null);
+  assert.equal(owed.stateLine, "Gannet has not settled Cold Lantern: settle or answer Won't settle first.");
+  assert.match(detailsNotes(filed, { owing: ["Gannet", "Tinker"] }).stateLine, /^Gannet, Tinker have not settled/);
+  assert.equal(detailsNotes(filed).stateOptions.length, 2);
+});
+
+test("a fixed Threat Level opens the adjust fold, once; the owing line names the mission as renamed", () => {
+  const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
+  const html = draw(
+    DIALOG,
+    newMissionContext(world, "u1", { ...detailsValues(PAPER_MOON, "Paper Moon"), threatAdjust: 1, threatOverride: 7 })
+  );
+  assert.equal((html.match(/<details open><summary>/g) ?? []).length, 1);
+  const filed = record({ ...PAPER_MOON, state: "filed", periodKey: "p1", name: "Old name" });
+  assert.match(detailsNotes(filed, { owing: ["Gannet"], name: "New name" }).stateLine, /not settled New name/);
+});
+
+test("a Threat Level typed for a mission in play is saved; an emptied one keeps Start's", () => {
+  const playing = record({ ...PAPER_MOON, state: "active", threatLevel: 5 });
+  const form = detailsValues(playing, "Paper Moon");
+  assert.deepEqual(detailsChanges(playing, "Paper Moon", { ...form, threatLevel: "9" }), { threatLevel: 9 });
+  assert.deepEqual(detailsChanges(playing, "Paper Moon", { ...form, threatLevel: "" }), {});
+  assert.equal(
+    updateMissionDetails(detailsCurrent(playing), { journalId: "pm", changes: { threatLevel: 9 } }).record.threatLevel,
+    9
+  );
+});
+
+test("Raise the Caliber raises nothing when the mission in play changed while the GC answered", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { raiseCaliber } = await import("../module/apps/gc/missions/console/campaign/caliber-dialog.mjs");
+    const pm = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+    const sl = mission("sl", "Salt Line", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+    let raised = 0;
+    const options = world => ({
       confirm: async () => true,
-      run: async () => assert.fail("nothing is sent")
+      reread: () => world,
+      raise: async () => (raised++, [{}]),
+      run: async () => assert.fail("nothing is set")
     });
-  await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
-  await assert.rejects(
-    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
-    /could not be read/
-  );
-  await assert.rejects(
-    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
-    /journal is gone/
-  );
+    await assert.rejects(
+      () =>
+        raiseCaliber("pm", { missions: [pm, sl], settingId: "pm" }, options({ missions: [pm, sl], settingId: "sl" })),
+      /changed while you were answering/
+    );
+    const higher = mission("pm", "Paper Moon", {
+      state: "active",
+      active: true,
+      caliber: 3,
+      storyScenes: scenes(3, 1)
+    });
+    await assert.rejects(
+      () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [higher], settingId: "pm" })),
+      /changed while you were answering/
+    );
+    // A scene moved on, a Planned one filed, a mission deleted: each stops the raise.
+    const onward = mission("pm", "Paper Moon", {
+      state: "active",
+      active: true,
+      caliber: 2,
+      storyScenes: scenes(3, 2)
+    });
+    await assert.rejects(
+      () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [onward], settingId: "pm" })),
+      /changed while you were answering/
+    );
+    const planned = mission("sl", "Salt Line", { caliber: 1 }),
+      filed = mission("sl", "Salt Line", { state: "filed", caliber: 1 });
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [planned] }, options({ missions: [filed] })),
+      /changed while you were answering/
+    );
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [planned] }, options({ missions: [{ ...planned, deleted: true }] })),
+      /journal is gone/
+    );
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [{ ...planned, deleted: true }] }, options({ missions: [] })),
+      /journal is gone/
+    );
+    assert.equal(raised, 0);
+    assert.equal(
+      await raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [pm], settingId: "pm" })),
+      true
+    );
+    assert.equal(raised, 1);
+  } finally {
+    globalThis.foundry = saved;
+  }
 });
