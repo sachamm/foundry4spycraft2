@@ -352,10 +352,14 @@ export function endPlan(record, world = {}, choices = {}) {
     lines: [
       record.name ?? "",
       closing ? [closing.label, closing.countLabel, closing.rows.map(row => [row.id, row.name, row.state])] : null,
-      done.map(row => [row.id, row.name]),
+      // The stored done, faced and ignored marks and the settlement figures shown: another GC's edit while End is
+      // open changes the XP, so it must change the digest too.
+      done.map(row => [row.id, row.name, row.done]),
       dramatic.map(row => [row.id, row.name, row.xp.none, row.xp.bypassed]),
       counts,
       missionWide.map(row => [row.id, row.label]),
+      missionWideRows(record).map(row => [row.id, row.ignored]),
+      [record.threatLevel ?? null, record.baseXpOverride ?? null, baseXP, rulesXP],
       endDateLabel,
       Object.entries(anchors).map(([id, entry]) => [id, entry.before, entry.after])
     ]
@@ -523,11 +527,11 @@ export const END_OPS = Object.freeze({
   setBaseXp: {
     writes: ["mission"],
     apply(current, { value = null } = {}) {
-      const record = inSetting(current);
-      if (value !== null && wholeOrNull(value) === null)
-        throw new Refusal(loc`Enter a whole number of base XP, 0 or more.`);
-      if ((record.baseXpOverride ?? null) === value) return { result: { changed: false } };
-      return { record: withFigures(record, { baseXpOverride: value }), result: { changed: true } };
+      const record = inSetting(current),
+        next = value === null ? null : wholeOrNull(value);
+      if (value !== null && next === null) throw new Refusal(loc`Enter a whole number of base XP, 0 or more.`);
+      if ((record.baseXpOverride ?? null) === next) return { result: { changed: false } };
+      return { record: withFigures(record, { baseXpOverride: next }), result: { changed: true } };
     }
   },
   /** The XP report card was posted for an ended or filed mission (Wrap-up step 2 reads "posted"). */

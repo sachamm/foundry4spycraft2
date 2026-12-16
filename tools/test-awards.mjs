@@ -236,7 +236,9 @@ test("a mission settled late books under its own period, and the mission running
   actor.system.actionDieAwards.old = { mission: "old", count: 2, events: [] };
   await actor.awardActionDice({ count: 1, reason: "This mission" });
   const late = { settlement: { periodKey: "old", baseXP: 300, threatLevel: 3 } };
-  await actor.settleMissionXP({ ...late, baseXP: 300, threatLevel: 3, missionCompleteConfirmed: true });
+  // The late figures fill in what the caller leaves out: never 0 base XP at Threat Level 1.
+  await actor.settleMissionXP({ ...late, missionCompleteConfirmed: true });
+  assert.deepEqual([actor.system.missionXPRewards.old.baseXP, actor.system.missionXPRewards.old.threatLevel], [300, 3]);
   assert.equal(actor.system.missionXPRewards.old.mission, "old");
   assert.equal(actor.system.missionXPRewards.old.awardedDice, 2);
   assert.equal(Object.hasOwn(actor.system.missionXPRewards, "m"), false);
@@ -735,4 +737,17 @@ test("a committed atomic XP-review write returns the reconciliation once without
   assert.equal(r.needsReview, false);
   assert.equal(a.system.xp, 310);
   assert.equal(a.system.missionXPRewards.m.totalXP, 300);
+});
+test("a reward reopened by Resume settles again and pays only the difference", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  const options = { baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true };
+  await actor.settleMissionXP(options);
+  assert.equal(actor.system.xp, 310);
+  await assert.rejects(actor.settleMissionXP({ ...options, baseXP: 200 }), /already settled/);
+  actor.system.missionXPRewards.m = { ...actor.system.missionXPRewards.m, reopened: true };
+  await actor.settleMissionXP({ ...options, baseXP: 200 });
+  assert.equal(actor.system.xp, 610);
+  assert.equal(actor.system.missionXPRewards.m.reopened, undefined);
+  await assert.rejects(actor.settleMissionXP(options), /already settled/);
 });

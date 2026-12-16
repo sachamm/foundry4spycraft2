@@ -675,3 +675,18 @@ test("Wrap-up's changes after End refresh the figures in one place, and the GC's
     baseXpOverride: 10
   });
 });
+
+test("End's digest moves with another GC's done, ignored or base XP edit; File refreshes the figures", () => {
+  const record = coldLantern(),
+    digest = change => endPlan({ ...record, ...change }, world()).digest;
+  const done = record.objectives.map((entry, index) => (index === 1 ? { ...entry, complete: true } : entry));
+  assert.notEqual(digest({ objectives: done }), digest({}), "a done mark set elsewhere");
+  assert.notEqual(digest({ baseXpOverride: 900 }), digest({}), "the GC's own base XP set elsewhere");
+  assert.notEqual(digest({ threatLevel: 7 }), digest({}), "a Threat Level edited elsewhere");
+  // A numeric string from a form field is stored as the number missionBaseXP reads.
+  const set = END_OPS.setBaseXp.apply({ inPlay: true, record: ended() }, { value: "250" });
+  assert.equal(set.record.baseXpOverride, 250);
+  // End, then a Threat Level edit, then File: the filed figures read the new Threat Level.
+  const filed = filePlan(ended({ threatLevel: 6 }), fileWorld());
+  assert.equal(filed.record.settlementFigures.threatLevel, 6);
+});

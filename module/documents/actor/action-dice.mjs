@@ -1161,8 +1161,9 @@ export const ActorActionDice = Base =>
         );
       const period = periodNow(),
         existingMissionKey = encodeURIComponent(period).replaceAll(".", "%2E");
-      if (this.system.missionXPRewards?.[existingMissionKey])
-        throw new Refusal(loc`This mission’s XP was already settled.`);
+      // A reward reopened by Resume settles again; the plan pays only the difference.
+      const existingReward = this.system.missionXPRewards?.[existingMissionKey];
+      if (existingReward && !existingReward.reopened) throw new Refusal(loc`This mission’s XP was already settled.`);
       const settlementContext = () => {
           const mission = periodNow(),
             key = encodeURIComponent(mission).replaceAll(".", "%2E");
@@ -1178,15 +1179,33 @@ export const ActorActionDice = Base =>
             })
           });
         },
-        ensureEligibility = crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this));
-      if (ensureEligibility.needsReview) {
-        const reviewed = await actorWorkflow("reviewCrossroadsMissionXP", this, crossroadsReview);
+        // Eligibility, its review and the policy shown are all for the period being settled, not the one running.
+        periodPolicy = () =>
+          crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this), {
+            mission: period,
+            actorUuid: this.uuid
+          });
+      if (periodPolicy().needsReview) {
+        const reviewed = await actorWorkflow("reviewCrossroadsMissionXP", this, {
+          ...crossroadsReview,
+          mission: period
+        });
         if (!reviewed) return null;
+        // A Start while the review was open moves the period: the figures read so far belong to the old one.
+        if (periodNow() !== period)
+          throw new Refusal(loc`The mission changed while eligibility was being reviewed. Open the settlement again.`);
       }
       const expectedContext = settlementContext();
+      // A late settlement's own figures fill in what the caller left out, so they never fall back to 0 and TL 1.
       let input = settlementOptions;
+      if (Object.keys(input).length && settlement)
+        input = {
+          ...(Number.isSafeInteger(settlement.baseXP) ? { baseXP: settlement.baseXP } : {}),
+          ...(Number.isSafeInteger(settlement.threatLevel) ? { threatLevel: settlement.threatLevel } : {}),
+          ...input
+        };
       if (!Object.keys(input).length) {
-        const xpPolicy = crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this));
+        const xpPolicy = periodPolicy();
         // A mission settled late keeps the figures its record holds; the one in the setting is read here.
         const figures = () =>
           settlement

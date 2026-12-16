@@ -27,6 +27,7 @@ import { Refusal } from "../../../../error-notices.mjs";
 import { digestOf } from "../ops-core.mjs";
 import { missionState, stateFields, uuidKey } from "../record.mjs";
 import { storyScenesOf } from "../counts.mjs";
+import { withFigures } from "./end.mjs";
 
 const list = names => (names.length < 2 ? (names[0] ?? "") : loc`${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
@@ -108,7 +109,8 @@ export function filePlan(record, world = {}, choices = {}) {
       ? { ticked: hidePages, label: loc`Hide its shown pages from players (${list(shown.map(page => page.name))})` }
       : null,
     ok: world.next?.name ? loc`File and start ${world.next.name}` : loc`File mission`,
-    record: { ...stateFields("filed"), names: storedNames(record, world.names) },
+    // Filing refreshes the settlement figures too: a Threat Level edited since End is what a late settlement reads.
+    record: withFigures(record, { ...stateFields("filed"), names: storedNames(record, world.names) }),
     then,
     lines,
     digest: digestOf(lines)
