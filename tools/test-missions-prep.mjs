@@ -333,7 +333,14 @@ test("in the story scene being played, listing also starts the row and unlisting
   assert.equal(again.storyScenes.b.played.rows.o1, "open");
   record.storyScenes.b.played.rows.o1 = "done";
   const stopped = after("listInStoryScene", { id: "b", list: "objectives", key: "o1", listed: false }, live);
-  assert.equal("o1" in stopped.storyScenes.b.played.rows, false);
+  // Stop counting writes "not here" down, so a row no story scene lists does not fall back to its typed count.
+  assert.equal(stopped.storyScenes.b.played.rows.o1, "nothere");
+  const relisted = after(
+    "listInStoryScene",
+    { id: "b", list: "objectives", key: "o1" },
+    current(stopped, { inPlay: true, sceneState: { storySceneId: "b" } })
+  );
+  assert.equal(relisted.storyScenes.b.played.rows.o1, "open");
   // A story scene played earlier keeps what it earned: a row put on counts nothing there, a row taken off keeps
   // the result it had by being listed.
   const earlier = after("listInStoryScene", { id: "a", list: "complications", key: "s1" }, live);

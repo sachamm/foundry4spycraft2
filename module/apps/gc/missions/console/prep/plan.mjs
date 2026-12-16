@@ -39,6 +39,9 @@ const LISTS = {
   leadsTo: {}
 };
 
+/** The states that count nothing in a story scene (counts.mjs). */
+const NOT_HERE = ["nothere", "notfaced"];
+
 const recordOf = current => {
   if (!current?.record) throw new Refusal(loc`That mission's journal is gone.`);
   return current.record;
@@ -249,12 +252,13 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
   // The story scene being played (4.3): listing an objective or a complication also starts it here; unlisting a
   // row either keeps what it counts here (its state is then written down) or stops counting it.
   if (live && spec.kind) {
-    if (listed && spec.start && !rows[entry]) rows[entry] = spec.start;
+    if (listed && spec.start && (!rows[entry] || NOT_HERE.includes(rows[entry]))) rows[entry] = spec.start;
     // Only a listing really taken off changes what was recorded: a late, repeated request changes nothing.
     if (!listed && wasListed) {
       const state = rows[entry] ?? rowStartState(record, id, spec.kind, entry);
-      if (keepCounting) rows[entry] = state;
-      else delete rows[entry];
+      // Stop counting writes "not here" down: with no state at all, a row no story scene lists would fall back to
+      // its typed count (counts.mjs) and count again.
+      rows[entry] = keepCounting ? state : spec.kind === "antagonist" ? "notfaced" : "nothere";
     }
     next.played = { ...scene.played, rows };
   } else if (scene.played && spec.kind && !rows[entry] && listed !== wasListed) {
