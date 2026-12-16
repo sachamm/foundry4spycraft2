@@ -16,7 +16,8 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { addAntagonistDialog, addObjectiveDialog } from "./add-rows.mjs";
-import { countsHere, editorLabels, editorModel, keptLevels, shownLine } from "./editor-view.mjs";
+import { countsHere, editorLabels, editorModel, shownLine } from "./editor-view.mjs";
+import { showPage } from "./show.mjs";
 import { TITLE_MAX } from "./plan.mjs";
 import { parseObjectiveLine } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
@@ -688,41 +689,15 @@ function editorClass() {
       const journal = game.journal.get(this.missionId);
       const doc = pageId ? journal?.pages.get(pageId) : await Promise.resolve(fromUuid(uuid)).catch(() => null);
       if (!doc) throw new Refusal(loc`That page is gone.`);
-      // One page at a time: a whole journal may hold pages that are the GC's alone (its notes, say).
-      if (doc.documentName !== "JournalEntryPage")
-        throw new Refusal(loc`Link the page to show, not the whole journal: a journal may hold the GC's own pages.`);
-      const pages = [doc];
+      // One page at a time (a whole journal may hold pages that are the GC's alone): showPage refuses a journal.
       const { showToPlayers } = await import("../../ownership.mjs"),
         { isWorldMissionJournal } = await import("../../access.mjs");
-      let shown = 0;
-      for (const page of pages) {
-        // A mission journal's page follows the mission sharing rule (#481). A page of an ordinary world journal is
-        // shown as core's Show Players does (its own ownership only), so its sibling pages keep what they had.
-        if (isWorldMissionJournal(page.parent)) {
-          if (await showToPlayers(page)) shown += 1;
-        } else if (page.documentName === "JournalEntryPage" && !page.pack && page.parent && !page.parent.pack) {
-          // Readable from now on: unless players already read it by default (its own default, or its journal's when
-          // it inherits), the page's own default becomes Observer. Only this page changes; its siblings and their
-          // inheritance are left as they are. Then it is opened on the players' screens.
-          const observer = CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER,
-            own = Number(page.ownership?.default),
-            level = own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT ? Number(page.parent.ownership?.default) : own;
-          if (!(level >= observer)) {
-            // Breaking inheritance keeps each player's own level from the journal, higher or lower (a "None" stays).
-            const kept = own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT ? keptLevels(page, observer) : {};
-            await page.update({ "ownership.default": observer, ...kept });
-          }
-          await game.journal.constructor.show(page, { force: false });
-          shown += 1;
-        }
-      }
-      if (!shown) throw new Refusal(loc`${doc.name} could not be shown: it is not a journal page of this world.`);
-      // Said as it now is: a player's own "None" on the page keeps it from them, and Show does not override that.
-      const line = shownLine([doc]);
-      if (!line)
-        throw new Refusal(
-          loc`${doc.name} was opened, but no player can read it: a player's own setting on it keeps it hidden.`
-        );
+      const line = await showPage(doc, {
+        showToPlayers,
+        isMissionJournal: isWorldMissionJournal,
+        open: page => game.journal.constructor.show(page, { force: false }),
+        levels: CONST.DOCUMENT_OWNERSHIP_LEVELS
+      });
       ui.notifications.info(loc`${doc.name}: ${line}.`);
     }
 

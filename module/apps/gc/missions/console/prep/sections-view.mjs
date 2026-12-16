@@ -57,7 +57,12 @@ function complicationRows(record, lookup = {}) {
     });
   for (const entry of record.gearRestrictions ?? []) {
     const found = lookup.gearRestriction?.(entry.id);
-    add("gearRestrictions", entry, found?.name ?? entry.id, found?.xp, { kind: loc`gear restriction` });
+    // The names the GC allowed tell two restrictions of one kind apart.
+    const allowed = (Array.isArray(entry.names) ? entry.names : []).filter(name => typeof name === "string" && name);
+    const name = found?.name ?? entry.id;
+    add("gearRestrictions", entry, allowed.length ? loc`${name}: ${allowed.join(", ")}` : name, found?.xp, {
+      kind: loc`gear restriction`
+    });
   }
   for (const entry of record.exposure ?? []) {
     const found = lookup.exposure?.(entry.id);

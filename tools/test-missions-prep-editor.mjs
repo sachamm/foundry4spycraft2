@@ -24,6 +24,7 @@ import {
   storySceneName
 } from "../module/apps/gc/missions/console/prep/editor-view.mjs";
 import { NAME_MAX, ROW_OPS, parseObjectiveLine } from "../module/apps/gc/missions/console/prep/rows.mjs";
+import { showPage } from "../module/apps/gc/missions/console/prep/show.mjs";
 
 globalThis.foundry ??= {
   utils: {
@@ -644,4 +645,68 @@ test("Edit objective keeps a grade the GC set above the rules' 5", () => {
     ).record.objectives[0].grade,
     7
   );
+});
+
+test("Show to players: a mission page by the mission rule, a world page alone, the audience said as it is", async () => {
+  const levels = { INHERIT: -1, NONE: 0, LIMITED: 1, OBSERVER: 2, OWNER: 3 };
+  const players = [
+    { id: "u1", name: "Mara" },
+    { id: "u2", name: "Lev" }
+  ];
+  const calls = [];
+  const deps = {
+    levels,
+    users: players,
+    isMissionJournal: journal => journal.mission === true,
+    showToPlayers: async page => {
+      calls.push(["mission", page.id]);
+      page.ownership = { default: 2 };
+      return true;
+    },
+    open: async page => calls.push(["open", page.id])
+  };
+  const pageOf = (id, ownership, parent) => ({
+    id,
+    name: id,
+    documentName: "JournalEntryPage",
+    ownership,
+    parent,
+    update: async changes => {
+      calls.push(["update", id, changes]);
+      for (const [path, value] of Object.entries(changes)) ownership[path.slice("ownership.".length)] = value;
+    }
+  });
+
+  // A mission journal's page goes through the mission sharing rule, nothing else.
+  assert.equal(await showPage(pageOf("brief", { default: 0 }, { mission: true }), deps), "shown to players");
+  assert.deepEqual(calls.splice(0), [["mission", "brief"]]);
+
+  // A world page inheriting a hidden journal: its own default becomes Observer, the journal's owner and None kept.
+  const journal = { ownership: { default: 0, u1: 3, u2: 0 } };
+  const sibling = pageOf("other", { default: -1 }, journal);
+  const handout = pageOf("map", { default: -1 }, journal);
+  assert.equal(await showPage(handout, deps), "shown to Mara");
+  assert.deepEqual(calls.splice(0), [
+    ["update", "map", { "ownership.default": 2, "ownership.u1": 3, "ownership.u2": 0 }],
+    ["open", "map"]
+  ]);
+  // Its sibling and the journal are untouched.
+  assert.deepEqual([sibling.ownership, journal.ownership], [{ default: -1 }, { default: 0, u1: 3, u2: 0 }]);
+
+  // Already read by default: opened only, nothing written.
+  assert.equal(await showPage(pageOf("open", { default: 2 }, journal), deps), "shown to players");
+  assert.deepEqual(calls.splice(0), [["open", "open"]]);
+
+  // Every player set to None on the page itself: opened, then refused, since nobody can read it.
+  await assert.rejects(showPage(pageOf("hid", { default: 0, u1: 0, u2: 0 }, journal), deps), /no player can read it/);
+  // A compendium page, or a whole journal, is refused before anything is written.
+  await assert.rejects(
+    showPage({ ...pageOf("c", { default: 0 }, journal), pack: "world.x" }, deps),
+    /could not be shown/
+  );
+  await assert.rejects(showPage({ documentName: "JournalEntry", name: "J" }, deps), /not the whole journal/);
+  assert.deepEqual(calls.splice(0), [
+    ["update", "hid", { "ownership.default": 2 }],
+    ["open", "hid"]
+  ]);
 });

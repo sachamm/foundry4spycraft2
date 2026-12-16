@@ -325,7 +325,10 @@ test("an empty section says what it is for; a catalog row takes its name and XP 
         { id: quality.id, scripted: true },
         { id: "spent", scripted: false }
       ],
-      gearRestrictions: [{ key: "g1", id: gear.id, count: 1 }],
+      gearRestrictions: [
+        { key: "g1", id: gear.id, count: 1 },
+        { key: "g2", id: gear.id, count: 1, names: ["Pistol", "Lockpicks"] }
+      ],
       exposure: [{ key: "x1", id: exposure.id }]
     },
     missionId: "pm",
@@ -340,6 +343,8 @@ test("an empty section says what it is for; a catalog row takes its name and XP 
     [
       ["qualities", quality.id, quality.name, "campaign quality"],
       ["gearRestrictions", "g1", gear.name, "gear restriction"],
+      // The allowed names tell two restrictions of one kind apart.
+      ["gearRestrictions", "g2", `${gear.name}: Pistol, Lockpicks`, "gear restriction"],
       ["exposure", "x1", exposure.objective, "exposure objective"]
     ]
   );
