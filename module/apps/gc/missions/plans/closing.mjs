@@ -518,8 +518,11 @@ export function actorRowKeys(antagonists, actors) {
  * later from the GC dice tools, did run dramatic (p.435): its `played.ranDramatic` is set. Null when nothing changes
  * (not a planned dramatic story scene, not played, or already so).
  */
-export function ranDramaticChanges(record, { sceneId } = {}) {
+export function ranDramaticChanges(record, { sceneId, run } = {}) {
   if (!record || missionState(record) !== "active") return null;
+  // Asked for in another run of the mission: refused, as for Faced.
+  if (run && run !== missionRun(record))
+    throw new Refusal(loc`The mission in play changed before that could be saved.`);
   const scene = record.storyScenes?.[sceneId];
   if (scene?.kind !== "dramatic" || !scene.played || scene.played.ranDramatic) return null;
   return {

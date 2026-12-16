@@ -10,7 +10,7 @@
  * Operations:
  *   setRowState         { sceneId?, kind, key, state }   a row's state in a played story scene (default: the one played)
  *   setFaced            { keys, list? }   NPC rows met in a fight: Faced in the story scene being played
- *   markRanDramatic     { sceneId }       a planned dramatic story scene made scripted dramatic after it began
+ *   markRanDramatic     { sceneId, run }  a planned dramatic story scene made scripted dramatic after it began
  *   nextStoryScene      see `nextStorySceneChanges`; a dialog operation, digest from `nextStorySceneDigest(record, sceneState)`
  *   undoNextStoryScene  the data its Undo note kept
  *
@@ -513,8 +513,9 @@ export async function noteScriptedDramatic() {
     scene = getSceneState();
   const sceneId = storySceneInPlay(record, scene);
   if (!sceneId || scene.dramatic !== true || scene.source !== "scripted") return null;
-  if (!ranDramaticChanges(record, { sceneId })) return null;
-  const result = await missionOp("markRanDramatic", { sceneId });
+  const args = { sceneId, run: missionRun(record) };
+  if (!ranDramaticChanges(record, args)) return null;
+  const result = await missionOp("markRanDramatic", args);
   return result.ok ? result : refuse(result.message ?? loc`The dramatic story scene could not be marked as run.`);
 }
 
