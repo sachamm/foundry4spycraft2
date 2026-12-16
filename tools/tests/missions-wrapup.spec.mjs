@@ -302,6 +302,13 @@ test("End's base XP value button: Enter keeps the figure without submitting, Esc
   await input.press("Escape");
   await expect(button).toHaveText("900");
   await expect(input).toHaveValue("900");
+  // A figure the field refuses stays in view.
+  await button.click();
+  await input.fill("-5");
+  await input.press("Enter");
+  await expect(input).toBeVisible();
+  await input.press("Escape");
+  await expect(button).toHaveText("900");
   // Dropped before any figure was kept: blank, and the button's own words.
   await button.click();
   await input.fill("");

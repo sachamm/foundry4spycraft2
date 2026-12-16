@@ -5,7 +5,7 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { esc } from "../../../../../html.mjs";
-import { refuse } from "../../../../../error-notices.mjs";
+import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { formDialog } from "../../../../dialog-kit.mjs";
 import * as today from "../../../mission.mjs";
@@ -18,6 +18,7 @@ import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
 import { rulesBaseXP } from "../../plans/end.mjs";
 import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
 import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { deferWrite } from "../writes.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
 import { endMissionDialog, fileMissionDialog, fileStrayDialog, setFileHost } from "./dialogs.mjs";
@@ -85,14 +86,21 @@ function settledAgents(record = getMission()) {
  * action's own redraw, or one the world causes while the GC types) puts it back with what was typed.
  */
 let editing = null;
+/** Which mission an open field belongs to: a field opened on one is never drawn on another. */
+const editingOf = () => ({ journalId: settingJournalId(), periodKey: getMission()?.periodKey ?? null });
 function editBaseXp(event, target) {
-  if (target?.isConnected) editing = { text: null };
+  if (target?.isConnected) editing = { text: null, ...editingOf() };
   return null;
 }
 
 /** The view's `onRender`: the open base XP field, drawn again in place of its button. */
 function drawBaseXpEditor(element) {
   if (!editing) return;
+  const now = editingOf();
+  if (now.journalId !== editing.journalId || now.periodKey !== editing.periodKey) {
+    editing = null;
+    return;
+  }
   const target = element?.querySelector?.('[data-action="editBaseXp"]');
   if (!target) {
     editing = null;
@@ -117,7 +125,23 @@ function drawBaseXpEditor(element) {
     if (!write || text === "" || Number(text) === Number(target.dataset.value)) return null;
     const value = Number(text);
     if (!Number.isSafeInteger(value) || value < 0) return refuse(loc`Enter a whole number of base XP, 0 or more.`);
-    return run("setBaseXp", { value });
+    // Through the console's write queue, which every action flushes first: a press right after leaving the field
+    // (Post XP report) waits for the new figure. Only for the mission it was typed on.
+    const { journalId, periodKey } = mine;
+    deferWrite(
+      "wrapup.baseXp",
+      async () => {
+        const at = editingOf();
+        if (at.journalId !== journalId || at.periodKey !== periodKey)
+          throw new Refusal(loc`The mission in the setting changed; that base XP was not saved.`);
+        const result = await missionOp("setBaseXp", { value });
+        if (!result.ok) throw new Refusal(result.message ?? loc`That could not be saved.`);
+        return result;
+      },
+      0,
+      error => refuse(error.message)
+    );
+    return null;
   };
   input.addEventListener("keydown", keyEvent => {
     if (keyEvent.key !== "Enter" && keyEvent.key !== "Escape") return;

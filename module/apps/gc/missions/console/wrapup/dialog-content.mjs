@@ -165,6 +165,8 @@ export function wireValueButtons(root) {
       if (event.key !== "Escape" && event.key !== "Enter") return;
       event.preventDefault();
       event.stopPropagation();
+      // A figure the field refuses (below 0, not whole) stays in view to be corrected.
+      if (event.key === "Enter" && !input.checkValidity()) return void input.reportValidity();
       if (event.key === "Enter") kept = input.value.trim();
       input.value = kept;
       button.textContent = kept || label;

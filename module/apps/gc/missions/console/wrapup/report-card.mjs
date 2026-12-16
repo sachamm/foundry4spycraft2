@@ -37,12 +37,13 @@ const SYSTEM = "spycraft2";
 const number = value => Number(value).toLocaleString("en-US");
 
 /** One agent's line, as today's report words it. */
-function characterLine(actor, baseXP, tl) {
+function characterLine(actor, baseXP, tl, period) {
   try {
-    const policy = crossroadsMissionXPPolicy(crossroadsXPContext(actor));
+    // Read under the mission's own period, as settlement does: an ended mission's awards, not the running period's.
+    const policy = crossroadsMissionXPPolicy(crossroadsXPContext(actor), { mission: period, actorUuid: actor.uuid });
     const result = characterMissionXP({
       baseXP,
-      awards: actor.system.actionDieAwardSummary?.count ?? 0,
+      awards: actor.system.actionDieAwards?.[rewardKey(period)]?.count ?? 0,
       level: actor.system.level,
       threatLevel: tl,
       crossroadsPolicy: policy.needsReview ? null : policy
@@ -79,7 +80,7 @@ export async function postXPReportCard() {
     setByGC: xp.setByGC === true,
     rulesTotal: xp.rulesTotal ?? xp.total,
     warnings: xp.warnings,
-    characters: team.map(actor => characterLine(actor, baseXP, tl)),
+    characters: team.map(actor => characterLine(actor, baseXP, tl, settlementPeriod(mission, runningPeriod()))),
     standing: missionStanding(mission),
     // Settling waits for End, as Wrap-up's own buttons do.
     // A mission from before journals has no id to settle by: its card carries no buttons.

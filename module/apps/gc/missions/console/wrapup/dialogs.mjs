@@ -89,6 +89,7 @@ async function chargeCriticalExposure(same = () => true) {
 /** End mission… (the shell action `endMission`). */
 export async function endMissionDialog(app = null) {
   const record = getMission(),
+    endedJournal = settingJournalId(),
     world = endWorldNow(record),
     plan = endPlan(record, world);
   if (plan.refuse) return refuse(plan.refuse);
@@ -110,6 +111,10 @@ export async function endMissionDialog(app = null) {
   });
   if (!input) return null;
   const choices = endChoices(plan, input);
+  // The mission this End is for, as the dialog opened on it: the follow-ups below act on it only.
+  const endedPeriod = record?.periodKey ?? null;
+  if (settingJournalId() !== endedJournal || (getMission()?.periodKey ?? null) !== endedPeriod)
+    return refuse(loc`The mission in the setting changed while this dialog was open. Open End mission again.`);
   // The digest is of the mission as the dialog read it, with the GC's choices: the lead refuses if it reads otherwise.
   // End is a dialog op, so its digest goes in the op's options (third argument); File's optional digest is one of
   // its args (plans/file.mjs), as both File call sites below send it.
@@ -121,8 +126,6 @@ export async function endMissionDialog(app = null) {
   if (!result.ok) return refuse(result.message ?? loc`The mission could not be ended.`);
   // The follow-ups act on the mission just ended only: another GC may Resume it, or file it and start the next,
   // between them. Each checks the setting still holds that journal and period, ended.
-  const endedJournal = settingJournalId(),
-    endedPeriod = getMission()?.periodKey ?? null;
   const stillEnded = () => {
     const now = getMission();
     if (settingJournalId() === endedJournal && (now?.periodKey ?? null) === endedPeriod && !now?.active) return true;
