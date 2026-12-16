@@ -486,13 +486,20 @@ function acceptConflict(input) {
 
 /** Save the panel's What happened line before the story scene moves on, typed or put back after a redraw. */
 async function saveNoteDraft() {
-  for (const input of document.querySelectorAll('input[name="storySceneNote"]')) {
-    if (!(await saveStorySceneNote(input))) return false;
-    // A save already running answered this call: text typed on since is saved before going on.
-    if (input.isConnected && input.value.trim() !== input.defaultValue && !(await saveStorySceneNote(input)))
-      return false;
+  // Fields are looked up afresh each pass: a save can redraw the console, and the new field may hold text typed
+  // while it ran. A few passes at most; each one saves what changed since the last.
+  for (let pass = 0; pass < 3; pass++) {
+    const unsaved = [...document.querySelectorAll('input[name="storySceneNote"]')].filter(
+      input => input.value.trim() !== input.defaultValue || noteSaves.has(input)
+    );
+    if (!unsaved.length) return true;
+    for (const input of unsaved) if (!(await saveStorySceneNote(input))) return false;
   }
-  return true;
+  const left = [...document.querySelectorAll('input[name="storySceneNote"]')].some(
+    input => input.value.trim() !== input.defaultValue
+  );
+  if (left) refuse(loc`What happened is still being saved. Try again in a moment.`);
+  return !left;
 }
 
 /** The panel's "What happened" line: saved by the write path, one save per field at a time. */
