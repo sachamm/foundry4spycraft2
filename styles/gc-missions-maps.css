@@ -1,0 +1,43 @@
+/* Mission badges on maps in the Scenes directory (GC only). The holder is a system root in tokens.css, and the
+   badges use the always-dark bar roles: light text on a dark chip reads over any map thumbnail in both themes. */
+.sc2-map-badges {
+  position: absolute;
+  top: var(--sc2-space-hair);
+  right: var(--sc2-space-hair);
+  z-index: 1;
+  display: flex;
+  gap: var(--sc2-space-hair);
+  max-width: calc(100% - var(--sc2-space-1));
+  pointer-events: auto;
+}
+.directory-item:has(> .sc2-map-badges) {
+  position: relative;
+}
+.sc2-map-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 var(--sc2-space-1);
+  overflow: hidden;
+  border: 1px solid var(--sc2-on-bar-muted);
+  border-radius: var(--sc2-radius);
+  background: var(--sc2-bar);
+  color: var(--sc2-on-bar);
+  font-size: var(--sc2-text-s);
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  text-shadow: none;
+  white-space: nowrap;
+}
+.sc2-map-badge-now {
+  flex: 0 0 auto;
+  border-color: var(--sc2-bar);
+  background: var(--sc2-on-bar);
+  color: var(--sc2-bar);
+}
+.sc2-map-badge-folder {
+  border-style: dashed;
+}
+.sc2-map-badge-more {
+  flex: 0 0 auto;
+}

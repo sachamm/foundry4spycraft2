@@ -1,0 +1,63 @@
+{{!-- New mission and Mission details (docs/design/gc-console.md 6.2, 19.2): one form; `details` adds the fields and lines a
+     mission that exists has. New mission shows what a mission needs (name, season, Caliber, team, all defaulted) and folds
+     the rest under "More details", so Name and Enter make one. Every string comes from new-mission-dialog.mjs and
+     mission-details-dialog.mjs. --}}
+<div class="spycraft2-roll-options gc-mission-dialog">
+  {{#each details.lines}}<p class="gc-note gc-mission-line">{{this}}</p>{{/each}}
+  <label>{{t.name}} <input type="text" name="name" value="{{name}}" maxlength="120" required{{#if first.name}} data-sc2-first{{/if}} autocomplete="off"></label>
+  <label><span class="gc-label-text">{{t.season}} <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.season}}" data-tooltip="{{terms.season}}">?</span></span>
+    <select name="seasonId" aria-describedby="{{uid}}-season-hint"{{#if first.season}} data-sc2-first{{/if}}>{{#each seasons}}<option value="{{value}}"{{#if selected}} selected{{/if}}
+      {{#if needsYear}} data-needs-year="true" data-year-warning="{{yearWarning}}"{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <p class="hint" id="{{uid}}-season-hint">{{t.seasonHint}}{{#if details.seasonLine}} {{details.seasonLine}}{{/if}}</p>
+  <p class="hint gc-mission-warn" role="status" hidden></p>
+  <label><span class="gc-label-text">{{t.caliber}} <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.caliber}}" data-tooltip="{{terms.caliber}}">?</span></span>
+    <select name="caliber" aria-describedby="{{uid}}-caliber-hint"{{#if first.caliber}} data-sc2-first{{/if}}>{{#each calibers}}<option value="{{value}}"{{#if selected}}
+      selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <p class="hint" id="{{uid}}-caliber-hint">{{t.caliberHint}}{{#if details.playLine}} {{details.playLine}}{{/if}}</p>
+  <fieldset class="gc-mission-team"{{#if first.team}} tabindex="-1" data-sc2-first{{/if}}>
+    <legend>{{t.team}}</legend>
+    {{#if noAgents}}<p class="hint">{{t.noAgents}}</p>{{/if}}
+    {{#each agents}}<label><input type="checkbox" name="team.{{id}}" data-level="{{level}}"{{#if ticked}} checked{{/if}}> {{label}}{{#if note}}
+      <span class="hint">{{note}}</span>{{/if}}</label>{{/each}}
+  </fieldset>
+  <div class="gc-mission-threat">
+    <p><b>{{t.threat}}</b> <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.threat}}" data-tooltip="{{terms.threat}}">?</span>
+      <span class="gc-mission-threat-line" role="status">{{threat}}</span></p>
+    {{#if details.threatFixed}}<label>{{t.threatLevel}} <input type="number" name="threatLevel" value="{{details.threatLevel}}" min="1" max="20" step="1"
+      inputmode="numeric"{{#if first.threat}} data-sc2-first{{/if}} aria-describedby="{{uid}}-fixed-hint"></label>
+    <p class="hint" id="{{uid}}-fixed-hint">{{details.threatFixed}}</p>{{else}}<details{{#if adjustOpen}} open{{/if}}><summary>{{t.adjust}}</summary>
+      <label>{{t.adjustLabel}} <select name="threatAdjust"{{#if first.threat}} data-sc2-first{{/if}}>{{#each adjusts}}<option value="{{value}}"{{#if selected}}
+      selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+      {{#if details}}<label>{{t.override}} <input type="number" name="threatOverride" value="{{details.threatOverride}}" min="1" max="20" step="1"
+        inputmode="numeric" aria-describedby="{{uid}}-override-hint"></label>
+      <p class="hint" id="{{uid}}-override-hint">{{t.overrideHint}}</p>{{/if}}
+    </details>{{/if}}
+  </div>
+  {{#unless details}}<details class="gc-mission-more"{{#if moreOpen}} open{{/if}}><summary>{{t.more}}</summary>{{/unless}}
+  <label class="gc-mission-code">{{t.code}} <input type="text" name="code" value="{{code}}" maxlength="6"{{#if first.code}} data-sc2-first{{/if}} autocomplete="off"
+    aria-describedby="{{uid}}-code-hint"></label>
+  <p class="hint" id="{{uid}}-code-hint">{{t.codeHint}}</p>
+  {{#unless details}}<label>{{t.copyFrom}} <select name="copyFrom">{{#each copies}}<option value="{{value}}"{{#if selected}}
+      selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/unless}}
+  <fieldset class="gc-mission-date">
+    <legend>{{t.date}}</legend>
+    <label>{{t.year}} <input type="number" name="year" value="{{year}}" min="1" max="9999" step="1" inputmode="numeric"{{#if first.date}} data-sc2-first{{/if}}></label>
+    <label>{{t.month}} <select name="month">{{#each months}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+    <label>{{t.day}} <input type="number" name="day" value="{{day}}" min="1" max="31" step="1" inputmode="numeric"></label>
+  </fieldset>
+  {{#if details}}<label>{{t.ownYear}} <input type="number" name="ownYear" value="{{details.ownYear}}" min="1" max="9999" step="1" inputmode="numeric"
+    aria-describedby="{{uid}}-own-hint"></label>
+  <p class="hint" id="{{uid}}-own-hint">{{t.ownYearHint}}</p>
+  {{#if details.stateOptions}}<label>{{t.state}} <select name="state" aria-describedby="{{uid}}-state-hint">{{#each details.stateOptions}}<option
+    value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <p class="hint" id="{{uid}}-state-hint">{{t.stateHint}}</p>{{else}}{{#if details.stateLine}}<p class="hint">{{details.stateLine}}</p>{{/if}}{{/if}}
+  <label><input type="checkbox" name="published"{{#if details.published}} checked{{/if}}> {{t.published}}</label>
+  <p class="hint">{{t.publishedHint}}</p>
+  <label>{{t.mapsFolderPick}} <select name="mapsFolderId">{{#each details.mapsFolders}}<option value="{{value}}"{{#if selected}}
+    selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{else}}<label class="gc-mission-notes">{{t.notes}} <textarea name="notes" rows="3" maxlength="4000"
+    aria-describedby="{{uid}}-notes-hint"></textarea></label>
+  <p class="hint" id="{{uid}}-notes-hint">{{t.notesHint}}</p>
+  <label><input type="checkbox" name="mapsFolder" checked> {{t.mapsFolder}}</label>{{#if mapsNote}}
+  <p class="hint">{{mapsNote}}</p>{{/if}}{{/if}}
+  {{#unless details}}</details>{{/unless}}
+</div>

@@ -100,10 +100,13 @@ export const consoleView = id => views.get(id) ?? null;
 export const consolePanels = () => [...panels.values()];
 export const consoleAction = name => actions.get(name)?.handler ?? null;
 
-/** A registered fact's value, or the fallback when nobody registered it or reading it failed. */
-export function consoleFact(name, fallback = null) {
+/**
+ * A registered fact's value, or the fallback when nobody registered it or reading it failed. Anything after the
+ * fallback goes to the reader: the frame passes `{ missionId }`, the mission open in Prep in the console it draws.
+ */
+export function consoleFact(name, fallback = null, ...args) {
   try {
-    return facts.has(name) ? (facts.get(name)() ?? fallback) : fallback;
+    return facts.has(name) ? (facts.get(name)(...args) ?? fallback) : fallback;
   } catch {
     return fallback;
   }

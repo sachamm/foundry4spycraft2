@@ -1,0 +1,145 @@
+/* The new GC Console's Wrap-up view and its two dialogs (plan v17, 6.9 and 6.10). Rows are 36px with 4px between
+   blocks (the shell's rule), so the six steps and three agents of the plan's wireframe fit a 752px window. */
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-head,
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-fact {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  min-height: calc(var(--sc2-control) - var(--sc2-space-1));
+  min-width: 0;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--sc2-text-l);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-next {
+  flex: 0 1 auto;
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="wrapup"] :is(.gc-wrapup-steps, .gc-wrapup-agents, .gc-wrapup-list) {
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-view[data-view="wrapup"] :is(.gc-wrapup-agents, .gc-wrapup-list) {
+  margin: 0;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-agents {
+  padding-left: calc(var(--sc2-space-4) + var(--sc2-space-1) + var(--sc2-space-hair));
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1) calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  min-height: var(--sc2-control);
+  min-width: 0;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-n {
+  flex: 0 0 var(--sc2-space-4);
+  font-variant-numeric: tabular-nums;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-agent-name {
+  flex: 1 1 8ch;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-agent .gc-wrapup-state {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-row button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: calc(var(--sc2-control) - var(--sc2-space-1));
+  white-space: normal;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-section-fact {
+  margin-left: auto;
+}
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-row button[aria-pressed="true"] {
+  border-color: var(--sc2-rule-strong);
+  font-weight: 700;
+}
+
+/* End mission and File mission dialogs: lists indent under their heading line, one row per choice. */
+.sc2-dialog .gc-wrapup-dialog :is(ul, ol) {
+  margin: 0 0 calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  padding-left: calc(var(--sc2-space-4) + var(--sc2-space-1));
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-list {
+  padding-left: var(--sc2-space-3);
+  list-style: none;
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-group {
+  margin: 0 0 calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  padding: 0;
+  border: 0;
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-group > legend,
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-heading {
+  margin: 0 0 var(--sc2-space-hair);
+  padding: 0;
+  font-weight: 700;
+}
+.sc2-dialog .gc-wrapup-dialog label {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  min-height: var(--sc2-control-compact);
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sc2-space-4);
+  padding-left: var(--sc2-space-3);
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-open {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  min-height: var(--sc2-control);
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-open > span {
+  flex: 1 1 auto;
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-open > button {
+  flex: 0 0 auto;
+  width: auto;
+}
+.sc2-dialog .gc-wrapup-dialog .gc-wrapup-sub {
+  margin: 0 0 var(--sc2-space-1) calc(var(--sc2-space-4) + var(--sc2-space-2));
+}
+/* A value button (plan v18, 19.1): a figure the GC may set, with no border until hover or focus. */
+:is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 4ch;
+  padding: 0 var(--sc2-space-1);
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+:is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value:is(:hover, :focus-visible) {
+  border-color: var(--sc2-rule-strong);
+}
+:is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value-input {
+  width: 10ch;
+}
+/* The played story scenes line opens a list: it keeps the disclosure marker that the fact row's flex would hide. */
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-played > summary.gc-wrapup-fact {
+  display: list-item;
+  cursor: pointer;
+}

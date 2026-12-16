@@ -11,6 +11,8 @@ import { loc } from "../../i18n.mjs";
 import { cancellable, cancelButton, freeCancel, holdUntilValid } from "../dialog-kit.mjs";
 import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
 import { getMission, missionEpoch, teamActors } from "./state.mjs";
+import { missionsNextEnabled } from "./missions/gate.mjs";
+import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
 import { PICK_CANCELLED, pickScenePoint } from "./pick-square.mjs";
@@ -276,7 +278,12 @@ export async function recordForXPAfterPlacing(actor, placedNames, confirm = syst
   return answer === true;
 }
 
-export async function addNpcToScene({ uuid = null } = {}) {
+/**
+ * Add NPC to scene: choose an NPC, how many and how it stands, then click the map. `uuid`, `copies` and `hidden`
+ * fill the dialog in (the story scene editor's Place on map… passes its row's count and Hidden); the GC can change
+ * them before placing.
+ */
+export async function addNpcToScene({ uuid = null, copies = null, hidden = false } = {}) {
   if (!game.user.isGM) return null;
   if (!canvas?.ready || !canvas.scene) return refuse(loc`View a scene first, then add the NPC to it.`);
   const sceneId = canvas.scene.id;
@@ -308,9 +315,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
           `<optgroup label="${esc(source)}">${rows.map(row => `<option value="${esc(row.uuid)}"${uuid && row.uuid === uuid ? " selected" : ""}>${esc(row.name)}${row.kind ? ` (${esc(row.kind)})` : ""}</option>`).join("")}</optgroup>`
       )
       .join("")}</select></label>
-      <label>${loc`How many`} <input name="copies" type="number" min="1" max="20" placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
+      <label>${loc`How many`} <input name="copies" type="number" min="1" max="20"${Number.isSafeInteger(copies) && copies >= 1 ? ` value="${Math.min(copies, 20)}"` : ""} placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
       <label>${loc`Stands toward the team as`} <select name="disposition"><option value="hostile" selected>${loc`Hostile`}</option><option value="neutral">${loc`Neutral`}</option><option value="friendly">${loc`Friendly`}</option><option value="keep" data-detail="${esc(loc`Use the disposition already set on this NPC's token.`)}">${loc`Keep token default`}</option></select></label>
-      <label><input type="checkbox" name="hidden" /> ${loc`Hidden from the players`}</label>
+      <label><input type="checkbox" name="hidden"${hidden ? " checked" : ""} /> ${loc`Hidden from the players`}</label>
       <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
       ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
       <p class="hint">${loc`A compendium NPC is imported once and reused after that.`}
@@ -410,6 +417,18 @@ export async function addNpcToScene({ uuid = null } = {}) {
   let joined = false,
     combatants = null,
     recorded = null;
+  // GC Console plan 4.3: with a story scene being played, an NPC that walks into the fight is Faced there (the scene
+  // gives the reward), so recording it does not pre-set "met". Dark until the switch-over.
+  const foughtIn = missionsNextEnabled() && fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
+  // The mission run the placing happened in: if another starts while the XP question is open, nothing is recorded
+  // or marked in it, and Undo names this run.
+  const placedInRun = missionEpoch(),
+    placedRun = foughtIn ? (fightHandoff.run?.() ?? undefined) : undefined,
+    placedPlay = foughtIn ? fightHandoff.play?.(foughtIn) : undefined,
+    sameRun = () => missionEpoch() === placedInRun && (!placedRun || fightHandoff.run?.() === placedRun);
+  // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
+  const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
+  let notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
   if (input.join && fight) {
     // A fight deleted meanwhile leaves the tokens placed; the notice says they did not join.
     combatants = game.combats?.get?.(fight.id) ? await joinFight(fight, tokens).catch(() => null) : null;
@@ -420,10 +439,11 @@ export async function addNpcToScene({ uuid = null } = {}) {
   if (
     (mission.name || mission.active) &&
     !antagonistRecorded(actor) &&
-    (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)]))
+    (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)])) &&
+    sameRun()
   ) {
     // An NPC that walks straight into a fight has been faced.
-    recorded = await recordAntagonist(actor, { encountered: joined });
+    recorded = await recordAntagonist(actor, { encountered: joined && !foughtIn });
     const entry = recorded;
     done.push(
       entry?.xp
@@ -432,10 +452,42 @@ export async function addNpcToScene({ uuid = null } = {}) {
     );
   }
   // A type already on the list is faced once it walks into a fight; Undo takes that mark back with the tokens.
-  const rowBefore = !recorded && joined ? antagonistRowFor(actor) : null,
-    wasOpen = rowBefore && !rowBefore.encountered ? structuredClone(rowBefore) : null;
-  if (joined) await markAntagonistsFaced([actor]).catch(() => 0);
+  // A row recorded just now did not exist when the fight was joined: read it before the hand-off Faces it.
+  if (recorded && joined && foughtIn) notFacedBefore = fightHandoff.notFaced?.([actor], foughtIn) ?? [];
+  const wasOpen = !recorded && joined && rowAtFirst && !rowAtFirst.encountered ? rowAtFirst : null;
+  // What this placing newly Faces in the story scene, for its Undo: only the keys that turned Faced since.
+  let newlyFaced = [];
+  if (joined && sameRun()) {
+    const viaScene = foughtIn
+      ? await Promise.resolve(
+          recorded
+            ? fightHandoff.added([actor], foughtIn, placedRun, placedPlay)
+            : fightHandoff.faced?.([actor], foughtIn, placedRun, placedPlay)
+        ).catch(() => 0)
+      : 0;
+    // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
+    if (!viaScene && sameRun()) {
+      const met = await Promise.resolve(markAntagonistsFaced([actor])).catch(() => null);
+      const row = antagonistRowFor(actor);
+      const failed = met === null || (row && !row.encountered);
+      // Told, as the combat hooks do: Faced could not be set in the story scene, so it was marked met (or not at
+      // all). An NPC the GC chose not to record has no XP row, and nothing to tell.
+      if (row && (foughtIn || failed))
+        ui.notifications.warn(
+          !failed
+            ? loc`${characterName(actor)} could not be marked Faced in the story scene; it counts as met. Set Faced in All at stake if needed.`
+            : foughtIn
+              ? loc`${characterName(actor)} could not be marked Faced or met. Set Faced in All at stake.`
+              : loc`${characterName(actor)} could not be marked as met. Mark it met under Antagonists.`
+        );
+    } else if (viaScene && sameRun()) {
+      const stillOpen = fightHandoff.notFaced?.([actor], foughtIn) ?? notFacedBefore;
+      newlyFaced = notFacedBefore.filter(key => !stillOpen.includes(key));
+    }
+  }
   ui.notifications.info(done.join(" "));
+  // The play of the story scene it was placed in: its Undo leaves the row alone once that story scene was replayed.
+  const inPlay = foughtIn ? { sceneId: foughtIn, play: placedPlay } : {};
   // A slip (the wrong NPC, too many) is taken back from the note: the tokens go, and their combatants with them.
   await postUndo(
     tokens.length === 1
@@ -444,10 +496,15 @@ export async function addNpcToScene({ uuid = null } = {}) {
     [],
     {
       // The antagonist row this placing recorded goes too; a row that was there before stays.
-      ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: missionEpoch() } } : {}),
+      ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: placedInRun, ...inPlay } } : {}),
       // A row that was there before stays, but loses the faced mark this placing gave it.
-      ...(wasOpen && antagonistRowFor(actor)?.encountered
-        ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: missionEpoch() } }
+      // Only when no story scene took the encounter: there, its Faced state below is what Undo takes back.
+      ...(wasOpen && !newlyFaced.length && antagonistRowFor(actor)?.encountered
+        ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: placedInRun, ...inPlay } }
+        : {}),
+      // Its Faced state in the story scene goes too (only while it still reads Faced there).
+      ...(newlyFaced.length
+        ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: placedInRun, run: placedRun, play: placedPlay } }
         : {}),
       placedTokens: {
         scene: scene.id,

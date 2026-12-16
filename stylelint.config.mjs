@@ -1,9 +1,5 @@
 /**
  * Catches mistakes in the stylesheets that the layout tests cannot see. Formatting is Prettier's job.
- *
- * Two rules are warnings because the stylesheets already break them (25 repeated selectors, 7 `!important`).
- * Merging a repeated selector can change which rule wins, so each needs a look; `npm run lint:css` caps the count
- * with --max-warnings so it can only go down.
  */
 export default {
   rules: {

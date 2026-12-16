@@ -185,7 +185,7 @@
 /* Character sheets prioritize the current turn, with build controls in Edit. */
 .spycraft2.sheet:is(.agent, .npc).play-mode .edit-only,
 .spycraft2.sheet:is(.agent, .npc).edit-mode .play-only {
-  display: none !important;
+  display: none;
 }
 .spycraft2.sheet.npc .npc-actions {
   margin: 6px 0 8px;

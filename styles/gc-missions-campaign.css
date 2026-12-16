@@ -1,0 +1,361 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The Campaign view of the new GC Console (docs/design/gc-console.md 6.1, 6.2), and its New mission dialog. */
+
+/* ---------- Missions ---------- */
+.gc-shell .gc-view[data-view="campaign"] .gc-campaign-main {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  min-height: var(--sc2-control);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-campaign-main button {
+  flex: none;
+  width: auto;
+  min-height: var(--sc2-control);
+  white-space: nowrap;
+}
+/* A Start button's mission name is the one button text that may be cut (plan 2); its tooltip has it whole. */
+.gc-shell .gc-view[data-view="campaign"] .gc-campaign-main .gc-campaign-start {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-campaign-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sc2-space-1);
+  margin: 0;
+  min-height: var(--sc2-control);
+  align-items: center;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-campaign-filters select {
+  width: 100%;
+  min-width: 0;
+  height: calc(var(--sc2-control) - var(--sc2-space-1));
+}
+.gc-shell .gc-view[data-view="campaign"] :is(.gc-campaign-empty, .gc-campaign-nomatch) {
+  margin: 0;
+  padding: calc(var(--sc2-space-1) + var(--sc2-space-hair)) 0;
+}
+.gc-shell .gc-view[data-view="campaign"] :is(.gc-campaign-more, .gc-campaign-pages) {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  margin: 0;
+  min-height: var(--sc2-control);
+}
+
+/* One row per mission: state, name (cut first), date, what it holds, menu. */
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-height: var(--sc2-control);
+  /* The rule is drawn inside the row, so a row is exactly one control high. */
+  box-shadow: inset 0 1px 0 var(--sc2-rule);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-main {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  min-width: 0;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-main > :not(.gc-mission-open, .gc-mission-name) {
+  flex: none;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-open {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  min-height: var(--sc2-control);
+  padding: 0 var(--sc2-space-hair);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-weight: 700;
+  text-align: start;
+  color: inherit;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-open:hover {
+  text-decoration: underline;
+}
+.gc-shell .gc-view[data-view="campaign"] b.gc-mission-name {
+  flex: 0 1 auto;
+  min-width: 3ch;
+}
+.gc-shell .gc-view[data-view="campaign"] :is(.gc-mission-date, .gc-mission-detail) {
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-detail {
+  margin-inline-start: auto;
+}
+/* A season's qualities are a list of any length: it shrinks and ends in an ellipsis, and the tooltip has it all. */
+.gc-shell .gc-view[data-view="campaign"] .gc-season-grid .gc-mission-main > .gc-mission-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-detail.gc-tag-warn {
+  color: var(--sc2-warn);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-tools button {
+  min-width: var(--sc2-control);
+  min-height: var(--sc2-control);
+  width: auto;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-row-menu {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-gap {
+  min-height: 24px;
+  padding: var(--sc2-space-hair) 0;
+  border-top: 1px dashed var(--sc2-rule);
+  font-size: var(--sc2-text-s);
+}
+
+/* Filed and Deleted: closed groups inside the section, drawn when opened. */
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-group {
+  border-top: 1px solid var(--sc2-rule);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-group > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  min-height: 44px;
+  cursor: pointer;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-group-title {
+  font-weight: 700;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-mission-group > summary .gc-note {
+  margin-inline-start: auto;
+  font-size: var(--sc2-text-s);
+}
+
+/* In the 300px sidebar tab a row keeps its name and menu; the date gives way first. */
+.gc-shell.gc-narrow .gc-view[data-view="campaign"] .gc-mission-date {
+  display: none;
+}
+.gc-shell.gc-narrow .gc-view[data-view="campaign"] .gc-campaign-main {
+  flex-wrap: wrap;
+}
+.gc-shell.gc-narrow .gc-view[data-view="campaign"] .gc-campaign-filters {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--sc2-space-hair) 0;
+}
+
+/* ---------- A row's menu ---------- */
+.gc-shell > .gc-row-menu-list {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-width: calc(100% - var(--sc2-space-2));
+  padding: var(--sc2-space-1);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+  background: var(--sc2-surface-raised);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--sc2-ink) 40%, transparent);
+}
+.gc-console-body.gc-shell > .gc-row-menu-list button {
+  width: 100%;
+  min-height: var(--sc2-control);
+  padding: 0 var(--sc2-space-2);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  justify-content: flex-start;
+  text-align: start;
+  color: inherit;
+}
+.gc-console-body.gc-shell > .gc-row-menu-list button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.gc-console-body.gc-shell > .gc-row-menu-list button.gc-danger {
+  color: var(--sc2-warn);
+}
+
+/* ---------- New mission dialog ---------- */
+.sc2-dialog .gc-mission-dialog {
+  display: grid;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
+}
+.sc2-dialog .gc-mission-dialog > *,
+.sc2-dialog .gc-mission-dialog .hint {
+  margin: 0;
+}
+.sc2-dialog .gc-mission-dialog .gc-mission-id {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9ch;
+  gap: var(--sc2-space-2);
+}
+.sc2-dialog .gc-mission-dialog .gc-label-text {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
+}
+.sc2-dialog .gc-mission-dialog fieldset {
+  margin: 0;
+  padding: var(--sc2-space-1) var(--sc2-space-2) calc(var(--sc2-space-1) + var(--sc2-space-hair));
+  border: 1px solid var(--sc2-rule);
+}
+.sc2-dialog .gc-mission-dialog .gc-mission-date {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sc2-space-2);
+}
+.sc2-dialog .gc-mission-dialog .gc-mission-date legend,
+.sc2-dialog .gc-mission-dialog .gc-mission-team legend {
+  padding: 0 var(--sc2-space-1);
+  font-weight: 700;
+}
+.sc2-dialog .gc-mission-dialog .gc-term {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: help;
+}
+.sc2-dialog .gc-mission-dialog .gc-mission-threat p {
+  margin: 0;
+}
+.sc2-dialog .gc-mission-dialog .gc-mission-threat summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.sc2-dialog .gc-mission-dialog .gc-mission-line {
+  padding: 4px 8px;
+  border: 1px solid var(--sc2-rule-strong);
+}
+
+/* ---------- Season dialog ---------- */
+/* Sixty qualities: two columns in a list that scrolls by itself, so the dialog's own fields stay in view. */
+.sc2-dialog .gc-season-dialog .gc-season-quality-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  max-height: 216px;
+  overflow-y: auto;
+}
+.sc2-dialog .gc-season-dialog .gc-season-quality-list label {
+  min-width: 0;
+}
+.sc2-dialog .gc-season-dialog fieldset legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.sc2-dialog .gc-season-switch {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+/* ---------- Agents and Organizations ---------- */
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-chip {
+  color: var(--sc2-warn);
+  border-color: var(--sc2-warn);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-grid .gc-mission-main > .gc-mission-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li {
+  overflow-wrap: anywhere;
+}
+/* An NPC dragged over an organization: the row a drop links it to is outlined. */
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li.gc-drop-target {
+  outline: 2px dashed var(--sc2-action);
+  outline-offset: 2px;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-npc,
+.gc-shell .gc-view[data-view="campaign"] .gc-org-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-hair);
+}
+
+/* ---------- Played order and dates dialog ---------- */
+.sc2-dialog .gc-played-order {
+  display: grid;
+  gap: var(--sc2-space-1);
+}
+.sc2-dialog .gc-played-order > * {
+  margin: 0;
+}
+.sc2-dialog .gc-played-list {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sc2-dialog .gc-played-list > li {
+  display: grid;
+  gap: var(--sc2-space-hair);
+  padding: var(--sc2-space-1);
+  border: 1px solid var(--sc2-rule);
+}
+.sc2-dialog .gc-played-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+}
+.sc2-dialog .gc-played-head .gc-played-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc2-dialog .gc-played-head button {
+  flex: none;
+  width: var(--sc2-control);
+  min-height: var(--sc2-control);
+}
+.sc2-dialog .gc-played-place {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--sc2-ink-muted);
+}
+.sc2-dialog .gc-played-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sc2-space-1);
+}
+.sc2-dialog .gc-played-team {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-hair) var(--sc2-space-2);
+  margin: 0;
+  border: 1px solid var(--sc2-rule);
+}

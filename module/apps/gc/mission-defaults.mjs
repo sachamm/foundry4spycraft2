@@ -42,18 +42,27 @@ function missionTriumph(mission) {
   return [...(messages ?? [])].some(message => teamTriumph(message, mission, team));
 }
 
+/**
+ * The figures the mission in the `mission` setting offers a settlement, and the mission usage period it settles
+ * under (`periodKey`, GC Console plan 11.1: left out for a record started before period keys, which settles under
+ * the period running, as before).
+ */
 export function missionSettlementDefaults() {
+  const none = { baseXP: 0, threatLevel: null, triumph: false };
   try {
     const mission = globalThis.game?.settings?.get("spycraft2", "mission");
-    // An ended mission still settles: its record is kept until the next one starts.
-    if (!mission?.active && !mission?.ended) return { baseXP: 0, threatLevel: null, triumph: false };
+    // An ended mission still settles, and so does a filed one: its record is kept until the next one starts.
+    const filed = mission?.state === "filed";
+    if (!mission?.active && !mission?.ended && !filed) return none;
+    const period = mission.periodKey != null ? { periodKey: String(mission.periodKey) } : {};
     // An ended mission settles on the figures it had when it ended.
-    const kept = mission.ended ? mission.settlementFigures : null;
+    const kept = mission.ended || filed ? mission.settlementFigures : null;
     if (kept && Number.isSafeInteger(kept.baseXP))
       return {
         baseXP: kept.baseXP,
         threatLevel: Number.isSafeInteger(kept.threatLevel) ? kept.threatLevel : null,
-        triumph: kept.triumph === true
+        triumph: kept.triumph === true,
+        ...period
       };
     const season = (globalThis.game.settings.get("spycraft2", "campaign")?.qualities ?? []).map(id => ({
       id,
@@ -63,9 +72,10 @@ export function missionSettlementDefaults() {
     return {
       baseXP: xp.total,
       threatLevel: Number.isSafeInteger(mission.threatLevel) ? mission.threatLevel : null,
-      triumph: missionTriumph(mission)
+      triumph: missionTriumph(mission),
+      ...period
     };
   } catch {
-    return { baseXP: 0, threatLevel: null, triumph: false };
+    return none;
   }
 }

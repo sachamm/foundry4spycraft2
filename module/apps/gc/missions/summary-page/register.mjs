@@ -8,7 +8,8 @@ import { locKey } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE } from "./constants.mjs";
 import { summaryEmbed } from "./embed.mjs";
 import { followEmbed, followView, registerSummaryRedraw } from "./follow.mjs";
-import { registerSummaryPageHooks } from "./hooks.mjs";
+import { onMissionsReconciled } from "../ops.mjs";
+import { registerSummaryPageHooks, registerSummaryReconcile } from "./hooks.mjs";
 import { missionPageDataModel, missionPageDocumentClass } from "./model.mjs";
 import { missionSummarySheetClass } from "./sheet.mjs";
 
@@ -27,5 +28,6 @@ export function registerMissionSummaryPage() {
     { types: [MISSION_PAGE_TYPE], makeDefault: true, label: locKey`Mission summary` }
   );
   registerSummaryPageHooks();
+  registerSummaryReconcile(onMissionsReconciled);
   registerSummaryRedraw();
 }

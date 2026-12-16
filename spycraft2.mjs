@@ -32,11 +32,23 @@ import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/app
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
+import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
+import "./module/apps/gc/missions/console/start/index.mjs";
+import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
+import { registerCampaignView } from "./module/apps/gc/missions/console/campaign/campaign.mjs";
+import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
+import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/guide.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
+import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
+import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
+import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
+import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
+import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
+import "./module/apps/gc/missions/console/wrapup/view.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
@@ -125,7 +137,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
-import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies.mjs";
+import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies-world.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -287,12 +299,22 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
+  registerMissionChoices();
   registerMissionOps();
-  registerConsoleKeybindings();
+  registerMissionOpDialogs();
+  registerCampaignView();
+  installSeasonOps();
+  registerPrepView();
+  registerMissionGuide();
   registerOwnershipHooks();
+  registerConsoleKeybindings();
   registerMissionSummaryPage();
+  registerStorySceneOps();
+  registerPlayView();
   registerGCConsoleTab();
   registerGCTableSetup();
+  registerMissionMaps();
+  registerMissionMapsDirectory();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
   installSampleAgentHooks();
   registerSampleSceneSetup();
