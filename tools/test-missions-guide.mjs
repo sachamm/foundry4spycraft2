@@ -60,13 +60,14 @@ test("the guide's mission: open in Prep unless Filed, else in play, else the fir
   assert.equal(guideMission([first, { id: "x", name: "X", record: { active: true } }], null).id, "x");
 });
 
-test("a first mission is under way once a story scene after the Intel Phase has been played", () => {
+test("a first mission is under way once any mission has started (plan 19.2)", () => {
   assert.equal(guideUnderWay([]), false);
-  assert.equal(guideUnderWay([paperMoon({ i: intel({ played: { order: 1 } }), a: scene(1) }, "active")]), false);
-  assert.equal(guideUnderWay([paperMoon({ i: intel(), a: scene(1, { played: { order: 2 } }) }, "active")]), true);
-  // An extra story scene counts: the migrated mission in play carries one, already played.
-  assert.equal(guideUnderWay([paperMoon({ x: scene(1, { extra: true, played: { counted: true } }) }, "active")]), true);
-  assert.equal(guideUnderWay([mission("old", "Gannet", "filed", {})]), false, "an old record without story scenes");
+  assert.equal(guideUnderWay([paperMoon({ i: intel() })]), false, "a Planned mission has not started");
+  assert.equal(guideUnderWay([paperMoon({ i: intel() }, "active")]), true, "Start alone is enough");
+  assert.equal(guideUnderWay([paperMoon({ i: intel() }, "ended")]), true);
+  assert.equal(guideUnderWay([mission("old", "Gannet", "filed", {})]), true, "an old Filed record has run");
+  // A record from before `state` existed that carries a played story scene has started too.
+  assert.equal(guideUnderWay([{ id: "x", record: { storyScenes: { a: scene(1, { played: { order: 1 } }) } } }]), true);
 });
 
 test("each step is ticked from what the world holds", () => {
@@ -144,7 +145,10 @@ test("a new mission: step 2 is next and holds the filled button and Readiness", 
   assert.equal(step(state, 1).button, null);
   assert.equal(step(state, 2).button.action, "addStoryScenes");
   assert.equal(step(state, 2).button.missionId, "pm");
-  assert.equal(step(state, 2).hint, "Make dramatic is in a row's menu.");
+  assert.equal(
+    step(state, 2).hint,
+    "Make dramatic is in a row's menu. Or skip planning: Start works with just a name."
+  );
   assert.equal(state.next.short, "2. Add two story scenes");
   assert.equal(step(state, 3).button, null, "no numbered story scene to link a map to yet");
   assert.equal(step(state, 3).skip, true);
@@ -231,19 +235,14 @@ test("step 6 offers Start for the guide's mission, frees the filled button and o
   );
 });
 
-test("a Start pressed early keeps the guide in Prep with step 6 done and the rest on offer", () => {
-  const early = paperMoon({ i: intel({ played: { order: 1 } }), a: scene(1), b: scene(2) }, "active");
-  const prep = guideState({ missions: [early], view: "prep" });
-  assert.equal(prep.visible, true);
-  assert.equal(step(prep, 6).done, true);
-  assert.equal(step(prep, 6).button, null);
-  assert.equal(prep.nextStep, 3);
-  assert.equal(step(prep, 4).button.action, "openStoryScene");
-  assert.equal(prep.holdsReadiness, false, "with a mission in play nothing is held back");
-  assert.equal(guideState({ missions: [early], view: "campaign" }).visible, false);
-  assert.equal(guideFact(prep).shown, true);
+test("Start closes the guide for good, even with steps left and nothing played", () => {
+  const early = paperMoon({ i: intel(), a: scene(1), b: scene(2) }, "active");
+  for (const view of ["prep", "campaign"]) assert.equal(guideState({ missions: [early], view }).visible, false);
+  const fact = guideFact(guideState({ missions: [early], view: "prep", user: { closed: false } }));
+  assert.equal(fact.shown, false);
+  assert.equal(fact.canShow, false, "Show the first mission guide has nothing to bring back");
   // Play's filled button does not wait on the guide.
-  assert.deepEqual(primaryAction({ view: "play", guide: guideFact(prep), setting: "active", anyStarted: true }), {
+  assert.deepEqual(primaryAction({ view: "play", guide: fact, setting: "active", anyStarted: true }), {
     action: "nextStoryScene"
   });
 });
@@ -283,19 +282,6 @@ test("a deleted mission still proves a first mission was played, and is never a 
   assert.equal(unplayed.open, true);
 });
 
-test("all six done before the first story scene: no next step", () => {
-  const all = paperMoon(
-    { i: intel(), a: scene(1, { maps: ["Scene.m"], objectives: ["o1"], antagonists: [{ key: "n1" }] }), b: scene(2) },
-    "active"
-  );
-  const state = guideState({ missions: [all], view: "prep" });
-  assert.equal(state.done, 6);
-  assert.equal(state.nextStep, null);
-  assert.equal(state.next, null);
-  assert.equal(state.visible, true);
-  assert.equal(state.holdsReadiness, false);
-});
-
 test("Close is the user's; a world moved from the old console starts closed", () => {
   const planned = paperMoon({ i: intel() });
   const closed = guideState({ missions: [planned], view: "prep", user: { closed: true } });
@@ -324,15 +310,14 @@ test("Close is the user's; a world moved from the old console starts closed", ()
   assert.equal(migrated.closed, true);
   assert.equal(migrated.visible, false);
   assert.equal(migrated.quickstart, false, "a mission has been filed");
-  assert.equal(guideFact(migrated).canShow, true);
-  // Brought back in a world of Filed missions only, the guide starts at step 1 and holds nothing back.
-  const onlyFiled = guideState({ missions: [legacy], view: "campaign", user: { closed: false } });
-  assert.equal(onlyFiled.mission, null);
-  assert.equal(onlyFiled.nextStep, 1);
-  assert.equal(onlyFiled.next.button.action, "newMission");
-  assert.equal(onlyFiled.holdsReadiness, false);
-  // "Show the first mission guide" is the user's word against the default.
-  assert.equal(guideState({ missions: [planned, legacy], view: "campaign", user: { closed: false } }).visible, true);
+  // A filed record has run, so the guide is gone there for good: Show has nothing to bring back.
+  assert.equal(guideFact(migrated).canShow, false);
+  assert.equal(guideState({ missions: [planned, legacy], view: "campaign", user: { closed: false } }).visible, false);
+  // A world moved from the old console with only Planned missions starts closed, and Show brings the guide back.
+  const moved = { ...planned, migrated: true };
+  assert.equal(guideState({ missions: [moved], view: "prep" }).closed, true);
+  assert.equal(guideFact(guideState({ missions: [moved], view: "prep" })).canShow, true);
+  assert.equal(guideState({ missions: [moved], view: "prep", user: { closed: false } }).visible, true);
 });
 
 test("the template draws every step, the next step's line and one Close beside the summary", () => {
