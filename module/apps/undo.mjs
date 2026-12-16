@@ -769,7 +769,7 @@ async function undoRecord(message, record) {
           : loc`The NPC was put back, but a later mission has begun, so its antagonist row was left as it is.`
       );
     else if ((getMission().antagonists ?? []).some(mine))
-      await todayWrite("restoreAntagonistRow", { id, was: was ?? null }).catch(error =>
+      await todayWrite("restoreAntagonistRow", { id, was: was ?? null, period }).catch(error =>
         ui.notifications.warn(loc`The antagonist list was not put back: ${error.message}`)
       );
   }
@@ -784,7 +784,7 @@ async function undoRecord(message, record) {
         loc`The standing was given back, but a later mission has begun, so its paid marks were left as they are.`
       );
     else
-      await todayWrite("restoreStandingPaid", { marks: standing.marks }).catch(error =>
+      await todayWrite("restoreStandingPaid", { marks: standing.marks, period: standing.period }).catch(error =>
         ui.notifications.warn(loc`The standing paid marks were not put back: ${error.message}`)
       );
   }
@@ -795,7 +795,7 @@ async function undoRecord(message, record) {
     const { missionEpoch } = await import("./gc/state.mjs");
     const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     if (added.period === missionEpoch())
-      await todayWrite("removeInfractions", { ids: added.ids }).catch(error =>
+      await todayWrite("removeInfractions", { ids: added.ids, period: added.period }).catch(error =>
         ui.notifications.warn(loc`The exposure rows were not taken off: ${error.message}`)
       );
   }
@@ -811,7 +811,8 @@ async function undoRecord(message, record) {
         list: row.list,
         key: row.key,
         index: row.index,
-        entry: row.entry
+        entry: row.entry,
+        period: row.period
       }).catch(error => ui.notifications.warn(loc`The mission row was not put back: ${error.message}`));
   }
   // A Caliber increase: the mission's Caliber goes back and the GC gives up the dice it brought, within the same run
@@ -824,7 +825,11 @@ async function undoRecord(message, record) {
       ui.notifications.warn(loc`The mission Caliber has changed since, so it was left as it is.`);
     else {
       // Written where the Caliber is checked again, so a raise made meanwhile keeps its dice too.
-      const back = await todayWrite("setCaliber", { caliber: raised.was, expect: raised.now }).then(
+      const back = await todayWrite("setCaliber", {
+        caliber: raised.was,
+        expect: raised.now,
+        period: raised.period
+      }).then(
         () => true,
         error => (ui.notifications.warn(loc`The mission Caliber was not put back: ${error.message}`), false)
       );
@@ -865,7 +870,7 @@ async function undoRecord(message, record) {
       if (scene.period !== missionEpoch())
         ui.notifications.warn(loc`A later mission has begun, so its scene count was left as it is.`);
       else if ((getMission().scenesPlayed ?? 0) > 0)
-        await todayWrite("undoSceneCount").catch(error =>
+        await todayWrite("undoSceneCount", { period: scene.period }).catch(error =>
           ui.notifications.warn(loc`The scene count was not put back: ${error.message}`)
         );
     }

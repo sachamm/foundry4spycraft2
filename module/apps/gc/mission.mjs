@@ -1072,12 +1072,13 @@ export async function markAntagonistsFaced(actors) {
 export async function recordAntagonist(actor, { encountered = false } = {}) {
   requireGC();
   if (!actor || antagonistRecorded(actor)) return null;
-  const row = await todayWrite("recordAntagonist", {
-    row: antagonistRow(actor, { encountered }),
-    actor: actorKeys(actor)
-  });
-  // No row back when the type was listed meanwhile, or when a repair finished the write: the row as it stands.
-  return row ?? antagonistRowFor(actor);
+  const made = antagonistRow(actor, { encountered }),
+    row = await todayWrite("recordAntagonist", { row: made, actor: actorKeys(actor) });
+  if (row) return row;
+  // No row back: either the type was listed meanwhile by someone else (null, as when it was listed before, so this
+  // caller's Undo never takes away another's row), or a repair finished this write (the row is this one's).
+  const now = antagonistRowFor(actor);
+  return now?.id === made.id ? now : null;
 }
 
 /** A new antagonist row for an NPC, as Add NPC and a fight record it. */

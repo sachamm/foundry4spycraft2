@@ -15,6 +15,9 @@
  *   restoreAntagonistRow, restoreStandingPaid, removeInfractions, restoreMissionRow, undoSceneCount,
  *   restoreSceneState, undoDcBoost                              undo.mjs (Undo notes, older ones included)
  *
+ * The Undo operations, and `setCaliber` when an Undo sends it, take the `period` the Undo note stored and refuse when
+ * the record is no longer that run's (`sameRun`).
+ *
  * They change only the keys today's writers changed (`antagonists`, `qualities`, `caliber`, `triumphMessageId`,
  * `standingPaid`, `infractions`, `scenesPlayed` and the scene state), which the old record and the new one share.
  * An NPC is named by `{ uuid, typeKey, source }` (mission.mjs `actorKeys`), so the lead needs no actor to match rows.
@@ -28,6 +31,20 @@ const needRecord = record => {
   return record;
 };
 const inPlay = record => !!record && missionState(record) === "active";
+
+/**
+ * An Undo belongs to the run of the mission that made the step: `period` is the `missionEpoch()` it stored
+ * ("<usage period>:<recordId>", or the usage period alone for a record without an id). The caller checks the usage
+ * period; here, where the write is made, the record must still be that run's, because another GC may have started
+ * another mission between the two. An Undo note older than record ids (no ":") is not checked again.
+ */
+function sameRun(record, period) {
+  const text = period == null ? "" : String(period),
+    at = text.lastIndexOf(":");
+  if (at < 0) return;
+  if (text.slice(at + 1) !== String(record.recordId ?? ""))
+    throw new Refusal(loc`A later mission has begun, so it was left as it is.`);
+}
 
 /** Whether an antagonist row is this NPC's: by its type, or by the actor or token recorded (mission.mjs `rowOf`). */
 export const rowFor =
@@ -130,8 +147,9 @@ export const TODAY_OPS = Object.freeze({
   /** Set the mission's Caliber; with `expect`, only while it still reads that (Raise, and its Undo). */
   setCaliber: {
     writes: ["mission"],
-    apply(current, { caliber, expect } = {}) {
+    apply(current, { caliber, expect, period } = {}) {
       const record = needRecord(current.record);
+      sameRun(record, period);
       if (!Number.isSafeInteger(caliber) || caliber < 1) throw new TypeError("setCaliber: a whole Caliber is needed.");
       if (expect !== undefined && record.caliber !== expect)
         throw new Refusal(loc`The mission Caliber has changed since, so it was left as it is.`);
@@ -150,8 +168,10 @@ export const TODAY_OPS = Object.freeze({
   /** Undo: an antagonist row goes back to what it was (`was`), or comes off when the step added it. */
   restoreAntagonistRow: {
     writes: ["mission"],
-    apply(current, { id, was = null } = {}) {
-      const list = needRecord(current.record).antagonists ?? [],
+    apply(current, { id, was = null, period } = {}) {
+      const record = needRecord(current.record);
+      sameRun(record, period);
+      const list = record.antagonists ?? [],
         mine = entry => entry?.id === id;
       if (!id || !list.some(mine)) return { result: false };
       return {
@@ -165,8 +185,10 @@ export const TODAY_OPS = Object.freeze({
   /** Undo: standing paid marks go back to what they were (a false value removes the mark). */
   restoreStandingPaid: {
     writes: ["mission"],
-    apply(current, { marks = {} } = {}) {
-      const paid = { ...(needRecord(current.record).standingPaid ?? {}) };
+    apply(current, { marks = {}, period } = {}) {
+      const record = needRecord(current.record);
+      sameRun(record, period);
+      const paid = { ...(record.standingPaid ?? {}) };
       for (const [id, was] of Object.entries(marks)) {
         if (was) paid[id] = was;
         else delete paid[id];
@@ -177,16 +199,19 @@ export const TODAY_OPS = Object.freeze({
   /** Undo: exposure rows a step added come off; rows added before or since stay. */
   removeInfractions: {
     writes: ["mission"],
-    apply(current, { ids = [] } = {}) {
-      const rows = needRecord(current.record).infractions ?? [];
+    apply(current, { ids = [], period } = {}) {
+      const record = needRecord(current.record);
+      sameRun(record, period);
+      const rows = record.infractions ?? [];
       return { record: { infractions: rows.filter(entry => !ids.includes(entry?.id)) } };
     }
   },
   /** Undo: a row taken off one of the record's lists goes back at its place, unless it is there again. */
   restoreMissionRow: {
     writes: ["mission"],
-    apply(current, { list, key, index = 0, entry } = {}) {
+    apply(current, { list, key, index = 0, entry, period } = {}) {
       const record = needRecord(current.record);
+      sameRun(record, period);
       if (!list || !entry) throw new TypeError("restoreMissionRow: a list and a row are needed.");
       const rows = [...(record[list] ?? [])];
       if (rows.some(row => (row?.key ?? row?.id) === key)) return { result: false };
@@ -197,8 +222,10 @@ export const TODAY_OPS = Object.freeze({
   /** Undo of today's Next scene: one scene off the mission's count. */
   undoSceneCount: {
     writes: ["mission"],
-    apply(current) {
-      const played = needRecord(current.record).scenesPlayed ?? 0;
+    apply(current, { period } = {}) {
+      const record = needRecord(current.record);
+      sameRun(record, period);
+      const played = record.scenesPlayed ?? 0;
       return played > 0 ? { record: { scenesPlayed: Math.max(0, played - 1) } } : {};
     }
   },

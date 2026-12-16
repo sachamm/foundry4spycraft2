@@ -238,3 +238,30 @@ test("through the write path, two GCs recording one NPC type at once list it onc
   await ana.ops.missionOp("setDramatic", { scene: "9", dramatic: true, source: "spent" });
   assert.deepEqual(server.settings.sceneState, { scene: "9", dramatic: true, source: "spent", dcBoosts: 0 });
 });
+
+test("an Undo is refused where it is written when another mission run has begun since the note was made", () => {
+  const record = active({
+    recordId: "runB",
+    antagonists: [row("r1")],
+    standingPaid: { a: "p1" },
+    infractions: [{ id: "i1" }],
+    objectives: [],
+    scenesPlayed: 2,
+    caliber: 3
+  });
+  const stale = "4:runA",
+    fresh = "4:runB";
+  for (const [name, args] of [
+    ["restoreAntagonistRow", { id: "r1" }],
+    ["restoreStandingPaid", { marks: { a: null } }],
+    ["removeInfractions", { ids: ["i1"] }],
+    ["restoreMissionRow", { list: "objectives", key: "o1", entry: { id: "o1" } }],
+    ["undoSceneCount", {}],
+    ["setCaliber", { caliber: 2, expect: 3 }]
+  ]) {
+    assert.throws(() => run(name, { record }, { ...args, period: stale }), /later mission/, name);
+    assert.ok(run(name, { record }, { ...args, period: fresh }).record, name);
+    // A note made before records had ids carries the usage period alone, and is not checked again here.
+    assert.ok(run(name, { record }, { ...args, period: "4" }).record, name);
+  }
+});
