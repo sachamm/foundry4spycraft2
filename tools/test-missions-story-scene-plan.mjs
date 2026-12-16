@@ -25,6 +25,9 @@ import {
   nextStorySceneChanges,
   nextStorySceneLines,
   clockMove,
+  clockStepPlan,
+  findUndoNote,
+  refundReceipt,
   mapOffer,
   nextStoryScenePlan,
   nextExtraTitle,
@@ -666,4 +669,66 @@ test("closing a story scene uncounted takes back the reward of an NPC faced only
   const twice = set(mission(), "antagonist", "kray", "faced");
   twice.storyScenes.a1.played.rows = { kray: "faced" };
   assert.equal(apply(twice, closeStoryScene(twice, "a2", { counted: false }).patch).antagonists[0].encountered, true);
+});
+test("the end-of-fight offer marks NPCs in the story scene the fight was in, whatever is being played by then", () => {
+  const record = mission();
+  record.storyScenes.a2.played = begun(3, { closed: true });
+  record.storyScenes.a3.played = begun(4);
+  const later = { storySceneId: "a3", dramatic: false };
+  const patch = facedChanges(record, { keys: ["kray"], sceneId: "a2" }, later);
+  assert.equal(patch.storyScenes.a2.played.rows.kray, "faced");
+  assert.equal(patch.storyScenes.a3.played.rows.kray, undefined);
+  // No story scene was being played when the fight ended: the row is only marked met, as today.
+  const met = facedChanges(record, { keys: ["kray"], sceneId: null }, later);
+  assert.equal(met.storyScenes, undefined);
+  assert.equal(met.antagonists[0].encountered, true);
+});
+test("a step that runs again reuses its Undo note and does not refund twice", () => {
+  const notes = [
+    { id: "m0", authorIsGM: false, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
+    { id: "m1", authorIsGM: true, note: { op: "undoNextStoryScene", done: true, args: { stamp: "a3:4" } } },
+    { id: "m2", authorIsGM: true, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
+    { id: "m3", note: null }
+  ];
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m2");
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a4:5"), null);
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", null), null);
+  // The refund's pool receipt is named for the step, so a repair finds it whatever changed the pool since.
+  assert.deepEqual(refundReceipt({ stamp: "a3:4", amount: 2, session: 7, reason: "Undo" }), {
+    sourceUuid: "missionUndo:a3:4",
+    count: 2,
+    session: "7",
+    credit: true,
+    note: "Undo"
+  });
+});
+test("the clock step claims only its own move, also when a repair runs it again", () => {
+  // First run: said from where it moves, moved, confirmed.
+  assert.deepEqual(clockStepPlan({}, 100, { to: 3700 }), {
+    before: { clockFrom: 100 },
+    by: 3600,
+    after: { clockFrom: 100, clockMoved: true }
+  });
+  // Nothing to move (another GC got there first): no claim.
+  assert.deepEqual(clockStepPlan({}, 3700, { to: 3700 }).after, { clockFrom: null, clockMoved: true });
+  // Stopped after saying the origin, before moving; another GC then moved the clock to the target: no claim.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 3700, { to: 3700 }), {
+    before: null,
+    by: 0,
+    after: { clockFrom: null, clockMoved: true }
+  });
+  // Stopped before moving and nobody else moved: it moves now, from where the clock stands.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 100, { to: 3700 }), {
+    before: null,
+    by: 3600,
+    after: { clockFrom: 100, clockMoved: true }
+  });
+  // Another GC moved part of the way: only the rest is this step's.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 2000, { to: 3700 }).before, { clockFrom: 2000 });
+  // Done already: nothing.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100, clockMoved: true }, 3700, { to: 3700 }), {
+    before: null,
+    by: 0,
+    after: null
+  });
 });
