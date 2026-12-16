@@ -293,7 +293,7 @@ function showSaved(root, wrap, name, scope, value, busy) {
 }
 
 /** Turn one value button into its number field. */
-function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
+function typeOver(button, { onSet, onClear, min }, busy, root, clears, typed = "") {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input"),
@@ -390,7 +390,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
   field.addEventListener("blur", () => finish(true, false));
   button.replaceWith(field);
   field.focus();
-  field.select();
+  // Keys typed while the opening waited for another figure's save replace the figure, as if typed into the field.
+  if (typed) field.value = typed;
+  else field.select();
 }
 
 const wired = new WeakMap();
@@ -437,11 +439,21 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       const ask = ++asks;
       if (waitingWrites.get(doc)?.size) {
         const others = [...busy.values()];
+        // Keys typed meanwhile (not into another field, and before another click) are kept for the field.
+        let typed = "";
+        const grab = event => {
+          if (ask !== asks || editing(doc) || event.ctrlKey || event.metaKey || event.altKey) return;
+          if (event.key?.length !== 1 && event.key !== "Backspace") return;
+          event.preventDefault();
+          typed = event.key === "Backspace" ? typed.slice(0, -1) : typed + event.key;
+        };
+        doc.addEventListener("keydown", grab, true);
         flushWrites(doc);
         return Promise.allSettled(others).then(() => {
+          doc.removeEventListener("keydown", grab, true);
           if (ask !== asks || editing(doc)) return;
           const now = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
-          if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears);
+          if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears, typed);
         });
       }
       typeOver(button, { onSet, onClear, min }, busy, root, clears);

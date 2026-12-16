@@ -1009,3 +1009,38 @@ test("Cancel held down while the waited write lands drops the confirm before it 
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["cancel"]);
 });
+
+test("figures typed straight after clicking from one to another while the first saves are all kept", async ({
+  page
+}) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  // The second figure opens only once the first save lands; what is typed meanwhile goes into it.
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("150");
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await expect(dialog.locator("input.gc-value-field")).toHaveValue("150");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 12],
+      ["set", "baseXp", 150]
+    ]);
+});
+
+test("Space held on Cancel while the waited write lands drops the confirm", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  await dialog.locator('button[data-action="cancel"]').focus();
+  await page.keyboard.down(" ");
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await page.keyboard.up(" ");
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["cancel"]);
+});

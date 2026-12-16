@@ -160,7 +160,7 @@ export function wireConsoleDialog(element, deliberate = null) {
   // Any other footer button (Cancel) or the window's close drops a confirm that is waiting (as does Escape, below),
   // from the moment it is pressed: a write settling while it is held down never confirms first.
   const dropping = target =>
-    !confirm()?.contains(target) && !!target?.closest?.(".form-footer button, [data-action='close']");
+    !!target?.closest?.(".form-footer button, [data-action='close']") && !confirm()?.contains?.(target);
   for (const type of ["pointerdown", "mousedown"])
     element.addEventListener(
       type,
@@ -193,6 +193,8 @@ export function wireConsoleDialog(element, deliberate = null) {
     "keydown",
     event => {
       if (event.key === "Escape" && !event.isComposing && !event.target?.closest?.("[data-sc2-enter-own]")) asked++;
+      // Space or Enter on Cancel or the close button is a press of it (Space clicks only on release).
+      if ((event.key === " " || event.key === "Enter") && dropping(event.target)) asked++;
       if (event.key !== "Enter" || event.isComposing) return;
       // An Enter held since before the dialog opened only repeats: it is not this dialog's press.
       if (event.repeat) return event.preventDefault();
