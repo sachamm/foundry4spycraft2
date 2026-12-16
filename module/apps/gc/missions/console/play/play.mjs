@@ -614,6 +614,12 @@ function conflictRefused(theirs) {
 
 /** Lines on their way, so a second Enter on the same text while the first is written adds nothing. */
 const addingHappened = new Set();
+/**
+ * What is typed on the quick-add line, kept outside the field (any console redraw replaces it), by mission run and
+ * story scene play: put back after a redraw, never into another story scene or another play of it.
+ */
+const happenedDrafts = new Map();
+const happenedKey = field => `${field.dataset.run}@${field.dataset.sceneId}@${field.dataset.play}`;
 
 /**
  * "+ Add what happened here" (plan 19.3): the typed line becomes a row of the mission, listed in the story scene being
@@ -638,6 +644,8 @@ async function addHappenedHere(target) {
   if (addingHappened.has(pending)) return null;
   addingHappened.add(pending);
   input.value = "";
+  const key = happenedKey(input);
+  if ((happenedDrafts.get(key) ?? "").trim() === text) happenedDrafts.delete(key);
   try {
     const result = await missionOp("addHappenedHere", {
       kind,
@@ -653,6 +661,7 @@ async function addHappenedHere(target) {
       const same = field =>
         field.dataset.sceneId === sceneId && field.dataset.run === run && field.dataset.play === play;
       const now = [...document.querySelectorAll('input[name="addHappened"]')].find(same);
+      if (!(happenedDrafts.get(key) ?? "").trim()) happenedDrafts.set(key, text);
       if (now && !now.value.trim()) now.value = text;
       return refuse(loc`${result.message ?? loc`That row could not be added.`} The line was: "${text}"`);
     }
@@ -780,6 +789,14 @@ registerConsoleView("play", {
     // The quick-add keeps its own Enter (adds the line); the kind chosen is kept on this client, with its example.
     const quick = element.querySelector?.('input[name="addHappened"]'),
       kindField = element.querySelector?.('select[name="addHappenedKind"]');
+    if (quick && !quick.value && happenedDrafts.has(happenedKey(quick)))
+      quick.value = happenedDrafts.get(happenedKey(quick));
+    quick?.addEventListener("input", () => {
+      // Only the story scene being played keeps a draft: one for an earlier play is never put back.
+      for (const key of happenedDrafts.keys()) if (key !== happenedKey(quick)) happenedDrafts.delete(key);
+      if (quick.value) happenedDrafts.set(happenedKey(quick), quick.value);
+      else happenedDrafts.delete(happenedKey(quick));
+    });
     quick?.addEventListener("keydown", event => {
       if (event.key !== "Enter" || event.isComposing) return;
       event.preventDefault();
