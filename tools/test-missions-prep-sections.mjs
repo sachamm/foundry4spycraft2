@@ -165,7 +165,8 @@ test("a removed row leaves every story scene that listed it, and comes back wher
     key: "o2",
     row: { id: "o2", name: "Leave unseen", grade: 2, secondary: true },
     at: 1,
-    listings: { a: "o2", x: "o2" }
+    listings: { a: "o2", x: "o2" },
+    listingAt: { a: 1, x: 0 }
   });
   const gone = { ...paperMoon(), ...removed.record };
   const back = after("restoreRow", removed.result, gone);
@@ -176,6 +177,12 @@ test("a removed row leaves every story scene that listed it, and comes back wher
   assert.deepEqual(back.storyScenes.a.objectives, ["o1", "o2"]);
   assert.deepEqual(back.storyScenes.x.objectives, ["o2"]);
   assert.throws(() => apply("restoreRow", removed.result), /already back/);
+  // The first of several listings goes back first, not last.
+  const first = apply("removeRow", { list: "objectives", key: "o1" });
+  assert.deepEqual(after("restoreRow", first.result, { ...paperMoon(), ...first.record }).storyScenes.a.objectives, [
+    "o1",
+    "o2"
+  ]);
   valid(back);
 
   // An NPC's listing keeps how many to place and "may turn up".

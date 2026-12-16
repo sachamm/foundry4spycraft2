@@ -179,8 +179,8 @@
       <ul class="gc-editor-list" aria-labelledby="{{uid}}-handouts">
         {{#each handouts}}
         <li><span class="gc-editor-name">{{name}}{{#if shown}} <span class="gc-note">({{shown}})</span>{{/if}}</span>
-          {{#unless missing}}<button type="button" data-action="editorShow" data-key="{{uuid}}"
-            data-tooltip="{{@root.t.showHint}}" aria-label="{{@root.t.show}}: {{name}}">{{@root.t.show}}</button>{{/unless}}
+          {{#if canShow}}<button type="button" data-action="editorShow" data-key="{{uuid}}"
+            data-tooltip="{{@root.t.showHint}}" aria-label="{{@root.t.show}}: {{name}}">{{@root.t.show}}</button>{{/if}}
           <button type="button" data-action="editorUnlist" data-list="handouts" data-key="{{uuid}}"
             data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button></li>
         {{/each}}

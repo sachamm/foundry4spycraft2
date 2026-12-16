@@ -212,6 +212,8 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       uuid,
       name: docs[uuid] ?? loc`handout deleted`,
       missing: !(uuid in docs),
+      // Shown to players one page at a time: a whole journal may hold pages that are the GC's alone.
+      canShow: uuid in docs && uuid.includes(".JournalEntryPage."),
       shown: shown[uuid] ?? ""
     })),
     notes: {

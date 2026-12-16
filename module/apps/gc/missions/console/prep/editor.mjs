@@ -687,8 +687,11 @@ function editorClass() {
     async show({ page: pageId, key: uuid }) {
       const journal = game.journal.get(this.missionId);
       const doc = pageId ? journal?.pages.get(pageId) : await Promise.resolve(fromUuid(uuid)).catch(() => null);
-      const pages = doc?.pages ? [...doc.pages] : doc ? [doc] : [];
-      if (!pages.length) throw new Refusal(loc`That page is gone.`);
+      if (!doc) throw new Refusal(loc`That page is gone.`);
+      // One page at a time: a whole journal may hold pages that are the GC's alone (its notes, say).
+      if (doc.documentName !== "JournalEntryPage")
+        throw new Refusal(loc`Link the page to show, not the whole journal: a journal may hold the GC's own pages.`);
+      const pages = [doc];
       const { showToPlayers } = await import("../../ownership.mjs"),
         { isWorldMissionJournal } = await import("../../access.mjs");
       let shown = 0;
@@ -704,7 +707,15 @@ function editorClass() {
           const observer = CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER,
             own = Number(page.ownership?.default),
             level = own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT ? Number(page.parent.ownership?.default) : own;
-          if (!(level >= observer)) await page.update({ "ownership.default": observer });
+          if (!(level >= observer)) {
+            // Breaking inheritance keeps every player's higher level from the journal (an owner stays owner).
+            const kept = {};
+            if (own === CONST.DOCUMENT_OWNERSHIP_LEVELS.INHERIT)
+              for (const [id, value] of Object.entries(page.parent.ownership ?? {}))
+                if (id !== "default" && Number(value) > observer && !Object.hasOwn(page.ownership ?? {}, id))
+                  kept[`ownership.${id}`] = Number(value);
+            await page.update({ "ownership.default": observer, ...kept });
+          }
           await game.journal.constructor.show(page, { force: false });
           shown += 1;
         }

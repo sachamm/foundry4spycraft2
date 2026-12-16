@@ -180,14 +180,31 @@ async function addComplicationDialog(missionId, another = false) {
     complicationRefusal(mission)
   );
   if (!input) return null;
+  // Checked again against the mission and qualities as they are now: another GC may have changed them meanwhile.
+  const now = prepWorld(missionId);
+  if (!now) throw new Refusal(loc`That mission's journal is gone.`);
   const added = await runPlanOp("addComplication", {
     journalId: missionId,
     key: newId(),
-    ...complicationArgs(input, mission)
+    ...complicationArgs(input, { record: now.record, season: now.xpSeason ?? now.season })
   });
   if (!input.another) return added;
   if (added) ui.notifications.info(loc`Complication added.`);
   return (await addComplicationDialog(missionId, true)) ?? added;
+}
+
+/**
+ * An Edit dialog's Save: only the fields the GC changed from what the dialog opened with are written, so a field
+ * another GC changed meanwhile keeps that change.
+ */
+async function saveChanges(op, missionId, args, opened, values) {
+  const changes = Object.fromEntries(
+    Object.entries(values).filter(([field, value]) =>
+      typeof value === "boolean" ? value !== !!opened[field] : String(value) !== String(opened[field] ?? "")
+    )
+  );
+  if (!Object.keys(changes).length) return null;
+  return runPlanOp(op, { journalId: missionId, ...args, changes });
 }
 
 /** What this window remembers of the last row removed, for its Undo line. */
@@ -217,15 +234,11 @@ export const SECTIONS = {
         values => (String(values.name ?? "").trim() ? "" : loc`Name the objective.`)
       );
       if (!input) return;
-      await runPlanOp("updateObjective", {
-        journalId: missionId,
-        id: target.dataset.key,
-        changes: {
-          name: input.name,
-          grade: Number(input.grade),
-          critical: !!input.critical,
-          secondary: !!input.secondary
-        }
+      await saveChanges("updateObjective", missionId, { id: target.dataset.key }, row, {
+        name: String(input.name ?? "").trim(),
+        grade: Number(input.grade),
+        critical: !!input.critical,
+        secondary: !!input.secondary
       });
     },
     async prepAddAntagonist(event, target, app) {
@@ -241,10 +254,11 @@ export const SECTIONS = {
         String(values.name ?? "").trim() ? "" : loc`Name the antagonist.`
       );
       if (!input) return;
-      await runPlanOp("updateAntagonist", {
-        journalId: missionId,
-        id: target.dataset.key,
-        changes: { name: input.name, type: input.type, xp: Number(input.xp), full: !!input.full }
+      await saveChanges("updateAntagonist", missionId, { id: target.dataset.key }, row, {
+        name: String(input.name ?? "").trim(),
+        type: input.type,
+        xp: Number(input.xp),
+        full: !!input.full
       });
     },
     async prepAddComplication(event, target, app) {
@@ -266,10 +280,9 @@ export const SECTIONS = {
         values => (String(values.name ?? "").trim() ? "" : loc`Name the complication.`)
       );
       if (!input) return;
-      await runPlanOp("updateComplication", {
-        journalId: missionId,
-        key: target.dataset.key,
-        changes: { name: input.name, xp: Number(input.xp) }
+      await saveChanges("updateComplication", missionId, { key: target.dataset.key }, row, {
+        name: String(input.name ?? "").trim(),
+        xp: Number(input.xp)
       });
     },
     /** A removed row leaves a line with Undo in its section. */
@@ -291,12 +304,22 @@ export const SECTIONS = {
       // another removal took its place meanwhile.
       kept(app).removed = null;
       try {
+        // A campaign quality put back is checked as adding it would be, against the mission as it is now.
+        if (removed.list === "qualities") {
+          const now = prepWorld(removed.missionId);
+          if (!now) throw new Refusal(loc`That mission's journal is gone.`);
+          complicationArgs(
+            { kind: "quality", quality: removed.row?.id },
+            { record: now.record, season: now.xpSeason ?? now.season }
+          );
+        }
         await runPlanOp("restoreRow", {
           journalId: removed.missionId,
           list: removed.list,
           row: removed.row,
           at: removed.at,
-          listings: removed.listings
+          listings: removed.listings,
+          listingAt: removed.listingAt
         });
       } catch (error) {
         kept(app).removed ??= removed;

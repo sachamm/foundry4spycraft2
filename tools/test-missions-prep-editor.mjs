@@ -355,8 +355,8 @@ test("the Intel Phase drops Kind and the XP line and adds the Briefing and hando
   assert.deepEqual(model.kinds, []);
   assert.equal(model.xpLine, "");
   assert.deepEqual(model.handouts, [
-    { uuid: "JournalEntry.h1", name: "Cable from Control", missing: false, shown: "" },
-    { uuid: "JournalEntry.gone", name: "handout deleted", missing: true, shown: "" }
+    { uuid: "JournalEntry.h1", name: "Cable from Control", missing: false, canShow: false, shown: "" },
+    { uuid: "JournalEntry.gone", name: "handout deleted", missing: true, canShow: false, shown: "" }
   ]);
   assert.deepEqual(model.notes, { pageId: "p0", exists: true, canShow: true, shown: "" });
   // A story scene's own notes are the GC's: nothing there is shown to players.
@@ -377,8 +377,14 @@ test("the Intel Phase drops Kind and the XP line and adds the Briefing and hando
   assert.match(html, /data-action="editorShow" data-page="p0"/);
   assert.match(html, /\(shown to players\)/);
   assert.match(html, /Cable from Control <span class="gc-note">\(shown to Mara\)<\/span>/);
-  // A handout that is gone has nothing to show; it can still be removed.
-  assert.equal([...html.matchAll(/data-action="editorShow" data-key="/g)].length, 1);
+  // A whole journal is not shown in one go (it may hold the GC's own pages), and a handout that is gone has nothing
+  // to show; both can still be removed. A page is shown.
+  assert.equal([...html.matchAll(/data-action="editorShow" data-key="/g)].length, 0);
+  const page = "JournalEntry.h1.JournalEntryPage.q1",
+    paged = paperMoon();
+  paged.storyScenes.i.handouts = [page];
+  const pageModel = editorModel(paged, "i", world({ docs: { [page]: "Cable, page one" } }));
+  assert.equal(pageModel.handouts[0].canShow, true);
   assert.equal([...html.matchAll(/data-action="editorUnlist" data-list="handouts"/g)].length, 2);
 });
 

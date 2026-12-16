@@ -391,6 +391,8 @@ function removeRow(current, { list, key } = {}) {
     );
   const inScene = REMOVABLE[list],
     listings = {},
+    // Where each listing stood in its story scene's list, so Undo puts it back in its place.
+    listingAt = {},
     patch = { [list]: rows.filter((candidate, index) => index !== at) };
   if (inScene) {
     const scenes = {};
@@ -402,14 +404,15 @@ function removeRow(current, { list, key } = {}) {
         continue;
       }
       listings[id] = listing;
+      listingAt[id] = before.indexOf(listing);
       scenes[id] = { ...scene, [inScene]: before.filter(other => other !== listing) };
     }
     if (Object.keys(listings).length) patch.storyScenes = scenes;
   }
-  return { record: patch, result: { list, key: entry, row, at, listings } };
+  return { record: patch, result: { list, key: entry, row, at, listings, listingAt } };
 }
 
-function restoreRow(current, { list, row, at = null, listings = {} } = {}) {
+function restoreRow(current, { list, row, at = null, listings = {}, listingAt = {} } = {}) {
   const record = recordOf(current);
   if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not put back into "${list}" here.`);
   if (!row || typeof row !== "object") throw new TypeError("restoreRow needs the removed row.");
@@ -429,8 +432,13 @@ function restoreRow(current, { list, row, at = null, listings = {} } = {}) {
   if (inScene && Object.keys(listings ?? {}).length) {
     const scenes = { ...(record.storyScenes ?? {}) };
     // A story scene removed since then no longer lists it.
-    for (const [id, listing] of Object.entries(listings))
-      if (scenes[id]) scenes[id] = { ...scenes[id], [inScene]: [...(scenes[id][inScene] ?? []), listing] };
+    for (const [id, listing] of Object.entries(listings)) {
+      if (!scenes[id]) continue;
+      const before = scenes[id][inScene] ?? [],
+        spot = Number(listingAt?.[id]),
+        place = Number.isSafeInteger(spot) && spot >= 0 && spot <= before.length ? spot : before.length;
+      scenes[id] = { ...scenes[id], [inScene]: [...before.slice(0, place), listing, ...before.slice(place)] };
+    }
     patch.storyScenes = scenes;
   }
   return { record: patch, result: { list, key } };
