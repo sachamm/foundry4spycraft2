@@ -176,6 +176,10 @@ export function nextStorySceneLines(record, sceneState) {
     endingId ?? "",
     // An End and Resume under the open dialog may have set another count for the story scene being played.
     ending ? `counted=${ending.counted !== false}:closed=${ending.closed === true}` : "",
+    // What the dialog shows of the story scene ending: its name and what its dramatic reward line reads from.
+    endingId
+      ? `${storySceneLabel(record, endingId)}:${record.storyScenes[endingId].kind}:${sceneState?.dramatic === true}:${sceneState?.source ?? ""}:${record.caliber ?? ""}:${record.baseXpOverride ?? ""}:${JSON.stringify(record.qualities ?? [])}`
+      : "",
     ...(endingId
       ? // Everything the closing list shows of a row, so a change to its reward (a promotion, a mark) asks again.
         atStake(record, endingId)
@@ -410,7 +414,10 @@ export function undoNextStorySceneChanges(current, args = {}) {
     mirror: "now",
     pending: {
       then: [
-        { effect: "storySceneRevert", args: { period: args.period ?? null, sceneState: args.sceneState ?? null } },
+        {
+          effect: "storySceneRevert",
+          args: { period: args.period ?? null, sceneState: args.sceneState ?? null, undone: undo.toId ?? null }
+        },
         ...(Number(args.dramaticPaid) > 0
           ? [
               {

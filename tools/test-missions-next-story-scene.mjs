@@ -266,4 +266,9 @@ test("promoting an NPC under the open dialog changes what the GC confirmed", () 
   const promoted = structuredClone(record);
   promoted.antagonists[1] = { ...promoted.antagonists[1], full: true };
   assert.notEqual(digestOf(nextStorySceneLines(promoted, playing)), before);
+  // So does renaming the story scene ending, or a new Caliber for the dramatic reward line.
+  const renamed = structuredClone(record);
+  renamed.storyScenes.a2.title = "Docks at dawn";
+  assert.notEqual(digestOf(nextStorySceneLines(renamed, playing)), before);
+  assert.notEqual(digestOf(nextStorySceneLines({ ...record, caliber: 5 }, playing)), before);
 });
