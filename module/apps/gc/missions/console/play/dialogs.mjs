@@ -188,6 +188,11 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null, me
     const endingPlay = plan.ending
       ? `${missionRun(record)}@${plan.ending.id}@${record.storyScenes?.[plan.ending.id]?.played?.play ?? ""}`
       : null;
+    // Another GC saved a different note meanwhile: the field shows theirs, and the GC's own text stays readable above.
+    if (kept && kept.play === endingPlay && kept.was !== (plan.ending?.happened ?? "") && kept.value.trim())
+      message = [message, loc`Another GC changed What happened. Yours was: "${kept.value.trim()}"`]
+        .filter(Boolean)
+        .join(" ");
     const choices = await consoleDialog("input", {
       window: { title: loc`Next story scene` },
       rejectClose: false,
