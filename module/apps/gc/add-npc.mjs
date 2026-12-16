@@ -439,6 +439,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // A type already on the list is faced once it walks into a fight; Undo takes that mark back with the tokens.
   const rowBefore = !recorded && joined ? antagonistRowFor(actor) : null,
     wasOpen = rowBefore && !rowBefore.encountered ? structuredClone(rowBefore) : null;
+  // What this placing newly Faces in the story scene, for its Undo.
+  const newlyFaced = joined && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
   if (joined) {
     const viaScene = foughtIn
       ? await Promise.resolve(recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor])).catch(
@@ -462,6 +464,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
       ...(wasOpen && antagonistRowFor(actor)?.encountered
         ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: missionEpoch() } }
         : {}),
+      // Its Faced state in the story scene goes too (only while it still reads Faced there).
+      ...(newlyFaced.length ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced } } : {}),
       placedTokens: {
         scene: scene.id,
         ids: tokens.map(token => token.id),

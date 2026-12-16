@@ -334,6 +334,7 @@ export function postUndo(
     addedInfractions = null,
     missionRow = null,
     placedTokens = null,
+    storyFaced = null,
     combatSurprise = null,
     combatTurn = null,
     closeSaves = null,
@@ -375,6 +376,7 @@ export function postUndo(
           addedInfractions,
           missionRow,
           placedTokens,
+          ...(storyFaced ? { storyFaced } : {}),
           combatSurprise,
           combatTurn: combatTurn
             ? { ...combatTurn, after: delayTurnEvidence(game.combats?.get?.(combatTurn.combat)) }
@@ -731,6 +733,13 @@ async function undoRecord(message, record) {
     // A new session has its own pool: the characters are still put back, and the GC is told about the dice.
     await adjustGCDice(record.gcDice, loc`Undo: ${record.label}`).catch(error =>
       ui.notifications.warn(loc`The GC action dice were not given back: ${error.message}`)
+    );
+  }
+  // A placing that Faced its NPC in a story scene (GC Console plan 4.3): that state goes first, while the row is there.
+  if (record.storyFaced && game.user.isGM) {
+    const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
+    await Promise.resolve(fightHandoff.unface?.(record.storyFaced)).catch(error =>
+      ui.notifications.warn(loc`The Faced state was not put back: ${error.message}`)
     );
   }
   // A promotion's antagonist row goes back to what it was; the rest of the mission's list is left alone.
