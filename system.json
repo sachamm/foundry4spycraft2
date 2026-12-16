@@ -26,6 +26,7 @@
     "styles/sheet-item.css",
     "styles/gc-console.css",
     "styles/gc-missions-shell.css",
+    "styles/gc-missions-start.css",
     "styles/gc-missions-campaign.css",
     "styles/gc-missions-prep.css",
     "styles/gc-missions-guide.css",
