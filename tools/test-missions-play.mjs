@@ -27,6 +27,9 @@ const T = Object.fromEntries(
   [
     "activate",
     "activateHint",
+    "add",
+    "addHappened",
+    "addHappenedKind",
     "addNpc",
     "adjustPool",
     "ask",
@@ -113,10 +116,19 @@ test("the panel of an Active mission: title, map, tokens, At stake within the ro
   assert.equal(panel.notPlaced, "Not placed: The Notary");
   assert.equal(panel.next.label, "Next story scene: Cellar (3)");
   assert.equal(panel.stake.all, "All at stake (6)");
-  // Six rows, three flexible rows left after What happened and Not placed: two shown and "+4 more".
+  // Six rows, two flexible rows left after What happened, the quick-add and Not placed: one shown and "+5 more".
   assert.deepEqual(panel.happened, { sceneId: "a2", value: "", run: ":", play: "" });
-  assert.equal(panel.stake.rows.length, FLEXIBLE_ROWS - 3);
-  assert.equal(panel.stake.more, "+4 more");
+  assert.equal(panel.addHappened.sceneId, "a2");
+  assert.deepEqual(
+    panel.addHappened.kinds.map(kind => [kind.value, kind.chosen]),
+    [
+      ["objective", true],
+      ["antagonist", false],
+      ["complication", false]
+    ]
+  );
+  assert.equal(panel.stake.rows.length, FLEXIBLE_ROWS - 4);
+  assert.equal(panel.stake.more, "+5 more");
   const alarm = allAtStake(mission(), "a2").find(row => row.key === "sec1");
   assert.equal(alarm.label, "Alarm grid, security: Counted. Choose Overcome, Bypassed or Not here");
   const open = panel.stake.rows[0].choices[0];
@@ -129,6 +141,16 @@ test("the panel of an Active mission: title, map, tokens, At stake within the ro
   // One click acts; Choose… beside it opens the dialog.
   assert.match(html, /data-action="chooseNextStoryScene"/);
   assert.match(html, /name="storySceneNote" data-sc2-enter-own data-scene-id="a2"/);
+  // "+ Add what happened here": the kind, the line (its own Enter) and Add.
+  assert.match(html, /<option value="objective" selected>/);
+  assert.match(html, /name="addHappened" data-sc2-enter-own data-scene-id="a2"/);
+  assert.match(html, /data-action="addHappenedHere"/);
+  // The kind remembered on this client is the one chosen, with its example.
+  const npc = playPanel(mission(), world({ happenedKind: "antagonist" })).addHappened;
+  assert.equal(npc.kinds.find(kind => kind.chosen).value, "antagonist");
+  assert.equal(npc.placeholder, "For example: Kray 300");
+  // Ended: no quick-add.
+  assert.equal(playPanel(mission({ state: "ended", active: false, ended: true }), world()).addHappened, undefined);
 });
 
 test("fewer rows than the budget are all shown; events and the last story scene take a row each", () => {

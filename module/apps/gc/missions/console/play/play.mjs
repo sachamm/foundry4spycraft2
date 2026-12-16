@@ -35,6 +35,8 @@ import {
 } from "../registry.mjs";
 import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
+import { rememberChoice, rememberedChoice } from "../../choices.mjs";
+import { HAPPENED_HINTS } from "./play-view.mjs";
 import { allAtStake, playPanel } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
@@ -213,6 +215,9 @@ const labels = () => ({
   chooseHint: loc`Choose the next story scene, what counted, the map and the clock`,
   happened: loc`What happened`,
   happenedHint: loc`Optional: a line for the record`,
+  addHappened: loc`Add what happened here`,
+  addHappenedKind: loc`Kind of row to add`,
+  add: loc`Add`,
   viewMap: loc`View`,
   activate: loc`Activate for players`,
   activateHint: loc`Shows this map to every player`,
@@ -280,7 +285,8 @@ async function prepare(shell) {
     onMap: record ? tokensOnMap(record) : null,
     notPlaced: record && scene ? notPlaced(record, scene) : [],
     handouts: scene?.kind === "intel" ? handoutsOf(scene) : [],
-    hasNotes: !!scene?.notesPageId
+    hasNotes: !!scene?.notesPageId,
+    happenedKind: rememberedChoice("addHappened", "kind", "objective")
   });
   const running = (today.conflicts ?? []).filter(row => !row.winner).length;
   // A map made active that another story scene lists (4.6); nothing shows during a fight.
@@ -606,6 +612,56 @@ function conflictRefused(theirs) {
   return false;
 }
 
+/** Lines on their way, so a second Enter on the same text while the first is written adds nothing. */
+const addingHappened = new Set();
+
+/**
+ * "+ Add what happened here" (plan 19.3): the typed line becomes a row of the mission, listed in the story scene being
+ * played and counted there (Done, Faced here, Overcome), in one write. The field is cleared at once and given back if
+ * the write is refused; the kind chosen is remembered on this client.
+ */
+async function addHappenedHere(target) {
+  const line = target?.closest?.(".gc-play-add-happened");
+  const input = line?.querySelector?.('input[name="addHappened"]'),
+    select = line?.querySelector?.('select[name="addHappenedKind"]');
+  if (!input || !select) return null;
+  const text = input.value.trim();
+  if (!text) {
+    input.focus();
+    return refuse(loc`Type what happened first.`);
+  }
+  const { sceneId, run, play } = input.dataset,
+    kind = select.value,
+    pending = `${run}\n${sceneId}\n${play}\n${kind}\n${text}`;
+  if (addingHappened.has(pending)) return null;
+  addingHappened.add(pending);
+  input.value = "";
+  try {
+    const result = await missionOp("addHappenedHere", {
+      kind,
+      text,
+      id: foundry.utils.randomID(16),
+      sceneId,
+      run,
+      play
+    });
+    if (!result.ok) {
+      // Given back when nothing newer was typed; the refusal says why.
+      if (input.isConnected && !input.value.trim()) input.value = text;
+      return refuse(result.message ?? loc`That row could not be added.`);
+    }
+    const added = result.result ?? {};
+    ui.notifications.info(
+      added.noXp
+        ? loc`Added ${added.name}, counted here. It has no XP yet: set it in Prep.`
+        : loc`Added ${added.name}, counted here.`
+    );
+    return result;
+  } finally {
+    addingHappened.delete(pending);
+  }
+}
+
 registerConsoleView("play", {
   template: `${TEMPLATES}/play.hbs`,
   prepare,
@@ -620,6 +676,7 @@ registerConsoleView("play", {
     // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
     nextStoryScene: (event, target) => goOnToNextStoryScene(target),
     chooseNextStoryScene: () => goToNextStoryScene(),
+    addHappenedHere: (event, target) => addHappenedHere(target),
     // The last line's End mission: What happened is saved first (a refused save stops it, the text kept on the line),
     // then the End mission action, which the Wrap-up view owns.
     endMissionFromPlay: async (event, target, app) => {
@@ -713,6 +770,19 @@ registerConsoleView("play", {
       event.preventDefault();
       event.stopPropagation();
       saveNote(draftFrom(input, { accept: true }));
+    });
+    // The quick-add keeps its own Enter (adds the line); the kind chosen is kept on this client, with its example.
+    const quick = element.querySelector?.('input[name="addHappened"]'),
+      kindField = element.querySelector?.('select[name="addHappenedKind"]');
+    quick?.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      addHappenedHere(quick);
+    });
+    kindField?.addEventListener("change", () => {
+      if (quick) quick.placeholder = HAPPENED_HINTS[kindField.value]?.() ?? quick.placeholder;
+      rememberChoice("addHappened", "kind", kindField.value);
     });
   },
   find: () => [
