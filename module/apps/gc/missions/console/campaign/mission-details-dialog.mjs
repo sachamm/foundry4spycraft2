@@ -39,11 +39,14 @@ export function missionDetailsContext(world, mission, { field = "name", uid = "m
     notes = detailsNotes(mission.record, {
       seasonInForce: seasonInForce(world.seasons, world.campaign)?.name ?? null,
       isSetting: !!world.settingId && world.settingId === mission.id,
+      name: mission.name,
       owing: Array.isArray(mission.owing) ? mission.owing.map(id => callName(world.agents, id)) : null
     }),
     at = DETAIL_FIELDS.includes(field) ? field : "name";
+  const context = newMissionContext(world, uid, values);
   return {
-    ...newMissionContext(world, uid, values),
+    ...context,
+    adjustOpen: context.adjustOpen || at === "threat",
     // In play the line names the level Start fixed (or the GC set since), not the team's sum.
     ...(notes.threatFixed && notes.threatLevel !== "" ? { threat: loc`${notes.threatLevel}, fixed at Start.` } : {}),
     first: { [at]: true },

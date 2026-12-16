@@ -1449,32 +1449,36 @@ test("notes on a copy go first on its GC notes page, which is made private whate
 
 test("Planned again is refused when an agent comes to owe while the GC is answering the confirm", async () => {
   // The dialog's module loads the write path, which reads Foundry's id maker at load.
-  globalThis.foundry ??= {};
-  globalThis.foundry.utils ??= { randomID: () => "id" };
-  const { setStateByHandAsked } =
-    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
-  let owing = [],
-    sent = 0;
-  const world = () => ({
-    missions: [{ id: "cl", name: "Cold Lantern", owing }],
-    agents: [{ id: "g", name: "Gannet" }]
-  });
-  const confirm = async () => {
-    owing = ["g"];
-    return true;
-  };
-  const run = async () => (sent++, { ok: true });
-  await assert.rejects(
-    () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
-    /Gannet has not settled Cold Lantern/
-  );
-  assert.equal(sent, 0);
-  owing = [];
-  assert.equal(
-    await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
-    true
-  );
-  assert.equal(sent, 1);
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    let owing = [],
+      sent = 0;
+    const world = () => ({
+      missions: [{ id: "cl", name: "Cold Lantern", owing }],
+      agents: [{ id: "g", name: "Gannet" }]
+    });
+    const confirm = async () => {
+      owing = ["g"];
+      return true;
+    };
+    const run = async () => (sent++, { ok: true });
+    await assert.rejects(
+      () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
+      /Gannet has not settled Cold Lantern/
+    );
+    assert.equal(sent, 0);
+    owing = [];
+    assert.equal(
+      await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
+      true
+    );
+    assert.equal(sent, 1);
+  } finally {
+    globalThis.foundry = saved;
+  }
 });
 
 test("Planned again goes before the edited fields; Mark as filed after them", () => {
@@ -1490,25 +1494,29 @@ test("rewards that could not be read keep a Filed mission filed; the reset refus
   const notes = detailsNotes(filed, { owing: null });
   assert.equal(notes.stateOptions, null);
   assert.match(notes.stateLine, /could not be read/);
-  globalThis.foundry ??= {};
-  globalThis.foundry.utils ??= { randomID: () => "id" };
-  const { setStateByHandAsked } =
-    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
-  const go = world =>
-    setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
-      world: () => world,
-      confirm: async () => true,
-      run: async () => assert.fail("nothing is sent")
-    });
-  await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
-  await assert.rejects(
-    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
-    /could not be read/
-  );
-  await assert.rejects(
-    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
-    /journal is gone/
-  );
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    const go = world =>
+      setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
+        world: () => world,
+        confirm: async () => true,
+        run: async () => assert.fail("nothing is sent")
+      });
+    await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
+    await assert.rejects(
+      () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
+      /could not be read/
+    );
+    await assert.rejects(
+      () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
+      /journal is gone/
+    );
+  } finally {
+    globalThis.foundry = saved;
+  }
 });
 
 test("Agents lists the next team first, with standing, a burned or targeted chip and missions played", async () => {
@@ -1593,4 +1601,26 @@ test("Make it Planned again waits while an agent still owes for the mission", ()
   assert.equal(owed.stateLine, "Gannet has not settled Cold Lantern: settle or answer Won't settle first.");
   assert.match(detailsNotes(filed, { owing: ["Gannet", "Tinker"] }).stateLine, /^Gannet, Tinker have not settled/);
   assert.equal(detailsNotes(filed).stateOptions.length, 2);
+});
+
+test("a fixed Threat Level opens the adjust fold, once; the owing line names the mission as renamed", () => {
+  const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
+  const html = draw(
+    DIALOG,
+    newMissionContext(world, "u1", { ...detailsValues(PAPER_MOON, "Paper Moon"), threatAdjust: 1, threatOverride: 7 })
+  );
+  assert.equal((html.match(/<details open><summary>/g) ?? []).length, 1);
+  const filed = record({ ...PAPER_MOON, state: "filed", periodKey: "p1", name: "Old name" });
+  assert.match(detailsNotes(filed, { owing: ["Gannet"], name: "New name" }).stateLine, /not settled New name/);
+});
+
+test("a Threat Level typed for a mission in play is saved; an emptied one keeps Start's", () => {
+  const playing = record({ ...PAPER_MOON, state: "active", threatLevel: 5 });
+  const form = detailsValues(playing, "Paper Moon");
+  assert.deepEqual(detailsChanges(playing, "Paper Moon", { ...form, threatLevel: "9" }), { threatLevel: 9 });
+  assert.deepEqual(detailsChanges(playing, "Paper Moon", { ...form, threatLevel: "" }), {});
+  assert.equal(
+    updateMissionDetails(detailsCurrent(playing), { journalId: "pm", changes: { threatLevel: 9 } }).record.threatLevel,
+    9
+  );
 });

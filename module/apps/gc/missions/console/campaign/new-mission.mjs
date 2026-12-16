@@ -158,6 +158,8 @@ export function newMissionModel(world = {}, initial = null) {
       return { value: String(value), label: value > 0 ? `+${value}` : String(value), selected: value === adjust };
     }),
     adjusted: adjust !== 0,
+    // Open when a shift or a fixed level is set, so what makes the line is in view.
+    adjustOpen: adjust !== 0 || whole(initial?.threatOverride, 1, 20) !== null,
     // A Threat Level the GC fixed by hand shows as the change handler shows it.
     threat:
       whole(initial?.threatOverride, 1, 20) !== null
