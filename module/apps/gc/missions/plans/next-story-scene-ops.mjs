@@ -35,7 +35,6 @@ import {
 } from "../../../../services/periods.mjs";
 import { gcDiceStatus, reviewUndoGCDice, spendGCDiceOnce } from "../../../../services/gc-dice.mjs";
 import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
-import { missionsNextEnabled } from "../gate.mjs";
 import { damageSaveState } from "../../npc-damage-save.mjs";
 import { npcIsSpecial } from "../../../../rules/gc/npc-state.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
@@ -160,7 +159,7 @@ async function runMissionUndo(message) {
 /** The Undo button on a mission note (the `renderChatMessageHTML` hook). */
 function renderMissionUndo(message, html) {
   const note = message.flags?.[SYSTEM]?.missionUndo;
-  if (!note || !game.user?.isGM || !missionsNextEnabled() || !trustedUndo(message, note)) return;
+  if (!note || !game.user?.isGM || !trustedUndo(message, note)) return;
   const row = document.createElement("div");
   row.className = "spycraft2 roll-controls";
   if (note.done) {
@@ -550,7 +549,7 @@ export async function noteScriptedDramatic() {
   return result.ok ? result : refuse(result.message ?? loc`The dramatic story scene could not be marked as run.`);
 }
 
-/** The chat hook for mission Undo notes. Called once in `init`; it returns at once while the switch is off. */
+/** The chat hook for mission Undo notes. Called once in `init`. */
 export function registerStorySceneOps() {
   Hooks.on("renderChatMessageHTML", renderMissionUndo);
 }

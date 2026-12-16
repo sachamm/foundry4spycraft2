@@ -487,19 +487,14 @@ test("a reorder stops at the ends, and a letter jumps to the next row by name, w
   assert.equal(letterJump(names, 0, "z"), -1);
 });
 
-test("the new shortcuts are registered only while the switch is on: Alt+Shift+N and four unbound view keys, GC only", () => {
+test("the console's shortcuts: Alt+Shift+N and four unbound view keys, GC only", () => {
   const before = { game: globalThis.game, ui: globalThis.ui };
   const made = [];
-  let on = false;
   globalThis.game = {
     user: { isGM: true },
-    settings: { get: (scope, key) => (key === "missionsNext" ? on : undefined) },
     keybindings: { register: (scope, id, config) => made.push({ scope, id, ...config }) }
   };
   try {
-    assert.deepEqual(registerConsoleKeybindings(), []);
-    assert.equal(made.length, 0);
-    on = true;
     assert.deepEqual(registerConsoleKeybindings(), [
       "nextStoryScene",
       "consoleCampaign",

@@ -24,7 +24,6 @@
  */
 import { loc } from "../../../i18n.mjs";
 import { readSetting } from "../../../settings.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { missionOp, registerMissionOp } from "./ops.mjs";
 import {
   createSeason,
@@ -187,12 +186,12 @@ export async function seasonOp(name, args = {}, { postUndo = null, run = mission
 
 /**
  * Give a world its first season when it has none (or put the first in force when none is), on the lead GC's client
- * only and only while the new missions code is switched on. Runs once the world is ready.
+ * only. Runs once the world is ready.
  * @returns {Promise<object|null>} the write path's answer, or null when nothing was missing or this client does not act
  */
 export async function ensureSeasons({ run = missionOp } = {}) {
   const game = globalThis.game;
-  if (!missionsNextEnabled() || !game?.user?.isGM || game.users?.activeGM !== game.user) return null;
+  if (!game?.user?.isGM || game.users?.activeGM !== game.user) return null;
   const id = foundry.utils.randomID(),
     campaign = { qualities: [], ...(readSetting("campaign", {}) ?? {}) },
     missing = ensureFirstSeason({ seasons: getSeasons(), campaign }, { id });

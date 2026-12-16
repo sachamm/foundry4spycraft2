@@ -291,7 +291,7 @@ const sections = (change = {}) => {
 test("the sections: a count, the XP of their rows, tags and where each row is listed", () => {
   const { objectives, antagonists, complications, more } = sections({ open: { antagonists: true } });
   assert.equal(objectives.summary, "Objectives (3)");
-  assert.equal(objectives.xp, "150 XP");
+  assert.equal(objectives.xp, "225 XP", "Photograph the ledger counts in both its story scenes");
   assert.equal(objectives.open, false);
   assert.deepEqual(
     objectives.rows.map(row => [row.name, row.detail, row.tags, row.where, row.unlisted]),
@@ -506,7 +506,7 @@ test("Prep draws the three sections and More, every button named and found again
   const lower = html.slice(html.indexOf('data-section="objectives"'));
   assert.match(
     lower,
-    /data-section="objectives" open>\s*<summary><span class="gc-section-title">Objectives \(3\)<\/span><span class="gc-note">150 XP<\/span><\/summary>/
+    /data-section="objectives" open>\s*<summary><span class="gc-section-title">Objectives \(3\)<\/span><span class="gc-note">225 XP<\/span><\/summary>/
   );
   assert.match(lower, /data-section="antagonists">/);
   assert.match(

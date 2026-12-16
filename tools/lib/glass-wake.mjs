@@ -1,7 +1,7 @@
 import { computeNpcProfile, defaultNpcProfile } from "../../module/rules/npcs.mjs";
 import { defaultMission } from "../../module/rules/gc/mission.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/missions/record.mjs";
-import { configureGlassWakeMission, openGlassWakeMission } from "./glass-wake-setup.mjs";
+import { openGlassWakeMission } from "./glass-wake-setup.mjs";
 
 /** Assemble original scenario content around the current sample actors and maps, never a saved world. */
 export function buildGlassWake(data, packs, { stats }) {
@@ -148,11 +148,6 @@ export function buildGlassWake(data, packs, { stats }) {
   });
   if (mission.team.some(id => !actors.some(actor => actor._id === id && actor.type === "agent")))
     throw new Error("Glass Wake: the mission team must use imported agents");
-  const setup = {
-    mission,
-    emptyMission: defaultMission(),
-    participants: data.actors.map((spec, index) => ({ id: spec._id, key: spec.key, type: actors[index].type }))
-  };
   const journals = [
     ...data.journals.map(spec => ({
       _id: spec._id,
@@ -194,7 +189,7 @@ export function buildGlassWake(data, packs, { stats }) {
         img: "icons/svg/book.svg",
         folder: folder("Mission Setup"),
         ownership: { default: 0 },
-        command: `const legacy = ${configureGlassWakeMission.toString()};\nawait (${openGlassWakeMission.toString()})(${JSON.stringify({ ...setup, missionJournalId: data.missionJournal._id })}, legacy);`,
+        command: `await (${openGlassWakeMission.toString()})(${JSON.stringify({ missionJournalId: data.missionJournal._id })});`,
         _stats: stats
       }
     ],

@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /**
- * Where a fight hands the mission its news while `spycraft2.missionsNext` is on (docs/design/gc-console.md 4.3 "A
+ * Where a fight hands the mission its news (docs/design/gc-console.md 4.3 "A
  * fight marks faced"; workstream M, #487). The combat code imports only this file, which imports nothing, so the
  * fight never depends on the new console; `plans/next-story-scene-ops.mjs` fills the two functions in.
  *

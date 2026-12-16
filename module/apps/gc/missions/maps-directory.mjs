@@ -1,8 +1,7 @@
 /**
  * The Scenes directory for a GC (docs/design/gc-console.md 4.5): badges that say which mission and story scene use
  * a map, and the map menu's entries. Added by hooks; the directory's own behaviour is unchanged. Also the Actor
- * directory's "Missions using this NPC". Everything returns at once while `spycraft2.missionsNext` is off or for a
- * player.
+ * directory's "Missions using this NPC". Everything returns at once for a player.
  *
  * "Go to Cellar (3) here…" opens Next story scene, which the Play view owns: it supplies the opener with
  * `setGoToStoryScene(fn)`; until then the entry is not offered.
@@ -16,7 +15,6 @@ import { loc } from "../../../i18n.mjs";
 import { esc } from "../../../html.mjs";
 import { fieldsMarkup, raw } from "../../dialog-kit.mjs";
 import { systemDialog } from "../../dialog-theme.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { missionRecordOf } from "./access.mjs";
 import { missionOp } from "./ops.mjs";
 import { linkChoices, mapBadges, mapUses, missionsUsingActor, missionsUsingMap, sceneMenu } from "./maps-core.mjs";
@@ -26,7 +24,7 @@ const SYSTEM = "spycraft2";
 /** The one class our nodes in the directory carry; a redraw removes them first. */
 export const BADGES_CLASS = "sc2-map-badges";
 
-const active = () => missionsNextEnabled() && game.user?.isGM === true;
+const active = () => game.user?.isGM === true;
 const elementOf = target => (target instanceof HTMLElement ? target : (target?.[0] ?? null));
 const entryId = target => {
   const element = elementOf(target)?.closest?.("[data-entry-id], [data-document-id]");
@@ -354,8 +352,6 @@ export function registerMissionMapsDirectory() {
   const settingChanged = setting => {
     // usagePeriods: a new scene usage period ends the story scene being played ("now").
     if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`, `${SYSTEM}.usagePeriods`].includes(setting?.key)) refreshBadges();
-    // Switching the new missions on or off draws or clears every badge.
-    else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) renderScenes();
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);

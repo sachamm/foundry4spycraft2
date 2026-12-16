@@ -4,8 +4,7 @@
 
 /**
  * The Play view of the new GC Console (docs/design/gc-console.md 6.6 and 6.7; workstream M, #487): the story scene
- * panel with At stake, Next story scene, and today's Play tools under them. Registered with the shell at load; the
- * shell only runs while `spycraft2.missionsNext` is on.
+ * panel with At stake, Next story scene, and today's Play tools under them. Registered with the shell at load.
  *
  * The tools under the panel (checks, the Combat section, GC dice, Dramatic Conflicts, the clock and the reference
  * tables) are the ones the console kept from before the switch-over: their handlers are `console-actions.mjs`, and the
@@ -20,7 +19,6 @@ import { installResolutionGuide } from "../../../../resolution-guide.mjs";
 import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar } from "../../../console-view.mjs";
 import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
-import { missionsNextEnabled } from "../../gate.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { countHereState, missionRun, shownKey, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
@@ -868,7 +866,7 @@ export function registerPlayView() {
   setGoToStoryScene(goToStorySceneFromMap);
   // 4.6: a newly active map that another story scene lists is offered on the panel's Map row. Nothing moves.
   Hooks.on("updateScene", (scene, changes) => {
-    if (changes?.active !== true || !game.user?.isGM || !missionsNextEnabled()) return;
+    if (changes?.active !== true || !game.user?.isGM) return;
     const { record, sceneState } = playing();
     offered =
       record && mapOffer(record, sceneState, scene.id)
@@ -878,14 +876,13 @@ export function registerPlayView() {
   });
   // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.
   const mapChanged = foundry.utils.debounce(() => {
-    if (game.user?.isGM && missionsNextEnabled() && ui.gc?.rendered) ui.gc.render();
+    if (game.user?.isGM && ui.gc?.rendered) ui.gc.render();
   }, 100);
   for (const hook of ["canvasReady", "createToken", "deleteToken"]) Hooks.on(hook, mapChanged);
   Hooks.on("updateToken", (token, changes) => {
     if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
   });
   Hooks.once("setup", () => {
-    if (!missionsNextEnabled()) return;
     loadTemplates([
       `${TEMPLATES}/play.hbs`,
       `${TEMPLATES}/stake-rows.hbs`,

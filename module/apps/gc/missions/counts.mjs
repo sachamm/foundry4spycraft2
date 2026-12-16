@@ -230,22 +230,9 @@ export function withMissionCounts(record) {
 }
 
 /**
- * The hidden world setting that keeps the new missions code dark, read without importing Foundry so this file
- * stays loadable in Node. False outside Foundry and before the setting is registered.
- */
-function gateOpen() {
-  try {
-    return globalThis.game?.settings?.get?.("spycraft2", "missionsNext") === true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The counts source `missionBaseXP` is given (`setMissionCountsSource`): the record with its derived counts while
- * the hidden setting is on, else the record untouched. A planned total uses the plan's counts whatever the state.
+ * The counts source `missionBaseXP` is given (`setMissionCountsSource`): the record with its derived counts. A
+ * planned total uses the plan's counts whatever the state.
  */
 export function engineCounts(mission, { planned = false } = {}) {
-  if (!gateOpen()) return mission;
   return withMissionCounts(planned && mission ? { ...mission, state: "planned" } : mission);
 }

@@ -23,7 +23,6 @@ import { getMission, missionXP, teamActors } from "../../../state.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionState } from "../../record.mjs";
 import { gcSay } from "../../../ui.mjs";
-import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
 import { recordXP } from "../../plans/end.mjs";
@@ -132,7 +131,7 @@ const OUT_OF_DATE = () => loc`This report is out of date; settle from Wrap-up.`;
 export async function settleFromCard(actorId, report = {}) {
   const actor = game.actors?.get(actorId);
   if (!actor) return refuse(loc`That agent no longer exists.`);
-  if (!missionsNextEnabled() || !cardCurrent(report)) return refuse(OUT_OF_DATE());
+  if (!cardCurrent(report)) return refuse(OUT_OF_DATE());
   // Only an agent on that mission's team.
   const record = missionRecordOf(game.journal?.get(report.journalId));
   if (!(record?.team ?? []).includes(actorId)) return refuse(loc`That agent was not on this mission.`);
@@ -170,7 +169,7 @@ function drawButton(button, actor, report) {
 /** The buttons on a rendered report card (the `renderChatMessageHTML` hook). */
 function renderReportCard(message, html) {
   const report = message.flags?.[SYSTEM]?.missionReport;
-  if (!report || !missionsNextEnabled()) return;
+  if (!report) return;
   for (const button of html.querySelectorAll?.("[data-sc2-settle]") ?? []) {
     const actor = game.actors?.get(button.dataset.sc2Settle);
     // Only the agent's owners and the GCs see its button.
@@ -212,7 +211,7 @@ registerRelay("missionSettle", {
     const actor = game.actors?.get(actorId);
     if (!actor?.testUserPermission?.(user, "OWNER")) throw new Refusal(loc`Only an owner of that agent can ask.`);
     // Checked here too, so a player is told at once; the GC's prompt checks them again (`settleFromCard`).
-    if (!missionsNextEnabled() || !cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
+    if (!cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
     const record = missionRecordOf(game.journal?.get(journalId));
     if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
     if (record.settleWaived?.[actorId]) throw new Refusal(loc`The GC marked that agent Won't settle for this mission.`);
@@ -228,7 +227,6 @@ Hooks.on("renderChatMessageHTML", renderReportCard);
  * player's request returns before the GC settles, and the settlement then lands as an actor update.
  */
 function refreshReportCards() {
-  if (!missionsNextEnabled()) return;
   for (const button of document.querySelectorAll?.("[data-sc2-settle]") ?? []) {
     const id = button.closest("[data-message-id]")?.dataset?.messageId,
       report = game.messages?.get(id)?.flags?.[SYSTEM]?.missionReport,

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 /* "Treat as a filed mission…" bound to Foundry (module/apps/gc/missions/treat-as-filed.mjs), against a stand-in. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
 const hooks = {};
-const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
+const settings = { mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
 const collection = () => {
   const map = new Map();
   return Object.assign(map, { [Symbol.iterator]: () => map.values() });
@@ -162,23 +162,22 @@ const menu = () => {
   return entries;
 };
 
-/** Each test starts from the same world: a plain note and Paper Moon played first, with the switch off. */
+/** Each test starts from the same world: a plain note and Paper Moon played first. */
 function fixtures() {
   journals.clear();
-  [settings.missionsNext, settings.mission, confirmAnswer, whileAsking] = [false, {}, true, null];
+  [settings.mission, confirmAnswer, whileAsking] = [{}, true, null];
+  users.get("ana").isGM = true;
   journalDoc("note", "Cold Lantern", null, 20);
   journalDoc("pm", "Paper Moon", { ...completeMissionRecord({ name: "Paper Moon" }), playedOrder: 1 });
 }
 
-test("the Journal menu offers the entry for a plain world journal only, and only with the switch on", () => {
+test("the Journal menu offers the entry for a plain world journal only", () => {
   fixtures();
   const others = [];
   hooks.getJournalEntryContextOptions.forEach(fn => fn({}, others));
   assert.deepEqual(others, [], "only the Journal directory gets the entry");
   const [entry] = menu();
   assert.equal(entry.name, "Treat as a filed mission…");
-  assert.equal(Boolean(entry.condition(target("note"))), false, "switch off");
-  settings.missionsNext = true;
   assert.equal(Boolean(entry.condition(target("note"))), true);
   assert.equal(Boolean(entry.condition(target("pm"))), false, "already a mission");
   assert.equal(Boolean(entry.condition(target("gone"))), false);
@@ -186,7 +185,6 @@ test("the Journal menu offers the entry for a plain world journal only, and only
 
 test("treating an entry as filed asks once, then gives it a filed record placed in the played order", async () => {
   fixtures();
-  settings.missionsNext = true;
   confirmAnswer = false;
   assert.equal(await filed.treatAsFiled("note"), false);
   assert.equal(recordOf("note"), null, "Cancel changes nothing");
@@ -220,7 +218,6 @@ test("pages players could read through the entry stay readable when the summary'
   users.set("pia", { id: "pia", active: true, isGM: false, name: "Pia" });
   try {
     fixtures();
-    settings.missionsNext = true;
     const entry = journalDoc("brief", "Old briefing", null, 30);
     entry.ownership = { default: 2 };
     entry.pages.push({ id: "text1", type: "text", name: "Briefing", ownership: { default: -1 } });
@@ -237,7 +234,6 @@ test("pages players could read through the entry stay readable when the summary'
 
 test("a refused filing gives inheriting pages back their inheritance, unless they were changed meanwhile", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("brief", "Old briefing", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push(
@@ -245,7 +241,7 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
     { id: "changed", type: "text", name: "Map notes", ownership: { default: -1 } },
     { id: "added", type: "text", name: "Contacts", ownership: { default: -1 } }
   );
-  // Right after the pages are settled another GC changes two of them and the feature is switched off, so the
+  // Right after the pages are settled another GC changes two of them and this user stops being a GC, so the
   // operation is refused before it runs.
   const updatePages = entry.updateEmbeddedDocuments.bind(entry);
   entry.updateEmbeddedDocuments = async (name, updates, options) => {
@@ -253,7 +249,7 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
     if (options?.recursive === false) return;
     entry.pages.find(page => page.id === "changed").ownership = { default: 0 };
     entry.pages.find(page => page.id === "added").ownership.pia = 0;
-    settings.missionsNext = false;
+    users.get("ana").isGM = false;
   };
   try {
     assert.equal(await filed.treatAsFiled("brief"), false);
@@ -272,7 +268,6 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
 
 test("a filing whose write failed keeps the settled pages, as the repair may still finish it", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("brief", "Old briefing", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push({ id: "keep", type: "text", name: "Briefing", ownership: { default: -1 } });
@@ -291,7 +286,6 @@ test("a filing whose write failed keeps the settled pages, as the repair may sti
 
 test("the entry's own ownership is not changed before the record is written", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("gc", "GC notes", null, 30);
   entry.ownership = { default: 0 };
   entry.pages.push(
@@ -301,7 +295,7 @@ test("the entry's own ownership is not changed before the record is written", as
   const updatePages = entry.updateEmbeddedDocuments.bind(entry);
   entry.updateEmbeddedDocuments = async (name, updates, options) => {
     await updatePages(name, updates, options);
-    if (options?.recursive !== false) settings.missionsNext = false;
+    if (options?.recursive !== false) users.get("ana").isGM = false;
   };
   try {
     assert.equal(await filed.treatAsFiled("gc"), false);
@@ -312,13 +306,12 @@ test("the entry's own ownership is not changed before the record is written", as
   assert.deepEqual(entry.pages.find(page => page.id === "notes").ownership, { default: -1 });
 });
 
-test("a switch turned off while the question is open writes nothing", async () => {
+test("a GC who stops being one while the question is open writes nothing", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("late", "Late note", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
-  whileAsking = () => (settings.missionsNext = false);
+  whileAsking = () => (users.get("ana").isGM = false);
   assert.equal(await filed.treatAsFiled("late"), false);
   assert.deepEqual(entry.pages[0].ownership, { default: -1 });
   assert.equal(recordOf("late"), null);
@@ -328,7 +321,6 @@ test("a lone record write that throws leaves nothing pending, so the pages inher
   let reached = false;
   fixtures();
   journals.delete("pm");
-  settings.missionsNext = true;
   const entry = journalDoc("solo", "Solo note", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
@@ -352,7 +344,6 @@ test("a lone record write that throws leaves nothing pending, so the pages inher
 
 test("nothing is filed when a module stops the pages' ownership from being settled", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("stuck", "Stuck note", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
@@ -369,7 +360,6 @@ test("nothing is filed when a module stops the pages' ownership from being settl
 
 test("a refused filing leaves the pages settled while a filing of the same entry is pending", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("twice", "Twice filed", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
@@ -378,7 +368,7 @@ test("a refused filing leaves the pages settled while a filing of the same entry
     await updatePages(name, updates, options);
     // Another GC's filing of this entry is under way, and this one is then refused.
     settings.mission = { pending: { op: "treatAsFiled", journalId: "twice" } };
-    settings.missionsNext = false;
+    users.get("ana").isGM = false;
   };
   try {
     assert.equal(await filed.treatAsFiled("twice"), false);
@@ -390,7 +380,6 @@ test("a refused filing leaves the pages settled while a filing of the same entry
 
 test("nothing is filed when the entry's own levels change while its pages are settled", async () => {
   fixtures();
-  settings.missionsNext = true;
   const entry = journalDoc("revoked", "Revoked note", null, 30);
   entry.ownership = { default: 2 };
   entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
@@ -410,7 +399,6 @@ test("nothing is filed when the entry's own levels change while its pages are se
 
 test("a page update that throws part way gives the changed pages back their inheritance and warns", async () => {
   fixtures();
-  settings.missionsNext = true;
   const warnings = [];
   const warn = ui.notifications.warn;
   ui.notifications.warn = text => warnings.push(text);
@@ -440,8 +428,9 @@ test("a page update that throws part way gives the changed pages back their inhe
   assert.deepEqual(warnings, ["the server dropped the rest"]);
 });
 
-test("the question is not asked while the switch is off", async () => {
+test("the question is not asked of a user who is not a GC", async () => {
   fixtures();
+  users.get("ana").isGM = false;
   const asked = confirms.length;
   assert.equal(await filed.treatAsFiled("note"), false);
   assert.equal(confirms.length, asked);

@@ -2,7 +2,7 @@
  * The Journal directory's "Treat as a filed mission…" (docs/design/gc-console.md 4.5, migration step 6): a plain
  * journal entry, such as an old mission write-up kept outside the "Mission records" folder, becomes a filed mission.
  * Its record is the one migration gives an old filed record (`legacyRecord`), placed among the played missions by
- * `legacyInsertPlan` without reordering the others. Nothing here runs unless `spycraft2.missionsNext` is on.
+ * `legacyInsertPlan` without reordering the others.
  *
  * The rules are in `treat-as-filed-core.mjs`.
  *
@@ -12,7 +12,6 @@
 import { loc } from "../../../i18n.mjs";
 import { systemDialog } from "../../dialog-theme.mjs";
 import { esc } from "../../../html.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { isWorldMissionJournal, missionJournals, missionRecordOf } from "./access.mjs";
 import { treatAsFiledChanges, treatAsFiledLine } from "./treat-as-filed-core.mjs";
 import { missionOp, registerMissionOp } from "./ops.mjs";
@@ -78,7 +77,7 @@ async function rollBack(journal, before, settled) {
 /** The menu entry's action: one question, then the operation, then the entry's pages and ownership as a mission's. */
 export async function treatAsFiled(journalId) {
   const journal = game.journal?.get(journalId);
-  const allowed = () => missionsNextEnabled() && Boolean(game.user?.isGM) && canTreatAsFiled(journal);
+  const allowed = () => Boolean(game.user?.isGM) && canTreatAsFiled(journal);
   if (!allowed()) return false;
   const journals = missionJournals({ deleted: true }).map(entry => ({
     id: entry.id,
@@ -152,8 +151,7 @@ export function journalMenuEntry() {
   return {
     name: loc`Treat as a filed mission…`,
     icon: '<i class="fa-solid fa-box-archive"></i>',
-    condition: target =>
-      missionsNextEnabled() && Boolean(game.user?.isGM) && canTreatAsFiled(game.journal?.get(entryId(target))),
+    condition: target => Boolean(game.user?.isGM) && canTreatAsFiled(game.journal?.get(entryId(target))),
     callback: target => {
       const id = entryId(target);
       if (id)

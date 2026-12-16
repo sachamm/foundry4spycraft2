@@ -279,8 +279,7 @@ export const TODAY_OPS = Object.freeze({
 
 /**
  * The changes an operation makes, applied to plain values the way the write path does: a record patch over the
- * record and a scene-state patch over the scene state, a key patched to undefined removed. For the gate-off path and
- * for tests.
+ * record and a scene-state patch over the scene state, a key patched to undefined removed. For tests.
  */
 export function appliedToday(name, current, args) {
   const def = TODAY_OPS[name];

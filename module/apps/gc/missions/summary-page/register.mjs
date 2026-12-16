@@ -1,8 +1,8 @@
 /**
  * Registers the `mission` page type with Foundry: its data model, icon, sheet and document class. Called once in
- * `init`, always, whatever the missions switch says: a page type with no sheet breaks the whole journal window, so
+ * `init`, always: a page type with no sheet breaks the whole journal window, so
  * the two ship together and never conditionally (design 4.9). The type's label is the language key
- * TYPES.JournalEntryPage.mission. Nothing makes a page of the type while the switch is off.
+ * TYPES.JournalEntryPage.mission.
  */
 import { locKey } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE } from "./constants.mjs";

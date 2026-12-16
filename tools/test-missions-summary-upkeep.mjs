@@ -47,7 +47,7 @@ function journalOf(id, pages, { record = { code: "PM" }, slow = false } = {}) {
   return journal;
 }
 
-async function withWorld(journals, run, { on = true, lead = true } = {}) {
+async function withWorld(journals, run, { lead = true } = {}) {
   const prior = globalThis.game;
   const user = { id: "ana", isGM: true };
   const list = [...journals];
@@ -56,7 +56,7 @@ async function withWorld(journals, run, { on = true, lead = true } = {}) {
     user,
     users: Object.assign([user], { activeGM: lead ? user : { id: "ben" } }),
     journal: list,
-    settings: { get: (scope, key) => (key === "missionsNext" ? on : {}) }
+    settings: { get: () => ({}) }
   };
   try {
     return await run();
@@ -116,12 +116,11 @@ test("two calls for one journal run one after the other, so the second finds not
   });
 });
 
-test("only the lead GC repairs, only with the missions code on, only world journals", async () => {
+test("only the lead GC repairs, only world journals", async () => {
   const journal = journalOf("j1", []);
   assert.equal(await withWorld([journal], () => ensureMissionPage(journal), { lead: false }), null);
-  assert.equal(await withWorld([journal], () => ensureMissionPage(journal), { on: false }), null);
   assert.equal(await withWorld([], () => ensureMissionPage(journal)), null);
-  assert.equal(await withWorld([journal], () => ensureMissionPages(), { on: false }), 0);
+  assert.equal(await withWorld([journal], () => ensureMissionPages(), { lead: false }), 0);
   assert.deepEqual(journal.writes, []);
 });
 

@@ -10,7 +10,7 @@
  *
  * The shapes of an operation, of `current`, of `changes`, of a transition's `pending.then` and steps, and of a
  * result are in `ops-core.mjs`'s header; that file is the engine, tested in Node. This file supplies the world:
- * settings, journals, queries between GCs, timers and notices. Nothing here runs unless `spycraft2.missionsNext` is on.
+ * settings, journals, queries between GCs, timers and notices.
  *
  * Also here: the operations `rename`, `mirror` and `makePlanned`; the dialogs that ask a GC (a step that keeps
  * failing, a lead that does not answer, a stray mission) are in `ops-dialogs.mjs` and are plugged in with
@@ -22,7 +22,6 @@ import { esc } from "../../../html.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { replacementEntry } from "../../../rules/record-patch.mjs";
 import { worldMigrating } from "../../../migrations/index.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import {
   checkedMissionRecord,
   completeMissionRecord,
@@ -136,7 +135,7 @@ const world = {
   get userId() {
     return game.user?.id ?? null;
   },
-  enabled: missionsNextEnabled,
+  enabled: () => true,
   isGM: () => game.user?.isGM === true,
   leadId: () => game.users?.activeGM?.id ?? null,
   userActive: id => game.users?.get(id)?.active === true,
@@ -286,7 +285,7 @@ registerMissionOp("makePlanned", {
 });
 registerMissionOp("mirror", { writes: ["journal"], apply: () => ({ mirror: "now" }) });
 
-/** Queries, hooks and the start-up repair. Called once in `init`; everything returns at once while the switch is off. */
+/** Queries, hooks and the start-up repair. Called once in `init`. */
 export function registerMissionOps() {
   // Foundry hands a query handler the sender as `{ user }`: core's own "dialog" entry in CONFIG.queries, and this
   // system's shipped handlers in gc-relay.mjs, gm-locks.mjs and transactions.mjs, read it the same way.
@@ -294,20 +293,20 @@ export function registerMissionOps() {
   CONFIG.queries[OP_RESULT_QUERY] = (request, context) => engine.handleResult(request, context);
   const quietly = promise => Promise.resolve(promise).catch(error => notify("error", { error }));
   Hooks.once("spycraft2.ready", () => {
-    if (missionsNextEnabled()) quietly(engine.reconcileMissions());
+    quietly(engine.reconcileMissions());
   });
   // Only a GC coming or going can change the lead; a player's reload must not run a repair (and its notices) again.
   Hooks.on("userConnected", user => {
-    if (missionsNextEnabled()) quietly(engine.usersChanged({ gc: user?.isGM === true }));
+    quietly(engine.usersChanged({ gc: user?.isGM === true }));
   });
   const settingChanged = setting => {
-    if (setting?.key === `${SYSTEM}.mission` && missionsNextEnabled()) engine.settingChanged();
+    if (setting?.key === `${SYSTEM}.mission`) engine.settingChanged();
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);
   // Foundry's own Rename: the record's copy of the name follows, by the `rename` operation on the lead.
   Hooks.on("updateJournalEntry", (journal, change, options) => {
-    if (!missionsNextEnabled() || !("name" in (change ?? {})) || options?.[SYSTEM]?.missionOp) return;
+    if (!("name" in (change ?? {})) || options?.[SYSTEM]?.missionOp) return;
     if (game.users?.activeGM?.id !== game.user?.id || !isWorldMissionJournal(journal)) return;
     quietly(engine.missionOp("rename", { journalId: journal.id, name: journal.name }));
   });

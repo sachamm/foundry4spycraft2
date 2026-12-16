@@ -24,7 +24,7 @@ function installWorld({
   failSet = null,
   cancelSet = null
 } = {}) {
-  const stored = { missionsMigration: "", missionsNext: true, ...structuredClone(settings) },
+  const stored = { missionsMigration: "", ...structuredClone(settings) },
     calls = { creates: [], updates: [], folders: [], pages: [], pageUpdates: [], order: [], sets: [], notices: [] };
   const collection = list =>
     Object.assign(list, { get: id => list.find(item => item.id === id), find: list.find.bind(list) });
@@ -334,32 +334,10 @@ test("a setting change a module cancels fails the run, so the mission in play is
   assert.equal(stored.missionsMigration, "failed");
 });
 
-test("a world that stored the hidden switch as off is switched on before anything moves", async () => {
-  const { stored, calls } = installWorld({
-    settings: { missionsNext: false, mission: { name: "Paper Moon", caliber: 3 }, campaign: { qualities: [] } }
-  });
-  await migrateMissions();
-  assert.equal(stored.missionsNext, true);
-  assert.deepEqual(calls.sets[0], ["missionsNext", true]);
-  // With the switch on, the moved plan's journal gets its summary.
-  assert.equal(calls.pages.length, 1);
-});
-
 test("a cancelled status write fails the run, so the schema version stays and the next load runs it again", async () => {
   installWorld({
     settings: { mission: { name: "Cold Lantern", active: true, recordId: "run1" }, campaign: { qualities: [] } },
     cancelSet: "missionsMigration"
   });
   await assert.rejects(migrateMissions(), /settings not written: missionsMigration/);
-});
-
-test("a failure before anything moves still marks the migration failed", async () => {
-  const { stored, calls } = installWorld({
-    settings: { missionsNext: false, mission: { name: "Paper Moon" } },
-    cancelSet: "missionsNext"
-  });
-  await assert.rejects(migrateMissions(), /settings not written: missionsNext/);
-  assert.equal(stored.missionsMigration, "failed");
-  assert.deepEqual(calls.creates, []);
-  assert.equal(calls.notices.at(-1)[0], "error");
 });

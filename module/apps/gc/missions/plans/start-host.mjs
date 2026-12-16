@@ -1,7 +1,7 @@
 /**
  * Start mission in a running world (GC Console plan v17, 4.2, 6.5): the host `start-op.mjs` asks for, read from and
  * written to this world, and the registration of the `start` operation. Everything here is reached only through
- * `missionOp("start", …)`, which answers "off" while the missions switch is off.
+ * `missionOp("start", …)`.
  *
  *  - `startWorld(record)`: what `startPlan` reads from the world beyond the settings.
  *  - `startPreview(journalId, choices)`: the plan and its digest for the Start dialog.

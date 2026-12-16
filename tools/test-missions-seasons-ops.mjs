@@ -226,8 +226,8 @@ test("the Undo note is posted only for a finished operation that has one", async
   assert.equal((await seasonOp("setSeason", {}, { run: answering(done) })).result.undo, undo);
 });
 
-function standInGame(t, { missionsNext = true, lead = true, isGM = true, settings = {} } = {}) {
-  const stored = { missionsNext, ...settings },
+function standInGame(t, { lead = true, isGM = true, settings = {} } = {}) {
+  const stored = { ...settings },
     user = { isGM };
   globalThis.foundry = { utils: { randomID: () => "newSeason" } };
   globalThis.game = {
@@ -265,13 +265,12 @@ test("a season exists but none is in force: the operation is asked for", async t
   assert.equal(calls.length, 1);
 });
 
-test("nothing is asked when the world has its season, the switch is off, or another client leads", async t => {
+test("nothing is asked when the world has its season or another client leads", async t => {
   const { calls, run: ask } = recorder();
   const complete = { seasons: { s1: season("Season 1") }, campaign: { qualities: [], seasonId: "s1" } };
   const empty = { seasons: {}, campaign: { qualities: [] } };
   for (const world of [
     { settings: complete },
-    { settings: empty, missionsNext: false },
     { settings: empty, lead: false },
     { settings: empty, isGM: false, lead: false }
   ]) {
@@ -287,7 +286,7 @@ test("the first season is seen to once the world is ready, not before", async t 
   t.after(() => delete globalThis.Hooks);
   installSeasonOps();
   assert.deepEqual(Object.keys(hooks), ["spycraft2.ready"]);
-  // Switched off: the hook does nothing and does not throw.
-  standInGame(t, { missionsNext: false, settings: { seasons: {}, campaign: {} } });
+  // On a player's client the hook does nothing and does not throw.
+  standInGame(t, { isGM: false, lead: false, settings: { seasons: {}, campaign: {} } });
   hooks["spycraft2.ready"][0]();
 });

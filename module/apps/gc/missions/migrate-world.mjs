@@ -119,9 +119,6 @@ export async function migrateMissions() {
   };
   let plan;
   try {
-    // The switch-over turns the new console on for good: a world that stored the hidden `missionsNext` switch as
-    // off (a test world) would otherwise be migrated while the old console stays, with summaries and operations off.
-    if (game.settings.get(SYSTEM, "missionsNext") !== true) await setChecked("missionsNext", true);
     const settings = Object.fromEntries(READS.map(key => [key, structuredClone(game.settings.get(SYSTEM, key) ?? {})]));
     plan = missionsMigrationPlan(settings, journalIndex(), {
       newId: () => foundry.utils.randomID(),

@@ -4,7 +4,6 @@
  */
 import { isWorldMissionJournal, missionRecordOf } from "../access.mjs";
 import { clockDate } from "../dates.mjs";
-import { missionsNextEnabled } from "../gate.mjs";
 import { embedContext } from "./embed.mjs";
 import { MISSION_PAGE_TYPE } from "./constants.mjs";
 import {
@@ -85,7 +84,7 @@ function noteShown(view, template, context, unwrap) {
 /** A page view was rendered: follow the element that holds its body. A redraw by Foundry makes a new element. */
 export function followView(sheet) {
   const element = holderIn(sheet.element);
-  if (!element || !missionsNextEnabled()) return;
+  if (!element) return;
   const page = sheet.document,
     view = {
       kind: "view",
@@ -106,18 +105,18 @@ export function followView(sheet) {
 export function followEmbed(page, element, { signal } = {}) {
   const card = holderIn(element);
   // A card already taken away is not followed: its signal would never say so again.
-  if (!card || signal?.aborted || !missionsNextEnabled()) return;
+  if (!card || signal?.aborted) return;
   const view = { kind: "embed", ...sourceOf(page), element: card, team: [], html: null };
   const remove = follow(view);
   signal?.addEventListener?.("abort", remove, { once: true });
   noteShown(view, SUMMARY_TEMPLATES.embed, embedContext(page), true);
 }
 
-/** Hand the redraw triggers to Foundry. Called once in `init`; each returns at once while the switch is off. */
+/** Hand the redraw triggers to Foundry. Called once in `init`. */
 export function registerSummaryRedraw() {
   const handlers = redrawHooks({
     registry: { request: matches => summaryRedraws().request(matches) },
-    enabled: missionsNextEnabled,
+    enabled: () => true,
     isMission: isWorldMissionJournal,
     clockMonth: () => {
       const date = clockDate();

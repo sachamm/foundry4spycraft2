@@ -11,7 +11,6 @@ import { loc } from "../../i18n.mjs";
 import { cancellable, cancelButton, freeCancel, holdUntilValid } from "../dialog-kit.mjs";
 import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
 import { getMission, missionEpoch, teamActors } from "./state.mjs";
-import { missionsNextEnabled } from "./missions/gate.mjs";
 import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
@@ -418,8 +417,8 @@ export async function addNpcToScene({ uuid = null, copies = null, hidden = false
     combatants = null,
     recorded = null;
   // GC Console plan 4.3: with a story scene being played, an NPC that walks into the fight is Faced there (the scene
-  // gives the reward), so recording it does not pre-set "met". Dark until the switch-over.
-  const foughtIn = missionsNextEnabled() && fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
+  // gives the reward), so recording it does not pre-set "met".
+  const foughtIn = fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
   // The mission run the placing happened in: if another starts while the XP question is open, nothing is recorded
   // or marked in it, and Undo names this run.
   const placedInRun = missionEpoch(),

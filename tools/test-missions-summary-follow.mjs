@@ -24,14 +24,14 @@ const page = () => {
 };
 
 /**
- * A world with the switch on and a renderer that never settles. Afterwards the cards the test made are taken out
+ * A world with a renderer that never settles. Afterwards the cards the test made are taken out
  * of the document and the list is checked to be empty.
  */
-async function withWorld(run, { on = true, renderTemplate = () => new Promise(() => {}) } = {}) {
+async function withWorld(run, { renderTemplate = () => new Promise(() => {}) } = {}) {
   const prior = { game: globalThis.game, foundry: globalThis.foundry };
   globalThis.game = {
     user: { id: "ana", isGM: true },
-    settings: { get: (scope, key) => (key === "missionsNext" ? on : {}) },
+    settings: { get: () => ({}) },
     journal: new Map()
   };
   globalThis.foundry = { applications: { handlebars: { renderTemplate } } };
@@ -79,18 +79,6 @@ test("an element followed again replaces its earlier entry, and a new element is
     followView({ element: card(), document: page() });
     assert.equal(registry.size, before + 2);
   });
-});
-
-test("nothing is followed while the missions code is switched off", async () => {
-  await withWorld(
-    async registry => {
-      const before = registry.size;
-      followView({ element: card(), document: page() });
-      followEmbed(page(), card(), {});
-      assert.equal(registry.size, before);
-    },
-    { on: false }
-  );
 });
 
 test("a card that cannot be compared with its first draw is left on the list, with nothing thrown", async () => {
