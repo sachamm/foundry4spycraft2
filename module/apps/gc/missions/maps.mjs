@@ -219,7 +219,9 @@ async function mergeOne(flag, keepId, extraId) {
   // A mission whose maps folder the GC set to the extra folder itself keeps it, with its maps: the folder only loses
   // its flag and becomes an ordinary folder. No mission link is changed, so no operation is needed here.
   if (mapsWorld().missions.some(mission => mission.record?.mapsFolderId === extraId)) {
-    await game.folders?.get(extraId)?.update({ [`flags.${SYSTEM}.-=${flag}`]: null });
+    await game.folders
+      ?.get(extraId)
+      ?.update({ [`flags.${SYSTEM}.${flag}`]: foundry.data.operators.ForcedDeletion.create() });
     return !game.folders?.get(extraId)?.flags?.[SYSTEM]?.[flag];
   }
   const into = folder => ({ _id: folder.id, folder: keepId });

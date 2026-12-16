@@ -40,8 +40,9 @@ function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1
       if (blockedFolders.has(id)) return undefined;
       if ("folder" in change) doc.parentId = change.folder;
       if ("name" in change) doc.name = change.name;
-      for (const key of Object.keys(change))
-        if (key.startsWith("flags.spycraft2.-=")) delete doc.flags.spycraft2?.[key.slice("flags.spycraft2.-=".length)];
+      for (const [key, value] of Object.entries(change))
+        if (value instanceof ForcedDeletion && key.startsWith("flags.spycraft2."))
+          delete doc.flags.spycraft2?.[key.slice("flags.spycraft2.".length)];
       return doc;
     }
   };
@@ -85,7 +86,13 @@ class SceneDirectory {}
 class ActorDirectory {}
 globalThis.HTMLElement = class {};
 globalThis.CONST = { FOLDER_MAX_DEPTH: 4 };
+class ForcedDeletion {
+  static create() {
+    return new ForcedDeletion();
+  }
+}
 globalThis.foundry = {
+  data: { operators: { ForcedDeletion } },
   utils: {
     deepClone: clone,
     randomID: () => `r${(ids += 1)}`,
