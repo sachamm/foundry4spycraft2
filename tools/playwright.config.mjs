@@ -30,9 +30,12 @@ export default defineConfig({
     "blast.spec.mjs",
     "required-fields.spec.mjs",
     "dialog-space.spec.mjs",
+    "missions-prep.spec.mjs",
     "missions-guide.spec.mjs",
+    "missions-guide-prep.spec.mjs",
     "missions-shell.spec.mjs",
     "missions-value-button.spec.mjs",
+    "missions-campaign.spec.mjs",
     "mission-summary.spec.mjs"
   ],
   fullyParallel: true,
