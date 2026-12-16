@@ -1,4 +1,4 @@
-# GC Console: the missions design (plan v17)
+# GC Console: the missions design (plan v18)
 
 This is the plan the GC Console redesign is built from (tracking issue #474), followed by the Foundry 14 facts it
 relies on. It is kept here for reviewers; the code under `module/apps/gc/missions/` cites its section numbers.
@@ -7,15 +7,21 @@ Page numbers are the rulebook's printed ones; every example (operations, agents,
 Relative paths in the text (`../round-16/…`, `CHANGES-v16.md`, earlier versions) point into the design council's
 working folder, which is not in the repository; `../verdict/FACTS.md` is the last part of this file.
 
-## Plan: GC Console design, v17
+## Plan: GC Console design, v18
 
 Designer's spec for the Mission page rounds of the GC design council (briefs: `../../BRIEF.md` and `../BRIEF.md`;
 changes from v16 in `../round-16/CHANGES.md`): the whole plan, with a view-only Mission summary page in each mission's
 journal. Page numbers are the rulebook's printed ones; all examples (operations, agents, villains) are invented.
+**v18 (2026-12-16, integration lead)** is v17 plus Sacha's three principles of 2026-12-16 (section 19), which rank
+first in section 1 and win over anything else in this plan where the two differ.
 
 **Owner's rulings (confirmed by Sacha, 2026-12-14):** no pausing; one mission in play at a time; flashbacks are story
 scenes (4.8); **no wrong-mission recovery tool** (17). Start's full preview and deliberate confirm guard against a
 wrong start (6.5); a wrong start is ended and filed like any mission, with no special case anywhere (4.2).
+
+**Owner's principles (Sacha, 2026-12-16; section 19):** the GC can change everything, also off the rules; every
+mission feature has a quick, narrated path beside the full one; fewest clicks for GCs and players, who play over
+Discord with Foundry as the source of truth and no AI help.
 
 ### 0. Decisions in brief
 
@@ -35,7 +41,8 @@ wrong start (6.5); a wrong start is ended and filed like any mission, with no sp
 
 ### 1. What the GC needs
 
-**Principles**, ranked after the style guide's (which win): 1. **Foundry owns documents, the console owns the
+**Principles**, ranked after the style guide's (which win), and after section 19's three, which come first: 1.
+**Foundry owns documents, the console owns the
 rules**: maps stay in Scenes, notes in the Journal, NPCs in Actors; the console links, never copies. 2. **One mission
 is in play; any number are planned.** 3. **The plan suggests, play decides**; play never rewrites the plan. 4.
 **Nothing locks anyone out** (Sacha's ruling); every refusal names the way through. 5. **A step that cannot be fully
@@ -600,7 +607,8 @@ summary adds "and quickstart", with a first row "First session? [Open quickstart
 
 ### 6. Views and wireframes
 
-Wireframes are the 480 x 752 window at 1366x768; the right column gives block heights in px (5.1); "+4" gaps are in
+**Section 19 changes 6.2, 6.3, 6.5, 6.6, 6.7, 6.9 and 6.10** (overrides, quick-add lines, one-click Next story
+scene, End's report and File ticks); where a wireframe here differs, section 19 wins. Wireframes are the 480 x 752 window at 1366x768; the right column gives block heights in px (5.1); "+4" gaps are in
 the sums. `[*Button*]` is the view's one filled button. `v` and `>` are open and closed summaries; a button after a
 summary's text is a section action beside it (5.1).
 
@@ -961,7 +969,7 @@ the check rows and summaries: 406px. Begin session follows the rule above.
 
 #### 6.7 Next story scene dialog
 
-560px. Opened by the filled button, Alt+Shift+N, the map menu or the map line. Focus on the filled button; Enter
+560px. Opened by [Choose…] beside the filled button, the map menu or the map line; the filled button and Alt+Shift+N act at once with its defaults (19.2). Focus on the filled button; Enter
 confirms (5.1).
 
 ```
@@ -1554,6 +1562,90 @@ the mission's step.
   (hence outside any form). `getPageSheet`, `onEmbed`, `inCompendium`: v14 API pages (the Foundry seat's read).
 - Rules (printed): 61, 63, 332 (increments; table names; healing time), 397, 398, 399, 405–407, 423, 424–426, 429,
   430–431, 435, 440 (1d20 at the start of each mission, 4 + missions in a row), 441, 452.
+
+### 19. Owner's principles of 2026-12-16: change anything, a quick path for everything, fewest clicks
+
+Sacha, 2026-12-16, after reading the build so far. These rank first (section 1) and win where this plan differs; the
+style guide still decides words and looks. Section 19 adds no state, no view and no new kind of row: it is overrides
+on figures the plan already shows, defaults and remembered ticks on dialogs it already has, and quick-add lines.
+
+1. **The GC can change everything, also off the rules.** The rules compute a default; the GC can set any figure or
+   state the console shows to another value and it stays, used by every reader, even where the book says otherwise.
+   A rule may warn; it never refuses a GC's value.
+2. **A quick, narrated path beside the full one, for every mission feature.** The table narrates by voice or Discord;
+   Foundry keeps the outcome. A GC must be able to run a whole mission typing only its name and, at the end, what it
+   was worth; every field beyond the name is optional, and nothing nags a mission for being thin.
+3. **Fewest clicks.** Players and GCs use Discord plus Foundry, without AI help; Foundry is the source of truth for
+   characters and missions. Each flow has a click budget (19.3); the common case is the default and needs no click.
+
+#### 19.1 Overrides: one pattern
+
+A computed figure the GC may change is drawn as a value button (no border until hover or focus). Click or Enter turns
+it into a number field in place, focused and selected; Enter (or blur) writes the override, one named operation; Esc
+keeps the old value. The figure then reads "1,200 (set by GC) [Clear]" wherever it shows, and the rule's own figure
+moves to the tooltip ("By the rules: 1,325"). This is today's `scenesOverride` row (4.3) made general.
+
+| Figure | Where the GC sets it | Stored as | Owner |
+| --- | --- | --- | --- |
+| A row's story-scene count | its row in Prep's sections and in Wrap-up (exists) | `scenesOverride` (exists) | K, N |
+| An NPC type's or complication's XP; an objective's grade | the row, typed (exists; any whole number, a grade above 5 warns) | the row (exists) | K |
+| **The mission's base XP** | Prep's Base XP fact, the End dialog, Wrap-up step 2 | **`baseXpOverride`: null or a number, plan key** (so Duplicate keeps it). `missionBaseXP` returns it as the total, the breakdown kept and marked "set by GC" | N (record key, engine line, End, Wrap-up); K (Prep fact) |
+| Threat Level, Caliber, team, date, season | Mission details, any state (exists, 6.2) | exists | J |
+| Each Start effect | the Start preview: every "Start will" line but the usage period is a tick, ticked; the GC dice result is a value button | `choices.skip: { liquidation: [id], healing: [id], sessionDice, gcDice }`, `choices.gcDice: number \| null`, sent as local choices (11.2) | L |
+| A played story scene's row states | All at stake opened for **any** played story scene (Wrap-up's sections and the Filed or Ended Prep link "Played story scenes…") | `played.rows` (exists) | M (dialog with `storySceneId`), N (links) |
+| Story scenes played | exists ("Set story scenes played") | `scenesPlayed` | N |
+| A mission's state, when it is not the setting's mission | Mission details: "State: Planned [Mark as filed…]" or "Filed [Make it Planned again…]" | one operation `setStateByHand { journalId, state }`; to Planned clears results as `copyReset` does; Undo note keeps them | J |
+
+- **The usage period is not a tick.** Start always begins the mission usage period: it keys settlement (`periodKey`)
+  and crash repair (4.2). A GC who wants a use kept gives it back on the sheet.
+- **In-play moves stay the plan's.** Start, End, Resume, File and Undo file move the setting's mission; "Mark as
+  filed" and "Make it Planned again" are only for a mission not in the setting, and change nothing on agents (no XP,
+  standing, healing or roll; the dialog says so in one line). A mission marked filed has no `periodKey`, so nothing is
+  owed from it: the GC settles by hand on the sheets if anything was earned. Sacha's rulings stand: one mission in
+  play, no pausing.
+- **Every value is still the GC's in the sheets.** Per-agent XP, standing, healing and dice keep today's GC paths on
+  the actor sheet and in the settle prompt; nothing here takes one away.
+
+#### 19.2 The quick, narrated path
+
+A **narrated mission** is simply one whose plan is thin: no story scenes beyond the Intel Phase, few or no rows. It
+is not a mode, flag or state; every view works on it as on a full one, and every step below is the full path with its
+defaults taken.
+
+| Step | Quick path (clicks after the view is open) | What changes against v17 | Owner |
+| --- | --- | --- | --- |
+| Create | Campaign [New mission…], type the name, Enter (2 + typing) | New mission shows Name, Team, Caliber and Season (all defaulted: the last mission's team and Caliber, the season in force); Code, Copy from, In-world date and Make a maps folder fold under "> More details" (closed; per client, remembered open once opened). Threat Level stays a line. | J |
+| Plan (optional) | Quick-add lines, Enter adds and keeps focus: story scene title (exists); in Prep's Objectives "3 Steal the plans !" (exists in the editor); in Antagonists "Dock guard 120" (name and XP: an antagonist with no NPC actor, standard type); in Complications "Alarm grid 50" (an "other" complication) | Prep's three section summaries get a quick-add line when opened; an antagonist needs no Actor (it can be linked later; Place on map… is disabled with "Link an NPC first") | K |
+| Readiness | Folded and quiet for a narrated mission | Readiness stays closed when the mission has no numbered story scene, its summary reads "Readiness: 3 notes (optional)"; its notes never block and never take the filled button | K |
+| Start | [Start Paper Moon…], Ctrl+Enter or click (2) | "[x] Show the Briefing to players" when the Briefing has text (unticked when empty, hidden with no Intel Phase) | L |
+| Play | One click per row state (exists); the filled Next story scene is one click | **Next story scene acts at once** with the dialog's defaults (the panel's states as they stand, the planned next or a new untitled extra one when none is left, dramatic as planned, its map activated, clock unmoved) and posts its Undo note; a secondary **[Choose…]** beside it, the map menu's "Go to … here…" and 4.6's map offer open the dialog (6.7). Alt+Shift+N acts like the button. **"What happened…"**: one optional line per story scene (`played.note`, plain text) on the panel and in the dialog. **Quick-add at stake**: "+ Add what happened here" takes "3 Saved the defector" (an objective, listed here and Done), "Kray 300" with the kind picked from a small select (Objective, NPC, Complication; remembered per client), landing in its counted state (Done, Faced here, Overcome). Untitled extra story scenes read "Extra story scene 1", "Extra story scene 2" in played order. | M |
+| End and file | Wrap-up's filled [End mission…], then End (2) | The End dialog adds, after End date: "Base XP: 1,325" as a value button (19.1), "[x] Post the XP report" (ticked) and "[ ] File it now" (unticked by default; remembered per client). With File it now ticked, the one confirm ends, posts the report and files with the File dialog's defaults; any open step (standing, settlements) stays in Wrap-up as File already allows. | N |
+| Players settle | From the XP report card, [Settle Kestrel's XP], confirm (2 per player) | The new report card (gated, N's own file) carries one button per team agent, live for that agent's owners and GCs, opening today's settle prompt under the record's `periodKey`; it replaces "open each agent's sheet in Edit: Abilities tab…" (4+ clicks today). | N |
+| Maps | None needed | A mission with no maps folder or no map never shows an error or a nag outside Readiness; File hides its maps-folder tick when there is none | O |
+| Seasons, dates | None needed | Season 1 and an undated mission work everywhere (exists) | C (done), J |
+
+The first mission guide (5.3) keeps its six steps; step 2's line adds "or skip planning: Start works with just a
+name" and the guide closes for good once any mission has started (P's follow-up, once K's Prep is on `main`).
+
+#### 19.3 Click budget
+
+Clicks and key presses from the view being open to the thing done, typing excluded. Each view PR lists its flows
+with the measured count in its description; a flow over budget is a review finding, and Q's live check counts them.
+
+| Flow | Budget | Flow | Budget |
+| --- | --- | --- | --- |
+| Create a mission with a name | 2 | Next story scene, defaults | 1 |
+| Start the first Planned mission | 2 | Next story scene, another choice | 3 |
+| Begin session | 2 | Quick-add a row (Prep or Play) | 1 (Enter) |
+| Mark a row's state | 1 | End, report and file (tick remembered) | 2 |
+| Set any figure by hand | 2 (value, Enter) | A player settles XP | 2 |
+| Show the Briefing to players | 0 at Start, else 1 | Open the mission in play in Prep | 1 |
+
+**Defaults that save clicks**, everywhere: Enter confirms (5.1; Start's deliberate rule stays); focus starts where
+typing is needed; the start state is the usual one (4.3); a tick the GC changes in a console dialog is remembered per
+client when this section says so, through `rememberedChoice(dialog, key, fallback)` and `rememberChoice(dialog, key,
+value)` in `missions/choices.mjs` (one client-scope setting `missionChoices`, `config: false`; N adds it, others import
+it once it is on `main` and use the fallback until then).
 
 ## Foundry 14 facts for a Mission page (FX, 2026-12-14)
 
