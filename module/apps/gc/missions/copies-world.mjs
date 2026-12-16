@@ -80,7 +80,7 @@ function reservedNow() {
 
 /** An operation the lead ran for a journal just made did not go through: say why, once. */
 function told(done) {
-  if (!done?.ok && done?.status !== "off" && done?.message) ui.notifications.warn(done.message);
+  if (!done?.ok && done?.message) ui.notifications.warn(done.message);
   return done;
 }
 

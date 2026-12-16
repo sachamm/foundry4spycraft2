@@ -218,7 +218,7 @@ async function mergeDuplicatesNow() {
 }
 async function mergeOne(flag, keepId, extraId) {
   // Checked again before every write: another GC may delete either folder or clear a flag during a wait, and another
-  // GC may have become the active GM or the feature been switched off. The kept folder must still be the one every
+  // GC may have become the active GM. The kept folder must still be the one every
   // client reads for this flag, and the extra one must still carry the flag.
   const still = () => {
     if (!mergerHere()) return false;
@@ -416,7 +416,6 @@ async function offerFolderRename(journal) {
     rejectClose: false
   });
   // Asked again after the answer: the folder may have been renamed or unlinked while the question was open.
-  // The feature may have been switched off meanwhile too.
   const still = yes && allowed() ? mapsFolderRename(mapsWorld(), journal.id, before, journal.name) : null;
   if (still?.folderId === offer.folderId && still.to === offer.to)
     await game.folders?.get(offer.folderId)?.update({ name: offer.to });

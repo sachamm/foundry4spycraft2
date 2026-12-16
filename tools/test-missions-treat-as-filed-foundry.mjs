@@ -206,7 +206,6 @@ test("treating an entry as filed asks once, then gives it a filed record placed 
 test("pages players could read through the entry stay readable when the summary's repair runs first", async () => {
   const { summaryPageHooks } = await import("../module/apps/gc/missions/summary-page/hooks.mjs");
   const repair = summaryPageHooks({
-    enabled: () => true,
     isLead: () => true,
     isWorld: () => true,
     needsRepair: journal => !journal.pages.some(page => page.type === "mission")

@@ -116,7 +116,6 @@ export function followEmbed(page, element, { signal } = {}) {
 export function registerSummaryRedraw() {
   const handlers = redrawHooks({
     registry: { request: matches => summaryRedraws().request(matches) },
-    enabled: () => true,
     isMission: isWorldMissionJournal,
     clockMonth: () => {
       const date = clockDate();

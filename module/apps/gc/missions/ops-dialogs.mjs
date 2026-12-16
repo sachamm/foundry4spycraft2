@@ -119,7 +119,6 @@ export function missionOpDialogs({
           say("info", loc`${name}: the change is finished.`);
           return result;
         }
-        if (result?.status === "off") return result;
         // No longer the lead: the next round says whose console has the choice.
         if (result?.status === "notLead") continue;
         if (result?.status !== "failed" && result?.status !== "changed") {

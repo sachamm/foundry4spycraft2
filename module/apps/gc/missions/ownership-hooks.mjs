@@ -12,7 +12,6 @@
  *
  * `ownershipHooks(deps)` returns the handlers by hook name, so Node tests can call them; `registerOwnershipHooks`
  * hands them to Foundry. Both default to:
- *   enabled()         always true since the switch-over (#491); every handler returns at once while it is false
  *   isMission(entry)  the journal is a world journal that holds a mission record
  */
 import { isWorldMissionJournal } from "./access.mjs";
@@ -29,15 +28,9 @@ import {
 const INHERIT = -1;
 const NONE = 0;
 
-export function ownershipHooks({
-  enabled = () => true,
-  isMission = isWorldMissionJournal,
-  isLead = isLeadGM,
-  ensure
-} = {}) {
+export function ownershipHooks({ isMission = isWorldMissionJournal, isLead = isLeadGM, ensure } = {}) {
   const apply = ensure ?? ensureOwnership;
-  const applies = (entry, options) =>
-    enabled() === true && !options?.spycraft2?.ensure && isWorldJournal(entry) && isMission(entry) === true;
+  const applies = (entry, options) => !options?.spycraft2?.ensure && isWorldJournal(entry) && isMission(entry) === true;
 
   const follow = (entry, cause, userId) => {
     const user = globalThis.game?.user;
@@ -77,7 +70,7 @@ export function ownershipHooks({
       else if ("pages" in changed || "folder" in changed) follow(entry, "page", userId);
     },
     updateFolder(folder, changed, options, userId) {
-      if (enabled() !== true || folder?.type !== "JournalEntry" || options?.spycraft2?.ensure) return;
+      if (folder?.type !== "JournalEntry" || options?.spycraft2?.ensure) return;
       if (!changed || !("folder" in changed || "flags" in changed)) return;
       for (const entry of globalThis.game?.journal ?? []) {
         let inside = false;

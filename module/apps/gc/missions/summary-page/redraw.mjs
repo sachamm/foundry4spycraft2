@@ -169,12 +169,12 @@ export const REDRAW_SETTINGS = Object.freeze(
  * only when its month changes (Readiness compares a mission's date with it); an embed card never follows an actor.
  * `clockMonth()` names the month the clock shows ("1962-3"), or null with no date.
  */
-export function redrawHooks({ registry, enabled, isMission, wasMission = isMission, clockMonth = () => null }) {
+export function redrawHooks({ registry, isMission, wasMission = isMission, clockMonth = () => null }) {
   const full = () => registry.request(view => view.kind === "view");
   let month;
   const all = () => registry.request();
   const journal = entry => {
-    if (enabled() === true && isMission(entry)) all();
+    if (isMission(entry)) all();
   };
   const readMonth = () => {
     try {
@@ -184,7 +184,7 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     }
   };
   const settingChanged = setting => {
-    if (enabled() !== true || !REDRAW_SETTINGS.includes(setting?.key)) return;
+    if (!REDRAW_SETTINGS.includes(setting?.key)) return;
     // The date set outright: what the clock shows now is what the next tick is compared with.
     if (setting.key === "spycraft2.clock") month = readMonth();
     all();
@@ -192,16 +192,16 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
   const agent = actor => registry.request(view => view.kind === "view" && (view.team ?? []).includes(actor?.id));
   /** An agent's level is the sum of its class items' levels. */
   const classLevel = item => {
-    if (enabled() === true && item?.type === "class" && item.parent?.documentName === "Actor") agent(item.parent);
+    if (item?.type === "class" && item.parent?.documentName === "Actor") agent(item.parent);
   };
   /** The Pages list and the briefing Readiness reads: only the views of that page's own journal. */
   const page = document => {
     const id = document?.parent?.id;
-    if (enabled() === true && id && isMission(document.parent)) registry.request(view => view.journalId === id);
+    if (id && isMission(document.parent)) registry.request(view => view.journalId === id);
   };
   /** A map made or deleted: Readiness notes a linked map that is gone. */
   const map = () => {
-    if (enabled() === true) full();
+    full();
   };
   return {
     createJournalEntry: journal,
@@ -211,10 +211,9 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     createScene: map,
     deleteScene: map,
     deleteJournalEntry(entry) {
-      if (enabled() === true && wasMission(entry)) all();
+      if (wasMission(entry)) all();
     },
     updateJournalEntry(entry, changes) {
-      if (enabled() !== true) return;
       // Its flag (the mirror included), its name, or a move in or out of Deleted missions.
       const flagged = flagsChanged(changes),
         counts = flagged || "name" in (changes ?? {}) || "folder" in (changes ?? {});
@@ -223,7 +222,7 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     createSetting: settingChanged,
     updateSetting: settingChanged,
     updateActor(actor, changes) {
-      if (enabled() === true && actorChangeCounts(changes)) agent(actor);
+      if (actorChangeCounts(changes)) agent(actor);
     },
     /**
      * A team agent restored or imported under its id: its name is back. An actor of any kind made or deleted can
@@ -233,7 +232,6 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     deleteActor: map,
     /** World time moves every round of a fight: only a new month on the clock asks for anything. */
     updateWorldTime() {
-      if (enabled() !== true) return;
       const now = readMonth();
       if (now === month) return;
       month = now;

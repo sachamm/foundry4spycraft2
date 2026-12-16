@@ -358,13 +358,12 @@ test("showToPlayers sets the level, lets the journal follow, then opens the page
   assert.deepEqual(entry.ownership, { default: NONE, mara: OBSERVER });
 });
 
-test("hooks: dark while the gate is off, skip the system's own writes, and only run for mission journals", () => {
+test("hooks: skip the system's own writes, and only run for mission journals", () => {
   const w = world();
   const entry = w.make("j1", "Paper Moon", { default: NONE }, [page("Briefing", { default: OBSERVER })]);
   const calls = [];
-  let on = false;
   let mission = true;
-  const hooks = ownershipHooks({ enabled: () => on, isMission: () => mission, ensure: (e, o) => calls.push(o) });
+  const hooks = ownershipHooks({ isMission: () => mission, ensure: (e, o) => calls.push(o) });
   const fresh = {
     type: "text",
     parent: entry,
@@ -379,9 +378,6 @@ test("hooks: dark while the gate is off, skip the system's own writes, and only 
     hooks.createJournalEntry(entry, {}, "gm");
     hooks.updateJournalEntry(entry, { ownership: {} }, {}, "gm");
   };
-  all();
-  assert.deepEqual([calls, fresh.ownership], [[], {}], "gate off");
-  on = true;
   mission = false;
   all();
   assert.deepEqual([calls, fresh.ownership], [[], {}], "not a mission");
@@ -431,7 +427,6 @@ test("hooks: a GC who does not lead writes nothing and is told what the lead set
   const entry = w.make("j1", "Paper Moon", { default: OBSERVER }, [page("Notes", { default: NONE })]);
   const calls = [];
   const hooks = ownershipHooks({
-    enabled: () => true,
     isMission: () => true,
     ensure: () => calls.push(1)
   });
@@ -482,17 +477,14 @@ test("review: moving or flagging a journal folder applies the rule to every miss
   deep.folder = { type: "JournalEntry", flags: {}, folder: arc };
   outside.folder = null;
   const calls = [];
-  let on = true;
-  const hooks = ownershipHooks({ enabled: () => on, isMission: e => e !== deep, ensure: e => calls.push(e.id) });
+  const hooks = ownershipHooks({ isMission: e => e !== deep, ensure: e => calls.push(e.id) });
   hooks.updateFolder(arc, { folder: "bin" }, {}, "gm");
   assert.deepEqual(calls, ["j1"], "mission journals inside only");
   hooks.updateFolder(arc, { flags: { spycraft2: { deletedMissions: true } } }, {}, "gm");
   assert.deepEqual(calls, ["j1", "j1"]);
   hooks.updateFolder(arc, { name: "Arc" }, {}, "gm");
   hooks.updateFolder({ ...arc, type: "Actor" }, { folder: "bin" }, {}, "gm");
-  on = false;
-  hooks.updateFolder(arc, { folder: "bin" }, {}, "gm");
-  assert.deepEqual(calls, ["j1", "j1"], "a rename, another folder type and a closed gate do nothing");
+  assert.deepEqual(calls, ["j1", "j1"], "a rename and another folder type do nothing");
 });
 
 test("review: a journal deleted while its pages are written gets no second write and no notice", async () => {

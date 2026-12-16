@@ -154,7 +154,7 @@ test("of an agent's changes only a name and the reward ledger count", () => {
     assert.equal(actorChangeCounts(changes), false, JSON.stringify(changes));
 });
 
-function hooked({ on = true } = {}) {
+function hooked() {
   const requests = [];
   const views = [
     { kind: "view", team: ["kestrel", "gannet"] },
@@ -163,7 +163,6 @@ function hooked({ on = true } = {}) {
   ];
   const handlers = redrawHooks({
     registry: { request: (matches = () => true) => requests.push(views.filter(matches).length) },
-    enabled: () => on,
     isMission: entry => entry?.mission === true,
     wasMission: entry => entry?.mission === true
   });
@@ -231,22 +230,6 @@ test("an agent's name, level or reward redraws the full views of that team only,
   assert.deepEqual(requests, [1, 1, 2, 1, 0]);
 });
 
-test("every trigger returns at once while the missions code is switched off", () => {
-  const { handlers, requests } = hooked({ on: false });
-  handlers.updateJournalEntry(mission, { name: "x" });
-  handlers.createJournalEntry(mission);
-  handlers.deleteJournalEntry(mission);
-  handlers.updateSetting({ key: "spycraft2.mission" });
-  handlers.updateActor({ id: "kestrel" }, { name: "x" });
-  handlers.deleteActor({ id: "kestrel" });
-  handlers.deleteItem({ type: "class", parent: { documentName: "Actor", id: "kestrel" } });
-  handlers.createActor({ id: "kestrel" });
-  handlers.createScene({ id: "s1" });
-  handlers.updateWorldTime();
-  handlers.updateJournalEntryPage({ parent: mission }, {});
-  assert.deepEqual(requests, []);
-});
-
 test("a request made while a view's template renders is not lost", async () => {
   const state = { timers: [], applied: [], pending: [] };
   const registry = createRedrawRegistry({
@@ -280,7 +263,7 @@ test("a team agent added while the page is open is followed", () => {
       return [...record.team];
     }
   };
-  const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) }, enabled: () => true });
+  const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) } });
   handlers.updateActor({ id: "gannet" }, { name: "Gannet" });
   record.team.push("gannet");
   handlers.updateActor({ id: "gannet" }, { name: "Gannet" });
@@ -350,7 +333,6 @@ test("a journal's flags count as changed when a whole namespace goes or is repla
   const asked = [];
   const handlers = redrawHooks({
     registry: { request: () => asked.push(true) },
-    enabled: () => true,
     isMission: () => false
   });
   handlers.updateJournalEntry({ id: "j1" }, { flags: { "-=spycraft2": null } });
@@ -434,13 +416,10 @@ test("closed views leave the list when another view joins", () => {
 test("an actor restored under its id redraws the full pages: a team agent's name or an antagonist is back", () => {
   const asked = [];
   const open = { kind: "view", team: ["kestrel"] };
-  const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) }, enabled: () => true });
+  const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) } });
   handlers.createActor({ id: "kestrel" });
   handlers.createActor({ id: "stranger" });
   assert.deepEqual(asked, [true, true]);
-  const off = redrawHooks({ registry: { request: () => asked.push("off") }, enabled: () => false });
-  off.createActor({ id: "kestrel" });
-  assert.equal(asked.length, 2);
 });
 
 test("a view of a world journal draws from the journal the world holds now, and from nothing once it is gone", () => {
@@ -477,7 +456,6 @@ test("a page made, changed or deleted redraws the views of its own mission journ
   ];
   const handlers = redrawHooks({
     registry: { request: matches => asked.push(views.map(view => matches(view))) },
-    enabled: () => true,
     isMission: entry => entry?.mission === true
   });
   const journal = { id: "j1", mission: true };
@@ -512,7 +490,6 @@ test("the clock redraws full views when its month changes, or its date is set, a
   let month = "1962-3";
   const handlers = redrawHooks({
     registry: { request: matches => asked.push(matches ? views.map(view => matches(view)) : "all") },
-    enabled: () => true,
     isMission: () => false,
     clockMonth: () => month
   });
@@ -541,7 +518,6 @@ test("an actor of any kind made or deleted redraws full views: it may be an anta
   ];
   const handlers = redrawHooks({
     registry: { request: matches => asked.push(views.map(view => matches(view))) },
-    enabled: () => true,
     isMission: () => false
   });
   handlers.deleteActor({ id: "villain", type: "npc" });
@@ -557,7 +533,6 @@ test("a clock set back and then run forward into the month it showed before is s
   let month = "1962-4";
   const handlers = redrawHooks({
     registry: { request: () => asked.push(month) },
-    enabled: () => true,
     isMission: () => false,
     clockMonth: () => month
   });
