@@ -34,15 +34,13 @@ const renderTemplate = (path, data) =>
 
 /** Names of the standard NPCs, in the sidebar or on any map, whose accumulated damage a new story scene clears. */
 function carryingDamage() {
-  const actors = [...(game.actors ?? [])].flatMap(actor => [
-    actor,
+  // World actors, then every unlinked token's own actor (one pass each).
+  const actors = [
+    ...(game.actors ?? []),
     ...[...(game.scenes ?? [])].flatMap(scene =>
-      [...(scene.tokens ?? [])]
-        .filter(token => !token.actorLink && token.actorId === actor.id)
-        .map(token => token.actor)
-        .filter(Boolean)
+      [...(scene.tokens ?? [])].filter(token => !token.actorLink).map(token => token.actor)
     )
-  ]);
+  ];
   return actors
     .filter(
       actor => actor?.type === "npc" && !npcIsSpecial(actor) && (damageSaveState(actor).track.accumulated ?? 0) > 0
@@ -229,6 +227,8 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         ...(choices.clock ? { clockTo: now + choices.clock } : {}),
         session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
         at: now,
+        // Names this confirm: a repair of it shares the Undo note; the same step taken again after an Undo does not.
+        confirm: foundry.utils.randomID(8),
         scenePeriod: scenePeriodNow()
       },
       { digest }

@@ -132,10 +132,12 @@ function renderMissionUndo(message, html) {
     button.textContent = loc`Undo`;
     button.addEventListener("click", async () => {
       button.disabled = true;
+      let done = false;
       try {
-        await runMissionUndo(message);
+        done = !!(await runMissionUndo(message))?.ok;
       } finally {
-        button.disabled = false;
+        // After a successful Undo the note redraws as "Undone."; until then the button stays off.
+        if (!done) button.disabled = false;
       }
     });
     row.append(button);
@@ -166,6 +168,10 @@ registerMissionOp("undoNextStoryScene", {
 });
 
 registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) => {
+  // Written once: a repair that runs this step again must not wipe what a later step (a paid dramatic scene)
+  // already wrote to the scene state. The later steps run only after this one has said it is done.
+  const pending = tools.read().setting.pending;
+  if (pending?.notes?.period) return;
   // Only while the period the dialog saw is still running: a repair after the start must not start another.
   if ((periods().scene ?? null) === (before?.scene ?? null)) await startUsagePeriod("scene");
   await tools.world.setSetting("sceneState", {
@@ -175,6 +181,7 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
     dcBoosts: 0,
     scene: String(periods().scene ?? "initial")
   });
+  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), period: true } });
 });
 registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
   if (period?.after && String(periods().scene ?? "initial") === String(period.after)) await revertScenePeriod(period);

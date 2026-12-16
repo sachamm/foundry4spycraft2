@@ -276,8 +276,9 @@ export function nextStorySceneChanges(current, args = {}) {
           args: {
             label,
             undo,
-            // One note for this step, however often its effect runs.
-            stamp: `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}`,
+            // One note for this step, however often its effect runs; the confirm's own token keeps a step taken
+            // again after an Undo apart from the first (its refund receipt is a new one).
+            stamp: `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}:${args.confirm ?? ""}`,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
             // What the map step moved from, so the note can put it back, and what map and clock moved to: Undo puts

@@ -362,13 +362,17 @@ registerConsoleView("play", {
       // The row's "shown to" note is read from the page's ownership, which no mission write announces.
       return app?.render?.();
     },
-    goToMapStoryScene: (event, target) => {
+    goToMapStoryScene: async (event, target) => {
       const storySceneId = target.dataset.id;
-      offered = null;
-      return goToNextStoryScene({ storySceneId });
+      const result = await goToNextStoryScene({ storySceneId });
+      // The offer goes once the story scene has begun; a cancelled dialog leaves it on the Map row.
+      if (result?.ok) offered = null;
+      return result;
     },
-    dismissMapOffer: () => {
+    dismissMapOffer: (event, target, app) => {
       offered = null;
+      // No mission write follows, so nothing else redraws the panel.
+      return app?.render?.();
     },
     viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()

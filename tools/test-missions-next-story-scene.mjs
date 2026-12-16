@@ -111,6 +111,9 @@ test("a row closed earlier is muted with Count here; a type faced earlier has no
   assert.deepEqual([alarm.choices, alarm.muted, alarm.countHere], [null, "overcome in 2", true]);
   const kray = cellar.all.find(row => row.key === "kray");
   assert.deepEqual([kray.muted, kray.countHere], ["not listed here", true]);
+  // An open objective or a complication the story scene does not list reads the same, never "done in".
+  for (const row of cellar.all.filter(row => !row.listed && !row.state && row.kind !== "antagonist"))
+    assert.ok(row.muted === "not listed here" || /^(done|overcome) in \S/.test(row.muted), row.muted);
   // Count here gives the row a state in this story scene without listing it.
   const counted = set(record, "antagonist", "kray", "faced", { storySceneId: "a3" });
   assert.deepEqual(counted.storyScenes.a3.antagonists, [{ key: "guard" }]);

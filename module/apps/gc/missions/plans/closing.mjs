@@ -173,11 +173,16 @@ export function atStake(record, sceneId) {
       played &&
       rowStartState(record, sceneId, row.kind, row.key) === "nothere";
     if (closedBefore || (!listed && !recorded)) {
-      const muted = closedBefore
-        ? row.kind === "objective"
-          ? loc`done in ${sceneRef(record, elsewhere?.id)}`
-          : loc`overcome in ${sceneRef(record, elsewhere?.id)}`
-        : loc`not listed here`;
+      // An earlier story scene closed it, so `elsewhere` names one; said without a scene should that ever fail.
+      const muted = !closedBefore
+        ? loc`not listed here`
+        : row.kind === "objective"
+          ? elsewhere
+            ? loc`done in ${sceneRef(record, elsewhere.id)}`
+            : loc`done earlier`
+          : elsewhere
+            ? loc`overcome in ${sceneRef(record, elsewhere.id)}`
+            : loc`overcome earlier`;
       return { ...base, state: null, counts: false, muted, countHere: played };
     }
     return {
@@ -314,7 +319,10 @@ export function closingRows(record, sceneId, { fought = {} } = {}) {
   if (!scene?.played) return null;
   const intel = scene.kind === "intel";
   const numbered = numberedStoryScenes(record);
-  const after = numbered.filter(entry => entry.played && entry.played.counted !== false).length;
+  // As the line will read once this story scene is counted, whatever an earlier close stored for it.
+  const after = numbered.filter(
+    entry => entry.played && (entry.id === sceneId || entry.played.counted !== false)
+  ).length;
   const rows = atStake(record, sceneId)
     .here.filter(row => row.choices)
     .map(row => ({
