@@ -21,12 +21,10 @@ import path from "node:path";
  *     (also with Foundry's == and -= key marks), MISSION_FLAG
  */
 const WRITERS = {
-  // Today's writers (the plan's writer inventory); the switch-over moves them all.
-  "module/apps/gc/console.mjs": 1,
-  "module/apps/gc/mission.mjs": 34,
-  "module/apps/gc/spend.mjs": 4,
+  // Today's writers (the plan's writer inventory). Those that stay in use after the switch-over are named
+  // operations (missions/today-writes-core.mjs); what is left goes with today's console at the switch-over.
+  "module/apps/gc/mission.mjs": 31,
   "module/apps/gc/state.mjs": 5,
-  "module/apps/undo.mjs": 8,
   "tools/lib/glass-wake-setup.mjs": 1
 };
 /**
@@ -34,7 +32,9 @@ const WRITERS = {
  * A listed file may write any number of times, and need not exist yet (its pull request may merge after this one).
  */
 const NEW_FILES = {
-  "module/apps/gc/missions/console/campaign/create.mjs": "#484"
+  "module/apps/gc/missions/console/campaign/create.mjs": "#484",
+  // Applies today's named operations on this client while missionsNext is off; that branch goes with the gate.
+  "module/apps/gc/missions/today-writes.mjs": "#491"
 };
 /** The write path itself, the readers that define the flag, and the one-time migration that runs before both. */
 const EXEMPT = [

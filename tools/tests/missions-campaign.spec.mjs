@@ -5,8 +5,8 @@
 /**
  * The Campaign view of the new GC Console in a browser (docs/design/gc-console.md 6.1, 6.2, 5.1): the real shell,
  * view module, templates and stylesheets over a stand-in for Foundry's sidebar tab, as missions-shell.spec.mjs does.
- * The world's readers (`console/context.mjs`, `campaign/world.mjs`) and the write path (`missions/ops.mjs`) are
- * replaced, so the test sets the missions and sees which operations were asked for. With `SHOT_DIR` set, each state
+ * The world's readers (`console/context.mjs`, `campaign/world.mjs`), the write path (`missions/ops.mjs`) and the Undo
+ * notes (`campaign/campaign-undo.mjs`) are replaced, so the test sets the missions and sees which operations were asked for. With `SHOT_DIR` set, each state
  * is also written there as a PNG. All names are invented.
  */
 import { test, expect } from "@playwright/test";
@@ -43,6 +43,10 @@ export const missionsRootFolder = () => ({ id: "root" });
 export const journalUpdateRedraws = () => false;`,
   "missions/copies-world.mjs": `
 export const duplicateMission = async (journal, options) => (globalThis.__duplicated = { id: journal?.id, options }, null);`,
+  // The Undo notes load the Play view's operations, which this page has no Foundry for.
+  "console/campaign/campaign-undo.mjs": `
+export const CAMPAIGN_UNDO_OPS = [];
+export const postCampaignUndo = async () => null;`,
   "missions/ops.mjs": `
 globalThis.__ops = [];
 export const registerMissionOp = () => {};

@@ -44,6 +44,7 @@ import { agentRows } from "./agents-view.mjs";
 import { caliberRoseNow } from "./caliber.mjs";
 import { raiseCaliber } from "./caliber-dialog.mjs";
 import { unfileForCopy } from "./copy-maps.mjs";
+import { postCampaignUndo } from "./campaign-undo.mjs";
 import * as organizationTools from "../../../organizations.mjs";
 import { openPlayedOrder } from "./played-order-dialog.mjs";
 
@@ -232,14 +233,16 @@ async function deleteMission(id, app) {
   const sure = await systemDialog.confirm({
     window: { title: loc`Delete ${row.name}` },
     content: `<p>${esc(
-      loc`${row.name}'s journal moves to the Deleted missions folder. Restore it from the Deleted group of the Campaign view. Its maps are not deleted.`
+      loc`${row.name}'s journal moves to the Deleted missions folder. Undo in chat, or Restore in the Deleted group, brings it back. Its maps are kept.`
     )}</p>`,
     yes: { label: loc`Delete` },
     rejectClose: false
   });
   if (!sure) return;
   const folder = await ensureDeletedFolder();
-  if (!(await run("deleteMission", { journalId: id, folderId: folder.id }))) return;
+  const done = await run("deleteMission", { journalId: id, folderId: folder.id });
+  if (!done) return;
+  await postCampaignUndo(done.result?.undo);
   choose({ deleted: true });
   if (app.missionId === id) app.missionId = null;
   app.announce(loc`${row.name} moved to Deleted missions.`);

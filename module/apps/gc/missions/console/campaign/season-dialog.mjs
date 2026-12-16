@@ -12,6 +12,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { CAMPAIGN_QUALITIES } from "../../../../../rules/gc/campaign.mjs";
 import { systemDialog, formValues } from "../../../../dialog-theme.mjs";
 import { seasonOp } from "../../seasons-ops.mjs";
+import { postCampaignUndo } from "./campaign-undo.mjs";
 import { seasonInForce, seasonSwitchPreview } from "../../seasons.mjs";
 import {
   seasonDeletion,
@@ -26,11 +27,12 @@ import { campaignWorld } from "./world.mjs";
 export const SEASON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/season.hbs";
 
 /**
- * Run a season operation (C's `seasonOp`). Null when the GC cancelled the write path's own question. The Undo note
- * waits for the Play view's `postMissionUndo`; until it is on main the operation's `result.undo` is not posted.
+ * Run a season operation (C's `seasonOp`), which leaves the operation's Undo note in chat. Null when the GC cancelled
+ * the write path's own question.
  */
+const postUndo = (label, op, args) => postCampaignUndo({ label, op, args });
 async function run(name, args) {
-  const result = await seasonOp(name, args);
+  const result = await seasonOp(name, args, { postUndo });
   if (result?.cancelled) return null;
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
   return result;
