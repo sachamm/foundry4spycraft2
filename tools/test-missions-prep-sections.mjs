@@ -25,7 +25,7 @@ globalThis.foundry ??= {
     escapeHTML: text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
   }
 };
-const { antagonistEditForm, complicationArgs, complicationForm, SECTIONS } =
+const { antagonistEditForm, changedFields, complicationArgs, complicationForm, SECTIONS } =
   await import("../module/apps/gc/missions/console/prep/sections.mjs");
 
 const scene = (sort, kind, title, change = {}) => ({ ...defaultStoryScene(kind), sort, title, ...change });
@@ -492,4 +492,14 @@ test("Prep draws the three sections and More, every button named and found again
   // Every action the sections draw is one the view registers, or another workstream's tool drawn from data.
   for (const [, action] of lower.matchAll(/data-action="(prep\w+)"/g))
     assert.ok(action === "prepXPBreakdown" || action in SECTIONS.actions, action);
+});
+
+test("an Edit dialog sends only what the GC changed, a field drawn from a missing value included", () => {
+  // An NPC stored with no XP and no type is drawn as 0 XP, standard: saving a new name sends the name alone.
+  const drawn = { name: "Gate guard", type: "standard", xp: 0, full: false };
+  assert.deepEqual(changedFields(drawn, { name: "Gate sergeant", type: "standard", xp: 0, full: false }), {
+    name: "Gate sergeant"
+  });
+  assert.deepEqual(changedFields(drawn, { ...drawn }), {});
+  assert.deepEqual(changedFields(drawn, { ...drawn, full: true, xp: 40 }), { full: true, xp: 40 });
 });

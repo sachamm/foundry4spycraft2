@@ -125,7 +125,7 @@ export function complicationArgs(input, { record = {}, season = null } = {}) {
     case "security": {
       const device = resolveDevice(input.security, Number(input.pr));
       const typed = input.deviceXP === "" || input.deviceXP === null || input.deviceXP === undefined,
-        xp = device.xp ?? (typed ? null : Number(input.deviceXP));
+        xp = device.xp ?? (typed ? null : Math.max(0, Number(input.deviceXP)));
       if (!Number.isFinite(xp))
         throw new Refusal(loc`${device.name}: its XP is printed as “${device.xpPrinted}”; enter the XP by hand.`);
       return {
@@ -198,13 +198,21 @@ async function addComplicationDialog(missionId, another = false) {
  * another GC changed meanwhile keeps that change.
  */
 async function saveChanges(op, missionId, args, opened, values) {
-  const changes = Object.fromEntries(
+  const changes = changedFields(opened, values);
+  if (!Object.keys(changes).length) return null;
+  return runPlanOp(op, { journalId: missionId, ...args, changes });
+}
+
+/**
+ * The fields of an Edit dialog's values that differ from those it opened with. `opened` holds the values as the
+ * form drew them (a missing XP drawn as 0, a missing type as standard), so an untouched field is never sent.
+ */
+export function changedFields(opened, values) {
+  return Object.fromEntries(
     Object.entries(values).filter(([field, value]) =>
       typeof value === "boolean" ? value !== !!opened[field] : String(value) !== String(opened[field] ?? "")
     )
   );
-  if (!Object.keys(changes).length) return null;
-  return runPlanOp(op, { journalId: missionId, ...args, changes });
 }
 
 /** What this window remembers of the last row removed, for its Undo line. */
@@ -234,7 +242,13 @@ export const SECTIONS = {
         values => (String(values.name ?? "").trim() ? "" : loc`Name the objective.`)
       );
       if (!input) return;
-      await saveChanges("updateObjective", missionId, { id: target.dataset.key }, row, {
+      const drawn = {
+        name: String(row.name ?? "").trim(),
+        grade: Number(row.grade) || 1,
+        critical: !!row.critical,
+        secondary: !!row.secondary
+      };
+      await saveChanges("updateObjective", missionId, { id: target.dataset.key }, drawn, {
         name: String(input.name ?? "").trim(),
         grade: Number(input.grade),
         critical: !!input.critical,
@@ -254,7 +268,13 @@ export const SECTIONS = {
         String(values.name ?? "").trim() ? "" : loc`Name the antagonist.`
       );
       if (!input) return;
-      await saveChanges("updateAntagonist", missionId, { id: target.dataset.key }, row, {
+      const drawn = {
+        name: String(row.name ?? "").trim(),
+        type: row.type === "special" ? "special" : "standard",
+        xp: Number(row.xp) || 0,
+        full: !!row.full
+      };
+      await saveChanges("updateAntagonist", missionId, { id: target.dataset.key }, drawn, {
         name: String(input.name ?? "").trim(),
         type: input.type,
         xp: Number(input.xp),
@@ -280,7 +300,8 @@ export const SECTIONS = {
         values => (String(values.name ?? "").trim() ? "" : loc`Name the complication.`)
       );
       if (!input) return;
-      await saveChanges("updateComplication", missionId, { key: target.dataset.key }, row, {
+      const drawn = { name: String(row.name ?? "").trim(), xp: Number(row.xp) || 0 };
+      await saveChanges("updateComplication", missionId, { key: target.dataset.key }, drawn, {
         name: String(input.name ?? "").trim(),
         xp: Number(input.xp)
       });
