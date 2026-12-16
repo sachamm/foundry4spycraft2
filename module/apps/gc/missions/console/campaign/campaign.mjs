@@ -32,9 +32,12 @@ import {
   shownStartRow
 } from "./campaign-view.mjs";
 import { createMission, ensureDeletedFolder } from "./create.mjs";
+import { openMissionDetails } from "./mission-details-dialog.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
 import { lastTeam, newMissionCollides, placingWarning } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
+import { deleteSeason, openSeasonDialog, switchSeason } from "./season-dialog.mjs";
+import { seasonMenu } from "./season-form.mjs";
 import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
@@ -91,6 +94,7 @@ function prepare(shell) {
           }
         : null,
     newFilled: primary?.action === "newMission",
+    open: { missions: choices.missions, seasons: choices.seasons },
     t: {
       missions: loc`Missions (${list.total})`,
       inForce: inForce ? loc`season in force: ${inForce.name}` : "",
@@ -108,7 +112,10 @@ function prepare(shell) {
       previous: loc`Previous page`,
       next: loc`Next page`,
       seasons: loc`Seasons (${seasonList.length})`,
-      seasonsGrid: loc`Seasons`
+      seasonsGrid: loc`Seasons`,
+      newSeason: loc`New season…`,
+      newSeasonHint: loc`A run of linked missions that share season qualities`,
+      editSeason: loc`edit`
     }
   };
 }
@@ -141,8 +148,7 @@ async function openMapsFolder(id) {
 
 /** Duplicate (plan 4.1): a Filed mission asks which copy first. */
 async function duplicate(id, app) {
-  const journal = journalOf(id),
-    { row } = rowOf(id);
+  const { row } = rowOf(id);
   let mode = "asIs";
   if (row.state === "filed") {
     const answer = await systemDialog.input({
@@ -159,7 +165,8 @@ async function duplicate(id, app) {
     mode = answer.mode === "exact" ? "exact" : "runAgain";
   }
   // Read after the question: the season in force or the last team may have changed while it was open.
-  const world = campaignWorld();
+  const world = campaignWorld(),
+    journal = journalOf(id);
   const copy = await duplicateMission(journal, {
     mode,
     seasonId: world.campaign?.seasonId ?? null,
@@ -313,7 +320,12 @@ export function registerCampaignView() {
           if (!handler) throw new Refusal(loc`That tool is not in this build yet.`);
           return handler.call(app, event, { dataset }, app);
         };
-        if (choice === "open") return app.showView("prep", { missionId: id });
+        if (choice === "open") {
+          // Another GC may have deleted it while the menu was open.
+          if (rowOf(id).row?.deleted)
+            throw new Refusal(loc`That mission is in Deleted missions. Restore it to open it.`);
+          return app.showView("prep", { missionId: id });
+        }
         if (choice === "details") return pass("editDetails", { key: id });
         if (choice === "start") return pass("startMission", { key: id, missionId: id });
         if (choice === "undoFile") return pass("undoFile", { key: id, missionId: id });
@@ -342,8 +354,30 @@ export function registerCampaignView() {
       missionsPage(event, target) {
         choose({ page: Number.parseInt(target.dataset.page, 10) || 0 });
       },
-      editDetails() {
-        throw new Refusal(loc`Mission details are not in this build yet.`);
+      async newSeason(event, target, app) {
+        if (await openSeasonDialog()) app.announce(loc`The season was made.`);
+      },
+      editSeason(event, target) {
+        return openSeasonDialog(target.dataset.key);
+      },
+      /** Switch…: `data-key` is the season to put in force (also pressed from Prep's header). */
+      switchSeason(event, target) {
+        return switchSeason(target.dataset.key);
+      },
+      async seasonMenu(event, target) {
+        const id = target.dataset.key,
+          world = campaignWorld(),
+          row = seasonRows(world).find(entry => entry.id === id);
+        if (!row) throw new Refusal(loc`That season is no longer in this world.`);
+        const choice = await openRowMenu(target, seasonMenu(row), { label: loc`${row.name}: menu` });
+        if (choice === "edit") return openSeasonDialog(id);
+        if (choice === "switch") return switchSeason(id);
+        if (choice === "delete") return deleteSeason(id);
+        return null;
+      },
+      /** Mission details, at a field when the button names one; settles when the dialog closes. */
+      editDetails(event, target) {
+        return openMissionDetails(target.dataset.key, { field: target.dataset.field });
       }
     }
   });

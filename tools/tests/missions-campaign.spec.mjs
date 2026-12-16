@@ -18,6 +18,7 @@ import { systemCss } from "../lib/system-css.mjs";
 const ORIGIN = "http://sc2.test";
 const SHELL = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const DIALOG = "systems/spycraft2/templates/apps/gc/missions/campaign/new-mission.hbs";
+const SEASON = "systems/spycraft2/templates/apps/gc/missions/campaign/season.hbs";
 const hbs = createEnvironment({
   sources: { "fixture/prep.hbs": `<p class="gc-note" id="prep-of">Prep of {{shell.missionId}}</p>` }
 });
@@ -200,6 +201,10 @@ async function openCampaign(page, world, { popout = true, width = 480, height = 
       view.registerCampaignView();
       registry.registerConsoleView("prep", { template: "fixture/prep.hbs" });
       globalThis.__dialog = await import(`${origin}/module/apps/gc/missions/console/campaign/new-mission-dialog.mjs`);
+      globalThis.__details = await import(
+        `${origin}/module/apps/gc/missions/console/campaign/mission-details-dialog.mjs`
+      );
+      globalThis.__season = await import(`${origin}/module/apps/gc/missions/console/campaign/season-dialog.mjs`);
       const { MissionsConsole } = await import(`${origin}/module/apps/gc/missions/console/shell.mjs`);
       globalThis.__app = new MissionsConsole({ popout });
       await globalThis.__app.render();
@@ -223,7 +228,7 @@ for (const [screen, height] of [
     await openCampaign(page, campaign(), { height, screen });
     const view = page.locator('.gc-view[data-view="campaign"]');
     expect((await box(view.locator(".gc-campaign-missions > summary"))).height).toBe(44);
-    expect((await box(view.locator(".gc-campaign-main"))).height).toBe(36);
+    expect((await box(view.locator(".gc-campaign-missions .gc-campaign-main"))).height).toBe(36);
     expect((await box(view.locator(".gc-campaign-filters"))).height).toBe(36);
     const rows = view.locator('[data-grid="planned"] .gc-mission-row');
     await expect(rows).toHaveCount(3);
@@ -276,7 +281,7 @@ test("a long mission name is cut before its date, its count and its menu, in the
   expect(detail.right).toBeLessThanOrEqual(menu.left + 0.5);
   expect(await row.locator(".gc-mission-name").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   await expect(row.locator(".gc-mission-open")).toHaveAttribute("data-tooltip", /Midnight in Winter$/);
-  const main = await box(page.locator(".gc-campaign-main"));
+  const main = await box(page.locator(".gc-campaign-missions .gc-campaign-main"));
   expect(main.height).toBe(36);
   expect((await box(page.locator('[data-action="newMission"]'))).right).toBeLessThanOrEqual(main.right + 0.5);
   expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -420,6 +425,14 @@ test("the New mission dialog fits 560px, starts in Name, follows the name with a
   expect(await dialog.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect((await box(dialog)).height).toBeLessThanOrEqual(752);
   await expect(dialog.locator("[data-sc2-first]")).toHaveAttribute("name", "name");
+  // Plan 19.2: what is optional waits closed under More details, so the dialog is short and Name, Enter makes one.
+  const more = dialog.locator(".gc-mission-more");
+  await expect(more).not.toHaveAttribute("open", /.*/);
+  await expect(dialog.locator('[name="code"]')).toBeHidden();
+  await expect(dialog.locator('[name="seasonId"]')).toBeVisible();
+  await expect(dialog.locator('[name="caliber"]')).toBeVisible();
+  await shot(page, "new-mission-quick");
+  await more.locator(":scope > summary").click();
   await dialog.locator('[name="name"]').fill("Operation Paper Moon");
   await expect(dialog.locator('[name="code"]')).toHaveValue("PM");
   await dialog.locator('[name="code"]').fill("MOON");
@@ -429,10 +442,15 @@ test("the New mission dialog fits 560px, starts in Name, follows the name with a
   await expect(line).toHaveText("3: career levels 5 + 5 + 4 = 14, divided by 5, rounded up (p.423).");
   await dialog.locator('[name="team.t"]').uncheck();
   await expect(line).toHaveText("2: career levels 5 + 5 = 10, divided by 5, rounded up (p.423).");
-  // A season that follows each mission's date makes the year required.
-  await expect(dialog.locator('[name="year"]')).not.toHaveAttribute("required", /.*/);
+  // A season that follows each mission's date warns while there is no year; it never makes the year required.
+  const warn = dialog.locator(".gc-mission-warn");
+  await expect(warn).toBeHidden();
   await dialog.locator('[name="seasonId"]').selectOption({ label: "Vienna 1962-63" });
-  await expect(dialog.locator('[name="year"]')).toHaveAttribute("required", /.*/);
+  await expect(warn).toHaveText(/Vienna 1962-63 takes its prices .* game clock/);
+  await expect(dialog.locator('[name="year"]')).not.toHaveAttribute("required", /.*/);
+  await dialog.locator('[name="year"]').fill("1962");
+  await expect(warn).toBeHidden();
+  await dialog.locator('[name="notes"]').fill("Swap the film.");
   const values = await page.evaluate(async origin => {
     const { formValues } = await import(`${origin}/module/apps/hold-until-valid.mjs`);
     return globalThis.__dialog.missionFormOf(formValues(document.querySelector("#dialog form")));
@@ -443,7 +461,126 @@ test("the New mission dialog fits 560px, starts in Name, follows the name with a
     seasonId: "s2",
     team: ["k", "g"],
     caliber: 1,
-    mapsFolder: true
+    mapsFolder: true,
+    notes: "Swap the film."
   });
   await shot(page, "new-mission");
+});
+
+/** A dialog as Foundry frames it: 560px, at most the viewport less 16px, the body scrolling over a fixed footer. */
+async function showDialog(page, html, title) {
+  await page.evaluate(
+    ({ html, title }) => {
+      document.getElementById("dialog")?.remove();
+      const dialog = document.createElement("div");
+      dialog.id = "dialog";
+      dialog.className = "application dialog spycraft2 sc2-dialog";
+      dialog.style.cssText = "left:620px;top:8px;width:560px;height:auto;max-height:752px";
+      dialog.innerHTML = `<header class="window-header">${title}</header><section class="window-content"><form class="dialog-form standard-form"><div class="dialog-content standard-form">${html}</div><footer class="form-footer"><button type="button">Cancel</button><button type="submit">Save</button></footer></form></section>`;
+      document.getElementById("host").append(dialog);
+    },
+    { html, title }
+  );
+  return page.locator("#dialog");
+}
+
+test("Mission details shows a mission in play with its lines, starts at the field asked for and fits 560px", async ({
+  page
+}) => {
+  const world = campaign();
+  world.missions[0].record = {
+    ...world.missions[0].record,
+    state: "active",
+    active: true,
+    team: ["k", "g", "t"],
+    caliber: 3,
+    threatLevel: 4
+  };
+  await openCampaign(page, world);
+  const context = await page.evaluate(
+    world => globalThis.__details.missionDetailsContext(world, world.missions[0], { field: "caliber", uid: "u2" }),
+    world
+  );
+  const dialog = await showDialog(page, hbs.render(DIALOG, context), "Mission details: Paper Moon");
+  await page.evaluate(() => globalThis.__dialog.wireNewMission(document.getElementById("dialog")));
+  expect(await dialog.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect((await box(dialog)).height).toBeLessThanOrEqual(752);
+  await expect(dialog.locator("[data-sc2-first]")).toHaveAttribute("name", "caliber");
+  await expect(dialog.locator('[name="name"]')).toHaveValue("Paper Moon");
+  await expect(dialog.locator('[name="caliber"]')).toHaveValue("3");
+  await expect(dialog.locator('[name="copyFrom"]')).toHaveCount(0);
+  await expect(dialog.locator('[name="threatAdjust"]')).toHaveCount(0);
+  await expect(dialog.locator(".gc-mission-line")).toHaveText(
+    "This mission is in play: changes here change the mission being played."
+  );
+  await expect(dialog.locator('[name="threatLevel"]')).toHaveValue("4");
+  await expect(dialog.locator(".gc-mission-threat-line")).toHaveText("4, fixed at Start.");
+  await expect(dialog).toContainText("Fixed at Start from the team.");
+  await expect(dialog.locator('[name="state"]')).toHaveCount(0);
+  await expect(dialog).toContainText("State: use End or Resume for the mission in play.");
+  await expect(dialog).toContainText("The season in force (Season 1) does not change; use Switch… in Prep.");
+  // A code the mission has is kept when the name changes.
+  await dialog.locator('[name="name"]').fill("Operation Silver Birch");
+  await expect(dialog.locator('[name="code"]')).toHaveValue("PM");
+  await shot(page, "mission-details");
+});
+
+test("the season dialog keeps sixty qualities in a list that scrolls by itself and shows the year choices with Historical", async ({
+  page
+}) => {
+  await openCampaign(page, campaign());
+  const qualities = [
+    { id: "historical", name: "Historical", page: 407, summary: "Set in a past year." },
+    ...Array.from({ length: 59 }, (_, index) => ({
+      id: `q${index}`,
+      name: `Quality number ${index + 1}`,
+      page: 405,
+      summary: ""
+    }))
+  ];
+  const context = await page.evaluate(
+    qualities => globalThis.__season.seasonContext(null, { qualities, maps: [{ id: "m1", name: "Control's office" }] }),
+    qualities
+  );
+  const dialog = await showDialog(page, hbs.render(SEASON, context), "New season");
+  await page.evaluate(() => globalThis.__season.wireSeasonForm(document.getElementById("dialog")));
+  expect(await dialog.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect((await box(dialog)).height).toBeLessThanOrEqual(752);
+  const list = dialog.locator(".gc-season-quality-list");
+  expect(await list.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight <= 216)).toBe(true);
+  await expect(dialog.locator(".gc-season-year")).toBeHidden();
+  await dialog.locator('[name="quality.historical"]').check();
+  await expect(dialog.locator(".gc-season-year")).toBeVisible();
+  await expect(dialog.locator('[name="fixedYear"]')).toBeDisabled();
+  await dialog.locator('[name="yearMode"][value="fixed"]').check();
+  await expect(dialog.locator('[name="fixedYear"]')).toBeEnabled();
+  await expect(dialog.locator('[name="flashback"]')).toBeEnabled();
+  await shot(page, "season-dialog");
+});
+
+test("the Seasons section lists each season with the one in force marked, and its menu offers what the season allows", async ({
+  page
+}) => {
+  await openCampaign(page, campaign());
+  const section = page.locator(".gc-campaign-seasons");
+  await section.locator("summary").click();
+  const rows = section.locator(".gc-mission-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("in force");
+  await expect(rows.nth(1)).toContainText("each mission's date");
+  // Opening the section redraws the view once; the rows are measured after that.
+  await expect.poll(async () => Math.round((await box(rows.nth(0))).height)).toBe(36);
+  await expect.poll(async () => Math.round((await box(rows.nth(1))).height)).toBe(36);
+  await rows.nth(0).locator("[data-row-menu]").click();
+  await expect(page.locator('.gc-row-menu-list [role="menuitem"]')).toHaveText(["Edit season…", "Delete…"]);
+  await page.keyboard.press("Escape");
+  await rows.nth(1).locator("[data-row-menu]").click();
+  await expect(page.locator('.gc-row-menu-list [role="menuitem"]')).toHaveText([
+    "Edit season…",
+    "Put in force…",
+    "Delete…"
+  ]);
+  await shot(page, "campaign-seasons");
+  await page.keyboard.press("Escape");
+  expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
