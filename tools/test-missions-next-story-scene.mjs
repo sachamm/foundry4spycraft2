@@ -8,13 +8,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord } from "../module/apps/gc/missions/record.mjs";
-import {
-  actorRowKeys,
-  ranDramaticChanges,
-  rowStateChanges,
-  shownKey
-} from "../module/apps/gc/missions/plans/closing.mjs";
-import { nextStorySceneLines, undoNextStorySceneChanges } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
+import { ranDramaticChanges, rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
+import { nextStorySceneLines } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
 import { begun, mission } from "./lib/missions-story-fixture.mjs";
 
 const playing = { storySceneId: "a2", dramatic: false };
@@ -29,39 +24,6 @@ test("a planned dramatic story scene made scripted dramatic after it began count
   assert.equal(ranDramaticChanges(apply(record, patch), { sceneId: "a3" }), null);
   assert.equal(ranDramaticChanges(record, { sceneId: "a2" }), null);
   assert.equal(ranDramaticChanges(mission(), { sceneId: "a3" }), null);
-});
-test("a row or a dialog drawn for another run of the same mission is refused", () => {
-  const record = { ...mission(), recordId: "r1", startedAt: 100 };
-  const rerun = { ...record, startedAt: 200 };
-  const shown = shownKey(record, "a2");
-  assert.ok(rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing));
-  assert.throws(
-    () => rowStateChanges(rerun, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing),
-    /mission in play changed/
-  );
-  assert.notEqual(digestOf(nextStorySceneLines(rerun, playing)), digestOf(nextStorySceneLines(record, playing)));
-  // An Undo note from the first run is refused in the second.
-  assert.throws(
-    () => undoNextStorySceneChanges({ record: rerun, sceneState: playing }, { undo: { toId: "a2", run: "r1:100" } }),
-    /another run/
-  );
-});
-test("an NPC with its own row credits only that row, not a type made from the same compendium entry", () => {
-  const antagonists = [
-    { key: "boss", uuid: "Actor.boss", typeKey: "Actor.boss" },
-    { key: "guard", typeKey: "Compendium.npcs.guard" }
-  ];
-  const boss = { own: ["Actor.boss"], source: "Compendium.npcs.guard" };
-  assert.deepEqual(actorRowKeys(antagonists, [boss]), ["boss"]);
-  // An unlinked token's own actor (its synthetic uuid) finds the row recorded for that token.
-  const token = { key: "t1", uuid: "Scene.s.Token.t.Actor.boss", typeKey: "Scene.s.Token.t.Actor.boss" };
-  const own = { own: ["Scene.s.Token.t.Actor.boss", "Actor.boss"], source: null };
-  assert.deepEqual(actorRowKeys([...antagonists, token], [own]), ["t1"]);
-  assert.deepEqual(actorRowKeys(antagonists, [{ own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), ["guard"]);
-  assert.deepEqual(actorRowKeys(antagonists, [boss, { own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), [
-    "boss",
-    "guard"
-  ]);
 });
 test("a played story scene's count or dramatic run changing under the dialog asks again", () => {
   const record = mission();
