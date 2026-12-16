@@ -4,9 +4,12 @@
 }
 .spycraft2 button.gc-value,
 .gc-console-dialog button.gc-value {
-  display: inline;
+  /* Borderless, but still the compact 28px hit area (style guide 5.5). */
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
   width: auto;
-  min-height: 0;
+  min-height: var(--sc2-control-compact);
   padding: 0 2px;
   border: 1px solid transparent;
   background: none;
@@ -25,7 +28,9 @@
 }
 .spycraft2 button.gc-value-clear,
 .gc-console-dialog button.gc-value-clear {
-  display: inline;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
   width: auto;
   min-height: var(--sc2-control-compact);
   font-weight: 400;

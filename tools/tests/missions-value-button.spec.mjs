@@ -1044,3 +1044,11 @@ test("Space held on Cancel while the waited write lands drops the confirm", asyn
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["cancel"]);
 });
+
+test("the figure and its Clear keep the compact 28px hit area", async ({ page }) => {
+  const dialog = await open(page, { set: true });
+  for (const selector of ["button.gc-value", "button.gc-value-clear"]) {
+    const box = await dialog.locator(selector).boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(28);
+  }
+});
