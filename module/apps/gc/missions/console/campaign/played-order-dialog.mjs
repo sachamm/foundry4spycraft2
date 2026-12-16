@@ -156,7 +156,7 @@ export async function openPlayedOrder(world, { dialog = systemDialog.input } = {
     const was = opened.get(row.journalId);
     if (was) row.was = { seasonId: was.seasonId, date: { year: was.year, month: was.month }, team: was.team };
   }
-  const result = await missionOp("setPlayedOrder", { rows });
+  const result = await missionOp("setPlayedOrder", { rows, opened: [...opened.keys()] });
   if (result?.cancelled) return false;
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
   return true;

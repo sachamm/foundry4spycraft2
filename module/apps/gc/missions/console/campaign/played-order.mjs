@@ -7,8 +7,8 @@
  * the migration filed (`legacy: true`) in one list, in played order, each with its season, year, month and team, so
  * the GC can put them in the order they were played and date them. The dialog is played-order-dialog.mjs.
  *
- * Operation `setPlayedOrder` `{ rows: [{ journalId, seasonId, date, team, shown?, was? }] }`: the rows in their new
- * order. The old missions get played numbers 1..N in that order, with the season, date and team given (`shown`: the
+ * Operation `setPlayedOrder` `{ rows: [{ journalId, seasonId, date, team, shown?, was? }], opened? }`: the rows in
+ * their new order (`opened`: the ids in the order the dialog showed them). The old missions get played numbers 1..N in that order, with the season, date and team given (`shown`: the
  * agents the row had a box for; `was`: the values it opened with, so untouched fields are not written); every other
  * mission with a played number keeps its order after them (N+1, N+2, …). One operation, so numbers never collide.
  */
@@ -50,7 +50,8 @@ export function orderByDates(rows = []) {
 }
 
 /** `setPlayedOrder`: see the header. */
-export function setPlayedOrder(current, { rows = [] } = {}) {
+export function setPlayedOrder(current, { rows: given = [], opened = null } = {}) {
+  let rows = given;
   const journals = current.journals ?? [],
     byId = new Map(journals.map(journal => [journal.id, journal])),
     legacy = journals.filter(
@@ -61,6 +62,23 @@ export function setPlayedOrder(current, { rows = [] } = {}) {
   for (const id of ids)
     if (!legacy.some(journal => journal.id === id))
       throw new Refusal(loc`An old mission in the list changed meanwhile. Open Played order and dates again.`);
+  // `opened`: the listed ids in the order the dialog showed. Another GC may have reordered meanwhile: when this GC kept
+  // the order, theirs stands (only this GC's field edits apply); when both reordered, nothing is written.
+  if (Array.isArray(opened)) {
+    const now = legacy
+      .filter(journal => ids.includes(journal.id))
+      .sort(byPlayed)
+      .map(journal => journal.id);
+    const listed = opened.filter(id => ids.includes(id));
+    const same = (a, b) => a.length === b.length && a.every((id, at) => id === b[at]);
+    if (!same(now, listed)) {
+      if (!same(ids, listed))
+        throw new Refusal(loc`Another GC changed the played order while the dialog was open. Open it again.`);
+      const byRow = new Map(rows.map(row => [row.journalId, row]));
+      rows = now.map(id => byRow.get(id));
+      ids.splice(0, ids.length, ...now);
+    }
+  }
   // Another GC may have filed or migrated an old mission since the dialog opened: it keeps its place after the list.
   const missing = legacy.filter(journal => !ids.includes(journal.id)).sort(byPlayed);
   // Everyone else with a played number keeps their order after them, deleted missions too, so one restored later

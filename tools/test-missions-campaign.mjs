@@ -1855,6 +1855,30 @@ test("Played order and dates: old missions in played order, sorted by dates in p
       ),
     /Alpha was changed while the dialog was open/
   );
+  // Another GC reordered meanwhile: kept when this GC only dated a row, refused when both reordered.
+  const swapped = journals.map(entry =>
+    entry.id === "a"
+      ? { ...entry, record: { ...entry.record, playedOrder: 2 } }
+      : entry.id === "b"
+        ? { ...entry, record: { ...entry.record, playedOrder: 1 } }
+        : entry
+  );
+  const row = (journalId, year) => ({ journalId, date: { year } });
+  const kept2 = setPlayedOrder(
+    { journals: swapped },
+    { rows: [row("a", 1961), row("b", null), row("c", 1958)], opened: ["a", "b", "c"] }
+  );
+  assert.equal(kept2.journals.a.record.playedOrder, undefined);
+  assert.equal(kept2.journals.a.record.date.year, 1961);
+  assert.equal(kept2.journals.b, undefined);
+  assert.throws(
+    () =>
+      setPlayedOrder(
+        { journals: swapped },
+        { rows: [row("c", 1958), row("a", 1962), row("b", null)], opened: ["a", "b", "c"] }
+      ),
+    /changed the played order while the dialog was open/
+  );
 });
 
 test("Played order and dates keeps a season it no longer lists as it is stored", async () => {
