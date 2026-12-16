@@ -189,10 +189,13 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   if (countsSource) mission = countsSource(mission, { planned });
 
   for (const objective of mission.objectives ?? []) {
-    if (!whole(objective.grade, 1, 5)) {
+    if (!whole(objective.grade, 1, Number.MAX_SAFE_INTEGER)) {
       warnings.push(loc`${objective.name || loc`Objective`}: choose a grade from 1 to 5.`);
       continue;
     }
+    // The GC's grade above the rules' 5 counts as typed, with a warning (GC Console plan 19.1: warn, never refuse).
+    if (objective.grade > 5)
+      warnings.push(loc`${objective.name || loc`Objective`}: grade ${objective.grade} is above the rules' 5 (p.430).`);
     const scenes = Math.max(1, count(objective.scenes ?? 1));
     const xp = objective.grade * M.objectiveGradeXP * scenes;
     if (planned || objective.complete)

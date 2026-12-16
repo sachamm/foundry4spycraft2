@@ -36,6 +36,7 @@ import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
 import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
+import { registerCampaignView } from "./module/apps/gc/missions/console/campaign/campaign.mjs";
 import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
 import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/guide.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
@@ -301,6 +302,7 @@ Hooks.once("init", () => {
   registerMissionChoices();
   registerMissionOps();
   registerMissionOpDialogs();
+  registerCampaignView();
   installSeasonOps();
   registerPrepView();
   registerMissionGuide();
