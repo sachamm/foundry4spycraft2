@@ -42,6 +42,7 @@ import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world
 import { agentRows } from "./agents-view.mjs";
 import { caliberRoseNow } from "./caliber.mjs";
 import { raiseCaliber } from "./caliber-dialog.mjs";
+import * as organizationTools from "../../../organizations.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
 
@@ -305,8 +306,8 @@ function watchMissionJournals() {
     Hooks.on(hook, folder => folder?.type === "JournalEntry" && !folder.pack && redrawCampaignSoon());
 }
 
-/** Organizations stay where today's console keeps them; loaded on first press so the view loads without them. */
-const organizations = () => import("../../../organizations.mjs");
+/** Organizations' tools stay where today's console keeps them (world.mjs already loads that module for the rows). */
+const organizations = async () => organizationTools;
 
 /** Register the Campaign view and its operations. Called once in `init`. */
 export function registerCampaignView() {

@@ -8,7 +8,7 @@ import { esc } from "../../../../../html.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog } from "../../../../dialog-theme.mjs";
 import { missionOp } from "../../ops.mjs";
-import { playedCount, raisePlan, rememberRise } from "./caliber.mjs";
+import { playedCount, raiseFingerprint, raisePlan, rememberRise } from "./caliber.mjs";
 import { campaignWorld } from "./world.mjs";
 
 /** The `raiseCaliber` console action. True when the Caliber rose. */
@@ -27,17 +27,22 @@ export async function raiseCaliber(
     rejectClose: false
   });
   if (!sure) return false;
-  // Another GC may have switched missions or raised it while the question was open: the plan must still hold.
+  // Load the writer before the last check, so nothing asynchronous stands between that check and the write.
+  const recordCaliberIncrease = plan.inPlay
+    ? (raise ?? (await import("../../../spend.mjs")).recordCaliberIncrease)
+    : null;
+  // Another GC may have switched missions, moved a story scene, filed, deleted or raised it while the question was
+  // open: the mission must be as it was asked about. recordCaliberIncrease raises the setting's mission, which the
+  // check has just matched to this one.
   const now = reread(),
-    fresh = raisePlan(now.missions?.find(entry => entry.id === journalId) ?? null, now);
-  if (fresh.refusal) throw new Refusal(fresh.refusal);
-  if (fresh.to !== plan.to || fresh.inPlay !== plan.inPlay)
+    fresh = now.missions?.find(entry => entry.id === journalId) ?? null;
+  if (!fresh || fresh.deleted) throw new Refusal(loc`That mission's journal is gone.`);
+  if (raiseFingerprint(fresh, now) !== raiseFingerprint(mission, world))
     throw new Refusal(loc`${mission.name} changed while you were answering. Nothing was raised; ask again.`);
   if (plan.inPlay) {
-    const recordCaliberIncrease = raise ?? (await import("../../../spend.mjs")).recordCaliberIncrease;
     const steps = await recordCaliberIncrease(plan.to);
     if (!steps) return false;
-    rememberRise({ missionId: journalId, played: playedCount(mission.record), caliber: plan.to });
+    rememberRise({ missionId: journalId, played: playedCount(fresh.record), caliber: plan.to });
     return true;
   }
   const result = await run("updateMissionDetails", { journalId, changes: { caliber: plan.to } });

@@ -1657,6 +1657,31 @@ test("Raise the Caliber raises nothing when the mission in play changed while th
       () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [higher], settingId: "pm" })),
       /changed while you were answering/
     );
+    // A scene moved on, a Planned one filed, a mission deleted: each stops the raise.
+    const onward = mission("pm", "Paper Moon", {
+      state: "active",
+      active: true,
+      caliber: 2,
+      storyScenes: scenes(3, 2)
+    });
+    await assert.rejects(
+      () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [onward], settingId: "pm" })),
+      /changed while you were answering/
+    );
+    const planned = mission("sl", "Salt Line", { caliber: 1 }),
+      filed = mission("sl", "Salt Line", { state: "filed", caliber: 1 });
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [planned] }, options({ missions: [filed] })),
+      /changed while you were answering/
+    );
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [planned] }, options({ missions: [{ ...planned, deleted: true }] })),
+      /journal is gone/
+    );
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [{ ...planned, deleted: true }] }, options({ missions: [] })),
+      /journal is gone/
+    );
     assert.equal(raised, 0);
     assert.equal(
       await raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [pm], settingId: "pm" })),

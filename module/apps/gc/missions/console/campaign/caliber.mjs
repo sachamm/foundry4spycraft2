@@ -32,7 +32,7 @@ export const playedCount = record =>
  * @returns {{ refusal: string } | { to: number, label: string, title: string, lines: string[], inPlay: boolean }}
  */
 export function raisePlan(mission, { settingId = null } = {}) {
-  if (!mission) return { refusal: loc`That mission's journal is gone.` };
+  if (!mission || mission.deleted) return { refusal: loc`That mission's journal is gone.` };
   const record = mission.record ?? {},
     from = Math.min(5, Math.max(1, Number(record.caliber) || 1));
   if (from >= 5) return { refusal: loc`${mission.name} is already at Caliber V, the highest.` };
@@ -54,6 +54,17 @@ export function raisePlan(mission, { settingId = null } = {}) {
     label: loc`Raise to ${ROMAN[to - 1]}`
   };
 }
+
+/** What a raise was asked about: the setting's mission, and this one's state, Caliber and story scenes played. */
+export const raiseFingerprint = (mission, { settingId = null } = {}) =>
+  JSON.stringify([
+    settingId,
+    mission?.id ?? null,
+    !!mission?.deleted,
+    missionState(mission?.record ?? {}),
+    Number(mission?.record?.caliber) || 1,
+    playedCount(mission?.record)
+  ]);
 
 /** The `caliberRose` fact: the new Caliber's numeral while the story scene it rose in is still the one played. */
 export function caliberRoseNow(world, memory = rose) {
