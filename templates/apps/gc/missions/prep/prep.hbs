@@ -87,7 +87,7 @@
     <button type="button" class="sc2-action" data-action="prepUndoRow">{{@root.s.undo}}</button></p>{{/if}}
   <p class="gc-quick-add gc-prep-quick-row"><input type="text" name="prepQuickRow" data-list="{{quick.list}}" data-focus-key="quick-{{quick.list}}" maxlength="120"
     aria-label="{{quick.label}}" placeholder="{{quick.placeholder}}" data-tooltip="{{quick.label}}" />
-    <button type="button" class="sc2-action" data-action="prepQuickRow" data-list="{{quick.list}}">{{@root.t.add}}</button>
+    <button type="button" class="sc2-action" data-action="prepQuickRow" data-list="{{quick.list}}" data-tooltip="{{quick.tip}}">{{@root.t.add}}</button>
     <button type="button" class="sc2-action" data-action="{{add.action}}">{{add.label}}</button></p>
   {{#if none}}<p class="gc-note gc-prep-empty">{{empty}}</p>{{else}}
   <ul class="gc-rows gc-prep-notes">{{#each rows}}

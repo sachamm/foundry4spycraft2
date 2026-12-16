@@ -487,7 +487,7 @@ test("Prep draws the three sections and More, every button named and found again
   const block = (part, add, edit) => ({
     ...part,
     add,
-    quick: { list: part.id, label: `New ${part.id}`, placeholder: "Dock guard 120" },
+    quick: { list: part.id, label: `New ${part.id}`, placeholder: "Dock guard 120", tip: `Adds to ${part.id}.` },
     rows: part.rows.map(row => ({ ...row, list: row.list ?? part.id, edit: row.list && !row.canEdit ? "" : edit })),
     removed: part.id === "objectives" ? { text: "Removed Tail the courier." } : null
   });
@@ -522,7 +522,12 @@ test("Prep draws the three sections and More, every button named and found again
   // Each section's quick-add line (v18 19.2): a named field, its Add, then the full dialog's button.
   assert.equal([...lower.matchAll(/<input type="text" name="prepQuickRow" data-list="(\w+)"/g)].length, 3);
   assert.match(lower, /data-focus-key="quick-antagonists" maxlength="120"\s+aria-label="New antagonists"/);
-  assert.equal([...lower.matchAll(/data-action="prepQuickRow" data-list="\w+">Add<\/button>/g)].length, 3);
+  // Its Add says what it writes (style guide 7.7).
+  assert.equal(
+    [...lower.matchAll(/data-action="prepQuickRow" data-list="(\w+)" data-tooltip="Adds to \1\.">Add<\/button>/g)]
+      .length,
+    3
+  );
   assert.match(lower, /data-action="showGuide" data-key="pm">Show the first mission guide<\/button>/);
   // A summary holds text only (style guide 6.9).
   for (const [, summary] of lower.matchAll(/<summary>([\s\S]*?)<\/summary>/g))

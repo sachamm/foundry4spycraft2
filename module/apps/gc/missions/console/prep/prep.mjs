@@ -75,6 +75,10 @@ const labels = () => ({
   quickXpPlaceholder: loc`Dock guard 120`,
   quickComplication: loc`New complication: name, then XP`,
   quickComplicationPlaceholder: loc`Alarm grid 50`,
+  // What each line's Add writes to the mission (style guide 7.7).
+  quickObjectiveTip: loc`Adds the objective typed to the mission's plan.`,
+  quickAntagonistTip: loc`Adds the antagonist typed to the mission's plan as a standard NPC. No actor is made and no token placed: Edit links one.`,
+  quickComplicationTip: loc`Adds the complication typed to the mission's plan, with the XP typed.`,
   noScenes: loc`No story scenes yet. A story scene is one stretch of the mission: a place, its objectives and its NPCs.`,
   open: loc`Open`,
   makeDramatic: loc`Make dramatic`,
@@ -156,21 +160,31 @@ function prepared(shell, missionId, found) {
         ["objectives"],
         { action: "prepAddObjective", label: sectionLabels().addObjective },
         "prepEditObjective",
-        { list: "objectives", label: t.quickObjective, placeholder: t.quickObjectivePlaceholder }
+        {
+          list: "objectives",
+          label: t.quickObjective,
+          placeholder: t.quickObjectivePlaceholder,
+          tip: t.quickObjectiveTip
+        }
       ),
       section(
         lower.antagonists,
         ["antagonists"],
         { action: "prepAddAntagonist", label: sectionLabels().addAntagonist },
         "prepEditAntagonist",
-        { list: "antagonists", label: t.quickAntagonist, placeholder: t.quickXpPlaceholder }
+        { list: "antagonists", label: t.quickAntagonist, placeholder: t.quickXpPlaceholder, tip: t.quickAntagonistTip }
       ),
       section(
         lower.complications,
         ["qualities", "security", "gearRestrictions", "exposure", "bundle", "otherComplications", "scriptedEvents"],
         { action: "prepAddComplication", label: sectionLabels().addComplication },
         "prepEditComplication",
-        { list: "complications", label: t.quickComplication, placeholder: t.quickComplicationPlaceholder }
+        {
+          list: "complications",
+          label: t.quickComplication,
+          placeholder: t.quickComplicationPlaceholder,
+          tip: t.quickComplicationTip
+        }
       )
     ],
     more: lower.more,
