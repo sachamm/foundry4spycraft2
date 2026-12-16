@@ -84,6 +84,10 @@ test("an objective's and an antagonist's own fields change one operation at a ti
   }).antagonists[1];
   assert.deepEqual(npc, { id: "n2", name: "Gate sergeant", type: "special", xp: 55, full: true });
   assert.equal(after("updateAntagonist", { id: "n2", changes: { xp: -3, type: "villain" } }).antagonists[1].xp, 0);
+  // Made standard, a full special NPC stops being full; a number too large to be finite is 0.
+  const plain = after("updateAntagonist", { id: "n2", changes: { type: "standard", full: true, xp: "1e309" } })
+    .antagonists[1];
+  assert.deepEqual([plain.type, plain.full, plain.xp], ["standard", false, 0]);
   assert.throws(() => apply("updateAntagonist", { id: "n2", changes: { encountered: true } }), RangeError);
   const other = after("updateComplication", { key: "c1", changes: { name: "The buyer is late", xp: 30.7 } })
     .otherComplications[0];
@@ -112,6 +116,13 @@ test("a complication of each kind joins its own list", () => {
   record = after("addComplication", { kind: "exposure", key: "k5", id: "honor" }, record);
   record = after("addComplication", { kind: "exposure", key: "k6", id: "honor" }, record);
   assert.deepEqual(record.exposure, [{ key: "k6", id: "honor" }]);
+  // One with a result in play is not replaced.
+  const resulted = structuredClone(record);
+  resulted.exposure[0].counted = true;
+  assert.throws(
+    () => apply("addComplication", { kind: "exposure", key: "k9", id: "honor" }, resulted),
+    /already has a result in play/
+  );
   record = after("addComplication", { kind: "bundle", key: "k7", name: "", caliber: 9, count: 0 }, record);
   assert.deepEqual(record.bundle.at(-1), { key: "k7", name: "Gear pick", caliber: 1, count: 1 });
   record = after("addComplication", { kind: "other", key: "k8", name: "Rain", xp: "15" }, record);
@@ -180,6 +191,18 @@ test("a row that already has a result in play stays in the mission", () => {
   ])
     assert.throws(() => apply("removeRow", { list, key }, record), /already has a result in play: it stays/);
   assert.doesNotThrow(() => apply("removeRow", { list: "objectives", key: "o3" }, record));
+});
+
+test("a complication a played story scene counts from its listing alone also stays", () => {
+  const record = paperMoon();
+  record.storyScenes.a.played = { order: 1, rows: {} };
+  // Listed in a played story scene, nothing pressed: it counts there all the same (counts.mjs rowState).
+  assert.throws(() => apply("removeRow", { list: "security", key: "s1" }, record), /already has a result in play/);
+  // Taken off there by "not here", it counts nothing and can go.
+  record.storyScenes.a.played.rows.s1 = "nothere";
+  delete record.storyScenes.a.played.rows.s1;
+  record.storyScenes.a.complications = [];
+  assert.doesNotThrow(() => apply("removeRow", { list: "security", key: "s1" }, record));
 });
 
 test("where a row is listed: story scene numbers, the Intel Phase, an extra story scene, or nowhere", () => {

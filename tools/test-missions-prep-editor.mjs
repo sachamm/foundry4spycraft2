@@ -18,6 +18,7 @@ import {
   countsHere,
   editorLabels,
   editorModel,
+  shownLine,
   sceneStyles,
   storySceneName
 } from "../module/apps/gc/missions/console/prep/editor-view.mjs";
@@ -139,8 +140,8 @@ test("a new objective joins the mission and is listed in the story scene it was 
   assert.deepEqual(made.record.storyScenes.b.objectives, ["o1", "o3"]);
   assert.deepEqual(made.record.storyScenes.a.objectives, ["o1", "o2"]);
   // With no story scene named, only the mission's list changes.
-  const loose = ROW_OPS.addObjective.apply(current(), { id: "o4", name: "Get out", grade: 9 });
-  assert.equal(loose.record.objectives.at(-1).grade, 1);
+  const loose = ROW_OPS.addObjective.apply(current(), { id: "o4", name: "Get out", grade: 2 });
+  assert.equal(loose.record.objectives.at(-1).grade, 2);
   assert.equal("storyScenes" in loose.record, false);
   assert.throws(() => ROW_OPS.addObjective.apply(current(), { id: "o5", name: " " }), /Name the objective/);
   assert.throws(() => ROW_OPS.addObjective.apply(current(), { id: "o1", name: "Again" }), /already in the mission/);
@@ -574,4 +575,41 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
     full: false,
     place: 1
   });
+});
+
+test("who a page is shown to: every player, some by name, a player's own None, a page inheriting its journal", () => {
+  const players = [
+    { id: "u1", name: "Mara" },
+    { id: "u2", name: "Lev" },
+    { id: "gm", name: "GC", isGM: true }
+  ];
+  assert.equal(shownLine({ ownership: { default: 2 } }, players), "shown to players");
+  assert.equal(shownLine({ ownership: { default: 2, u2: 0 } }, players), "shown to Mara");
+  assert.equal(shownLine({ ownership: { default: 0, u1: 3 } }, players), "shown to Mara");
+  assert.equal(
+    shownLine({ ownership: { default: -1 }, parent: { ownership: { default: 2 } } }, players),
+    "shown to players"
+  );
+  assert.equal(shownLine({ ownership: { default: 0 } }, players), "");
+  // A journal: only the players who read every page of it.
+  assert.equal(
+    shownLine([{ ownership: { default: 2 } }, { ownership: { default: 0, u1: 2 } }], players),
+    "shown to Mara"
+  );
+  assert.equal(shownLine([{ ownership: { default: 0, u1: 2 } }, { ownership: { default: 0, u2: 2 } }], players), "");
+  // Foundry's own permission test is used where the page has one.
+  const page = { ownership: {}, testUserPermission: user => user.id === "u2" };
+  assert.equal(shownLine(page, players), "shown to Lev");
+});
+
+test("Edit objective keeps a grade the GC set above the rules' 5", () => {
+  const html = objectiveForm({ values: { name: "Crack seven safes", grade: 7 } });
+  assert.match(html, /<option value="7" selected>/);
+  assert.equal(
+    ROW_OPS.updateObjective.apply(
+      { record: { objectives: [{ id: "o1", name: "x", grade: 2 }] } },
+      { id: "o1", changes: { grade: 7 } }
+    ).record.objectives[0].grade,
+    7
+  );
 });

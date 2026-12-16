@@ -125,7 +125,11 @@ function prepared(shell, missionId, found) {
     open: kept.open,
     guide,
     has: name => !!consoleAction(name),
-    world: { inSetting: found.world.inSetting, planned: missionState(found.record) === "planned" }
+    // "Against the mission in play": the setting's mission only while it is in play, not once filed.
+    world: {
+      inSetting: found.world.inSetting && !["planned", "filed"].includes(missionState(found.record)),
+      planned: missionState(found.record) === "planned"
+    }
   });
   const gone = removedRow(app)?.missionId === missionId ? removedRow(app) : null;
   const section = (block, lists, add, edit) => ({

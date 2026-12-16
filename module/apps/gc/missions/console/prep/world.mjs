@@ -74,8 +74,9 @@ export function prepWorld(missionId) {
     // The `mission` setting holds this one: in play, or the last one filed (a journal's own copy says nothing here).
     inSetting = safe(() => getMission()?.missionId, null) === missionId,
     inForce = safe(() => currentSeasonInForce(), null),
-    // A Planned mission's XP uses its own season's qualities; the mission in play uses those in force (4.8).
-    xpSeason = state !== "planned" && inSetting && inForce ? inForce : season,
+    // A Planned mission's XP uses its own season's qualities; the mission in play uses those in force (4.8). A
+    // filed one, the last one filed included, keeps its own season's.
+    xpSeason = state !== "planned" && state !== "filed" && inSetting && inForce ? inForce : season,
     qualities = seasonQualities(xpSeason),
     intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
     briefing = intel?.notesPageId ? (journal.pages?.get(intel.notesPageId) ?? null) : null,

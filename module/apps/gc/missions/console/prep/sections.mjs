@@ -171,7 +171,8 @@ const complicationRefusal = mission => values => {
 async function addComplicationDialog(missionId, another = false) {
   const found = prepWorld(missionId);
   if (!found) throw new Refusal(loc`That mission's journal is gone.`);
-  const mission = { record: found.record, season: found.season };
+  // A scripted quality is checked against the qualities the mission's XP reads (those in force while in play).
+  const mission = { record: found.record, season: found.xpSeason ?? found.season };
   const input = await formDialog(
     loc`Add complication`,
     complicationForm({ threatLevel: found.world.threatLevel ?? 1, another }),
@@ -185,7 +186,7 @@ async function addComplicationDialog(missionId, another = false) {
     ...complicationArgs(input, mission)
   });
   if (!input.another) return added;
-  ui.notifications.info(loc`Complication added.`);
+  if (added) ui.notifications.info(loc`Complication added.`);
   return (await addComplicationDialog(missionId, true)) ?? added;
 }
 

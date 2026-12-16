@@ -16,7 +16,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { addAntagonistDialog, addObjectiveDialog } from "./add-rows.mjs";
-import { countsHere, editorLabels, editorModel } from "./editor-view.mjs";
+import { countsHere, editorLabels, editorModel, shownLine } from "./editor-view.mjs";
 import { TITLE_MAX } from "./plan.mjs";
 import { parseObjectiveLine } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
@@ -42,17 +42,6 @@ const AT = {
   briefing: '[data-action="editorOpenNotes"]'
 };
 
-/** "shown to players" or "shown to Mara, Lev" for a page players can read now, else "". */
-function shownLine(page) {
-  if (!page?.ownership) return "";
-  const users = [...(globalThis.game?.users ?? [])].filter(user => !user.isGM),
-    level = key => page.ownership[key],
-    reads = key => Number(level(key)) >= 2;
-  if (reads("default")) return loc`shown to players`;
-  const names = users.filter(user => reads(user.id)).map(user => user.name);
-  return names.length ? loc`shown to ${names.join(", ")}` : "";
-}
-
 /** Who can read the Briefing and each handout: by the handout's UUID and the Briefing's page id. */
 function shownLines(journal, scene) {
   const lines = {};
@@ -60,10 +49,8 @@ function shownLines(journal, scene) {
   if (briefing) lines[scene.notesPageId] = shownLine(briefing);
   for (const uuid of scene?.handouts ?? []) {
     const doc = safe(() => fromUuidSync(uuid), null);
-    // A whole journal counts as shown once every page of it is.
-    const pages = doc?.pages ? [...doc.pages] : doc ? [doc] : [];
-    const each = pages.map(shownLine);
-    lines[uuid] = each.length && each.every(Boolean) ? each[0] : "";
+    // A whole journal: only the players who can read every page of it are named.
+    lines[uuid] = shownLine(doc?.pages ? [...doc.pages] : doc ? [doc] : []);
   }
   return lines;
 }
@@ -699,7 +686,7 @@ function editorClass() {
     /** Show the Briefing or a handout to the players: readable from now on, and opened on their screens. */
     async show({ page: pageId, key: uuid }) {
       const journal = game.journal.get(this.missionId);
-      const doc = pageId ? journal?.pages.get(pageId) : await fromUuid(uuid);
+      const doc = pageId ? journal?.pages.get(pageId) : await Promise.resolve(fromUuid(uuid)).catch(() => null);
       const pages = doc?.pages ? [...doc.pages] : doc ? [doc] : [];
       if (!pages.length) throw new Refusal(loc`That page is gone.`);
       const { showToPlayers } = await import("../../ownership.mjs");

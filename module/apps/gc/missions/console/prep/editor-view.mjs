@@ -289,3 +289,27 @@ export function countsHere(record, sceneId, list, key) {
   if (!scene?.played || !kind) return false;
   return ["open", "done", "counted", "overcome", "bypassed", "faced"].includes(rowState(record, scene, kind, key));
 }
+
+/**
+ * "shown to players" or "shown to Mara, Lev" for a page, or every page of a journal, that players can read now,
+ * else "". A journal's line names only the players who can read all of its pages.
+ */
+export function shownLine(pages, users = [...(globalThis.game?.users ?? [])]) {
+  const all = (Array.isArray(pages) ? pages : [pages]).filter(page => page?.ownership);
+  if (!all.length) return "";
+  const players = users.filter(user => !user.isGM),
+    readers = players.filter(user => all.every(page => canRead(page, user)));
+  // Every player reads it (a player's own None override counts against): shown to players; else by name.
+  if (players.length && readers.length === players.length) return loc`shown to players`;
+  return readers.length ? loc`shown to ${readers.map(user => user.name).join(", ")}` : "";
+}
+
+/** A user's own level on a document: their override, else its default; "inherit" (-1) reads its parent's. */
+function levelOf(doc, user) {
+  const own = doc?.ownership?.[user.id] ?? doc?.ownership?.default;
+  return Number(own) === -1 && doc.parent ? levelOf(doc.parent, user) : Number(own) || 0;
+}
+
+/** Whether a player can read a page: Foundry's own permission test where there is one (overrides, inheritance). */
+const canRead = (page, user) =>
+  typeof page.testUserPermission === "function" ? page.testUserPermission(user, "OBSERVER") : levelOf(page, user) >= 2;

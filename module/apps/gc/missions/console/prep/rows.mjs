@@ -23,7 +23,7 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
-import { rowKey } from "../../counts.mjs";
+import { rowKey, rowState } from "../../counts.mjs";
 import { PLAN_OPS } from "./plan.mjs";
 
 const WRITES = ["mission", "journal"];
@@ -43,9 +43,10 @@ const nameOf = value =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, NAME_MAX);
+/** An objective's grade: a whole number from 1. One above the rules' 5 is the GC's to set: it warns, never refuses (19.1). */
 const gradeOf = value => {
   const grade = Math.trunc(Number(value));
-  return grade >= 1 && grade <= 5 ? grade : 1;
+  return Number.isSafeInteger(grade) && grade >= 1 ? grade : 1;
 };
 
 /**
@@ -194,9 +195,15 @@ const ANTAGONIST_FIELDS = {
     if (!label) throw new Refusal(loc`Name the antagonist.`);
     return label;
   },
-  xp: value => Math.max(0, Math.trunc(Number(value)) || 0),
+  xp: value => Math.max(0, finite(value)),
   type: value => (value === "special" ? "special" : "standard"),
   full: value => !!value
+};
+
+/** A whole number, 0 for anything else (an empty field, text, or a number too large to be finite). */
+const finite = value => {
+  const number = Math.trunc(Number(value));
+  return Number.isFinite(number) ? number : 0;
 };
 
 /** Change the named fields of one row of a list; any other field is a programming error. */
@@ -205,9 +212,11 @@ function changed(record, list, key, changes, fields, gone) {
   if (!rows.some(entry => rowKey(entry) === key)) throw new Refusal(gone);
   const patch = {};
   for (const [field, value] of Object.entries(changes ?? {})) {
-    if (!fields[field]) throw new RangeError(`A row of ${list} has no field "${field}" to change here.`);
+    if (!Object.hasOwn(fields, field)) throw new RangeError(`A row of ${list} has no field "${field}" to change here.`);
     patch[field] = fields[field](value);
   }
+  // A standard NPC is never a full special one: changed to standard, it stops being full.
+  if (patch.type === "standard") patch.full = false;
   return { record: { [list]: rows.map(entry => (rowKey(entry) === key ? { ...entry, ...patch } : entry)) } };
 }
 
@@ -243,7 +252,7 @@ const updateComplication = (current, { key, changes } = {}) =>
         if (!label) throw new Refusal(loc`Name the complication.`);
         return label;
       },
-      xp: value => Math.trunc(Number(value)) || 0
+      xp: value => finite(value)
     },
     loc`That complication is no longer in the mission.`
   );
@@ -290,7 +299,11 @@ function addComplication(current, { kind, key, ...row } = {}) {
     case "exposure": {
       if (!row.id) throw new TypeError("An exposure objective needs its id.");
       const exposure = String(row.id);
-      // One of each: adding it again replaces it.
+      // One of each: adding it again replaces it, unless the one there already has a result in play (kept, as a
+      // removal keeps it).
+      const there = list("exposure").find(entry => entry.id === exposure);
+      if (there && hasResult(record, "exposure", rowKey(there), there))
+        throw new Refusal(loc`That exposure objective already has a result in play: it stays as it is.`);
       return {
         record: { exposure: [...list("exposure").filter(entry => entry.id !== exposure), { key: id, id: exposure }] },
         result: { key: id }
@@ -343,8 +356,19 @@ function hasResult(record, list, key, row) {
   if (list === "antagonists" && row.encountered) return true;
   if (row.counted || row.overcomeIn || row.doneIn) return true;
   if (!REMOVABLE[list] || list === "scriptedEvents") return false;
-  return Object.values(record.storyScenes ?? {}).some(scene => scene?.played?.rows && key in scene.played.rows);
+  // A state pressed in a played story scene, or one a played story scene counts from its listing alone (a listed
+  // complication counts there with nothing pressed, counts.mjs `rowState`).
+  const kind = { objectives: "objective", antagonists: "antagonist" }[list] ?? "complication";
+  return Object.entries(record.storyScenes ?? {}).some(([id, scene]) => {
+    if (!scene?.played) return false;
+    if (scene.played.rows && key in scene.played.rows) return true;
+    const state = rowState(record, { ...scene, id }, kind, key);
+    return !!state && !NO_RESULT.includes(state);
+  });
 }
+
+/** The start states that count nothing: a row listed but not there, or an NPC not faced. */
+const NO_RESULT = ["nothere", "notfaced"];
 
 function removeRow(current, { list, key } = {}) {
   const record = recordOf(current);

@@ -30,7 +30,8 @@ export function gradeXP() {
 export function objectiveForm({ another = false, values = null } = {}) {
   const xp = gradeXP(),
     chosen = values ? Number(values.grade) || 1 : 1;
-  const grades = [1, 2, 3, 4, 5]
+  // A grade the GC set above the rules' 5 stays a choice, so an unrelated edit does not lower it.
+  const grades = [1, 2, 3, 4, 5, ...(Number.isSafeInteger(chosen) && chosen > 5 ? [chosen] : [])]
     .map(
       grade =>
         `<option value="${grade}"${grade === chosen ? " selected" : ""}>${esc(loc`Grade ${grade} (${xp[grade] ?? grade * 25} XP)`)}</option>`
