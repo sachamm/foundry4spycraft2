@@ -338,6 +338,10 @@ test("the digest lines move with a row's state and the plan, not with ticks", ()
   const named = mission();
   named.objectives[0].name = "Board the freighter";
   assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(named, playing)));
+  // The ending story scene's What happened line: the dialog sends its field back.
+  const noted = mission();
+  noted.storyScenes.a2.played = { ...noted.storyScenes.a2.played, note: "Kray got away" };
+  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(noted, playing)));
 });
 
 test("a fight marks its NPCs faced in the story scene being played", () => {

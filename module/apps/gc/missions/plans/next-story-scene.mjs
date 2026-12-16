@@ -179,6 +179,8 @@ export function nextStorySceneLines(record, sceneState) {
     endingId ?? "",
     // An End and Resume under the open dialog may have set another count for the story scene being played.
     ending ? `counted=${ending.counted !== false}:closed=${ending.closed === true}` : "",
+    // Its What happened line: the dialog sends the field back, so a note saved meanwhile must ask again.
+    ending ? `note=${ending.note ?? ""}` : "",
     // What the dialog shows of the story scene ending: its name and what its dramatic reward line reads from.
     endingId
       ? `${storySceneLabel(record, endingId)}:${record.storyScenes[endingId].kind}:${sceneState?.dramatic === true}:${sceneState?.source ?? ""}`

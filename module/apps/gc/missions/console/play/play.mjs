@@ -368,12 +368,16 @@ const splitRowId = id => {
   return at < 0 ? { kind: null, key: id } : { kind: id.slice(0, at), key: id.slice(at + 1) };
 };
 
-/** A mission's record: the setting's when `journalId` is absent or names the mission in play, else its journal's. */
+/**
+ * A mission's record and id (the mission in play when `journalId` is absent): the setting's while that mission is
+ * in play, else its journal's. The id is kept so a dialog stays on that mission if it is filed and another started.
+ */
 function recordFor(journalId) {
   const inPlay = game.settings.get("spycraft2", "mission")?.missionId ?? null;
-  if (!journalId || journalId === inPlay) return { record: getMission(), journalId: null };
-  const journal = game.journal?.get(journalId);
-  return { record: journal ? missionRecordOf(journal) : null, journalId };
+  const id = journalId || inPlay;
+  if (id && id === inPlay) return { record: getMission(), journalId: id };
+  const journal = id ? game.journal?.get(id) : null;
+  return { record: journal ? missionRecordOf(journal) : null, journalId: id };
 }
 
 /**
@@ -393,7 +397,7 @@ export async function openPlayedStoryScene({ storySceneId, journalId = null }) {
       ? loc`This mission is filed: a change here changes its record and report, not XP agents have already settled.`
       : null,
     rowsHtml: () => {
-      const { record } = recordFor(journalId);
+      const { record } = recordFor(first.journalId);
       return stakeRowsHtml(record?.storyScenes?.[storySceneId]?.played ? allAtStake(record, storySceneId) : []);
     },
     setRowState: async ({ kind, key, state }) => {
