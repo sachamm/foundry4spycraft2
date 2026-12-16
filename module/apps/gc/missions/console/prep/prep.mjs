@@ -294,18 +294,27 @@ const VIEW = {
         await app.showView("prep", { focus: QUICK_ROW(list) });
         return;
       }
-      const pending = `${list}\n${text}`;
+      // Keyed by mission too: the GC may pick another mission and type the same line while this one is written.
+      const missionId = app.missionId,
+        pending = `${missionId}\n${list}\n${text}`;
       if (kept.adding?.has(pending)) return;
       (kept.adding ??= new Set()).add(pending);
+      // Cleared now, so the next line typed right after Enter starts empty; given back if the write is refused.
+      kept.rowDrafts ??= {};
+      if ((kept.rowDrafts[list] ?? "").trim() === text) kept.rowDrafts[list] = "";
+      if (input && input.value.trim() === text) input.value = "";
       try {
-        await runPlanOp(quick.op, { journalId: app.missionId, ...quick.args });
+        await runPlanOp(quick.op, { journalId: missionId, ...quick.args });
+      } catch (error) {
+        const field = app.missionId === missionId ? app.element?.querySelector(QUICK_ROW(list)) : null;
+        if (field && !field.value.trim()) {
+          field.value = text;
+          kept.rowDrafts[list] = text;
+        }
+        throw error;
       } finally {
         kept.adding.delete(pending);
       }
-      kept.rowDrafts ??= {};
-      if ((kept.rowDrafts[list] ?? "").trim() === text) kept.rowDrafts[list] = "";
-      const field = app.element?.querySelector(QUICK_ROW(list));
-      if (field && field.value.trim() === text) field.value = "";
       app.announce(quick.noXp ? loc`Added ${quick.name}, 0 XP: Edit sets its XP.` : loc`Added ${quick.name}.`);
     },
     async addIntelPhase(event, target, app) {

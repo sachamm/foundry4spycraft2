@@ -1189,6 +1189,34 @@ test("quick-add lines: a typed objective, antagonist and complication each take 
   expect((await ops(page)).length).toBe(3);
 });
 
+test("a quick-add line clears on Enter, so the next line typed during a slow write starts empty; a refused one comes back", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: rich() } });
+  const line = section(page, "antagonists").locator('input[name="prepQuickRow"]');
+  await section(page, "antagonists").locator("summary").click();
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  await line.fill("Dock guard 120");
+  await line.press("Enter");
+  await expect(line).toHaveValue("");
+  await line.pressSequentially("Scout 50");
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect(page.locator(".gc-live")).toHaveText("Added Dock guard.");
+  await expect(line).toHaveValue("Scout 50");
+  // Refused: the line typed is given back to the empty field.
+  await page.evaluate(() => (globalThis.__world.refuse = "Not now."));
+  await line.press("Enter");
+  await expect(line).toHaveValue("Scout 50");
+  await page.evaluate(() => (globalThis.__world.refuse = null));
+  const record = await page.evaluate(() => globalThis.__world.records.pm);
+  expect(record.antagonists.filter(row => row.name === "Scout")).toHaveLength(0);
+});
+
 test("a grade above the rules' 5 is kept and its row says so", async ({ page }) => {
   const record = rich();
   record.objectives[0].grade = 7;
