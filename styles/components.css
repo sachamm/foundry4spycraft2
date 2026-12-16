@@ -16,10 +16,11 @@
   white-space: nowrap;
 }
 
-/* One rule for the hidden attribute: a component's own display value never brings a hidden element back. */
-:is(.spycraft2, .spycraft2-roll-options, .sc2-card) [hidden],
-.spycraft2[hidden] {
-  display: none !important;
+/* Use the interface ID's specificity for hidden controls, including popouts mounted on body.
+ * This keeps later grid and flex rules from redisplaying filtered choices. */
+:is(#interface, body) :is(.spycraft2, .spycraft2-roll-options, .sc2-card) [hidden],
+:is(#interface, body) .spycraft2[hidden] {
+  display: none;
 }
 
 /* Read by a screen reader, not drawn: live lines that say what changed (the console's turn, the NPC strip). */
@@ -190,7 +191,7 @@
   color: var(--sc2-ink);
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
-  border-radius: 13px;
+  border-radius: var(--sc2-radius);
 }
 .spycraft2 .sc2-chip .sc2-icon-button[data-sc2-mode="icon"] {
   width: 44px;
@@ -612,11 +613,6 @@
   border-color: color-mix(in srgb, var(--sc2-on-bar) 50%, transparent);
 }
 
-/* Chips lose their pill shape to match the squarer language. */
-.spycraft2 .sc2-chip {
-  border-radius: var(--sc2-radius);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .spycraft2.application :is(button, a, .stat) {
     transition:
@@ -666,7 +662,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  margin: 0 0 var(--sc2-space-2);
+  margin: 0 0 var(--sc2-label-spacing, var(--sc2-space-2));
   font: 600 var(--sc2-caption-size)/1.4 var(--font-primary, sans-serif);
   letter-spacing: 0.01em;
   text-transform: none;
@@ -686,8 +682,11 @@
 }
 .spycraft2.application.sc2-dialog .dialog-content label:has(> input[type="checkbox"], > input[type="radio"]) {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  padding: 4px 0;
 }
 /* What the action cannot go ahead without: the caption or box says "(required)" and a field is outlined. */
 .spycraft2.application.sc2-dialog .dialog-content .sc2-required-tag {
@@ -800,7 +799,7 @@
   padding: 10px 0;
 }
 .spycraft2 .sc2-option-search label {
-  margin: 0 !important;
+  --sc2-label-spacing: 0;
 }
 .spycraft2 .sc2-option-search input {
   width: 100%;
@@ -844,12 +843,6 @@
 }
 .spycraft2 .sc2-skill-quick > label:has([name="secret"]) {
   align-self: center;
-}
-.spycraft2.application.sc2-dialog .dialog-content label:has(> input[type="checkbox"], > input[type="radio"]) {
-  align-items: flex-start;
-  font-size: 14px;
-  line-height: 1.4;
-  padding: 4px 0;
 }
 .spycraft2.application.sc2-dialog .dialog-content input[type="checkbox"] {
   flex-shrink: 0;
@@ -994,8 +987,9 @@
 
 /* A minimised window shows its title bar only. The sheets lay their content out as a grid or flex box, which
  * otherwise kept parts of it drawn over the map. */
-.spycraft2.application.minimized > .window-content {
-  display: none !important;
+.spycraft2.application.minimized > .window-content,
+.spycraft2.application.sheet:is(.agent, .npc).minimized > .window-content {
+  display: none;
 }
 
 /* A long list inside a dialog scrolls on its own, so the dialog's buttons stay on screen. */

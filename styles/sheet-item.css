@@ -3,7 +3,7 @@
 .spycraft2.browser .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--sc2-space-2);
   align-items: center;
   margin-bottom: 6px;
 }
@@ -15,13 +15,14 @@
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  min-height: 0;
 }
 .spycraft2.browser .browser-list li {
   cursor: pointer;
   display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 3px 0;
+  gap: var(--sc2-space-2);
+  align-items: flex-start;
+  padding: 0 var(--sc2-space-1);
   border-bottom: 1px solid var(--sc2-border);
 }
 .spycraft2.browser .row-main {
@@ -109,18 +110,10 @@
 }
 
 /* Browser rows: the entry name opens it; one quiet control adds it. */
-.spycraft2.browser .filters {
-  gap: var(--sc2-space-2);
-}
 .spycraft2.browser .filters label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.spycraft2.browser .browser-list li {
-  align-items: flex-start;
-  gap: var(--sc2-space-2);
-  padding: 0 var(--sc2-space-1);
 }
 .spycraft2.application.browser .row-main .name {
   font-weight: 700;
@@ -184,9 +177,6 @@
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
   gap: var(--sc2-space-3);
-}
-.spycraft2.browser .browser-list {
-  min-height: 0;
 }
 .spycraft2.browser .browser-list li.selected {
   background: var(--sc2-action-tint);
