@@ -46,10 +46,15 @@ const seasonEntries = qualities =>
 
 /** A record's base XP with the season's qualities, counted from its story scenes (plan 11.1 "Derived counts"). */
 export function recordBaseXP(record, qualities = []) {
+  return recordXP(record, qualities).total;
+}
+
+/** The whole base XP reading (rows, total, rules total) of a record under the given season qualities. */
+export function recordXP(record, qualities = []) {
   return missionBaseXP(
     withMissionCounts({ ...record, qualities: [...seasonEntries(qualities), ...(record.qualities ?? [])] }),
     missionCatalog
-  ).total;
+  );
 }
 
 /** A date cut to its calendar day, or null when it names no full day. */

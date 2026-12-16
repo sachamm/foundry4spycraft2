@@ -26,6 +26,7 @@ import { gcSay } from "../../../ui.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { recordXP } from "../../plans/end.mjs";
 import { caliberLabel } from "../../plans/start.mjs";
 import { runningPeriod } from "./ops.mjs";
 import { settleLate } from "./settle.mjs";
@@ -45,7 +46,8 @@ function characterLine(actor, baseXP, tl, period) {
       baseXP,
       awards: actor.system.actionDieAwards?.[rewardKey(period)]?.count ?? 0,
       level: actor.system.level,
-      threatLevel: tl,
+      // No Threat Level kept: each agent settles at their own level (the settle prompt's default).
+      threatLevel: tl ?? actor.system.level,
       crossroadsPolicy: policy.needsReview ? null : policy
     });
     const bonus = policy.needsReview
@@ -62,10 +64,14 @@ function characterLine(actor, baseXP, tl, period) {
 /** Post XP report (Wrap-up step 2, and End's tick): the card for the mission in the setting. */
 export async function postXPReportCard() {
   const mission = getMission(),
-    xp = missionXP(),
-    figures = missionSettlementDefaults(),
     over = !mission.active,
-    tl = (over ? figures.threatLevel : null) ?? mission.threatLevel ?? threatLevel(mission, []).value,
+    // An ended mission reads under the qualities kept at End, as its settlement figures do.
+    xp = over && Array.isArray(mission.qualitiesAtEnd) ? recordXP(mission, mission.qualitiesAtEnd) : missionXP(),
+    figures = missionSettlementDefaults(),
+    // Ended with no Threat Level kept: null, so each agent's line uses that agent's level, as settling does.
+    tl = over
+      ? (figures.threatLevel ?? mission.threatLevel ?? null)
+      : (mission.threatLevel ?? threatLevel(mission, []).value),
     // An ended mission reports the figures every agent settles on; an active one, what it reads now.
     baseXP = over && Number.isSafeInteger(figures.baseXP) ? figures.baseXP : xp.total,
     team = teamActors(mission);
@@ -73,7 +79,7 @@ export async function postXPReportCard() {
     periodKey = mission.periodKey ?? null;
   const content = xpReportContent({
     name: mission.name,
-    threatLevel: tl,
+    threatLevel: tl ?? loc`each agent's level`,
     caliber: caliberLabel(mission.caliber),
     rows: xp.rows,
     total: baseXP,
