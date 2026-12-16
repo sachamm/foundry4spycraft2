@@ -97,7 +97,10 @@ export const nextStorySceneDigest = (record, sceneState) =>
     ...nextStorySceneLines(record, sceneState),
     `season=${JSON.stringify(getCampaign().qualities ?? [])}`,
     `carrying=${[...carryingDamage()].sort().join("|")}`,
-    ...offeredMapLines(record, id => game.scenes?.get(id)?.name ?? null)
+    ...offeredMapLines(record, id => game.scenes?.get(id)?.name ?? null),
+    // The scene usage period the dialog was drawn in: another GC starting one meanwhile asks again, so confirming
+    // never starts a second period (and resets scene resources twice).
+    `period=${periods().scene ?? ""}`
   ]);
 
 /** The scene usage period as an operation's arguments carry it. */
