@@ -190,7 +190,8 @@ export function atStake(record, sceneId) {
       choices: ROW_STATES[row.kind].map(value => ({ value, label: stateWord(value, row), selected: value === state }))
     };
   });
-  return { here: rows.filter(row => row.listed || row.choices), all: rows };
+  // An unlisted row stays here only while it counts (Count here); set back, it is in All at stake alone.
+  return { here: rows.filter(row => row.listed || (row.choices && row.counts)), all: rows };
 }
 
 /** The record's row lists with one row's entry replaced. */

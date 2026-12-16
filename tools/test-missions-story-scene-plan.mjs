@@ -161,6 +161,13 @@ test("a row closed earlier is muted with Count here; a type faced earlier has no
   const counted = set(record, "antagonist", "kray", "faced", { storySceneId: "a3" });
   assert.deepEqual(counted.storyScenes.a3.antagonists, [{ key: "guard" }]);
   assert.equal(atStake(counted, "a3").here.find(row => row.key === "kray").state, "faced");
+  // Set back, it leaves the panel's list and keeps its choice in All at stake.
+  const back = set(counted, "antagonist", "kray", "notfaced", { storySceneId: "a3" });
+  assert.equal(
+    atStake(back, "a3").here.find(row => row.key === "kray"),
+    undefined
+  );
+  assert.ok(atStake(back, "a3").all.find(row => row.key === "kray").choices);
   // Only the story scene that faced the type can clear it.
   const cleared = set(record, "antagonist", "guard", "notfaced");
   assert.equal(cleared.antagonists[1].encountered, false);
@@ -594,4 +601,69 @@ test("an Undo puts the map and clock back only from where its step left them", a
   );
   assert.equal(clockMove(7200, { to: 3600, back: true, onlyFrom: 7200 }), -3600);
   assert.equal(clockMove(9000, { to: 3600, back: true, onlyFrom: 7200 }), 0);
+});
+test("state choices refuse outside a played story scene of an Active mission", () => {
+  const ended = mission({ state: "ended", active: false, ended: true });
+  assert.throws(() => rowStateChanges(ended, { kind: "objective", key: "o1", state: "done" }, playing), /has ended/);
+  // Named played story scene: the GC fixes it after the fact, Ended or Filed (plan 19.1).
+  const fixed = rowStateChanges(ended, { kind: "objective", key: "o1", state: "done", sceneId: "a2" }, playing);
+  assert.equal(fixed.storyScenes.a2.played.rows.o1, "done");
+  const filed = mission({ state: "filed", active: false, ended: true });
+  assert.equal(
+    rowStateChanges(filed, { kind: "objective", key: "o1", state: "done", sceneId: "a2" }, {}).storyScenes.a2.played
+      .rows.o1,
+    "done"
+  );
+  assert.throws(
+    () =>
+      rowStateChanges(
+        mission({ state: "planned", active: false }),
+        { kind: "objective", key: "o1", state: "done", sceneId: "a2" },
+        {}
+      ),
+    /No mission is in play/
+  );
+  assert.throws(
+    () => rowStateChanges(mission(), { kind: "objective", key: "o1", state: "done", sceneId: "a4" }, playing),
+    /has not been played/
+  );
+  assert.throws(
+    () => rowStateChanges(mission(), { kind: "objective", key: "gone", state: "done" }, playing),
+    /no longer/
+  );
+  assert.throws(
+    () => rowStateChanges(mission(), { kind: "objective", key: "o1", state: "faced" }, playing),
+    RangeError
+  );
+});
+test("a type faced in a story scene closed uncounted can still be faced, and paid, in a later one", () => {
+  let record = set(mission(), "antagonist", "guard", "faced");
+  record = apply(record, closeStoryScene(record, "a2", { counted: false }).patch);
+  record.storyScenes.a3.played = begun(4);
+  const later = { storySceneId: "a3", dramatic: false };
+  const row = atStake(record, "a3").here.find(entry => entry.key === "guard");
+  assert.ok(row.choices, "the choice is offered: the uncounted story scene gave no credit");
+  const patch = facedChanges(record, { keys: ["guard"] }, later);
+  assert.equal(patch.storyScenes.a3.played.rows.guard, "faced");
+  // Counted, the earlier story scene keeps the once-per-mission credit.
+  let counted = set(mission(), "antagonist", "guard", "faced");
+  counted = apply(counted, closeStoryScene(counted, "a2", {}).patch);
+  counted.storyScenes.a3.played = begun(4);
+  assert.equal(facedChanges(counted, { keys: ["guard"] }, later), null);
+});
+test("closing a story scene uncounted takes back the reward of an NPC faced only there; counting it again gives it back", () => {
+  const record = set(mission(), "antagonist", "guard", "faced");
+  assert.equal(record.antagonists[1].encountered, true);
+  const closed = closeStoryScene(record, "a2", { counted: false });
+  const off = apply(record, closed.patch);
+  assert.equal(off.antagonists[1].encountered, false);
+  assert.deepEqual(closed.undo.marks, [
+    { list: "antagonists", key: "guard", before: { encountered: true }, absent: [], after: { encountered: false } }
+  ]);
+  // End, Resume, End counted: the reward is back.
+  assert.equal(apply(off, closeStoryScene(off, "a2", {}).patch).antagonists[1].encountered, true);
+  // Faced in another counted story scene too: the reward stays.
+  const twice = set(mission(), "antagonist", "kray", "faced");
+  twice.storyScenes.a1.played.rows = { kray: "faced" };
+  assert.equal(apply(twice, closeStoryScene(twice, "a2", { counted: false }).patch).antagonists[0].encountered, true);
 });
