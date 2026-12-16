@@ -288,3 +288,38 @@ test("a filing whose write failed keeps the settled pages, as the repair may sti
   }
   assert.deepEqual(entry.pages.find(page => page.id === "keep").ownership, { default: 2 });
 });
+
+test("the entry's own ownership is not changed before the record is written", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("gc", "GC notes", null, 30);
+  entry.ownership = { default: 0 };
+  entry.pages.push(
+    { id: "shown", type: "text", name: "Handout", ownership: { default: 2 } },
+    { id: "notes", type: "text", name: "Notes", ownership: { default: -1 } }
+  );
+  const updatePages = entry.updateEmbeddedDocuments.bind(entry);
+  entry.updateEmbeddedDocuments = async (name, updates, options) => {
+    await updatePages(name, updates, options);
+    if (options?.recursive !== false) settings.missionsNext = false;
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("gc"), false);
+  } finally {
+    entry.updateEmbeddedDocuments = updatePages;
+  }
+  assert.deepEqual(entry.ownership, { default: 0 }, "still GC only");
+  assert.deepEqual(entry.pages.find(page => page.id === "notes").ownership, { default: -1 });
+});
+
+test("a switch turned off while the question is open writes nothing", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("late", "Late note", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
+  whileAsking = () => (settings.missionsNext = false);
+  assert.equal(await filed.treatAsFiled("late"), false);
+  assert.deepEqual(entry.pages[0].ownership, { default: -1 });
+  assert.equal(recordOf("late"), null);
+});

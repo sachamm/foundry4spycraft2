@@ -16,7 +16,7 @@ import { missionsNextEnabled } from "./gate.mjs";
 import { isWorldMissionJournal, missionJournals, missionRecordOf } from "./access.mjs";
 import { treatAsFiledChanges, treatAsFiledLine } from "./treat-as-filed-core.mjs";
 import { missionOp, registerMissionOp } from "./ops.mjs";
-import { ensureOwnership } from "./ownership.mjs";
+import { ensureOwnership, settleInheritingPages } from "./ownership.mjs";
 import { ensureMissionPage } from "./summary-page/index.mjs";
 
 registerMissionOp("treatAsFiled", {
@@ -31,7 +31,8 @@ export function canTreatAsFiled(journal) {
 }
 
 /** Results after which the record was surely never written (ops-core.mjs RESULTS). */
-const NEVER_RAN = new Set(["refused", "changed", "busy", "off"]);
+const NEVER_RAN = new Set(["refused", "changed", "busy", "off", "pending", "moved"]);
+const neverRan = result => NEVER_RAN.has(result.status) || (result.status === "noAnswer" && result.uncertain === false);
 
 /**
  * After a refusal the entry is still plain: the pages settled above inherit again, each only while it still has
@@ -43,7 +44,7 @@ async function restoreInheritance(journal, before, settled) {
   const back = settled
     .filter(({ _id, ownership }) => {
       const page = journal.pages.get?.(_id) ?? [...journal.pages].find(entry => entry.id === _id);
-      if (!page) return false;
+      if (!page || !before.has(_id)) return false;
       // Its whole ownership must still be what was written here: a level another GC added meanwhile is kept.
       const expected = { ...before.get(_id), ...ownership };
       const now = page.ownership ?? {};
@@ -71,15 +72,24 @@ export async function treatAsFiled(journalId) {
     no: { label: loc`Cancel` },
     rejectClose: false
   });
-  if (!yes) return false;
+  // Asked again after the answer: the switch, the GC and the entry itself may have changed while it was open.
+  if (!yes || !missionsNextEnabled() || !game.user?.isGM || !canTreatAsFiled(journal)) return false;
   // Pages that inherit take the entry's levels before the record is written: once it is a mission the summary's own
-  // repair (summary-page/hooks.mjs) may run first and would set an inheriting page to None (migration step 7).
+  // repair (summary-page/hooks.mjs) may run first and would set an inheriting page to None (migration step 7). Only
+  // the pages are written here; the entry's own ownership waits until the record is.
   const before = new Map([...journal.pages].map(page => [page.id, { ...page.ownership }]));
-  const settled = await ensureOwnership(journal, { inherit: "entry" });
-  const result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });
+  const settled = await settleInheritingPages(journal);
+  let result;
+  try {
+    result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });
+  } catch (error) {
+    // Not known to have run or not: the settled pages keep the levels they had through the entry.
+    ui.notifications?.warn(error?.message || loc`${journal.name} could not be made a filed mission.`);
+    return false;
+  }
   if (!result.ok) {
     // Only when the operation surely never ran: a failed step stays pending and the repair may still finish it.
-    if (NEVER_RAN.has(result.status)) await restoreInheritance(journal, before, settled?.pages ?? []);
+    if (neverRan(result)) await restoreInheritance(journal, before, settled);
     if (result.message) ui.notifications?.warn(result.message);
     return false;
   }

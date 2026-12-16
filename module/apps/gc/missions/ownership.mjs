@@ -271,6 +271,18 @@ export async function showToPlayers(page, users = null) {
 }
 
 /**
+ * Give every page of a plain world journal that inherits the journal's levels as its own, and change nothing else
+ * (the journal's own ownership included). "Treat as a filed mission…" runs it before the record is written.
+ * @returns {Promise<Array<{_id: string, ownership: object}>>} the page changes written
+ */
+export async function settleInheritingPages(entry) {
+  if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return [];
+  const { pages } = ownershipRepairs(plainJournal(entry), { players: playerIds(), inherit: "entry" });
+  if (pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", pages, ensureOptions());
+  return pages;
+}
+
+/**
  * File's hide tick: every page shown by its default goes back to GC only and the journal follows.
  * @returns {Promise<number>} how many pages were hidden.
  */

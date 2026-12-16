@@ -56,7 +56,10 @@ export function treatAsFiledChanges(current, { recordId, date = null }) {
 export function treatAsFiledLine(name, journals, createdTime) {
   const played = playedRecords(journals);
   const { playedOrder } = legacyInsertPlan(played, { createdTime: createdTime ?? 0 });
-  const before = played.find(record => record.playedOrder === playedOrder - 1);
+  // The one played just before it (numbers can have gaps once a mission is deleted for good).
+  const before = played
+    .filter(record => record.playedOrder < playedOrder)
+    .reduce((last, record) => (!last || record.playedOrder > last.playedOrder ? record : last), null);
   const named = before ? journals.find(journal => journal.id === before.id)?.name : null;
   return named
     ? loc`${name} becomes a filed mission, played after ${named}. You can date it and move it in the played order later.`
