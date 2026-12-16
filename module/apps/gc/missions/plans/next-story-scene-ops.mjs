@@ -10,6 +10,7 @@
  * Operations:
  *   setRowState         { sceneId?, kind, key, state }   a row's state in a played story scene (default: the one played)
  *   setFaced            { keys, list? }   NPC rows met in a fight: Faced in the story scene being played
+ *   setStorySceneNote   { sceneId, note } the GC's "What happened" line for a played story scene
  *   markRanDramatic     { sceneId, run }  a planned dramatic story scene made scripted dramatic after it began
  *   nextStoryScene      see `nextStorySceneChanges`; a dialog operation, digest from `nextStorySceneDigest(record, sceneState)`
  *   undoNextStoryScene  the data its Undo note kept
@@ -45,7 +46,8 @@ import {
   missionRun,
   ranDramaticChanges,
   rowStateChanges,
-  storySceneInPlay
+  storySceneInPlay,
+  storySceneNoteChanges
 } from "./closing.mjs";
 import { missionState } from "../record.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
@@ -189,6 +191,10 @@ function renderMissionUndo(message, html) {
 registerMissionOp("setRowState", {
   writes: ["mission"],
   apply: (current, args) => ({ record: rowStateChanges(current.record, args, current.sceneState) })
+});
+registerMissionOp("setStorySceneNote", {
+  writes: ["mission"],
+  apply: (current, args) => ({ record: storySceneNoteChanges(current.record, args) })
 });
 registerMissionOp("markRanDramatic", {
   writes: ["mission"],

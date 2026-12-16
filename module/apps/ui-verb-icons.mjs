@@ -43,6 +43,7 @@ export const VERB_ICONS = {
   beginSession: "fa-play",
   nextScene: "fa-forward-step",
   endMission: "fa-flag-checkered",
+  endMissionFromPlay: "fa-flag-checkered",
   clearMission: "fa-eraser",
   reviewLimitedUseCounter: "fa-clipboard-check",
   "entry:complete": "fa-check",

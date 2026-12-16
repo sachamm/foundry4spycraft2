@@ -17,6 +17,7 @@ import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
+import { missionRun } from "../../plans/closing.mjs";
 import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
 import {
   dramaticCost,
@@ -71,7 +72,9 @@ const labels = () => ({
   endMission: loc`End mission…`,
   clock: loc`Move the clock on`,
   clockBy: loc`How far the clock moves`,
-  changes: loc`What changes:`
+  changes: loc`What changes:`,
+  happened: loc`What happened (optional)`,
+  happenedHint: loc`A line or two for the record, if nothing above says it`
 });
 
 /** Wire the dialog's local ticks: the lines under "Next" follow the chosen story scene. */
@@ -121,6 +124,20 @@ function wire(root, plan) {
   refresh({ chosen: true });
 }
 
+/**
+ * The map the GC chose the story scene from (the map menu on its second map, say) is the one offered for it, while
+ * that map is still linked to it; otherwise the plan's own first map stands.
+ */
+function withChosenMap(plan, record, storySceneId, mapId) {
+  if (!mapId || !storySceneId || !(record?.storyScenes?.[storySceneId]?.maps ?? []).includes(mapId)) return plan;
+  const name = game.scenes?.get(mapId)?.name;
+  if (!name || !plan.choices) return plan;
+  return {
+    ...plan,
+    choices: plan.choices.map(choice => (choice.id === storySceneId ? { ...choice, map: { id: mapId, name } } : choice))
+  };
+}
+
 /** What the GC chose, read from the dialog's form. */
 function readChoices(form, plan) {
   const data = new FormData(form);
@@ -133,6 +150,7 @@ function readChoices(form, plan) {
     next: id ? { id } : { extra: { id: foundry.utils.randomID(8), title: String(data.get("title") ?? "") } },
     counted: plan.ending?.countLabel ? data.has("counted") : true,
     rows,
+    ...(plan.ending ? { note: String(data.get("note") ?? "") } : {}),
     dramatic: data.has("dramatic"),
     paidDramatic: data.has("dramatic") && !choice.dramatic.planned,
     activateMap: choice.map && data.has("activateMap") ? choice.map.id : null,
@@ -144,17 +162,56 @@ function readChoices(form, plan) {
  * Open Next story scene. `storySceneId` chooses that story scene instead of the planned next one (the map menu and
  * the map line). Resolves to the operation's result, or null when the GC cancels or the dialog may not open.
  */
-export async function openNextStoryScene({ storySceneId = null } = {}) {
+export async function openNextStoryScene({
+  storySceneId = null,
+  mapId = null,
+  message: why = null,
+  strict = false,
+  missionId = null
+} = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
-  let message = null;
+  let message = why,
+    kept = null;
   for (;;) {
     const record = getMission(),
       world = planWorld(),
-      plan = nextStoryScenePlan(record, world);
-    if (plan.refuse) return refuse(plan.refuse);
+      plan = withChosenMap(nextStoryScenePlan(record, world), record, storySceneId, mapId);
+    // A refusal that ends the dialog still shows any What happened text typed in it, so none is lost.
+    const unsaved = kept?.value?.trim() && kept.value.trim() !== kept.was ? kept.value.trim() : null;
+    const stop = reason => refuse(unsaved ? loc`${reason} What happened was not saved: "${unsaved}"` : reason);
+    if (plan.refuse) return stop(plan.refuse);
+    // From a map: still that mission, on every retry too.
+    if (missionId && missionId !== (game.settings.get("spycraft2", "mission")?.missionId ?? null))
+      return stop(loc`That map belongs to a mission that is not in play.`);
     const digest = nextStorySceneDigest(record, world.sceneState);
+    // `strict` (a map's "Go to … here…"): that story scene or nothing, also on a retry after it was played meanwhile.
+    if (strict && (!storySceneId || !plan.choices.some(choice => choice.id === storySceneId)))
+      return stop(loc`That story scene was played or taken out of the plan meanwhile.`);
     const first = plan.choices.find(choice => choice.id === storySceneId) ?? plan.choices[0] ?? null;
+    // Before the template is drawn, so `message` (shown above the content) carries what is said here.
+    // What happened, typed before a retry (a stale line, dice spent): put back while the same play is still ending.
+    const endingPlay = plan.ending
+      ? `${missionRun(record)}@${plan.ending.id}@${record.storyScenes?.[plan.ending.id]?.played?.play ?? ""}`
+      : null;
+    // The story scene it was typed for was ended meanwhile: the text is not put on the new one, only shown above.
+    if (kept && kept.play !== endingPlay && kept.value.trim() && kept.value.trim() !== kept.was) {
+      message = [message, loc`What happened was not saved for the story scene ended meanwhile: "${kept.value.trim()}"`]
+        .filter(Boolean)
+        .join(" ");
+      kept = null;
+    }
+    // Another GC saved a different note meanwhile: the field shows theirs, and the GC's own text stays readable above.
+    if (
+      kept &&
+      kept.play === endingPlay &&
+      kept.was !== (plan.ending?.happened ?? "") &&
+      kept.value.trim() &&
+      kept.value.trim() !== kept.was
+    )
+      message = [message, loc`Another GC changed What happened. Yours was: "${kept.value.trim()}"`]
+        .filter(Boolean)
+        .join(" ");
     const steps = clockSteps();
     const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
       ...plan,
@@ -163,7 +220,8 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
       clockSteps: steps.map(step => ({ ...step, chosen: step.seconds === HOUR })),
       t: labels()
     });
-    let endMission = false;
+    let endMission = false,
+      endNote = null;
     const choices = await consoleDialog("input", {
       window: { title: loc`Next story scene` },
       rejectClose: false,
@@ -177,8 +235,20 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
       render: (event, dialog) => {
         const root = dialog?.element ?? event?.target;
         wire(root, plan);
+        const noteField = root.querySelector('[name="note"]');
+        // Not over a note another GC saved meanwhile: the field then shows theirs, and the refusal says why.
+        if (noteField && kept && kept.play === endingPlay && kept.was === (plan.ending?.happened ?? ""))
+          noteField.value = kept.value;
+        // "What happened" keeps its own Enter: it ends the line and goes on to the confirm button.
+        root.querySelector('[name="note"]')?.addEventListener("keydown", key => {
+          if (key.key !== "Enter" || key.isComposing) return;
+          key.preventDefault();
+          key.stopPropagation();
+          root.querySelector('.form-footer button[data-action="ok"]')?.focus();
+        });
         root.querySelector("[data-next-end]")?.addEventListener("click", () => {
           endMission = true;
+          endNote = root.querySelector('[name="note"]')?.value ?? null;
           dialog.close();
         });
         // Enter confirms: the keyboard starts on the filled button (5.1).
@@ -187,36 +257,33 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
     });
     // End mission is its own view's action (it need not have a button on screen, as with no planned story scene).
     if (endMission) {
+      // What happened in the last story scene, typed here, is saved before the mission ends.
+      if (plan.ending && endNote !== null && endNote !== (plan.ending.happened ?? "")) {
+        const saved = await missionOp("setStorySceneNote", {
+          sceneId: plan.ending.id,
+          note: endNote,
+          run: missionRun(record),
+          play: record.storyScenes?.[plan.ending.id]?.played?.play ?? "",
+          was: plan.ending.happened ?? ""
+        });
+        // A note changed meanwhile: the dialog opens again on the fresh one, with the refusal above it.
+        if (!saved.ok) {
+          kept = { play: endingPlay, was: plan.ending?.happened ?? "", value: endNote };
+          message = saved.message ?? loc`That note could not be saved.`;
+          continue;
+        }
+      }
       const end = consoleAction("endMission");
       return end ? end(null, null, ui.gc) : refuse(loc`End mission is not available in this console yet.`);
     }
     if (!choices || choices === "cancel") return null;
+    if (choices.note !== undefined) kept = { play: endingPlay, was: plan.ending?.happened ?? "", value: choices.note };
     // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
     if (choices.paidDramatic && gcDiceNow() < dramaticCost()) {
       message = loc`The GC no longer has the action dice a dramatic scene costs.`;
       continue;
     }
-    const now = game.time.worldTime;
-    const result = await missionOp(
-      "nextStoryScene",
-      {
-        fromId: plan.ending?.id ?? null,
-        next: choices.next,
-        counted: choices.counted,
-        rows: choices.rows,
-        dramatic: choices.dramatic,
-        // Paid by a step of the operation, where its Undo can refund it; never part of the scripted count (p.398).
-        paidDramatic: choices.paidDramatic,
-        activateMap: choices.activateMap,
-        ...(choices.clock ? { clockTo: now + choices.clock } : {}),
-        session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
-        at: now,
-        // Names this confirm: a repair of it shares the Undo note; the same step taken again after an Undo does not.
-        confirm: foundry.utils.randomID(8),
-        scenePeriod: scenePeriodNow()
-      },
-      { digest }
-    );
+    const result = await beginNext(plan, digest, choices);
     if (result.ok) {
       ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
       return result;
@@ -227,18 +294,89 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
   }
 }
 
+/** Run Next story scene with the choices made (in the dialog, or the planned defaults of the one-click button). */
+function beginNext(plan, digest, choices) {
+  const now = game.time.worldTime;
+  return missionOp(
+    "nextStoryScene",
+    {
+      fromId: plan.ending?.id ?? null,
+      next: choices.next,
+      counted: choices.counted,
+      rows: choices.rows,
+      ...(choices.note !== undefined ? { note: choices.note } : {}),
+      dramatic: choices.dramatic,
+      // Paid by a step of the operation, where its Undo can refund it; never part of the scripted count (p.398).
+      paidDramatic: choices.paidDramatic,
+      activateMap: choices.activateMap,
+      ...(choices.clock ? { clockTo: now + choices.clock } : {}),
+      session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
+      at: now,
+      // Names this confirm: a repair of it shares the Undo note; the same step taken again after an Undo does not.
+      confirm: foundry.utils.randomID(8),
+      scenePeriod: scenePeriodNow()
+    },
+    { digest }
+  );
+}
+
 /**
- * All at stake: every row of the mission with its state choice in the story scene being played. `rowsHtml()` draws
+ * The filled Next story scene button and Alt+Shift+N: straight on to the planned next story scene (a new extra one
+ * when none is left) with the dialog's defaults and no dialog. The ending story scene keeps its count and states as
+ * the panel shows them, a planned dramatic story scene runs as planned, its map is made active and the clock stays.
+ * The Undo note it leaves is the way back; Choose… opens the dialog.
+ */
+export async function quickNextStoryScene({ expect = null } = {}) {
+  const blocked = scenePeriodBlock();
+  if (blocked) return refuse(blocked);
+  const record = getMission(),
+    world = planWorld(),
+    plan = nextStoryScenePlan(record, world);
+  if (plan.refuse) return refuse(plan.refuse);
+  const first = plan.choices[0] ?? null;
+  // `expect`: the run and story scene the click was made on; moved on since, the dialog shows what stands now.
+  const endingPlay = plan.ending ? (record.storyScenes?.[plan.ending.id]?.played?.play ?? "") : "";
+  if (
+    expect &&
+    (expect.run !== missionRun(record) ||
+      expect.fromId !== (plan.ending?.id ?? null) ||
+      (expect.fromPlay !== undefined && expect.fromPlay !== endingPlay) ||
+      (expect.toId !== undefined && expect.toId !== (first?.id ?? null)))
+  )
+    return openNextStoryScene({ storySceneId: first?.id ?? null });
+  const choices = {
+    next: first ? { id: first.id } : { extra: { id: foundry.utils.randomID(8), title: "" } },
+    counted: plan.ending?.countLabel ? plan.ending.counted : true,
+    rows: {},
+    dramatic: !!first?.dramatic?.planned,
+    paidDramatic: false,
+    activateMap: first?.map?.id ?? null,
+    clock: 0
+  };
+  const result = await beginNext(plan, nextStorySceneDigest(record, world.sceneState), choices);
+  if (result.ok) {
+    ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
+    return result;
+  }
+  // Something changed under the click: the dialog shows what stands now, under the reason.
+  return openNextStoryScene({ storySceneId: first?.id ?? null, message: result.message ?? null });
+}
+
+/**
+ * All at stake: every row of the mission with its state choice in one story scene (the one being played, or the one
+ * a fix names; `title` and `intro` replace the defaults). `rowsHtml()` draws
  * the rows afresh; `setRowState({ kind, key, state })` writes one. The dialog redraws its rows after each press.
  */
-export async function openAllAtStake({ rowsHtml, setRowState }) {
+export async function openAllAtStake({ rowsHtml, setRowState, title = null, intro = null }) {
   const draw = async () =>
     renderTemplate(`${TEMPLATES}/all-at-stake.hbs`, {
       rowsHtml: await rowsHtml(),
-      intro: loc`Every objective, complication and NPC of the mission. A row counted here adds this story scene to what it pays.`
+      intro:
+        intro ??
+        loc`Every objective, complication and NPC of the mission. A row counted here adds this story scene to what it pays.`
     });
   return consoleDialog("wait", {
-    window: { title: loc`All at stake` },
+    window: { title: title ?? loc`All at stake` },
     rejectClose: false,
     content: await draw(),
     buttons: [{ action: "close", label: loc`Close`, default: true }],
@@ -265,9 +403,11 @@ export async function openAllAtStake({ rowsHtml, setRowState }) {
             };
         const focus = option.closest("[data-row]")?.dataset.row;
         await setRowState(change);
+        // Drawn first, then the body looked up: a redraw that finished meanwhile has replaced the old one.
+        const html = await draw();
         const body = root.querySelector(".gc-all-stake");
         if (!body) return;
-        body.outerHTML = await draw();
+        body.outerHTML = html;
         roveTabStops(root);
         // Back to the row pressed: its chosen state, else its first button (Count here).
         const row = root.querySelector(`[data-row="${CSS.escape(focus ?? "")}"]`);
