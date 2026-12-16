@@ -16,7 +16,7 @@ import { missionsNextEnabled } from "./gate.mjs";
 import { isWorldMissionJournal, missionJournals, missionRecordOf } from "./access.mjs";
 import { treatAsFiledChanges, treatAsFiledLine } from "./treat-as-filed-core.mjs";
 import { missionOp, registerMissionOp } from "./ops.mjs";
-import { ensureOwnership, settleInheritingPages } from "./ownership.mjs";
+import { ensureOwnership, inheritingPageChanges, settleInheritingPages } from "./ownership.mjs";
 import { ensureMissionPage } from "./summary-page/index.mjs";
 
 registerMissionOp("treatAsFiled", {
@@ -66,10 +66,20 @@ async function restoreInheritance(journal, before, settled) {
   if (back.length) await journal.updateEmbeddedDocuments("JournalEntryPage", back, { recursive: false });
 }
 
+/** `restoreInheritance` whose own failure is logged, so the warning about the first failure is still shown. */
+async function rollBack(journal, before, settled) {
+  try {
+    await restoreInheritance(journal, before, settled);
+  } catch (error) {
+    console.error(loc`Field Agent's Handbook | Treat as a filed mission`, error);
+  }
+}
+
 /** The menu entry's action: one question, then the operation, then the entry's pages and ownership as a mission's. */
 export async function treatAsFiled(journalId) {
   const journal = game.journal?.get(journalId);
-  if (!canTreatAsFiled(journal)) return false;
+  const allowed = () => missionsNextEnabled() && Boolean(game.user?.isGM) && canTreatAsFiled(journal);
+  if (!allowed()) return false;
   const journals = missionJournals({ deleted: true }).map(entry => ({
     id: entry.id,
     name: entry.name,
@@ -84,15 +94,24 @@ export async function treatAsFiled(journalId) {
     rejectClose: false
   });
   // Asked again after the answer: the switch, the GC and the entry itself may have changed while it was open.
-  if (!yes || !missionsNextEnabled() || !game.user?.isGM || !canTreatAsFiled(journal)) return false;
+  if (!yes || !allowed()) return false;
   // Pages that inherit take the entry's levels before the record is written: once it is a mission the summary's own
   // repair (summary-page/hooks.mjs) may run first and would set an inheriting page to None (migration step 7). Only
   // the pages are written here; the entry's own ownership waits until the record is.
   const before = new Map([...journal.pages].map(page => [page.id, { ...page.ownership }]));
-  const { pages: settled, settled: complete } = await settleInheritingPages(journal);
+  // The planned changes are read before the call, so a call that throws part way can be undone page by page.
+  const settled = inheritingPageChanges(journal);
+  let complete;
+  try {
+    complete = await settleInheritingPages(journal, settled);
+  } catch (error) {
+    await rollBack(journal, before, settled);
+    ui.notifications?.warn(error?.message || loc`${journal.name} could not be made a filed mission.`);
+    return false;
+  }
   // A page a module would not let change would lose its readers to the summary's repair: nothing is filed then.
   if (!complete) {
-    await restoreInheritance(journal, before, settled);
+    await rollBack(journal, before, settled);
     ui.notifications?.warn(
       loc`${journal.name} could not be made a filed mission: a page's ownership could not be set.`
     );
@@ -104,13 +123,13 @@ export async function treatAsFiled(journalId) {
   } catch (error) {
     // A write that threw outside a transition leaves nothing for the repair to finish: with no pending operation for
     // this entry and still no record, the settled pages inherit again. Otherwise they keep their settled levels.
-    if (!pendingFor(journalId)) await restoreInheritance(journal, before, settled);
+    if (!pendingFor(journalId)) await rollBack(journal, before, settled);
     ui.notifications?.warn(error?.message || loc`${journal.name} could not be made a filed mission.`);
     return false;
   }
   if (!result.ok) {
     // Only when the operation surely never ran: a failed step stays pending and the repair may still finish it.
-    if (neverRan(result)) await restoreInheritance(journal, before, settled);
+    if (neverRan(result)) await rollBack(journal, before, settled);
     if (result.message) ui.notifications?.warn(result.message);
     return false;
   }

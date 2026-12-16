@@ -407,3 +407,42 @@ test("nothing is filed when the entry's own levels change while its pages are se
   assert.equal(recordOf("revoked"), null);
   assert.deepEqual(entry.pages[0].ownership, { default: -1 }, "inherits the GC-only level again");
 });
+
+test("a page update that throws part way gives the changed pages back their inheritance and warns", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const warnings = [];
+  const warn = ui.notifications.warn;
+  ui.notifications.warn = text => warnings.push(text);
+  const entry = journalDoc("half", "Half note", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push(
+    { id: "a", type: "text", name: "First", ownership: { default: -1 } },
+    { id: "b", type: "text", name: "Second", ownership: { default: -1 } }
+  );
+  const updatePages = entry.updateEmbeddedDocuments.bind(entry);
+  entry.updateEmbeddedDocuments = async (name, updates, options) => {
+    if (options?.recursive === false) return updatePages(name, updates, options);
+    await updatePages(name, updates.slice(0, 1), options);
+    throw new Error("the server dropped the rest");
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("half"), false);
+  } finally {
+    entry.updateEmbeddedDocuments = updatePages;
+    ui.notifications.warn = warn;
+  }
+  assert.equal(recordOf("half"), null);
+  assert.deepEqual(
+    entry.pages.map(page => page.ownership),
+    [{ default: -1 }, { default: -1 }]
+  );
+  assert.deepEqual(warnings, ["the server dropped the rest"]);
+});
+
+test("the question is not asked while the switch is off", async () => {
+  fixtures();
+  const asked = confirms.length;
+  assert.equal(await filed.treatAsFiled("note"), false);
+  assert.equal(confirms.length, asked);
+});
