@@ -486,7 +486,9 @@ async function goOnToNextStoryScene(target) {
  * from the field (a redraw replaces the field, the draft stays): `{ sceneId, run, play, value, was }`, `was` being the
  * saved note it was typed over, so a note another GC saved meanwhile is caught when this one saves. After such a
  * refusal (`conflict` holds their note) only the GC's own next edit or Enter saves over it, never a blur or a click.
- * Saves run one at a time per draft; text typed while one ran is saved by a follow-up.
+ * Saves run one at a time per draft; text typed while one ran is saved by a follow-up. One draft per play on this
+ * client on purpose: the sidebar and a pop-out console are the same GC typing, so their latest text is that GC's word,
+ * and `was` guards only against other GCs (other clients).
  */
 const noteDrafts = new Map();
 const noteSaves = new Map();
@@ -543,7 +545,11 @@ function saveNote(key) {
   const running = noteSaves.get(key);
   if (running) return running.then(ok => (ok && unsavedDraft(noteDrafts.get(key)) ? saveNote(key) : ok));
   const saving = writeNote(key)
-    .catch(() => false)
+    .catch(error => {
+      console.error("spycraft2 | What happened could not be saved", error);
+      refuse(loc`What happened could not be saved; the text is kept on the line.`);
+      return false;
+    })
     .finally(() => noteSaves.delete(key));
   noteSaves.set(key, saving);
   return saving;
