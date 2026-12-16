@@ -728,8 +728,16 @@ test("the editor is a live form: a title on blur, a tick, a typed objective and 
   await editor(page).locator('[data-action="editorUnlist"][data-list="maps"]').click();
   await expect(editor(page).locator(".gc-editor-removed span")).toHaveText("Removed Embassy basement.");
   await expect(editor(page).locator('[data-action="editorUndo"]')).toBeFocused();
+  // A redraw the editor did not ask for (the write's own journal hook) leaves the keyboard on Undo.
+  await page.evaluate(async origin => {
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(editor(page).locator('[data-action="editorUndo"]')).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(editor(page).locator(".gc-editor-removed")).toHaveCount(0);
+  // Undo gives the keyboard to the row put back.
+  await expect(editor(page).locator('[data-action="editorUnlist"][data-list="maps"][data-key="m1"]')).toBeFocused();
   expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.maps)).toEqual(["m1"]);
   expect(await ops(page)).toEqual([
     "updateStoryScene",
@@ -828,6 +836,22 @@ test("a second change elsewhere while the keyboard is on Use it keeps the draft 
   await editor(page).locator('input[name="kind"]').first().focus();
   await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
   expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a new objective typed but not added is left alone when the GC moves on or closes", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("Steal the plans");
+  await editor(page).locator('input[name="title"]').focus();
+  await expect(line).toHaveValue("Steal the plans");
+  await line.focus();
+  await page.evaluate(async origin => {
+    const { openEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    await openEditors()[0].close();
+  }, ORIGIN);
+  expect(await ops(page)).toEqual([]);
+  expect(await page.evaluate(() => globalThis.__notices ?? [])).toEqual([]);
 });
 
 test("a count being typed survives a change made elsewhere, and is written when left", async ({ page }) => {

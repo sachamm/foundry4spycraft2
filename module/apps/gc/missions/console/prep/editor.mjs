@@ -14,7 +14,6 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal, refuse } from "../../../../../error-notices.mjs";
-import { missionState } from "../../record.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { addAntagonistDialog, addObjectiveDialog } from "./add-rows.mjs";
 import { countsHere, editorLabels, editorModel } from "./editor-view.mjs";
@@ -61,7 +60,8 @@ export function editorWorld(missionId, sceneId) {
       pages: Object.fromEntries([...(journal?.pages ?? [])].map(page => [page.id, page.name])),
       nowId: found.world.nowId,
       xp: found.xp?.scenes ?? [],
-      published: missionState(found.record) === "filed"
+      // Readiness's exception is for a published mission (record.published), whatever its state.
+      published: found.record.published === true
     }
   };
 }
@@ -71,6 +71,10 @@ const TEXT_CHANGES = {
   title: value => ({ title: value }),
   ownYear: value => ({ ownYear: value === "" ? null : Math.trunc(Number(value)) })
 };
+
+/** A field written when it is left: a text of TEXT_CHANGES or an antagonist's count. The new objective line is not. */
+const typedField = input =>
+  Object.hasOwn(TEXT_CHANGES, input?.name ?? "") || (input?.dataset?.list === "antagonists" && input.type === "number");
 
 /** The open editors of this client, by mission and story scene. */
 const editors = new Map();
@@ -229,6 +233,9 @@ function editorClass() {
         input && input.value !== input.dataset.was
           ? { name: input.name, value: input.value, was: input.dataset.was }
           : null;
+      // A control with the keyboard keeps it through a redraw this editor did not ask for (a write's own hook, say).
+      const active = this.element?.ownerDocument?.activeElement;
+      this.refocus = active && this.element.contains(active) ? selectorOf(active) : null;
       // A browser may send "change" for a typed-in field as the redraw takes it away: that is not the GC's blur.
       this.drawing = true;
     }
@@ -260,6 +267,9 @@ function editorClass() {
         this.remote = { name: held.name, value: heldInput.value };
         heldInput.value = held.value;
       } else if (held) this.deferred = null;
+      // An offer about a field no longer drawn, or one the field already holds, is dropped.
+      const offered = this.remote ? this.field(this.remote.name) : null;
+      if (this.remote && (!offered || offered.value === this.remote.value)) this.remote = null;
       this.showRemote();
       if (heldInput && this.remote) this.focusNext ??= '[data-action="editorUseRemote"]';
       if (!root.dataset.sc2Editor) {
@@ -273,8 +283,7 @@ function editorClass() {
         root.addEventListener("focusout", event => {
           // A draft put back after a redraw is not "changed" to the browser: leaving its field writes it all the same.
           const text = event.target;
-          if (!this.drawing && text?.matches?.("input[data-was]") && text.value.trim() !== text.dataset.was)
-            this.textChanged(text);
+          if (!this.drawing && typedField(text) && text.value.trim() !== text.dataset.was) this.textChanged(text);
           if (this.drawing) return;
           const leaving = event.target?.closest?.('[data-action="editorUseRemote"]'),
             back = event.relatedTarget && this.deferred && event.relatedTarget === this.field(this.deferred.name);
@@ -284,8 +293,11 @@ function editorClass() {
         root.addEventListener("dragover", event => event.preventDefault());
         root.addEventListener("drop", event => this.dropped(event));
       }
-      const focus = this.focusNext;
+      // The control the editor asked for wins; otherwise the one that had the keyboard, if it lost it.
+      const refocus = root.contains(root.ownerDocument.activeElement) ? null : this.refocus,
+        focus = this.focusNext ?? refocus;
       this.focusNext = null;
+      this.refocus = null;
       if (focus) safe(() => root.querySelector(focus), null)?.focus();
     }
 
@@ -352,8 +364,16 @@ function editorClass() {
 
     /** Write a typed field (a text or an antagonist's count) unless it holds what was drawn. */
     commitText(input) {
+      if (!typedField(input)) return this.queue;
       const value = input.value.trim();
-      if (value === input.dataset.was) return this.queue;
+      if (value === input.dataset.was) {
+        // Typed back to what is stored: the other value is no longer a choice to make.
+        if (this.remote?.name === input.name) {
+          this.remote = null;
+          this.showRemote();
+        }
+        return this.queue;
+      }
       input.dataset.was = value;
       if (this.remote?.name === input.name) this.remote = null;
       const changes = TEXT_CHANGES[input.name];
@@ -409,6 +429,8 @@ function editorClass() {
           list,
           key,
           name: name || loc`the row`,
+          // After Undo the keyboard goes to the row put back (its Remove), where there is one.
+          focus: `[data-action="editorUnlist"][data-list="${CSS.escape(list)}"][data-key="${CSS.escape(key)}"]`,
           listing: {
             ...(listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}),
             // What the row had recorded here, so Undo puts its result back too (null: nothing recorded).
@@ -498,7 +520,7 @@ function editorClass() {
       // Any field being typed in, a text or a count, is written before the window goes.
       // Only a field holding something other than what was drawn writes: ticks and choices wrote when changed.
       const input = this.element?.querySelector("input[data-was]:focus");
-      if (input && input.value.trim() !== input.dataset.was) this.commitText(input);
+      if (typedField(input) && input.value.trim() !== input.dataset.was) this.commitText(input);
       this.writeDeferred();
       await this.queue;
       editors.delete(editorKey(this.missionId, this.sceneId));

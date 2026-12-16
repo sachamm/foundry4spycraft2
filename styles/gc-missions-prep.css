@@ -320,6 +320,10 @@
   width: 4.5em;
   flex: none;
 }
+/* Its hint says what a blank year means: wide enough to read whole. */
+.spycraft2.gc-story-scene-editor input[name="ownYear"] {
+  width: 15em;
+}
 .spycraft2.gc-story-scene-editor button {
   width: auto;
   flex: none;

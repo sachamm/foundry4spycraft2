@@ -143,12 +143,14 @@ function wireCreate(root) {
     const list = root.querySelector('[name="uuid"]'),
       name = root.querySelector('[name="name"]')?.value.trim() || loc`New NPC`;
     const actor = await Actor.implementation.create({ name, type: "npc" });
-    if (!actor) return;
+    if (!actor || !list?.isConnected) return actor?.sheet?.render(true);
     const option = root.ownerDocument.createElement("option");
     option.value = actor.uuid;
     option.textContent = actor.name;
     list.options[0].after(option);
     list.value = actor.uuid;
+    // Add antagonist may be held until an NPC or a name is given: tell it one was chosen.
+    list.dispatchEvent(new Event("change", { bubbles: true }));
     actor.sheet?.render(true);
   });
 }

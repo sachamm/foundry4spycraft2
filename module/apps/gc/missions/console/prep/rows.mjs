@@ -14,6 +14,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { PLAN_OPS } from "./plan.mjs";
+import { rowKey } from "../../counts.mjs";
 
 const WRITES = ["mission", "journal"];
 export const NAME_MAX = 120;
@@ -108,7 +109,7 @@ function addAntagonist(
   const record = recordOf(current),
     before = record.antagonists ?? [],
     known = uuid ? before.find(entry => entry.uuid === uuid) : null,
-    key = known ? known.id : idOf(id);
+    key = known ? rowKey(known) : idOf(id);
   let antagonists = before;
   if (!known) {
     const label = nameOf(name);
