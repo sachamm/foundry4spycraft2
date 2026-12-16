@@ -50,7 +50,8 @@ function pendingFor(journalId) {
  * `ownership` object is written back (`recursive: false`) so a key that was absent is absent again.
  */
 async function restoreInheritance(journal, before, settled) {
-  if (missionRecordOf(journal) || !settled.length) return;
+  // A filing of this entry still pending (another GC's, perhaps) may yet finish: its pages keep their levels.
+  if (missionRecordOf(journal) || !settled.length || pendingFor(journal.id)) return;
   const back = settled
     .filter(({ _id, ownership }) => {
       const page = journal.pages.get?.(_id) ?? [...journal.pages].find(entry => entry.id === _id);

@@ -279,9 +279,12 @@ export async function showToPlayers(page, users = null) {
 export async function settleInheritingPages(entry) {
   if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return { pages: [], settled: false };
   const plan = () => ownershipRepairs(plainJournal(entry), { players: playerIds(), inherit: "entry" }).pages;
+  const levels = () => JSON.stringify(Object.entries(entry.ownership ?? {}).sort());
+  const before = levels();
   const pages = plan();
   if (pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", pages, ensureOptions());
-  return { pages, settled: plan().length === 0 };
+  // The journal's own levels changed meanwhile (another GC): the pages took the old ones, so it is not settled.
+  return { pages, settled: plan().length === 0 && levels() === before };
 }
 
 /**

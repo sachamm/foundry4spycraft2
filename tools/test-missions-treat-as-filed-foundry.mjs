@@ -165,7 +165,7 @@ const menu = () => {
 /** Each test starts from the same world: a plain note and Paper Moon played first, with the switch off. */
 function fixtures() {
   journals.clear();
-  [settings.missionsNext, confirmAnswer, whileAsking] = [false, true, null];
+  [settings.missionsNext, settings.mission, confirmAnswer, whileAsking] = [false, {}, true, null];
   journalDoc("note", "Cold Lantern", null, 20);
   journalDoc("pm", "Paper Moon", { ...completeMissionRecord({ name: "Paper Moon" }), playedOrder: 1 });
 }
@@ -325,6 +325,7 @@ test("a switch turned off while the question is open writes nothing", async () =
 });
 
 test("a lone record write that throws leaves nothing pending, so the pages inherit again", async () => {
+  let reached = false;
   fixtures();
   journals.delete("pm");
   settings.missionsNext = true;
@@ -333,7 +334,10 @@ test("a lone record write that throws leaves nothing pending, so the pages inher
   entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
   const update = entry.update.bind(entry);
   entry.update = async (change, options) => {
-    if (Object.keys(change).some(key => key.startsWith("flags."))) throw new Error("blocked by a module");
+    if (Object.keys(change).some(key => key.startsWith("flags."))) {
+      reached = true;
+      throw new Error("blocked by a module");
+    }
     return update(change, options);
   };
   try {
@@ -341,6 +345,7 @@ test("a lone record write that throws leaves nothing pending, so the pages inher
   } finally {
     entry.update = update;
   }
+  assert.equal(reached, true, "the record write was tried");
   assert.equal(recordOf("solo"), null);
   assert.deepEqual(entry.pages[0].ownership, { default: -1 });
 });
@@ -360,4 +365,45 @@ test("nothing is filed when a module stops the pages' ownership from being settl
   }
   assert.equal(recordOf("stuck"), null);
   assert.deepEqual(entry.pages[0].ownership, { default: -1 });
+});
+
+test("a refused filing leaves the pages settled while a filing of the same entry is pending", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("twice", "Twice filed", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
+  const updatePages = entry.updateEmbeddedDocuments.bind(entry);
+  entry.updateEmbeddedDocuments = async (name, updates, options) => {
+    await updatePages(name, updates, options);
+    // Another GC's filing of this entry is under way, and this one is then refused.
+    settings.mission = { pending: { op: "treatAsFiled", journalId: "twice" } };
+    settings.missionsNext = false;
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("twice"), false);
+  } finally {
+    entry.updateEmbeddedDocuments = updatePages;
+  }
+  assert.deepEqual(entry.pages[0].ownership, { default: 2 });
+});
+
+test("nothing is filed when the entry's own levels change while its pages are settled", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("revoked", "Revoked note", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
+  const updatePages = entry.updateEmbeddedDocuments.bind(entry);
+  entry.updateEmbeddedDocuments = async (name, updates, options) => {
+    await updatePages(name, updates, options);
+    if (options?.recursive !== false) entry.ownership = { default: 0 };
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("revoked"), false);
+  } finally {
+    entry.updateEmbeddedDocuments = updatePages;
+  }
+  assert.equal(recordOf("revoked"), null);
+  assert.deepEqual(entry.pages[0].ownership, { default: -1 }, "inherits the GC-only level again");
 });
