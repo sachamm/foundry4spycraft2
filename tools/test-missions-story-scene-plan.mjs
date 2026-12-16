@@ -14,9 +14,11 @@ import {
   atStake,
   closeStoryScene,
   closingRows,
+  actorRowKeys,
   facedChanges,
   rowId,
   rowStateChanges,
+  shownKey,
   storySceneLong,
   storySceneNoteChanges
 } from "../module/apps/gc/missions/plans/closing.mjs";
@@ -892,7 +894,8 @@ test("Next story scene: one operation ends a story scene, begins the next and le
     order: 4,
     counted: true,
     ranDramatic: true,
-    rows: {}
+    rows: {},
+    play: "a3:4:3600:s1:"
   });
   assert.deepEqual(server.settings.sceneState, { storySceneId: "a3", dramatic: true, source: "scripted", scene: "p2" });
   assert.deepEqual(
@@ -970,4 +973,37 @@ test("a scripted dramatic story scene that a newer, plain scene period took over
   assert.equal(patch.storyScenes.a3.played.ranDramatic, false);
   assert.equal(droppedDramaticChanges(record, "a3", true), null, "that period is dramatic: it ran dramatic");
   assert.equal(droppedDramaticChanges(apply(record, patch), "a3", false), null, "cleared once");
+});
+test("a row or a dialog drawn for another run of the same mission is refused", () => {
+  const record = { ...mission(), recordId: "r1", startedAt: 100 };
+  const rerun = { ...record, startedAt: 200 };
+  const shown = shownKey(record, "a2");
+  assert.ok(rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing));
+  assert.throws(
+    () => rowStateChanges(rerun, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing),
+    /mission in play changed/
+  );
+  assert.notEqual(digestOf(nextStorySceneLines(rerun, playing)), digestOf(nextStorySceneLines(record, playing)));
+  // An Undo note from the first run is refused in the second.
+  assert.throws(
+    () => undoNextStorySceneChanges({ record: rerun, sceneState: playing }, { undo: { toId: "a2", run: "r1:100" } }),
+    /another run/
+  );
+});
+test("an NPC with its own row credits only that row, not a type made from the same compendium entry", () => {
+  const antagonists = [
+    { key: "boss", uuid: "Actor.boss", typeKey: "Actor.boss" },
+    { key: "guard", typeKey: "Compendium.npcs.guard" }
+  ];
+  const boss = { own: ["Actor.boss"], source: "Compendium.npcs.guard" };
+  assert.deepEqual(actorRowKeys(antagonists, [boss]), ["boss"]);
+  // An unlinked token's own actor (its synthetic uuid) finds the row recorded for that token.
+  const token = { key: "t1", uuid: "Scene.s.Token.t.Actor.boss", typeKey: "Scene.s.Token.t.Actor.boss" };
+  const own = { own: ["Scene.s.Token.t.Actor.boss", "Actor.boss"], source: null };
+  assert.deepEqual(actorRowKeys([...antagonists, token], [own]), ["t1"]);
+  assert.deepEqual(actorRowKeys(antagonists, [{ own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), ["guard"]);
+  assert.deepEqual(actorRowKeys(antagonists, [boss, { own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), [
+    "boss",
+    "guard"
+  ]);
 });
