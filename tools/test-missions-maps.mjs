@@ -439,3 +439,16 @@ test("flagged folders made twice are found, the one every client reads is kept, 
   assert.equal(filingMoves(world, "gn").offered, false);
   assert.equal(unfileMapsPlan(world, "gn").offered, true);
 });
+
+test("a second flagged folder inside a maps folder keeps it out of File, and a missing id matches no season or NPC", () => {
+  const world = sampleWorld();
+  world.folders.push(
+    folder("rootA", "Missions", null, flag(MAPS_ROOT_FLAG)),
+    folder("rootZ", "Missions", "fPM", flag(MAPS_ROOT_FLAG))
+  );
+  assert.equal(filingMoves(world, "pm").offered, false);
+  const seasonless = { ...world, seasons: { s1: { name: "S", introMapId: null } } };
+  assert.equal(sceneMenu(seasonless, null).using, false);
+  assert.deepEqual(missionsUsingMap(seasonless, null), []);
+  assert.deepEqual(missionsUsingActor(world, null), []);
+});

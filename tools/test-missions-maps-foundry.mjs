@@ -510,12 +510,17 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
   journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
   const macros = [];
   const assigned = [];
-  globalThis.Macro = { create: async data => (macros.push({ ...data, isOwner: true }), macros.at(-1)) };
+  foundry.documents.Macro = {
+    implementation: { create: async data => (macros.push({ ...data, isOwner: true }), macros.at(-1)) }
+  };
   game.macros = macros;
   game.user.assignHotbarMacro = async (macro, slot) => assigned.push([macro.name, slot]);
   const drop = data => hooks.hotbarDrop.map(fn => fn(null, data, 3));
   assert.deepEqual(drop({ type: "Item", uuid: "x" }), [true]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "nobody" }), [true]);
+  journalDoc("plain", "Plain notes", planned("x"));
+  delete journals.get("plain").flags.spycraft2;
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "plain" }), [true], "a journal that is not a mission");
   // Two drops at once, then a third later: one macro.
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
@@ -535,7 +540,7 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
   // A macro a module would not let be made leaves the slot alone.
   macros.length = 0;
   assigned.length = 0;
-  globalThis.Macro = { create: async () => undefined };
+  foundry.documents.Macro = { implementation: { create: async () => undefined } };
   drop({ type: "spycraft2.mission", id: "pm" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(assigned, []);
@@ -637,6 +642,30 @@ test("a Missions or Filed folder made twice is merged into the one every client 
   blockedFolders.add(stuck.id);
   assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
   assert.equal(folders.has(again.id), true);
+  blockedFolders.clear();
+  folders.delete(stuck.id);
+  // Another client deletes the extra folder first, so this delete fails: the folder is gone, which is what was
+  // wanted. A delete that fails while the folder stays is logged and the next extra folder is still merged.
+  const gone = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z7"
+  );
+  gone.delete = async () => {
+    folders.delete(gone.id);
+    throw new Error("already deleted");
+  };
+  const refuses = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z6"
+  );
+  refuses.delete = async () => {
+    throw new Error("refused");
+  };
+  const logged = console.error;
+  console.error = () => {};
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 2, "the gone folder and the one left with nothing in it");
+  console.error = logged;
+  assert.deepEqual([folders.has(gone.id), folders.has(refuses.id), folders.has(again.id)], [false, true, false]);
 });
 
 test("making a folder while File's maps effect runs in an operation finishes both", async () => {

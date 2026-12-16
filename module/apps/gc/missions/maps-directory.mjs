@@ -17,6 +17,7 @@ import { esc } from "../../../html.mjs";
 import { fieldsMarkup, raw } from "../../dialog-kit.mjs";
 import { systemDialog } from "../../dialog-theme.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
+import { missionRecordOf } from "./access.mjs";
 import { missionOp } from "./ops.mjs";
 import { linkChoices, mapBadges, mapUses, missionsUsingActor, missionsUsingMap, sceneMenu } from "./maps-core.mjs";
 import { mapsWorld } from "./maps.mjs";
@@ -167,7 +168,8 @@ async function unlinkFrom(sceneId, shown = null, { always = false } = {}) {
 }
 
 const fightRunning = () => {
-  if (!game.combat?.started) return false;
+  // `game.combat` is only the fight being viewed; a fight started on another scene counts too.
+  if (!game.combat?.started && ![...(game.combats ?? [])].some(combat => combat.started)) return false;
   ui.notifications?.warn(loc`A fight is running. Finish it before changing story scene.`);
   return true;
 };
@@ -270,7 +272,7 @@ export function actorMenuEntry() {
           loc`Missions using ${actor.name}`,
           missionsUsingActor(mapsWorld(), actor.uuid),
           loc`No mission lists this NPC as an antagonist.`
-        );
+        ).catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
     }
   };
 }
@@ -289,14 +291,15 @@ const making = new Map();
 export function onMissionHotbarDrop(_bar, data, slot) {
   if (!active() || data?.type !== MISSION_DRAG || !/^[A-Za-z0-9]+$/.test(data.id ?? "")) return true;
   const journal = game.journal?.get(data.id);
-  if (!journal) return true;
+  // Only a mission journal makes the macro; anything else is left to Foundry.
+  if (!journal || !missionRecordOf(journal)) return true;
   const command = prepMacroCommand(journal.id);
   (async () => {
     // Two drops before the first macro exists share its making.
     let macro = game.macros.find(entry => entry.command === command && entry.isOwner);
     if (!macro && making.has(command)) macro = await making.get(command);
     if (!macro) {
-      const made = Macro.create({
+      const made = foundry.documents.Macro.implementation.create({
         name: loc`Open ${journal.name} in Prep`,
         type: "script",
         img: "icons/svg/book.svg",

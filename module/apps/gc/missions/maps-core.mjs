@@ -237,7 +237,8 @@ export function missionsUsingMap(world, sceneId, uses = mapUses(world)) {
   }
   const lines = [...byMission.values()].map(({ places, ...entry }) => ({ ...entry, line: usingLine(entry, places) }));
   for (const [seasonId, season] of Object.entries(world.seasons ?? {}))
-    if (season?.introMapId === sceneId) lines.push({ seasonId, line: loc`${season.name}: its Intel Phase map` });
+    if (sceneId && season?.introMapId === sceneId)
+      lines.push({ seasonId, line: loc`${season.name}: its Intel Phase map` });
   return lines;
 }
 
@@ -254,6 +255,7 @@ function usingLine({ name, state }, places) {
  * story scenes that place the row are named after the mission.
  */
 export function missionsUsingActor(world, actorUuid) {
+  if (!actorUuid) return [];
   const lines = [];
   for (const { id, name, record } of [...(world.missions ?? [])].sort(byOrder)) {
     const rows = (record?.antagonists ?? []).filter(row => row.uuid === actorUuid || row.typeKey === actorUuid);
@@ -287,7 +289,9 @@ export function sceneMenu(world, sceneId, uses = mapUses(world)) {
       storySceneId: use.storySceneId,
       label: loc`Unlink from ${use.name}: ${use.long}`
     })),
-    using: mine.length > 0 || Object.values(world.seasons ?? {}).some(season => season?.introMapId === sceneId),
+    using:
+      mine.length > 0 ||
+      (Boolean(sceneId) && Object.values(world.seasons ?? {}).some(season => season?.introMapId === sceneId)),
     goTo: liveUses
       .filter(use => use.inPlay && use.state === "active" && !use.now)
       .map(use => ({
@@ -377,12 +381,14 @@ const otherOwners = (world, folderIds, journalId) =>
 export function filingMoves(world, journalId, uses = mapUses(world)) {
   const mission = (world.missions ?? []).find(entry => entry.id === journalId);
   const folder = folderOf(world, mission?.record?.mapsFolderId);
-  const { root, shared, filed } = mapsFolders(world);
+  const { root, filed } = mapsFolders(world);
   const none = { offered: false, ticked: false, reason: null, folderId: folder?.id ?? null, shared: [], lines: [] };
   if (!folder || inFiledMaps(world, folder.id)) return none;
   // Missions, Shared maps and Filed themselves, and any folder that holds one of them, are never filed.
   const inside = foldersUnder(world, folder.id);
-  if ([root, shared, filed].some(reserved => reserved && inside.has(reserved.id))) return none;
+  // Every flagged folder counts, also a second one not yet merged away (maps.mjs mergeDuplicateMapsFolders).
+  const reserved = [MAPS_ROOT_FLAG, SHARED_MAPS_FLAG, FILED_MAPS_FLAG].flatMap(flag => allFlagged(world, flag));
+  if (reserved.some(entry => inside.has(entry.id))) return none;
   const plan = { ...none, offered: true, ticked: true };
   const owner = otherOwners(world, inside, journalId)[0];
   const rootDepth = root ? folderDepth(world, root.id) : 1;
