@@ -33,8 +33,14 @@
  * for another mission, and a Clear queued behind a save gets `null` once no control of that scope is drawn. Once the
  * write lands, the control of that figure and scope shows the saved figure by itself. Without callbacks, a control
  * with a field sets its hidden input and sends a bubbling `change` from it, so a dialog that redraws on change picks
- * the figure up. A field typed in a deliberate console dialog keeps its own
- * Enter (`data-sc2-enter-own`, see `dialog.mjs`).
+ * the figure up. A field typed in a deliberate console dialog keeps its own Enter (`data-sc2-enter-own`, see
+ * `dialog.mjs`).
+ *
+ * The data write is the authority; this control is a convenience over it. Races are handled so that no typed figure is
+ * lost, no figure is written to another mission and no dialog confirms unasked. By design, focus placement and
+ * `aria-busy` after a race (a save landing while the view redraws or the GC moves on) are best effort: the figure
+ * takes the focus back only if the focus is on it or on nothing, and a control the view draws itself carries no
+ * `aria-busy` (the busy map still refuses an edit).
  */
 import { refuseOrThrow } from "../../../../error-notices.mjs";
 import { loc } from "../../../../i18n.mjs";
