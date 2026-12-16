@@ -799,3 +799,63 @@ test("a fight begun under the open dialog refuses where the operation is applied
   );
   assert.equal(steps.pending.then.at(-1).args.clockAfter, null);
 });
+test("an NPC met before any story scene keeps that mark when its Faced is taken back or undone", async () => {
+  const met = mission();
+  met.antagonists[2] = { ...met.antagonists[2], encountered: true };
+  const faced = set(met, "antagonist", "notary", "faced");
+  assert.deepEqual(faced.storyScenes.a2.played.had, { notary: true });
+  const back = set(faced, "antagonist", "notary", "notfaced");
+  assert.equal(back.antagonists[2].encountered, true);
+  assert.equal(back.storyScenes.a2.played.had, undefined);
+  // An objective done by other means keeps its own mark fields through Done and back: no "done in" this scene.
+  const done = mission();
+  done.objectives[0] = { ...done.objectives[0], complete: true, doneIn: null };
+  const key = done.objectives[0].key ?? done.objectives[0].id;
+  const here = set(done, "objective", key, "done");
+  assert.deepEqual(here.objectives[0], done.objectives[0]);
+  assert.deepEqual(set(here, "objective", key, "open").objectives[0], done.objectives[0]);
+  // The fight hand-off for an NPC added after the fight: met only through the scene's Faced, so it goes with it.
+  const added = mission();
+  added.antagonists[2] = { ...added.antagonists[2], encountered: false };
+  const listed = apply(added, facedChanges(added, { keys: ["notary"], list: true, sceneId: "a2" }, playing));
+  assert.equal(listed.antagonists[2].encountered, true);
+  assert.equal(listed.storyScenes.a2.played.had, undefined);
+  assert.equal(set(listed, "antagonist", "notary", "notfaced").antagonists[2].encountered, false);
+  // The story scene is no longer played: the hand-off marks the NPC met itself.
+  assert.equal(
+    apply(added, facedChanges(added, { keys: ["notary"], list: true, sceneId: "zz" }, playing)).antagonists[2]
+      .encountered,
+    true
+  );
+  // The same through Next story scene and its Undo; and no Undo during a fight.
+  const { server, ran, engine } = world(met);
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a4" } }, { digest });
+  await settle();
+  await engine.missionOp("setRowState", { kind: "antagonist", key: "notary", state: "faced" });
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  const note = ran.find(entry => entry[0] === "note")[1];
+  const undone = apply(now.record, undoNextStorySceneChanges(now, { undo: note.undo }).record);
+  assert.equal(undone.antagonists[2].encountered, true);
+  assert.throws(() => undoNextStorySceneChanges({ ...now, fight: true }, { undo: note.undo }), /A fight is on/);
+});
+
+test("the digest moves when the story scene being played was ended and resumed with another count", () => {
+  const record = mission();
+  const closed = mission();
+  closed.storyScenes.a2.played = begun(3, { counted: false, closed: true });
+  assert.notEqual(digestOf(nextStorySceneLines(record, playing)), digestOf(nextStorySceneLines(closed, playing)));
+});
+
+test("promoting an NPC under the open dialog changes what the GC confirmed", () => {
+  const record = mission();
+  const before = digestOf(nextStorySceneLines(record, playing));
+  const promoted = structuredClone(record);
+  promoted.antagonists[1] = { ...promoted.antagonists[1], full: true };
+  assert.notEqual(digestOf(nextStorySceneLines(promoted, playing)), before);
+  // So does renaming the story scene ending, or a new Caliber for the dramatic reward line.
+  const renamed = structuredClone(record);
+  renamed.storyScenes.a2.title = "Docks at dawn";
+  assert.notEqual(digestOf(nextStorySceneLines(renamed, playing)), before);
+  assert.notEqual(digestOf(nextStorySceneLines({ ...record, caliber: 5 }, playing)), before);
+});

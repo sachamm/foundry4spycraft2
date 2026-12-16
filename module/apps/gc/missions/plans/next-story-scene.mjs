@@ -338,15 +338,17 @@ const planText = scene =>
       .sort(([a], [b]) => a.localeCompare(b))
   );
 
-/** Two `played` records with the same count, marks and row states. */
+/** Two `played` records with the same count, marks, row states, dramatic run and marks set by other means. */
 function samePlayed(a, b) {
   if (!a || !b) return a === b;
-  const rows = value => JSON.stringify(Object.entries(value?.rows ?? {}).sort(([x], [y]) => x.localeCompare(y)));
+  const sorted = value => JSON.stringify(Object.entries(value ?? {}).sort(([x], [y]) => x.localeCompare(y)));
   return (
     (a.counted !== false) === (b.counted !== false) &&
     (a.closed === true) === (b.closed === true) &&
     (a.note ?? "") === (b.note ?? "") &&
-    rows(a) === rows(b)
+    (a.ranDramatic === true) === (b.ranDramatic === true) &&
+    sorted(a.rows) === sorted(b.rows) &&
+    sorted(a.had) === sorted(b.had)
   );
 }
 

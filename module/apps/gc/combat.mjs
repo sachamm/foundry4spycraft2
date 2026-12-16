@@ -2255,7 +2255,8 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
   const unrecorded = unrecordedOpposition(fight);
   // The story scene the fight was in, read before the offer below: another GC may begin the next one meanwhile.
   const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null,
-    foughtInRun = missionEpoch();
+    foughtInRun = missionEpoch(),
+    foughtRun = foughtIn ? (fightHandoff.run?.() ?? undefined) : undefined;
   await fight.delete();
   ui.notifications.info(
     rounds > 0
@@ -2305,7 +2306,7 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     const viaScene = !!foughtIn && !!fightHandoff.added;
     for (const actor of picked) if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
     if (count && missionsNextEnabled()) {
-      const marked = await Promise.resolve(fightHandoff.added?.(picked, foughtIn)).catch(() => 0);
+      const marked = await Promise.resolve(fightHandoff.added?.(picked, foughtIn, foughtRun)).catch(() => 0);
       // The story scene could not take them (it ended, or the write failed): they are marked met as today, so no
       // XP is lost, and the GC is told where to set Faced by hand.
       if (viaScene && !marked) {
