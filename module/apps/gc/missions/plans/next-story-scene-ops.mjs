@@ -243,7 +243,11 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tool
     return;
   }
   // Read again just before activating, also on a repair: another GC may have activated a map since the last try.
-  if (notes.mapFrom !== activeId()) await tools.patchPending({ notes: { ...notes, mapFrom: activeId() } });
+  // If it changes again while that is written, whose map it was is unclear, and no origin is claimed.
+  const from = activeId();
+  if (notes.mapFrom !== from) await tools.patchPending({ notes: { ...notes, mapFrom: from } });
+  if (activeId() !== from)
+    await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapFrom: null } });
   await map.activate();
   await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapMoved: true } });
 });
@@ -280,6 +284,18 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null
   const pending = tools.read().setting.pending;
   if (pending?.notes?.paid !== undefined) return;
   let receipt = null;
+  // Only in the scene period this operation started: a repair after another scene began never charges the pool
+  // for it or makes that scene dramatic. A receipt this step already wrote is kept, for Undo to refund.
+  const ours = () =>
+    pending?.notes?.periodAfter != null && String(periods().scene ?? "") === String(pending.notes.periodAfter);
+  if (!ours()) {
+    const old = (gcDiceStatus().spendReceipts ?? []).find?.(r => r.sourceUuid === `missionDramatic:${stamp}`);
+    ui.notifications.warn(loc`Another scene has begun since, so the dramatic scene was not paid for now.`);
+    await tools.patchPending({
+      notes: { ...(pending?.notes ?? {}), paid: old ? old.count : 0, paidSession: String(old?.session ?? "") }
+    });
+    return;
+  }
   // A repair in a later play session never charges that session's pool for this one's purchase.
   const now = String(periods().session ?? "initial");
   if (session !== null && String(session) !== now) {
@@ -297,7 +313,7 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null
     ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
   }
   if (receipt) {
-    await tools.world.setSetting("sceneState", { ...getSceneState(), dramatic: true, source: "spent" });
+    if (ours()) await tools.world.setSetting("sceneState", { ...getSceneState(), dramatic: true, source: "spent" });
     // Said once, by the run that paid.
     if (receipt.fresh)
       await ChatMessage.create({
