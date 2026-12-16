@@ -190,7 +190,13 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
   const pending = tools.read().setting.pending;
   if (pending?.notes?.period) return;
   // Only while the period the dialog saw is still running: a repair after the start must not start another.
-  if ((periods().scene ?? null) === (before?.scene ?? null)) await startUsagePeriod("scene");
+  // The Undo note may revert only a period this step started itself (`periodAfter`); a repair that finds a newer
+  // period already running cannot tell whose it is, and claims none.
+  let periodAfter = null;
+  if ((periods().scene ?? null) === (before?.scene ?? null)) {
+    await startUsagePeriod("scene");
+    periodAfter = periods().scene ?? null;
+  }
   await tools.world.setSetting("sceneState", {
     dramatic: false,
     source: null,
@@ -198,10 +204,13 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
     dcBoosts: 0,
     scene: String(periods().scene ?? "initial")
   });
-  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), period: true } });
+  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), period: true, periodAfter } });
 });
 registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
-  if (period?.after && String(periods().scene ?? "initial") === String(period.after)) await revertScenePeriod(period);
+  const now = String(periods().scene ?? "initial");
+  if (period?.after && now === String(period.after)) await revertScenePeriod(period);
+  // A newer period someone else started keeps its own scene state.
+  else if (now !== String(period?.before?.scene ?? "initial")) return;
   await tools.world.setSetting("sceneState", sceneState ?? {});
 });
 registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tools) => {
@@ -221,7 +230,8 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tool
     await tools.patchPending({ notes: { ...notes, mapFrom: null, mapMoved: true } });
     return;
   }
-  if (notes.mapFrom === undefined) await tools.patchPending({ notes: { ...notes, mapFrom: activeId() } });
+  // Read again just before activating, also on a repair: another GC may have activated a map since the last try.
+  if (notes.mapFrom !== activeId()) await tools.patchPending({ notes: { ...notes, mapFrom: activeId() } });
   await map.activate();
   await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapMoved: true } });
 });
@@ -324,7 +334,7 @@ registerMissionEffect(
       undo,
       stamp,
       label,
-      period: { before: period ?? {}, after: periods().scene ?? null },
+      period: { before: period ?? {}, after: pending?.notes?.periodAfter ?? null },
       sceneState,
       // Only a map this step activated itself, put back to the one it moved from.
       mapId: pending?.notes?.mapMoved && pending.notes.mapFrom ? pending.notes.mapFrom : null,

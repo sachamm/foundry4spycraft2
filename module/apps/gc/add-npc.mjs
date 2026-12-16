@@ -439,8 +439,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // A type already on the list is faced once it walks into a fight; Undo takes that mark back with the tokens.
   const rowBefore = !recorded && joined ? antagonistRowFor(actor) : null,
     wasOpen = rowBefore && !rowBefore.encountered ? structuredClone(rowBefore) : null;
-  // What this placing newly Faces in the story scene, for its Undo.
-  const newlyFaced = joined && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
+  // What this placing newly Faces in the story scene, for its Undo: only the keys the hand-off itself turned Faced.
+  const notFacedBefore = joined && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
+  let newlyFaced = [];
   if (joined) {
     const viaScene = foughtIn
       ? await Promise.resolve(recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor])).catch(
@@ -449,6 +450,10 @@ export async function addNpcToScene({ uuid = null } = {}) {
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
     if (!viaScene) await markAntagonistsFaced([actor]).catch(() => 0);
+    else {
+      const stillOpen = fightHandoff.notFaced?.([actor], foughtIn) ?? notFacedBefore;
+      newlyFaced = notFacedBefore.filter(key => !stillOpen.includes(key));
+    }
   }
   ui.notifications.info(done.join(" "));
   // A slip (the wrong NPC, too many) is taken back from the note: the tokens go, and their combatants with them.
