@@ -3,8 +3,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /** Play's story-scene views and plan (docs/design/gc-console.md 4.3, 6.6, 6.7, plan v18 19.2): At stake, the closing
- * list, the Next story scene plan, What happened, fights and the map offer. The operations' own tests are in
- * test-missions-next-story-scene.mjs. */
+ * list, the Next story scene plan, What happened, fights and the map offer, and most of the operations built on them;
+ * test-missions-next-story-scene.mjs keeps the rest. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { missionCounts } from "../module/apps/gc/missions/counts.mjs";

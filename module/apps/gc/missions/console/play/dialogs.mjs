@@ -189,7 +189,13 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null, me
       ? `${missionRun(record)}@${plan.ending.id}@${record.storyScenes?.[plan.ending.id]?.played?.play ?? ""}`
       : null;
     // Another GC saved a different note meanwhile: the field shows theirs, and the GC's own text stays readable above.
-    if (kept && kept.play === endingPlay && kept.was !== (plan.ending?.happened ?? "") && kept.value.trim())
+    if (
+      kept &&
+      kept.play === endingPlay &&
+      kept.was !== (plan.ending?.happened ?? "") &&
+      kept.value.trim() &&
+      kept.value.trim() !== kept.was
+    )
       message = [message, loc`Another GC changed What happened. Yours was: "${kept.value.trim()}"`]
         .filter(Boolean)
         .join(" ");

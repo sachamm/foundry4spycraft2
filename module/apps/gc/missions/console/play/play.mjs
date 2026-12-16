@@ -401,7 +401,12 @@ export async function openPlayedStoryScene({ storySceneId, journalId = null }) {
       : null,
     rowsHtml: () => {
       const { record } = recordFor(first.journalId);
-      return stakeRowsHtml(record?.storyScenes?.[storySceneId]?.played ? allAtStake(record, storySceneId) : []);
+      const same =
+        record?.storyScenes?.[storySceneId]?.played &&
+        missionRun(record) === run &&
+        (record.storyScenes[storySceneId].played.play ?? "") === play;
+      // Taken back or played again since it opened: no rows, as every press would be refused.
+      return stakeRowsHtml(same ? allAtStake(record, storySceneId) : []);
     },
     setRowState: async ({ kind, key, state }) => {
       const result = await missionOp("setRowState", {
@@ -457,7 +462,14 @@ async function goOnToNextStoryScene(target) {
         fromPlay: target.dataset.fromPlay ?? "",
         toId: target.dataset.to || null
       }
-    : { run: missionRun(record), fromId: record ? storySceneInPlay(record, getSceneState()) : null };
+    : (() => {
+        const fromId = record ? storySceneInPlay(record, getSceneState()) : null;
+        return {
+          run: record ? missionRun(record) : ":",
+          fromId,
+          fromPlay: fromId ? (record.storyScenes?.[fromId]?.played?.play ?? "") : ""
+        };
+      })();
   if (!(await saveNoteDraft())) return null;
   await flushWrites();
   return quickNextStoryScene({ expect });
@@ -505,8 +517,11 @@ async function saveNoteDraft() {
 /** The panel's "What happened" line: saved by the write path, one save per field at a time. */
 const noteSaves = new WeakMap();
 function saveStorySceneNote(input) {
-  // Leaving the field fires both change and blur, and a click on Next story scene saves too: one save answers all.
-  if (noteSaves.has(input)) return noteSaves.get(input);
+  // Leaving the field fires both change and blur, and a click on Next story scene saves too: one save answers all,
+  // and text typed while it ran is saved by a follow-up once it is done (never after a refusal).
+  const running = noteSaves.get(input);
+  if (running)
+    return running.then(ok => (ok && input.value.trim() !== input.defaultValue ? saveStorySceneNote(input) : ok));
   const saving = writeStorySceneNote(input)
     .catch(() => false)
     .finally(() => noteSaves.delete(input));
@@ -525,7 +540,13 @@ async function writeStorySceneNote(input) {
   const result = await missionOp("setStorySceneNote", { sceneId, note, run, play, was });
   if (!result.ok) {
     const theirs = savedNote(sceneId);
-    if (draft && theirs !== was) {
+    const current = getMission();
+    const samePlay =
+      missionState(current) === "active" &&
+      missionRun(current) === run &&
+      (current?.storyScenes?.[sceneId]?.played?.play ?? "") === play;
+    // Only a note changed under the same play is a conflict the GC can save over; anything else is refused as is.
+    if (draft && samePlay && theirs !== was) {
       draft.conflict = theirs;
       return conflictRefused(theirs);
     }
