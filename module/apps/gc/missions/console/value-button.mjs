@@ -272,7 +272,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
     } catch (error) {
       // A refused write leaves the focus on the figure rather than on the page (after Enter, or after a Ctrl+Enter that
       // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there. A control drawn again
-      // meanwhile takes it in this one's place.
+      // meanwhile takes it in this one's place. Left by Tab or a click, the focus lands on its new place only after the
+      // blur: that is waited for first, as on success.
+      if (!refocus) await new Promise(resolve => setTimeout(resolve));
       const figure = button.isConnected
         ? button
         : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
@@ -290,7 +292,7 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
     if (refocus && !shown?.parentElement?.contains(active) && focusFree(wrap, shown)) shown?.focus();
   };
   field.addEventListener("keydown", event => {
-    if (event.key !== "Enter" && event.key !== "Escape") return;
+    if ((event.key !== "Enter" && event.key !== "Escape") || event.isComposing) return;
     // The field takes its Enter (no form submit, no dialog confirm) and its Esc (the window stays open).
     event.preventDefault();
     event.stopPropagation();
@@ -323,7 +325,8 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
   wired.set(root, { onSet, onClear, min });
   if (!first) return;
   // The figures being saved, by name (to the write): kept here on the root, which outlives the view's redraws.
-  const busy = new Map();
+  const busy = new Map(),
+    clears = new Set();
   root.addEventListener("click", event => {
     const { onSet, onClear, min } = wired.get(root);
     const button = event.target?.closest?.("[data-value-button], [data-value-clear]");
@@ -340,8 +343,18 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       if (!before) typeOver(button, { onSet, onClear, min }, busy, root);
       return;
     }
-    // Clear pressed while the figure is being typed over: what was typed goes, the figure clears.
-    wrap?.querySelector(".gc-value-field")?.sc2Drop?.();
+    // A second Clear of the same figure while one is pending or queued adds nothing.
+    const key = busyKey(scope, name);
+    if (clears.has(key)) return;
+    // Clear pressed while the figure is being typed over: what was typed goes, the figure clears. The field had the
+    // focus (its mousedown was held back): the Clear takes it, as a click on it would, so Ctrl+Enter still reaches a
+    // dialog during the write.
+    const open = wrap?.querySelector(".gc-value-field");
+    if (open) {
+      open.sc2Drop?.();
+      if (button.isConnected && focusFree(wrap, button)) button.focus();
+    }
+    clears.add(key);
     // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
     track(
       busy,
@@ -362,11 +375,21 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
           if (!target && !onClear) return;
         }
         // The callback gets the scope of the click, and no control if none of this scope is drawn any more.
-        await (onClear ? onClear(name, target, scope) : setField(target, null));
+        try {
+          await (onClear ? onClear(name, target, scope) : setField(target, null));
+        } catch (error) {
+          // A refused Clear leaves the focus on its figure (or the one drawn in its place) if it is on nothing.
+          const figure = controlNow(root, target, name, scope)?.querySelector("[data-value-button]");
+          if (figure && focusFree(target, figure)) figure.focus();
+          throw error;
+        }
         const shown = showSaved(root, target, name, scope, null, busy);
         if (focusFree(target, shown)) shown?.focus();
       },
       root
+    ).then(
+      () => clears.delete(key),
+      () => clears.delete(key)
     );
   });
 }

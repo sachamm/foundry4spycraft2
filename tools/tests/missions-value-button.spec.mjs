@@ -661,3 +661,34 @@ test("figures of the same name for two missions: one saving leaves the other fre
   await expect(m1.locator("button.gc-value")).toHaveText("12");
   await expect(m2.locator("button.gc-value")).toHaveText("7");
 });
+
+test("Clear clicked while typing keeps the keyboard in the dialog, so Ctrl+Enter waits for it and confirms", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("20");
+  await dialog.locator("button.gc-value-clear").click();
+  expect(await page.evaluate(() => document.querySelector(".application").contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("");
+});
+
+test("a refused Clear clicked while typing leaves the focus on its figure", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: "fail", set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("20");
+  await dialog.locator("button.gc-value-clear").click();
+  await expect.poll(() => page.evaluate(() => globalThis.__errors)).toEqual(["broken"]);
+  await expect(dialog.locator("button.gc-value")).toBeFocused();
+});
+
+test("a second Clear of a figure while the first is still pending adds nothing", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value-clear").click();
+  await page.evaluate(() => document.querySelector("button.gc-value-clear")?.click());
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+});
