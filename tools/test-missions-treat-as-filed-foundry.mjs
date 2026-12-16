@@ -245,20 +245,20 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
     { id: "changed", type: "text", name: "Map notes", ownership: { default: -1 } },
     { id: "added", type: "text", name: "Contacts", ownership: { default: -1 } }
   );
-  // A module refuses the record's write; the GC changes one page while it is under way.
-  const update = entry.update.bind(entry);
-  entry.update = async (change, options) => {
-    if (Object.keys(change).some(key => key.startsWith("flags."))) {
-      entry.pages.find(page => page.id === "changed").ownership = { default: 0 };
-      entry.pages.find(page => page.id === "added").ownership.pia = 0;
-      throw new Error("blocked by a module");
-    }
-    return update(change, options);
+  // Right after the pages are settled another GC changes two of them and the feature is switched off, so the
+  // operation is refused before it runs.
+  const updatePages = entry.updateEmbeddedDocuments.bind(entry);
+  entry.updateEmbeddedDocuments = async (name, updates, options) => {
+    await updatePages(name, updates, options);
+    if (options?.recursive === false) return;
+    entry.pages.find(page => page.id === "changed").ownership = { default: 0 };
+    entry.pages.find(page => page.id === "added").ownership.pia = 0;
+    settings.missionsNext = false;
   };
   try {
     assert.equal(await filed.treatAsFiled("brief"), false);
   } finally {
-    entry.update = update;
+    entry.updateEmbeddedDocuments = updatePages;
   }
   assert.equal(recordOf("brief"), null);
   assert.deepEqual(entry.pages.find(page => page.id === "keep").ownership, { default: -1 }, "inherits again");
@@ -268,4 +268,23 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
     { default: 2, pia: 0 },
     "a level another GC added stays"
   );
+});
+
+test("a filing whose write failed keeps the settled pages, as the repair may still finish it", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("brief", "Old briefing", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push({ id: "keep", type: "text", name: "Briefing", ownership: { default: -1 } });
+  const update = entry.update.bind(entry);
+  entry.update = async (change, options) => {
+    if (Object.keys(change).some(key => key.startsWith("flags."))) throw new Error("blocked by a module");
+    return update(change, options);
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("brief"), false);
+  } finally {
+    entry.update = update;
+  }
+  assert.deepEqual(entry.pages.find(page => page.id === "keep").ownership, { default: 2 });
 });

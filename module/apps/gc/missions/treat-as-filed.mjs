@@ -30,6 +30,9 @@ export function canTreatAsFiled(journal) {
   return game.journal?.get?.(journal.id) === journal;
 }
 
+/** Results after which the record was surely never written (ops-core.mjs RESULTS). */
+const NEVER_RAN = new Set(["refused", "changed", "busy", "off"]);
+
 /**
  * After a refusal the entry is still plain: the pages settled above inherit again, each only while it still has
  * the levels written here and the entry is still not a mission (a change made meanwhile is kept). The whole
@@ -75,7 +78,8 @@ export async function treatAsFiled(journalId) {
   const settled = await ensureOwnership(journal, { inherit: "entry" });
   const result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });
   if (!result.ok) {
-    await restoreInheritance(journal, before, settled?.pages ?? []);
+    // Only when the operation surely never ran: a failed step stays pending and the repair may still finish it.
+    if (NEVER_RAN.has(result.status)) await restoreInheritance(journal, before, settled?.pages ?? []);
     if (result.message) ui.notifications?.warn(result.message);
     return false;
   }
