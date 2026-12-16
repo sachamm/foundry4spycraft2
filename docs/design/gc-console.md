@@ -1601,7 +1601,11 @@ moves to the tooltip ("By the rules: 1,325"). This is today's `scenesOverride` r
 - **In-play moves stay the plan's.** Start, End, Resume, File and Undo file move the setting's mission; "Mark as
   filed" and "Make it Planned again" are only for a mission not in the setting, and change nothing on agents (no XP,
   standing, healing or roll; the dialog says so in one line). A mission marked filed has no `periodKey`, so nothing is
-  owed from it: the GC settles by hand on the sheets if anything was earned. Sacha's rulings stand: one mission in
+  owed from it: the GC settles by hand on the sheets if anything was earned. **Make it Planned again is offered only
+  while no team agent owes for it** (owed as 6.5 reads it); otherwise it reads "Gannet has not settled Cold Lantern:
+  settle or answer Won't settle first". Clearing the results clears `periodKey`, and every XP report card carries
+  the journal id and `periodKey` it was posted under, so an older card's Settle button finds a different period and
+  says "This report is out of date; settle from Wrap-up" instead of settling. Sacha's rulings stand: one mission in
   play, no pausing.
 - **Every value is still the GC's in the sheets.** Per-agent XP, standing, healing and dice keep today's GC paths on
   the actor sheet and in the settle prompt; nothing here takes one away.
@@ -1619,7 +1623,7 @@ defaults taken.
 | Readiness | Folded and quiet for a narrated mission | Readiness stays closed when the mission has no numbered story scene, its summary reads "Readiness: 3 notes (optional)"; its notes never block and never take the filled button | K |
 | Start | [Start Paper Moon…], Ctrl+Enter or click (2) | "[x] Show the Briefing to players" when the Briefing has text (unticked when empty, hidden with no Intel Phase) | L |
 | Play | One click per row state (exists); the filled Next story scene is one click | **Next story scene acts at once** with the dialog's defaults (the panel's states as they stand, the planned next or a new untitled extra one when none is left, dramatic as planned, its map activated, clock unmoved) and posts its Undo note; a secondary **[Choose…]** beside it, the map menu's "Go to … here…" and 4.6's map offer open the dialog (6.7). Alt+Shift+N acts like the button. **"What happened…"**: one optional line per story scene (`played.note`, plain text) on the panel and in the dialog. **Quick-add at stake**: "+ Add what happened here" takes "3 Saved the defector" (an objective, listed here and Done), "Kray 300" with the kind picked from a small select (Objective, NPC, Complication; remembered per client), landing in its counted state (Done, Faced here, Overcome). Untitled extra story scenes read "Extra story scene 1", "Extra story scene 2" in played order. | M |
-| End and file | Wrap-up's filled [End mission…], then End (2) | The End dialog adds, after End date: "Base XP: 1,325" as a value button (19.1), "[x] Post the XP report" (ticked) and "[ ] File it now" (unticked by default; remembered per client). With File it now ticked, the one confirm ends, posts the report and files with the File dialog's defaults; any open step (standing, settlements) stays in Wrap-up as File already allows. | N |
+| End and file | Wrap-up's filled [End mission…], then End (2) | The End dialog adds, after End date: "Base XP: 1,325" as a value button (19.1), "[x] Post the XP report" (ticked) and "[ ] File it now" (unticked by default; remembered per client). With File it now ticked, the one confirm ends, posts the report when that tick is on (the two ticks are independent; an unposted report stays an open step) and files with the File dialog's defaults; any open step (report, standing, settlements) stays in Wrap-up as File already allows. | N |
 | Players settle | From the XP report card, [Settle Kestrel's XP], confirm (2 per player) | The new report card (gated, N's own file) carries one button per team agent, live for that agent's owners and GCs, opening today's settle prompt under the record's `periodKey`; it replaces "open each agent's sheet in Edit: Abilities tab…" (4+ clicks today). | N |
 | Maps | None needed | A mission with no maps folder or no map never shows an error or a nag outside Readiness; File hides its maps-folder tick when there is none | O |
 | Seasons, dates | None needed | Season 1 and an undated mission work everywhere (exists) | C (done), J |
@@ -1629,7 +1633,8 @@ name" and the guide closes for good once any mission has started (P's follow-up,
 
 #### 19.3 Click budget
 
-Clicks and key presses from the view being open to the thing done, typing excluded. Each view PR lists its flows
+Clicks and key presses from the view being open to the thing done, typing excluded, with focus already where the
+flow starts and remembered choices as last used (picking another row kind in a quick-add line adds 1). Each view PR lists its flows
 with the measured count in its description; a flow over budget is a review finding, and Q's live check counts them.
 
 | Flow | Budget | Flow | Budget |
