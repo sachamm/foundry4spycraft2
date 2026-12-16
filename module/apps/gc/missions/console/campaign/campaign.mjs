@@ -28,7 +28,7 @@ import { createMission, ensureDeletedFolder } from "./create.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
 import { lastTeam, newMissionCollides } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
-import { campaignWorld, missionsRootFolder } from "./world.mjs";
+import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
 
@@ -243,8 +243,9 @@ function redrawCampaignSoon() {
   }, 150);
 }
 function watchMissionJournals() {
-  for (const hook of ["createJournalEntry", "updateJournalEntry"])
-    Hooks.on(hook, journal => isWorldMissionJournal(journal) && redrawCampaignSoon());
+  Hooks.on("createJournalEntry", journal => isWorldMissionJournal(journal) && redrawCampaignSoon());
+  // A journal whose mission flag was just cleared no longer reads as a mission, but its row is still drawn.
+  Hooks.on("updateJournalEntry", (journal, changed) => journalUpdateRedraws(journal, changed) && redrawCampaignSoon());
   // A journal that has left the world can no longer be asked what it was; the redraw is cheap.
   Hooks.on("deleteJournalEntry", journal => !journal?.pack && redrawCampaignSoon());
   // A Filed row counts who has still to settle: a reward settled from an agent's sheet, or an agent deleted.

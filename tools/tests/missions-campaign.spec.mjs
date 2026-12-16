@@ -38,7 +38,8 @@ export function shellContext({ stored = null, missionId = null } = {}) {
 export const campaignWorld = ({ prepMissionId = null } = {}) => ({ ...globalThis.__world, prepMissionId });
 export const deletedMissionsFolder = () => ({ id: "bin" });
 export const mapsRootFolder = () => null;
-export const missionsRootFolder = () => ({ id: "root" });`,
+export const missionsRootFolder = () => ({ id: "root" });
+export const journalUpdateRedraws = () => false;`,
   "missions/copies-world.mjs": `
 export const duplicateMission = async (journal, options) => (globalThis.__duplicated = { id: journal?.id, options }, null);`,
   "missions/ops.mjs": `

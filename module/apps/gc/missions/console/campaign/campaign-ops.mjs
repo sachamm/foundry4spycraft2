@@ -63,15 +63,25 @@ export function deleteMission(current, { journalId, folderId } = {}) {
 export function restoreMission(current, { journalId, folderId = null } = {}) {
   const journal = target(current, journalId);
   if (!journal) throw new Refusal(loc`That mission's journal is gone.`);
-  const change = { folderId };
+  // A Restore sent twice, or after another GC restored or moved it, leaves the journal where it now is.
+  if (journal.deleted !== true) return { result: { from: journal.folderId ?? null, already: true } };
+  const change = { folderId },
+    record = {},
+    live = (current.journals ?? []).filter(other => other.id !== journalId && other.record && !other.deleted);
+  // A code given to another mission while this one was away (a collision repair skips deleted missions): it comes
+  // back with a code of its own.
+  if (journal.record?.code && live.some(other => other.record.code === journal.record.code))
+    record.code = uniqueCode(
+      journal.record.code,
+      live.map(other => other.record.code)
+    );
   // The planned order may have been renumbered while it was away: it comes back last, not onto a taken place.
   if (journal.record && missionState(journal.record) === "planned") {
-    const planned = (current.journals ?? []).filter(
-      other => other.id !== journalId && other.record && !other.deleted && missionState(other.record) === "planned"
-    );
+    const planned = live.filter(other => missionState(other.record) === "planned");
     if (planned.some(other => other.record.order === journal.record.order))
-      change.record = { order: lastOrder(planned.map(other => other.record)) };
+      record.order = lastOrder(planned.map(other => other.record));
   }
+  if (Object.keys(record).length) change.record = record;
   return { journals: { [journalId]: change }, result: { from: journal.folderId ?? null } };
 }
 

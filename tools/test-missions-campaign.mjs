@@ -321,6 +321,21 @@ test("a restored Planned mission does not come back onto a taken place", () => {
     folderId: "root",
     record: { order: 3 }
   });
+  // Its code was given away while it was deleted (a collision repair skips deleted missions): it gets another.
+  const taken = [
+    { id: "a", name: "Ash", folderId: "bin", deleted: true, record: record({ order: 9, code: "AS2" }) },
+    { id: "b", name: "Ash", folderId: "root", record: record({ order: 1, code: "AS" }) },
+    { id: "c", name: "Ashes", folderId: "root", record: record({ order: 2, code: "AS2" }) }
+  ];
+  assert.deepEqual(restoreMission(current(taken), { journalId: "a", folderId: "root" }).journals.a, {
+    folderId: "root",
+    record: { code: "AS3" }
+  });
+  // A stale Restore (another GC restored or moved it meanwhile) changes nothing.
+  const moved = [{ id: "a", name: "A", folderId: "elsewhere", record: record({ order: 1 }) }];
+  assert.deepEqual(restoreMission(current(moved), { journalId: "a", folderId: "root" }), {
+    result: { from: "elsewhere", already: true }
+  });
 });
 
 test("a copy whose Intel Phase lost its Briefing page gets a new one; decade 0 is a decade", () => {
@@ -752,4 +767,89 @@ test("a season filter whose season was deleted is no filter", () => {
     list.planned.map(row => row.name),
     ["Paper Moon", "Salt Line", "Quiet Orchard"]
   );
+});
+
+test("New mission end to end: the dialog's answer, cancel, the journal made, its Briefing page and Intel Phase", async () => {
+  const { askNewMission } = await import("../module/apps/gc/missions/console/campaign/new-mission-dialog.mjs");
+  const { createMission } = await import("../module/apps/gc/missions/console/campaign/create.mjs");
+  let n = 0;
+  const made = { folders: [], journals: [] };
+  const saved = { foundry: globalThis.foundry, game: globalThis.game, CONST: globalThis.CONST };
+  globalThis.CONST = { DOCUMENT_OWNERSHIP_LEVELS: { NONE: 0 }, JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 } };
+  globalThis.game = { folders: made.folders, journal: { get: () => null } };
+  globalThis.foundry = {
+    ...(saved.foundry ?? {}),
+    utils: { ...(saved.foundry?.utils ?? {}), randomID: () => `id${++n}` },
+    applications: { handlebars: { renderTemplate: async (path, context) => draw(path, context) } },
+    documents: {
+      Folder: {
+        implementation: {
+          create: async data => {
+            const folder = { id: `f${made.folders.length + 1}`, contents: [], ...data };
+            made.folders.push(folder);
+            return folder;
+          }
+        }
+      },
+      JournalEntry: {
+        implementation: {
+          create: async (data, options) => {
+            const journal = { id: `j${made.journals.length + 1}`, ...data, options };
+            made.journals.push(journal);
+            return journal;
+          }
+        }
+      }
+    }
+  };
+  try {
+    const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
+    // Cancel: no answer, nothing made.
+    const cancelled = await askNewMission(world, { dialog: async () => null });
+    assert.equal(cancelled, null);
+    // Submit: the dialog's OK callback reads the form as the browser hands it over.
+    const form = await askNewMission(world, {
+      dialog: async options => {
+        assert.match(options.content, /name="name"[^>]*data-sc2-first/);
+        const values = { name: " Paper Moon ", code: "", copyFrom: "", seasonId: "s1", caliber: "2", "team.k": true };
+        assert.equal(options.validate(values), null);
+        assert.equal(options.validate({ ...values, name: "" }), "A mission needs a name.");
+        const elements = Object.entries(values).map(([name, value]) =>
+          typeof value === "boolean" ? { name, type: "checkbox", checked: value } : { name, type: "text", value }
+        );
+        return options.ok.callback({}, { form: { elements } });
+      }
+    });
+    assert.deepEqual([form.name, form.caliber, form.team, form.mapsFolder], ["Paper Moon", 2, ["k"], false]);
+    const journal = await createMission(form, { ...world, missions: WORLD });
+    assert.equal(made.journals.length, 1);
+    assert.equal(journal.name, "Paper Moon");
+    assert.equal(journal.folder, made.folders[0].id, "made in the Missions folder, made on first use");
+    assert.equal(made.folders[0].flags.spycraft2.missionsRoot, true);
+    assert.deepEqual(journal.options, { keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
+    const mission = journal.flags.spycraft2.mission,
+      [intelId, intel] = Object.entries(mission.storyScenes).find(([, scene]) => scene.kind === "intel");
+    assert.ok(intelId);
+    assert.deepEqual(
+      journal.pages.map(page => [page._id, page.name, page.ownership.default]),
+      [[intel.notesPageId, "Briefing", 0]]
+    );
+    assert.deepEqual([mission.code, mission.caliber, mission.team, mission.state], ["PM2", 2, ["k"], "planned"]);
+    assert.equal(mission.mapsFolderId ?? null, null);
+    // A form the rules refuse never reaches Foundry.
+    await assert.rejects(() => createMission({ name: "" }, world), /needs a name/);
+    assert.equal(made.journals.length, 1);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("Campaign redraws when a journal's mission flag is cleared, not for other journals", async () => {
+  const { journalUpdateRedraws } = await import("../module/apps/gc/missions/console/campaign/world.mjs");
+  const plain = { id: "j", flags: {} };
+  assert.equal(journalUpdateRedraws(plain, { flags: { spycraft2: { "-=mission": null } } }), true);
+  assert.equal(journalUpdateRedraws(plain, { flags: { "-=spycraft2": null } }), true);
+  assert.equal(journalUpdateRedraws(plain, { name: "Lore" }), false);
+  assert.equal(journalUpdateRedraws({ ...plain, pack: "world.x" }, { flags: { spycraft2: {} } }), false);
+  assert.equal(journalUpdateRedraws({ id: "m", flags: { spycraft2: { mission: {} } } }, { name: "x" }), true);
 });

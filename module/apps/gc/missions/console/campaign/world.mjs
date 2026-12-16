@@ -8,6 +8,7 @@
  */
 import { getCampaign, getMission } from "../../../state.mjs";
 import {
+  isWorldMissionJournal,
   DELETED_MISSIONS_FLAG,
   MISSIONS_ROOT_FLAG,
   missionJournals,
@@ -90,6 +91,17 @@ export function campaignWorld({ prepMissionId = null } = {}) {
     prepMissionId,
     agents: safe(agents, [])
   };
+}
+
+/**
+ * Does a journal update change what Campaign draws? A mission journal's, and any world journal whose system flags
+ * changed: one whose mission flag was just cleared no longer reads as a mission, but its row is still drawn.
+ */
+export function journalUpdateRedraws(journal, changed) {
+  if (!journal || journal.pack) return false;
+  if (isWorldMissionJournal(journal)) return true;
+  const flags = changed?.flags ?? {};
+  return SYSTEM in flags || `-=${SYSTEM}` in flags;
 }
 
 const folders = () => [...(globalThis.game?.folders ?? [])];
