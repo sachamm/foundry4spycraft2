@@ -346,6 +346,11 @@ test("File's ticks choose the maps move and hiding shown pages", () => {
     both.then.map(entry => entry.effect),
     ["afterActionPage", "hideShownPages"]
   );
+  // Only the pages the dialog named are hidden; one shown while it was open is left alone.
+  assert.deepEqual(
+    both.then[1].args.pageIds,
+    shown.map(page => page.id)
+  );
   // A move that cannot be made is shown unticked with its reason and is never done.
   const locked = filePlan(ended(), fileWorld({ maps: { ...maps, ticked: false, reason: "Too deep." } }), {
     moveMaps: true

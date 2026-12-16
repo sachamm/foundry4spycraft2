@@ -6,7 +6,7 @@
  *
  * Effects (each safe to run twice):
  *   afterActionPage { journalId }        one empty, GC-only text page, last, found by its page flag (4.9)
- *   hideShownPages  { journalId }        File's hide tick (ownership.mjs)
+ *   hideShownPages  { journalId, pageIds } File's hide tick, the pages it named (ownership.mjs)
  *   reopenSettlements { periodKey, uuids }   Resume: a settled agent takes awards again and settles the difference
  * `fileMaps` is registered by maps.mjs.
  */
@@ -52,9 +52,9 @@ registerMissionEffect("afterActionPage", async ({ journalId }) => {
   );
 });
 
-registerMissionEffect("hideShownPages", async ({ journalId }) => {
+registerMissionEffect("hideShownPages", async ({ journalId, pageIds }) => {
   const journal = game.journal?.get(journalId);
-  if (journal) await hideShownPages(journal);
+  if (journal) await hideShownPages(journal, { pageIds });
 });
 
 registerMissionEffect("reopenSettlements", async ({ periodKey, uuids }) => {
