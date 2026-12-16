@@ -11,7 +11,8 @@
  *     clock,                                    the game clock's date ({ year, month, day, hour }) or null
  *     missions: [{ id, name, state, order }],   every mission, for "not the next planned mission"
  *     inPlay: { id, name } | null,              the mission in the setting while it is Active or Ended
- *     agents: [{ id, name, level, targeted, liquidationMissions, downtimeFrom, injuries }],
+ *     agents: [{ id, name, level, targeted, liquidationMissions, downtimeFrom, injuries, startingDice,
+ *                diceMultiplier, sessionDice: { change } | null }],
  *                                               the team, and every other agent with an open injury
  *                                               (injuries: [{ id, name, dice: { formula, fixed } | null, care }])
  *     session: { running },                     a session has begun and its dice are out
@@ -41,6 +42,7 @@
  * `startRecord(plan, record, stamp)` is the whole record patch once the start's own moment is known.
  */
 import { countNoun, loc } from "../../../../i18n.mjs";
+import { activeQualities, campaignEffects } from "../../../../rules/gc/campaign.mjs";
 import { threatBonusActionDice, threatLevel } from "../../../../rules/gc/mission.mjs";
 import { storyScenesOf } from "../counts.mjs";
 import {
@@ -71,6 +73,41 @@ const titled = (name, code) => (code ? loc`${name} (${code})` : name);
 const missions = count => `${count} ${countNoun(count, loc`mission`, loc`missions`)}`;
 const fullMonths = count => `${count} ${countNoun(count, loc`full month`, loc`full months`)}`;
 const tidyAverage = value => String(Math.round(value * 10) / 10);
+const signedDice = value => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : "0");
+
+/** The campaign qualities' change to starting action dice once Start has run: the season's and this mission's. */
+function startingDiceQuality(campaign, record) {
+  const { effects, conflicts } = campaignEffects(
+    activeQualities(Array.isArray(campaign?.qualities) ? campaign.qualities : [], record.qualities ?? [])
+  );
+  return conflicts.some(conflict => conflict.key === "startingActionDice") ? 0 : (effects.startingActionDice ?? 0);
+}
+
+/**
+ * Each team agent's change to this session's action dice when Start redoes the adjustment (the same arithmetic as
+ * `applySessionDiceAdjustments`): the new adjustment less the one already given this session. `agent.sessionDice` is
+ * `{ change }` once this session adjusted the agent (`change` null: adjusted by an older build, left alone).
+ */
+function sessionDiceChanges(team, bonus, quality) {
+  return team.flatMap(agent => {
+    const per = Number.isSafeInteger(agent.diceMultiplier) && agent.diceMultiplier > 0 ? agent.diceMultiplier : 1,
+      starting = Number.isSafeInteger(agent.startingDice) ? agent.startingDice : null,
+      wanted =
+        per === 1 && starting !== null ? Math.max(0, starting + quality + bonus) - starting : (bonus + quality) * per,
+      given = agent.sessionDice;
+    if (given && given.change === null) return [];
+    const change = wanted - (given?.change ?? 0);
+    return change ? [{ id: agent.id, name: agent.name, change }] : [];
+  });
+}
+
+function sessionDiceLine(changes, team, threat, levels, bonus) {
+  const average = tidyAverage(levels.reduce((sum, level) => sum + level, 0) / Math.max(1, levels.length)),
+    same = changes.length === team.length && changes.every(entry => entry.change === changes[0].change);
+  if (same && changes[0].change === bonus && bonus > 0)
+    return loc`Threat Level ${threat.value}, team average ${average}: ${bonus} more action ${countNoun(bonus, loc`die`, loc`dice`)} each (p.61);`;
+  return loc`this session's action dice: ${changes.map(entry => `${entry.name} ${signedDice(entry.change)}`).join(", ")} (Threat Level ${threat.value}, team average ${average}, bonus ${bonus}; campaign qualities included; p.61);`;
+}
 
 /** The story scene Start puts in play: the first in plan order, with its short name. */
 function firstStoryScene(record) {
@@ -101,7 +138,7 @@ function identityLines({ record, name, season, clock, row, threat, team }) {
     : loc`Threat Level ${threat.value}, fixed now.`;
   const teamLine = team.length
     ? loc`Team: ${team.map(agent => agent.name).join(", ")}`
-    : loc`Team: none ticked: Threat Level 1, GC dice for 0 agents`;
+    : loc`Team: none ticked: Threat Level ${threat.value}, GC dice for 0 agents`;
   return { first, season: seasonLine, team: teamLine, aria: `${first}; ${seasonLine} ${teamLine}` };
 }
 
@@ -290,7 +327,13 @@ export function startPlan(record, world = {}) {
       fromClock: choices.fromClock ?? {}
     }),
     bonus = world.session?.running ? threatBonusActionDice(threat.value, levels) : 0,
-    sessionDice = world.session?.running ? { bonus, levels } : null,
+    // No team, no adjustment: the older adjustment would fall back to every player's agent.
+    sessionDice = world.session?.running && team.length ? { bonus, levels } : null,
+    // What each agent's dice actually move by: the session's adjustment is redone to this mission's Threat Level and
+    // the qualities in force after Start, less what this session already gave, so a smaller bonus shows as a loss.
+    diceChanges = sessionDice
+      ? sessionDiceChanges(team, bonus, startingDiceQuality(campaignPatch ?? campaign, record))
+      : [],
     pool = world.gcDice?.current ? sizeGCDice(world.gcDice, record.caliber) : null,
     gcDice = pool && pool.from !== null && pool.from !== pool.caliber ? { ...pool, before: world.gcDice.value } : null;
   // The day Start leaves on each team agent's downtime anchor, for End to compare with (contract decision 8).
@@ -313,13 +356,8 @@ export function startPlan(record, world = {}) {
           : loc`roll for ${entry.name}, targeted: 1d20, ${entry.target} or less (mission ${entry.missions} in a row, p.440);`
     })),
     ...healing.flatMap(entry => healingLines(entry, clockAfter)),
-    ...(bonus
-      ? [
-          {
-            id: "sessionDice",
-            text: loc`Threat Level ${threat.value}, team average ${tidyAverage(levels.reduce((sum, level) => sum + level, 0) / levels.length)}: ${bonus} more action ${countNoun(bonus, loc`die`, loc`dice`)} each (p.61);`
-          }
-        ]
+    ...(diceChanges.length
+      ? [{ id: "sessionDice", text: sessionDiceLine(diceChanges, team, threat, levels, bonus) }]
       : []),
     ...(gcDice
       ? [
@@ -335,9 +373,7 @@ export function startPlan(record, world = {}) {
       : [])
   ];
 
-  const ordered = [...(world.missions ?? [])]
-      .filter(mission => mission.state === "planned")
-      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id))),
+  const ordered = [...(world.missions ?? [])].filter(mission => mission.state === "planned").sort(byPlannedOrder),
     next = ordered.length && ordered[0].id !== world.journalId ? { id: ordered[0].id, name: ordered[0].name } : null;
 
   const identity = identityLines({ record, name, season, clock, row: rawRow, threat, team }),
@@ -446,10 +482,28 @@ export function startChecks(plan) {
   return checks;
 }
 
+/** Planned missions in the order the campaign lists them: by `order`, ties by id, wherever "the next" is read. */
+export const byPlannedOrder = (a, b) =>
+  (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id));
+
 /** The lines of the preview with every tick at its default: what the digest is made from. */
 export function startDigestLines(record, world = {}) {
-  const plan = startPlan(record, { ...world, choices: {} });
-  return plan.status === "ready" ? plan.lines : [plan.status, plan.message];
+  return confirmLines(record, { ...world, choices: {} });
+}
+
+/**
+ * The lines of the preview with the ticks the GC confirmed. Start stores their digest as it begins and compares
+ * it when it adopts the mission, so a start that was interrupted never goes on to apply a plan nobody confirmed.
+ */
+export const startConfirmedLines = (record, world = {}) => confirmLines(record, world);
+
+function confirmLines(record, world) {
+  const plan = startPlan(record, world);
+  if (plan.status !== "ready") return [plan.status, plan.message];
+  // The day each agent's downtime is counted from goes in as it is stored: two anchors can give the same lines
+  // at the default ticks and different ones once a tick is set, and a tick must never write over a changed day.
+  const anchors = (world.agents ?? []).map(agent => `anchor ${agent.id} ${JSON.stringify(agent.downtimeFrom ?? null)}`);
+  return [...plan.lines, ...anchors];
 }
 
 /**

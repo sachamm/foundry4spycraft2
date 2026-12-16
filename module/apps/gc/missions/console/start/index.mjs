@@ -23,11 +23,12 @@ import { settleFavoredGearSession } from "../../../../favored-gear-session.mjs";
 import { setClockDateDialog } from "../../../../game-clock.mjs";
 import { applySessionDiceAdjustments } from "../../../mission.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "../../access.mjs";
+import { teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { owedSettlementHandlers, startPreview } from "../../plans/start-host.mjs";
 import { beginSessionPlan, gcDiceTotal } from "../../plans/start-session.mjs";
-import { caliberLabel } from "../../plans/start.mjs";
+import { byPlannedOrder, caliberLabel } from "../../plans/start.mjs";
 import { missionState } from "../../record.mjs";
 import { consoleAction, registerConsoleActions } from "../registry.mjs";
 import { storySceneShort } from "../shell-view.mjs";
@@ -162,16 +163,31 @@ const runningFights = () =>
     .join("; ");
 const teamOf = record => (record?.team ?? []).map(id => game.actors?.get(id)).filter(actor => actor?.type === "agent");
 
+/** What Begin session reads of the mission in play, as one value to compare before and after its dialog. */
+function sessionMission() {
+  const held = missionInPlay(),
+    record = held && missionState(held.record) === "active" ? held.record : null;
+  // The session period too: a second GC who began the session meanwhile must not have it reset under them.
+  return JSON.stringify([
+    held?.journal?.id ?? null,
+    record?.caliber ?? null,
+    record?.team ?? null,
+    game.settings.get("spycraft2", "usagePeriods")?.session ?? null
+  ]);
+}
+
 export async function openBeginSession(app = globalThis.ui?.gc) {
   if (!missionsNextEnabled()) return null;
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC begins a session.`);
   const held = missionInPlay(),
     record = held && missionState(held.record) === "active" ? held.record : null,
     team = teamOf(record),
+    shown = sessionMission(),
     planned = missionJournals()
-      .map(journal => ({ name: journal.name, record: missionRecordOf(journal) }))
+      .map(journal => ({ id: journal.id, name: journal.name, record: missionRecordOf(journal) }))
       .filter(entry => entry.record && missionState(entry.record) === "planned")
-      .sort((a, b) => (Number(a.record.order) || 0) - (Number(b.record.order) || 0))[0],
+      .map(entry => ({ ...entry, order: entry.record.order }))
+      .sort(byPlannedOrder)[0],
     stored = game.settings.get("spycraft2", "gcActionDice") ?? {},
     scene = record ? storySceneShort(record, game.settings.get("spycraft2", "sceneState")?.storySceneId) : null;
   const plan = beginSessionPlan({
@@ -215,6 +231,16 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     }
   });
   if (!input) return null;
+  // Another GC may have started, ended or changed the mission while this was open: its Caliber sizes the pool, so
+  // the dialog is shown again with what is true now instead of beginning on what was.
+  // Known limit, kept on purpose: the writes below are the same services, in the same order, as the Begin session
+  // this replaces (period, pool, dice, Favored Gear), each guarded by its own lock, and they are not one mission
+  // operation. Two GCs who both confirm within the same instant can still both begin; this check covers the case
+  // that happens at a table, a dialog left open while another GC begins.
+  if (sessionMission() !== shown) {
+    ui.notifications?.warn(loc`The mission or the session changed while this was open. Look again, then begin.`);
+    return openBeginSession(app);
+  }
   const present = Math.max(1, Math.trunc(Number(input.present)) || plan.present),
     caliber = plan.caliber.choose
       ? Math.min(5, Math.max(1, Math.trunc(Number(input.caliber)) || 1))
@@ -230,8 +256,16 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
       startedOffset: plan.offset
     })
   );
-  await applySessionDiceAdjustments({ quiet: true });
-  for (const actor of team) await settleFavoredGearSession(actor, { missionCaliber: caliber, fresh: true });
+  // The team as it is now, not as it was when the dialog opened: another GC may have changed it meanwhile.
+  const now = missionInPlay(),
+    named = now && missionState(now.record) === "active" ? (now.record.team ?? []) : [];
+  // The Threat Level and campaign dice go to a named team only: with none, the older adjustment would fall back to
+  // every player's agent, which Start avoids too.
+  if (named.length) await applySessionDiceAdjustments({ quiet: true });
+  // Favored Gear is different: the session's reset marked every agent, so with no Active mission, or one with no
+  // team yet, every player's agent settles; it would otherwise stay unavailable until the next session.
+  const teamNow = teamActors({ team: named });
+  for (const actor of teamNow) await settleFavoredGearSession(actor, { missionCaliber: caliber, fresh: true });
   app?.announce?.(loc`The session has begun. ${gcDiceTotal(present, caliber)}`);
   return true;
 }
@@ -240,7 +274,8 @@ const firstPlannedId = () =>
   missionJournals()
     .map(journal => ({ id: journal.id, record: missionRecordOf(journal) }))
     .filter(entry => entry.record && missionState(entry.record) === "planned")
-    .sort((a, b) => (Number(a.record.order) || 0) - (Number(b.record.order) || 0))[0]?.id ?? null;
+    .map(entry => ({ ...entry, order: entry.record.order }))
+    .sort(byPlannedOrder)[0]?.id ?? null;
 
 registerConsoleActions("start", {
   /** The mission comes from the button (`data-mission-id`, else `data-key`), else the one open in Prep, else the next planned. */

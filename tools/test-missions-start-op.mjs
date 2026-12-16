@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
-import { healedCare } from "../module/apps/gc/missions/plans/start-healing.mjs";
 import { startOperation } from "../module/apps/gc/missions/plans/start-op.mjs";
 import { startDigestLines } from "../module/apps/gc/missions/plans/start.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
@@ -95,6 +94,7 @@ function table({
     }),
     period: () => server.period,
     async startPeriod() {
+      if (server.brokenPeriod) throw new Error("the period could not be saved");
       if (server.refusePeriod) throw new Refusal("Review the interrupted start first.");
       server.write("period", {});
       server.period += 1;
@@ -110,28 +110,43 @@ function table({
     },
     agent(id) {
       const agent = server.agents[id];
+      // Something recorded on the agent after the rolls were stored and before the write reads them.
+      if (agent && server.beforeAgentWrite && server.settings.mission.pending?.effects)
+        server.beforeAgentWrite(id, agent);
+      // Something corrected after the mission was adopted and before the rolls are stored.
+      const pending = server.settings.mission.pending;
+      if (agent && server.beforeRolls && pending?.plan && !pending.effects) server.beforeRolls(id, agent);
       return agent
         ? { liquidationMissions: agent.liquidationMissions, downtimeFrom: agent.downtimeFrom, care: clone(agent.care) }
         : null;
     },
-    async writeAgent(id, change) {
+    async writeAgent(id, write) {
       const agent = server.agents[id];
       if (!agent) return null;
       if (server.brokenAgent === id) throw new Error(`${id}: cannot write`);
       server.write("agent", { id });
       const wrote = {};
-      if ("liquidationMissions" in change)
-        wrote.liquidationMissions = agent.liquidationMissions = change.liquidationMissions;
-      if (change.downtimeFrom) wrote.downtimeFrom = agent.downtimeFrom = change.downtimeFrom;
-      for (const [injuryId, care] of Object.entries(change.care ?? {})) {
-        const now = agent.care[injuryId] ?? {};
-        const next = healedCare({ ...now, missions: 0 }, care.healingTotal, care.missions).care;
-        wrote[`care.${injuryId}`] = agent.care[injuryId] = next;
+      if ("liquidationMissions" in write)
+        wrote.liquidationMissions = agent.liquidationMissions = write.liquidationMissions;
+      if (write.downtimeFrom) wrote.downtimeFrom = agent.downtimeFrom = write.downtimeFrom;
+      for (const [injuryId, care] of Object.entries(write.care)) {
+        const { healed, ...rest } = care;
+        wrote[`care.${injuryId}`] = agent.care[injuryId] = {
+          ...agent.care[injuryId],
+          ...rest,
+          ...(healed ? { healed } : {})
+        };
+      }
+      // The write lands and what follows it fails, as when the checkpoint after it cannot be saved.
+      if (server.failAfterAgent?.id === id && server.failAfterAgent.times > 0) {
+        server.failAfterAgent.times -= 1;
+        throw new Error(`${id}: written, then the step stopped`);
       }
       return wrote;
     },
     async post(key, kind, data) {
       if (key in server.messages) return;
+      if (server.brokenMessage === key) throw new Error(`${key}: a module stopped the message`);
       server.write("message", { key });
       server.messages[key] = { kind, ...clone(data) };
     },
@@ -139,9 +154,13 @@ function table({
       server.write("sessionDice", {});
       server.sessionAdjusted = 1;
     },
-    async setGCDice(pool) {
+    async changeGCDice(change) {
+      // The pool as it is at the write, which may differ from the one the step read.
+      if (server.beforeDiceWrite) server.beforeDiceWrite(server.gcDice);
+      const patch = change(clone(server.gcDice));
+      if (!patch) return;
       server.write("gcDice", {});
-      Object.assign(server.gcDice, pool);
+      Object.assign(server.gcDice, patch);
     },
     async setClock(date) {
       server.write("clock", {});
@@ -384,4 +403,156 @@ test("the GC's dice are sized once: running the dice step again changes nothing"
   assert.deepEqual(server.gcDice, { current: true, value: 0, caliber: 2, caliberShortfall: 3 });
   const writes = server.writes.filter(write => write.kind === "gcDice").length;
   assert.equal(writes, 1);
+});
+
+test("a GC die spent while Start runs is kept: the dice are sized from the pool at the write", async () => {
+  const { server, start } = table();
+  // Between the step reading the pool (7) and its write, the GC spends one.
+  server.beforeDiceWrite = pool => {
+    pool.value = 6;
+    server.beforeDiceWrite = null;
+  };
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.gcDice, { current: true, value: 4, caliber: 2, caliberShortfall: 0 });
+});
+
+test("Skip the rest before the mission is adopted finishes cleanly: no dice sized, nothing announced", async () => {
+  const { server, ana, start } = table();
+  server.brokenPeriod = true;
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "period");
+  const report = await ana.ops.reconcileMissions({ skip: "rest", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual(server.gcDice, { current: true, value: 7, caliber: 3 });
+  assert.deepEqual(server.messages, {});
+});
+
+test("Skip this agent on an agent already written keeps them written, with their Undo entry", async () => {
+  const { server, ana, start } = table();
+  // Gannet's write lands, and the step stops right after it, twice (the step is tried again once by itself).
+  server.failAfterAgent = { id: "gannet", times: 2 };
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "agents");
+  assert.equal(server.agents.gannet.liquidationMissions, 2, "the write had landed");
+  const report = await ana.ops.reconcileMissions({ skip: "step", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  assert.equal("gone:gannet" in server.messages, false, "Gannet is not reported as left alone");
+  assert.equal(
+    server.journals.get("paper").record.scriptedEvents.filter(event => event.actor === "gannet").length,
+    1,
+    "Gannet's Marked for Death event is on the record once"
+  );
+  assert.equal(
+    server.messages.undoLiquidation.agents.some(agent => agent.id === "gannet"),
+    true,
+    "the liquidation Undo note covers Gannet"
+  );
+});
+
+test("Skip the rest after an agent's write landed: the GC's note names that agent to check by hand", async () => {
+  const { server, ana, start } = table();
+  server.failAfterAgent = { id: "gannet", times: 2 };
+  const failed = await start();
+  assert.equal(failed.step, "agents");
+  const report = await ana.ops.reconcileMissions({ skip: "rest", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  const note = server.messages.gcNote.agents;
+  assert.equal(note.find(agent => agent.id === "gannet").unfinished, true, "Gannet may be partly written");
+  assert.equal(note.find(agent => agent.id === "kestrel").unfinished, false, "Kestrel was finished before Gannet");
+  assert.equal(
+    (server.messages.undoLiquidation?.agents ?? []).some(agent => agent.id === "gannet"),
+    false,
+    "an unfinished agent is on no Undo note, and the GC's note says so"
+  );
+});
+
+test("a roll message that will not post: Skip gives the message up and keeps the agent written and undoable", async () => {
+  const { server, ana, start } = table();
+  server.brokenMessage = "liquidation:gannet";
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "agents");
+  const report = await ana.ops.reconcileMissions({ skip: "step", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  assert.equal(server.agents.gannet.liquidationMissions, 2);
+  assert.equal("gone:gannet" in server.messages, false);
+  assert.equal(
+    server.messages.undoLiquidation.agents.some(agent => agent.id === "gannet"),
+    true
+  );
+  assert.equal(server.messages.gcNote.agents.find(agent => agent.id === "gannet").unposted, true);
+});
+
+test("a healing time recorded after the roll stands, and the superseded roll is not announced", async () => {
+  const { server, start } = table();
+  server.beforeAgentWrite = (id, agent) => {
+    if (id === "tinker") agent.care.i1 = { ...agent.care.i1, healingTotal: 2 };
+  };
+  assert.equal((await start()).ok, true);
+  assert.equal(server.agents.tinker.care.i1.healingTotal, 2);
+  assert.equal("healingTime:tinker:i1" in server.messages, false);
+  // The GC's note is given what went on the agent (2), not the roll that was planned (4).
+  assert.equal(server.messages.gcNote.agents.find(agent => agent.id === "tinker").applied.care.i1.healingTotal, 2);
+});
+
+test("a downtime day moved between the plan and the write is kept, with the healing counted from the old day", async () => {
+  const { server, start } = table();
+  const moved = { year: 1999, month: 1, day: 1 };
+  server.beforeAgentWrite = (id, agent) => {
+    if (id === "tinker") agent.downtimeFrom = moved;
+  };
+  const whole = table();
+  assert.equal((await whole.start()).ok, true);
+  assert.notDeepEqual(whole.server.agents.tinker.downtimeFrom, moved, "Start would have moved Tinker's day");
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.agents.tinker.downtimeFrom, moved);
+  const applied = server.messages.gcNote.agents.find(agent => agent.id === "tinker").applied;
+  assert.equal("downtimeFrom" in applied, false);
+  assert.deepEqual(applied.care, {});
+  // Nothing of Tinker's healing was written, so the healing Undo note does not list them.
+  assert.equal(
+    (server.messages.undoHealing?.agents ?? []).some(agent => agent.id === "tinker"),
+    false
+  );
+});
+
+test("a Start interrupted before the mission is adopted does not go on with a plan that changed meanwhile", async () => {
+  const { server, ana, start } = table();
+  server.brokenPeriod = true;
+  const failed = await start();
+  assert.equal(failed.step, "period");
+  const period = server.period;
+  // While it is stopped, someone corrects Tinker's downtime day: the confirmed preview no longer holds.
+  server.agents.tinker.downtimeFrom = { year: 1962, month: 9, day: 28 };
+  server.brokenPeriod = false;
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.journals.get("paper").record.state, "planned", JSON.stringify(report));
+  assert.equal(server.period, period, "the mission period did not move for a start that was given up");
+  assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1962, month: 9, day: 28 });
+  assert.equal("card" in server.messages, false);
+});
+
+test("a liquidation count corrected before the rolls are stored is kept, with no event and no roll announced", async () => {
+  const { server, start } = table();
+  // After the plan was adopted, someone corrects Gannet's count: the roll was against a target that no longer holds.
+  server.beforeRolls = (id, agent) => {
+    if (id === "gannet") agent.liquidationMissions = 5;
+  };
+  const done = await start();
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.equal(server.agents.gannet.liquidationMissions, 5, "the correction stands");
+  assert.deepEqual(
+    (server.settings.mission.scriptedEvents ?? []).filter(event => event.source === "liquidation"),
+    []
+  );
+  assert.equal("liquidation:gannet" in server.messages, false);
+  assert.equal(
+    (server.messages.undoLiquidation?.agents ?? []).some(agent => agent.id === "gannet"),
+    false
+  );
+  assert.equal(server.agents.kestrel.liquidationMissions, 0, "Kestrel's reset still went on");
 });

@@ -53,6 +53,51 @@ export function healedCare(care = {}, total, steps) {
   return { care: healed ? { ...next, healed: true } : next, left, healed };
 }
 
+/**
+ * What Start writes on one agent, decided at the write from the agent as it is then. `live` and `before` are
+ * `{ downtimeFrom, care }` now and when the rolls were stored; `change` is `{ liquidationMissions?, downtimeFrom?,
+ * care: { [injuryId]: { healingTotal, missions } } }`. A resumed Start must not write over what someone
+ * recorded meanwhile:
+ *
+ *  - a downtime day changed since `before` (and not to the day this Start writes) is left as it is, and so are the
+ *    agent's injuries, whose healing was counted from the old day;
+ *  - a healing time on the agent stands, whoever recorded it; this Start's roll is used only where there is none;
+ *  - an injury whose mission count changed since `before` (and not to the count this Start writes) is left as it
+ *    is: adding this Start's steps to it could not be told apart from the same write made again, and the Undo
+ *    note could not put back a count it never saw.
+ *
+ * An injury already healed is left alone unless its count is the one this Start writes (the same write made
+ * again). Returns `{ liquidationMissions?, downtimeFrom?, care: { [injuryId]: { healingTotal, missions, healed } } }`.
+ */
+export function agentWrite(live = {}, change = {}, before = null) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null),
+    out = { care: {} };
+  if ("liquidationMissions" in change) {
+    // A liquidation count changed since `before` (an Undo note pressed, a correction) is left as it is too.
+    const now = count(live?.liquidationMissions),
+      changedSince = before && now !== count(before.liquidationMissions) && now !== count(change.liquidationMissions);
+    if (!changedSince) out.liquidationMissions = change.liquidationMissions;
+  }
+  if (change.downtimeFrom) {
+    const now = dayOf(live?.downtimeFrom);
+    const movedSince = before && !same(now, dayOf(before.downtimeFrom)) && !same(now, dayOf(change.downtimeFrom));
+    // The months of healing were counted from the day that has since changed, so they are not applied either.
+    if (movedSince) return out;
+    out.downtimeFrom = change.downtimeFrom;
+  }
+  for (const [id, care] of Object.entries(change.care ?? {})) {
+    const now = live?.care?.[id] ?? {},
+      total = Number.isSafeInteger(now.healingTotal) ? now.healingTotal : care.healingTotal,
+      countedSince =
+        before && count(now.missions) !== count(before.care?.[id]?.missions) && count(now.missions) !== care.missions,
+      next = healedCare({ ...now, healed: false, missions: 0 }, total, care.missions).care;
+    if (countedSince) continue;
+    if (now.healed === true && !(next.healed && now.missions === next.missions)) continue;
+    out.care[id] = { healingTotal: total, missions: next.missions, healed: next.healed === true };
+  }
+  return out;
+}
+
 const openInjury = injury =>
   injury && injury.care?.healed !== true && (injury.dice || Number.isSafeInteger(injury.care?.healingTotal));
 
@@ -97,7 +142,10 @@ export function healingPlan(agents = [], { team = [], clock = null, fromClock = 
         healed: after.healed
       };
     });
-    if (!injuries.length && !anchorTo && !(open.length && anchorState !== "counted")) return [];
+    // A team agent whose anchor is ahead of the clock is always shown, hurt or not: that is the line with the
+    // "count from the clock instead" tick, and it must not vanish while the tick is clear.
+    const aheadOnTeam = onTeam && anchorState === "ahead";
+    if (!injuries.length && !anchorTo && !aheadOnTeam && !(open.length && anchorState !== "counted")) return [];
     return [{ id: agent.id, name: agent.name, onTeam, anchor, anchorState, months, steps, anchorTo, injuries }];
   });
 }

@@ -11,7 +11,7 @@
 import { esc } from "../../../../html.mjs";
 import { loc } from "../../../../i18n.mjs";
 import { injuryHealingDice, validateCriticalInjuryRecord } from "../../../../rules/critical-injuries.mjs";
-import { missionStanding } from "../../../../rules/gc/mission.mjs";
+import { missionStanding, sessionDiceApplied } from "../../../../rules/gc/mission.mjs";
 import { standingStatus } from "../../../../rules/standing.mjs";
 import { gcDiceStatus, withGCDicePool } from "../../../../services/gc-dice.mjs";
 import { startUsagePeriod } from "../../../../services/periods.mjs";
@@ -19,11 +19,10 @@ import { readSetting } from "../../../../settings.mjs";
 import { clockEpoch, sharedTimers } from "../../../game-clock.mjs";
 import { postUndo } from "../../../undo.mjs";
 import { applySessionDiceAdjustments } from "../../mission.mjs";
-import { gcSay, gmRecipients } from "../../ui.mjs";
-import { missionRecordOf } from "../access.mjs";
+import { gmRecipients } from "../../ui.mjs";
+import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
 import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
-import { healedCare } from "./start-healing.mjs";
 import { startOperation } from "./start-op.mjs";
 import { caliberLabel, startDigestLines, startPlan } from "./start.mjs";
 
@@ -69,7 +68,11 @@ const plainAgent = actor => ({
   targeted: Boolean(standingStatus(actor.system).liquidation),
   liquidationMissions: whole(actor.flags?.[SYSTEM]?.liquidationMissions),
   downtimeFrom: actor.flags?.[SYSTEM]?.downtimeFrom ?? null,
-  injuries: openInjuries(actor)
+  injuries: openInjuries(actor),
+  // For the session's action dice line: what Start's adjustment would change (see `applySessionDiceAdjustments`).
+  startingDice: actor.system?.actionDice?.max ?? 0,
+  diceMultiplier: actor.system?.actionDice?.gainMultiplier ?? 1,
+  sessionDice: sessionDiceApplied(actor.flags?.[SYSTEM]?.sessionDiceAdjusted, String(periods().session ?? "initial"))
 });
 
 /** What `startPlan` reads from this world beyond the mission settings (see `start.mjs`). */
@@ -148,11 +151,37 @@ const beforeData = before => ({
   }
 });
 
+/** A note from Game Control to the GCs, as message data: `post` creates it with its stamp in the same write. */
+const gcWhisper = lines => ({ speaker: { alias: loc`Game Control` }, content: note(lines), whisper: gmRecipients() });
+
+/**
+ * Run `post`, which creates an Undo note with this label, so that the note is created already carrying `stamp`:
+ * a start interrupted right after the note is made then finds it again instead of posting a second one.
+ */
+async function withStampedUndo(stamp, label, post) {
+  const hook = Hooks.on("preCreateChatMessage", message => {
+    const flags = message.flags?.[SYSTEM];
+    if (flags?.undo?.label === label && !flags.missionStart) message.updateSource({ [`${FLAGS}.missionStart`]: stamp });
+  });
+  try {
+    return await post();
+  } finally {
+    Hooks.off("preCreateChatMessage", hook);
+  }
+}
+// A module's hook can stop a chat message without an error: Foundry then answers nothing. The step stops so
+// that it can be run again, since a lost Undo note could not be made later.
+const notPosted = () => {
+  throw new RangeError(loc`A module on this world stopped a chat message of the mission's start.`);
+};
+const UNDO_LABELS = {
+  undoLiquidation: () => loc`Liquidation counts at the mission's start`,
+  undoHealing: () => loc`Injury healing and downtime at the mission's start`
+};
+
 const POSTS = {
   agentSkipped: ({ name, mission }) =>
-    gcSay(note([loc`${name} could not be found or written, so ${mission}'s start left them as they were.`]), {
-      whisper: true
-    }),
+    gcWhisper([loc`${name} could not be found or written, so ${mission}'s start left them as they were.`]),
   liquidation: ({ name, roll, target, marked }) => ({
     speaker: { alias: loc`Game Control` },
     content: esc(
@@ -190,12 +219,12 @@ const POSTS = {
   },
   undoLiquidation: ({ agents }) =>
     postUndo(
-      loc`Liquidation counts at the mission's start`,
+      UNDO_LABELS.undoLiquidation(),
       agents.map(agent => undoEntryFor(agent, [`${FLAGS}.liquidationMissions`])).filter(Boolean)
     ),
   undoHealing: ({ agents }) =>
     postUndo(
-      loc`Injury healing and downtime at the mission's start`,
+      UNDO_LABELS.undoHealing(),
       agents
         .map(agent => undoEntryFor(agent, [`${FLAGS}.criticalInjuryCare.`, `${FLAGS}.downtimeFrom`]))
         .filter(Boolean)
@@ -207,26 +236,49 @@ const POSTS = {
         lines.push(loc`${agent.name}: left as they were.`);
         continue;
       }
-      if (agent.liquidation)
+      if (agent.unfinished) {
+        lines.push(
+          loc`${agent.name}: Start stopped before finishing this agent and is on no Undo note. Check their liquidation count, injuries and downtime day, and set them by hand.`
+        );
+        continue;
+      }
+      if (agent.liquidation && agent.applied && !("liquidationMissions" in agent.applied))
+        lines.push(loc`${agent.name}: liquidation count changed since the preview and left as it is.`);
+      else if (agent.liquidation)
         lines.push(
           agent.liquidation.roll
             ? loc`${agent.name}: liquidation count ${agent.liquidation.before} → ${agent.liquidation.missions}; rolled ${agent.liquidation.roll.total}, needing ${agent.liquidation.target} or less.`
             : loc`${agent.name}: liquidation count ${agent.liquidation.before} → 0.`
         );
-      for (const care of Object.values(agent.care ?? {}))
-        lines.push(
-          care.roll
-            ? loc`${agent.name}: ${care.name}, healing time rolled ${care.healingTotal}; missions counted ${care.missions - care.steps} → ${care.missions}.`
-            : loc`${agent.name}: ${care.name}, missions counted ${care.missions - care.steps} → ${care.missions} of ${care.healingTotal}.`
-        );
-      if (agent.anchor)
+      // From what went on the agent, not from what was planned: a healing time, a count or a downtime day that
+      // someone recorded since the preview is kept, and the note says so.
+      const applied = agent.applied ?? {};
+      for (const [injuryId, care] of Object.entries(agent.care ?? {})) {
+        const done = applied.care?.[injuryId];
+        if (!done) lines.push(loc`${agent.name}: ${care.name}, changed since the preview and left as it is.`);
+        else if (care.roll && done.healingTotal === care.healingTotal)
+          lines.push(
+            loc`${agent.name}: ${care.name}, healing time rolled ${done.healingTotal}; missions counted ${done.missions - care.steps} → ${done.missions}.`
+          );
+        else
+          lines.push(
+            loc`${agent.name}: ${care.name}, missions counted ${done.missions - care.steps} → ${done.missions} of ${done.healingTotal}.`
+          );
+      }
+      if (agent.unposted)
+        lines.push(loc`${agent.name}: a roll's chat message could not be posted; its result is above.`);
+      if (agent.lostEvent)
+        lines.push(loc`${agent.name}: the Marked for Death event could not be saved on the mission; add it by hand.`);
+      if (agent.anchor && !applied.downtimeFrom)
+        lines.push(loc`${agent.name}: downtime day changed since the preview and left as it is.`);
+      else if (agent.anchor)
         lines.push(
           loc`${agent.name}: downtime counted from ${agent.before?.downtimeFrom ? dateLabel(agent.before.downtimeFrom, { weekday: false }) : loc`no date`} → ${dateLabel(agent.anchor, { weekday: false })}.`
         );
     }
     if (undoLiquidation) lines.push(loc`The liquidation counts have their own Undo note.`);
     if (undoHealing) lines.push(loc`Healing and downtime have their own Undo note; a rolled healing time stands.`);
-    return gcSay(note(lines), { whisper: true });
+    return gcWhisper(lines);
   }
 };
 
@@ -264,8 +316,8 @@ const host = {
       care: foundry.utils.deepClone(flags?.criticalInjuryCare ?? {})
     };
   },
-  /** Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
-  async writeAgent(id, change) {
+  /** Applies what `agentWrite` decided. Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
+  async writeAgent(id, write) {
     const actor = game.actors.get(id);
     if (!actor) return null;
     const update = {},
@@ -274,20 +326,24 @@ const host = {
       update[path] = value;
       wrote.push([path, value]);
     };
-    if ("liquidationMissions" in change) set(`${FLAGS}.liquidationMissions`, change.liquidationMissions);
-    if (change.downtimeFrom)
-      for (const [part, value] of pairs(change.downtimeFrom)) set(`${FLAGS}.downtimeFrom.${part}`, value);
-    for (const [injuryId, care] of pairs(change.care)) {
-      // Read again at the write: a Surgery recorded since the preview keeps its place.
-      const now = actor.flags?.[SYSTEM]?.criticalInjuryCare?.[injuryId] ?? {};
-      if (now.healed === true) continue;
-      const next = healedCare({ ...now, missions: 0 }, care.healingTotal, care.missions).care,
-        at = `${FLAGS}.criticalInjuryCare.${injuryId}`;
-      update[`${at}.healingTotal`] = next.healingTotal;
-      set(`${at}.missions`, next.missions);
-      if (next.healed) set(`${at}.healed`, true);
+    if ("liquidationMissions" in write) set(`${FLAGS}.liquidationMissions`, write.liquidationMissions);
+    if (write.downtimeFrom)
+      for (const [part, value] of pairs(write.downtimeFrom)) set(`${FLAGS}.downtimeFrom.${part}`, value);
+    for (const [injuryId, care] of pairs(write.care)) {
+      const at = `${FLAGS}.criticalInjuryCare.${injuryId}`;
+      update[`${at}.healingTotal`] = care.healingTotal;
+      set(`${at}.missions`, care.missions);
+      if (care.healed) set(`${at}.healed`, true);
     }
-    if (Object.keys(update).length) await actor.update(update);
+    // A module's hook can stop an update without an error: Foundry then answers nothing. That is a failed write,
+    // so the step stops and the GC can try again or skip this agent.
+    // Only what differs is sent: Foundry answers nothing for an update that changes nothing, which a write made
+    // again after a failed checkpoint would be, and that must not read as a stopped write.
+    const changed = Object.fromEntries(
+      Object.entries(update).filter(([path, value]) => foundry.utils.getProperty(actor, path) !== value)
+    );
+    if (Object.keys(changed).length && !(await actor.update(changed)))
+      throw new RangeError(loc`A module on this world stopped ${actor.name} from being saved.`);
     return wrote;
   },
   /** One message per key and start: a repair finds the one already posted. */
@@ -299,20 +355,33 @@ const host = {
       kind === "undoLiquidation" || kind === "undoHealing"
         ? { ...data, agents: data.agents.map(agent => ({ ...agent, beforeData: beforeData(agent.before) })) }
         : data;
-    const made = await POSTS[kind](prepared);
-    // A helper that posts by itself returns the message, which is then stamped; a plain object is created stamped.
-    if (made instanceof ChatMessage) await made.setFlag(SYSTEM, "missionStart", stamp);
-    else if (made) await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } });
+    // Every message is created with its stamp, never stamped afterwards. An Undo note is posted by its own helper,
+    // so its stamp is added as it is created; the rest are plain data created here.
+    if (UNDO_LABELS[kind]) {
+      const made = await withStampedUndo(stamp, UNDO_LABELS[kind](), () => POSTS[kind](prepared));
+      if (!made) notPosted();
+      if (made.flags?.[SYSTEM]?.missionStart !== stamp) await made.setFlag(SYSTEM, "missionStart", stamp);
+      return;
+    }
+    const made = POSTS[kind](prepared);
+    if (made && !(await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } }))) notPosted();
   },
   adjustSessionDice: () => applySessionDiceAdjustments({ quiet: true }),
-  setGCDice: pool =>
-    withGCDicePool(stored =>
-      game.settings.set(SYSTEM, "gcActionDice", {
-        ...stored,
-        ...pool,
-        lastReason: loc`Sized for Caliber ${caliberLabel(pool.caliber)}`
-      })
-    ),
+  /**
+   * Change the GC's dice under the pool's lock: `change(pool)` reads the pool as it is then, so a die spent or
+   * awarded while Start ran is kept, and returns the fields to write or null for none.
+   */
+  changeGCDice: change =>
+    withGCDicePool(stored => {
+      const patch = change(stored);
+      return patch
+        ? game.settings.set(SYSTEM, "gcActionDice", {
+            ...stored,
+            ...patch,
+            lastReason: loc`Sized for Caliber ${caliberLabel(patch.caliber)}`
+          })
+        : null;
+    }),
   /** Move the date the clock shows; world time is untouched, so timers keep their remaining time. */
   async setClock(date) {
     const calendar = game.time.calendar,
@@ -346,7 +415,8 @@ export function startPreview(journalId, choices = {}) {
   const journal = game.journal?.get(journalId),
     record = journal ? missionRecordOf(journal) : null,
     held = readSetting("mission", {}) ?? {},
-    journals = [...(game.journal ?? [])].flatMap(entry => {
+    // Without the deleted missions, as the operation compares: the two digests must agree.
+    journals = missionJournals().flatMap(entry => {
       const found = missionRecordOf(entry);
       return found ? [{ id: entry.id, name: entry.name, record: found }] : [];
     });
