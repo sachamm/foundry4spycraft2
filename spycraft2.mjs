@@ -32,6 +32,7 @@ import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/app
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
+import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
 import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
@@ -39,6 +40,7 @@ import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/gu
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
+import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
@@ -291,9 +293,11 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
+  registerMissionChoices();
   registerMissionOps();
   registerMissionOpDialogs();
   installSeasonOps();
+  registerPrepView();
   registerMissionGuide();
   registerConsoleKeybindings();
   registerOwnershipHooks();

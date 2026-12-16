@@ -325,11 +325,22 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
 
   const total = rows.reduce((sum, row) => sum + row.xp, 0);
   const scenes = Math.max(count(mission.scenesPlayed), 0);
-  if (scenes && total / scenes > M.sceneXPMaximum)
+  // The GC's own figure (GC Console plan v18, 19.1) is the total, on the rules or off them; the rows stay as the
+  // rules' breakdown, and `setByGC` with `rulesTotal` lets a reader say "set by GC" beside the rules' figure.
+  const own = mission.baseXpOverride;
+  const set = Number.isSafeInteger(own) && own >= 0;
+  const final = set ? own : Math.max(0, total);
+  if (scenes && final / scenes > M.sceneXPMaximum)
     warnings.push(
       loc`This is more than ${M.sceneXPMaximum} base XP per scene (p.440 recommends about ${M.sceneXPTarget}).`
     );
-  return { rows, total: Math.max(0, total), rawTotal: total, warnings };
+  return {
+    rows,
+    total: final,
+    rawTotal: total,
+    warnings,
+    ...(set ? { setByGC: true, rulesTotal: Math.max(0, total) } : {})
+  };
 }
 
 /** p.440: (base + 25 per awarded die, capped at 25 × level) × the lower of career level and Threat Level. */

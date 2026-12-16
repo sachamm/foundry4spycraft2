@@ -1,0 +1,581 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The Prep view in a browser (docs/design/gc-console.md, 6.3): the real shell, view, template, stylesheets and plan
+ * operations, over a stand-in for Foundry's sidebar tab and a world the test sets (as missions-shell.spec.mjs does).
+ * The world's reader (`prep/world.mjs`) and the write path (`missions/ops.mjs`) are replaced: operations are applied
+ * to the test's records at once. With `SHOT_DIR` set, the states are also written there as PNGs.
+ */
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createEnvironment, ROOT } from "../lib/hbs-harness.mjs";
+import { systemCss } from "../lib/system-css.mjs";
+
+const ORIGIN = "http://sc2.test";
+const SHELL = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
+const hbs = createEnvironment();
+
+const REPLACED = {
+  "missions/console/context.mjs": `
+import { prepMissionOf, primaryAction, settingState, shellView, statusStrip } from "./shell-view.mjs";
+import { consoleFact } from "./registry.mjs";
+export function shellContext({ stored = null, missionId = null } = {}) {
+  const w = globalThis.__world, playing = w.inPlay ? w.records[w.inPlay] : null;
+  const setting = settingState(playing), state = setting === "filed" ? "none" : setting;
+  const missions = Object.entries(w.records).map(([id, r]) => ({ id, name: r.name, state: r.state, order: r.order, code: r.code }))
+    .sort((a, b) => a.order - b.order);
+  const view = shellView(state, stored, null), first = missions.find(m => m.state === "planned") ?? null;
+  const prepMission = prepMissionOf(missions, missionId, playing ? w.inPlay : null);
+  return { view, state, key: null, setting, record: playing ? { ...playing, missionId: w.inPlay } : null, missions,
+    missionId: prepMission?.id ?? null, fight: null,
+    strip: statusStrip({ record: playing, nextPlanned: first, missions: missions.length }),
+    primary: primaryAction({ view, guide: consoleFact("guide", null), missions: missions.length, setting,
+      firstPlannedId: first?.id ?? null, prepMission, anyStarted: true }) };
+}`,
+  "missions/console/prep/world.mjs": `
+import { missionReadiness, storySceneXP } from "../../readiness.mjs";
+export const seasonOf = () => null;
+export const missionXPRows = () => ({ rows: [], rawTotal: 0 });
+export function prepWorld(missionId) {
+  const w = globalThis.__world, record = w.records[missionId];
+  if (!record) return null;
+  const playing = w.inPlay ? { id: w.inPlay, name: w.records[w.inPlay].name } : null;
+  return { missionId, record, name: record.name, season: { name: "Season 1" },
+    readiness: missionReadiness(record, { name: "Season 1" }, {}), xp: storySceneXP(record, {}),
+    world: { inPlay: playing, inSetting: w.inPlay === missionId, threatLevel: 3, unlistedMaps: w.unlistedMaps ?? [],
+      nowId: w.inPlay === missionId ? (w.storySceneId ?? null) : null } };
+}`,
+  "missions/ops.mjs": `
+const ops = new Map();
+export const registerMissionOp = (name, definition) => ops.set(name, definition);
+export async function missionOp(name, args) {
+  const w = globalThis.__world, record = w.records[args.journalId];
+  // A test can hold the write, as a slow lead GC would.
+  if (w.hold) await w.hold;
+  try {
+    const changes = ops.get(name).apply({ journalId: args.journalId, inPlay: w.inPlay === args.journalId, record,
+      sceneState: { storySceneId: w.storySceneId ?? null } }, args);
+    Object.assign(record, changes.record ?? {});
+    globalThis.__ops.push(name);
+    return { ok: true, status: "done", result: changes.result };
+  } catch (error) {
+    return { ok: false, status: "refused", message: error.message };
+  }
+}`,
+  "missions/console/dialog.mjs": `export const consoleDialog = async () => null, confirmKeyLabel = () => "", refocusConsoleDialog = () => {};`
+};
+
+/** Foundry's part of the frame: a tab that draws one template, keeps its root element and routes `data-action`. */
+const SETUP = `
+const store = {};
+globalThis.__notices = [];
+globalThis.__ops = [];
+globalThis.__pressed = [];
+globalThis.game = {
+  user: { isGM: true },
+  settings: { get: (scope, key) => store[key], set: async (scope, key, value) => (store[key] = value) },
+  tooltip: { deactivate() {} }
+};
+globalThis.ui = { notifications: { warn: text => globalThis.__notices.push(text), info() {}, error: text => globalThis.__notices.push(text) } };
+class FakeTab {
+  constructor({ id = "gc", popout = false } = {}) {
+    this.id = id;
+    this.isPopout = popout;
+    this.position = {};
+    this.options = { actions: this.constructor.DEFAULT_OPTIONS.actions };
+  }
+  async _prepareContext() { return {}; }
+  _canRender() {}
+  _preRender() {}
+  _onRender() {}
+  _onPosition() {}
+  _onClickAction() {}
+  async render() {
+    const context = await this._prepareContext({});
+    if (!this.element) {
+      this.element = document.createElement("div");
+      this.element.className = "application sidebar-tab " + this.constructor.DEFAULT_OPTIONS.classes.join(" ") + (this.isPopout ? " sidebar-popout" : "");
+      this.element.innerHTML = '<header class="window-header">GC Console</header><div class="window-content"></div>';
+      document.getElementById("host").append(this.element);
+      this.element.addEventListener("click", event => {
+        const target = event.target.closest("[data-action]");
+        if (!target) return;
+        const own = this.options.actions[target.dataset.action];
+        return own ? own.call(this, event, target) : this._onClickAction(event, target);
+      });
+    }
+    await this._preRender(context, {});
+    this.element.querySelector(".window-content").innerHTML = await renderHbs(${JSON.stringify(SHELL)}, JSON.parse(JSON.stringify(context)));
+    this._onRender(context, {});
+    return this;
+  }
+}
+globalThis.foundry = {
+  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10), escapeHTML: text => text },
+  applications: {
+    api: { HandlebarsApplicationMixin: Base => Base },
+    sidebar: { AbstractSidebarTab: FakeTab },
+    handlebars: {
+      renderTemplate: (path, { shell, ...data }) => renderHbs(path, JSON.parse(JSON.stringify(data)))
+    }
+  }
+};
+`;
+
+const scene = (sort, kind, title, change = {}) => ({
+  sort,
+  kind,
+  title,
+  style: null,
+  maps: [],
+  objectives: [],
+  antagonists: [],
+  complications: [],
+  events: [],
+  leadsTo: [],
+  handouts: [],
+  played: null,
+  extra: false,
+  ...change
+});
+/** The plan's wireframe mission (6.3): an Intel Phase and four story scenes, the last one without an objective. */
+const paperMoon = (change = {}) => ({
+  name: "Paper Moon",
+  state: "planned",
+  order: 1,
+  code: "PM",
+  caliber: 2,
+  team: ["a1"],
+  date: { year: 1962, month: 10, day: null, hour: null },
+  objectives: [
+    { id: "o1", name: "Photograph the ledger", grade: 3 },
+    { id: "o2", name: "Leave unseen", grade: 2 }
+  ],
+  antagonists: [{ id: "n1", name: "Dr. Kray", type: "special", full: true }],
+  storyScenes: {
+    i: scene(0, "intel", "Control's office", { maps: ["m0"], handouts: ["h1", "h2"] }),
+    a: scene(1, "standard", "Embassy reception", {
+      maps: ["m1"],
+      objectives: ["o1", "o2"],
+      antagonists: [{ key: "n1", place: 1, mayTurnUp: false }]
+    }),
+    b: scene(2, "dramatic", "The cipher room", { maps: ["m2"], objectives: ["o1"] }),
+    c: scene(3, "standard", "Train to Linz", { objectives: ["o2"] }),
+    d: scene(4, "standard", "Border crossing", { maps: ["m3"], antagonists: [{ key: "n1", place: 1 }] })
+  },
+  ...change
+});
+const saltLine = () => paperMoon({ name: "Salt Line", order: 2, code: "SL", storyScenes: {} });
+const coldLantern = () => paperMoon({ name: "Cold Lantern", state: "active", order: 0, code: "CL", active: true });
+
+/** Open the console on Prep over a world. `popout` is the Alt+G window; otherwise the 300px sidebar tab. */
+async function openPrep(
+  page,
+  world,
+  { popout = true, width = 480, height = 752, screen = [1366, 768], guide = null } = {}
+) {
+  await page.setViewportSize({ width: screen[0], height: screen[1] });
+  await page.route(`${ORIGIN}/**`, route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>prep</title>" });
+    const replaced = Object.keys(REPLACED).find(end => path.endsWith(end));
+    return route.fulfill({
+      contentType: "text/javascript",
+      body: replaced ? REPLACED[replaced] : readFileSync(join(ROOT, path), "utf8")
+    });
+  });
+  await page.exposeFunction("renderHbs", (path, context) => hbs.render(path, context, { root: context }));
+  await page.goto(`${ORIGIN}/`);
+  await page.setContent(
+    `<style>*{box-sizing:border-box}body{margin:0}
+      .application{position:absolute;top:8px;left:100px;width:${width}px;height:${height}px;display:flex;flex-direction:column;overflow:hidden}
+      .window-header{flex:0 0 36px}.window-content{flex:1;min-height:0;padding:16px}
+      ${systemCss()}
+      #host .application{border:0;padding:0;box-shadow:none}</style><div id="host"></div>`
+  );
+  await page.evaluate(
+    async ({ setup, world, popout, origin, guide }) => {
+      globalThis.__world = world;
+      new Function(setup)();
+      const registry = await import(`${origin}/module/apps/gc/missions/console/registry.mjs`);
+      const note = name => (event, target) => globalThis.__pressed.push([name, { ...target.dataset }]);
+      // The actions other workstreams own, standing in for their views.
+      registry.registerConsoleView("campaign", {
+        template: "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs",
+        prepare: () => ({ none: true, t: {} }),
+        actions: {
+          missionMenu: note("missionMenu"),
+          editDetails: note("editDetails"),
+          startMission: note("startMission"),
+          newMission: note("newMission")
+        }
+      });
+      if (guide) registry.registerConsoleFact("guide", () => guide);
+      const { registerPrepView } = await import(`${origin}/module/apps/gc/missions/console/prep/prep.mjs`);
+      registerPrepView();
+      const { MissionsConsole } = await import(`${origin}/module/apps/gc/missions/console/shell.mjs`);
+      globalThis.__app = new MissionsConsole({ popout });
+      await globalThis.__app.render();
+      await globalThis.__app.showView("prep");
+    },
+    { setup: SETUP, world, popout, origin: ORIGIN, guide }
+  );
+}
+
+const box = locator => locator.evaluate(el => el.getBoundingClientRect().toJSON());
+const view = page => page.locator('.gc-view[data-view="prep"]');
+const rows = page => view(page).locator('[role="row"]');
+const fits = locator => locator.evaluate(el => el.scrollWidth <= el.clientWidth);
+const ops = page => page.evaluate(() => globalThis.__ops);
+const shot = async (page, name) => {
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
+};
+
+for (const [screen, height] of [
+  [[1366, 768], 752],
+  [[1920, 1080], 800]
+])
+  test(`Prep's blocks have the plan's heights at 480 x ${height}: header 36, facts 52, summaries 44, rows 36`, async ({
+    page
+  }) => {
+    await openPrep(page, { records: { pm: paperMoon(), sl: saltLine() } }, { height, screen });
+    const top = (await box(view(page))).top,
+      header = await box(view(page).locator(".gc-prep-header")),
+      facts = await box(view(page).locator(".gc-prep-facts")),
+      readiness = view(page).locator(".gc-prep-readiness"),
+      scenes = view(page).locator(".gc-prep-scenes");
+    expect(header.height).toBe(36);
+    expect(header.top).toBe(top);
+    expect(facts.height).toBe(52);
+    expect(facts.top - header.bottom).toBe(4);
+    expect((await box(readiness.locator("summary"))).height).toBe(44);
+    expect((await box(scenes.locator("summary"))).height).toBe(44);
+    await expect(rows(page)).toHaveCount(5);
+    for (const row of await rows(page).all()) expect((await box(row)).height).toBe(36);
+    // A note is one 36px row; a long one wraps rather than being cut.
+    expect((await box(readiness.locator("li").first())).height).toBe(36);
+    for (const note of await readiness.locator("li").all()) expect(await fits(note)).toBe(true);
+    // The story-scene list with its quick-add row ends where the plan says it does, give or take a note (6.3).
+    const notes = await readiness.locator("li").count(),
+      add = await box(view(page).locator(".gc-prep-add"));
+    expect(add.height).toBe(36);
+    expect(add.bottom - (await box(page.locator(".gc-console-body"))).top).toBeLessThanOrEqual(
+      606 + (notes - 2) * 36 + 8
+    );
+    expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+    // One filled button: the first Planned mission's Start, which names it.
+    await expect(page.locator(".gc-primary")).toHaveCount(1);
+    await expect(page.locator(".gc-primary")).toHaveAttribute("aria-label", "Start Paper Moon…");
+    await expect(view(page).locator(".gc-prep-date")).toHaveText("Oct 1962");
+    await expect(view(page).locator(".gc-prep-facts .sc2-caption")).toHaveText([
+      "Caliber",
+      "Threat Level",
+      "Base XP",
+      "Per story scene"
+    ]);
+    await expect(rows(page).nth(2)).toContainText("2The cipher roomdramatic1 map1 objective");
+    await expect(rows(page).nth(4).locator(".gc-prep-lacking")).toHaveText("no objective");
+    await shot(page, `prep-${height}`);
+  });
+
+test("a long mission name is cut inside the Start button and the picker; 'Start', the dots and every row stay whole", async ({
+  page
+}) => {
+  const record = paperMoon({ name: "The Long Night of the Paper Lanterns over the Harbour" });
+  record.storyScenes.a.title = "A reception at the embassy that runs very late into the night";
+  await openPrep(page, { records: { pm: record } });
+  const start = view(page).locator(".gc-prep-start"),
+    header = await box(view(page).locator(".gc-prep-header"));
+  expect((await box(start)).right).toBeLessThanOrEqual(header.right);
+  expect(await start.locator(".gc-prep-start-name").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  for (const part of await start.locator("span:not(.gc-prep-start-name)").all()) expect(await fits(part)).toBe(true);
+  expect((await box(view(page).locator(".gc-prep-menu"))).right).toBeLessThanOrEqual(header.right + 0.5);
+  // The title is cut first; the row's facts and its menu stay in view.
+  const row = rows(page).nth(1);
+  expect(await row.locator(".gc-prep-title").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  const rowBox = await box(row);
+  for (const fact of await row.locator(".gc-prep-fact").all())
+    expect((await box(fact)).right).toBeLessThanOrEqual(rowBox.right);
+  expect((await box(row.locator("[data-row-menu]"))).right).toBeLessThanOrEqual(rowBox.right + 0.5);
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  await expect(row.locator(".gc-prep-open")).toHaveAttribute("data-tooltip", /runs very late into the night · 1 map/);
+});
+
+test("the sidebar tab at 300 x 752: nothing runs past the edge, the picker and Start share the header", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon(), sl: saltLine() } }, { popout: false, width: 300 });
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  const body = await box(page.locator(".gc-console-body"));
+  for (const control of await view(page).locator("button, select, input").all()) {
+    const size = await box(control);
+    if (!size.width) continue;
+    expect(size.right, await control.evaluate(el => el.outerHTML.slice(0, 80))).toBeLessThanOrEqual(body.right);
+    expect(size.height).toBeGreaterThanOrEqual(28);
+  }
+  await expect(view(page).locator(".gc-prep-date")).toBeHidden();
+  // The header takes two lines here: state, picker and menu, then the Start button across the width.
+  expect((await box(view(page).locator(".gc-prep-picker"))).width).toBeGreaterThan(120);
+  const start = await box(view(page).locator(".gc-prep-start"));
+  expect(start.top).toBeGreaterThan((await box(view(page).locator(".gc-prep-picker"))).bottom);
+  expect(await fits(view(page).locator(".gc-prep-start-name"))).toBe(true);
+  for (const row of await rows(page).all()) expect((await box(row)).height).toBe(36);
+  // The four facts keep their names whole in two rows of two.
+  for (const caption of await view(page).locator(".gc-prep-facts .sc2-caption").all())
+    expect(await fits(caption)).toBe(true);
+  await shot(page, "prep-sidebar");
+});
+
+test("past 720px the header and facts span both columns", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } }, { width: 760 });
+  const header = await box(view(page).locator(".gc-prep-header")),
+    readiness = await box(view(page).locator(".gc-prep-readiness")),
+    scenes = await box(view(page).locator(".gc-prep-frame"));
+  expect(header.width).toBeGreaterThan(700);
+  expect(scenes.left).toBeGreaterThan(readiness.right);
+});
+
+test("quick-add: Enter adds a story scene at the end and the field keeps the keyboard", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  const field = view(page).locator('input[name="prepNewStoryScene"]');
+  await field.fill("Safe house");
+  await field.press("Enter");
+  await expect(rows(page)).toHaveCount(6);
+  await expect(rows(page).nth(5)).toContainText("5Safe house");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.type("Airfield");
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(7);
+  await expect(field).toBeFocused();
+  expect(await ops(page)).toEqual(["addStoryScene", "addStoryScene"]);
+  await expect(view(page).locator(".gc-prep-scenes .gc-section-title")).toHaveText("Story scenes (6) and Intel Phase");
+  // The section's own button goes to the field; an empty field adds nothing.
+  await view(page).locator(".gc-prep-frame-actions button").click();
+  await expect(field).toBeFocused();
+  // With a title half typed it still only goes to the field: the draft stays and no story scene is made.
+  await field.fill("Half a ti");
+  await view(page).locator(".gc-prep-frame-actions button").click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Half a ti");
+  await expect(rows(page)).toHaveCount(7);
+  await field.fill("");
+  expect((await ops(page)).length).toBe(2);
+  await expect(page.locator(".gc-live")).toHaveText("Added Airfield.");
+});
+
+test("quick-add: a title typed while the lead GC is slow to answer stays, and a second Enter adds nothing", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  const field = view(page).locator('input[name="prepNewStoryScene"]');
+  await field.fill("Safe house");
+  await field.press("Enter");
+  await field.press("Enter");
+  await field.fill("Cellar");
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.locator(".gc-live")).toHaveText("Added Safe house.");
+  await expect(field).toHaveValue("Cellar");
+  expect(await ops(page)).toEqual(["addStoryScene"]);
+});
+
+test("a row's menu makes it dramatic, moves it to the top and removes it; Undo puts it back", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  const menu = key => view(page).locator(`[data-row-menu][data-key="${key}"]`);
+  await menu("c").focus();
+  await page.keyboard.press("Enter");
+  await expect(menu("c")).toHaveAttribute("aria-expanded", "true");
+  await expect(menu("c")).toBeFocused();
+  const choices = view(page).locator(".gc-prep-row-menu button");
+  await expect(choices).toHaveText(["Open", "Make dramatic", "Move to top", "Remove"]);
+  for (const choice of await choices.all()) expect(await fits(choice)).toBe(true);
+  await choices.nth(1).click();
+  await expect(rows(page).nth(3).locator('[data-tag="dramatic"]')).toHaveText("dramatic");
+  await expect(view(page).locator(".gc-prep-row-menu")).toHaveCount(0);
+  await menu("c").click();
+  await view(page).locator('[data-action="sceneMoveTop"]').click();
+  await expect(rows(page).nth(1)).toContainText("1Train to Linz");
+  await expect(rows(page).nth(2)).toContainText("2Embassy reception");
+  // The first numbered row has no "Move to top"; a dramatic one offers "Make standard".
+  await menu("c").click();
+  await expect(view(page).locator(".gc-prep-row-menu button")).toHaveText(["Open", "Make standard", "Remove"]);
+  await view(page).locator('[data-action="sceneRemove"]').click();
+  await expect(rows(page)).toHaveCount(4);
+  const removed = view(page).locator(".gc-prep-removed");
+  await expect(removed).toContainText("Removed Train to Linz.");
+  await removed.locator("button").click();
+  await expect(rows(page)).toHaveCount(5);
+  await expect(rows(page).nth(1)).toContainText("1Train to Linz");
+  await expect(removed).toHaveCount(0);
+  expect(await ops(page)).toEqual(["updateStoryScene", "moveStoryScene", "removeStoryScene", "restoreStoryScene"]);
+});
+
+test("dragging a story scene onto another changes the planned order", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await rows(page).nth(4).dragTo(rows(page).nth(1));
+  await expect(rows(page).nth(1)).toContainText("1Border crossing");
+  await expect(rows(page).nth(2)).toContainText("2Embassy reception");
+  expect(await ops(page)).toEqual(["moveStoryScene"]);
+});
+
+test("a story scene dropped on the Intel Phase becomes the first numbered one", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await rows(page).nth(4).dragTo(rows(page).nth(0));
+  await expect(rows(page).nth(0)).toContainText("IntelControl's office");
+  await expect(rows(page).nth(1)).toContainText("1Border crossing");
+  expect(await ops(page)).toEqual(["moveStoryScene"]);
+});
+
+test("Alt+Up and Alt+Down move a story scene among the numbered ones; the Intel Phase stays first", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  const open = key => view(page).locator(`.gc-prep-open[data-key="${key}"]`);
+  await open("c").focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows(page).nth(2)).toContainText("2Train to Linz");
+  await expect(open("c")).toBeFocused();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows(page).nth(1)).toContainText("1Train to Linz");
+  // First of the numbered ones: it does not pass the Intel Phase, and the GC is told.
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows(page).first()).toContainText("IntelControl's office");
+  await expect(rows(page).nth(1)).toContainText("1Train to Linz");
+  expect(await page.evaluate(() => globalThis.__notices)).toEqual(["Already the first story scene."]);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(rows(page).nth(2)).toContainText("2Train to Linz");
+  expect(await ops(page)).toEqual(["moveStoryScene", "moveStoryScene", "moveStoryScene"]);
+  // The list is one Tab stop; Enter on a row opens it, Shift+F10 its menu.
+  await page.keyboard.press("Shift+F10");
+  await expect(view(page).locator(".gc-prep-row-menu button")).toHaveText([
+    "Open",
+    "Make dramatic",
+    "Move to top",
+    "Remove"
+  ]);
+});
+
+test("the picker opens another mission; a Planned mission behind the first has a plain Start that says why", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon(), sl: saltLine() } });
+  const picker = view(page).locator('select[name="prepMission"]');
+  await picker.selectOption("sl");
+  await expect(view(page).locator(".gc-prep-start")).toHaveAttribute("aria-label", "Start Salt Line…");
+  await expect(view(page).locator(".gc-prep-start")).toHaveAttribute(
+    "data-tooltip",
+    "Paper Moon is next in planned order"
+  );
+  await expect(page.locator(".gc-primary")).toHaveCount(0);
+  await expect(picker).toBeFocused();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(view(page).locator(".gc-prep-scenes")).toContainText("No story scenes yet.");
+  // With no Intel Phase, Readiness's fix adds one.
+  await view(page).locator('[data-action="addIntelPhase"]').click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("IntelIntel Phase");
+  // The header's menu and the facts press the actions their owners registered, with the mission's id.
+  await view(page).locator(".gc-prep-menu").click();
+  await view(page).locator('[data-fact="caliber"]').click();
+  await view(page).locator(".gc-prep-start").click();
+  expect(
+    await page.evaluate(() =>
+      globalThis.__pressed.map(([name, data]) => [name, data.key ?? data.missionId, data.field ?? data.from ?? ""])
+    )
+  ).toEqual([
+    ["missionMenu", "sl", "prep"],
+    ["editDetails", "sl", "caliber"],
+    ["startMission", "sl", ""]
+  ]);
+});
+
+test("the sidebar tab: a long banner and a dramatic story scene with nothing listed stay inside the panel", async ({
+  page
+}) => {
+  const playing = coldLantern();
+  playing.name = "The long night of the cold lantern over the harbour at Trieste";
+  const planned = paperMoon();
+  planned.storyScenes.e = scene(5, "dramatic", "Rooftop");
+  await openPrep(page, { records: { cl: playing, pm: planned }, inPlay: "cl" }, { popout: false, width: 300 });
+  await view(page).locator('select[name="prepMission"]').selectOption("pm");
+  const banner = view(page).locator(".gc-prep-banner");
+  await expect(banner).toContainText("is in play.");
+  const body = await box(page.locator(".gc-console-body"));
+  // The words keep a line of their own; the button goes under them and is cut short, never past the edge.
+  const words = await box(banner.locator(".gc-prep-banner-text")),
+    back = await box(banner.locator("button"));
+  expect(words.width).toBeGreaterThan(150);
+  expect(back.top).toBeGreaterThanOrEqual(words.bottom - 1);
+  expect(back.right).toBeLessThanOrEqual(body.right);
+  expect(back.height).toBeGreaterThanOrEqual(28);
+  // Mark, title, "dramatic", "no map", "no objective": more than the row holds. Nothing lies over the row menu.
+  const row = rows(page).filter({ hasText: "Rooftop" }),
+    open = await box(row.locator(".gc-prep-open")),
+    menu = await box(row.locator("[data-row-menu]"));
+  expect(open.right).toBeLessThanOrEqual(menu.left);
+  expect(await row.locator(".gc-prep-open").evaluate(el => getComputedStyle(el).overflow)).toBe("hidden");
+  expect((await box(row)).height).toBe(36);
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+});
+
+test("with a mission in play: its own Prep says so, and a Planned one gets the banner line back to it", async ({
+  page
+}) => {
+  await openPrep(page, { records: { cl: coldLantern(), pm: paperMoon() }, inPlay: "cl", storySceneId: "b" });
+  const banner = view(page).locator(".gc-prep-banner");
+  await expect(banner).toHaveText("Being played: changes here also change At stake.");
+  expect((await box(banner)).height).toBe(36);
+  await expect(view(page).locator(".gc-prep-start")).toHaveCount(0);
+  await expect(rows(page).nth(2).locator('[data-tag="now"]')).toHaveText("now");
+  await expect(page.locator(".gc-primary")).toHaveCount(0);
+  await view(page).locator('select[name="prepMission"]').selectOption("pm");
+  await expect(banner).toContainText("Cold Lantern is in play.");
+  await expect(view(page).locator(".gc-prep-start")).toHaveAttribute(
+    "data-tooltip",
+    "Cold Lantern is still in play: wrap it up first"
+  );
+  await expect(page.locator(".gc-primary")).toHaveCount(0);
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  await shot(page, "prep-banner");
+  await banner.locator("button").click();
+  await expect(banner).toHaveText("Being played: changes here also change At stake.");
+});
+
+test("while the first mission guide holds it, Readiness is closed, says so, and nothing is filled", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } }, { guide: { shown: true, nextStep: 3, holdsReadiness: true } });
+  const readiness = view(page).locator(".gc-prep-readiness");
+  await expect(readiness.locator(".gc-section-title")).toHaveText(/^Readiness: \d more notes? after the guide$/);
+  expect(await readiness.evaluate(el => el.open)).toBe(false);
+  await expect(page.locator(".gc-primary")).toHaveCount(0);
+  await expect(view(page).locator("[data-guide-slot]")).toHaveCount(1);
+  await expect(view(page).locator('[data-guide-target="quickAdd"]')).toHaveCount(1);
+});
+
+test("a section the GC closed stays closed over a redraw; with no mission Prep offers Campaign and New mission", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  const readiness = view(page).locator(".gc-prep-readiness");
+  expect(await readiness.evaluate(el => el.open)).toBe(true);
+  await readiness.locator("summary").click();
+  await view(page).locator('[data-row-menu][data-key="a"]').click();
+  expect(await readiness.evaluate(el => el.open)).toBe(false);
+  await page.evaluate(() => {
+    globalThis.__world.records = {};
+    return globalThis.__app.render();
+  });
+  await expect(view(page)).toContainText("No mission chosen.");
+  await expect(view(page).locator("button")).toHaveText(["Go to Campaign", "New mission…"]);
+});
