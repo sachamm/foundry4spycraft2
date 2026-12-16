@@ -41,12 +41,17 @@ function endWorldNow(record) {
   };
 }
 
-/** Charge the exposure for critical objectives not completed, as today's End does, with its Undo note. */
-async function chargeCriticalExposure() {
+/**
+ * Charge the exposure for critical objectives not completed, as today's End does, with its Undo note. `same()` says
+ * whether the setting still holds the mission just ended: checked before the rows are saved, and if it moved on,
+ * the charges made here are taken back and nothing is recorded against the other mission.
+ */
+async function chargeCriticalExposure(same = () => true) {
   const record = getMission(),
     { dueFor } = criticalExposure(record),
     team = teamActors(record),
-    recorded = [];
+    recorded = [],
+    charged = [];
   await withUndo(
     team,
     loc`Critical objectives: exposure charged`,
@@ -56,6 +61,7 @@ async function chargeCriticalExposure() {
           due = dueFor(actor.id);
         if (!due.length) continue;
         const total = due.reduce((sum, entry) => sum + entry.penalty[currency], 0);
+        charged.push({ actor, path: `system.${currency}`, total });
         await actor.update({ [`system.${currency}`]: (actor.system[currency] ?? 0) + total });
         recorded.push({
           id: foundry.utils.randomID(),
@@ -66,6 +72,11 @@ async function chargeCriticalExposure() {
           criticalObjectives: due.map(({ objective }) => objective.id),
           at: Date.now()
         });
+      }
+      if (!same()) {
+        for (const { actor, path, total } of charged)
+          await actor.update({ [path]: (foundry.utils.getProperty(actor, path) ?? 0) - total });
+        throw new Refusal(loc`The mission in the setting changed after End. Exposure was not charged.`);
       }
       const saved = await missionOp("addInfractions", { rows: recorded });
       if (!saved.ok) throw new Refusal(saved.message ?? loc`The exposure rows could not be saved.`);
@@ -122,7 +133,10 @@ export async function endMissionDialog(app = null) {
   const after = criticalExposure(getMission());
   if (input.recordCritical === true && teamActors(getMission()).some(actor => after.dueFor(actor.id).length)) {
     if (!stillEnded()) return result;
-    await chargeCriticalExposure();
+    await chargeCriticalExposure(() => {
+      const now = getMission();
+      return settingJournalId() === endedJournal && (now?.periodKey ?? null) === endedPeriod && !now?.active;
+    });
   }
   const own = Number.isSafeInteger(choices.baseXP);
   await gcSay(

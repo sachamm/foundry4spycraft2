@@ -101,7 +101,8 @@ export async function postXPReportCard() {
  * (plan v18, 19.2). A card that names no mission cannot be matched, so it never settles.
  */
 function cardCurrent({ journalId = null, periodKey = null } = {}) {
-  if (!journalId) return false;
+  // Both are needed: a card with no period would settle under whatever period is running.
+  if (!journalId || !periodKey) return false;
   const journal = game.journal?.get(journalId),
     record = journal ? missionRecordOf(journal) : null;
   return (
@@ -131,16 +132,24 @@ function settledFor(actor, journalId) {
   return !!reward && !reward.reopened;
 }
 
-/** A button as the card stands now: out of date, settled, or ready to press. */
+/** Whether the GC marked the agent Won't settle for the card's mission (it stands until its Undo). */
+function waivedFor(actor, journalId) {
+  const record = journalId ? missionRecordOf(game.journal?.get(journalId)) : null;
+  return !!record?.settleWaived?.[actor?.id];
+}
+
+/** A button as the card stands now: out of date, settled, won't settle, or ready to press. */
 function drawButton(button, actor, report) {
   const current = cardCurrent(report),
-    settled = current && settledFor(actor, report.journalId);
+    settled = current && settledFor(actor, report.journalId),
+    waived = current && !settled && waivedFor(actor, report.journalId);
   button.dataset.label ??= button.textContent;
-  button.disabled = !current || settled;
+  button.disabled = !current || settled || waived;
   if (!current) button.textContent = OUT_OF_DATE();
   else if (settled) button.textContent = loc`${characterName(actor)}: settled`;
+  else if (waived) button.textContent = loc`${characterName(actor)}: won't settle`;
   else button.textContent = button.dataset.label;
-  return current && !settled;
+  return current && !settled && !waived;
 }
 
 /** The buttons on a rendered report card (the `renderChatMessageHTML` hook). */
@@ -191,6 +200,7 @@ registerRelay("missionSettle", {
     if (!missionsNextEnabled() || !cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
     const record = missionRecordOf(game.journal?.get(journalId));
     if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
+    if (record.settleWaived?.[actorId]) throw new Refusal(loc`The GC marked that agent Won't settle for this mission.`);
     settleFromCard(actorId, { journalId, periodKey }).catch(error => refuse(error?.message ?? String(error)));
     return { opened: true };
   }

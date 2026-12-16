@@ -132,7 +132,7 @@ function editBaseXp(event, target) {
 }
 
 /**
- * Settle again… for an agent who settled at other figures: their settlement is reopened and today's prompt opens on
+ * Settle again… for an agent who settled at other figures: today's prompt opens on
  * the mission's figures, paying the difference (more or less) once the GC confirms. Cancelled, nothing changes.
  */
 async function settleAgain(event, target) {
@@ -141,16 +141,18 @@ async function settleAgain(event, target) {
     key = rewardKey(settlementPeriod(record, runningPeriod()));
   const before = actor?.system?.missionXPRewards?.[key];
   if (!before) return refuse(loc`That agent has no settlement for this mission.`);
+  const journalId = settingJournalId();
+  // The settlement is replaced by its settlementId when the GC confirms; nothing is reopened before, so a cancelled
+  // or lost prompt leaves it as it was.
+  if (journalId && before.settlementId) return settleLate(journalId, actor.id, { resettle: before.settlementId });
+  // A mission from before journals (or a settlement without an id) reopens it first, as Resume would.
   const path = `system.missionXPRewards.${key}.reopened`;
   await actor.update({ [path]: true });
   let result = null;
-  const journalId = settingJournalId();
   try {
-    result = journalId ? await settleLate(journalId, actor.id) : await actor.settleMissionXP();
+    result = await (journalId ? settleLate(journalId, actor.id) : actor.settleMissionXP());
   } finally {
-    // Cancelled or failed: close it again, but only the reward reopened here (a Resume meanwhile keeps its own).
-    // A Resume of this mission meanwhile (active again, or another period) reopened it for good: it is left open.
-    // The mission is read from its own journal, so one filed since (and the next started) still closes it again.
+    // Cancelled or failed: close it again, unless a Resume of this mission meanwhile reopened it for good.
     const reward = actor.system?.missionXPRewards?.[key],
       now = journalId ? missionRecordOf(game.journal?.get(journalId)) : getMission(),
       unchanged = !!now && missionState(now) !== "active" && rewardKey(settlementPeriod(now, runningPeriod())) === key;

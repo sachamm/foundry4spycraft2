@@ -46,8 +46,10 @@ const missionOf = journalId => {
   return record ? { journal, record } : null;
 };
 
+const WAIVED = actor => loc`${characterName(actor)} won't settle XP for this mission. Undo that first.`;
+
 /** Settle an agent's XP for a mission that may no longer be the one running, under that mission's own period. */
-export async function settleLate(journalId, actorId) {
+export async function settleLate(journalId, actorId, { resettle = null } = {}) {
   const mission = missionOf(journalId),
     actor = game.actors?.get(actorId);
   if (!mission || !actor) return refuse(loc`That mission or agent no longer exists.`);
@@ -64,16 +66,22 @@ export async function settleLate(journalId, actorId) {
   };
   const { record } = mission,
     periodKey = settlementPeriod(record, runningPeriod());
+  if (record.settleWaived?.[actorId]) return refuse(WAIVED(actor));
   return actor.settleMissionXP({
     settlement: {
       periodKey,
+      ...(resettle ? { resettle } : {}),
       ...figuresOf(record),
       // Read again at confirmation: a mission resumed meanwhile, or its journal reused for another period, no
       // longer settles (null refuses).
       read: () => {
         const now = missionOf(journalId)?.record;
+        // Won't settle stands until its Undo: a waiver made while the prompt was open refuses too.
         const settles =
-          now && ["ended", "filed"].includes(missionState(now)) && settlementPeriod(now, runningPeriod()) === periodKey;
+          now &&
+          !now.settleWaived?.[actorId] &&
+          ["ended", "filed"].includes(missionState(now)) &&
+          settlementPeriod(now, runningPeriod()) === periodKey;
         return settles ? figuresOf(now) : null;
       }
     }
