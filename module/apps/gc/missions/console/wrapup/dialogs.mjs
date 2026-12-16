@@ -43,46 +43,64 @@ function endWorldNow(record) {
 
 /**
  * Charge the exposure for critical objectives not completed, as today's End does, with its Undo note. `same()` says
- * whether the setting still holds the mission just ended: checked before the rows are saved, and if it moved on,
- * the charges made here are taken back and nothing is recorded against the other mission.
+ * whether the setting still holds the mission just ended. Every deduction is matched by a row the mission accepted:
+ * if the mission moved on, the save fails or throws, or the op turns a row away (another GC charged it, or ticked
+ * its objective done meanwhile), that agent's deduction is taken back.
  */
 async function chargeCriticalExposure(same = () => true) {
   const record = getMission(),
     { dueFor } = criticalExposure(record),
     team = teamActors(record),
     recorded = [],
-    charged = [];
+    charged = new Map(),
+    accepted = new Set();
+  const takeBack = async ids => {
+    for (const id of ids) {
+      const entry = charged.get(id);
+      if (!entry) continue;
+      charged.delete(id);
+      await entry.actor.update({
+        [entry.path]: (foundry.utils.getProperty(entry.actor, entry.path) ?? 0) - entry.total
+      });
+    }
+  };
   await withUndo(
     team,
     loc`Critical objectives: exposure charged`,
     async () => {
-      for (const actor of team) {
-        const currency = actor.system.affiliationType === "freelance" ? "netWorth" : "reputation",
-          due = dueFor(actor.id);
-        if (!due.length) continue;
-        const total = due.reduce((sum, entry) => sum + entry.penalty[currency], 0);
-        charged.push({ actor, path: `system.${currency}`, total });
-        await actor.update({ [`system.${currency}`]: (actor.system[currency] ?? 0) + total });
-        recorded.push({
-          id: foundry.utils.randomID(),
-          actor: actor.id,
-          name: loc`Critical objectives not completed`,
-          currency,
-          penalty: total,
-          criticalObjectives: due.map(({ objective }) => objective.id),
-          at: Date.now()
-        });
+      try {
+        for (const actor of team) {
+          const currency = actor.system.affiliationType === "freelance" ? "netWorth" : "reputation",
+            due = dueFor(actor.id);
+          if (!due.length) continue;
+          const total = due.reduce((sum, entry) => sum + entry.penalty[currency], 0),
+            id = foundry.utils.randomID();
+          await actor.update({ [`system.${currency}`]: (actor.system[currency] ?? 0) + total });
+          // Known only once written, so a failed update is never taken back.
+          charged.set(id, { actor, path: `system.${currency}`, total });
+          recorded.push({
+            id,
+            actor: actor.id,
+            name: loc`Critical objectives not completed`,
+            currency,
+            penalty: total,
+            criticalObjectives: due.map(({ objective }) => objective.id),
+            at: Date.now()
+          });
+        }
+        if (!same()) throw new Refusal(loc`The mission in the setting changed after End. Exposure was not charged.`);
+        const saved = await missionOp("addInfractions", { rows: recorded });
+        if (!saved.ok) throw new Refusal(saved.message ?? loc`The exposure rows could not be saved.`);
+        for (const id of saved.result?.accepted ?? []) accepted.add(id);
+        // Rows the mission turned away are not charged.
+        await takeBack(recorded.map(row => row.id).filter(id => !accepted.has(id)));
+      } catch (error) {
+        await takeBack([...charged.keys()].filter(id => !accepted.has(id)));
+        throw error;
       }
-      if (!same()) {
-        for (const { actor, path, total } of charged)
-          await actor.update({ [path]: (foundry.utils.getProperty(actor, path) ?? 0) - total });
-        throw new Refusal(loc`The mission in the setting changed after End. Exposure was not charged.`);
-      }
-      const saved = await missionOp("addInfractions", { rows: recorded });
-      if (!saved.ok) throw new Refusal(saved.message ?? loc`The exposure rows could not be saved.`);
     },
     // Undo takes the exposure rows off too, so a later End mission can record them again.
-    () => ({ addedInfractions: { period: missionEpoch(), ids: recorded.map(entry => entry.id) } })
+    () => ({ addedInfractions: { period: missionEpoch(), ids: [...accepted] } })
   );
 }
 
@@ -136,10 +154,11 @@ export async function endMissionDialog(app = null) {
   const after = criticalExposure(getMission());
   if (input.recordCritical === true && teamActors(getMission()).some(actor => after.dueFor(actor.id).length)) {
     if (!stillEnded()) return result;
+    // A charge refused is said, and the End goes on: the mission has ended whatever the charge did.
     await chargeCriticalExposure(() => {
       const now = getMission();
       return settingJournalId() === endedJournal && (now?.periodKey ?? null) === endedPeriod && !now?.active;
-    });
+    }).catch(error => refuse(error?.message ?? String(error)));
   }
   const own = Number.isSafeInteger(choices.baseXP);
   await gcSay(

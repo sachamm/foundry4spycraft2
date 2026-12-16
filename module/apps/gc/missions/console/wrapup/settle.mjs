@@ -67,6 +67,8 @@ export async function settleLate(journalId, actorId, { resettle = null } = {}) {
   const { record } = mission,
     periodKey = settlementPeriod(record, runningPeriod());
   if (record.settleWaived?.[actorId]) return refuse(WAIVED(actor));
+  if (!["ended", "filed"].includes(missionState(record)))
+    return refuse(loc`That mission is in play again: agents settle once it has ended.`);
   return actor.settleMissionXP({
     settlement: {
       periodKey,

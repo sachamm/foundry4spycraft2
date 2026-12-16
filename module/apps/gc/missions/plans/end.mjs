@@ -515,10 +515,11 @@ export const END_OPS = Object.freeze({
           const due = new Set(exposure.dueFor(row.actor).map(({ objective }) => objective.id));
           return objectives.every(id => due.has(id));
         });
-      if (!fresh.length) return { result: { changed: false } };
+      // `accepted`: the ids of the rows kept, so the caller takes back the deductions of any turned away.
+      if (!fresh.length) return { result: { changed: false, accepted: [] } };
       return {
         record: withFigures(record, { infractions: [...(record.infractions ?? []), ...fresh] }),
-        result: { changed: true }
+        result: { changed: true, accepted: fresh.map(row => row.id) }
       };
     }
   },
@@ -541,8 +542,11 @@ export const END_OPS = Object.freeze({
    */
   setScenesOverride: {
     writes: ["mission"],
-    apply(current, { list, key, value = null } = {}) {
+    apply(current, { list, key, value = null, periodKey } = {}) {
       const record = inSetting(current);
+      // `periodKey`, when sent: the mission the dialog was opened on (a copy started since keeps the row keys).
+      if (periodKey !== undefined && (record.periodKey ?? null) !== periodKey)
+        throw new Refusal(loc`The mission in the setting changed since that was opened. Open it again.`);
       if (!["objectives", "antagonists"].includes(list) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
         throw new Refusal(loc`That row is gone.`);
       if (value !== null && !(Number.isSafeInteger(value) && value >= 0 && value <= 1000))

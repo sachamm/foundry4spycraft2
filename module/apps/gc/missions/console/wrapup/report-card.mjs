@@ -71,7 +71,11 @@ export async function postXPReportCard() {
     // Ended with no Threat Level kept: null, so each agent's line uses that agent's level, as settling does.
     tl = over
       ? (figures.threatLevel ?? mission.threatLevel ?? null)
-      : (mission.threatLevel ?? threatLevel(mission, []).value),
+      : (mission.threatLevel ??
+        threatLevel(
+          mission,
+          teamActors(mission).map(actor => actor.system?.level)
+        ).value),
     // An ended mission reports the figures every agent settles on; an active one, what it reads now.
     baseXP = over && Number.isSafeInteger(figures.baseXP) ? figures.baseXP : xp.total,
     team = teamActors(mission);
@@ -90,7 +94,7 @@ export async function postXPReportCard() {
     standing: missionStanding(mission),
     // Settling waits for End, as Wrap-up's own buttons do.
     // A mission from before journals has no id to settle by: its card carries no buttons.
-    agents: over && journalId ? team.map(actor => ({ id: actor.id, name: characterName(actor) })) : []
+    agents: over && journalId && periodKey ? team.map(actor => ({ id: actor.id, name: characterName(actor) })) : []
   });
   // Shown to the table: the players settle from it.
   await ChatMessage.create({
@@ -208,6 +212,7 @@ registerRelay("missionSettle", {
     const record = missionRecordOf(game.journal?.get(journalId));
     if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
     if (record.settleWaived?.[actorId]) throw new Refusal(loc`The GC marked that agent Won't settle for this mission.`);
+    if (settledFor(actor, journalId)) throw new Refusal(loc`This mission’s XP was already settled.`);
     settleFromCard(actorId, { journalId, periodKey }).catch(error => refuse(error?.message ?? String(error)));
     return { opened: true };
   }

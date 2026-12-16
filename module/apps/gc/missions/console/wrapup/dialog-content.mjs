@@ -62,7 +62,7 @@ export function endDialogContent(plan, { critical = "", reportPosted = false, fi
       `<fieldset class="gc-wrapup-group"><legend>${esc(loc`Ending: ${closing.label}`)}</legend>${
         closing.intel
           ? ""
-          : `${tick("counted", esc(closing.countLabel), { on: plan.counted, first: true })}<ul class="gc-wrapup-list" data-counted-list${plan.counted ? "" : " hidden"}>${rows}</ul>`
+          : `${tick("counted", esc(closing.countLabel), { on: plan.counted, first: !done.length })}<ul class="gc-wrapup-list" data-counted-list${plan.counted ? "" : " hidden"}>${rows}</ul>`
       }</fieldset>`
     );
   }
@@ -130,12 +130,13 @@ export function endChoices(plan, input = {}) {
       plan.dramatic.map((row, index) => [row.id, input[`dram-${index}`] === "bypassed" ? "bypassed" : "none"])
     ),
     ignored: Object.fromEntries(plan.missionWide.map((row, index) => [row.id, input[`ign-${index}`] === true])),
+    // Every Done answer shown is sent, changed or not: what the GC sees ticked is what End saves, also when a
+    // closing-row choice above would have set it otherwise.
     done: Object.fromEntries(
       (plan.done ?? [])
-        .filter((row, index) => `done-${index}` in input)
-        .map(row => [row.id, input[`done-${plan.done.indexOf(row)}`] === true, row.done])
-        .filter(([, ticked, was]) => ticked !== was)
-        .map(([id, ticked]) => [id, ticked])
+        .map((row, index) => [row.id, `done-${index}`])
+        .filter(([, name]) => name in input)
+        .map(([id, name]) => [id, input[name] === true])
     ),
     ...(plan.narrated && blankless(input.scenesPlayed) !== null ? { scenesPlayed: blankless(input.scenesPlayed) } : {}),
     ...(blankless(input.baseXP) !== null ? { baseXP: blankless(input.baseXP) } : {})

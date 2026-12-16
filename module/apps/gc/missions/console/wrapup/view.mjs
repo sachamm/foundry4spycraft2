@@ -14,6 +14,7 @@ import { gcSay } from "../../../ui.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
+import { rowKey } from "../../counts.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
 import { rulesBaseXP } from "../../plans/end.mjs";
 import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
@@ -209,7 +210,9 @@ async function resumeMission() {
 /** The GC's own story-scene count for an objective or an antagonist ("2 story scenes (set by GC)"). */
 async function setScenesOverride(event, target) {
   const { list, key } = target.dataset,
-    entry = (getMission()[list] ?? []).find(row => (row.key ?? row.id) === key);
+    opened = getMission(),
+    journalId = settingJournalId(),
+    entry = (opened[list] ?? []).find(row => rowKey(row) === key);
   if (!entry) return refuse(loc`That row is gone.`);
   const input = await formDialog({
     title: loc`Story scenes counted: ${entry.name || ""}`,
@@ -226,7 +229,9 @@ async function setScenesOverride(event, target) {
     ok: loc`Set the count`
   });
   if (!input) return null;
-  return run("setScenesOverride", { list, key, value: Number(input.value) });
+  if (settingJournalId() !== journalId)
+    return refuse(loc`The mission in the setting changed since that was opened. Open it again.`);
+  return run("setScenesOverride", { list, key, value: Number(input.value), periodKey: opened.periodKey ?? null });
 }
 
 /** "journalId:actorId" on a late line's button (Prep's banner, Campaign's row). */
@@ -282,7 +287,11 @@ registerConsoleView("wrapup", {
       return journalId ? settleLate(journalId, target.dataset.key) : actor?.settleMissionXP();
     },
     wontSettle: (event, target) => wontSettle(settingJournalId(), target.dataset.key),
-    undoWontSettle: (event, target) => run("undoWontSettle", { actorId: target.dataset.key }),
+    undoWontSettle: (event, target) =>
+      run("undoWontSettle", {
+        ...(settingJournalId() ? { journalId: settingJournalId() } : {}),
+        actorId: target.dataset.key
+      }),
     settleLate: (event, target) => settleLate(lateKey(target).journalId, lateKey(target).actorId),
     wontSettleLate: (event, target) => wontSettle(lateKey(target).journalId, lateKey(target).actorId),
     forgetNextStart: () => forgetWaitingStart(),

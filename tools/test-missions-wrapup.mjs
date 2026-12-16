@@ -366,10 +366,14 @@ test("the End dialog's quick path: what happened, a narrated count, the GC's own
   // A played mission counts its story scenes from the plan: no typed count.
   assert.equal(html.includes('name="scenesPlayed"'), false);
   assert.equal(endDialogContent(plan, { reportPosted: true }).includes('name="postReport" checked'), false);
-  // Only a changed tick is sent; a blank base XP is the rules' figure.
+  // Every Done answer shown is sent, so what the GC sees ticked is saved; a blank base XP is the rules' figure.
   const ticks = Object.fromEntries(plan.done.map((row, index) => [`done-${index}`, row.done]));
   const choices = endChoices(plan, { ...ticks, "done-1": true, baseXP: null });
-  assert.deepEqual(choices.done, { "objectives:o2": true });
+  assert.deepEqual(
+    choices.done,
+    Object.fromEntries(plan.done.map((row, index) => [row.id, index === 1 ? true : row.done]))
+  );
+  assert.equal(choices.done["objectives:o2"], true);
   assert.equal("baseXP" in choices, false);
   assert.equal(endChoices(plan, { baseXP: 900 }).baseXP, 900);
 
