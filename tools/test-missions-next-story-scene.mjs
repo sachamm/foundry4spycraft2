@@ -357,7 +357,7 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
     ["storyScenePeriod", "storySceneDramatic", "storySceneUndoNote"]
   );
   // The payment is named for the step, as its Undo note is: one receipt however often the step runs.
-  assert.deepEqual(steps[1].args, { cost: 4, stamp: steps[2].args.stamp });
+  assert.deepEqual(steps[1].args, { cost: 4, stamp: steps[2].args.stamp, session: null });
   assert.throws(() => nextStorySceneChanges({ ...current, gcDice: 3 }, args), /no longer has the action dice/);
   // A planned dramatic story scene costs nothing, whatever the dialog sent.
   const planned = nextStorySceneChanges(current, { ...args, next: { id: "a3" } }).pending.then;
