@@ -12,6 +12,8 @@ The import brings the mission with it: **Operation Glass Wake — Session 1** ap
 
 Run the macro **Open Glass Wake in Prep**, linked from Start Here and found in the Macros tab, or pick the mission in Campaign. Review the plan in Prep and check its team against the agents your players took. At the table, press **Start mission…** and read the preview: Start fixes Threat Level 1 and sizes eight GC action dice for four agents at Caliber II. Then **Begin session…** with the players present. [gc-quickstart.md](gc-quickstart.md) covers the rest of the evening.
 
+A world that already ran the earlier **Glass Wake — Configure Mission** macro keeps that mission: at the update it becomes a Planned mission in the Campaign view, and an old copy of the macro run later does the same. Importing the adventure again adds the new Planned journal beside it.
+
 Imported documents have stable IDs distinct from the system's starter cast and blank sample maps. They retain the earlier standalone Glass Wake adventure's IDs so Foundry can identify a reimport. Reimporting can overwrite those previously imported documents after Foundry's warning; preserve campaign edits before accepting it. The built-in compendium is GM-only and is never automatically imported on world launch.
 
 ## Authoring and release packaging
