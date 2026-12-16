@@ -361,9 +361,7 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears, { typed =
       // meanwhile takes it in this one's place. Left by Tab or a click, the focus lands on its new place only after the
       // blur: that is waited for first, as on success.
       if (!refocus) await new Promise(resolve => setTimeout(resolve));
-      const figure = button.isConnected
-        ? button
-        : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
+      const figure = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
       if (figure && focusFree(wrap, figure)) figure.focus();
       throw error;
     }
@@ -406,10 +404,26 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears, { typed =
 
 const wired = new WeakMap();
 
+// Input types that take no typing (a tick, a button): focus on one is not typing somewhere else.
+const UNTYPED = new Set([
+  "checkbox",
+  "radio",
+  "button",
+  "submit",
+  "reset",
+  "hidden",
+  "image",
+  "file",
+  "range",
+  "color"
+]);
+
 /** Whether the focus is in a field the GC types into (a deferred opening must not take it). */
 function editing(doc) {
   const active = doc?.activeElement;
-  return !!active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName ?? ""));
+  if (!active) return false;
+  if (active.isContentEditable || /^(TEXTAREA|SELECT)$/.test(active.tagName ?? "")) return true;
+  return active.tagName === "INPUT" && !UNTYPED.has(active.type);
 }
 
 /**
@@ -448,38 +462,42 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       const ask = ++asks;
       if (waitingWrites.get(doc)?.size) {
         const others = [...busy.values()];
-        // Keys typed meanwhile, with the focus still on this figure (or on nothing), are the field's: what is typed
-        // (Backspace included), Enter to keep it once the field opens, Esc to drop the opening. A press or the focus
-        // anywhere else drops the opening too, as does a click on another figure.
+        // Keys typed meanwhile are the field's (the focus may sit on this figure, or wherever a redraw put it, but not
+        // in a field): what is typed (Backspace and Delete included), Enter to keep it once the field opens, Esc to
+        // drop the opening. Tab, a press anywhere but this figure, or a click on another figure drops it too; focus a
+        // redraw moves by itself does not.
         const early = { typed: "", edited: false, enter: false };
         let dropped = false;
-        const mine = () => {
-          const active = doc.activeElement;
-          return !dropped && ask === asks && (!active || active === doc.body || active === button);
-        };
         const grab = event => {
-          if (!mine() || early.enter || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+          if (dropped || ask !== asks || editing(doc) || event.ctrlKey || event.metaKey || event.altKey) return;
+          if (event.isComposing) return;
           const key = event.key;
-          if (key === "Escape") dropped = true;
-          else if (key === "Enter") early.enter = !event.repeat;
+          if (key === "Tab" || key === "Escape") {
+            dropped = true;
+            if (key === "Tab") return;
+          } else if (key === "Enter") early.enter = true;
+          else if (early.enter) return event.preventDefault();
           else if (key === "Backspace") early.typed = early.typed.slice(0, -1);
-          else if (key?.length === 1 && key !== " ") early.typed += key;
+          else if (key === "Delete") early.typed = "";
+          else if (key === " ") {
+            // Space would press the figure again; elsewhere it is not this figure's key.
+            if (!doc.activeElement?.matches?.("[data-value-button]")) return;
+          } else if (key?.length === 1) early.typed += key;
           else return;
-          if (key === "Backspace" || key.length === 1) early.edited = true;
+          if (key === "Backspace" || key === "Delete" || (key.length === 1 && key !== " ")) early.edited = true;
           event.preventDefault();
           event.stopPropagation();
         };
         const away = event => {
-          if (!button.contains(event.target)) dropped = true;
+          if (!controlNow(root, wrap, name, scope)?.contains(event.target) && !button.contains(event.target))
+            dropped = true;
         };
         doc.addEventListener("keydown", grab, true);
         doc.addEventListener("pointerdown", away, true);
-        doc.addEventListener("focusin", away, true);
         flushWrites(doc);
         return Promise.allSettled(others).then(() => {
           doc.removeEventListener("keydown", grab, true);
           doc.removeEventListener("pointerdown", away, true);
-          doc.removeEventListener("focusin", away, true);
           if (dropped || ask !== asks || editing(doc)) return;
           const now = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
           if (!now || busy.get(busyKey(scope, name))) return;

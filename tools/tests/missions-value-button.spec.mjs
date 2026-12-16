@@ -1123,3 +1123,31 @@ test("a right press that leaves the field never holds its save", async ({ page }
   });
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
 });
+
+test("clicking from one figure to another in a dialog whose redraw moves the focus still opens the second", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, two: true });
+  await page.evaluate(() => {
+    const form = document.querySelector("form");
+    const label = document.createElement("label");
+    label.className = "tick";
+    label.innerHTML = '<input type="checkbox" name="tick" data-sc2-first> Show the Briefing';
+    form.querySelector(".dialog-content").append(label);
+    // Redraw every figure on a change and put the focus back on the dialog's first control, as a re-render would.
+    form.addEventListener("change", event => {
+      if (event.target.type !== "hidden") return;
+      for (const wrap of form.querySelectorAll(".gc-value-wrap")) wrap.replaceWith(wrap.cloneNode(true));
+      form.querySelector("[data-sc2-first]").focus();
+    });
+  });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__form)).toMatchObject({ gcDice: "12", baseXp: "150" });
+});
