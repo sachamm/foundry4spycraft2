@@ -11,14 +11,14 @@ import { GC_DATA } from "../../rules/gc-tables.mjs";
 import {
   requireGC,
   getSceneState,
-  setSceneState,
   isDramaticScene,
   getMission,
-  updateMission,
   qualitiesInForce,
   teamActors,
-  missionEpoch
+  missionEpoch,
+  sceneEpoch
 } from "./state.mjs";
+import { todayWrite } from "./missions/today-writes.mjs";
 import { spendProfile, npcIsSpecial, damageSaveState, resetDamageTrack } from "./npc-play.mjs";
 import { antagonistRowFor, markAntagonistPromoted } from "./mission.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
@@ -318,15 +318,13 @@ export async function spendGCDice(input = {}) {
   try {
     switch (input.id) {
       case "dramaticScene":
-        await setSceneState({ dramatic: true, source: "spent" });
+        await todayWrite("setDramatic", { scene: sceneEpoch(), dramatic: true, source: "spent" });
         lines.push(
           loc`The scene is now dramatic: GC dice explode on 1 and maximum, opponents’ Initiative doubles (maximum 50), and up to 3 dice may boost one DC.`
         );
         break;
       case "campaignQuality":
-        await updateMission(mission => ({
-          qualities: [...(mission.qualities ?? []), { id: quality.id, scripted: false }]
-        }));
+        await todayWrite("addSpentQuality", { id: quality.id });
         lines.push(esc(quality.summary));
         break;
       case "promote":
@@ -453,7 +451,7 @@ async function spendTerminalPlayerDie(input) {
 /** Make the current scene dramatic without spending dice (scripted as a complication, p.435) or return it to standard. */
 export async function setDramaticScene(dramatic, { source = "scripted" } = {}) {
   requireGC();
-  await setSceneState({ dramatic: !!dramatic, source: dramatic ? source : null });
+  await todayWrite("setDramatic", { scene: sceneEpoch(), dramatic: !!dramatic, source });
   return getSceneState();
 }
 
@@ -627,8 +625,10 @@ export async function recordCaliberIncrease(caliber) {
     team,
     loc`Mission Caliber raised to ${roman}`,
     async () => {
+      // First, and only while the Caliber still reads what was asked about (another GC may have raised it
+      // meanwhile), so a refusal changes nothing.
+      await todayWrite("setCaliber", { caliber, expect: was });
       if (gained) await adjustGCDice(gained, `Mission Caliber increased to ${caliber}`);
-      await updateMission({ caliber });
       await Promise.all(team.map(actor => actor.update(reserveCaliberIncrease(actor.system, caliber))));
     },
     () => ({ missionCaliber: { was, now: caliber, gained, period: missionEpoch() } })

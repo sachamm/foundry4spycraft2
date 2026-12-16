@@ -748,7 +748,8 @@ async function undoRecord(message, record) {
   // A promotion's antagonist row goes back to what it was; the rest of the mission's list is left alone.
   // Only within the run of the mission that promoted: a later run keeps its own row as it is.
   if (record.antagonist?.id && game.user.isGM) {
-    const { getMission, updateMission, missionEpoch } = await import("./gc/state.mjs");
+    const { getMission, missionEpoch } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     const { id, entry: was, period, sceneId, play } = record.antagonist,
       mine = entry => entry.id === id;
     const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
@@ -768,68 +769,66 @@ async function undoRecord(message, record) {
           : loc`The NPC was put back, but a later mission has begun, so its antagonist row was left as it is.`
       );
     else if ((getMission().antagonists ?? []).some(mine))
-      await updateMission(now => ({
-        antagonists: was
-          ? now.antagonists.map(entry => (mine(entry) ? was : entry))
-          : now.antagonists.filter(entry => !mine(entry))
-      })).catch(error => ui.notifications.warn(loc`The antagonist list was not put back: ${error.message}`));
+      await todayWrite("restoreAntagonistRow", { id, was: was ?? null }).catch(error =>
+        ui.notifications.warn(loc`The antagonist list was not put back: ${error.message}`)
+      );
   }
   // A standing payout's paid marks go back to what they were, so those agents can be paid again.
   // Only within the mission that paid: once a later mission has begun, its own marks are left as they are.
   const standing = record.standingPaid;
   if (standing?.marks && Object.keys(standing.marks).length && game.user.isGM) {
-    const { updateMission, missionEpoch } = await import("./gc/state.mjs");
+    const { missionEpoch } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     if (standing.period !== missionEpoch())
       ui.notifications.warn(
         loc`The standing was given back, but a later mission has begun, so its paid marks were left as they are.`
       );
     else
-      await updateMission(now => {
-        const paid = { ...(now.standingPaid ?? {}) };
-        for (const [id, was] of Object.entries(standing.marks)) {
-          if (was) paid[id] = was;
-          else delete paid[id];
-        }
-        return { standingPaid: paid };
-      }).catch(error => ui.notifications.warn(loc`The standing paid marks were not put back: ${error.message}`));
+      await todayWrite("restoreStandingPaid", { marks: standing.marks }).catch(error =>
+        ui.notifications.warn(loc`The standing paid marks were not put back: ${error.message}`)
+      );
   }
   // Exposure rows the step added come off the mission record, within the mission that added them; rows added
   // before or since are kept.
   const added = record.addedInfractions;
   if (added?.ids?.length && game.user.isGM) {
-    const { updateMission, missionEpoch } = await import("./gc/state.mjs");
+    const { missionEpoch } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     if (added.period === missionEpoch())
-      await updateMission(now => ({
-        infractions: (now.infractions ?? []).filter(entry => !added.ids.includes(entry?.id))
-      })).catch(error => ui.notifications.warn(loc`The exposure rows were not taken off: ${error.message}`));
+      await todayWrite("removeInfractions", { ids: added.ids }).catch(error =>
+        ui.notifications.warn(loc`The exposure rows were not taken off: ${error.message}`)
+      );
   }
   // A row taken off the mission record goes back where it was, within the run of the mission that removed it.
   const row = record.missionRow;
   if (row?.list && row.entry && game.user.isGM) {
-    const { updateMission, missionEpoch } = await import("./gc/state.mjs");
-    const same = entry => (entry?.key ?? entry?.id) === row.key;
+    const { missionEpoch } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     if (row.period !== missionEpoch())
       ui.notifications.warn(loc`A later mission has begun, so the removed row was not put back.`);
     else
-      await updateMission(now => {
-        const rows = [...(now[row.list] ?? [])];
-        if (rows.some(same)) return {};
-        rows.splice(Math.min(Number(row.index) || 0, rows.length), 0, row.entry);
-        return { [row.list]: rows };
+      await todayWrite("restoreMissionRow", {
+        list: row.list,
+        key: row.key,
+        index: row.index,
+        entry: row.entry
       }).catch(error => ui.notifications.warn(loc`The mission row was not put back: ${error.message}`));
   }
   // A Caliber increase: the mission's Caliber goes back and the GC gives up the dice it brought, within the same run
   // and only while no later step has changed the Caliber again.
   const raised = record.missionCaliber;
   if (raised && game.user.isGM) {
-    const { getMission, updateMission, missionEpoch } = await import("./gc/state.mjs");
+    const { getMission, missionEpoch } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     if (raised.period !== missionEpoch() || getMission().caliber !== raised.now)
       ui.notifications.warn(loc`The mission Caliber has changed since, so it was left as it is.`);
     else {
-      await updateMission({ caliber: raised.was }).catch(error =>
-        ui.notifications.warn(loc`The mission Caliber was not put back: ${error.message}`)
+      // Written where the Caliber is checked again, so a raise made meanwhile keeps its dice too.
+      const back = await todayWrite("setCaliber", { caliber: raised.was, expect: raised.now }).then(
+        () => true,
+        error => (ui.notifications.warn(loc`The mission Caliber was not put back: ${error.message}`), false)
       );
-      if (raised.gained > 0) {
+      if (back && raised.gained > 0) {
         const { adjustGCDice } = await import("../services/gc-dice.mjs");
         await adjustGCDice(-raised.gained, loc`Undo: ${record.label}`).catch(error =>
           ui.notifications.warn(loc`The GC action dice were not taken back: ${error.message}`)
@@ -855,17 +854,18 @@ async function undoRecord(message, record) {
   const scene = record.nextScene;
   if (scene && game.user.isGM) {
     const { revertScenePeriod } = await import("../services/periods.mjs");
-    const { getMission, updateMission, missionEpoch } = await import("./gc/state.mjs");
+    const { getMission, missionEpoch } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     await revertScenePeriod(scene);
     if (scene.sceneState && scene.sceneState.scene === (scene.before?.scene ?? "initial"))
-      await game.settings
-        .set("spycraft2", "sceneState", scene.sceneState)
-        .catch(error => ui.notifications.warn(loc`The dramatic scene state was not put back: ${error.message}`));
+      await todayWrite("restoreSceneState", { sceneState: scene.sceneState }).catch(error =>
+        ui.notifications.warn(loc`The dramatic scene state was not put back: ${error.message}`)
+      );
     if (scene.counted) {
       if (scene.period !== missionEpoch())
         ui.notifications.warn(loc`A later mission has begun, so its scene count was left as it is.`);
       else if ((getMission().scenesPlayed ?? 0) > 0)
-        await updateMission(now => ({ scenesPlayed: Math.max(0, (now.scenesPlayed ?? 0) - 1) })).catch(error =>
+        await todayWrite("undoSceneCount").catch(error =>
           ui.notifications.warn(loc`The scene count was not put back: ${error.message}`)
         );
     }
@@ -911,13 +911,14 @@ async function undoRecord(message, record) {
   }
   // A DC boost counted against its check in this scene is taken off that check's count; other checks are left alone.
   if (record.dcBoost?.key && game.user.isGM) {
-    const { getSceneState, setSceneState } = await import("./gc/state.mjs");
+    const { getSceneState } = await import("./gc/state.mjs");
+    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
     const scene = getSceneState(),
       counted = scene.dcBoostsByCheck?.[record.dcBoost.key];
     if (scene.scene === record.dcBoost.scene && counted?.count > 0)
-      await setSceneState({
-        dcBoostsByCheck: { ...scene.dcBoostsByCheck, [record.dcBoost.key]: { ...counted, count: counted.count - 1 } }
-      }).catch(error => ui.notifications.warn(loc`The DC boost count was not put back: ${error.message}`));
+      await todayWrite("undoDcBoost", { scene: record.dcBoost.scene, key: record.dcBoost.key }).catch(error =>
+        ui.notifications.warn(loc`The DC boost count was not put back: ${error.message}`)
+      );
   }
   // A step that marked a card done (First Aid applied, a grapple settled) can be taken on that card again.
   for (const mark of record.cardMarks ?? []) {
