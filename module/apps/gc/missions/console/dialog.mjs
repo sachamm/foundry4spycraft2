@@ -73,7 +73,13 @@ export function wireConsoleDialog(element, deliberate = null) {
   // figure (`detail.name`): a later write of the same figure that succeeds clears its failure.
   const pending = new Set(),
     failed = new Set();
-  let waiting = false;
+  let waiting = false,
+    reopened = false;
+  // A figure opened while a confirm waits means the GC is still editing: that confirm is dropped (it never keeps half a
+  // figure), and the GC confirms again once done. A new confirm request takes it back up.
+  element.addEventListener("focusin", event => {
+    if (waiting && event.target?.matches?.("[data-sc2-enter-own]")) reopened = true;
+  });
   element.addEventListener("sc2-commit", event => {
     const write = event.detail?.write;
     if (!write?.then) return;
@@ -107,15 +113,15 @@ export function wireConsoleDialog(element, deliberate = null) {
   const confirmAfterWrites = async () => {
     if (waiting) return;
     waiting = true;
+    reopened = false;
     try {
-      // A figure the GC opened while this waited is kept too (its blur announces its write), then waited for.
-      for (;;) {
-        while (pending.size) await Promise.allSettled([...pending]);
-        keepOpenFigure();
-        if (!pending.size) break;
-      }
+      while (pending.size) await Promise.allSettled([...pending]);
     } finally {
       waiting = false;
+    }
+    if (reopened) {
+      reopened = false;
+      return say(loc`A figure is being typed: confirm again once it is set.`);
     }
     if (failed.size) {
       failed.clear();
@@ -130,6 +136,8 @@ export function wireConsoleDialog(element, deliberate = null) {
       if (confirmed || !button?.contains(event.target)) return;
       // A click with no mousedown first (a script, an access key, assistive technology) has not blurred the field.
       keepOpenFigure();
+      // Asked again while waiting: the figure opened meanwhile has just been kept, so this confirm stands.
+      reopened = false;
       if (!held()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -148,6 +156,7 @@ export function wireConsoleDialog(element, deliberate = null) {
         event.stopPropagation();
         // A figure being typed in place is kept first (its blur commits it), and the confirm waits for the writes.
         event.target?.closest?.("[data-sc2-enter-own]")?.blur?.();
+        reopened = false;
         if (!held()) return press();
         confirmAfterWrites();
         return;

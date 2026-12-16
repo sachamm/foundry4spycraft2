@@ -56,15 +56,16 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       });
       form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
       wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
-      // `slow`: the write lands a while later and only then fills the hidden field the confirm reads.
+      // `slow`: the write lands a while later and only then fills the hidden field the confirm reads: the field of the
+      // control it was given (a view drawn again meanwhile gets the saved figure from the value button itself).
       // `slow: "fail"`: the write is refused at once.
-      const later = (name, value) =>
+      const later = (name, value, control) =>
         slow === "fail" || (slow === "failOnce" && !globalThis.__failedOnce++)
           ? Promise.reject(new TypeError("broken"))
           : new Promise(resolve =>
               setTimeout(() => {
                 globalThis.__calls.push(value === null ? ["clear", name] : ["set", name, value]);
-                dialog.querySelector(`input[type="hidden"][name="${name}"]`).value =
+                control.querySelector(`input[type="hidden"][name="${name}"]`).value =
                   value === null ? "" : String(value);
                 resolve();
               }, 150)
@@ -78,7 +79,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       wireValueButtons(
         dialog,
         slow
-          ? { onSet: later, onClear: name => later(name, null) }
+          ? { onSet: later, onClear: (name, control) => later(name, null, control) }
           : callbacks
             ? {
                 onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
@@ -271,7 +272,7 @@ test("Tab from a set figure to its Clear keeps the focus on Clear after the save
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 11]]);
 });
 
-test("a slow save does not take the focus from another figure being typed, and a confirm keeps that figure too", async ({
+test("a slow save does not take the focus from another figure being typed; a confirm waiting while a figure is opened is dropped", async ({
   page
 }) => {
   const dialog = await open(page, { callbacks: false, slow: true, two: true });
@@ -291,8 +292,18 @@ test("a slow save does not take the focus from another figure being typed, and a
   await dialog.locator('button.gc-value[data-name="gcDice"]').click();
   await page.keyboard.type("13");
   await dialog.locator('button[data-action="ok"]').click();
+  // The GC opens another figure while that confirm waits: the confirm is dropped, never keeping half a figure.
   await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("175");
+  await page.keyboard.type("1");
+  await expect(dialog.locator('[data-value-for="gcDice"]')).not.toHaveAttribute("aria-busy", "true");
+  await expect(dialog.locator(".gc-dialog-status")).toHaveText(
+    "A figure is being typed: confirm again once it is set."
+  );
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.type("75");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  // Confirmed again: the figure open is kept and waited for.
+  await page.keyboard.press("Control+Enter");
   await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 3000 }).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "13", baseXp: "175" });
 });
@@ -454,5 +465,27 @@ test("a save that lands after the view moved on to another mission leaves that m
   await page.waitForTimeout(50);
   await expect(dialog.locator("button.gc-value")).toHaveText("3");
   await expect(dialog.locator(".gc-value-wrap")).toHaveAttribute("data-value-scope", "other");
+  await expect(dialog.locator(".gc-value-set")).toHaveCount(0);
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+});
+
+test("a save that lands after the view changed the same control in place for another mission leaves it alone", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // The view keeps the control and changes it for another mission (its scope and figure).
+  await page.evaluate(() => {
+    const wrap = document.querySelector(".gc-value-wrap"),
+      button = wrap.querySelector("button.gc-value");
+    wrap.dataset.valueScope = "other";
+    Object.assign(button.dataset, { value: "3", rule: "3" });
+    button.textContent = "3";
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(50);
+  await expect(dialog.locator("button.gc-value")).toHaveText("3");
   await expect(dialog.locator(".gc-value-set")).toHaveCount(0);
 });

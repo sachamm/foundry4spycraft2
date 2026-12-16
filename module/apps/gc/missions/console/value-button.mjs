@@ -198,24 +198,25 @@ function drawnOf(wrap) {
   };
 }
 
-/** The control of figure `name` now: `wrap` itself, or the one a redraw of the view put in its place for `scope`. */
+/**
+ * The control of figure `name` now for `scope`: `wrap` itself, or the one a redraw of the view put in its place. Either
+ * must still be this figure's (same name and scope): a view may also change a control in place for another mission.
+ */
 function controlNow(root, wrap, name, scope) {
-  if (wrap?.isConnected) return wrap;
   const key = globalThis.CSS?.escape ? CSS.escape(name) : String(name).replaceAll('"', '\\"');
-  const now = root?.querySelector?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? null;
-  return now && drawnOf(now).scope === scope ? now : null;
+  const now = wrap?.isConnected ? wrap : (root?.querySelector?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? null);
+  return now && now.dataset.valueFor === name && drawnOf(now).scope === scope ? now : null;
 }
 
 /**
  * After a save of `value` (`null`: the rule's figure), the control shows it and its figure button is returned. The
- * control is `wrap`, or the one a redraw put in its place: drawn again if it still shows what the GC began from
- * (`drawn`), taken as it is if the redraw already shows the saved figure, and left alone otherwise (the view moved on
- * to another mission, or drew a newer figure).
+ * control is `wrap`, or the one a redraw put in its place (either checked: a view may also change one in place). It
+ * is drawn again if it still shows what the GC began from (`drawn`), taken as it is if it already shows the saved
+ * figure, and left alone otherwise (the view moved on to another mission, or drew a newer figure).
  */
 function showSaved(root, wrap, name, drawn, value) {
   const now = controlNow(root, wrap, name, drawn.scope);
   if (!now) return null;
-  if (now === wrap) return redrawControl(now, value);
   const seen = drawnOf(now),
     set = Boolean(now.querySelector(".gc-value-set"));
   if (seen.value === drawn.value && seen.rule === drawn.rule) return redrawControl(now, value);
