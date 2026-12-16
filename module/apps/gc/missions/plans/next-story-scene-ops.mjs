@@ -194,25 +194,28 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
     now.sceneSequence === before.sceneSequence + 1
   )
     periodAfter = now.scene ?? null;
-  // A newer period someone else started keeps its own scene state (its dramatic scene, its DC boosts).
-  if (periodAfter !== null)
-    await tools.world.setSetting("sceneState", {
-      dramatic: false,
-      source: null,
-      ...sceneState,
-      dcBoosts: 0,
-      scene: String(periods().scene ?? "initial")
-    });
+  // A newer period someone else started keeps its own scene state (its dramatic scene, its DC boosts); it only
+  // learns which story scene is being played, so Play follows the record this operation already wrote.
+  await tools.world.setSetting(
+    "sceneState",
+    periodAfter !== null
+      ? { dramatic: false, source: null, ...sceneState, dcBoosts: 0, scene: String(periods().scene ?? "initial") }
+      : { ...getSceneState(), storySceneId: sceneState?.storySceneId ?? null }
+  );
   await tools.patchPending({
     notes: { ...(tools.read().setting.pending?.notes ?? {}), period: true, periodAfter }
   });
 });
 registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
+  // Done once: a repair after a later step failed must not write the old scene state over a GC's changes since.
+  const pending = tools.read().setting.pending;
+  if (pending?.notes?.reverted) return;
   const now = String(periods().scene ?? "initial");
   if (period?.after && now === String(period.after)) await revertScenePeriod(period);
   // A newer period someone else started keeps its own scene state.
   else if (now !== String(period?.before?.scene ?? "initial")) return;
   await tools.world.setSetting("sceneState", sceneState ?? {});
+  await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), reverted: true } });
 });
 registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tools) => {
   const map = game.scenes?.get(sceneId);

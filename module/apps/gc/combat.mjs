@@ -12,7 +12,7 @@ import { esc } from "../../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
-import { getMission, teamActors } from "./state.mjs";
+import { getMission, missionEpoch, teamActors } from "./state.mjs";
 import {
   FLUID_EVENTS,
   fluidModifier,
@@ -2241,7 +2241,8 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
   if (!ok) return null;
   const unrecorded = unrecordedOpposition(fight);
   // The story scene the fight was in, read before the offer below: another GC may begin the next one meanwhile.
-  const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null;
+  const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null,
+    foughtInRun = missionEpoch();
   await fight.delete();
   ui.notifications.info(
     rounds > 0
@@ -2273,7 +2274,12 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
       no: { label: loc`Not now` },
       rejectClose: false
     });
-    const picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
+    let picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
+    // Another mission started (or this one ran again) while the offer was open: its list is not the fight's.
+    if (picked.length && missionEpoch() !== foughtInRun) {
+      ui.notifications.warn(loc`The mission changed while this was open, so nothing was added to mission XP.`);
+      picked = [];
+    }
     // An NPC unticked in a confirmed offer is not offered again this session; "Not now" or a closed dialog asks
     // again after the next fight.
     if (Array.isArray(chosen))
