@@ -62,14 +62,19 @@ export async function settleLate(journalId, actorId) {
         : null
     };
   };
-  const { record } = mission;
+  const { record } = mission,
+    periodKey = settlementPeriod(record, runningPeriod());
   return actor.settleMissionXP({
     settlement: {
-      periodKey: settlementPeriod(record, runningPeriod()),
+      periodKey,
       ...figuresOf(record),
+      // Read again at confirmation: a mission resumed meanwhile, or its journal reused for another period, no
+      // longer settles (null refuses).
       read: () => {
         const now = missionOf(journalId)?.record;
-        return now ? figuresOf(now) : null;
+        const settles =
+          now && ["ended", "filed"].includes(missionState(now)) && settlementPeriod(now, runningPeriod()) === periodKey;
+        return settles ? figuresOf(now) : null;
       }
     }
   });

@@ -17,7 +17,7 @@ import { missionState } from "../../record.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
 import { rulesBaseXP } from "../../plans/end.mjs";
 import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
-import { consoleAction, registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
 import { endMissionDialog, fileMissionDialog, fileStrayDialog, setFileHost } from "./dialogs.mjs";
@@ -26,6 +26,9 @@ import { wrapupModel } from "./model.mjs";
 import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
 import { owedMissions, settleLate, standingOf, wontSettle } from "./settle.mjs";
+import { openAllAtStake } from "../play/dialogs.mjs";
+import { stakeRowsHtml } from "../play/play.mjs";
+import { allAtStake } from "../play/play-view.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
@@ -76,24 +79,36 @@ function settledAgents(record = getMission()) {
 /**
  * The base XP value button (plan v18, 19.1): it turns into a number field in place, focused and selected. Enter or
  * leaving the field writes the GC's own figure; Esc puts the button back unchanged. A blank field writes nothing.
+ * The action ends only when the field closes: the shell redraws the console after every action, and a redraw before
+ * that would take the field away as soon as it opened.
  */
 function editBaseXp(event, target) {
   if (!target?.isConnected) return null;
+  let closed;
+  const ended = new Promise(resolve => (closed = resolve));
   const input = target.ownerDocument.createElement("input");
   Object.assign(input, { type: "number", min: 0, step: 1, value: target.dataset.value ?? "" });
   input.className = "gc-value-input";
   input.setAttribute("aria-label", loc`Base XP`);
   let done = false;
-  const finish = async write => {
-    if (done) return;
-    done = true;
+  const save = async write => {
     const text = input.value.trim();
     input.replaceWith(target);
     target.focus();
-    if (!write || text === "" || Number(text) === Number(target.dataset.value)) return;
+    if (!write || text === "" || Number(text) === Number(target.dataset.value)) return null;
     const value = Number(text);
     if (!Number.isSafeInteger(value) || value < 0) return refuse(loc`Enter a whole number of base XP, 0 or more.`);
-    await run("setBaseXp", { value });
+    return run("setBaseXp", { value });
+  };
+  const finish = async write => {
+    if (done) return;
+    done = true;
+    try {
+      closed(await save(write));
+    } catch (error) {
+      closed(null);
+      throw error;
+    }
   };
   input.addEventListener("keydown", keyEvent => {
     if (keyEvent.key === "Enter") {
@@ -110,7 +125,7 @@ function editBaseXp(event, target) {
   target.replaceWith(input);
   input.focus();
   input.select();
-  return null;
+  return ended;
 }
 
 /**
@@ -238,10 +253,17 @@ registerConsoleView("wrapup", {
     settleLate: (event, target) => settleLate(lateKey(target).journalId, lateKey(target).actorId),
     wontSettleLate: (event, target) => wontSettle(lateKey(target).journalId, lateKey(target).actorId),
     forgetNextStart: () => forgetWaitingStart(),
-    // M's All at stake for a played story scene (its console action `playedStoryScene`, registered by play.mjs).
-    openPlayed(event, target, app) {
-      const open = consoleAction("playedStoryScene");
-      return open ? open.call(app, event, target, app) : refuse(loc`The Play view is not loaded.`);
+    // M's All at stake, drawn for the played story scene chosen. The mission has ended, so the rows are read only:
+    // a count is changed with a row's override here, or by Resume.
+    openPlayed(event, target) {
+      const sceneId = target.dataset.storySceneId;
+      return openAllAtStake({
+        rowsHtml: () => {
+          const record = getMission();
+          return stakeRowsHtml(record?.storyScenes?.[sceneId]?.played ? allAtStake(record, sceneId) : [], true);
+        },
+        setRowState: () => refuse(loc`The mission has ended. Change a count with its override in Wrap-up, or Resume.`)
+      });
     },
     setScenesOverride,
     clearScenesOverride: (event, target) =>

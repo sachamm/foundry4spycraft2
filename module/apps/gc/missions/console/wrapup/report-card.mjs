@@ -26,6 +26,7 @@ import { gcSay } from "../../../ui.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { caliberLabel } from "../../plans/start.mjs";
 import { runningPeriod } from "./ops.mjs";
 import { settleLate } from "./settle.mjs";
 import { xpReportContent } from "./report-content.mjs";
@@ -70,7 +71,7 @@ export async function postXPReportCard() {
   const content = xpReportContent({
     name: mission.name,
     threatLevel: tl,
-    caliber: mission.caliber,
+    caliber: caliberLabel(mission.caliber),
     rows: xp.rows,
     total: baseXP,
     setByGC: xp.setByGC === true,
