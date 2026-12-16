@@ -45,6 +45,7 @@ import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
 import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
+import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/wrapup/view.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
@@ -301,6 +302,7 @@ Hooks.once("init", () => {
   registerMissionOps();
   registerMissionOpDialogs();
   installSeasonOps();
+  registerPrepView();
   registerMissionGuide();
   registerOwnershipHooks();
   registerConsoleKeybindings();
