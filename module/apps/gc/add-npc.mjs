@@ -418,6 +418,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // The mission run the placing happened in: if another starts while the XP question is open, nothing is recorded
   // or marked in it, and Undo names this run.
   const placedInRun = missionEpoch(),
+    placedRun = foughtIn ? (fightHandoff.run?.() ?? undefined) : undefined,
     sameRun = () => missionEpoch() === placedInRun;
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
   const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
@@ -453,7 +454,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   if (joined && sameRun()) {
     const viaScene = foughtIn
       ? await Promise.resolve(
-          recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor], foughtIn)
+          recorded
+            ? fightHandoff.added([actor], foughtIn, placedRun)
+            : fightHandoff.faced?.([actor], foughtIn, placedRun)
         ).catch(() => 0)
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
@@ -479,7 +482,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
         ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: placedInRun } }
         : {}),
       // Its Faced state in the story scene goes too (only while it still reads Faced there).
-      ...(newlyFaced.length ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: placedInRun } } : {}),
+      ...(newlyFaced.length
+        ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: placedInRun, run: placedRun } }
+        : {}),
       placedTokens: {
         scene: scene.id,
         ids: tokens.map(token => token.id),

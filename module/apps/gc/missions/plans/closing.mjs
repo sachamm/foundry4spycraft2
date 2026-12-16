@@ -280,6 +280,8 @@ export function rowStateChanges(record, args = {}, sceneState = {}) {
       loc`${endedLine(record.name)} Set another count with a row's override in Wrap-up, or Resume to change story-scene states.`
     );
   if (state !== "active") throw new Refusal(loc`No mission is in play.`);
+  if (args.run && args.run !== missionRun(record))
+    throw new Refusal(loc`The mission in play changed before that could be saved.`);
   if (args.shownIn) {
     const [shownScene, run] = String(args.shownIn).split("@");
     if (run !== undefined && run !== missionRun(record))
@@ -444,8 +446,11 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
  * @param {{ keys: string[], list?: boolean, sceneId?: string|null }} args
  * @returns {object|null} a top-level record patch, or null when nothing changes
  */
-export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn } = {}, sceneState = {}) {
+export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn, run } = {}, sceneState = {}) {
   if (!record || missionState(record) !== "active") return null;
+  // Asked for in another run of the mission (a copy or a later run keeps the same keys): refused.
+  if (run && run !== missionRun(record))
+    throw new Refusal(loc`The mission in play changed before that could be saved.`);
   const wanted = missionRows(record).filter(row => row.kind === "antagonist" && keys.includes(row.key));
   if (!wanted.length) return null;
   // `sceneId` is the story scene the fight was in, when the caller kept it (null: none was being played).

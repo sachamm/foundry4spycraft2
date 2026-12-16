@@ -14,7 +14,9 @@
  *   notFaced(actors, sceneId)   the keys of their rows not yet Faced there (for a placing's Undo)
  *   unface({ sceneId, keys })   a placing's Undo: those rows back to Not faced while they still read Faced
  *                               (undo.mjs calls it only in the mission run that placed)
+ *   run()                       the mission run in play; faced, added and unface take it last (or in the object)
+ *                               and refuse their write in another run
  *
  * faced and added return a promise of how many rows changed.
  */
-export const fightHandoff = { faced: null, added: null, scene: null, notFaced: null, unface: null };
+export const fightHandoff = { faced: null, added: null, scene: null, notFaced: null, unface: null, run: null };

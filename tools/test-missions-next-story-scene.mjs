@@ -223,3 +223,28 @@ test("a row or a dialog drawn for another run of the same mission is refused", (
     /another run/
   );
 });
+test("an Undo is refused once the ended story scene's dramatic mark or kept marks were corrected", async () => {
+  for (const correct of [played => ({ ...played, ranDramatic: true }), played => ({ ...played, had: { o1: true } })]) {
+    const { server, ran, engine } = world();
+    const args = { fromId: "a2", next: { id: "a3" }, rows: {}, session: "s1", at: 3600, scenePeriod: "p1" };
+    const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+    assert.equal((await engine.missionOp("nextStoryScene", args, { digest })).status, "done");
+    await settle();
+    const note = ran.at(-1)[1];
+    const record = structuredClone(server.settings.mission);
+    record.storyScenes.a2.played = correct(record.storyScenes.a2.played);
+    assert.throws(
+      () => undoNextStorySceneChanges({ record, sceneState: server.settings.sceneState }, { undo: note.undo }),
+      /was changed since/
+    );
+  }
+});
+test("a Faced write queued for one run of the mission is refused in another", () => {
+  const record = { ...mission(), recordId: "r1", startedAt: 100 };
+  const rerun = { ...record, startedAt: 200 };
+  const args = { keys: ["kray"], sceneId: "a2", run: "r1:100" };
+  assert.ok(facedChanges(record, args, playing));
+  assert.throws(() => facedChanges(rerun, args, playing), /mission in play changed/);
+  const unface = { kind: "antagonist", key: "kray", state: "notfaced", sceneId: "a2", run: "r1:100" };
+  assert.throws(() => rowStateChanges(rerun, unface, playing), /mission in play changed/);
+});

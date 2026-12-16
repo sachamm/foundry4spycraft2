@@ -15,13 +15,13 @@ import { roveTabStops } from "../keys.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
-import { damageSaveState, npcIsSpecial } from "../../../npc-play.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
 import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
 import {
   dramaticCost,
   gcDiceNow,
+  carryingDamage,
   nextStorySceneDigest,
   scenePeriodBlock,
   scenePeriodNow
@@ -32,22 +32,6 @@ const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
 const HOUR = 3600;
 const renderTemplate = (path, data) =>
   (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
-
-/** Names of the standard NPCs, in the sidebar or on any map, whose accumulated damage a new story scene clears. */
-function carryingDamage() {
-  // World actors, then every unlinked token's own actor (one pass each).
-  const actors = [
-    ...(game.actors ?? []),
-    ...[...(game.scenes ?? [])].flatMap(scene =>
-      [...(scene.tokens ?? [])].filter(token => !token.actorLink).map(token => token.actor)
-    )
-  ];
-  return actors
-    .filter(
-      actor => actor?.type === "npc" && !npcIsSpecial(actor) && (damageSaveState(actor).track.accumulated ?? 0) > 0
-    )
-    .map(actor => actor.name);
-}
 
 /** The mission's base XP as a record would earn it, season qualities included (as `missionXP` counts it). */
 function baseXP(record) {

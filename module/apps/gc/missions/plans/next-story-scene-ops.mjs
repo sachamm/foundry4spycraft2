@@ -35,9 +35,11 @@ import {
 import { gcDiceStatus, reviewUndoGCDice, spendGCDiceOnce } from "../../../../services/gc-dice.mjs";
 import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
+import { damageSaveState } from "../../npc-damage-save.mjs";
+import { npcIsSpecial } from "../../../../rules/gc/npc-state.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getCampaign, getMission, getSceneState } from "../../state.mjs";
-import { facedChanges, ranDramaticChanges, rowStateChanges, storySceneInPlay } from "./closing.mjs";
+import { facedChanges, missionRun, ranDramaticChanges, rowStateChanges, storySceneInPlay } from "./closing.mjs";
 import { missionState } from "../record.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
 import {
@@ -63,9 +65,30 @@ export const gcDiceNow = () => {
 const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
 
 /** The digest of the lines a Next story scene dialog shows, the same on every client. */
-// With the season's qualities, which the dramatic reward line reads from outside the record.
+/** Names of the standard NPCs, in the sidebar or on any map, whose accumulated damage a new story scene clears. */
+export function carryingDamage() {
+  // World actors, then every unlinked token's own actor (one pass each).
+  const actors = [
+    ...(game.actors ?? []),
+    ...[...(game.scenes ?? [])].flatMap(scene =>
+      [...(scene.tokens ?? [])].filter(token => !token.actorLink).map(token => token.actor)
+    )
+  ];
+  return actors
+    .filter(
+      actor => actor?.type === "npc" && !npcIsSpecial(actor) && (damageSaveState(actor).track.accumulated ?? 0) > 0
+    )
+    .map(actor => actor.name);
+}
+
+// With the season's qualities, which the dramatic reward line reads from outside the record, and the NPCs whose
+// damage the new scene clears (the dialog lists them).
 export const nextStorySceneDigest = (record, sceneState) =>
-  digestOf([...nextStorySceneLines(record, sceneState), `season=${JSON.stringify(getCampaign().qualities ?? [])}`]);
+  digestOf([
+    ...nextStorySceneLines(record, sceneState),
+    `season=${JSON.stringify(getCampaign().qualities ?? [])}`,
+    `carrying=${[...carryingDamage()].sort().join("|")}`
+  ]);
 
 /** The scene usage period as an operation's arguments carry it. */
 export const scenePeriodNow = () => {
@@ -409,24 +432,33 @@ function rowKeysOf(actors) {
 }
 /** Mark NPCs met in a fight; nothing is sent when no row would change. */
 /** How many NPCs are Faced as asked: all of them when nothing was left to change, 0 when the write failed. */
-async function markFaced(actors, { list = false, sceneId } = {}) {
+async function markFaced(actors, { list = false, sceneId, run } = {}) {
   const keys = rowKeysOf(actors);
-  const args = { keys, list, ...(sceneId !== undefined ? { sceneId } : {}) };
-  if (!keys.length) return 0;
   const record = getMission();
-  if (!facedChanges(record, args, getSceneState())) return missionState(record) === "active" ? keys.length : 0;
+  // The run the caller saw: the queued write refuses in another one.
+  const args = { keys, list, run: run ?? missionRun(record), ...(sceneId !== undefined ? { sceneId } : {}) };
+  if (!keys.length) return 0;
+  let change;
+  try {
+    change = facedChanges(record, args, getSceneState());
+  } catch {
+    return 0;
+  }
+  if (!change) return missionState(record) === "active" ? keys.length : 0;
   const result = await missionOp("setFaced", args);
   return result.ok ? keys.length : 0;
 }
 // A placing names the story scene it read before joining, so a late write cannot credit another one.
-fightHandoff.faced = (actors, sceneId) => markFaced(actors, sceneId ? { sceneId } : {});
+fightHandoff.faced = (actors, sceneId, run) => markFaced(actors, { ...(sceneId ? { sceneId } : {}), run });
 // When the story scene the fight was in is no longer played, the NPCs are still marked met, but 0 is returned so
 // the caller tells the GC that no story scene took them.
-fightHandoff.added = async (actors, sceneId) => {
-  const count = await markFaced(actors, { list: true, sceneId });
+fightHandoff.added = async (actors, sceneId, run) => {
+  const count = await markFaced(actors, { list: true, sceneId, run });
   return sceneId && !getMission()?.storyScenes?.[sceneId]?.played ? 0 : count;
 };
 fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
+// The mission run in play (record and start): a Faced write queued for one run is refused in another.
+fightHandoff.run = () => missionRun(getMission());
 /** The keys of these NPCs' rows not yet Faced in that story scene: what a placing would newly Face there. */
 fightHandoff.notFaced = (actors, sceneId) => {
   const rows = getMission()?.storyScenes?.[sceneId]?.played?.rows ?? {};
@@ -436,11 +468,17 @@ fightHandoff.notFaced = (actors, sceneId) => {
  * A placing's Undo: rows it Faced in that story scene go back to Not faced, only while they still read Faced there
  * (a later change is kept). Run before the placing's own antagonist row is taken away.
  */
-fightHandoff.unface = async ({ sceneId, keys = [] } = {}) => {
+fightHandoff.unface = async ({ sceneId, keys = [], run } = {}) => {
   const record = getMission();
   const rows = record?.storyScenes?.[sceneId]?.played?.rows ?? {};
   for (const key of keys.filter(key => rows[key] === "faced")) {
-    const result = await missionOp("setRowState", { sceneId, kind: "antagonist", key, state: "notfaced" });
+    const result = await missionOp("setRowState", {
+      sceneId,
+      kind: "antagonist",
+      key,
+      state: "notfaced",
+      ...(run ? { run } : {})
+    });
     if (!result.ok) ui.notifications.warn(result.message ?? loc`A Faced state was not put back.`);
   }
 };
