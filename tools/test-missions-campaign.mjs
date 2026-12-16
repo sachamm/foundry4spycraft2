@@ -1091,6 +1091,11 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     // Cancel: no answer, nothing made.
     const cancelled = await askNewMission(world, { dialog: async () => null });
     assert.equal(cancelled, null);
+    // The maps workstream's note on where the folder goes is printed under the tick.
+    await askNewMission(world, {
+      mapsNote: "Made at the top level.",
+      dialog: async options => (assert.match(options.content, /<p class="hint">Made at the top level\.<\/p>/), null)
+    });
     // Submit: the dialog's OK callback reads the form as the browser hands it over.
     const form = await askNewMission(world, {
       dialog: async options => {
@@ -1111,6 +1116,7 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     assert.equal(journal.folder, made.folders[0].id, "made in the Missions folder, made on first use");
     assert.equal(made.folders[0].flags.spycraft2.missionsRoot, true);
     assert.deepEqual(journal.options, { keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
+    assert.equal(made.folders.length, 1, "no maps folder: the tick was off");
     const mission = journal.flags.spycraft2.mission,
       [intelId, intel] = Object.entries(mission.storyScenes).find(([, scene]) => scene.kind === "intel");
     assert.ok(intelId);
@@ -1139,6 +1145,39 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     assert.equal(made.folders.length, folders);
   } finally {
     Object.assign(globalThis, saved);
+  }
+});
+
+test("Mission details lists the Scene folders by path, keeps an unknown one, and reads the pick", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { mapsFolderOptions, detailsFormOf } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    const folders = [
+      { id: "m", name: "Missions", parentId: null },
+      { id: "pm", name: "Paper Moon", parentId: "m" },
+      { id: "x", name: "Atlas", parentId: null }
+    ];
+    assert.deepEqual(
+      mapsFolderOptions(folders, "pm").map(option => [option.value, option.label, option.selected]),
+      [
+        ["", "No maps folder", false],
+        ["x", "Atlas", false],
+        ["m", "Missions", false],
+        ["pm", "Missions › Paper Moon", true]
+      ]
+    );
+    const lost = mapsFolderOptions(folders, "gone");
+    assert.deepEqual(
+      lost.find(option => option.selected),
+      { value: "gone", label: "Unknown folder", selected: true }
+    );
+    assert.equal(mapsFolderOptions(folders, null)[0].selected, true);
+    assert.equal(detailsFormOf({ name: "A", mapsFolderId: "" }).mapsFolderId, "");
+    assert.equal(detailsFormOf({ name: "A" }).mapsFolderId, null);
+  } finally {
+    globalThis.foundry = saved;
   }
 });
 

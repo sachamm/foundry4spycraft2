@@ -34,7 +34,34 @@ const callName = (agents = [], id) => {
 };
 
 /** The form's context for one mission: New mission's, with the mission's values and its state's lines. */
-export function missionDetailsContext(world, mission, { field = "name", uid = "mission-details" } = {}) {
+/**
+ * Mission details' maps folder choices: none, every Scene folder by its path, and a folder the world no longer has
+ * (kept as stored until the GC picks another). `folders`: `[{ id, name, parentId }]`.
+ */
+export function mapsFolderOptions(folders = [], currentId = null) {
+  const byId = new Map(folders.map(folder => [folder.id, folder]));
+  const path = folder => {
+    const names = [];
+    for (let at = folder, guard = 0; at && guard < 20; at = byId.get(at.parentId), guard++) names.unshift(at.name);
+    return names.join(" › ");
+  };
+  const options = folders
+    .map(folder => ({ value: folder.id, label: path(folder), selected: folder.id === currentId }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  return [
+    { value: "", label: loc`No maps folder`, selected: !currentId },
+    ...(currentId && !byId.has(currentId) ? [{ value: currentId, label: loc`Unknown folder`, selected: true }] : []),
+    ...options
+  ];
+}
+
+/** The Scene folders of the world (not compendium ones), for the picker. */
+const sceneFolders = () =>
+  [...(globalThis.game?.folders ?? [])]
+    .filter(folder => folder.type === "Scene" && !folder.pack)
+    .map(folder => ({ id: folder.id, name: folder.name, parentId: folder.folder?.id ?? null }));
+
+export function missionDetailsContext(world, mission, { field = "name", uid = "mission-details", folders = [] } = {}) {
   const values = detailsValues(mission.record, mission.name),
     notes = detailsNotes(mission.record, {
       seasonInForce: seasonInForce(world.seasons, world.campaign)?.name ?? null,
@@ -54,7 +81,8 @@ export function missionDetailsContext(world, mission, { field = "name", uid = "m
       ...notes,
       ownYear: values.ownYear ?? "",
       threatOverride: values.threatOverride ?? "",
-      published: values.published
+      published: values.published,
+      mapsFolders: mapsFolderOptions(folders, mission.record?.mapsFolderId ?? null)
     }
   };
 }
@@ -66,7 +94,8 @@ export const detailsFormOf = values => ({
   threatLevel: values.threatLevel,
   ownYear: values.ownYear,
   threatOverride: values.threatOverride,
-  published: values.published === true
+  published: values.published === true,
+  mapsFolderId: typeof values.mapsFolderId === "string" ? values.mapsFolderId : null
 });
 
 /**
@@ -84,7 +113,7 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
     rejectClose: false,
     content: await render(
       NEW_MISSION_TEMPLATE,
-      missionDetailsContext(world, mission, { field, uid: foundry.utils.randomID() })
+      missionDetailsContext(world, mission, { field, uid: foundry.utils.randomID(), folders: sceneFolders() })
     ),
     ok: {
       label: loc`Save`,
@@ -111,6 +140,20 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
       continue;
     }
     const result = await missionOp("updateMissionDetails", { journalId, changes });
+    if (result?.cancelled) return saved;
+    if (!result?.ok)
+      throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
+    saved = true;
+  }
+  // The maps folder is the maps workstream's operation; only a folder the GC changed is sent.
+  const folderBefore = mission.record?.mapsFolderId ?? null,
+    folderNow = form.mapsFolderId === null ? folderBefore : form.mapsFolderId || null;
+  if (folderNow !== folderBefore) {
+    // Another GC's folder change made while the dialog was open stands: this one is not sent over it.
+    const fresh = campaignWorld().missions.find(entry => entry.id === journalId);
+    if ((fresh?.record?.mapsFolderId ?? null) !== folderBefore)
+      throw new Refusal(loc`${mission.name}'s maps folder was changed while the dialog was open. Open it again.`);
+    const result = await missionOp("setMapsFolder", { journalId, folderId: folderNow });
     if (result?.cancelled) return saved;
     if (!result?.ok)
       throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);

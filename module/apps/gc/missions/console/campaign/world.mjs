@@ -10,7 +10,6 @@ import { getCampaign, getMission } from "../../../state.mjs";
 import {
   isWorldMissionJournal,
   DELETED_MISSIONS_FLAG,
-  MISSIONS_ROOT_FLAG,
   missionJournals,
   missionRecordOf,
   missionsRootFolder
@@ -115,7 +114,4 @@ const folders = () => [...(globalThis.game?.folders ?? [])];
 /** The journal folder deleted missions sit in, or null before the first Delete. */
 export const deletedMissionsFolder = () =>
   folders().find(folder => folder.type === "JournalEntry" && flagged(folder, DELETED_MISSIONS_FLAG)) ?? null;
-/** The Scene folder that holds the missions' maps folders, or null before the first is made. */
-export const mapsRootFolder = () =>
-  folders().find(folder => folder.type === "Scene" && flagged(folder, MISSIONS_ROOT_FLAG)) ?? null;
 export { missionsRootFolder };

@@ -14,7 +14,7 @@ import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordO
 import { duplicatePlan } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
 import { newMissionRecord, newMissionRefusal, notesHTML, tidyMissionForm } from "./new-mission.mjs";
-import { deletedMissionsFolder, mapsRootFolder, missionsRootFolder } from "./world.mjs";
+import { deletedMissionsFolder, missionsRootFolder } from "./world.mjs";
 
 const SYSTEM = "spycraft2";
 const newId = () => foundry.utils.randomID();
@@ -31,7 +31,7 @@ const made = folder => {
 /**
  * Make a first-use folder once on this client: two New missions pressed together wait for one create instead of
  * each making a folder. Two GCs on different clients can still each make one; that is harmless, since every reader
- * finds missions, the Deleted folder and the maps root by their flags, never by a single folder, and each finder
+ * finds the Missions and Deleted folders by their flags, never by a single folder, and each finder
  * picks the same one (the world's folder order is the same on every client).
  * @param {string} key
  * @param {() => object|null} find
@@ -77,20 +77,6 @@ export function ensureDeletedFolder() {
       })
     );
   });
-}
-
-/** A maps folder named after the mission, under the Scene folder "Missions" (made on first use). */
-async function makeMapsFolder(name) {
-  const root = await folderOnce("maps", mapsRootFolder, async () =>
-    made(
-      await Folder().create({
-        name: loc`Missions`,
-        type: "Scene",
-        flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
-      })
-    )
-  );
-  return made(await Folder().create({ name, type: "Scene", folder: root.id }));
 }
 
 /** The empty Briefing page a new mission's Intel Phase keeps its notes on, shown to nobody. */
@@ -186,17 +172,16 @@ export async function createMission(given, world) {
   }
   data.pages = withGcNotes(data.pages ?? [], notesHTML(form.notes));
   const record = data.flags[SYSTEM][MISSION_FLAG];
-  let madeFolder = null;
-  if (form.mapsFolder && !record.mapsFolderId) {
-    madeFolder = await makeMapsFolder(form.name);
-    record.mapsFolderId = madeFolder.id;
-  }
-  let journal = null;
-  try {
-    journal = await Journal.create(data, options);
-  } finally {
-    // A journal that was not made leaves no empty maps folder behind.
-    if (!journal && madeFolder && !madeFolder.contents?.length) await madeFolder.delete().catch(() => {});
+  const journal = await Journal.create(data, options);
+  // The maps folder is made once the journal exists, by the maps workstream, which links it through an operation.
+  // A folder that could not be made leaves the mission without one; Mission details can pick one later.
+  if (journal && form.mapsFolder && !record.mapsFolderId) {
+    try {
+      await (await import("../../maps.mjs")).makeMapsFolder(journal.id, { name: form.name });
+    } catch (error) {
+      console.error(loc`Field Agent's Handbook | Maps folder`, error);
+      ui.notifications?.warn(loc`${form.name} was made, but its maps folder was not. Pick one in Mission details.`);
+    }
   }
   return journal;
 }
