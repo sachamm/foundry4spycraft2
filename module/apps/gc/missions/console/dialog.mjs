@@ -21,6 +21,7 @@
  * same `data-step`, else the filled button, else the same action, else the dialog's heading. On a deliberate
  * dialog the confirm button is never chosen: `[data-sc2-first]` stands in for it.
  */
+import { loc } from "../../../../i18n.mjs";
 import { systemDialog } from "../../../dialog-theme.mjs";
 
 /** The confirm button (input and prompt: `ok`; confirm: `yes`; wait: the default button), unless `deliberate.confirm` names another. */
@@ -64,16 +65,25 @@ export function wireConsoleDialog(element, deliberate = null) {
     (element.ownerDocument.defaultView?.requestAnimationFrame ?? setTimeout)(fill);
   };
   let confirmed = false;
-  // A figure typed in place announces its write (`sc2-commit`, value-button.mjs). Every way of confirming (Ctrl+Enter,
-  // a click on the confirm button, Enter or Space on it) waits for those writes, so the confirm reads the new
-  // figure; a write that fails does not confirm.
+  // A figure typed in place, or cleared, announces its write (`sc2-commit`, value-button.mjs). Every way of
+  // confirming (Ctrl+Enter, a click on the confirm button, Enter or Space on it) waits until no write is pending, so
+  // the confirm reads the figure saved. One wait at a time: a second request while it waits is the same request, and
+  // a write announced meanwhile is waited for too. A write that failed, even one that failed before the click arrived,
+  // stops that confirm once and says so: the GC sees the figure as it stands and confirms again.
   const pending = new Set();
+  let failed = false,
+    waiting = false;
   element.addEventListener("sc2-commit", event => {
     const write = event.detail?.write;
     if (!write?.then) return;
     pending.add(write);
-    const done = () => pending.delete(write);
-    write.then(done, done);
+    write.then(
+      () => pending.delete(write),
+      () => {
+        pending.delete(write);
+        failed = true;
+      }
+    );
   });
   const press = () => {
     confirmed = true;
@@ -83,19 +93,29 @@ export function wireConsoleDialog(element, deliberate = null) {
       confirmed = false;
     }
   };
-  const afterWrites = then =>
-    Promise.all([...pending]).then(
-      () => element.isConnected && then(),
-      () => undefined
-    );
+  const held = () => waiting || failed || pending.size > 0;
+  const confirmAfterWrites = async () => {
+    if (waiting) return;
+    waiting = true;
+    try {
+      while (pending.size) await Promise.allSettled([...pending]);
+    } finally {
+      waiting = false;
+    }
+    if (failed) {
+      failed = false;
+      return say(loc`A figure was not saved. Check it, then confirm again.`);
+    }
+    if (element.isConnected) press();
+  };
   element.addEventListener(
     "click",
     event => {
       const button = confirm();
-      if (confirmed || !pending.size || !button?.contains(event.target)) return;
+      if (confirmed || !held() || !button?.contains(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      afterWrites(press);
+      confirmAfterWrites();
     },
     true
   );
@@ -110,8 +130,8 @@ export function wireConsoleDialog(element, deliberate = null) {
         event.stopPropagation();
         // A figure being typed in place is kept first (its blur commits it), and the confirm waits for the writes.
         event.target?.closest?.("[data-sc2-enter-own]")?.blur?.();
-        if (!pending.size) return press();
-        afterWrites(press);
+        if (!held()) return press();
+        confirmAfterWrites();
         return;
       }
       // A field that takes its own Enter (a figure typed in place, plan v18 19.1) is left to it.

@@ -36,3 +36,9 @@
   height: auto;
   font: inherit;
 }
+
+/* A figure still being saved takes no new edit until the write settles. */
+.gc-value-wrap[aria-busy="true"] .gc-value,
+.gc-value-wrap[aria-busy="true"] .gc-value-clear {
+  cursor: progress;
+}

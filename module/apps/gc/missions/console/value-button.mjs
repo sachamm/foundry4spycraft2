@@ -114,6 +114,26 @@ function setField(wrap, value) {
   hidden.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/**
+ * Run one write of a control: announced from `from` as `sc2-commit` (bubbling, `detail.write` its promise) so a
+ * console dialog waits for it, and the control is busy (`aria-busy`, no new edit or Clear) until it settles, so two
+ * writes of one figure never overlap. A write that fails is still reported as an error.
+ */
+function track(wrap, from, run) {
+  wrap?.setAttribute("aria-busy", "true");
+  // Announced before the write starts: `from` may leave the page as it runs (the field gives way to the button).
+  let release;
+  const write = new Promise((resolve, reject) => (release = { resolve, reject }));
+  from.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write } }));
+  run().then(release.resolve, release.reject);
+  const idle = () => wrap?.removeAttribute("aria-busy");
+  write.then(idle, error => {
+    idle();
+    throw error;
+  });
+  return write;
+}
+
 /** Draw a control again for the figure now saved (`null`: the rule's figure), and return its new button. */
 function redrawControl(wrap, value) {
   const button = wrap?.querySelector("[data-value-button]");
@@ -142,17 +162,13 @@ function typeOver(button, { onSet, onClear, min }) {
   field.dataset.sc2EnterOwn = "true";
   field.setAttribute("aria-label", button.getAttribute("aria-label") ?? "");
   // `refocus`: Enter and Esc put the focus back on the figure; leaving the field (Tab, a click) keeps it where it went.
-  // The first Enter, Esc or blur settles the field: `settled` is set before anything else runs, so the blur that
-  // putting the button back sends never settles it a second time. The write is announced from the field
-  // (`sc2-commit`, bubbling), so a console dialog waits for it before it confirms (dialog.mjs).
-  let settled = null;
+  // The first Enter, Esc or blur settles the field: `started` is set before anything else runs, so the blur that
+  // putting the button back sends never settles it a second time. The write goes through `track`.
+  let started = false;
   const finish = (keep, refocus) => {
-    if (settled) return settled;
-    let release;
-    settled = new Promise((resolve, reject) => (release = { resolve, reject }));
-    field.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write: settled } }));
-    commit(keep, refocus).then(release.resolve, release.reject);
-    return settled;
+    if (started) return;
+    started = true;
+    track(wrap, field, () => commit(keep, refocus));
   };
   const commit = async (keep, refocus) => {
     const value = keep ? typedValue(field.value, { min }) : undefined,
@@ -174,7 +190,7 @@ function typeOver(button, { onSet, onClear, min }) {
     finish(event.key === "Enter", true);
   });
   field.addEventListener("change", event => event.stopPropagation());
-  // Kept on blur, synchronously up to the callback, so a confirm that blurs the field first reads the new figure.
+  // Kept on blur: the write is announced at once, so a confirm that blurs the field first waits for it.
   field.addEventListener("blur", () => finish(true, false));
   button.replaceWith(field);
   field.focus();
@@ -198,11 +214,14 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     if (!button || !root.contains(button)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (button.hasAttribute("data-value-button")) return typeOver(button, { onSet, onClear, min });
     const wrap = button.closest(".gc-value-wrap");
+    // A figure still being saved takes no new edit and no Clear until that write settles.
+    if (wrap?.getAttribute("aria-busy") === "true") return;
+    if (button.hasAttribute("data-value-button")) return typeOver(button, { onSet, onClear, min });
     // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
-    return Promise.resolve(onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null)).then(() =>
-      redrawControl(wrap, null)?.focus()
-    );
+    track(wrap, button, async () => {
+      await (onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null));
+      redrawControl(wrap, null)?.focus();
+    });
   });
 }

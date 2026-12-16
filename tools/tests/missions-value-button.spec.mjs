@@ -52,18 +52,26 @@ async function open(page, { callbacks = true, set = false, slow = false } = {}) 
       form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
       wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
       // `slow`: the write lands a while later and only then fills the hidden field the confirm reads.
+      // `slow: "fail"`: the write is refused at once.
       const later = (name, value) =>
-        new Promise(resolve =>
-          setTimeout(() => {
-            globalThis.__calls.push(["set", name, value]);
-            dialog.querySelector('input[type="hidden"]').value = String(value);
-            resolve();
-          }, 150)
-        );
+        slow === "fail"
+          ? Promise.reject(new Error("refused"))
+          : new Promise(resolve =>
+              setTimeout(() => {
+                globalThis.__calls.push(value === null ? ["clear", name] : ["set", name, value]);
+                dialog.querySelector('input[type="hidden"]').value = value === null ? "" : String(value);
+                resolve();
+              }, 150)
+            );
+      globalThis.__errors = [];
+      window.addEventListener("unhandledrejection", event => {
+        event.preventDefault();
+        globalThis.__errors.push(String(event.reason?.message ?? event.reason));
+      });
       wireValueButtons(
         dialog,
         slow
-          ? { onSet: later }
+          ? { onSet: later, onClear: name => later(name, null) }
           : callbacks
             ? {
                 onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
@@ -197,6 +205,46 @@ test("a callback that saves without drawing again: the control shows the saved f
     ["set", "gcDice", 12],
     ["clear", "gcDice"]
   ]);
+});
+
+test("a slow Clear, a refused write, a second confirm and a second edit while saving are all held", async ({
+  page
+}) => {
+  // A Clear that lands later: the confirm waits for it.
+  let dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value-clear").click();
+  await dialog.locator('button[data-action="ok"]').click();
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("");
+
+  // Two Ctrl+Enter presses while a write is pending confirm once; the figure is busy until the write lands.
+  dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator(".gc-value-wrap")).toHaveAttribute("aria-busy", "true");
+  await dialog.locator("button.gc-value").click();
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  await expect(dialog.locator(".gc-value-wrap")).not.toHaveAttribute("aria-busy", "true");
+  await expect(dialog.locator("button.gc-value")).toHaveText("12");
+
+  // A refused write stops that confirm and says so; the next confirm goes through.
+  dialog = await open(page, { callbacks: false, slow: "fail" });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("7");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect(dialog.locator(".gc-dialog-status")).toHaveText("A figure was not saved. Check it, then confirm again.");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  expect(await page.evaluate(() => globalThis.__errors)).toEqual(["refused"]);
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
+  await dialog.locator('button[data-action="ok"]').click();
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
 });
 
 test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {
