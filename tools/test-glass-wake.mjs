@@ -335,12 +335,19 @@ test("the macro opens Prep on the imported mission once the new console is on", 
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
   assert.deepEqual(calls.writes, []);
-  // Imported over an earlier copy, it has a new id; the Planned one is opened.
-  const filed = { id: "old", flags: { spycraft2: { glassWake: "mission", mission: { state: "filed" } } } },
+  // Imported again after the first was played, the new copy has a new id; the Planned one is opened.
+  const filed = {
+      id: data.missionJournal._id,
+      flags: { spycraft2: { glassWake: "mission", mission: { state: "filed" } } }
+    },
     planned = { id: "new", flags: { spycraft2: { glassWake: "mission", mission: { state: "planned" } } } };
   calls = context({ next: true, journals: [filed, planned] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: "new" }]);
+  // With no Planned copy left, the adventure's own journal is opened.
+  calls = context({ next: true, journals: [filed] });
+  await execute();
+  assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
   calls = context({ next: true });
   await execute();
   assert.equal(calls.opens, 0);

@@ -59,8 +59,10 @@ export async function openGlassWakeMission({ missionJournalId, ...setup }, legac
   const ours = [...game.journal].filter(
     journal => journal.flags?.spycraft2?.glassWake === "mission" && journal.flags?.spycraft2?.mission
   );
+  // A played or filed copy keeps its id, so a Planned mission is preferred, then the adventure's own id.
+  const planned = ours.filter(j => j.flags?.spycraft2?.mission?.state === "planned");
   const journal =
-    game.journal.get(missionJournalId) ?? ours.find(j => j.flags?.spycraft2?.mission?.state === "planned") ?? ours[0];
+    planned.find(j => j.id === missionJournalId) ?? planned[0] ?? game.journal.get(missionJournalId) ?? ours[0];
   if (!journal)
     return ui.notifications.warn("Import the Operation Glass Wake adventure first: its mission comes with it.");
   const app = await game.spycraft2.gc.open();
