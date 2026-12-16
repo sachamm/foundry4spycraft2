@@ -8,6 +8,7 @@
  * stands in the way of deleting one. The season operations themselves are in `missions/seasons.mjs`.
  */
 import { countNoun, loc } from "../../../../../i18n.mjs";
+import { qualityClash } from "../../../../../rules/gc/campaign.mjs";
 import {
   EACH_MISSION_DATE,
   HISTORICAL,
@@ -109,7 +110,8 @@ export function seasonFormRefusal(values = {}) {
   const ticked = values[`quality.${HISTORICAL}`] === true;
   if (ticked && values.yearMode === "fixed" && year(values.fixedYear) === null)
     return loc`Give the Historical year as a whole year, such as 1962, or choose each mission's date (p.407).`;
-  return "";
+  // The season operation refuses the same pair; asking here keeps the dialog and what was typed.
+  return qualityClash(seasonOfForm(values).qualities);
 }
 
 /** A season row's menu. */

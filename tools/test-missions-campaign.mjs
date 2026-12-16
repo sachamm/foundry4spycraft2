@@ -1364,3 +1364,9 @@ test("the missing-year warning sits beside the season, outside the folded More d
   const html = draw(DIALOG, newMissionContext(world, "u1"));
   assert.ok(html.indexOf("gc-mission-warn") < html.indexOf('<details class="gc-mission-more"'));
 });
+
+test("the season dialog stays open on a pair of qualities that cannot be in force together", () => {
+  const refusal = seasonFormRefusal({ name: "Split", "quality.faction": true, "quality.freelance": true });
+  assert.match(refusal, /cannot be in force together/);
+  assert.equal(seasonFormRefusal({ name: "Split", "quality.faction": true }), "");
+});
