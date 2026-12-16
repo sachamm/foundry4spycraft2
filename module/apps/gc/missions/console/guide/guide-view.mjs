@@ -9,12 +9,11 @@
  * Where the plan leaves a choice, this file takes the smallest rule:
  *   - "Close" takes the guide away for this user; folding it (the summary and the next step) is a separate thing
  *     and is not stored.
- *   - With a mission in play the guide is drawn in Prep only; Campaign has its in-play row instead.
- *   - The steps need not be done in order: the next step is the first one not done, so a Start pressed early
- *     leaves steps 3 to 5 on offer. With all six done there is no next step (`nextStep` is null).
+ *   - The guide is gone for good once any mission has started (19.2), so it is only ever drawn with nothing in
+ *     play, and step 6 is the last thing it offers. Planning is optional: Start works from step 2 on.
+ *   - The steps need not be done in order: the next step is the first one not done.
  *   - A step's button is drawn only when its target exists: steps 3 to 5 need a numbered story scene.
- *   - Step 1 is done when the guide has a mission to speak of (one that is not Filed), so a world of old Filed
- *     missions with the guide brought back starts at "Create a mission".
+ *   - Step 1 is done when the guide has a mission to speak of (one that is not Filed or deleted).
  */
 import { loc } from "../../../../../i18n.mjs";
 import { missionState } from "../../record.mjs";
@@ -30,12 +29,15 @@ const playing = mission => ["active", "ended"].includes(stateOf(mission));
 const lists = (scene, key) => Array.isArray(scene?.[key]) && scene[key].length > 0;
 
 /**
- * Whether a first mission is under way: some mission has a story scene played that is not its Intel Phase. From
- * then on the guide is gone for everybody and cannot be brought back.
+ * Whether a first mission is under way: some mission has started (it is Active, Ended or Filed, or a story scene of
+ * it has been played). From then on the guide is gone for everybody and cannot be brought back (plan 19.2, which
+ * replaces 5.3's "a Start pressed early keeps the guide in Prep").
  * @param {Array<{record: object}>} missions
  */
 export function guideUnderWay(missions = []) {
-  return missions.some(mission => scenesOf(mission.record).some(scene => scene.kind !== "intel" && scene.played));
+  return missions.some(
+    mission => stateOf(mission) !== "planned" || scenesOf(mission.record).some(scene => Boolean(scene.played))
+  );
 }
 
 /**
@@ -83,7 +85,7 @@ const stepText = () => ({
     label: loc`Add two story scenes; make one dramatic`,
     short: loc`Add two story scenes`,
     button: loc`Add story scenes`,
-    hint: loc`Make dramatic is in a row's menu.`
+    hint: loc`Make dramatic is in a row's menu. Or skip planning: Start works with just a name.`
   },
   3: { label: loc`Link a map (optional)`, short: loc`Link a map`, button: loc`Pick a map…` },
   4: { label: loc`Add an objective to a story scene`, short: loc`Add an objective`, button: loc`Add an objective` },
