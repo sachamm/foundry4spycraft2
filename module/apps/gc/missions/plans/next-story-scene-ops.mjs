@@ -10,6 +10,7 @@
  * Operations:
  *   setRowState         { sceneId?, kind, key, state }   a row's state in a played story scene (default: the one played)
  *   setFaced            { keys, list? }   NPC rows met in a fight: Faced in the story scene being played
+ *   setStorySceneNote   { sceneId, note } the GC's "What happened" line for a played story scene
  *   nextStoryScene      see `nextStorySceneChanges`; a dialog operation, digest from `nextStorySceneDigest(record, sceneState)`
  *   undoNextStoryScene  the data its Undo note kept
  *
@@ -37,7 +38,7 @@ import { spendGCDice } from "../../spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getMission, getSceneState } from "../../state.mjs";
-import { facedChanges, rowStateChanges, storySceneInPlay } from "./closing.mjs";
+import { facedChanges, rowStateChanges, storySceneInPlay, storySceneNoteChanges } from "./closing.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
 import {
   nextStorySceneChanged,
@@ -148,6 +149,10 @@ function renderMissionUndo(message, html) {
 registerMissionOp("setRowState", {
   writes: ["mission"],
   apply: (current, args) => ({ record: rowStateChanges(current.record, args, current.sceneState) })
+});
+registerMissionOp("setStorySceneNote", {
+  writes: ["mission"],
+  apply: (current, args) => ({ record: storySceneNoteChanges(current.record, args) })
 });
 registerMissionOp("setFaced", {
   writes: ["mission"],

@@ -16,7 +16,8 @@ import {
   facedChanges,
   rowId,
   rowStateChanges,
-  storySceneLong
+  storySceneLong,
+  storySceneNoteChanges
 } from "../module/apps/gc/missions/plans/closing.mjs";
 import {
   nextStorySceneChanged,
@@ -28,6 +29,7 @@ import {
   nextStorySceneLines,
   mapOffer,
   nextStoryScenePlan,
+  nextExtraTitle,
   undoNextStorySceneChanges
 } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
@@ -126,6 +128,24 @@ test("a row closed earlier is muted with Count here; a type faced earlier has no
 test("state choices refuse outside a played story scene of an Active mission", () => {
   const ended = mission({ state: "ended", active: false, ended: true });
   assert.throws(() => rowStateChanges(ended, { kind: "objective", key: "o1", state: "done" }, playing), /has ended/);
+  // Named played story scene: the GC fixes it after the fact, Ended or Filed (plan 19.1).
+  const fixed = rowStateChanges(ended, { kind: "objective", key: "o1", state: "done", sceneId: "a2" }, playing);
+  assert.equal(fixed.storyScenes.a2.played.rows.o1, "done");
+  const filed = mission({ state: "filed", active: false, ended: true });
+  assert.equal(
+    rowStateChanges(filed, { kind: "objective", key: "o1", state: "done", sceneId: "a2" }, {}).storyScenes.a2.played
+      .rows.o1,
+    "done"
+  );
+  assert.throws(
+    () =>
+      rowStateChanges(
+        mission({ state: "planned", active: false }),
+        { kind: "objective", key: "o1", state: "done", sceneId: "a2" },
+        {}
+      ),
+    /No mission is in play/
+  );
   assert.throws(
     () => rowStateChanges(mission(), { kind: "objective", key: "o1", state: "done", sceneId: "a4" }, playing),
     /has not been played/
@@ -203,6 +223,34 @@ test("ending a story scene counts it once, also after a Resume", () => {
   const intel = mission();
   intel.storyScenes.a0.played = begun(1);
   assert.equal(closeStoryScene(intel, "a0", {}).patch.scenesPlayed, undefined);
+});
+
+test("ending a story scene keeps the GC's own words for what happened, and Undo takes them back", async () => {
+  const record = mission();
+  assert.equal(closingRows(record, "a2").happened, "");
+  const told = apply(record, closeStoryScene(record, "a2", { note: "  They talked their way past the guard. " }).patch);
+  assert.equal(told.storyScenes.a2.played.note, "They talked their way past the guard.");
+  assert.equal(closingRows(told, "a2").happened, "They talked their way past the guard.");
+  // No note sent leaves it; an empty one clears it.
+  assert.equal(
+    apply(told, closeStoryScene(told, "a2", {}).patch).storyScenes.a2.played.note,
+    told.storyScenes.a2.played.note
+  );
+  assert.equal(apply(told, closeStoryScene(told, "a2", { note: "" }).patch).storyScenes.a2.played.note, undefined);
+
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" }, note: "Bribed the porter" }, { digest });
+  await settle();
+  assert.equal(server.settings.mission.storyScenes.a2.played.note, "Bribed the porter");
+  const note = ran.at(-1)[1];
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  const undone = undoNextStorySceneChanges(now, { undo: note.undo });
+  assert.equal(apply(now.record, undone.record).storyScenes.a2.played.note, undefined);
+  // A note edited since counts as a correction: Undo refuses rather than lose it.
+  const edited = structuredClone(now);
+  edited.record.storyScenes.a2.played.note = "Bribed the porter, then the cook";
+  assert.throws(() => undoNextStorySceneChanges(edited, { undo: note.undo }), /was changed since/);
 });
 
 test("the Next story scene plan gives every line of the dialog", () => {
@@ -283,7 +331,8 @@ test("a mission with no plan offers only an extra story scene", () => {
   );
   assert.equal(changes.record.scenesPlayed, 2);
   assert.equal(changes.record.storyScenes.x1.extra, true);
-  assert.equal(changes.record.storyScenes.x1.title, "Extra story scene");
+  assert.equal(changes.record.storyScenes.x1.title, "Extra story scene 1");
+  assert.equal(nextStoryScenePlan(record, { sceneState: {} }).extra.untitled, "Extra story scene 1");
 });
 
 test("the digest lines move with a row's state and the plan, not with ticks", () => {
@@ -770,4 +819,32 @@ test("a map made active is offered when another story scene lists it", () => {
   record.storyScenes.a4.played = begun(5, { closed: true });
   assert.equal(mapOffer(record, playing, "m3"), null);
   assert.equal(mapOffer(mission({ state: "ended", active: false, ended: true }), playing, "m3"), null);
+});
+
+test("the panel's What happened line is saved on a played story scene; an Undo refuses rather than lose it", async () => {
+  const record = mission();
+  const saved = apply(record, storySceneNoteChanges(record, { sceneId: "a2", note: " Lost the tail at the market " }));
+  assert.equal(saved.storyScenes.a2.played.note, "Lost the tail at the market");
+  assert.equal(
+    apply(saved, storySceneNoteChanges(saved, { sceneId: "a2", note: "" })).storyScenes.a2.played.note,
+    undefined
+  );
+  assert.throws(() => storySceneNoteChanges(record, { sceneId: "a4", note: "x" }), /has not been played/);
+
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
+  await settle();
+  const note = ran.at(-1)[1];
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  const told = structuredClone(now);
+  told.record.storyScenes.a3.played.note = "Found the ledger";
+  assert.throws(() => undoNextStorySceneChanges(told, { undo: note.undo }), /What happened note/);
+});
+
+test("untitled extra story scenes are numbered in the order they are made", () => {
+  const record = mission();
+  assert.equal(nextExtraTitle(record), "Extra story scene 1");
+  record.storyScenes.x1 = { ...record.storyScenes.a3, extra: true, title: "Rooftop chase" };
+  assert.equal(nextExtraTitle(record), "Extra story scene 2");
 });

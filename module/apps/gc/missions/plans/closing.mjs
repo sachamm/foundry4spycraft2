@@ -266,11 +266,14 @@ export const endedLine = name => loc`${name || loc`The mission`} has ended.`;
  */
 export function rowStateChanges(record, args = {}, sceneState = {}) {
   const state = record ? missionState(record) : "planned";
-  if (state === "ended")
+  // A GC fixing a named played story scene after the fact (All at stake from Wrap-up, or for an Ended or Filed
+  // mission): the GC's states stand whatever the mission's state (plan 19.1).
+  const fixing = !!args.sceneId && (state === "ended" || state === "filed");
+  if (state === "ended" && !fixing)
     throw new Refusal(
       loc`${endedLine(record.name)} Set another count with a row's override in Wrap-up, or Resume to change story-scene states.`
     );
-  if (state !== "active") throw new Refusal(loc`No mission is in play.`);
+  if (state !== "active" && !fixing) throw new Refusal(loc`No mission is in play.`);
   if (args.shownIn && args.shownIn !== storySceneInPlay(record, sceneState))
     throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
   const sceneId = args.sceneId ?? sceneState?.storySceneId ?? null;
@@ -345,6 +348,8 @@ export function closingRows(record, sceneId, { fought = {} } = {}) {
     intel,
     // The count as stored: a story scene resumed after being closed uncounted stays uncounted unless the GC ticks it.
     counted: !intel && scene.played.counted !== false,
+    // The GC's own words for what happened, for a story scene told at the table rather than ticked row by row.
+    happened: typeof scene.played.note === "string" ? scene.played.note : "",
     // A brief transition the table did not play out may be left uncounted; the Intel Phase never counts.
     countLabel: intel
       ? null
@@ -355,6 +360,9 @@ export function closingRows(record, sceneId, { fought = {} } = {}) {
   };
 }
 
+/** The longest "What happened" note a story scene keeps. */
+export const NOTE_LIMIT = 2000;
+
 /**
  * End a played story scene: its ticks, its count and `scenesPlayed` (a counted one that is not the Intel Phase, once).
  * `rows` is `{ [rowId]: boolean }` and holds only the ticks the GC changed: an untick writes Not here or Not faced,
@@ -362,7 +370,7 @@ export function closingRows(record, sceneId, { fought = {} } = {}) {
  * @returns {{ patch: object, undo: { fromId, fromPlayed, fromAfter, marks, scenesPlayed } }} `patch` is a top-level record patch;
  *   `undo` holds what puts it back (the story scene's `played` and each changed row's marks as they were).
  */
-export function closeStoryScene(record, sceneId, { counted = true, rows = {} } = {}) {
+export function closeStoryScene(record, sceneId, { counted = true, rows = {}, note } = {}) {
   const closing = closingRows(record, sceneId);
   if (!closing) throw new RangeError("Only a played story scene can be ended.");
   const before = record.storyScenes[sceneId].played;
@@ -382,6 +390,12 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
     scenes = patch.storyScenes;
   }
   const played = { ...scenes[sceneId].played, counted: counts, closed: true };
+  // Free text, kept as typed (trimmed); left alone when the dialog sent none, cleared when sent empty.
+  if (typeof note === "string") {
+    const text = note.trim().slice(0, NOTE_LIMIT);
+    if (text) played.note = text;
+    else delete played.note;
+  }
   patch = { ...patch, storyScenes: { ...scenes, [sceneId]: { ...scenes[sceneId], played } } };
   // The count decides whether an NPC faced here keeps its reward: worked out again with the count as it now is.
   for (const row of missionRows(record).filter(
@@ -474,4 +488,25 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
       }
     : record;
   return withRowStates(listed, sceneId, states);
+}
+
+/**
+ * The `setStorySceneNote` operation: the GC's "What happened" line for a played story scene (`{ sceneId, note }`).
+ * Free text, as typed (trimmed, at most `NOTE_LIMIT` characters); an empty note clears it. Not while the mission is
+ * ended (Resume first, as for states).
+ */
+export function storySceneNoteChanges(record, { sceneId, note } = {}) {
+  const state = record ? missionState(record) : "planned";
+  if (state === "ended")
+    throw new Refusal(loc`${endedLine(record.name)} Resume the mission to change what a story scene's note says.`);
+  if (state !== "active") throw new Refusal(loc`No mission is in play.`);
+  const scene = record.storyScenes?.[sceneId];
+  if (!scene?.played) throw new Refusal(loc`That story scene has not been played, so it has no note.`);
+  const text = String(note ?? "")
+    .trim()
+    .slice(0, NOTE_LIMIT);
+  const played = { ...scene.played };
+  if (text) played.note = text;
+  else delete played.note;
+  return { storyScenes: { ...record.storyScenes, [sceneId]: { ...scene, played } } };
 }

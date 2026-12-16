@@ -18,15 +18,16 @@ import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar }
 import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
+import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
-import { countHereState, storySceneInPlay } from "../../plans/closing.mjs";
+import { countHereState, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
 import { missionState } from "../../record.mjs";
 import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
-import { consoleFact, registerConsolePanel, registerConsoleView } from "../registry.mjs";
+import { consoleFact, registerConsoleActions, registerConsolePanel, registerConsoleView } from "../registry.mjs";
 import { flushWrites } from "../writes.mjs";
 import { allAtStake, playPanel } from "./play-view.mjs";
-import { openAllAtStake, openNextStoryScene } from "./dialogs.mjs";
+import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
 const COMBAT_TEMPLATE = "systems/spycraft2/templates/apps/gc-console-combat.hbs";
@@ -183,6 +184,10 @@ const labels = () => ({
   goThere: loc`Go there`,
   notNow: loc`Not now`,
   notes: loc`Notes`,
+  chooseNext: loc`Choose…`,
+  chooseHint: loc`Choose the next story scene, what counted, the map and the clock`,
+  happened: loc`What happened`,
+  happenedHint: loc`Optional: a line for the record`,
   viewMap: loc`View`,
   activate: loc`Activate for players`,
   activateHint: loc`Shows this map to every player`,
@@ -306,10 +311,72 @@ const splitRowId = id => {
   return at < 0 ? { kind: null, key: id } : { kind: id.slice(0, at), key: id.slice(at + 1) };
 };
 
-/** Open Next story scene (the filled button, Alt+Shift+N, the map menu, the map line). */
+/** A mission's record: the setting's when `journalId` is absent or names the mission in play, else its journal's. */
+function recordFor(journalId) {
+  const inPlay = game.settings.get("spycraft2", "mission")?.missionId ?? null;
+  if (!journalId || journalId === inPlay) return { record: getMission(), journalId: null };
+  const journal = game.journal?.get(journalId);
+  return { record: journal ? missionRecordOf(journal) : null, journalId };
+}
+
+/**
+ * All at stake for any played story scene of any mission (plan 19.1): the GC fixes its row states after the fact,
+ * also when the mission has ended or is filed. Wrap-up and Prep open it through the `playedStoryScene` action
+ * (`data-story-scene-id`, and `data-journal-id` for a mission that is not the one in play).
+ */
+export async function openPlayedStoryScene({ storySceneId, journalId = null }) {
+  await flushWrites();
+  const first = recordFor(journalId);
+  if (!first.record?.storyScenes?.[storySceneId]?.played)
+    return refuse(loc`That story scene has not been played, so nothing can be counted in it.`);
+  const filed = missionState(first.record) === "filed";
+  return openAllAtStake({
+    title: loc`At stake: ${storySceneLong(first.record, storySceneId)}`,
+    intro: filed
+      ? loc`This mission is filed: a change here changes its record and report, not XP agents have already settled.`
+      : null,
+    rowsHtml: () => {
+      const { record } = recordFor(journalId);
+      return stakeRowsHtml(record?.storyScenes?.[storySceneId]?.played ? allAtStake(record, storySceneId) : []);
+    },
+    setRowState: async ({ kind, key, state }) => {
+      const result = await missionOp("setRowState", {
+        ...(first.journalId ? { journalId: first.journalId } : {}),
+        sceneId: storySceneId,
+        kind,
+        key,
+        state: state ?? countHereState(kind)
+      });
+      return result.ok ? result : refuse(result.message ?? loc`That state could not be saved.`);
+    }
+  });
+}
+
+registerConsoleActions("playedStoryScene", {
+  playedStoryScene: (event, target) =>
+    openPlayedStoryScene({ storySceneId: target?.dataset?.storySceneId, journalId: target?.dataset?.journalId || null })
+});
+
+/** Open Next story scene (Choose…, the map menu, the map line). */
 export async function goToNextStoryScene({ storySceneId = null } = {}) {
   await flushWrites();
   return openNextStoryScene({ storySceneId });
+}
+
+/** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
+async function goOnToNextStoryScene() {
+  await flushWrites();
+  return quickNextStoryScene();
+}
+
+/** The panel's "What happened" line: saved when the GC leaves the field, by the write path. */
+async function saveStorySceneNote(input) {
+  const sceneId = input.dataset.sceneId;
+  const note = input.value;
+  if (!sceneId || note === input.defaultValue) return;
+  const result = await missionOp("setStorySceneNote", { sceneId, note });
+  if (result.ok) input.defaultValue = note;
+  else refuse(result.message ?? loc`That note could not be saved.`);
 }
 
 registerConsoleView("play", {
@@ -317,7 +384,9 @@ registerConsoleView("play", {
   prepare,
   actions: {
     ...todaysActions(),
-    nextStoryScene: () => goToNextStoryScene(),
+    // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
+    nextStoryScene: () => goOnToNextStoryScene(),
+    chooseNextStoryScene: () => goToNextStoryScene(),
     goToWrapup: (event, target, app) => app.showView("wrapup"),
     /** A state choice (the shell calls it with the row's group once the choice has settled). */
     setRowState: (event, group, app, choice = {}) =>
@@ -328,18 +397,22 @@ registerConsoleView("play", {
       }),
     countHere: (event, target) =>
       setRowState({ kind: target.dataset.kind, key: target.dataset.key, shownIn: target.dataset.shownIn || null }),
-    allAtStake: () =>
-      openAllAtStake({
+    allAtStake: () => {
+      const { record, sceneId } = playing();
+      // Ended: the GC may still fix the story scene it ended in (plan 19.1), named so the write is a fix.
+      if (record && sceneId && missionState(record) === "ended") return openPlayedStoryScene({ storySceneId: sceneId });
+      return openAllAtStake({
         rowsHtml: () => {
-          const { record, sceneId } = playing();
+          const now = playing();
           return stakeRowsHtml(
-            record ? allAtStake(record, sceneId) : [],
+            now.record ? allAtStake(now.record, now.sceneId) : [],
             missionState(getMission()) !== "active",
-            sceneId
+            now.sceneId
           );
         },
         setRowState
-      }),
+      });
+    },
     storySceneNotes: () => {
       const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
       const { scene } = playing();
@@ -377,8 +450,13 @@ registerConsoleView("play", {
     viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
   },
+  onRender(element) {
+    const input = element?.querySelector?.('input[name="storySceneNote"]');
+    input?.addEventListener("change", () => saveStorySceneNote(input));
+  },
   find: () => [
     { label: loc`Next story scene`, words: loc`next story scene change scene`, action: "nextStoryScene" },
+    { label: loc`Choose the next story scene…`, words: loc`choose next story scene`, action: "chooseNextStoryScene" },
     { label: loc`All at stake`, words: loc`at stake objectives complications counted`, action: "allAtStake" }
   ]
 });

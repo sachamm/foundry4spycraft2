@@ -15,6 +15,9 @@
     <button type="button" class="sc2-action" data-action="viewStoryMap" data-id="{{storyMap.id}}">{{t.viewMap}}</button>{{/unless}}{{#unless storyMap.active}}
     <button type="button" class="sc2-action" data-action="activateStoryMap" data-id="{{storyMap.id}}"
       data-tooltip="{{t.activateHint}}">{{t.activate}}</button>{{/unless}}{{/unless}}</p>{{/if}}
+  {{#if happened}}<p class="gc-play-line gc-play-happened"><label class="gc-play-text"><span class="sc2-caption">{{t.happened}}</span>
+    <input type="text" name="storySceneNote" data-scene-id="{{happened.sceneId}}" value="{{happened.value}}" maxlength="2000"
+      placeholder="{{t.happenedHint}}"{{#if readOnly}} disabled{{/if}}></label></p>{{/if}}
   {{#if onMap}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{t.onMap}} {{onMap}}"><span class="sc2-caption">{{t.onMap}}</span> {{onMap}}</span></p>{{/if}}
   {{#if intel}}
   {{#each intel.handouts}}<p class="gc-play-line"><span class="gc-play-text">{{text}}{{#if shown}} <span class="gc-note">{{shown}}</span>{{/if}}</span>
@@ -51,7 +54,8 @@
 <p class="controls gc-play-main">{{#if beginSessionMain}}
   <button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button>{{/if}}
   <button type="button"{{#if nextPrimary}} class="gc-primary"{{/if}} data-action="nextStoryScene" data-tooltip="{{next.tooltip}}"
-    aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button></p>
+    aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button>
+  <button type="button" data-action="chooseNextStoryScene" data-tooltip="{{t.chooseHint}}">{{t.chooseNext}}</button></p>
 {{/if}}
 {{/if}}
 {{#unless inFight}}{{#if none}}{{#if beginSessionMain}}

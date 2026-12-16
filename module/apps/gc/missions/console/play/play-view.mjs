@@ -11,6 +11,7 @@ import { countNoun, loc } from "../../../../../i18n.mjs";
 import { missionState } from "../../record.mjs";
 import { atStake, stateWord, storySceneInPlay, storySceneLabel, storySceneLong } from "../../plans/closing.mjs";
 import { numberedStoryScenes } from "../shell-view.mjs";
+import { nextExtraTitle } from "../../plans/next-story-scene.mjs";
 
 const ROMAN = ["I", "II", "III", "IV", "V"];
 export const roman = value => ROMAN[Number(value) - 1] ?? String(value ?? "");
@@ -116,10 +117,11 @@ export function playPanel(record, world = {}) {
         }
       : null,
     next: {
+      // Acts at once: no ellipsis (Choose… beside it opens the dialog).
       label: unplayed.length
-        ? loc`Next story scene: ${storySceneLabel(record, unplayed[0].id)}…`
-        : loc`Next story scene…`,
-      tooltip: loc`Stopping for tonight? Nothing to press.`
+        ? loc`Next story scene: ${storySceneLabel(record, unplayed[0].id)}`
+        : loc`Next story scene: ${nextExtraTitle(record)}`,
+      tooltip: loc`Goes on at once with what the panel shows; Undo is in chat. Stopping for tonight? Nothing to press.`
     },
     endTooltip: loc`When the operation is over, not at the end of a session.`
   };
@@ -138,6 +140,12 @@ export function playPanel(record, world = {}) {
   }
 
   let flexible = FLEXIBLE_ROWS;
+  // The GC's own words for the story scene being played (the quick, narrated way to keep a record): one line, taken
+  // from At stake's rows. The Intel Phase has its briefing rows instead.
+  if (scene?.played) {
+    panel.happened = { sceneId, value: typeof scene.played.note === "string" ? scene.played.note : "" };
+    flexible -= 1;
+  }
   if (world.notPlaced?.length) {
     panel.notPlaced = loc`Not placed: ${world.notPlaced.join(", ")}`;
     flexible -= 1;

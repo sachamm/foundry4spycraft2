@@ -38,7 +38,7 @@ const bindings = () => [
   [
     "nextStoryScene",
     locKey`Next story scene`,
-    locKey`Opens Next story scene for the mission in play, as the Play view's button does.`,
+    locKey`Goes on to the next story scene of the mission in play at once, as the Play view's button does.`,
     [{ key: "KeyN", modifiers: ["Alt", "Shift"] }],
     () => pressConsoleAction("nextStoryScene")
   ],

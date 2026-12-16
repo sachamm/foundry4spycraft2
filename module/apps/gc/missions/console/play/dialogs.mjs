@@ -86,7 +86,9 @@ const labels = () => ({
   endMission: loc`End mission…`,
   clock: loc`Move the clock on`,
   clockBy: loc`How far the clock moves`,
-  changes: loc`What changes:`
+  changes: loc`What changes:`,
+  happened: loc`What happened (optional)`,
+  happenedHint: loc`A line or two for the record, if nothing above says it`
 });
 
 /** Wire the dialog's local ticks: the lines under "Next" follow the chosen story scene. */
@@ -148,6 +150,7 @@ function readChoices(form, plan) {
     next: id ? { id } : { extra: { id: foundry.utils.randomID(8), title: String(data.get("title") ?? "") } },
     counted: plan.ending?.countLabel ? data.has("counted") : true,
     rows,
+    ...(plan.ending ? { note: String(data.get("note") ?? "") } : {}),
     dramatic: data.has("dramatic"),
     paidDramatic: data.has("dramatic") && !choice.dramatic.planned,
     activateMap: choice.map && data.has("activateMap") ? choice.map.id : null,
@@ -211,28 +214,7 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
       message = loc`The GC no longer has the action dice a dramatic scene costs.`;
       continue;
     }
-    const now = game.time.worldTime;
-    const result = await missionOp(
-      "nextStoryScene",
-      {
-        fromId: plan.ending?.id ?? null,
-        next: choices.next,
-        counted: choices.counted,
-        rows: choices.rows,
-        dramatic: choices.dramatic,
-        // Paid by a step of the operation, where its Undo can refund it; never part of the scripted count (p.398).
-        paidDramatic: choices.paidDramatic,
-        activateMap: choices.activateMap,
-        mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
-        ...(choices.clock ? { clockTo: now + choices.clock } : {}),
-        session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
-        at: now,
-        // Names this confirm: a repair of it shares the Undo note; the same step taken again after an Undo does not.
-        confirm: foundry.utils.randomID(8),
-        scenePeriod: scenePeriodNow()
-      },
-      { digest }
-    );
+    const result = await beginNext(plan, digest, choices);
     if (result.ok) {
       ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
       return result;
@@ -243,18 +225,80 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
   }
 }
 
+/** Run Next story scene with the choices made (in the dialog, or the planned defaults of a Shift-click). */
+function beginNext(plan, digest, choices) {
+  const now = game.time.worldTime;
+  return missionOp(
+    "nextStoryScene",
+    {
+      fromId: plan.ending?.id ?? null,
+      next: choices.next,
+      counted: choices.counted,
+      rows: choices.rows,
+      ...(choices.note !== undefined ? { note: choices.note } : {}),
+      dramatic: choices.dramatic,
+      // Paid by a step of the operation, where its Undo can refund it; never part of the scripted count (p.398).
+      paidDramatic: choices.paidDramatic,
+      activateMap: choices.activateMap,
+      mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
+      ...(choices.clock ? { clockTo: now + choices.clock } : {}),
+      session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
+      at: now,
+      // Names this confirm: a repair of it shares the Undo note; the same step taken again after an Undo does not.
+      confirm: foundry.utils.randomID(8),
+      scenePeriod: scenePeriodNow()
+    },
+    { digest }
+  );
+}
+
 /**
- * All at stake: every row of the mission with its state choice in the story scene being played. `rowsHtml()` draws
+ * The filled Next story scene button and Alt+Shift+N: straight on to the planned next story scene (a new extra one
+ * when none is left) with the dialog's defaults and no dialog. The ending story scene keeps its count and states as
+ * the panel shows them, a planned dramatic story scene runs as planned, its map is made active and the clock stays.
+ * The Undo note it leaves is the way back; Choose… opens the dialog.
+ */
+export async function quickNextStoryScene() {
+  const blocked = scenePeriodBlock();
+  if (blocked) return refuse(blocked);
+  const record = getMission(),
+    world = planWorld(),
+    plan = nextStoryScenePlan(record, world);
+  if (plan.refuse) return refuse(plan.refuse);
+  const first = plan.choices[0] ?? null;
+  const choices = {
+    next: first ? { id: first.id } : { extra: { id: foundry.utils.randomID(8), title: "" } },
+    counted: plan.ending?.countLabel ? plan.ending.counted : true,
+    rows: {},
+    dramatic: !!first?.dramatic?.planned,
+    paidDramatic: false,
+    activateMap: first?.map?.id ?? null,
+    clock: 0
+  };
+  const result = await beginNext(plan, nextStorySceneDigest(record, world.sceneState), choices);
+  if (result.ok) {
+    ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
+    return result;
+  }
+  // Something changed under the click: the dialog shows what stands now.
+  return openNextStoryScene({ storySceneId: first?.id ?? null });
+}
+
+/**
+ * All at stake: every row of the mission with its state choice in one story scene (the one being played, or the one
+ * a fix names; `title` and `intro` replace the defaults). `rowsHtml()` draws
  * the rows afresh; `setRowState({ kind, key, state })` writes one. The dialog redraws its rows after each press.
  */
-export async function openAllAtStake({ rowsHtml, setRowState }) {
+export async function openAllAtStake({ rowsHtml, setRowState, title = null, intro = null }) {
   const draw = async () =>
     renderTemplate(`${TEMPLATES}/all-at-stake.hbs`, {
       rowsHtml: await rowsHtml(),
-      intro: loc`Every objective, complication and NPC of the mission. A row counted here adds this story scene to what it pays.`
+      intro:
+        intro ??
+        loc`Every objective, complication and NPC of the mission. A row counted here adds this story scene to what it pays.`
     });
   return consoleDialog("wait", {
-    window: { title: loc`All at stake` },
+    window: { title: title ?? loc`All at stake` },
     rejectClose: false,
     content: await draw(),
     buttons: [{ action: "close", label: loc`Close`, default: true }],
