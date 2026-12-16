@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 /* Maps bound to Foundry (module/apps/gc/missions/maps.mjs, maps-directory.mjs), against a stand-in for the globals. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
 const hooks = {};
-const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {} };
+const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
 const collection = () => {
   const map = new Map();
   return Object.assign(map, { [Symbol.iterator]: () => map.values() });
@@ -40,6 +40,9 @@ function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1
       if (blockedFolders.has(id)) return undefined;
       if ("folder" in change) doc.parentId = change.folder;
       if ("name" in change) doc.name = change.name;
+      for (const [key, value] of Object.entries(change))
+        if (value instanceof ForcedDeletion && key.startsWith("flags.spycraft2."))
+          delete doc.flags.spycraft2?.[key.slice("flags.spycraft2.".length)];
       return doc;
     }
   };
@@ -83,7 +86,13 @@ class SceneDirectory {}
 class ActorDirectory {}
 globalThis.HTMLElement = class {};
 globalThis.CONST = { FOLDER_MAX_DEPTH: 4 };
+class ForcedDeletion {
+  static create() {
+    return new ForcedDeletion();
+  }
+}
 globalThis.foundry = {
+  data: { operators: { ForcedDeletion } },
   utils: {
     deepClone: clone,
     randomID: () => `r${(ids += 1)}`,
@@ -100,7 +109,14 @@ globalThis.foundry = {
     }
   },
   documents: {
-    Folder: { implementation: { create: async data => (await whileCreating?.(data), folderDoc(data)) } },
+    Folder: {
+      implementation: {
+        create: async data => (await whileCreating?.(data), folderDoc(data)),
+        async updateDocuments(updates) {
+          for (const { _id, folder } of updates) await folders.get(_id).update({ folder });
+        }
+      }
+    },
     Scene: {
       implementation: {
         async updateDocuments(updates) {
@@ -139,7 +155,7 @@ globalThis.game = {
   }
 };
 
-const { missionOp, registerMissionOps } = await import("../module/apps/gc/missions/ops.mjs");
+const { missionOp, registerMissionOp, registerMissionOps } = await import("../module/apps/gc/missions/ops.mjs");
 const { completeMissionRecord, defaultStoryScene } = await import("../module/apps/gc/missions/record.mjs");
 const maps = await import("../module/apps/gc/missions/maps.mjs");
 const directory = await import("../module/apps/gc/missions/maps-directory.mjs");
@@ -152,8 +168,43 @@ const flagOf = (doc, key) => doc?.flags?.spycraft2?.[key] === true;
 const flaggedFolder = key => [...folders].find(folder => flagOf(folder, key)) ?? null;
 const recordOf = id => journals.get(id).flags.spycraft2.mission;
 const planned = (name, more = {}) => ({ ...completeMissionRecord({ name }), ...more });
+const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+
+/** Every test starts from an empty world with the switch on, so each one can run alone. */
+function reset() {
+  for (const store of [journals, folders, scenes]) store.clear();
+  folders._expanded = {};
+  Object.assign(settings, {
+    missionsNext: true,
+    mission: {},
+    sceneState: {},
+    campaign: {},
+    seasons: {},
+    usagePeriods: {}
+  });
+  [confirms.length, confirmAnswer, whileAsking, whileCreating, inputs] = [0, true, null, null, 0];
+  blockedScenes.clear();
+  blockedFolders.clear();
+}
+/** Paper Moon, Planned, with a maps folder holding Docks and Old mill, and one story scene, Pier, listing `pierMaps`. */
+async function paperMoon(pierMaps = []) {
+  reset();
+  journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
+  const folderId = await maps.makeMapsFolder("pm");
+  await journals.get("pm").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("pm"),
+      storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Pier", maps: pierMaps } }
+    }
+  });
+  sceneDoc("docks", "Docks", folderId);
+  sceneDoc("spare", "Old mill", folderId);
+  return folderId;
+}
 
 test("with the switch off the hooks do nothing and the menus offer nothing", () => {
+  reset();
+  settings.missionsNext = false;
   journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
   const entries = [];
   hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
@@ -172,7 +223,8 @@ test("with the switch off the hooks do nothing and the menus offer nothing", () 
 });
 
 test("a maps folder is made inside Missions, made first, and linked to the mission", async () => {
-  settings.missionsNext = true;
+  reset();
+  journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
   const id = await maps.makeMapsFolder("pm");
   const root = flaggedFolder(MAPS_ROOT_FLAG);
   assert.deepEqual([root.name, root.type, root.parentId], ["Missions", "Scene", null]);
@@ -193,6 +245,11 @@ test("a maps folder is made inside Missions, made first, and linked to the missi
   const late = await missionOp("setMapsFolder", { journalId: "twin", folderId: "mine", ifNone: true });
   assert.equal(late.ok, true);
   assert.equal(recordOf("twin").mapsFolderId, theirs.id);
+  // A folder made for a request that waited is not linked to a mission filed meanwhile; a hand pick still is.
+  await journals.get("twin").update({ "flags.spycraft2.==mission": { ...recordOf("twin"), ...stateFields("filed") } });
+  const filedLate = await missionOp("setMapsFolder", { journalId: "twin", folderId: first, ifNone: true });
+  assert.deepEqual([filedLate.ok, filedLate.message], [false, "Twin has been filed since this folder was asked for."]);
+  assert.equal((await missionOp("setMapsFolder", { journalId: "twin", folderId: first })).ok, true);
   journals.delete("twin");
   folders.delete(first);
   folders.delete(theirs.id);
@@ -200,12 +257,7 @@ test("a maps folder is made inside Missions, made first, and linked to the missi
 });
 
 test("linking and unlinking a map are operations that edit one story scene's maps", async () => {
-  const record = recordOf("pm");
-  await journals.get("pm").update({
-    "flags.spycraft2.==mission": { ...record, storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Pier" } } }
-  });
-  sceneDoc("docks", "Docks", record.mapsFolderId);
-  sceneDoc("spare", "Old mill", record.mapsFolderId);
+  await paperMoon();
   assert.deepEqual(maps.unlistedMaps("pm"), [
     { id: "docks", name: "Docks" },
     { id: "spare", name: "Old mill" }
@@ -216,7 +268,6 @@ test("linking and unlinking a map are operations that edit one story scene's map
   const deleted = await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "deleted" });
   assert.deepEqual([deleted.ok, deleted.message], [false, "That map is no longer in the world."]);
   // A mission filed while the menu was open keeps its links.
-  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
   const before = recordOf("pm");
   await journals.get("pm").update({ "flags.spycraft2.==mission": { ...before, ...stateFields("filed") } });
   for (const name of ["linkMap", "unlinkMap"]) {
@@ -228,10 +279,10 @@ test("linking and unlinking a map are operations that edit one story scene's map
   assert.deepEqual([gone.ok, gone.message], [false, "That story scene is no longer in the plan."]);
   assert.equal((await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
   assert.deepEqual(recordOf("pm").storyScenes.a.maps, []);
-  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" });
 });
 
 test("the directory menu names the one link it would remove, and works from the entry it is handed", async () => {
+  await paperMoon(["docks"]);
   const entries = [];
   hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
   const target = id => Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: id } }) });
@@ -268,10 +319,10 @@ test("the directory menu names the one link it would remove, and works from the 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(inputs, 1, "the question is asked");
   assert.deepEqual(recordOf("pm").storyScenes.b.maps, ["docks"], "and nothing is removed without an answer");
-  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "b", sceneId: "docks" });
 });
 
 test("renaming the mission offers to rename a folder that still has its old name", async () => {
+  await paperMoon();
   const folder = folders.get(recordOf("pm").mapsFolderId);
   await journals.get("pm").update({ name: "Paper Sun" });
   await new Promise(resolve => setImmediate(resolve));
@@ -296,6 +347,7 @@ test("renaming the mission offers to rename a folder that still has its old name
 });
 
 test("File's effect moves shared maps to Shared maps, then the folder into Filed, and a second run changes nothing", async () => {
+  await paperMoon();
   const folderId = (await maps.makeMapsFolder("cl")) ?? null;
   assert.equal(folderId, null, "no such mission yet");
   journalDoc("cl", "Cold Lantern", planned("Cold Lantern", { code: "CL" }));
@@ -314,7 +366,6 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.deepEqual(preview.lines, ["Cellar moves to Shared maps: Paper Moon uses it."]);
 
   assert.equal(await maps.fileMaps({ journalId: "cl" }), false, "nothing moves before the mission is filed");
-  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
   await journals.get("cl").update({ "flags.spycraft2.==mission": { ...recordOf("cl"), ...stateFields("filed") } });
   assert.equal(await maps.fileMaps({ journalId: "cl", folderId: "another" }), false, "not the folder File showed");
   // A map another module will not let go keeps the folder out of Filed; the step fails and can run again.
@@ -360,7 +411,7 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
 });
 
 test("File's effect moves only what is still to move after a wait, and a folder link must name a Scene folder", async () => {
-  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  await paperMoon();
   journalDoc("gn", "Gannet", planned("Gannet", { code: "GN" }));
   const gnFolder = await maps.makeMapsFolder("gn");
   sceneDoc("vault", "Vault", gnFolder);
@@ -373,22 +424,20 @@ test("File's effect moves only what is still to move after a wait, and a folder 
   });
   await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "vault" });
   assert.equal(maps.filingMovesFor("gn").shared.length, 1);
-  // Another GC moves the shared map elsewhere while a folder is being made: that move is left alone.
-  const shared = flaggedFolder(SHARED_MAPS_FLAG);
-  folders.delete(shared.id);
+  // Another GC moves the shared map elsewhere while Shared maps is being made: that move is left alone.
+  assert.equal(flaggedFolder(SHARED_MAPS_FLAG), null);
   whileCreating = () => ((scenes.get("vault").folderId = null), (whileCreating = null));
   assert.equal(await maps.fileMaps({ journalId: "gn" }), true);
   assert.equal(scenes.get("vault").folderId, null);
   assert.equal(folders.get(gnFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
-  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "vault" });
 
   const gone = await missionOp("setMapsFolder", { journalId: "pm", folderId: "nowhere" });
   assert.equal(gone.ok, false);
   assert.match(gone.message, /no longer in the Scenes directory/);
 });
 
-test("a flagged folder another GC made in the same moment is the one used, and ours is taken away", async () => {
-  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+test("a flagged folder another GC made in the same moment is the one used, and the merge takes ours away", async () => {
+  await paperMoon();
   journalDoc("tw", "Twin", planned("Twin", { code: "TW" }));
   const twFolder = await maps.makeMapsFolder("tw");
   sceneDoc("attic", "Attic", twFolder);
@@ -400,7 +449,6 @@ test("a flagged folder another GC made in the same moment is the one used, and o
     }
   });
   await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "attic" });
-  folders.delete(flaggedFolder(SHARED_MAPS_FLAG).id);
   let theirs = null;
   whileCreating = data => {
     whileCreating = null;
@@ -408,13 +456,13 @@ test("a flagged folder another GC made in the same moment is the one used, and o
   };
   assert.equal(await maps.fileMaps({ journalId: "tw" }), true);
   assert.equal(scenes.get("attic").folderId, theirs.id);
+  assert.equal([...folders.values()].filter(folder => flagOf(folder, SHARED_MAPS_FLAG)).length, 2, "ours waits");
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 1);
   assert.equal([...folders.values()].filter(folder => flagOf(folder, SHARED_MAPS_FLAG)).length, 1);
-  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "attic" });
 });
 
 test("Go to … here… goes to the story scene the menu named, or says it no longer can", async () => {
-  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
-  const before = [clone(settings.mission), clone(settings.sceneState)];
+  await paperMoon(["docks"]);
   const scene = (sort, title) => ({ ...defaultStoryScene(), sort, title, maps: ["docks"] });
   settings.mission = {
     ...recordOf("pm"),
@@ -422,7 +470,7 @@ test("Go to … here… goes to the story scene the menu named, or says it no lo
     missionId: "pm",
     storyScenes: { a: scene(1, "Pier"), b: scene(2, "Quay"), c: scene(3, "Yard") }
   };
-  settings.sceneState = { storySceneId: "c" };
+  settings.sceneState = { scene: "initial", storySceneId: "c" };
   const went = [];
   directory.setGoToStoryScene(async to => went.push(to));
   const entries = [];
@@ -443,27 +491,49 @@ test("Go to … here… goes to the story scene the menu named, or says it no lo
   // The menu named Pier; play moves to Pier meanwhile: nothing is opened.
   assert.equal(entries[2].condition(target), true);
   assert.equal(entries[2].name, "Go to Pier (1) here…");
-  settings.sceneState = { storySceneId: "a" };
+  settings.sceneState = { scene: "initial", storySceneId: "a" };
   await click();
   assert.deepEqual(went, []);
   // Unchanged, the named story scene is the one opened.
-  settings.sceneState = { storySceneId: "c" };
+  settings.sceneState = { scene: "initial", storySceneId: "c" };
   assert.equal(entries[2].condition(target), true);
   await click();
-  assert.deepEqual(went, [{ storySceneId: "a", sceneId: "docks" }]);
+  assert.deepEqual(went, [{ missionId: "pm", storySceneId: "a", sceneId: "docks" }]);
+  // The menu named Pier; another mission whose story scene has the same id and lists this map is put in play
+  // meanwhile: that one is not opened.
+  went.length = 0;
+  assert.equal(entries[2].condition(target), true);
+  journalDoc("twin", "Twin", planned("Twin"));
+  settings.mission = { ...settings.mission, missionId: "twin" };
+  await click();
+  assert.deepEqual(went, []);
+  // A map deleted while the question was open is not gone to.
+  settings.mission = { ...settings.mission, missionId: "pm" };
+  assert.equal(entries[2].condition(target), true);
+  scenes.delete("docks");
+  await click();
+  assert.deepEqual(went, []);
   directory.setGoToStoryScene(null);
-  [settings.mission, settings.sceneState] = before;
 });
 
 test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {
+  reset();
+  journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
   const macros = [];
   const assigned = [];
-  globalThis.Macro = { create: async data => (macros.push({ ...data, isOwner: true }), macros.at(-1)) };
+  foundry.documents.Macro = {
+    implementation: {
+      create: async data => (macros.push({ ...data, isOwner: true, author: game.user, ownership: {} }), macros.at(-1))
+    }
+  };
   game.macros = macros;
   game.user.assignHotbarMacro = async (macro, slot) => assigned.push([macro.name, slot]);
   const drop = data => hooks.hotbarDrop.map(fn => fn(null, data, 3));
   assert.deepEqual(drop({ type: "Item", uuid: "x" }), [true]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "nobody" }), [true]);
+  journalDoc("plain", "Plain notes", planned("x"));
+  delete journals.get("plain").flags.spycraft2;
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "plain" }), [true], "a journal that is not a mission");
   // Two drops at once, then a third later: one macro.
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
@@ -480,10 +550,15 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
     ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3]
   ]);
+  // A matching macro a player can edit is not reused: a new one is made.
+  macros[0].ownership = { player1: 3 };
+  drop({ type: "spycraft2.mission", id: "pm" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(macros.length, 2, "a player-editable macro is never run for a GC");
   // A macro a module would not let be made leaves the slot alone.
   macros.length = 0;
   assigned.length = 0;
-  globalThis.Macro = { create: async () => undefined };
+  foundry.documents.Macro = { implementation: { create: async () => undefined } };
   drop({ type: "spycraft2.mission", id: "pm" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(assigned, []);
@@ -536,4 +611,276 @@ test("badges are drawn once per map and a redraw replaces them", () => {
   assert.equal(holder.attributes["aria-label"], "Cold Lantern: Cellar (3); a <b>");
   assert.equal(holder.dataset.tooltip, undefined);
   assert.equal(holder.dataset.tooltipHtml, "Cold Lantern: Cellar (3)<br>a &lt;b&gt;");
+});
+
+test("a Missions or Filed folder made twice is merged into the one every client reads", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  // Two GCs each made Filed and each kept theirs; the second holds a filed mission's maps folder and a loose map.
+  const kept = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "a1"
+  );
+  const extra = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z9"
+  );
+  const old = folderDoc({ name: "Old job", type: "Scene", folder: extra.id });
+  sceneDoc("loose", "Loose map", extra.id);
+  sceneDoc("moved", "Moved meanwhile", extra.id);
+  // A third Filed that the GC set as Paper Moon's maps folder by hand keeps its maps and its link: it only loses its
+  // flag.
+  const owned = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z5"
+  );
+  sceneDoc("own", "Own map", owned.id);
+  await missionOp("setMapsFolder", { journalId: "pm", folderId: owned.id });
+  // Only the active GM merges.
+  game.users.activeGM = { id: "bea" };
+  assert.equal(hooks.createFolder.length > 0, true);
+  hooks.createFolder.forEach(fn => fn(extra));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(folders.has(extra.id), true, "another GM's client leaves it");
+  game.users.activeGM = game.user;
+  // Another GC moves a map out while the folders are being moved: that move stands.
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    scenes.get("moved").folderId = null;
+    return updateFolders(updates);
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 2);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.equal(scenes.get("moved").folderId, null);
+  assert.deepEqual(
+    [recordOf("pm").mapsFolderId, folders.has(owned.id), flagOf(owned, FILED_MAPS_FLAG), scenes.get("own").folderId],
+    [owned.id, true, false, owned.id]
+  );
+  assert.equal(folders.has(extra.id), false);
+  assert.equal(old.parentId, kept.id);
+  assert.equal(scenes.get("loose").folderId, kept.id);
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0, "a second run changes nothing");
+  // A move a module stops leaves the extra folder in place, to be tried again.
+  const again = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z8"
+  );
+  const stuck = folderDoc({ name: "Stuck", type: "Scene", folder: again.id });
+  blockedFolders.add(stuck.id);
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  assert.equal(folders.has(again.id), true);
+  blockedFolders.clear();
+  folders.delete(stuck.id);
+  // Another client deletes the extra folder first, so this delete fails: the folder is gone, which is what was
+  // wanted. A delete that fails while the folder stays is logged and the next extra folder is still merged.
+  const gone = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z7"
+  );
+  gone.delete = async () => {
+    folders.delete(gone.id);
+    throw new Error("already deleted");
+  };
+  const refuses = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z6"
+  );
+  refuses.delete = async () => {
+    throw new Error("refused");
+  };
+  const logged = console.error;
+  console.error = () => {};
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 2, "the gone folder and the one left with nothing in it");
+  console.error = logged;
+  assert.deepEqual([folders.has(gone.id), folders.has(refuses.id), folders.has(again.id)], [false, true, false]);
+});
+
+test("making a folder while File's maps effect runs in an operation finishes both", async () => {
+  await paperMoon();
+  journalDoc("nf", "No folder", planned("No folder"));
+  registerMissionOp("testThen", { writes: ["mission"], apply: (_current, { then }) => ({ pending: { then } }) });
+  // The folder's making waits; meanwhile an operation runs File's effect, which uses the same folder queue.
+  let release;
+  const paused = new Promise(resolve => (release = resolve));
+  whileCreating = () => ((whileCreating = null), paused);
+  const making = maps.makeMapsFolder("nf");
+  await new Promise(resolve => setImmediate(resolve));
+  const filing = missionOp("testThen", { then: [{ effect: "fileMaps", args: { journalId: "pm" } }] });
+  await new Promise(resolve => setImmediate(resolve));
+  release();
+  let timer;
+  const late = new Promise(resolve => (timer = setTimeout(() => resolve("stuck"), 2000)));
+  const [made, filed] = await Promise.race([Promise.all([making, filing]), late.then(() => ["stuck", "stuck"])]);
+  clearTimeout(timer);
+  assert.notEqual(made, "stuck", "neither waits for the other");
+  assert.equal(recordOf("nf").mapsFolderId, made);
+  assert.equal(filed.ok, true);
+});
+
+test("a story scene saved in an earlier scene usage period is not the one being played", () => {
+  settings.missionsNext = true;
+  settings.sceneState = { scene: "old", storySceneId: "a" };
+  settings.usagePeriods = { scene: "new" };
+  assert.equal(maps.mapsWorld().storySceneId, null);
+  settings.sceneState = { scene: "new", storySceneId: "a" };
+  assert.equal(maps.mapsWorld().storySceneId, "a");
+});
+
+test("a folder made for a mission filed meanwhile is taken away again, unless something was put in it", async () => {
+  reset();
+  journalDoc("lt", "Late", planned("Late"));
+  const fileIt = () =>
+    journals.get("lt").update({ "flags.spycraft2.==mission": { ...recordOf("lt"), ...stateFields("filed") } });
+  whileCreating = async () => ((whileCreating = null), await fileIt());
+  const logged = ui.notifications.warn;
+  ui.notifications.warn = () => {};
+  assert.equal(await maps.makeMapsFolder("lt"), null);
+  const count = folders.size;
+  assert.equal([...folders.values()].filter(entry => entry.name === "Late").length, 0, "refused for certain: removed");
+  // Unfiled, then filed again while a map is dropped into the new folder: the folder stays.
+  await journals.get("lt").update({ "flags.spycraft2.==mission": { ...recordOf("lt"), ...stateFields("planned") } });
+  const create = foundry.documents.Folder.implementation.create;
+  foundry.documents.Folder.implementation.create = async data => {
+    const made = await create(data);
+    sceneDoc("dropped", "Dropped", made.id);
+    await fileIt();
+    return made;
+  };
+  assert.equal(await maps.makeMapsFolder("lt"), null);
+  foundry.documents.Folder.implementation.create = create;
+  ui.notifications.warn = logged;
+  assert.equal(folders.size, count + 1, "a folder that holds a map is never removed");
+});
+
+test("a merge stops when the kept folder is deleted or the extra one loses its flag meanwhile", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  const filedFlag = { spycraft2: { [FILED_MAPS_FLAG]: true } };
+  const kept = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: filedFlag }, "a2");
+  const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: structuredClone(filedFlag) }, "z4");
+  const job = folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+  sceneDoc("kept-map", "Kept map", extra.id);
+  // Another GC deletes the kept folder while the child folders move: the maps and the extra folder stay.
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    await updateFolders(updates);
+    folders.delete(kept.id);
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.deepEqual([folders.has(extra.id), scenes.get("kept-map").folderId], [true, extra.id]);
+  job.parentId = extra.id;
+  // With one Filed left there is nothing to merge.
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  assert.equal(folders.has(extra.id), true);
+});
+
+test("a mission linked to the extra folder during a merge keeps what is still in it", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
+  folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "a3");
+  const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "z3");
+  folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+  sceneDoc("stay", "Stays", extra.id);
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    await updateFolders(updates);
+    await missionOp("setMapsFolder", { journalId: "pm", folderId: extra.id });
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.deepEqual([folders.has(extra.id), scenes.get("stay").folderId], [true, extra.id]);
+});
+
+test("a merge stops when the extra folder loses its flag meanwhile", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
+  folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "a4");
+  const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "z2");
+  folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+  sceneDoc("unflagged", "Stays too", extra.id);
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    await updateFolders(updates);
+    delete extra.flags.spycraft2[FILED_MAPS_FLAG];
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.deepEqual([folders.has(extra.id), scenes.get("unflagged").folderId], [true, extra.id]);
+});
+
+test("a merge stops when another GC becomes the active GM or the feature is switched off meanwhile", async () => {
+  for (const change of [() => (game.users.activeGM = { id: "bea" }), () => (settings.missionsNext = false)]) {
+    await paperMoon();
+    const root = flaggedFolder(MAPS_ROOT_FLAG);
+    const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
+    folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "a5");
+    const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "z5");
+    folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+    sceneDoc("held", "Held", extra.id);
+    const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+    foundry.documents.Folder.implementation.updateDocuments = async updates => {
+      await updateFolders(updates);
+      change();
+    };
+    try {
+      assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+    } finally {
+      foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+      game.users.activeGM = game.user;
+      settings.missionsNext = true;
+    }
+    assert.deepEqual([folders.has(extra.id), scenes.get("held").folderId], [true, extra.id]);
+  }
+});
+
+test("File's effect fails when a module redirects the folder's move into Filed", async () => {
+  await paperMoon();
+  journalDoc("rd", "Red Dune", planned("Red Dune", { code: "RD" }));
+  const rdFolder = await maps.makeMapsFolder("rd");
+  await journals.get("rd").update({ "flags.spycraft2.==mission": { ...recordOf("rd"), ...stateFields("filed") } });
+  const folder = folders.get(rdFolder);
+  const update = folder.update.bind(folder);
+  folder.update = async () => update({ folder: null });
+  await assert.rejects(maps.fileMaps({ journalId: "rd" }), /could not be moved into Filed/);
+  folder.update = update;
+  assert.equal(await maps.fileMaps({ journalId: "rd" }), true);
+  assert.equal(folders.get(rdFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
+});
+
+test("a mission already filed when its folder is asked for gets the folder linked", async () => {
+  await paperMoon();
+  journalDoc("af", "Ash Fall", planned("Ash Fall", { code: "AF" }));
+  await journals.get("af").update({ "flags.spycraft2.==mission": { ...recordOf("af"), ...stateFields("filed") } });
+  const folderId = await maps.makeMapsFolder("af");
+  assert.ok(folderId);
+  assert.equal(recordOf("af").mapsFolderId, folderId);
+});
+
+test("File's effect fails when a module strips the flag from a folder it makes", async () => {
+  await paperMoon();
+  journalDoc("sf", "Salt Flat", planned("Salt Flat", { code: "SF" }));
+  const sfFolder = await maps.makeMapsFolder("sf");
+  await journals.get("sf").update({ "flags.spycraft2.==mission": { ...recordOf("sf"), ...stateFields("filed") } });
+  whileCreating = data => {
+    whileCreating = null;
+    delete data.flags;
+  };
+  await assert.rejects(maps.fileMaps({ journalId: "sf" }), /Filed folder could not be made/);
+  assert.equal(folders.get(sfFolder).parentId, flaggedFolder(MAPS_ROOT_FLAG).id);
+  assert.equal(await maps.fileMaps({ journalId: "sf" }), true);
+  assert.equal(folders.get(sfFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
+});
+
+test("a rename answered after the feature is switched off changes nothing", async () => {
+  await paperMoon();
+  const folder = folders.get(recordOf("pm").mapsFolderId);
+  whileAsking = () => (settings.missionsNext = false);
+  await journals.get("pm").update({ name: "Paper Sun" });
+  await new Promise(resolve => setImmediate(resolve));
+  settings.missionsNext = true;
+  assert.equal(confirms.length, 1);
+  assert.equal(folder.name, "Paper Moon");
 });

@@ -17,6 +17,7 @@ import { esc } from "../../../html.mjs";
 import { fieldsMarkup, raw } from "../../dialog-kit.mjs";
 import { systemDialog } from "../../dialog-theme.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
+import { missionRecordOf } from "./access.mjs";
 import { missionOp } from "./ops.mjs";
 import { linkChoices, mapBadges, mapUses, missionsUsingActor, missionsUsingMap, sceneMenu } from "./maps-core.mjs";
 import { mapsWorld } from "./maps.mjs";
@@ -33,7 +34,10 @@ const entryId = target => {
 };
 
 let goToStoryScene = null;
-/** The Play view supplies how "Go to … here…" opens Next story scene: `fn({ storySceneId, sceneId })`. */
+/**
+ * The Play view supplies how "Go to … here…" opens Next story scene: `fn({ missionId, storySceneId, sceneId })`.
+ * `missionId` is the mission in play when the entry was checked; Play should refuse when it is no longer in play.
+ */
 export function setGoToStoryScene(fn) {
   goToStoryScene = typeof fn === "function" ? fn : null;
 }
@@ -164,7 +168,8 @@ async function unlinkFrom(sceneId, shown = null, { always = false } = {}) {
 }
 
 const fightRunning = () => {
-  if (!game.combat?.started) return false;
+  // `game.combat` is only the fight being viewed; a fight started on another scene counts too.
+  if (!game.combat?.started && ![...(game.combats ?? [])].some(combat => combat.started)) return false;
   ui.notifications?.warn(loc`A fight is running. Finish it before changing story scene.`);
   return true;
 };
@@ -185,9 +190,11 @@ async function goTo(sceneId, shown = null, { always = false } = {}) {
       always
     }));
   if (!entry || fightRunning()) return;
-  if (!sceneMenu(mapsWorld(), sceneId).goTo.some(now => now.storySceneId === entry.storySceneId))
+  // Both ids are checked: another mission may be in play now, with a story scene of the same id listing this map.
+  const still = now => now.missionId === entry.missionId && now.storySceneId === entry.storySceneId;
+  if (!game.scenes?.get(sceneId) || !sceneMenu(mapsWorld(), sceneId).goTo.some(still))
     return void ui.notifications?.warn(loc`That story scene can no longer be gone to from this map.`);
-  await goToStoryScene?.({ storySceneId: entry.storySceneId, sceneId });
+  await goToStoryScene?.({ missionId: entry.missionId, storySceneId: entry.storySceneId, sceneId });
 }
 
 /** A plain list in a dialog: who uses this map or NPC. */
@@ -265,7 +272,7 @@ export function actorMenuEntry() {
           loc`Missions using ${actor.name}`,
           missionsUsingActor(mapsWorld(), actor.uuid),
           loc`No mission lists this NPC as an antagonist.`
-        );
+        ).catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
     }
   };
 }
@@ -279,19 +286,32 @@ export const MISSION_DRAG = "spycraft2.mission";
 export const prepMacroCommand = journalId =>
   `const app = await game.spycraft2.gc.open();\nawait app?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
 
+/**
+ * A macro this drop may reuse: one the system made for this mission, made by a GC, that no player can edit (a GC
+ * running a macro a player changed would run the player's code with a GC's rights).
+ */
+function trustedMacro(macro, journalId) {
+  if (macro.flags?.[SYSTEM]?.missionPrep !== journalId || !macro.author?.isGM) return false;
+  const OWNER = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+  return !Object.entries(macro.ownership ?? {}).some(
+    ([id, level]) => level >= OWNER && (id === "default" || !game.users?.get(id)?.isGM)
+  );
+}
+
 const making = new Map();
 /** `hotbarDrop`: a mission row makes (or finds) its macro. Returns false when it took the drop. */
 export function onMissionHotbarDrop(_bar, data, slot) {
   if (!active() || data?.type !== MISSION_DRAG || !/^[A-Za-z0-9]+$/.test(data.id ?? "")) return true;
   const journal = game.journal?.get(data.id);
-  if (!journal) return true;
+  // Only a mission journal makes the macro; anything else is left to Foundry.
+  if (!journal || !missionRecordOf(journal)) return true;
   const command = prepMacroCommand(journal.id);
   (async () => {
     // Two drops before the first macro exists share its making.
-    let macro = game.macros.find(entry => entry.command === command && entry.isOwner);
+    let macro = game.macros.find(entry => entry.command === command && trustedMacro(entry, journal.id));
     if (!macro && making.has(command)) macro = await making.get(command);
     if (!macro) {
-      const made = Macro.create({
+      const made = foundry.documents.Macro.implementation.create({
         name: loc`Open ${journal.name} in Prep`,
         type: "script",
         img: "icons/svg/book.svg",
@@ -332,7 +352,8 @@ export function registerMissionMapsDirectory() {
   });
   Hooks.on("hotbarDrop", onMissionHotbarDrop);
   const settingChanged = setting => {
-    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`].includes(setting?.key)) refreshBadges();
+    // usagePeriods: a new scene usage period ends the story scene being played ("now").
+    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`, `${SYSTEM}.usagePeriods`].includes(setting?.key)) refreshBadges();
     // Switching the new missions on or off draws or clears every badge.
     else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) renderScenes();
   };

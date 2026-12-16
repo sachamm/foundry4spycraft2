@@ -17,7 +17,9 @@ import {
 } from "../../access.mjs";
 import { AFTER_ACTION_FLAG, SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { getSeasons } from "../../seasons.mjs";
-import { teamToSettle } from "./campaign-view.mjs";
+import { teamOwing } from "./campaign-view.mjs";
+import { standingStatus } from "../../../../../rules/standing.mjs";
+import { organizationRows } from "../../../organizations.mjs";
 
 const SYSTEM = "spycraft2";
 const safe = (read, fallback) => {
@@ -53,7 +55,8 @@ function agents() {
       name: actor.name,
       codename: actor.system?.codename ?? "",
       level: actor.system?.level ?? 0,
-      hasPlayer: actor.hasPlayerOwner === true
+      hasPlayer: actor.hasPlayerOwner === true,
+      standing: safe(() => standingStatus(actor.system), null)
     }))
     .sort((a, b) => Number(b.hasPlayer) - Number(a.hasPlayer) || a.name.localeCompare(b.name));
 }
@@ -70,7 +73,9 @@ export function campaignWorld({ prepMissionId = null } = {}) {
   const kept = new Set(safe(() => missionJournals().map(journal => journal.id), []));
   const missions = safe(() => missionJournals({ deleted: true }), [])
     .map(journal => {
-      const record = safe(() => missionRecordOf(journal), null);
+      const record = safe(() => missionRecordOf(journal), null),
+        // null when the agents' rewards could not be read: unknown, never "nobody owes".
+        owing = record ? safe(() => teamOwing(record, rewardsOf), null) : [];
       return record
         ? {
             id: journal.id,
@@ -78,7 +83,8 @@ export function campaignWorld({ prepMissionId = null } = {}) {
             record,
             deleted: !kept.has(journal.id),
             notes: writtenPages(journal),
-            toSettle: safe(() => teamToSettle(record, rewardsOf), 0)
+            owing,
+            toSettle: owing?.length ?? 0
           }
         : null;
     })
@@ -89,7 +95,8 @@ export function campaignWorld({ prepMissionId = null } = {}) {
     campaign: safe(() => getCampaign(), {}),
     settingId: safe(() => getMission().missionId, null),
     prepMissionId,
-    agents: safe(agents, [])
+    agents: safe(agents, []),
+    organizations: safe(organizationRows, [])
   };
 }
 

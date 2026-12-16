@@ -245,3 +245,56 @@
   width: fit-content;
   cursor: pointer;
 }
+.sc2-dialog .gc-mission-dialog .gc-mission-line {
+  padding: 4px 8px;
+  border: 1px solid var(--sc2-rule-strong);
+}
+
+/* ---------- Season dialog ---------- */
+/* Sixty qualities: two columns in a list that scrolls by itself, so the dialog's own fields stay in view. */
+.sc2-dialog .gc-season-dialog .gc-season-quality-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  max-height: 216px;
+  overflow-y: auto;
+}
+.sc2-dialog .gc-season-dialog .gc-season-quality-list label {
+  min-width: 0;
+}
+.sc2-dialog .gc-season-dialog fieldset legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.sc2-dialog .gc-season-switch {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+/* ---------- Agents and Organizations ---------- */
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-chip {
+  color: var(--sc2-warn);
+  border-color: var(--sc2-warn);
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-agent-grid .gc-mission-main > .gc-mission-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li {
+  overflow-wrap: anywhere;
+}
+.gc-shell .gc-view[data-view="campaign"] .gc-org-npc,
+.gc-shell .gc-view[data-view="campaign"] .gc-org-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-hair);
+}

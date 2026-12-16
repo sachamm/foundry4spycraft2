@@ -20,6 +20,8 @@ import {
   sceneMenu,
   storySceneLabels,
   unfileMapsPlan,
+  inFiledMaps,
+  duplicateMapsFolders,
   unfiledParent,
   unlistedMapsOf
 } from "../module/apps/gc/missions/maps-core.mjs";
@@ -210,6 +212,7 @@ test("the map menu offers link, each unlink, go to and who uses it", () => {
     ["Go to Roof (2) here…"],
     "not the story scene being played, and only the mission in play"
   );
+  assert.equal(cellar.goTo[0].missionId, "cl", "the entry names its mission: story scene ids repeat across missions");
   const harbour = sceneMenu(world, "harbour");
   assert.deepEqual([harbour.unlinks, harbour.goTo, harbour.using], [[], [], true]);
   assert.equal(sceneMenu(world, "loose").using, false);
@@ -379,6 +382,10 @@ test("a copy of a filed mission may take its maps folder out of Filed when nobod
   assert.equal(plan.label, "Move Gannet's maps folder out of Filed for the copy (Gannet keeps its map links)");
   world.missions[2].record.mapsFolderId = "fGN";
   assert.equal(unfileMapsPlan(world, "gn").ticked, false, "a planned mission already owns it");
+  // A Planned mission whose folder sits in Filed still uses it: Duplicate does not offer to take it away.
+  world.missions[2].record.mapsFolderId = "fPM2";
+  world.missions[0].record.mapsFolderId = "fGN";
+  assert.equal(unfileMapsPlan(world, "pm").offered, false, "only a filed mission is asked about");
 });
 
 test("renaming a mission offers the folder's rename only while the folder has the old name", () => {
@@ -417,4 +424,53 @@ test("a folder coming out of Filed goes to Missions, or to the top level when Mi
     ),
     null
   );
+});
+
+test("flagged folders made twice are found, the one every client reads is kept, and both count as Filed", () => {
+  const world = sampleWorld();
+  world.folders.push(
+    folder("filedB", "Filed", "root", flag(FILED_MAPS_FLAG)),
+    folder("filedA", "Filed", "root", flag(FILED_MAPS_FLAG)),
+    folder("old", "Old job", "filedB")
+  );
+  assert.deepEqual(duplicateMapsFolders(world), [{ flag: FILED_MAPS_FLAG, keepId: "filedA", extraIds: ["filedB"] }]);
+  assert.equal(inFiledMaps(world, "old"), true, "a folder in the second Filed is still filed until it is merged");
+  world.folders.find(entry => entry.id === "fGN").parentId = "filedB";
+  assert.equal(filingMoves(world, "gn").offered, false);
+  assert.equal(unfileMapsPlan(world, "gn").offered, true);
+});
+
+test("a second flagged folder inside a maps folder keeps it out of File, and a missing id matches no season or NPC", () => {
+  const world = sampleWorld();
+  world.folders.push(
+    folder("rootA", "Missions", null, flag(MAPS_ROOT_FLAG)),
+    folder("rootZ", "Missions", "fPM", flag(MAPS_ROOT_FLAG))
+  );
+  assert.equal(filingMoves(world, "pm").offered, false);
+  const seasonless = { ...world, seasons: { s1: { name: "S", introMapId: null } } };
+  assert.equal(sceneMenu(seasonless, null).using, false);
+  assert.deepEqual(missionsUsingMap(seasonless, null), []);
+  assert.deepEqual(missionsUsingActor(world, null), []);
+});
+
+test("File keeps the folder out of Filed while Shared maps itself sits in Filed", () => {
+  const world = sampleWorld();
+  world.folders.push(
+    folder("filed", "Filed", "root", flag(FILED_MAPS_FLAG)),
+    folder("shared", "Shared maps", "filed", flag(SHARED_MAPS_FLAG))
+  );
+  const plan = filingMoves(world, "cl");
+  if (plan.shared.length) {
+    assert.equal(plan.ticked, false);
+    assert.match(plan.reason, /Shared maps sits inside Filed/);
+  }
+  assert.ok(plan.shared.length > 0, "Cold Lantern has a map another mission uses");
+});
+
+test("Duplicate leaves the folder in Filed, unticked, when a live mission keeps its maps in a folder inside it", () => {
+  const world = sampleWorld();
+  world.folders.push(folder("filed", "Filed", "root", flag(FILED_MAPS_FLAG)), folder("inner", "Inner", "fGN"));
+  world.folders.find(entry => entry.id === "fGN").parentId = "filed";
+  world.missions[0].record.mapsFolderId = "inner";
+  assert.deepEqual([unfileMapsPlan(world, "gn").offered, unfileMapsPlan(world, "gn").ticked], [true, false]);
 });

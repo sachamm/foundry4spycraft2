@@ -21,7 +21,7 @@ import { duplicateMission } from "../../copies-world.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
-import { consoleAction, consoleFact, registerConsoleView } from "../registry.mjs";
+import { consoleAction, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { CAMPAIGN_OPS } from "./campaign-ops.mjs";
 import {
   campaignChoices,
@@ -32,10 +32,17 @@ import {
   shownStartRow
 } from "./campaign-view.mjs";
 import { createMission, ensureDeletedFolder } from "./create.mjs";
+import { openMissionDetails } from "./mission-details-dialog.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
 import { lastTeam, newMissionCollides, placingWarning } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
+import { deleteSeason, openSeasonDialog, switchSeason } from "./season-dialog.mjs";
+import { seasonMenu } from "./season-form.mjs";
 import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world.mjs";
+import { agentRows } from "./agents-view.mjs";
+import { caliberRoseNow } from "./caliber.mjs";
+import { raiseCaliber } from "./caliber-dialog.mjs";
+import * as organizationTools from "../../../organizations.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
 
@@ -78,9 +85,13 @@ function prepare(shell) {
     missions: world.missions,
     qualityName: id => campaignQuality(id)?.name ?? ""
   });
+  const agents = agentRows(world),
+    organizations = world.organizations ?? [];
   return {
     list,
     seasonList,
+    agents,
+    organizations,
     // The first Planned mission's Start, while nothing is in play; filled when the shell says so (plan 8).
     start:
       first && !playing
@@ -91,6 +102,12 @@ function prepare(shell) {
           }
         : null,
     newFilled: primary?.action === "newMission",
+    open: {
+      missions: choices.missions,
+      seasons: choices.seasons,
+      agents: choices.agents,
+      organizations: choices.organizations
+    },
     t: {
       missions: loc`Missions (${list.total})`,
       inForce: inForce ? loc`season in force: ${inForce.name}` : "",
@@ -108,7 +125,27 @@ function prepare(shell) {
       previous: loc`Previous page`,
       next: loc`Next page`,
       seasons: loc`Seasons (${seasonList.length})`,
-      seasonsGrid: loc`Seasons`
+      seasonsGrid: loc`Seasons`,
+      newSeason: loc`New season…`,
+      newSeasonHint: loc`A run of linked missions that share season qualities`,
+      editSeason: loc`edit`,
+      agents: loc`Agents (${agents.total})`,
+      agentsGrid: loc`Agents`,
+      nextTeam: agents.nextCount ? loc`next team first` : "",
+      noAgents: loc`No agents yet. Players make their characters; each one shows here.`,
+      openAgent: loc`open sheet`,
+      noPlayer: loc`no player`,
+      organizations: loc`Organizations (${organizations.length})`,
+      addOrganization: loc`Add organization…`,
+      addOrganizationHint: loc`An agency, a rival or a criminal network, with its ratings`,
+      noOrganizations: loc`No organizations yet.`,
+      theAgency: loc`the agency`,
+      ratings: loc`ratings`,
+      postSummary: loc`Post summary`,
+      postSummaryHint: loc`Posts the organization's summary to chat`,
+      edit: loc`Edit`,
+      remove: loc`Remove`,
+      unlink: loc`unlink`
     }
   };
 }
@@ -141,8 +178,7 @@ async function openMapsFolder(id) {
 
 /** Duplicate (plan 4.1): a Filed mission asks which copy first. */
 async function duplicate(id, app) {
-  const journal = journalOf(id),
-    { row } = rowOf(id);
+  const { row } = rowOf(id);
   let mode = "asIs";
   if (row.state === "filed") {
     const answer = await systemDialog.input({
@@ -159,7 +195,8 @@ async function duplicate(id, app) {
     mode = answer.mode === "exact" ? "exact" : "runAgain";
   }
   // Read after the question: the season in force or the last team may have changed while it was open.
-  const world = campaignWorld();
+  const world = campaignWorld(),
+    journal = journalOf(id);
   const copy = await duplicateMission(journal, {
     mode,
     seasonId: world.campaign?.seasonId ?? null,
@@ -256,9 +293,11 @@ function watchMissionJournals() {
   Hooks.on("updateJournalEntry", (journal, changed) => journalUpdateRedraws(journal, changed) && redrawCampaignSoon());
   // A journal that has left the world can no longer be asked what it was; the redraw is cheap.
   Hooks.on("deleteJournalEntry", journal => !journal?.pack && redrawCampaignSoon());
-  // A Filed row counts who has still to settle: a reward settled from an agent's sheet, or an agent deleted.
-  Hooks.on("updateActor", (actor, changed) => changed?.system?.missionXPRewards && redrawCampaignSoon());
-  Hooks.on("deleteActor", actor => !actor?.pack && redrawCampaignSoon());
+  // A Filed row counts who has still to settle, and Agents shows each agent's level and standing.
+  Hooks.on("updateActor", actor => actor?.type === "agent" && !actor.pack && redrawCampaignSoon());
+  for (const hook of ["createActor", "deleteActor"]) Hooks.on(hook, actor => !actor?.pack && redrawCampaignSoon());
+  // Organizations live in a world setting.
+  Hooks.on("updateSetting", setting => setting?.key === "spycraft2.organizations" && redrawCampaignSoon());
   // A row counts its written pages.
   for (const hook of ["createJournalEntryPage", "updateJournalEntryPage", "deleteJournalEntryPage"])
     Hooks.on(hook, page => isWorldMissionJournal(page?.parent) && redrawCampaignSoon());
@@ -267,9 +306,14 @@ function watchMissionJournals() {
     Hooks.on(hook, folder => folder?.type === "JournalEntry" && !folder.pack && redrawCampaignSoon());
 }
 
+/** Organizations' tools stay where today's console keeps them (world.mjs already loads that module for the rows). */
+const organizations = async () => organizationTools;
+
 /** Register the Campaign view and its operations. Called once in `init`. */
 export function registerCampaignView() {
   watchMissionJournals();
+  // The Next story scene dialog says "Caliber rose to III" after a raise in the story scene being played (M).
+  registerConsoleFact("caliberRose", () => caliberRoseNow(campaignWorld()));
   for (const [name, definition] of Object.entries(CAMPAIGN_OPS)) registerMissionOp(name, definition);
   registerConsoleView("campaign", {
     template: CAMPAIGN_TEMPLATE,
@@ -304,8 +348,9 @@ export function registerCampaignView() {
         const id = target.dataset.key,
           { row } = rowOf(id),
           fromPrep = target.dataset.from === "prep",
+          details = row.menu.filter(item => item.id === "details"),
           items = fromPrep
-            ? [{ id: "details", label: loc`Edit details…` }, ...row.menu.filter(item => item.id !== "open")]
+            ? [...details, ...row.menu.filter(item => !["open", "details"].includes(item.id))]
             : row.menu;
         const choice = await openRowMenu(target, items, { label: loc`${row.name}: menu` });
         const pass = (name, dataset) => {
@@ -313,7 +358,12 @@ export function registerCampaignView() {
           if (!handler) throw new Refusal(loc`That tool is not in this build yet.`);
           return handler.call(app, event, { dataset }, app);
         };
-        if (choice === "open") return app.showView("prep", { missionId: id });
+        if (choice === "open") {
+          // Another GC may have deleted it while the menu was open.
+          if (rowOf(id).row?.deleted)
+            throw new Refusal(loc`That mission is in Deleted missions. Restore it to open it.`);
+          return app.showView("prep", { missionId: id });
+        }
         if (choice === "details") return pass("editDetails", { key: id });
         if (choice === "start") return pass("startMission", { key: id, missionId: id });
         if (choice === "undoFile") return pass("undoFile", { key: id, missionId: id });
@@ -342,8 +392,63 @@ export function registerCampaignView() {
       missionsPage(event, target) {
         choose({ page: Number.parseInt(target.dataset.page, 10) || 0 });
       },
-      editDetails() {
-        throw new Refusal(loc`Mission details are not in this build yet.`);
+      async newSeason(event, target, app) {
+        if (await openSeasonDialog()) app.announce(loc`The season was made.`);
+      },
+      editSeason(event, target) {
+        return openSeasonDialog(target.dataset.key);
+      },
+      /** Switch…: `data-key` is the season to put in force (also pressed from Prep's header). */
+      switchSeason(event, target) {
+        return switchSeason(target.dataset.key);
+      },
+      async seasonMenu(event, target) {
+        const id = target.dataset.key,
+          world = campaignWorld(),
+          row = seasonRows(world).find(entry => entry.id === id);
+        if (!row) throw new Refusal(loc`That season is no longer in this world.`);
+        const choice = await openRowMenu(target, seasonMenu(row), { label: loc`${row.name}: menu` });
+        if (choice === "edit") return openSeasonDialog(id);
+        if (choice === "switch") return switchSeason(id);
+        if (choice === "delete") return deleteSeason(id);
+        return null;
+      },
+      /** An agent row: its sheet. */
+      openAgent(event, target) {
+        const actor = game.actors?.get(target.dataset.key);
+        if (!actor) throw new Refusal(loc`That agent is gone.`);
+        return actor.sheet.render(true);
+      },
+      async addOrganization() {
+        return (await organizations()).editOrganization();
+      },
+      async editOrganization(event, target) {
+        return (await organizations()).editOrganization(target.dataset.key);
+      },
+      async organizationCard(event, target) {
+        return (await organizations()).organizationCard(target.dataset.key);
+      },
+      async removeOrganization(event, target) {
+        return (await organizations()).removeOrganization(target.dataset.key);
+      },
+      async unlinkOrganizationNpc(event, target) {
+        return (await organizations()).unlinkOrganizationNpc(target.dataset.key, target.dataset.uuid);
+      },
+      async openOrganizationNpc(event, target) {
+        const actor = await fromUuid(target.dataset.uuid);
+        if (!actor) throw new Refusal(loc`That NPC is gone.`);
+        return actor.sheet.render(true);
+      },
+      /**
+       * Raise the Caliber… (6.2): `data-key` is the mission's journal id (Prep's button passes it). The mission in play
+       * goes through today's raise (GC dice, the team's reserves, the Undo note); another mission's Caliber is set.
+       */
+      raiseCaliber(event, target) {
+        return raiseCaliber(target.dataset.key, campaignWorld());
+      },
+      /** Mission details, at a field when the button names one; settles when the dialog closes. */
+      editDetails(event, target) {
+        return openMissionDetails(target.dataset.key, { field: target.dataset.field });
       }
     }
   });
