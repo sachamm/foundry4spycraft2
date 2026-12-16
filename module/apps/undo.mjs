@@ -749,9 +749,16 @@ async function undoRecord(message, record) {
   // Only within the run of the mission that promoted: a later run keeps its own row as it is.
   if (record.antagonist?.id && game.user.isGM) {
     const { getMission, updateMission, missionEpoch } = await import("./gc/state.mjs");
-    const { id, entry: was, period } = record.antagonist,
+    const { id, entry: was, period, sceneId, play } = record.antagonist,
       mine = entry => entry.id === id;
-    if (period !== undefined && period !== missionEpoch())
+    const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
+    // Placed in a story scene that was taken back and played again since: that play keeps its row.
+    const replayed = play !== undefined && fightHandoff.play && fightHandoff.play(sceneId) !== play;
+    if (replayed && !(period !== undefined && period !== missionEpoch()))
+      ui.notifications.warn(
+        loc`The placed tokens were taken off, but the story scene was played again since, so the antagonist row was kept.`
+      );
+    else if (period !== undefined && period !== missionEpoch())
       ui.notifications.warn(
         record.placedTokens
           ? loc`The placed tokens were taken off, but a later mission has begun, so the antagonist row was kept.`
