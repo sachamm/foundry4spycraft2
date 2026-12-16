@@ -102,7 +102,11 @@ export async function postXPReportCard() {
     content,
     flags: { [SYSTEM]: { missionReport: { journalId, periodKey, agents: team.map(actor => ({ id: actor.id })) } } }
   });
-  if (over && !mission.reportPosted) await missionOp("markReportPosted");
+  // Marked on the mission reported only: another GC may have filed it and started the next meanwhile.
+  if (over && !mission.reportPosted) {
+    const marked = await missionOp("markReportPosted", { periodKey });
+    if (!marked.ok) refuse(marked.message ?? loc`The report was posted, but it could not be marked on the mission.`);
+  }
   return xp;
 }
 

@@ -588,10 +588,13 @@ export const END_OPS = Object.freeze({
     }
   },
   /** The XP report card was posted for an ended or filed mission (Wrap-up step 2 reads "posted"). */
+  /** `{ periodKey? }`: the mission the report was posted for; sent, another mission (or one in play) refuses. */
   markReportPosted: {
     writes: ["mission"],
-    apply(current) {
+    apply(current, { periodKey } = {}) {
       const record = inSetting(current);
+      if (periodKey !== undefined && ((record.periodKey ?? null) !== periodKey || record.active))
+        throw new Refusal(loc`The mission in the setting changed after the report was posted.`);
       return record.reportPosted
         ? { result: { changed: false } }
         : { record: withFigures(record, { reportPosted: true }), result: { changed: true } };

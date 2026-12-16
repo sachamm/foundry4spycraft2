@@ -110,6 +110,9 @@ function drawBaseXpEditor(element) {
   Object.assign(input, { type: "number", min: 0, step: 1, value: mine.text ?? target.dataset.value ?? "" });
   input.className = "gc-value-input";
   input.setAttribute("aria-label", loc`Base XP`);
+  // The button's focus key: the shell, putting the focus back after a redraw (the button pressed, or the field
+  // itself), finds the field, so it is never blurred and closed by that.
+  input.dataset.focusKey = target.dataset.focusKey || "editBaseXp";
   input.addEventListener("input", () => (mine.text = input.value));
   let done = false;
   const finish = async (write, refocus) => {
