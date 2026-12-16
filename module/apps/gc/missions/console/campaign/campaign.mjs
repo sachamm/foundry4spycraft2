@@ -43,6 +43,7 @@ import { agentRows } from "./agents-view.mjs";
 import { caliberRoseNow } from "./caliber.mjs";
 import { raiseCaliber } from "./caliber-dialog.mjs";
 import * as organizationTools from "../../../organizations.mjs";
+import { openPlayedOrder } from "./played-order-dialog.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
 
@@ -129,6 +130,8 @@ function prepare(shell) {
       newSeason: loc`New season…`,
       newSeasonHint: loc`A run of linked missions that share season qualities`,
       editSeason: loc`edit`,
+      playedOrder: loc`Played order and dates…`,
+      playedOrderHint: loc`Order and date the missions filed before this console`,
       agents: loc`Agents (${agents.total})`,
       agentsGrid: loc`Agents`,
       nextTeam: agents.nextCount ? loc`next team first` : "",
@@ -294,7 +297,11 @@ function watchMissionJournals() {
   // A journal that has left the world can no longer be asked what it was; the redraw is cheap.
   Hooks.on("deleteJournalEntry", journal => !journal?.pack && redrawCampaignSoon());
   // A Filed row counts who has still to settle, and Agents shows each agent's level and standing.
-  Hooks.on("updateActor", actor => actor?.type === "agent" && !actor.pack && redrawCampaignSoon());
+  // Agents redraw on any change; an NPC only when renamed (its label shows under Organizations).
+  Hooks.on(
+    "updateActor",
+    (actor, changed) => (actor?.type === "agent" || changed?.name !== undefined) && !actor?.pack && redrawCampaignSoon()
+  );
   for (const hook of ["createActor", "deleteActor"]) Hooks.on(hook, actor => !actor?.pack && redrawCampaignSoon());
   // Organizations live in a world setting.
   Hooks.on("updateSetting", setting => setting?.key === "spycraft2.organizations" && redrawCampaignSoon());
@@ -305,9 +312,6 @@ function watchMissionJournals() {
   for (const hook of ["createFolder", "updateFolder", "deleteFolder"])
     Hooks.on(hook, folder => folder?.type === "JournalEntry" && !folder.pack && redrawCampaignSoon());
 }
-
-/** Organizations' tools stay where today's console keeps them (world.mjs already loads that module for the rows). */
-const organizations = async () => organizationTools;
 
 /** Register the Campaign view and its operations. Called once in `init`. */
 export function registerCampaignView() {
@@ -413,6 +417,10 @@ export function registerCampaignView() {
         if (choice === "delete") return deleteSeason(id);
         return null;
       },
+      /** Played order and dates… (6.1): the old filed missions, ordered and dated in one dialog. */
+      async playedOrder(event, target, app) {
+        if (await openPlayedOrder(campaignWorld())) app.announce(loc`The played order was saved.`);
+      },
       /** An agent row: its sheet. */
       openAgent(event, target) {
         const actor = game.actors?.get(target.dataset.key);
@@ -420,19 +428,19 @@ export function registerCampaignView() {
         return actor.sheet.render(true);
       },
       async addOrganization() {
-        return (await organizations()).editOrganization();
+        return organizationTools.editOrganization();
       },
       async editOrganization(event, target) {
-        return (await organizations()).editOrganization(target.dataset.key);
+        return organizationTools.editOrganization(target.dataset.key);
       },
       async organizationCard(event, target) {
-        return (await organizations()).organizationCard(target.dataset.key);
+        return organizationTools.organizationCard(target.dataset.key);
       },
       async removeOrganization(event, target) {
-        return (await organizations()).removeOrganization(target.dataset.key);
+        return organizationTools.removeOrganization(target.dataset.key);
       },
       async unlinkOrganizationNpc(event, target) {
-        return (await organizations()).unlinkOrganizationNpc(target.dataset.key, target.dataset.uuid);
+        return organizationTools.unlinkOrganizationNpc(target.dataset.key, target.dataset.uuid);
       },
       async openOrganizationNpc(event, target) {
         const actor = await fromUuid(target.dataset.uuid);

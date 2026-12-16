@@ -1613,6 +1613,11 @@ test("a fixed Threat Level opens the adjust fold, once; the owing line names the
     newMissionContext(world, "u1", { ...detailsValues(PAPER_MOON, "Paper Moon"), threatAdjust: 1, threatOverride: 7 })
   );
   assert.equal((html.match(/<details open><summary>/g) ?? []).length, 1);
+  const fixedOnly = draw(
+    DIALOG,
+    newMissionContext(world, "u1", { ...detailsValues(PAPER_MOON, "Paper Moon"), threatAdjust: 0, threatOverride: 7 })
+  );
+  assert.equal((fixedOnly.match(/<details open><summary>/g) ?? []).length, 1);
   const filed = record({ ...PAPER_MOON, state: "filed", periodKey: "p1", name: "Old name" });
   assert.match(detailsNotes(filed, { owing: ["Gannet"], name: "New name" }).stateLine, /not settled New name/);
 });
@@ -1688,7 +1693,87 @@ test("Raise the Caliber raises nothing when the mission in play changed while th
       true
     );
     assert.equal(raised, 1);
+    // Another mission starting while a Planned mission's raise is asked does not stop it.
+    const set = [];
+    const planning = {
+      ...options({ missions: [planned, pm], settingId: "pm" }),
+      run: async (name, args) => (set.push([name, args.changes.caliber]), { ok: true })
+    };
+    assert.equal(await raiseCaliber("sl", { missions: [planned, pm] }, planning), true);
+    assert.deepEqual(set, [["updateMissionDetails", 2]]);
+    // A writer that raised nothing (an empty step list) reports nothing raised.
+    const none = { ...options({ missions: [pm], settingId: "pm" }), raise: async () => [] };
+    assert.equal(await raiseCaliber("pm", { missions: [pm], settingId: "pm" }, none), false);
   } finally {
+    const { rememberRise } = await import("../module/apps/gc/missions/console/campaign/caliber.mjs");
+    rememberRise(null);
     globalThis.foundry = saved;
   }
+});
+
+test("Played order and dates: old missions in played order, sorted by dates in place, saved 1..N before the rest", async () => {
+  const { legacyRows, orderByDates, moveRow, setPlayedOrder } =
+    await import("../module/apps/gc/missions/console/campaign/played-order.mjs");
+  const old = (id, name, playedOrder, change = {}) =>
+    mission(id, name, { state: "filed", legacy: true, playedOrder, ...change });
+  const missions = [
+    old("a", "Alpha", 1, { date: { year: 1962 } }),
+    old("b", "Bravo", 2),
+    old("c", "Charlie", 3, { date: { year: 1958, month: 4 } }),
+    mission("n", "New one", { state: "filed", playedOrder: 4 }),
+    mission("p", "Planned", { order: 1 }),
+    old("d", "Deleted", 5, {}, { deleted: true })
+  ];
+  missions[5] = { ...missions[5], deleted: true };
+  const rows = legacyRows(missions);
+  assert.deepEqual(
+    rows.map(row => [row.id, row.year, row.month]),
+    [
+      ["a", 1962, null],
+      ["b", null, null],
+      ["c", 1958, 4]
+    ]
+  );
+  // Dated rows sort among the places dated rows held; Bravo (undated) stays second.
+  assert.deepEqual(
+    orderByDates(rows).map(row => row.id),
+    ["c", "b", "a"]
+  );
+  assert.deepEqual(
+    moveRow(rows, "b", -1).map(row => row.id),
+    ["b", "a", "c"]
+  );
+  assert.equal(moveRow(rows, "a", -1), rows);
+  const journals = missions.map(entry => ({
+    id: entry.id,
+    name: entry.name,
+    record: entry.record,
+    deleted: entry.deleted
+  }));
+  const saved = setPlayedOrder(
+    { journals },
+    {
+      rows: [
+        { journalId: "c", seasonId: "s2", date: { year: 1958, month: 4 }, team: ["k"] },
+        { journalId: "b", seasonId: null, date: { year: 1960 }, team: [] },
+        { journalId: "a", seasonId: null, date: { year: 1962 }, team: [] }
+      ]
+    }
+  );
+  assert.deepEqual(saved.journals, {
+    c: { record: { playedOrder: 1, seasonId: "s2", team: ["k"] } },
+    b: { record: { date: { year: 1960, month: null, day: null, hour: null } } },
+    a: { record: { playedOrder: 3 } }
+  });
+  assert.throws(() => setPlayedOrder({ journals }, { rows: [{ journalId: "n" }] }), /changed meanwhile/);
+  assert.throws(() => setPlayedOrder({ journals }, { rows: [{ journalId: "a" }, { journalId: "a" }] }), TypeError);
+  // An old mission missing from the list (filed by another GC meanwhile) keeps its place after it, before the rest.
+  const partial = setPlayedOrder(
+    { journals },
+    { rows: [{ journalId: "c", seasonId: null, date: { year: 1958, month: 4 } }] }
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(partial.journals).map(([id, change]) => [id, change.record.playedOrder])),
+    { c: 1, a: 2, b: 3 }
+  );
 });
