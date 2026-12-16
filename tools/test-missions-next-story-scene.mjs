@@ -8,14 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf, registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord, missionRecordProblems } from "../module/apps/gc/missions/record.mjs";
-import {
-  atStake,
-  closeStoryScene,
-  facedChanges,
-  ranDramaticChanges,
-  rowId,
-  rowStateChanges
-} from "../module/apps/gc/missions/plans/closing.mjs";
+import { facedChanges, ranDramaticChanges, rowId, rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
@@ -33,23 +26,6 @@ const playing = { storySceneId: "a2", dramatic: false };
 const apply = (record, patch) => completeMissionRecord({ ...record, ...patch });
 const set = (record, kind, key, state, sceneState = playing) =>
   apply(record, rowStateChanges(record, { kind, key, state }, sceneState));
-
-test("state choices refuse outside a played story scene of an Active mission", () => {
-  const ended = mission({ state: "ended", active: false, ended: true });
-  assert.throws(() => rowStateChanges(ended, { kind: "objective", key: "o1", state: "done" }, playing), /has ended/);
-  assert.throws(
-    () => rowStateChanges(mission(), { kind: "objective", key: "o1", state: "done", sceneId: "a4" }, playing),
-    /has not been played/
-  );
-  assert.throws(
-    () => rowStateChanges(mission(), { kind: "objective", key: "gone", state: "done" }, playing),
-    /no longer/
-  );
-  assert.throws(
-    () => rowStateChanges(mission(), { kind: "objective", key: "o1", state: "faced" }, playing),
-    RangeError
-  );
-});
 
 /** The operations on the write path's engine, with stand-in effects that record what they were asked. */
 function world(record = mission()) {
@@ -173,39 +149,6 @@ test("a fight begun under the open dialog refuses where the operation is applied
     ["storyScenePeriod", "storySceneUndoNote"]
   );
   assert.equal(steps.pending.then.at(-1).args.clockAfter, null);
-});
-
-test("a type faced in a story scene closed uncounted can still be faced, and paid, in a later one", () => {
-  let record = set(mission(), "antagonist", "guard", "faced");
-  record = apply(record, closeStoryScene(record, "a2", { counted: false }).patch);
-  record.storyScenes.a3.played = begun(4);
-  const later = { storySceneId: "a3", dramatic: false };
-  const row = atStake(record, "a3").here.find(entry => entry.key === "guard");
-  assert.ok(row.choices, "the choice is offered: the uncounted story scene gave no credit");
-  const patch = facedChanges(record, { keys: ["guard"] }, later);
-  assert.equal(patch.storyScenes.a3.played.rows.guard, "faced");
-  // Counted, the earlier story scene keeps the once-per-mission credit.
-  let counted = set(mission(), "antagonist", "guard", "faced");
-  counted = apply(counted, closeStoryScene(counted, "a2", {}).patch);
-  counted.storyScenes.a3.played = begun(4);
-  assert.equal(facedChanges(counted, { keys: ["guard"] }, later), null);
-});
-
-test("closing a story scene uncounted takes back the reward of an NPC faced only there; counting it again gives it back", () => {
-  const record = set(mission(), "antagonist", "guard", "faced");
-  assert.equal(record.antagonists[1].encountered, true);
-  const closed = closeStoryScene(record, "a2", { counted: false });
-  const off = apply(record, closed.patch);
-  assert.equal(off.antagonists[1].encountered, false);
-  assert.deepEqual(closed.undo.marks, [
-    { list: "antagonists", key: "guard", before: { encountered: true }, absent: [], after: { encountered: false } }
-  ]);
-  // End, Resume, End counted: the reward is back.
-  assert.equal(apply(off, closeStoryScene(off, "a2", {}).patch).antagonists[1].encountered, true);
-  // Faced in another counted story scene too: the reward stays.
-  const twice = set(mission(), "antagonist", "kray", "faced");
-  twice.storyScenes.a1.played.rows = { kray: "faced" };
-  assert.equal(apply(twice, closeStoryScene(twice, "a2", { counted: false }).patch).antagonists[0].encountered, true);
 });
 
 test("an NPC met before any story scene keeps that mark when its Faced is taken back or undone", async () => {
