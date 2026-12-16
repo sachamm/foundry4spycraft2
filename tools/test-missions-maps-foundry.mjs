@@ -699,8 +699,10 @@ test("making a folder while File's maps effect runs in an operation finishes bot
   const filing = missionOp("testThen", { then: [{ effect: "fileMaps", args: { journalId: "pm" } }] });
   await new Promise(resolve => setImmediate(resolve));
   release();
-  const late = new Promise(resolve => setTimeout(() => resolve("stuck"), 2000));
+  let timer;
+  const late = new Promise(resolve => (timer = setTimeout(() => resolve("stuck"), 2000)));
   const [made, filed] = await Promise.race([Promise.all([making, filing]), late.then(() => ["stuck", "stuck"])]);
+  clearTimeout(timer);
   assert.notEqual(made, "stuck", "neither waits for the other");
   assert.equal(recordOf("nf").mapsFolderId, made);
   assert.equal(filed.ok, true);
@@ -739,4 +741,27 @@ test("a folder made for a mission filed meanwhile is taken away again, unless so
   foundry.documents.Folder.implementation.create = create;
   ui.notifications.warn = logged;
   assert.equal(folders.size, count + 1, "a folder that holds a map is never removed");
+});
+
+test("a merge stops when the kept folder is deleted or the extra one loses its flag meanwhile", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  const filedFlag = { spycraft2: { [FILED_MAPS_FLAG]: true } };
+  const kept = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: filedFlag }, "a2");
+  const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: structuredClone(filedFlag) }, "z4");
+  const job = folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+  sceneDoc("kept-map", "Kept map", extra.id);
+  // Another GC deletes the kept folder while the child folders move: the maps and the extra folder stay.
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    await updateFolders(updates);
+    folders.delete(kept.id);
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.deepEqual([folders.has(extra.id), scenes.get("kept-map").folderId], [true, extra.id]);
+  job.parentId = extra.id;
+  // With one Filed left there is nothing to merge.
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  assert.equal(folders.has(extra.id), true);
 });
