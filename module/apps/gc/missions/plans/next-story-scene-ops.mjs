@@ -498,7 +498,9 @@ fightHandoff.notFaced = (actors, sceneId) => {
  * A placing's Undo: rows it Faced in that story scene go back to Not faced, only while they still read Faced there
  * (a later change is kept). Run before the placing's own antagonist row is taken away.
  */
-fightHandoff.unface = async ({ sceneId, keys = [], run } = {}) => {
+// Which play of a story scene a placing happened in (`played.play`), for its Undo.
+fightHandoff.play = sceneId => getMission()?.storyScenes?.[sceneId]?.played?.play ?? "";
+fightHandoff.unface = async ({ sceneId, keys = [], run, play } = {}) => {
   const record = getMission();
   const rows = record?.storyScenes?.[sceneId]?.played?.rows ?? {};
   for (const key of keys.filter(key => rows[key] === "faced")) {
@@ -507,7 +509,8 @@ fightHandoff.unface = async ({ sceneId, keys = [], run } = {}) => {
       kind: "antagonist",
       key,
       state: "notfaced",
-      ...(run ? { run } : {})
+      ...(run ? { run } : {}),
+      ...(play !== undefined ? { play } : {})
     });
     if (!result.ok) ui.notifications.warn(result.message ?? loc`A Faced state was not put back.`);
   }

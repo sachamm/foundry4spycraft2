@@ -16,7 +16,16 @@
  *                               (undo.mjs calls it only in the mission run that placed)
  *   run()                       the mission run in play; faced, added and unface take it last (or in the object)
  *                               and refuse their write in another run
+ *   play(sceneId)               which play of that story scene it is; unface refuses on a later play
  *
  * faced and added return a promise of how many rows changed.
  */
-export const fightHandoff = { faced: null, added: null, scene: null, notFaced: null, unface: null, run: null };
+export const fightHandoff = {
+  faced: null,
+  added: null,
+  scene: null,
+  notFaced: null,
+  unface: null,
+  run: null,
+  play: null
+};

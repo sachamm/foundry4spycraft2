@@ -419,6 +419,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // or marked in it, and Undo names this run.
   const placedInRun = missionEpoch(),
     placedRun = foughtIn ? (fightHandoff.run?.() ?? undefined) : undefined,
+    placedPlay = foughtIn ? fightHandoff.play?.(foughtIn) : undefined,
     sameRun = () => missionEpoch() === placedInRun && (!placedRun || fightHandoff.run?.() === placedRun);
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
   const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
@@ -461,12 +462,12 @@ export async function addNpcToScene({ uuid = null } = {}) {
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
     if (!viaScene && sameRun()) {
-      const failed = await Promise.resolve(markAntagonistsFaced([actor])).then(
-        () => false,
-        () => true
-      );
-      // Told, as the combat hooks do: Faced could not be set in the story scene, so it was marked met (or not at all).
-      if (foughtIn || failed)
+      const met = await Promise.resolve(markAntagonistsFaced([actor])).catch(() => null);
+      const row = antagonistRowFor(actor);
+      const failed = met === null || (row && !row.encountered);
+      // Told, as the combat hooks do: Faced could not be set in the story scene, so it was marked met (or not at
+      // all). An NPC the GC chose not to record has no XP row, and nothing to tell.
+      if (row && (foughtIn || failed))
         ui.notifications.warn(
           !failed
             ? loc`${characterName(actor)} could not be marked Faced in the story scene; it counts as met. Set Faced in All at stake if needed.`
@@ -494,7 +495,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
         : {}),
       // Its Faced state in the story scene goes too (only while it still reads Faced there).
       ...(newlyFaced.length
-        ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: placedInRun, run: placedRun } }
+        ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: placedInRun, run: placedRun, play: placedPlay } }
         : {}),
       placedTokens: {
         scene: scene.id,
