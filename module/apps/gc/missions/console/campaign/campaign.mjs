@@ -27,6 +27,7 @@ import {
   campaignChoices,
   campaignMissions,
   deleteRefusal,
+  droppedActorUuid,
   journalOpenPage,
   seasonRows,
   shownStartRow
@@ -139,6 +140,8 @@ function prepare(shell) {
       noAgents: loc`No agents yet. Players make their characters; each one shows here.`,
       openAgent: loc`open sheet`,
       noPlayer: loc`no player`,
+      injuriesHint: loc`Critical injuries not yet marked healed; the sheet lists them`,
+      dropNpcHint: loc`Drop an NPC from the Actors sidebar on an organization to link it`,
       organizations: loc`Organizations (${organizations.length})`,
       addOrganization: loc`Add organization…`,
       addOrganizationHint: loc`An agency, a rival or a criminal network, with its ratings`,
@@ -271,6 +274,31 @@ function onRender(element, context, app) {
         JSON.stringify({ type: "spycraft2.mission", id: row.dataset.key, name: row.dataset.name })
       )
     );
+  }
+  // An NPC dropped on an organization is linked to it: one drop, no dialog (plan 19.3).
+  for (const item of element.querySelectorAll("[data-organization]")) {
+    item.addEventListener("dragover", event => {
+      if (![...(event.dataTransfer?.types ?? [])].includes("text/plain")) return;
+      event.preventDefault();
+      item.classList.add("gc-drop-target");
+    });
+    item.addEventListener("dragleave", event => {
+      if (!item.contains(event.relatedTarget)) item.classList.remove("gc-drop-target");
+    });
+    item.addEventListener("drop", async event => {
+      item.classList.remove("gc-drop-target");
+      const uuid = droppedActorUuid(event.dataTransfer?.getData("text/plain"));
+      if (!uuid) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        const actor = await fromUuid(uuid);
+        await organizationTools.linkOrganizationNpc(item.dataset.organization, actor);
+      } catch (error) {
+        ui.notifications?.warn(error.message);
+      }
+      app.render();
+    });
   }
   for (const group of element.querySelectorAll("details[data-campaign-group]"))
     group.addEventListener("toggle", () => {

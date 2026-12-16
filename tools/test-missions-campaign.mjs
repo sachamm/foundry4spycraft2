@@ -1280,6 +1280,30 @@ test("Mission details sends a maps folder only when the GC changed it, never ove
   );
 });
 
+test("Agents show open critical injuries; an NPC dragged onto an organization is read from Foundry's drag data", async () => {
+  const { agentRows, injuriesLabel } = await import("../module/apps/gc/missions/console/campaign/agents-view.mjs");
+  const { droppedActorUuid } = await import("../module/apps/gc/missions/console/campaign/campaign-view.mjs");
+  assert.deepEqual([0, 1, 2, null, -1, 1.5].map(injuriesLabel), ["", "1 injury", "2 injuries", "", "", ""]);
+  const { rows } = agentRows({
+    agents: [
+      { id: "k", name: "Kestrel", openInjuries: 2 },
+      { id: "g", name: "Gannet", openInjuries: 0 }
+    ]
+  });
+  assert.deepEqual(
+    rows.map(row => [row.id, row.injuries]),
+    [
+      ["g", ""],
+      ["k", "2 injuries"]
+    ]
+  );
+  assert.equal(droppedActorUuid(JSON.stringify({ type: "Actor", uuid: "Actor.abc" })), "Actor.abc");
+  assert.equal(droppedActorUuid(JSON.stringify({ type: "Item", uuid: "Item.x" })), null);
+  assert.equal(droppedActorUuid(JSON.stringify({ type: "spycraft2.mission", id: "pm" })), null);
+  assert.equal(droppedActorUuid("not json"), null);
+  assert.equal(droppedActorUuid(""), null);
+});
+
 test("Campaign redraws when a journal's mission flag is cleared, not for other journals", async () => {
   const { journalUpdateRedraws } = await import("../module/apps/gc/missions/console/campaign/world.mjs");
   const plain = { id: "j", flags: {} };

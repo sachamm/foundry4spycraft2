@@ -16,6 +16,7 @@ import {
 } from "../../access.mjs";
 import { AFTER_ACTION_FLAG, SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { getSeasons } from "../../seasons.mjs";
+import { criticalInjuryRows } from "../../../../critical-injuries.mjs";
 import { teamOwing } from "./campaign-view.mjs";
 import { standingStatus } from "../../../../../rules/standing.mjs";
 import { organizationRows } from "../../../organizations.mjs";
@@ -55,7 +56,9 @@ function agents() {
       codename: actor.system?.codename ?? "",
       level: actor.system?.level ?? 0,
       hasPlayer: actor.hasPlayerOwner === true,
-      standing: safe(() => standingStatus(actor.system), null)
+      standing: safe(() => standingStatus(actor.system), null),
+      // Critical injuries not yet marked healed (the sheet's Injuries list); null when they cannot be read.
+      openInjuries: safe(() => criticalInjuryRows(actor).filter(row => !row.healed).length, null)
     }))
     .sort((a, b) => Number(b.hasPlayer) - Number(a.hasPlayer) || a.name.localeCompare(b.name));
 }

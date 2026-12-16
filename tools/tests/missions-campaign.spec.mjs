@@ -422,7 +422,8 @@ test("in the 300px sidebar tab Agents puts the next team first and Organizations
         codename: "",
         level: 9,
         hasPlayer: false,
-        standing: { currency: "netWorth", value: -2500000, burned: true, liquidation: true }
+        standing: { currency: "netWorth", value: -2500000, burned: true, liquidation: true },
+        openInjuries: 2
       }
     ],
     organizations: [
@@ -446,8 +447,21 @@ test("in the 300px sidebar tab Agents puts the next team first and Organizations
   await expect(rows.first()).toContainText("Tinker");
   await expect(view.locator(".gc-campaign-agents > summary")).toContainText("next team first");
   await expect(rows.last().locator(".gc-agent-chip")).toHaveText("targeted");
+  await expect(rows.last().locator(".gc-agent-injuries")).toHaveText("2 injuries");
   await view.locator(".gc-campaign-organizations > summary").click();
   await expect(view.locator(".gc-org-list li")).toHaveCount(2);
+  // Something dragged over an organization outlines the row a drop would link to. (Opening the group redraws the
+  // view once more, so the drag is sent again until it lands on the row as drawn now.)
+  const target = view.locator(".gc-org-list li").nth(1);
+  const drag = type =>
+    target.evaluate((li, type) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", JSON.stringify({ type: "Actor", uuid: "Actor.n2" }));
+      li.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+      return li.classList.contains("gc-drop-target");
+    }, type);
+  await expect(async () => expect(await drag("dragover")).toBe(true)).toPass();
+  expect(await drag("dragleave")).toBe(false);
   expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   for (const grid of await view.locator('[data-grid="agents"], .gc-org-list').all())
     expect(await grid.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

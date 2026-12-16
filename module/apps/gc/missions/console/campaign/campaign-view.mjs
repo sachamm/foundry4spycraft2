@@ -463,3 +463,14 @@ export function journalOpenPage(record, pages = []) {
     briefing = Object.values(record?.storyScenes ?? {}).find(scene => scene?.kind === "intel")?.notesPageId;
   return [notes, briefing, SUMMARY_PAGE_ID].find(has) ?? null;
 }
+
+/** The Actor a drag carries (Foundry's `{ type: "Actor", uuid }` drag data), or null for anything else. */
+export function droppedActorUuid(text) {
+  let data;
+  try {
+    data = JSON.parse(text || "null");
+  } catch {
+    return null;
+  }
+  return data?.type === "Actor" && typeof data.uuid === "string" && data.uuid ? data.uuid : null;
+}
