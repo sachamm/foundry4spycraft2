@@ -86,6 +86,26 @@ export function prepBanner({
   return null;
 }
 
+/**
+ * The mission in play reads its XP with the qualities in force; when its own season is another, Prep says so and
+ * offers the switch (4.8). Null for any other mission, or when the two seasons are the same.
+ */
+export function seasonLine({
+  record,
+  season = null,
+  state,
+  inSetting = false,
+  inForce = null,
+  canSwitch = false
+} = {}) {
+  if (!inSetting || state === "planned" || state === "filed") return null;
+  if (!inForce?.id || !record?.seasonId || !season || inForce.id === record.seasonId) return null;
+  return {
+    text: loc`XP uses the qualities in force (${inForce.name || loc`unnamed season`}), not those of ${season.name || loc`this mission's season`}.`,
+    button: canSwitch ? { action: "switchSeason", key: record.seasonId, label: loc`Switch…` } : null
+  };
+}
+
 /** The header's mission picker: every mission, grouped In play, Planned, Filed, the one shown selected. */
 export function missionPicker(missions = [], shown = null, shownMission = null) {
   const names = new Map();
@@ -358,6 +378,14 @@ export function prepModel({
     missionId,
     mission,
     banner: prepBanner({ mission, ...world, inPlay: world.inPlay ?? null }),
+    seasonLine: seasonLine({
+      record,
+      season,
+      state,
+      inSetting: !!world.inSetting,
+      inForce: world.inForce ?? null,
+      canSwitch: !!world.canSwitchSeason
+    }),
     chip: stateChip(state),
     state,
     picker: missionPicker(missions, missionId, mission),

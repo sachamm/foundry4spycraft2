@@ -32,6 +32,11 @@ import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
 import { ROW_OPS } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
+import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
+import { missionState } from "../../record.mjs";
+import { consoleAction } from "../registry.mjs";
+import { prepSections, sectionLabels } from "./sections-view.mjs";
+import { SECTIONS, removedRow } from "./sections.mjs";
 import { missionXPRows, prepWorld } from "./world.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
@@ -104,10 +109,59 @@ function prepared(shell, missionId, found) {
   kept.missionId = missionId;
   // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
   const guide = consoleFact("guide", null, { missionId });
-  const model = prepModel({ ...found, shell, guide, open: kept.open });
+  const model = prepModel({
+    ...found,
+    world: { ...found.world, canSwitchSeason: !!consoleAction("switchSeason") },
+    shell,
+    guide,
+    open: kept.open
+  });
   for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
+  const lower = prepSections({
+    record: found.record,
+    missionId,
+    xpRows: missionXPRows(found.record, found.xpSeason).rows,
+    lookup: missionCatalog,
+    open: kept.open,
+    guide,
+    has: name => !!consoleAction(name),
+    // "Against the mission in play": the setting's mission only while it is in play, not once filed.
+    world: {
+      inSetting: found.world.inSetting && !["planned", "filed"].includes(missionState(found.record)),
+      planned: missionState(found.record) === "planned"
+    }
+  });
+  const gone = removedRow(app)?.missionId === missionId ? removedRow(app) : null;
+  const section = (block, lists, add, edit) => ({
+    ...block,
+    add,
+    rows: block.rows.map(row => ({ ...row, list: row.list ?? lists[0], edit: row.list && !row.canEdit ? "" : edit })),
+    removed: gone && lists.includes(gone.list) ? { text: loc`Removed ${gone.name}.` } : null
+  });
   return {
     ...model,
+    lower: [
+      section(
+        lower.objectives,
+        ["objectives"],
+        { action: "prepAddObjective", label: sectionLabels().addObjective },
+        "prepEditObjective"
+      ),
+      section(
+        lower.antagonists,
+        ["antagonists"],
+        { action: "prepAddAntagonist", label: sectionLabels().addAntagonist },
+        "prepEditAntagonist"
+      ),
+      section(
+        lower.complications,
+        ["qualities", "security", "gearRestrictions", "exposure", "bundle", "otherComplications", "scriptedEvents"],
+        { action: "prepAddComplication", label: sectionLabels().addComplication },
+        "prepEditComplication"
+      )
+    ],
+    more: lower.more,
+    s: sectionLabels(),
     t,
     menu: { action: "missionMenu", from: "prep" },
     startAction: "startMission",
@@ -241,7 +295,7 @@ const VIEW = {
     async prepXPBreakdown(event, target, app) {
       const found = prepWorld(target.dataset.key || app.missionId);
       if (!found) return;
-      const xp = missionXPRows(found.record, found.season),
+      const xp = missionXPRows(found.record, found.xpSeason),
         groups = [...new Set(xp.rows.map(row => row.group))];
       const body = groups
         .map(
@@ -287,6 +341,7 @@ const VIEW = {
   onRender,
   find
 };
+Object.assign(VIEW.actions, SECTIONS.actions);
 
 /** Wiring the template cannot say: the picker, Enter in quick-add, open sections, and dragging a row. */
 function onRender(element, context, app) {

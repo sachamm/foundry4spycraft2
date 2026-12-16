@@ -18,10 +18,13 @@ import {
   countsHere,
   editorLabels,
   editorModel,
+  keptLevels,
+  shownLine,
   sceneStyles,
   storySceneName
 } from "../module/apps/gc/missions/console/prep/editor-view.mjs";
 import { NAME_MAX, ROW_OPS, parseObjectiveLine } from "../module/apps/gc/missions/console/prep/rows.mjs";
+import { showPage } from "../module/apps/gc/missions/console/prep/show.mjs";
 
 globalThis.foundry ??= {
   utils: {
@@ -72,6 +75,7 @@ const paperMoon = (change = {}) => ({
   },
   ...change
 });
+const render = context => createEnvironment().render(TEMPLATE, context, { root: context });
 const world = (change = {}) => ({
   maps: { m1: "Embassy basement" },
   docs: { "JournalEntry.h1": "Cable from Control" },
@@ -138,8 +142,8 @@ test("a new objective joins the mission and is listed in the story scene it was 
   assert.deepEqual(made.record.storyScenes.b.objectives, ["o1", "o3"]);
   assert.deepEqual(made.record.storyScenes.a.objectives, ["o1", "o2"]);
   // With no story scene named, only the mission's list changes.
-  const loose = ROW_OPS.addObjective.apply(current(), { id: "o4", name: "Get out", grade: 9 });
-  assert.equal(loose.record.objectives.at(-1).grade, 1);
+  const loose = ROW_OPS.addObjective.apply(current(), { id: "o4", name: "Get out", grade: 2 });
+  assert.equal(loose.record.objectives.at(-1).grade, 2);
   assert.equal("storyScenes" in loose.record, false);
   assert.throws(() => ROW_OPS.addObjective.apply(current(), { id: "o5", name: " " }), /Name the objective/);
   assert.throws(() => ROW_OPS.addObjective.apply(current(), { id: "o1", name: "Again" }), /already in the mission/);
@@ -353,11 +357,40 @@ test("the Intel Phase drops Kind and the XP line and adds the Briefing and hando
   assert.deepEqual(model.kinds, []);
   assert.equal(model.xpLine, "");
   assert.deepEqual(model.handouts, [
-    { uuid: "JournalEntry.h1", name: "Cable from Control", missing: false },
-    { uuid: "JournalEntry.gone", name: "handout deleted", missing: true }
+    { uuid: "JournalEntry.h1", name: "Cable from Control", missing: false, canShow: false, shown: "" },
+    { uuid: "JournalEntry.gone", name: "handout deleted", missing: true, canShow: false, shown: "" }
   ]);
-  assert.deepEqual(model.notes, { pageId: "p0", exists: true });
-  assert.deepEqual(editorModel(paperMoon(), "a", world()).notes, { pageId: "", exists: false });
+  assert.deepEqual(model.notes, { pageId: "p0", exists: true, canShow: true, shown: "" });
+  // A story scene's own notes are the GC's: nothing there is shown to players.
+  assert.deepEqual(editorModel(paperMoon(), "a", world({ shown: { p0: "shown to players" } })).notes, {
+    pageId: "",
+    exists: false,
+    canShow: false,
+    shown: ""
+  });
+  const shown = editorModel(
+    paperMoon(),
+    "i",
+    world({ shown: { p0: "shown to players", "JournalEntry.h1": "shown to Mara" } })
+  );
+  assert.equal(shown.notes.shown, "shown to players");
+  assert.equal(shown.handouts[0].shown, "shown to Mara");
+  const html = render({ ...shown, uid: "ed", titleMax: 80, t: editorLabels(shown) });
+  assert.match(html, /data-action="editorShow" data-page="p0"/);
+  assert.match(html, /\(shown to players\)/);
+  assert.match(html, /Cable from Control <span class="gc-note">\(shown to Mara\)<\/span>/);
+  // A whole journal is not shown in one go (it may hold the GC's own pages), and a handout that is gone has nothing
+  // to show; both can still be removed. A page is shown.
+  assert.equal([...html.matchAll(/data-action="editorShow" data-key="/g)].length, 0);
+  const page = "JournalEntry.h1.JournalEntryPage.q1",
+    paged = paperMoon();
+  paged.storyScenes.i.handouts = [page];
+  const pageModel = editorModel(paged, "i", world({ docs: { [page]: "Cable, page one" } }));
+  assert.equal(pageModel.handouts[0].canShow, true);
+  const packed = "Compendium.sc2.notes.JournalEntry.h1.JournalEntryPage.q1";
+  paged.storyScenes.i.handouts = [packed];
+  assert.equal(editorModel(paged, "i", world({ docs: { [packed]: "Cable" } })).handouts[0].canShow, false);
+  assert.equal([...html.matchAll(/data-action="editorUnlist" data-list="handouts"/g)].length, 2);
 });
 
 test("the story scene being played says so, and a row unticked there that still counts is asked about", () => {
@@ -373,7 +406,6 @@ test("the story scene being played says so, and a row unticked there that still 
   assert.equal(editorModel(record, "a", world(), { list: "objectives", key: "o1" }).asked, null);
 });
 
-const render = context => createEnvironment().render(TEMPLATE, context, { root: context });
 const count = (html, pattern) => [...html.matchAll(pattern)].length;
 const drawn = (id, change = {}, worldChange = {}, record = paperMoon()) => {
   const model = editorModel(record, id, world(worldChange));
@@ -473,8 +505,8 @@ test("each state of the editor renders one root element, as Foundry's Handlebars
 test("Add objective: a name, a grade with its XP from Table 7.6, critical, secondary and Add another", () => {
   assert.deepEqual(gradeXP(), { 1: 25, 2: 50, 3: 75, 4: 100, 5: 125 });
   const form = objectiveForm({ another: true });
-  assert.match(form, new RegExp(`name="name" maxlength="${NAME_MAX}" data-sc2-first`));
-  assert.equal(count(form, /<option value="[1-5]">Grade [1-5] \(\d+ XP\)/g), 5);
+  assert.match(form, new RegExp(`name="name" maxlength="${NAME_MAX}" value="" data-sc2-first`));
+  assert.equal(count(form, /<option value="[1-5]"(?: selected)?>Grade [1-5] \(\d+ XP\)/g), 5);
   assert.match(form, /name="another" checked/);
   assert.doesNotMatch(objectiveForm(), /name="another" checked/);
 });
@@ -554,4 +586,127 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
     full: false,
     place: 1
   });
+});
+
+test("who a page is shown to: every player, some by name, a player's own None, a page inheriting its journal", () => {
+  const players = [
+    { id: "u1", name: "Mara" },
+    { id: "u2", name: "Lev" },
+    { id: "gm", name: "GC", isGM: true }
+  ];
+  assert.equal(shownLine({ ownership: { default: 2 } }, players), "shown to players");
+  assert.equal(shownLine({ ownership: { default: 2, u2: 0 } }, players), "shown to Mara");
+  assert.equal(shownLine({ ownership: { default: 0, u1: 3 } }, players), "shown to Mara");
+  assert.equal(
+    shownLine({ ownership: { default: -1 }, parent: { ownership: { default: 2 } } }, players),
+    "shown to players"
+  );
+  assert.equal(shownLine({ ownership: { default: 0 } }, players), "");
+  // No player accounts yet: shown when the page reads by default.
+  assert.equal(shownLine({ ownership: { default: 2 } }, [players[2]]), "shown to players");
+  assert.equal(shownLine({ ownership: { default: 0 } }, [players[2]]), "");
+  // A journal: only the players who read every page of it.
+  assert.equal(
+    shownLine([{ ownership: { default: 2 } }, { ownership: { default: 0, u1: 2 } }], players),
+    "shown to Mara"
+  );
+  assert.equal(shownLine([{ ownership: { default: 0, u1: 2 } }, { ownership: { default: 0, u2: 2 } }], players), "");
+  // Foundry's own permission test is used where the page has one.
+  const page = { ownership: {}, testUserPermission: user => user.id === "u2" };
+  assert.equal(shownLine(page, players), "shown to Lev");
+});
+
+test("a page shown out of its journal keeps each player's own level from the journal, a None included", () => {
+  const players = [
+    { id: "u1", name: "Mara" },
+    { id: "u2", name: "Lev" },
+    { id: "u3", name: "Ines" }
+  ];
+  // The journal hides from everyone, makes Mara its owner and sets Lev to None; Ines has her own level on the page.
+  const page = {
+    ownership: { default: -1, u3: 1 },
+    parent: { ownership: { default: 0, u1: 3, u2: 0, u3: 3, gm: 2 } }
+  };
+  const kept = keptLevels(page, 2);
+  assert.deepEqual(kept, { "ownership.u1": 3, "ownership.u2": 0 });
+  // As Show to players writes it: Lev stays hidden, Mara stays owner, Ines keeps the page's own level.
+  const shown = { ownership: { ...page.ownership, default: 2, u1: 3, u2: 0 } };
+  assert.equal(shownLine(shown, players), "shown to Mara");
+  assert.deepEqual(keptLevels({ ownership: {}, parent: { ownership: { default: 0, u1: -1, u2: "x" } } }, 2), {});
+});
+
+test("Edit objective keeps a grade the GC set above the rules' 5", () => {
+  const html = objectiveForm({ values: { name: "Crack seven safes", grade: 7 } });
+  assert.match(html, /<option value="7" selected>/);
+  assert.equal(
+    ROW_OPS.updateObjective.apply(
+      { record: { objectives: [{ id: "o1", name: "x", grade: 2 }] } },
+      { id: "o1", changes: { grade: 7 } }
+    ).record.objectives[0].grade,
+    7
+  );
+});
+
+test("Show to players: a mission page by the mission rule, a world page alone, the audience said as it is", async () => {
+  const levels = { INHERIT: -1, NONE: 0, LIMITED: 1, OBSERVER: 2, OWNER: 3 };
+  const players = [
+    { id: "u1", name: "Mara" },
+    { id: "u2", name: "Lev" }
+  ];
+  const calls = [];
+  const deps = {
+    levels,
+    users: players,
+    isMissionJournal: journal => journal.mission === true,
+    showToPlayers: async page => {
+      calls.push(["mission", page.id]);
+      page.ownership = { default: 2 };
+      return true;
+    },
+    open: async page => calls.push(["open", page.id])
+  };
+  const pageOf = (id, ownership, parent) => ({
+    id,
+    name: id,
+    documentName: "JournalEntryPage",
+    ownership,
+    parent,
+    update: async changes => {
+      calls.push(["update", id, changes]);
+      for (const [path, value] of Object.entries(changes)) ownership[path.slice("ownership.".length)] = value;
+    }
+  });
+
+  // A mission journal's page goes through the mission sharing rule, nothing else.
+  assert.equal(await showPage(pageOf("brief", { default: 0 }, { mission: true }), deps), "shown to players");
+  assert.deepEqual(calls.splice(0), [["mission", "brief"]]);
+
+  // A world page inheriting a hidden journal: its own default becomes Observer, the journal's owner and None kept.
+  const journal = { ownership: { default: 0, u1: 3, u2: 0 } };
+  const sibling = pageOf("other", { default: -1 }, journal);
+  const handout = pageOf("map", { default: -1 }, journal);
+  assert.equal(await showPage(handout, deps), "shown to Mara");
+  assert.deepEqual(calls.splice(0), [
+    ["update", "map", { "ownership.default": 2, "ownership.u1": 3, "ownership.u2": 0 }],
+    ["open", "map"]
+  ]);
+  // Its sibling and the journal are untouched.
+  assert.deepEqual([sibling.ownership, journal.ownership], [{ default: -1 }, { default: 0, u1: 3, u2: 0 }]);
+
+  // Already read by default: opened only, nothing written.
+  assert.equal(await showPage(pageOf("open", { default: 2 }, journal), deps), "shown to players");
+  assert.deepEqual(calls.splice(0), [["open", "open"]]);
+
+  // Every player set to None on the page itself: opened, then refused, since nobody can read it.
+  await assert.rejects(showPage(pageOf("hid", { default: 0, u1: 0, u2: 0 }, journal), deps), /no player can read it/);
+  // A compendium page, or a whole journal, is refused before anything is written.
+  await assert.rejects(
+    showPage({ ...pageOf("c", { default: 0 }, journal), pack: "world.x" }, deps),
+    /could not be shown/
+  );
+  await assert.rejects(showPage({ documentName: "JournalEntry", name: "J" }, deps), /not the whole journal/);
+  assert.deepEqual(calls.splice(0), [
+    ["update", "hid", { "ownership.default": 2 }],
+    ["open", "hid"]
+  ]);
 });

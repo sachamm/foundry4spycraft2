@@ -15,7 +15,7 @@ import { withMissionCounts } from "../../counts.mjs";
 import { clockDate } from "../../dates.mjs";
 import { missionReadiness, storySceneXP } from "../../readiness.mjs";
 import { missionState } from "../../record.mjs";
-import { getSeasons, normalSeason, seasonQualityIds } from "../../seasons.mjs";
+import { currentSeasonInForce, getSeasons, normalSeason, seasonQualityIds } from "../../seasons.mjs";
 import { consoleAction, consoleFact } from "../registry.mjs";
 
 const safe = (read, fallback) => {
@@ -70,10 +70,14 @@ export function prepWorld(missionId) {
   if (!record) return null;
   const state = missionState(record),
     season = seasonOf(record),
-    qualities = seasonQualities(season),
     playing = safe(() => missionInPlay(), null),
     // The `mission` setting holds this one: in play, or the last one filed (a journal's own copy says nothing here).
     inSetting = safe(() => getMission()?.missionId, null) === missionId,
+    inForce = safe(() => currentSeasonInForce(), null),
+    // A Planned mission's XP uses its own season's qualities; the mission in play uses those in force (4.8). A
+    // filed one, the last one filed included, keeps its own season's.
+    xpSeason = state !== "planned" && state !== "filed" && inSetting && inForce ? inForce : season,
+    qualities = seasonQualities(xpSeason),
     intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
     briefing = intel?.notesPageId ? (journal.pages?.get(intel.notesPageId) ?? null) : null,
     // An Intel Phase whose Briefing page was never made, or is gone, has no briefing either.
@@ -111,11 +115,14 @@ export function prepWorld(missionId) {
     name: journal.name,
     season,
     readiness,
+    // The season whose qualities the XP figures use: the breakdown reads the same one.
+    xpSeason,
     xp: storySceneXP(record, { lookup, qualities }),
     world: {
       inPlay: playing ? { id: playing.id, name: playing.journal?.name ?? playing.record?.name ?? "" } : null,
       inSetting,
       deleted: inDeletedFolder(journal),
+      inForce: inForce ? { id: inForce.id, name: inForce.name ?? "" } : null,
       copy: copy ? { id: copy.other.id, name: copy.other.name, code: copy.copied.code ?? "" } : null,
       // Late settlement and Undo file belong to Wrap-up's workstream; it says when they apply.
       settle: safe(() => consoleFact("prepSettleBanner", null)?.(missionId), null),
