@@ -1138,8 +1138,8 @@ export const ActorActionDice = Base =>
 
     /**
      * Settle this agent's XP for a mission (p.440). `options.settlement` names the mission when it is not simply the
-     * one running: `{ periodKey, baseXP, threatLevel, read? }`, the mission usage period it was played in, the figures
-     * its record kept and, for the dialog, `read()` returning the record's figures now (checked again on confirm). The reward, its "already settled" guard and the award count are all read under that period,
+     * one running: `{ periodKey, baseXP, threatLevel, read?, resettle? }`, the mission usage period it was played in, the figures
+     * its record kept and, for the dialog, `read()` returning the record's figures now (checked again on confirm), and `resettle`, the settlementId Settle again replaces without reopening it first. The reward, its "already settled" guard and the award count are all read under that period,
      * so a mission settled late and the mission running now never book against each other. Without it the
      * `mission` setting's record says which period it settles under, else the period running.
      */
@@ -1163,7 +1163,10 @@ export const ActorActionDice = Base =>
         existingMissionKey = encodeURIComponent(period).replaceAll(".", "%2E");
       // A reward reopened by Resume settles again; the plan pays only the difference.
       const existingReward = this.system.missionXPRewards?.[existingMissionKey];
-      if (existingReward && !existingReward.reopened) throw new Refusal(loc`This mission’s XP was already settled.`);
+      // `settlement.resettle` names the one settlement Settle again may replace without reopening it.
+      const resettle = typeof settlement?.resettle === "string" ? settlement.resettle : null;
+      if (existingReward && !existingReward.reopened && !(resettle && existingReward.settlementId === resettle))
+        throw new Refusal(loc`This mission’s XP was already settled.`);
       const settlementContext = () => {
           const mission = periodNow(),
             key = encodeURIComponent(mission).replaceAll(".", "%2E");
@@ -1232,11 +1235,11 @@ export const ActorActionDice = Base =>
       }
       // Undo takes the XP and this mission's reward record back off, so a wrong settlement can be settled again.
       return undoHook.run([this], loc`Mission XP settled: ${characterName(this)}`, () =>
-        this.#settleMissionXP(input, settlementContext, expectedContext, period)
+        this.#settleMissionXP(input, settlementContext, expectedContext, period, resettle)
       );
     }
 
-    #settleMissionXP(input, settlementContext, expectedContext, period) {
+    #settleMissionXP(input, settlementContext, expectedContext, period, resettle = null) {
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Refusal(loc`Only the GC can settle mission XP.`);
         if (this.flags?.spycraft2?.missionXPReview?.needsReview)
@@ -1257,7 +1260,8 @@ export const ActorActionDice = Base =>
             mission,
             actorUuid: this.uuid,
             additionalExcludesCrossroads: input.additionalExcludesCrossroads === true,
-            at: Date.now()
+            at: Date.now(),
+            resettle
           });
         const settlementId = foundry.utils.randomID(),
           record = { ...plan.record, settlementId },

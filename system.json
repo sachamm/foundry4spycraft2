@@ -26,6 +26,7 @@
     "styles/sheet-item.css",
     "styles/gc-console.css",
     "styles/gc-missions-shell.css",
+    "styles/gc-missions-wrapup.css",
     "styles/gc-missions-maps.css",
     "styles/gc-missions-play.css",
     "styles/gc-missions-start.css",

@@ -46,10 +46,15 @@ const seasonEntries = qualities =>
 
 /** A record's base XP with the season's qualities, counted from its story scenes (plan 11.1 "Derived counts"). */
 export function recordBaseXP(record, qualities = []) {
+  return recordXP(record, qualities).total;
+}
+
+/** The whole base XP reading (rows, total, rules total) of a record under the given season qualities. */
+export function recordXP(record, qualities = []) {
   return missionBaseXP(
     withMissionCounts({ ...record, qualities: [...seasonEntries(qualities), ...(record.qualities ?? [])] }),
     missionCatalog
-  ).total;
+  );
 }
 
 /** A date cut to its calendar day, or null when it names no full day. */
@@ -499,8 +504,11 @@ export const END_OPS = Object.freeze({
   /** `{ rows }`: exposure rows to add to the mission in the setting (End's charge for critical objectives). */
   addInfractions: {
     writes: ["mission"],
-    apply(current, { rows = [] } = {}) {
+    apply(current, { rows = [], periodKey } = {}) {
       const record = inSetting(current);
+      // `periodKey`, when sent: the mission just ended; another one, or one in play again, refuses.
+      if (periodKey !== undefined && ((record.periodKey ?? null) !== periodKey || record.active))
+        throw new Refusal(loc`The mission in the setting changed after End. Exposure was not charged.`);
       if (!Array.isArray(rows)) throw new Refusal(loc`There are no infractions to add.`);
       // A critical objective already charged to that agent (another GC confirmed first) is not charged twice.
       const exposure = criticalExposure(record),
@@ -510,10 +518,11 @@ export const END_OPS = Object.freeze({
           const due = new Set(exposure.dueFor(row.actor).map(({ objective }) => objective.id));
           return objectives.every(id => due.has(id));
         });
-      if (!fresh.length) return { result: { changed: false } };
+      // `accepted`: the ids of the rows kept, so the caller takes back the deductions of any turned away.
+      if (!fresh.length) return { result: { changed: false, accepted: [] } };
       return {
         record: withFigures(record, { infractions: [...(record.infractions ?? []), ...fresh] }),
-        result: { changed: true }
+        result: { changed: true, accepted: fresh.map(row => row.id) }
       };
     }
   },
@@ -536,8 +545,11 @@ export const END_OPS = Object.freeze({
    */
   setScenesOverride: {
     writes: ["mission"],
-    apply(current, { list, key, value = null } = {}) {
+    apply(current, { list, key, value = null, periodKey } = {}) {
       const record = inSetting(current);
+      // `periodKey`, when sent: the mission the dialog was opened on (a copy started since keeps the row keys).
+      if (periodKey !== undefined && (record.periodKey ?? null) !== periodKey)
+        throw new Refusal(loc`The mission in the setting changed since that was opened. Open it again.`);
       if (!["objectives", "antagonists"].includes(list) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
         throw new Refusal(loc`That row is gone.`);
       if (value !== null && !(Number.isSafeInteger(value) && value >= 0 && value <= 1000))
@@ -579,10 +591,13 @@ export const END_OPS = Object.freeze({
     }
   },
   /** The XP report card was posted for an ended or filed mission (Wrap-up step 2 reads "posted"). */
+  /** `{ periodKey? }`: the mission the report was posted for; sent, another mission (or one in play) refuses. */
   markReportPosted: {
     writes: ["mission"],
-    apply(current) {
+    apply(current, { periodKey } = {}) {
       const record = inSetting(current);
+      if (periodKey !== undefined && ((record.periodKey ?? null) !== periodKey || record.active))
+        throw new Refusal(loc`The mission in the setting changed after the report was posted.`);
       return record.reportPosted
         ? { result: { changed: false } }
         : { record: withFigures(record, { reportPosted: true }), result: { changed: true } };
