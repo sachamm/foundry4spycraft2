@@ -17,7 +17,7 @@ Empty historical finding tables have been removed; unfinished work remains below
 
 Latest validation: 5,196 Node cases, 393 browser checks, 988 engine fixture checks
 and 13 pack checks passed, together with native Foundry schemas, ESLint, formatting
-and the rulebook copy scan. Stylelint retains 32 existing warnings and no errors.
+and the rulebook copy scan. Stylelint now enforces zero warnings ([#529](https://github.com/sachamm/foundry4spycraft2/issues/529)).
 
 Original IDs and report locations are retained in
 [the archive](archive/backlog-completed-2026-12-03.md#how-to-read-it).

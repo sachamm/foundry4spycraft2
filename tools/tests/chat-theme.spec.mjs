@@ -91,3 +91,21 @@ test("a card's primary action takes a full row and its secondary actions share a
   // Nothing spills out of the card.
   expect(c.x + c.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
 });
+
+test("chat search switches between the log and results without exposing collapsed filters", async ({ page }) => {
+  await page.setContent(`<style>#chat .chat-scroll { display:flex; }${css}</style>
+ <div id="chat"><div class="sc2-chat-filters" hidden>Filters</div>
+ <div class="chat-scroll">Messages</div><div class="sc2-chat-search-results" hidden>Results</div></div>`);
+  const log = page.locator(".chat-scroll"),
+    results = page.locator(".sc2-chat-search-results");
+  await expect(page.locator(".sc2-chat-filters")).toBeHidden();
+  await expect(log).toBeVisible();
+  await expect(results).toBeHidden();
+  await log.evaluate(el => {
+    el.hidden = true;
+    el.classList.add("sc2-chat-search-hidden");
+  });
+  await results.evaluate(el => (el.hidden = false));
+  await expect(log).toBeHidden();
+  await expect(results).toBeVisible();
+});

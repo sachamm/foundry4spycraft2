@@ -13,18 +13,23 @@
 .gc-console-body h2 {
   margin: 0.8em 0 0.3em;
   border-bottom: 1px solid currentColor;
+  font-size: var(--sc2-text-l);
 }
 /* Collapsible console sections: the heading row is the toggle, with a short status note at its end. */
 .gc-console-body details.gc-section {
-  border-bottom: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-bottom: 0;
+  margin-bottom: 4px;
 }
 .gc-console-body details.gc-section > summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5em;
-  padding: 0.45em 0;
+  padding: 4px 8px;
   cursor: pointer;
   list-style: none;
+  color: var(--sc2-on-bar);
+  background: var(--sc2-bar);
+  border-radius: var(--sc2-radius);
 }
 .gc-console-body details.gc-section > summary::-webkit-details-marker {
   display: none;
@@ -56,24 +61,34 @@
   overflow-wrap: anywhere;
   text-align: end;
   font-size: var(--sc2-text-s);
-  opacity: 0.8;
+  opacity: 1;
+  font-family: var(--sc2-num);
+  color: inherit;
 }
 .gc-console-body details.gc-section[open] {
   padding-bottom: 0.4em;
 }
 .gc-console-body details.gc-section .controls {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7.5em, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0;
 }
 .gc-console-body details.gc-section .controls button {
   width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 3px 8px;
+  font-size: var(--sc2-text-s);
 }
 .gc-console-body .controls button.gc-primary {
   grid-column: 1 / -1;
   font-weight: bold;
+  justify-content: center;
 }
 .gc-console-body h3 {
   margin: 0.6em 0 0.2em;
+  flex-wrap: wrap;
 }
 /* In the pop-out the sheets' section bar would box every console heading like a field; here they are plain text. */
 .spycraft2.application .gc-console-body h3 {
@@ -96,10 +111,17 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.3em;
+  margin: 0.5em 0;
 }
 .gc-console-body .controls button {
   width: auto;
   flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  line-height: 1.4;
+  padding: 0.35em 0.5em;
 }
 .gc-console-body ul {
   margin: 0.2em 0;
@@ -138,23 +160,6 @@
   /* The sticky turn bar never covers the control that keyboard focus moves to. */
   scroll-padding-top: 104px;
   container-type: inline-size;
-}
-.gc-console-body .controls button {
-  max-width: 100%;
-  min-width: 0;
-  height: auto;
-  white-space: normal;
-  line-height: 1.4;
-  padding: 0.35em 0.5em;
-}
-.gc-console-body h2 {
-  font-size: var(--sc2-text-l);
-}
-.gc-console-body h3 {
-  flex-wrap: wrap;
-}
-.gc-console-body .controls {
-  margin: 0.5em 0;
 }
 
 /* Game clock: the badge above the players list and the Clock window. */
@@ -281,22 +286,6 @@
 }
 
 /* ---------- Game Control console ---------- */
-.gc-console-body details.gc-section .controls {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  margin: 6px 0;
-}
-.gc-console-body details.gc-section .controls button {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
-  padding: 3px 8px;
-  font-size: var(--sc2-text-s);
-}
-.gc-console-body .controls button.gc-primary {
-  justify-content: center;
-}
 /* Row verbs keep the 44px icon hit area (see the ghost button in components.css); only the glyph is smaller. */
 .gc-console-body li .sc2-icon-button[data-sc2-mode="icon"] {
   width: 44px;
@@ -335,24 +324,9 @@
   overflow-wrap: anywhere;
 }
 /* Section headings are bars, as on the sheets. */
-.gc-console-body details.gc-section {
-  border-bottom: 0;
-  margin-bottom: 4px;
-}
-.gc-console-body details.gc-section > summary {
-  align-items: center;
-  padding: 4px 8px;
-  color: var(--sc2-on-bar);
-  background: var(--sc2-bar);
-  border-radius: var(--sc2-radius);
-}
 .gc-console-body details.gc-section > summary :is(.muted, .tag.muted) {
   opacity: 1;
   color: var(--sc2-on-bar-muted);
-}
-.gc-console-body details.gc-section > summary .gc-note {
-  font-family: var(--sc2-num);
-  opacity: 1;
 }
 
 /* The console is one surface in the sheets' own paper and ink. It used to keep the sidebar's background under this
@@ -372,9 +346,6 @@
   opacity: 1;
   color: var(--sc2-ink-muted);
 }
-.gc-console-body details.gc-section > summary .gc-note {
-  color: inherit;
-}
 .gc-console-body .gc-current-turn {
   font-weight: 700;
 }
@@ -384,6 +355,7 @@
 /* Defeated is said in words on the row; the name stays readable. */
 .gc-console-body [data-defeated="true"] .gc-row-name {
   color: var(--sc2-ink-muted);
+  text-decoration: line-through;
 }
 
 /* Label and value pairs for the mission, XP and GC action dice lines. */
@@ -514,9 +486,15 @@
   margin: 0;
   padding: 0;
   font: inherit;
+  width: auto;
+  background: none;
+  border-color: transparent;
 }
 .gc-console-body .gc-row-count {
   font-family: var(--sc2-num);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  min-width: 2ch;
 }
 
 /* ---------- Fight layout: the turn bar first, the acting combatant compact, the order as a two-column list ---------- */
@@ -596,17 +574,9 @@
   color: var(--sc2-ink-muted);
   font-size: var(--sc2-text-s);
 }
-.gc-console-body .gc-row-count {
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-  min-width: 2ch;
-}
 .gc-console-body .gc-current-turn .gc-row-button {
   background: var(--sc2-action-tint);
   border-color: var(--sc2-action);
-}
-.gc-console-body [data-defeated="true"] .gc-row-name {
-  text-decoration: line-through;
 }
 /* Mission rows: the text, then its buttons on their own line, with Remove set apart. */
 .gc-console-body ul.gc-rows {
@@ -739,11 +709,6 @@
   font-weight: normal;
 }
 /* The acting name opens the sheet but reads as a heading, not a field. */
-.gc-console-body .gc-acting h3 .gc-row-button {
-  width: auto;
-  background: none;
-  border-color: transparent;
-}
 .gc-console-body .gc-acting h3 .gc-row-button:hover {
   text-decoration: underline;
 }
@@ -754,6 +719,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 2px 4px;
+  max-width: 18ch;
+  overflow-wrap: anywhere;
 }
 .gc-console-body ul.gc-combat-rows .gc-row-count {
   grid-column: 3;
@@ -820,11 +787,6 @@
 .gc-console-body button[aria-busy="true"] {
   cursor: progress;
   opacity: 0.7;
-}
-
-.gc-console-body .gc-row-tags {
-  max-width: 18ch;
-  overflow-wrap: anywhere;
 }
 /* Open rolls: the roll's name opens its card; its state tags sit beside it. */
 .gc-console-body .gc-open-rolls .gc-open-roll {
