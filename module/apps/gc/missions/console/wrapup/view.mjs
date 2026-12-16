@@ -9,18 +9,20 @@ import { refuse } from "../../../../../error-notices.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { formDialog } from "../../../../dialog-kit.mjs";
 import * as today from "../../../mission.mjs";
-import { getMission, missionXP, teamActors } from "../../../state.mjs";
+import { getCampaign, getMission, missionXP, teamActors } from "../../../state.mjs";
 import { gcSay } from "../../../ui.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { rulesBaseXP } from "../../plans/end.mjs";
 import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
 import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
 import { endMissionDialog, fileMissionDialog, setFileHost } from "./dialogs.mjs";
 import { wrapupModel } from "./model.mjs";
+import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
 import { owedMissions, settleLate, standingOf, wontSettle } from "./settle.mjs";
 
@@ -54,6 +56,7 @@ function prepare(shell) {
     })),
     running: runningPeriod(),
     baseXP: Number.isSafeInteger(kept) ? kept : missionXP().total,
+    rulesXP: rulesBaseXP(record, record.qualitiesAtEnd ?? getCampaign().qualities ?? []),
     afterAction: !!afterActionPage(settingJournal()),
     next: waitingStart(),
     primary: shell.primary
@@ -70,54 +73,61 @@ function settledAgents(record = getMission()) {
 }
 
 /**
- * Run a Wrap-up change that can move an ended mission's settlement figures. Agents who settled already are reopened
- * by the operation when they move, and the GC is told: settling again adds only the difference.
+ * The base XP value button (plan v18, 19.1): it turns into a number field in place, focused and selected. Enter or
+ * leaving the field writes the GC's own figure; Esc puts the button back unchanged. A blank field writes nothing.
  */
-async function runFigures(name, args = {}) {
-  const record = getMission(),
-    before = record.settlementFigures,
-    settled = before ? settledAgents(record) : [];
-  const result = await run(name, { ...args, settled: settled.map(actor => actor.uuid) });
-  if (!result || !before || !settled.length) return result;
-  const after = getMission().settlementFigures;
-  if (after?.baseXP !== before.baseXP || after?.threatLevel !== before.threatLevel)
-    await gcSay(
-      esc(
-        loc`Figures changed to ${Number(after?.baseXP ?? 0).toLocaleString("en-US")} base XP, Threat Level ${after?.threatLevel ?? "—"}. XP reopened for ${settled.map(characterName).join(", ")}: settling again adds only the difference.`
-      ),
-      { whisper: true }
-    );
-  return result;
+function editBaseXp(event, target) {
+  if (!target?.isConnected) return null;
+  const input = target.ownerDocument.createElement("input");
+  Object.assign(input, { type: "number", min: 0, step: 1, value: target.dataset.value ?? "" });
+  input.className = "gc-value-input";
+  input.setAttribute("aria-label", loc`Base XP`);
+  let done = false;
+  const finish = async write => {
+    if (done) return;
+    done = true;
+    const text = input.value.trim();
+    input.replaceWith(target);
+    target.focus();
+    if (!write || text === "" || Number(text) === Number(target.dataset.value)) return;
+    const value = Number(text);
+    if (!Number.isSafeInteger(value) || value < 0) return refuse(loc`Enter a whole number of base XP, 0 or more.`);
+    await run("setBaseXp", { value });
+  };
+  input.addEventListener("keydown", keyEvent => {
+    if (keyEvent.key === "Enter") {
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      finish(true);
+    } else if (keyEvent.key === "Escape") {
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      finish(false);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+  target.replaceWith(input);
+  input.focus();
+  input.select();
+  return null;
 }
 
-/** Set… on step 2: the GC's own base XP and Threat Level for every settlement of this mission. */
-async function setFigures() {
-  const figures = getMission().settlementFigures;
-  if (!figures) return refuse(loc`End the mission first: its figures are fixed when it ends.`);
-  const input = await formDialog({
-    title: loc`Settlement figures: ${getMission().name || ""}`,
-    intro: loc`Every agent settles on these, whatever the rules work out. Clear goes back to the rules' figures.`,
-    fields: [
-      { number: "baseXP", label: loc`Base XP`, min: 0, value: figures.baseXP ?? 0, required: true },
-      {
-        number: "threatLevel",
-        label: loc`Threat Level`,
-        min: 1,
-        max: 20,
-        value: figures.threatLevel ?? 1,
-        required: true
-      }
-    ],
-    ok: loc`Set the figures`
-  });
-  if (!input) return null;
-  const baseXP = Number(input.baseXP),
-    threatLevel = Number(input.threatLevel);
-  // A figure left as it was keeps its source: only what the GC changed becomes their own.
-  return runFigures("setFigures", {
-    ...(baseXP !== figures.baseXP ? { baseXP } : {}),
-    ...(threatLevel !== figures.threatLevel ? { threatLevel } : {})
-  });
+/**
+ * Settle again… for an agent who settled at other figures: their settlement is reopened and today's prompt opens on
+ * the mission's figures, paying the difference (more or less) once the GC confirms. Cancelled, nothing changes.
+ */
+async function settleAgain(event, target) {
+  const record = getMission(),
+    actor = game.actors?.get(target.dataset.key),
+    key = rewardKey(settlementPeriod(record, runningPeriod()));
+  if (!actor?.system?.missionXPRewards?.[key]) return refuse(loc`That agent has no settlement for this mission.`);
+  const path = `system.missionXPRewards.${key}.reopened`;
+  await actor.update({ [path]: true });
+  const journalId = settingJournalId();
+  const result = journalId ? await settleLate(journalId, actor.id) : await actor.settleMissionXP();
+  const reward = actor.system?.missionXPRewards?.[key];
+  if (!result && reward?.reopened) await actor.update({ [path]: false });
+  return result;
 }
 
 async function resumeMission() {
@@ -155,7 +165,7 @@ async function setScenesOverride(event, target) {
     ok: loc`Set the count`
   });
   if (!input) return null;
-  return runFigures("setScenesOverride", { list, key, value: Number(input.value) });
+  return run("setScenesOverride", { list, key, value: Number(input.value) });
 }
 
 /** "journalId:actorId" on a late line's button (Prep's banner, Campaign's row). */
@@ -193,19 +203,7 @@ registerConsoleView("wrapup", {
   actions: {
     endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,
-    postXPReport: async () => {
-      const result = await withMirror(() => today.missionReport()),
-        figures = getMission().settlementFigures;
-      // The report works the figures out by the rules; the GC's own are what agents settle on.
-      if (figures?.baseXPSet || figures?.threatLevelSet)
-        await gcSay(
-          esc(
-            loc`Agents settle on the figures you set: ${Number(figures.baseXP).toLocaleString("en-US")} base XP, Threat Level ${figures.threatLevel ?? "—"}.`
-          ),
-          { whisper: true }
-        );
-      return result;
-    },
+    postXPReport: () => postXPReportCard(),
     recordExposure: () => withMirror(() => today.recordInfraction()),
     awardStanding: () => withMirror(() => today.awardStanding()),
     fileMission: (event, target, app) => fileMissionDialog(app),
@@ -228,17 +226,19 @@ registerConsoleView("wrapup", {
     forgetNextStart: () => forgetWaitingStart(),
     setScenesOverride,
     clearScenesOverride: (event, target) =>
-      runFigures("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
+      run("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
     toggleIgnored: (event, target) =>
-      runFigures("setIgnored", { rowId: target.dataset.key, ignored: target.getAttribute("aria-pressed") !== "true" }),
+      run("setIgnored", { rowId: target.dataset.key, ignored: target.getAttribute("aria-pressed") !== "true" }),
     toggleDone: (event, target) =>
-      runFigures("setDone", {
+      run("setDone", {
         list: target.dataset.list,
         key: target.dataset.key,
         done: target.getAttribute("aria-pressed") !== "true"
       }),
-    setFigures,
-    clearFigures: () => runFigures("setFigures", { baseXP: null, threatLevel: null })
+    editBaseXp,
+    clearBaseXp: () => run("setBaseXp", { value: null }),
+    settleAgain,
+    leaveFigures: (event, target) => run("leaveFigures", { actorId: target.dataset.key })
   }
 });
 registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());

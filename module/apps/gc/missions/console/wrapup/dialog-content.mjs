@@ -12,7 +12,7 @@ const tick = (name, label, { on = false, locked = false, first = false, attrs = 
 
 /* ------------------------------------------------------------------------------------------------ End mission */
 
-const field = (name, label, { value = "", placeholder = "", note = "", min = 0, max = 1000000 } = {}) =>
+const numberField = (name, label, { value = "", placeholder = "", note = "", min = 0, max = 1000000 } = {}) =>
   `<label class="gc-wrapup-field"><span>${esc(label)}</span><input type="number" name="${name}" min="${min}" max="${max}" step="1"${
     value === "" || value === null ? "" : ` value="${esc(String(value))}"`
   }${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}></label>${note ? `<p class="gc-note gc-wrapup-sub">${esc(note)}</p>` : ""}`;
@@ -20,10 +20,11 @@ const field = (name, label, { value = "", placeholder = "", note = "", min = 0, 
 /**
  * The End mission dialog's body. `critical`: the exposure line for critical objectives not completed, or "".
  * `reportPosted`: whether the XP report is already in the chat (the "Post the XP report" tick then starts off).
+ * `fileNow`: this client's remembered "File it now" tick; ticked, the one confirm also files with File's defaults.
  * The quick path (Sacha, 2026-12-16): "What happened", a narrated mission's story-scene count and the GC's own base
  * XP sit in this one dialog, so a mission played without story scenes ends, with its XP, in one press.
  */
-export function endDialogContent(plan, { critical = "", reportPosted = false } = {}) {
+export function endDialogContent(plan, { critical = "", reportPosted = false, fileNow = false } = {}) {
   const today = [
     loc`The mission stops being active: NPCs that follow the mission's Threat Level go back to their own.`,
     loc`Its details are kept, so the XP report, each agent's XP and the standing payout still work.`,
@@ -43,7 +44,7 @@ export function endDialogContent(plan, { critical = "", reportPosted = false } =
         .join("")}</fieldset>`
     );
   if (plan.narrated)
-    parts.push(field("scenesPlayed", loc`Story scenes played`, { value: plan.scenesPlayed ?? 0, max: 1000 }));
+    parts.push(numberField("scenesPlayed", loc`Story scenes played`, { value: plan.scenesPlayed ?? 0, max: 1000 }));
   if (critical) parts.push(tick("recordCritical", esc(critical), { on: true }));
   const { closing } = plan;
   if (closing) {
@@ -101,12 +102,16 @@ export function endDialogContent(plan, { critical = "", reportPosted = false } =
         .join("")}</fieldset>`
     );
   if (plan.endDateLabel) parts.push(`<p>${esc(loc`End date: ${plan.endDateLabel}`)}</p>`);
+  // Base XP as a value button (plan v18, 19.1): a click turns it into a number field; blank keeps the figure shown.
+  const shown = plan.baseXPSet ? loc`${plan.baseXPLabel} (set by GC)` : plan.baseXPLabel;
   parts.push(
-    field("baseXP", loc`Base XP`, {
-      placeholder: plan.rulesXPLabel ?? plan.baseXPLabel ?? "",
-      note: loc`Blank: the rules' figure (${plan.rulesXPLabel ?? plan.baseXPLabel ?? "0"} as this opened). A number of your own is what every agent settles on; Wrap-up can change it later.`
-    }),
-    tick("postReport", esc(loc`Post the XP report to the chat`), { on: !reportPosted })
+    `<p class="gc-wrapup-value-row"><span>${esc(loc`Base XP:`)}</span> <button type="button" class="gc-value" data-value-for="baseXP" data-tooltip="${esc(
+      loc`By the rules: ${plan.rulesXPLabel ?? plan.baseXPLabel}`
+    )}" aria-label="${esc(loc`Base XP ${shown}: set your own`)}">${esc(shown)}</button><input type="number" name="baseXP" min="0" max="1000000" step="1" placeholder="${esc(
+      plan.baseXPLabel
+    )}" aria-label="${esc(loc`Base XP`)}" hidden></p>`,
+    tick("postReport", esc(loc`Post the XP report`), { on: !reportPosted }),
+    tick("fileNow", esc(loc`File it now`), { on: fileNow })
   );
   return `<div class="gc-wrapup-dialog">${parts.join("")}</div>`;
 }
@@ -139,8 +144,32 @@ export function endChoices(plan, input = {}) {
 /** A form's number, or null for a blank field ("" or null, as Foundry's form data gives them). */
 const blankless = value => (value === "" || value === null || value === undefined ? null : Number(value));
 
+/** A value button turns into its number field in place, focused; Esc puts the button back with the field blank. */
+export function wireValueButtons(root) {
+  for (const button of root?.querySelectorAll?.("[data-value-for]") ?? []) {
+    const input = root.querySelector(`input[name="${button.dataset.valueFor}"]`);
+    if (!input) continue;
+    button.addEventListener("click", () => {
+      button.hidden = true;
+      input.hidden = false;
+      input.focus();
+      input.select?.();
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      input.value = "";
+      input.hidden = true;
+      button.hidden = false;
+      button.focus();
+    });
+  }
+}
+
 /** Local ticks (6.7): an unticked row reads "(not here)", and unticking "Count it" hides the list. */
 export function wireEndDialog(root) {
+  wireValueButtons(root);
   const counted = root?.querySelector?.('input[name="counted"]'),
     rows = root?.querySelector?.("[data-counted-list]");
   counted?.addEventListener("change", () => {

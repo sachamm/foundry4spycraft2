@@ -4,6 +4,7 @@ import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missi
 import { END_OPS, criticalExposure, endPlan } from "../module/apps/gc/missions/plans/end.mjs";
 import { filePlan } from "../module/apps/gc/missions/plans/file.mjs";
 import { wrapupModel } from "../module/apps/gc/missions/console/wrapup/model.mjs";
+import { xpReportContent } from "../module/apps/gc/missions/console/wrapup/report-content.mjs";
 import {
   endChoices,
   endDialogContent,
@@ -99,7 +100,8 @@ test("Active: End mission is the filled button, agents cannot settle yet and Fil
     [1, 2, 3, 4, 5, 6]
   );
   assert.deepEqual(stepOf(model, "end").buttons, [{ action: "endMission", label: "End mission…", cls: "gc-primary" }]);
-  assert.equal(stepOf(model, "report").state, "1,325 base XP earned");
+  assert.equal(stepOf(model, "report").state, "base XP earned");
+  assert.equal(stepOf(model, "report").value.text, "1,325");
   assert.deepEqual(
     stepOf(model, "settle").agents.map(agent => [agent.name, agent.state, agent.buttons.length]),
     [
@@ -133,7 +135,7 @@ test("Ended: Resume, the steps' states, Settle and Won't settle, and File", () =
   });
   assert.deepEqual(buttons(stepOf(model, "end")), ["resumeMission"]);
   assert.equal(stepOf(model, "end").state, "done");
-  assert.equal(stepOf(model, "report").state, "1,325 base XP earned; Threat Level 3; posted");
+  assert.equal(stepOf(model, "report").state, "base XP earned; Threat Level 3; posted");
   assert.equal(stepOf(model, "exposure").state, "1 infraction so far");
   assert.equal(stepOf(model, "standing").state, "paid to 1 of 3");
   assert.equal(stepOf(model, "standing").buttons[0].cls, "gc-primary");
@@ -157,7 +159,7 @@ test("Filed, still in the setting: the header says so, open steps keep their but
   const model = wrapupModel({ record, setting: "filed", team, running: "p7", afterAction: true });
   assert.equal(model.header, "Cold Lantern, filed");
   assert.deepEqual(buttons(stepOf(model, "end")), []);
-  assert.deepEqual(buttons(stepOf(model, "report")), ["postXPReport", "setFigures"]);
+  assert.deepEqual(buttons(stepOf(model, "report")), ["postXPReport"]);
   assert.deepEqual(buttons(stepOf(model, "file")), ["undoFile", "afterActionNotes"]);
   assert.equal(stepOf(model, "file").label, "Filed");
   assert.deepEqual(buttons(stepOf(wrapupModel({ record, setting: "filed", team }), "file")), ["undoFile"]);
@@ -373,9 +375,9 @@ test("the End dialog's quick path: what happened, a narrated count, the GC's own
   assert.equal("scenesPlayed" in endChoices(quick, { scenesPlayed: "" }), false);
 });
 
-test("Wrap-up rows toggle done and faced, any row takes a count, and step 2 sets the GC's own figures", () => {
+test("Wrap-up rows toggle done and faced, any row takes a count, and step 2's base XP is a value button", () => {
   const record = endedRecord();
-  const model = wrapupModel({ record, setting: "ended", team, baseXP: record.settlementFigures.baseXP });
+  const model = wrapupModel({ record, setting: "ended", team, baseXP: record.settlementFigures.baseXP, rulesXP: 1325 });
   const [objectives, antagonists] = model.sections;
   assert.deepEqual(
     objectives.rows.map(row => [row.mark, row.done, row.toggle, row.canSet]),
@@ -385,13 +387,94 @@ test("Wrap-up rows toggle done and faced, any row takes a count, and step 2 sets
     ]
   );
   assert.equal(antagonists.rows[0].toggle, "Mark not faced");
-  assert.deepEqual(buttons(stepOf(model, "report")), ["postXPReport", "setFigures"]);
-  const own = { ...record, settlementFigures: { ...record.settlementFigures, baseXP: 2000, baseXPSet: true } };
-  const set = wrapupModel({ record: own, setting: "ended", team, baseXP: 2000 });
-  assert.equal(stepOf(set, "report").state, "2,000 base XP (set by GC); Threat Level 3");
-  assert.deepEqual(buttons(stepOf(set, "report")), ["postXPReport", "setFigures", "clearFigures"]);
-  // Before End there are no figures to set.
-  assert.deepEqual(buttons(stepOf(wrapupModel({ record: coldLantern(), setting: "active", team }), "report")), [
-    "postXPReport"
-  ]);
+  const report = stepOf(model, "report");
+  assert.equal(report.value.action, "editBaseXp");
+  assert.equal(report.value.title, "By the rules: 1,325");
+  assert.deepEqual(buttons(report), ["postXPReport"]);
+  const own = { ...record, baseXpOverride: 2000, settlementFigures: { ...record.settlementFigures, baseXP: 2000 } };
+  const set = stepOf(wrapupModel({ record: own, setting: "ended", team, baseXP: 2000, rulesXP: 1325 }), "report");
+  assert.equal(set.value.text, "2,000 (set by GC)");
+  assert.deepEqual(buttons(set), ["postXPReport", "clearBaseXp"]);
+  // The base XP can be set before End too.
+  assert.equal(
+    stepOf(wrapupModel({ record: coldLantern(), setting: "active", team }), "report").value.action,
+    "editBaseXp"
+  );
+});
+
+test("an agent who settled at other figures sees both, with Settle again and Leave it; nobody's XP moves", () => {
+  const record = endedRecord(),
+    figures = record.settlementFigures,
+    at = (baseXP, threatLevel = 3) => ({ p7: { baseXP, threatLevel, totalXP: 900 } });
+  const crew = [
+    { id: "kestrel", name: "Kestrel", rewards: at(figures.baseXP) },
+    { id: "gannet", name: "Gannet", rewards: at(figures.baseXP + 100) },
+    { id: "tinker", name: "Tinker", rewards: at(figures.baseXP, 2) }
+  ];
+  const agents = stepOf(wrapupModel({ record, setting: "ended", team: crew }), "settle").agents;
+  const n = value => value.toLocaleString("en-US");
+  assert.deepEqual(
+    agents.map(agent => [agent.name, agent.state, agent.buttons.map(button => button.action)]),
+    [
+      ["Kestrel", "settled", []],
+      [
+        "Gannet",
+        `settled at ${n(figures.baseXP + 100)}; the mission now reads ${n(figures.baseXP)}`,
+        ["settleAgain", "leaveFigures"]
+      ],
+      [
+        "Tinker",
+        `settled at ${n(figures.baseXP)}, Threat Level 2; the mission now reads ${n(figures.baseXP)}, Threat Level 3`,
+        ["settleAgain", "leaveFigures"]
+      ]
+    ]
+  );
+  // Leave it holds until the figures change again.
+  const left = END_OPS.leaveFigures.apply({ inPlay: true, record }, { actorId: "gannet" }).record;
+  const after = stepOf(wrapupModel({ record: { ...record, ...left }, setting: "ended", team: crew }), "settle").agents;
+  assert.equal(after[1].state, "settled");
+  const moved = { ...record, ...left, settlementFigures: { ...left.settlementFigures, baseXP: figures.baseXP + 7 } };
+  assert.notEqual(
+    stepOf(wrapupModel({ record: moved, setting: "ended", team: crew }), "settle").agents[1].state,
+    "settled"
+  );
+});
+
+test("End's base XP is a value button with the rules' figure in its tooltip, and File it now is remembered", () => {
+  const plan = endPlan(coldLantern({ baseXpOverride: 900 }), world);
+  const html = endDialogContent(plan, { fileNow: true });
+  assert.ok(html.includes('data-value-for="baseXP"') && html.includes("900 (set by GC)"));
+  assert.ok(html.includes(`data-tooltip="By the rules: ${plan.rulesXPLabel}"`));
+  assert.ok(html.includes('name="baseXP"') && html.includes(" hidden>"));
+  assert.ok(html.includes('name="fileNow" checked'));
+  assert.equal(endDialogContent(plan).includes('name="fileNow" checked'), false);
+  // Report, then File it now, come last, after the end date.
+  assert.ok(html.indexOf("End date") < html.indexOf('name="postReport"'));
+  assert.ok(html.indexOf('name="postReport"') < html.indexOf('name="fileNow"'));
+});
+
+test("the XP report card has one Settle button per agent in place of the sheet instructions", () => {
+  const html = xpReportContent({
+    name: "Cold Lantern",
+    threatLevel: 3,
+    caliber: 2,
+    rows: [{ group: "Objectives", label: "Exfiltrate <b>", xp: 100 }],
+    total: 1200,
+    setByGC: true,
+    rulesTotal: 1325,
+    warnings: [],
+    characters: ["Kestrel: …"],
+    standing: { reputation: 2, netWorth: 500 },
+    agents: [
+      { id: "kestrel", name: "Kestrel" },
+      { id: "gannet", name: "Gannet" }
+    ]
+  });
+  assert.ok(html.includes("Base reward: 1,200 (set by GC; by the rules 1,325)"));
+  assert.ok(html.includes('data-sc2-settle="kestrel">Settle Kestrel&#x27;s XP</button>'));
+  assert.equal((html.match(/data-sc2-settle=/g) ?? []).length, 2);
+  assert.equal(html.includes("Exfiltrate <b>"), false);
+  assert.equal(html.includes("Abilities tab"), false);
+  const active = xpReportContent({ name: "x", rows: [], total: 0, warnings: [], characters: [], agents: [] });
+  assert.equal(active.includes("data-sc2-settle"), false);
 });

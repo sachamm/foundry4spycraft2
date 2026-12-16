@@ -8,15 +8,16 @@
  *   setting   none | active | ended | filed (shell-view.mjs `settingState`)
  *   team      `[{ id, name, rewards }]`: the team's agents still in the world, with their reward ledgers
  *   running   the mission usage period running now
- *   baseXP    the base XP earned as the record reads now
+ *   baseXP    the base XP earned as the record reads now (the GC's own figure when set)
+ *   rulesXP   the rules' base XP, for the value button's tooltip (defaults to `baseXP`)
  *   afterAction  whether the After-action notes page exists
  *   next      `{ id, name }` of a mission whose Start waits on this File, or null
  *   primary   the shell's filled button, `{ action }` or null
  */
 import { countNoun, loc } from "../../../../../i18n.mjs";
 import { missionCounts, rowKey, storyScenesOf } from "../../counts.mjs";
-import { missionWideRows } from "../../plans/end.mjs";
-import { settlementStanding } from "../../plans/settle.mjs";
+import { figuresDiffer, missionWideRows } from "../../plans/end.mjs";
+import { rewardKey, settlementStanding } from "../../plans/settle.mjs";
 
 const number = value => Number(value).toLocaleString("en-US");
 const scenes = count => `${count} ${countNoun(count, loc`story scene`, loc`story scenes`)}`;
@@ -97,6 +98,7 @@ export function wrapupModel({
   team = [],
   running = "initial",
   baseXP = 0,
+  rulesXP = baseXP,
   afterAction = false,
   next = null,
   primary = null
@@ -128,12 +130,30 @@ export function wrapupModel({
       : loc`Objectives: ${done} of ${objectives.length} done`
   ];
 
-  const figures = active ? null : (record.settlementFigures ?? null);
+  const figures = active ? null : (record.settlementFigures ?? null),
+    own = Number.isSafeInteger(record.baseXpOverride) && record.baseXpOverride >= 0;
   const standing = settlementStanding(record, team, running),
     paid = team.filter(agent => record.standingPaid?.[agent.id]).length,
     infractions = (record.infractions ?? []).length;
+  const rewardOf = id => team.find(agent => agent.id === id)?.rewards?.[rewardKey(standing.period)];
+  const settledRow = agent => {
+    const differ = figuresDiffer(record, agent.id, rewardOf(agent.id));
+    if (!differ) return { ...agent, state: loc`settled`, buttons: [] };
+    const tl = differ.now.threatLevel !== null && differ.then.threatLevel !== differ.now.threatLevel;
+    return {
+      ...agent,
+      state: tl
+        ? loc`settled at ${number(differ.then.baseXP)}, Threat Level ${differ.then.threatLevel ?? "—"}; the mission now reads ${number(differ.now.baseXP)}, Threat Level ${differ.now.threatLevel}`
+        : loc`settled at ${number(differ.then.baseXP)}; the mission now reads ${number(differ.now.baseXP)}`,
+      owed: true,
+      buttons: [
+        button("settleAgain", loc`Settle again…`, { label2: loc`Settle ${agent.name} again` }),
+        button("leaveFigures", loc`Leave it`, { label2: loc`Leave ${agent.name}'s settlement as it is` })
+      ]
+    };
+  };
   const agents = [
-    ...standing.settled.map(agent => ({ ...agent, state: loc`settled`, buttons: [] })),
+    ...standing.settled.map(settledRow),
     ...standing.owed.map(agent => ({
       ...agent,
       state: loc`not yet`,
@@ -164,26 +184,20 @@ export function wrapupModel({
     {
       id: "report",
       buttons: [button("postXPReport", loc`Post XP report`)],
+      // The base XP is a value button (plan v18, 19.1): click, type, Enter; the rules' figure is in its tooltip.
+      value: {
+        action: "editBaseXp",
+        text: own ? loc`${number(baseXP)} (set by GC)` : number(baseXP),
+        value: baseXP,
+        title: loc`By the rules: ${number(rulesXP)}`,
+        label: loc`Base XP ${number(baseXP)}: set your own`
+      },
       state: [
-        figures?.baseXPSet ? loc`${number(baseXP)} base XP (set by GC)` : loc`${number(baseXP)} base XP earned`,
-        ...(figures && Number.isSafeInteger(figures.threatLevel)
-          ? [
-              figures.threatLevelSet
-                ? loc`Threat Level ${figures.threatLevel} (set by GC)`
-                : loc`Threat Level ${figures.threatLevel}`
-            ]
-          : []),
+        own ? loc`base XP` : loc`base XP earned`,
+        ...(figures && Number.isSafeInteger(figures.threatLevel) ? [loc`Threat Level ${figures.threatLevel}`] : []),
         ...(record.reportPosted ? [loc`posted`] : [])
       ].join("; "),
-      // Once End has fixed the figures, the GC may set their own; settling uses them.
-      after: figures
-        ? [
-            button("setFigures", loc`Set…`, { label2: loc`Set the base XP and Threat Level` }),
-            ...(figures.baseXPSet || figures.threatLevelSet
-              ? [button("clearFigures", loc`Clear`, { label2: loc`Use the rules' base XP and Threat Level` })]
-              : [])
-          ]
-        : []
+      after: own ? [button("clearBaseXp", loc`Clear`, { label2: loc`Use the rules' base XP` })] : []
     },
     { id: "settle", label: loc`Settle XP (Settle… here, or the player's own sheet)`, buttons: [], agents },
     {
@@ -212,7 +226,7 @@ export function wrapupModel({
           label: active ? loc`File mission` : "",
           state: active ? loc`after End mission` : loc`keeps the record`
         }
-  ].map((step, index) => ({ label: "", state: "", after: [], agents: [], ...step, number: index + 1 }));
+  ].map((step, index) => ({ label: "", state: "", value: null, after: [], agents: [], ...step, number: index + 1 }));
 
   return {
     empty: false,

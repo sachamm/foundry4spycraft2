@@ -21,6 +21,7 @@ import { getSeasons } from "../../seasons.mjs";
 import { consoleAction } from "../registry.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { standingOf } from "./settle.mjs";
+import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { endChoices, endDialogContent, fileDialogContent, wireEndDialog } from "./dialog-content.mjs";
 
 export { endChoices, endDialogContent, fileDialogContent, wireEndDialog };
@@ -94,7 +95,11 @@ export async function endMissionDialog(app = null) {
       : "";
   const input = await consoleDialog("input", {
     window: { title: loc`End mission: ${plan.name}` },
-    content: endDialogContent(plan, { critical, reportPosted: record.reportPosted === true }),
+    content: endDialogContent(plan, {
+      critical,
+      reportPosted: record.reportPosted === true,
+      fileNow: rememberedChoice("endMission", "fileNow", false) === true
+    }),
     ok: { label: loc`End mission` },
     rejectClose: false,
     render: (event, dialog) => wireEndDialog(dialog?.element ?? event?.target)
@@ -121,8 +126,26 @@ export async function endMissionDialog(app = null) {
     )}`,
     { whisper: true }
   );
-  // One press fewer: the XP report goes out with End unless the GC unticked it.
+  await rememberChoice("endMission", "fileNow", input.fileNow === true);
+  // One confirm for the common case (plan v18, 19.2): the XP report goes out, and File it now files with File's
+  // defaults; open steps (standing, settlements) stay in Wrap-up as File allows.
   if (input.postReport === true) await consoleAction("postXPReport")?.call(app, null, null, app);
+  if (input.fileNow === true) await fileWithDefaults(app);
+  return result;
+}
+
+/** File the setting's mission with the File dialog's defaults, without the dialog ("File it now" in End). */
+export async function fileWithDefaults(app = null) {
+  const record = getMission(),
+    world = fileWorldNow(record, settingJournalId()),
+    plan = filePlan(record, world);
+  if (plan.refuse) return refuse(plan.refuse);
+  const choices = { moveMaps: plan.maps ? plan.maps.ticked !== false : true, hidePages: plan.hide?.ticked === true },
+    result = await missionOp("file", { ...world, choices, digest: filePlan(record, world, choices).digest });
+  if (!result.ok) return refuse(result.message ?? loc`The mission could not be filed.`);
+  const next = host.waitingStart?.() ?? null;
+  host.forgetWaitingStart?.();
+  if (next) await host.openStartMission?.(next.id, app);
   return result;
 }
 

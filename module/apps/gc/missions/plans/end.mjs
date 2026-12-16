@@ -146,51 +146,41 @@ export function wholeOrNull(value, { min = 0, max = 1_000_000 } = {}) {
 }
 
 /**
- * An ended or filed mission's settlement figures after a change made in Wrap-up: the base XP follows the record
- * again unless the GC set their own. `settled`: uuids of agents holding a reward for it, who are reopened when the
- * figures move (settling again then adds only the difference). Returns `{ record, then }` to merge into the change.
+ * The one refresh of an ended or filed mission's settlement figures (plan v18, 19.1): after any change, the base XP
+ * (the GC's `baseXpOverride` when set, else the rules') and the Threat Level follow the record again. Returns the
+ * patch with `settlementFigures` added when they moved. Nobody's XP changes here: an agent who settled at the old
+ * figures is shown the difference in Wrap-up and settles again, or leaves it, on the GC's word.
  */
-export function withFigures(record, patch, settled = []) {
+export function withFigures(record, patch = {}) {
   const figures = record?.settlementFigures;
-  if (!figures) return { record: patch, then: [] };
+  if (!figures) return patch;
   const after = { ...record, ...patch },
-    baseXP = figures.baseXPSet ? figures.baseXP : recordBaseXP(after, record.qualitiesAtEnd ?? []);
-  if (baseXP === figures.baseXP) return { record: patch, then: [] };
-  return {
-    record: { ...patch, settlementFigures: { ...figures, baseXP } },
-    then: reopenThen(record, settled)
-  };
+    baseXP = recordBaseXP(after, record.qualitiesAtEnd ?? []),
+    threatLevel = Number.isSafeInteger(after.threatLevel) ? after.threatLevel : null;
+  if (baseXP === figures.baseXP && threatLevel === figures.threatLevel) return patch;
+  return { ...patch, settlementFigures: { ...figures, baseXP, threatLevel } };
 }
-const reopenThen = (record, settled) =>
-  settled?.length
-    ? [{ effect: "reopenSettlements", args: { periodKey: record.periodKey ?? null, uuids: [...settled] } }]
-    : [];
+
+/** The rules' base XP of a record, leaving out the GC's own figure. */
+export const rulesBaseXP = (record, qualities = []) => recordBaseXP({ ...record, baseXpOverride: null }, qualities);
 
 /**
- * The GC's own settlement figures for an ended or filed mission: `baseXP` and `threatLevel`, each a whole number,
- * or null to go back to the rules' figure (the record's base XP, the mission's Threat Level).
+ * A settled agent whose reward was booked at other figures than the mission reads now, and not left as it is
+ * (`settlementFigures.seen[actorId]` holds the figures the GC chose to leave). `reward`: the agent's reward record.
  */
-export function figuresPlan(record, { baseXP, threatLevel } = {}, settled = []) {
+export function figuresDiffer(record, actorId, reward) {
   const figures = record?.settlementFigures;
-  if (!figures) return { refuse: loc`End the mission first: its figures are fixed when it ends.` };
-  const next = { ...figures };
-  if (baseXP !== undefined) {
-    if (baseXP === null) {
-      next.baseXP = recordBaseXP(record, record.qualitiesAtEnd ?? []);
-      delete next.baseXPSet;
-    } else if (wholeOrNull(baseXP) === null) return { refuse: loc`Enter a whole number of base XP, 0 or more.` };
-    else Object.assign(next, { baseXP, baseXPSet: true });
-  }
-  if (threatLevel !== undefined) {
-    if (threatLevel === null) {
-      next.threatLevel = Number.isSafeInteger(record.threatLevel) ? record.threatLevel : null;
-      delete next.threatLevelSet;
-    } else if (wholeOrNull(threatLevel, { min: 1, max: 20 }) === null)
-      return { refuse: loc`Enter a Threat Level from 1 to 20.` };
-    else Object.assign(next, { threatLevel, threatLevelSet: true });
-  }
-  const moved = next.baseXP !== figures.baseXP || next.threatLevel !== figures.threatLevel;
-  return { record: { settlementFigures: next }, then: moved ? reopenThen(record, settled) : [], moved };
+  // A reward that kept no base XP (an older build's) cannot be compared, so it is left as it is.
+  if (!figures || !reward || reward.reopened || !Number.isSafeInteger(reward.baseXP)) return null;
+  const now = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null },
+    then = {
+      baseXP: Number(reward.baseXP),
+      threatLevel: Number.isSafeInteger(reward.threatLevel) ? reward.threatLevel : null
+    };
+  if (then.baseXP === now.baseXP && (now.threatLevel === null || then.threatLevel === now.threatLevel)) return null;
+  const seen = figures.seen?.[actorId];
+  if (seen && seen.baseXP === now.baseXP && seen.threatLevel === now.threatLevel) return null;
+  return { then, now };
 }
 
 /** Scripted dramatic story scenes that did not run dramatic, with the choice End records for each. */
@@ -292,10 +282,13 @@ export function endPlan(record, world = {}, choices = {}) {
         anchors[agent.id] = { before, after: clockDay };
     }
 
-  const rulesXP = recordBaseXP(after, qualities),
-    ownXP = wholeOrNull(choices.baseXP),
-    baseXP = ownXP ?? rulesXP,
+  // A base XP typed in End is the GC's own figure (`baseXpOverride`); blank keeps what the record holds.
+  const ownXP = wholeOrNull(choices.baseXP);
+  if (ownXP !== null) after = { ...after, baseXpOverride: ownXP };
+  const rulesXP = rulesBaseXP(after, qualities),
+    baseXP = recordBaseXP(after, qualities),
     patch = {
+      ...(after.baseXpOverride !== record.baseXpOverride ? { baseXpOverride: after.baseXpOverride } : {}),
       ...stateFields("ended"),
       ...(after.storyScenes !== record.storyScenes ? { storyScenes: after.storyScenes } : {}),
       ...(after.scenesPlayed !== record.scenesPlayed ? { scenesPlayed: after.scenesPlayed } : {}),
@@ -319,7 +312,6 @@ export function endPlan(record, world = {}, choices = {}) {
       // The settlement's figures stay with the ended mission, so a season quality changed later does not move them.
       settlementFigures: {
         baseXP,
-        ...(ownXP === null ? {} : { baseXPSet: true }),
         threatLevel: Number.isSafeInteger(record.threatLevel) ? record.threatLevel : null,
         triumph: world.triumph === true,
         at: Number.isFinite(world.at) ? world.at : 0
@@ -347,6 +339,7 @@ export function endPlan(record, world = {}, choices = {}) {
     endDateLabel,
     baseXP,
     rulesXP,
+    baseXPSet: Number.isSafeInteger(after.baseXpOverride) && after.baseXpOverride >= 0,
     baseXPLabel: number(baseXP),
     rulesXPLabel: number(rulesXP),
     record: patch,
@@ -483,10 +476,10 @@ export const END_OPS = Object.freeze({
   /** `{ rowId, ignored }`: a mission-wide complication's "ignored (half)" tick, in Wrap-up. */
   setIgnored: {
     writes: ["mission"],
-    apply(current, { rowId, ignored, settled } = {}) {
+    apply(current, { rowId, ignored } = {}) {
       const record = inSetting(current);
       if (!missionWideRows(record).some(row => row.id === rowId)) throw new Refusal(loc`That complication is gone.`);
-      return withPending(withFigures(record, ignoredPatch(record, { [rowId]: ignored === true }), settled));
+      return { record: withFigures(record, ignoredPatch(record, { [rowId]: ignored === true })) };
     }
   },
   /**
@@ -495,7 +488,7 @@ export const END_OPS = Object.freeze({
    */
   setScenesOverride: {
     writes: ["mission"],
-    apply(current, { list, key, value = null, settled } = {}) {
+    apply(current, { list, key, value = null } = {}) {
       const record = inSetting(current);
       if (!["objectives", "antagonists"].includes(list) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
         throw new Refusal(loc`That row is gone.`);
@@ -510,30 +503,52 @@ export const END_OPS = Object.freeze({
           return value === null ? rest : { ...rest, scenesOverride: value };
         })
       };
-      return withPending(withFigures(record, patch, settled));
+      return { record: withFigures(record, patch) };
     }
   },
   /** `{ list: "objectives" | "antagonists", key, done }`: mark a row done (faced) or not, in any state, off the rules too. */
   setDone: {
     writes: ["mission"],
-    apply(current, { list, key, done, settled } = {}) {
+    apply(current, { list, key, done } = {}) {
       const record = inSetting(current);
       if (!(list in DONE_FIELD) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
         throw new Refusal(loc`That row is gone.`);
-      return withPending(withFigures(record, donePatch(record, { [`${list}:${key}`]: done === true }), settled));
+      return { record: withFigures(record, donePatch(record, { [`${list}:${key}`]: done === true })) };
     }
   },
-  /** `{ baseXP?, threatLevel?, settled }`: the GC's own settlement figures (null: back to the rules' figure). */
-  setFigures: {
+  /**
+   * `{ value }`: the GC's own base XP for the mission in the setting, in any state (plan v18, 19.1); null goes back to
+   * the rules' figure. An ended mission's settlement figures follow.
+   */
+  setBaseXp: {
     writes: ["mission"],
-    apply(current, { baseXP, threatLevel, settled } = {}) {
-      const plan = planOrRefuse(figuresPlan(inSetting(current), { baseXP, threatLevel }, settled));
-      return { ...withPending(plan), result: { changed: plan.moved, reopened: plan.then.length > 0 } };
+    apply(current, { value = null } = {}) {
+      const record = inSetting(current);
+      if (value !== null && wholeOrNull(value) === null)
+        throw new Refusal(loc`Enter a whole number of base XP, 0 or more.`);
+      if ((record.baseXpOverride ?? null) === value) return { result: { changed: false } };
+      return { record: withFigures(record, { baseXpOverride: value }), result: { changed: true } };
+    }
+  },
+  /** The XP report card was posted for an ended or filed mission (Wrap-up step 2 reads "posted"). */
+  markReportPosted: {
+    writes: ["mission"],
+    apply(current) {
+      const record = inSetting(current);
+      return record.reportPosted
+        ? { result: { changed: false } }
+        : { record: { reportPosted: true }, result: { changed: true } };
+    }
+  },
+  /** `{ actorId }`: Leave it, for an agent who settled at other figures; holds until the figures change again. */
+  leaveFigures: {
+    writes: ["mission"],
+    apply(current, { actorId } = {}) {
+      const record = inSetting(current),
+        figures = record.settlementFigures;
+      if (!figures || !actorId) throw new Refusal(loc`There are no settlement figures to leave.`);
+      const seen = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null };
+      return { record: { settlementFigures: { ...figures, seen: { ...(figures.seen ?? {}), [actorId]: seen } } } };
     }
   }
 });
-
-/** An operation's answer from a `{ record, then }` change: `then` goes in `pending` only when there is one. */
-function withPending({ record, then = [] }) {
-  return then.length ? { record, pending: { then } } : { record };
-}

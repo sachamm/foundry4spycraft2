@@ -615,11 +615,15 @@ test("the settlement defaults name the period a mission settles under, and a fil
 test("End takes the GC's own base XP, done ticks and a narrated count, and keeps the rest by the rules", () => {
   const record = coldLantern();
   const own = endPlan(record, world(), { baseXP: 5000, done: { "objectives:o2": true } });
+  assert.equal(own.record.baseXpOverride, 5000);
   assert.equal(own.record.settlementFigures.baseXP, 5000);
-  assert.equal(own.record.settlementFigures.baseXPSet, true);
+  assert.equal(own.baseXPSet, true);
   assert.equal(own.record.objectives[1].complete, true);
   assert.ok(own.rulesXP > endPlan(record, world()).rulesXP, "a done objective adds its XP to the rules' figure");
-  assert.equal(endPlan(record, world()).record.settlementFigures.baseXPSet, undefined);
+  assert.equal("baseXpOverride" in endPlan(record, world()).record, false);
+  // A figure set before End stands; a blank field keeps it.
+  const kept = endPlan(coldLantern({ baseXpOverride: 700 }), world());
+  assert.deepEqual([kept.baseXP, kept.baseXPSet, kept.record.settlementFigures.baseXP], [700, true, 700]);
   // Unticking a faced antagonist takes its XP off, off the plan's own reading.
   const unfaced = endPlan(record, world(), { done: { "antagonists:kray": false } });
   assert.equal(unfaced.record.antagonists[0].encountered, false);
@@ -632,40 +636,42 @@ test("End takes the GC's own base XP, done ticks and a narrated count, and keeps
   assert.ok(JSON.stringify(endPlan(record, world()).lines).includes("objectives:o2"));
 });
 
-test("Wrap-up's changes after End move the figures, reopen who settled, and the GC's own figures hold", () => {
+test("Wrap-up's changes after End refresh the figures in one place, and the GC's own base XP holds", () => {
   const ended = { ...coldLantern(), ...endPlan(coldLantern(), world()).record },
-    current = { inPlay: true, record: ended },
-    settled = ["Actor.kestrel"];
-  const done = END_OPS.setDone.apply(current, { list: "objectives", key: "o2", done: true, settled });
+    current = { inPlay: true, record: ended };
+  const done = END_OPS.setDone.apply(current, { list: "objectives", key: "o2", done: true });
   assert.equal(done.record.objectives[1].complete, true);
   assert.ok(done.record.settlementFigures.baseXP > ended.settlementFigures.baseXP);
-  assert.deepEqual(done.pending.then, [
-    { effect: "reopenSettlements", args: { periodKey: "p7", uuids: ["Actor.kestrel"] } }
-  ]);
+  assert.equal(done.pending, undefined, "nobody's XP is touched");
   assert.throws(() => END_OPS.setDone.apply(current, { list: "objectives", key: "gone", done: true }), /gone/);
+  // A Threat Level changed elsewhere is picked up by the next Wrap-up write.
+  const tl = END_OPS.setDone.apply(
+    { inPlay: true, record: { ...ended, threatLevel: 5 } },
+    { list: "objectives", key: "o1", done: true }
+  );
+  assert.equal(tl.record.settlementFigures.threatLevel, 5);
   // A narrated mission's count is the one typed on the row.
   const narrated = { inPlay: true, record: { ...ended, storyScenes: {} } };
   const typed = END_OPS.setScenesOverride.apply(narrated, { list: "objectives", key: "o1", value: 3 });
   assert.equal(typed.record.objectives[0].scenes, 3);
   assert.equal("scenesOverride" in typed.record.objectives[0], false);
 
-  // The GC's own figures: kept through later changes, and Clear goes back to the rules.
-  const set = END_OPS.setFigures.apply(current, { baseXP: 4000, threatLevel: 7, settled });
+  // The GC's own base XP: kept through later changes; null goes back to the rules.
+  const set = END_OPS.setBaseXp.apply(current, { value: 4000 });
   assert.deepEqual(
-    [set.record.settlementFigures.baseXP, set.record.settlementFigures.threatLevel, set.result.reopened],
-    [4000, 7, true]
+    [set.record.baseXpOverride, set.record.settlementFigures.baseXP, set.result.changed],
+    [4000, 4000, true]
   );
   const own = { inPlay: true, record: { ...ended, ...set.record } };
-  const later = END_OPS.setDone.apply(own, { list: "objectives", key: "o2", done: true, settled });
-  assert.equal(later.record.settlementFigures, undefined, "the GC's own base XP does not follow the record");
-  const cleared = END_OPS.setFigures.apply(own, { baseXP: null, threatLevel: null });
+  assert.equal(END_OPS.setBaseXp.apply(own, { value: 4000 }).result.changed, false);
+  const later = END_OPS.setDone.apply(own, { list: "objectives", key: "o2", done: true });
+  assert.equal(later.record.settlementFigures, undefined, "the GC's own base XP does not follow the rows");
+  const cleared = END_OPS.setBaseXp.apply(own, { value: null });
+  assert.equal(cleared.record.baseXpOverride, null);
   assert.equal(cleared.record.settlementFigures.baseXP, ended.settlementFigures.baseXP);
-  assert.equal(cleared.record.settlementFigures.threatLevel, 3);
-  assert.equal("baseXPSet" in cleared.record.settlementFigures, false);
-  assert.throws(() => END_OPS.setFigures.apply(current, { threatLevel: 21 }), /1 to 20/);
-  assert.throws(() => END_OPS.setFigures.apply(current, { baseXP: -5 }), /whole number/);
-  assert.throws(
-    () => END_OPS.setFigures.apply({ inPlay: true, record: coldLantern() }, { baseXP: 1 }),
-    /End the mission/
-  );
+  assert.throws(() => END_OPS.setBaseXp.apply(current, { value: -5 }), /whole number/);
+  // Before End there are no figures: the record alone changes.
+  assert.deepEqual(END_OPS.setBaseXp.apply({ inPlay: true, record: coldLantern() }, { value: 10 }).record, {
+    baseXpOverride: 10
+  });
 });
