@@ -14,7 +14,7 @@
  * And the rows as Prep's own sections change them (6.3):
  *
  *   updateObjective    { id, changes }   name, grade, critical, secondary
- *   updateAntagonist   { id, changes }   name, xp, type (standard or special), full
+ *   updateAntagonist   { id, changes }   name, xp, type (standard or special), full; uuid, typeKey, actorName
  *   addComplication    { kind, key, ... }  quality { quality }, security { id, name, pr, xp, count }, gear { id,
  *                      names? }, exposure { id }, bundle { name, caliber, count }, other { name, xp }
  *   updateComplication { key, changes }  name, xp of an "other" complication
@@ -44,7 +44,8 @@ const nameOf = value =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, NAME_MAX);
-/** An objective's grade: a whole number from 1. One above the rules' 5 is the GC's to set: it warns, never refuses (19.1). */
+/** The rules' highest objective grade (p.431). A higher one is the GC's to set: it warns, never refuses (19.1). */
+export const GRADE_MAX = 5;
 const gradeOf = value => {
   const grade = Math.trunc(Number(value));
   return Number.isSafeInteger(grade) && grade >= 1 ? grade : 1;
@@ -52,7 +53,8 @@ const gradeOf = value => {
 
 /**
  * An objective typed as one line (6.4): an optional grade 1 to 5 first, then the name, and a closing "!" for a
- * critical one, as in "3 Steal the plans !". A line with no grade is grade 1; an empty line is null.
+ * critical one, as in "3 Steal the plans !". A line with no grade is grade 1; an empty line is null. A leading number
+ * above 5 is part of the name ("7 safes to crack"); a grade above the rules' is set in Edit.
  */
 export function parseObjectiveLine(text) {
   const line = String(text ?? "")
@@ -65,6 +67,56 @@ export function parseObjectiveLine(text) {
   if (/^[1-5]\s*[:.)-]?$/.test(rest)) return null;
   if (graded) rest = graded[2].trim();
   return rest ? { name: nameOf(rest), grade: graded ? Number(graded[1]) : 1, critical } : null;
+}
+
+/**
+ * An antagonist or a complication typed as one line (v18 19.2): the name, then its XP as the last word, as in
+ * "Dock guard 120" or "Alarm grid -25"; "XP" after the number is allowed. No number: `xp` is null. Empty: null.
+ */
+export function parseNamedXpLine(text) {
+  const line = String(text ?? "")
+    .trim()
+    .replace(/^[-*•]\s*/, "");
+  const priced = /^(.*?)\s+([+\-−]?\d{1,6})\s*(?:xp)?$/i.exec(line);
+  const name = nameOf(priced ? priced[1] : line);
+  if (!name) return null;
+  return { name, xp: priced ? Number(priced[2].replace("−", "-")) : null };
+}
+
+/**
+ * What a quick-add line of Prep's Objectives, Antagonists or Complications adds (v18 19.2): the operation, its
+ * arguments and the name to announce, or null for an empty line. An antagonist needs no NPC actor (it is a standard
+ * type with the XP typed, linked to an actor later if ever); a complication is an "other" one. M's Play line uses the
+ * same operations with `sceneId`.
+ */
+export function quickRowArgs(list, text, id) {
+  if (list === "objectives") {
+    const objective = parseObjectiveLine(text);
+    return objective
+      ? {
+          op: "addObjective",
+          args: { id, name: objective.name, grade: objective.grade, critical: objective.critical },
+          name: objective.name
+        }
+      : null;
+  }
+  const line = parseNamedXpLine(text);
+  if (!line) return null;
+  if (list === "antagonists")
+    return {
+      op: "addAntagonist",
+      args: { id, name: line.name, xp: Math.max(0, line.xp ?? 0), type: "standard" },
+      name: line.name,
+      noXp: line.xp === null
+    };
+  if (list === "complications")
+    return {
+      op: "addComplication",
+      args: { kind: "other", key: id, name: line.name, xp: line.xp ?? 0 },
+      name: line.name,
+      noXp: line.xp === null
+    };
+  throw new RangeError(`No quick-add line for "${list}".`);
 }
 
 /** List a row just added in the story scene it was added from, with the same rules as any listing (plan.mjs). */
@@ -200,7 +252,11 @@ const ANTAGONIST_FIELDS = {
   },
   xp: value => Math.max(0, finite(value)),
   type: value => (value === "special" ? "special" : "standard"),
-  full: value => !!value
+  full: value => !!value,
+  // Linking a row typed with no NPC actor to one (v18 19.2).
+  uuid: value => (value ? String(value) : null),
+  typeKey: value => (value ? String(value) : null),
+  actorName: value => (value ? String(value) : null)
 };
 
 /** A whole number, 0 for anything else (an empty field, text, or a number too large to be finite). */
@@ -299,10 +355,12 @@ function addComplication(current, { kind, key, ...row } = {}) {
         key: id,
         id: String(row.id),
         name: nameOf(row.name) || String(row.id),
-        xp: Math.trunc(xp),
+        xp: Math.max(0, Math.trunc(xp)),
         count
       };
-      if (Number.isFinite(Number(row.pr))) device.pr = Math.trunc(Number(row.pr));
+      // An empty or missing Power Rating is left out, never stored as 0.
+      const pr = row.pr === null || row.pr === undefined || row.pr === "" ? NaN : Number(row.pr);
+      if (Number.isFinite(pr)) device.pr = Math.trunc(pr);
       return { record: { security: [...list("security"), device] }, result: { key: id } };
     }
     case "gear": {
@@ -316,8 +374,7 @@ function addComplication(current, { kind, key, ...row } = {}) {
       const exposure = String(row.id);
       // One of each: adding it again replaces it, unless the one there already has a result in play (kept, as a
       // removal keeps it).
-      const there = list("exposure").find(entry => entry.id === exposure);
-      if (there && hasResult(record, "exposure", rowKey(there), there))
+      if (exposureKept(record, exposure))
         throw new Refusal(loc`That exposure objective already has a result in play: it stays as it is.`);
       return {
         record: { exposure: [...list("exposure").filter(entry => entry.id !== exposure), { key: id, id: exposure }] },
@@ -377,6 +434,12 @@ function hasResult(record, list, key, row) {
     const state = rowState(record, { ...scene, id }, kind, key);
     return !!state && !NO_RESULT.includes(state);
   });
+}
+
+/** Whether the mission's exposure objective of this kind already has a result in play, so adding it again is refused. */
+export function exposureKept(record, id) {
+  const there = (record?.exposure ?? []).find(entry => entry.id === id);
+  return !!there && hasResult(record, "exposure", rowKey(there), there);
 }
 
 /** The start states that count nothing: a row listed but not there, or an NPC not faced. */

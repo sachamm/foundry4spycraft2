@@ -9,6 +9,7 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { rowKey, storyScenesOf } from "../../counts.mjs";
+import { GRADE_MAX } from "./rows.mjs";
 
 const signed = xp => (xp > 0 ? `+${xp}` : xp < 0 ? `−${Math.abs(xp)}` : "0");
 const xpText = xp => loc`${Math.round(xp).toLocaleString("en-US")} XP`;
@@ -124,7 +125,8 @@ export function prepSections({
     return {
       key,
       name: entry.name || loc`Objective`,
-      detail: loc`grade ${grade}`,
+      // The GC's grade above the rules' is kept, with a warning on its row (19.1).
+      detail: grade > GRADE_MAX ? loc`grade ${grade}, above the rules' ${GRADE_MAX}` : loc`grade ${grade}`,
       tags: [entry.critical ? loc`critical` : "", entry.secondary ? loc`secondary` : ""].filter(Boolean),
       where: listedIn(record, "objectives", key),
       unlisted: !storyScenesOf(record).some(scene => (scene.objectives ?? []).includes(key))
@@ -147,7 +149,8 @@ export function prepSections({
     id,
     summary: loc`${title} (${rows.length})`,
     xp: rows.length ? xpText(xp) : "",
-    open: !!open[id],
+    // An empty section opens on its quick-add line, so the first row takes one Enter (v18 19.3); the GC's own choice wins.
+    open: open[id] ?? !rows.length,
     rows,
     none: !rows.length,
     empty
