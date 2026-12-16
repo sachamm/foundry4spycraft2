@@ -432,7 +432,11 @@ registerConsoleView("play", {
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
   },
   onRender(element) {
-    if (element) watchSections(element);
+    if (!element) return;
+    watchSections(element);
+    // Today's buttons between fights get the same tips and explanations as in the fight panel.
+    applyConsoleButtonTips(element);
+    explainUnavailableControls(element);
   },
   find: () => [
     { label: loc`Next story scene`, words: loc`next story scene change scene`, action: "nextStoryScene" },
