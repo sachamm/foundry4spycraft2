@@ -41,6 +41,7 @@ test("the partial and the string markup are the same, every case", () => {
     { name: "baseXp", value: 1200, rule: 1325, set: true, label: "Base XP" },
     { name: "gcDice", value: 5, rule: 5, field: true },
     { name: "gcDice", value: 9, rule: 5, set: true, field: true, label: "GC dice" },
+    { name: "gcDice", value: 4, rule: 5, set: true, scope: "m1" },
     { name: 'a"b', value: null, rule: 3 }
   ]) {
     const model = valueButtonModel(input);

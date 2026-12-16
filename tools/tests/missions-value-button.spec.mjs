@@ -396,3 +396,63 @@ test("leaving the field with Tab keeps the figure and leaves the focus where it 
   await expect(dialog.locator("button.gc-value")).not.toBeFocused();
   expect(await page.evaluate(() => document.activeElement?.dataset?.action ?? null)).toBe("cancel");
 });
+
+test("Clear pressed from the keyboard while a typed figure is still saving waits for it, then clears", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("button.gc-value-clear")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 11],
+      ["clear", "gcDice"]
+    ]);
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+  await expect(dialog.locator(".gc-value-wrap")).not.toHaveAttribute("aria-busy", "true");
+});
+
+test("Enter then Ctrl+Enter at once: the focus stays on the figure and the dialog confirms after the save", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // Still saving, and the figure already has the focus.
+  expect(
+    await page.evaluate(() => [
+      document.querySelector(".gc-value-wrap").getAttribute("aria-busy"),
+      document.activeElement?.matches("button.gc-value")
+    ])
+  ).toEqual(["true", true]);
+  await page.keyboard.press("Control+Enter");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("12");
+});
+
+test("a save that lands after the view moved on to another mission leaves that mission's figure alone", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // Before the write lands, the view draws another mission's control of the same name.
+  await page.evaluate(async origin => {
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const wrap = document.querySelector(".gc-value-wrap");
+    wrap.outerHTML = valueButtonHtml({ name: "gcDice", value: 3, rule: 3, field: true, scope: "other" });
+  }, ORIGIN);
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(50);
+  await expect(dialog.locator("button.gc-value")).toHaveText("3");
+  await expect(dialog.locator(".gc-value-wrap")).toHaveAttribute("data-value-scope", "other");
+  await expect(dialog.locator(".gc-value-set")).toHaveCount(0);
+});
