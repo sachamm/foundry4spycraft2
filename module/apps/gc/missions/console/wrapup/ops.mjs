@@ -62,8 +62,9 @@ registerMissionEffect("reopenSettlements", async ({ periodKey, uuids, ids = {} }
   for (const uuid of uuids ?? []) {
     const actor = await fromUuid(uuid);
     const reward = actor?.system?.missionXPRewards?.[key];
-    // Only the reward Resume saw (`ids[uuid]`): a newer settlement, met on a replay, stays as it is.
-    const same = !ids[uuid] || reward?.settlementId === ids[uuid];
+    // Only the reward Resume saw (`ids[uuid]`): a newer settlement, met on a replay, stays as it is. With no id
+    // given, only a reward that kept none (an older build's) is reopened.
+    const same = ids[uuid] ? reward?.settlementId === ids[uuid] : !reward?.settlementId;
     if (reward && !reward.reopened && same) await actor.update({ [`system.missionXPRewards.${key}.reopened`]: true });
   }
 });

@@ -1212,7 +1212,8 @@ export const ActorActionDice = Base =>
         // `settlement.read()`, when given, reads the mission record again, so an edit while the dialog is open refuses.
         const figures = () => {
           if (!settlement) return actorWorkflow("missionSettlementDefaults");
-          const source = typeof settlement.read === "function" ? (settlement.read() ?? {}) : settlement;
+          const source = typeof settlement.read === "function" ? settlement.read() : settlement;
+          if (!source) throw new Refusal(loc`That mission is gone. Open the settlement again.`);
           return { baseXP: source.baseXP ?? 0, threatLevel: source.threatLevel ?? null };
         };
         const offered = figures();

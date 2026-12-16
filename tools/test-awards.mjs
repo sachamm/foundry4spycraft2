@@ -782,3 +782,24 @@ test("the late settlement dialog reads the record again on confirm, and refuses 
   }
   assert.equal(Object.hasOwn(actor.system.missionXPRewards, "old"), false);
 });
+test("a late settlement whose mission record is gone refuses on confirm", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const original = registeredActorPrompt("action-dice.settleMissionXP");
+  let record = { baseXP: 100, threatLevel: 2 };
+  registerActorPrompts({
+    "action-dice.settleMissionXP": async () => {
+      record = null;
+      return { missionCompleteConfirmed: true, baseXP: 100, threatLevel: 2 };
+    }
+  });
+  try {
+    await assert.rejects(
+      actor.settleMissionXP({ settlement: { periodKey: "old", read: () => record } }),
+      /mission is gone/
+    );
+  } finally {
+    registerActorPrompts({ "action-dice.settleMissionXP": original });
+  }
+});

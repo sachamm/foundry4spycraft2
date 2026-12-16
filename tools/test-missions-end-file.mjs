@@ -815,3 +815,14 @@ test("a cleared Threat Level compares with the agent's level, and End refuses a 
   assert.equal(figuresDiffer(cleared, "a1", { ...reward, threatLevel: 5 }), null);
   assert.match(endPlan(coldLantern(), world(), { baseXP: "lots" }).refuse, /whole number of base XP/);
 });
+
+test("a failed critical objective is charged to an agent once, however many GCs confirm it", () => {
+  const record = ended({
+      objectives: [{ id: "o1", name: "Exfiltrate the courier", grade: 2, critical: true, complete: false }]
+    }),
+    row = { actor: "kestrel", criticalObjectives: ["o1"], infraction: "x" };
+  const first = END_OPS.addInfractions.apply({ inPlay: true, record }, { rows: [row] });
+  assert.equal(first.record.infractions.length, (record.infractions ?? []).length + 1);
+  const again = END_OPS.addInfractions.apply({ inPlay: true, record: { ...record, ...first.record } }, { rows: [row] });
+  assert.deepEqual(again.result, { changed: false });
+});

@@ -425,6 +425,7 @@ export function resumePlan(record, world = {}) {
       .map(entry => (typeof entry === "string" ? { uuid: entry } : entry))
       .filter(entry => typeof entry?.uuid === "string" && entry.uuid),
     uuids = [...new Set(entries.map(entry => entry.uuid))],
+    // An entry without a settlementId reopens only a reward that has none either (one booked by an older build).
     ids = Object.fromEntries(
       entries.filter(entry => typeof entry.settlementId === "string").map(entry => [entry.uuid, entry.settlementId])
     );
@@ -501,7 +502,19 @@ export const END_OPS = Object.freeze({
     apply(current, { rows = [] } = {}) {
       const record = inSetting(current);
       if (!Array.isArray(rows)) throw new Refusal(loc`There are no infractions to add.`);
-      return { record: withFigures(record, { infractions: [...(record.infractions ?? []), ...rows] }) };
+      // A critical objective already charged to that agent (another GC confirmed first) is not charged twice.
+      const exposure = criticalExposure(record),
+        fresh = rows.filter(row => {
+          const objectives = row?.criticalObjectives;
+          if (!Array.isArray(objectives) || !objectives.length) return true;
+          const due = new Set(exposure.dueFor(row.actor).map(({ objective }) => objective.id));
+          return objectives.every(id => due.has(id));
+        });
+      if (!fresh.length) return { result: { changed: false } };
+      return {
+        record: withFigures(record, { infractions: [...(record.infractions ?? []), ...fresh] }),
+        result: { changed: true }
+      };
     }
   },
   /**
