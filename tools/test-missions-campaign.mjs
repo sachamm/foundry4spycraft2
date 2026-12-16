@@ -729,3 +729,27 @@ test("the New mission dialog draws every field once, with Name first", () => {
   assert.match(html, /name="team\.x" data-level="3">/);
   assert.match(html, /name="team\.k" data-level="5" checked>/);
 });
+
+test("the timeline puts a year before its months and a month before its days, whatever the names", () => {
+  const rows = [
+    mission("a", "Alpha", { date: { year: 1962, month: 10, day: 20 } }),
+    mission("b", "Beta", { date: { year: 1962, month: 10 } }),
+    mission("c", "Gamma", { date: { year: 1962, month: 10, day: 5 } }),
+    mission("d", "Delta", { date: { year: 1962 } })
+  ];
+  const list = campaignMissions({ missions: rows, choices: { sort: "date" } });
+  assert.deepEqual(
+    list.timeline.lines.map(line => line.name),
+    ["Delta", "Beta", "Gamma", "Alpha"]
+  );
+});
+
+test("a season filter whose season was deleted is no filter", () => {
+  const list = campaignMissions({ missions: WORLD, seasons: SEASONS, choices: { season: "gone" } });
+  assert.equal(list.noMatch, false);
+  assert.equal(list.seasonOptions[0].selected, true);
+  assert.deepEqual(
+    list.planned.map(row => row.name),
+    ["Paper Moon", "Salt Line", "Quiet Orchard"]
+  );
+});

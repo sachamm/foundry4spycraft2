@@ -383,6 +383,21 @@ test("in the 300px sidebar tab rows keep their name and menu, and nothing scroll
   await shot(page, "campaign-sidebar");
 });
 
+test("in the 300px sidebar tab a season with many qualities is cut short, not scrolled sideways", async ({ page }) => {
+  const seasons = {
+    ...SEASONS,
+    s3: { name: "Long Winter", qualities: ["big-budget", "black-and-white", "bleak", "bloodbath"], sort: 3 }
+  };
+  await openCampaign(page, campaign({ seasons }), { popout: false, width: 300 });
+  const view = page.locator('.gc-view[data-view="campaign"]');
+  await view.locator(".gc-campaign-seasons > summary").click();
+  const detail = view.locator('.gc-season-grid [data-key="s3"] .gc-mission-detail');
+  await expect(detail).toBeVisible();
+  await expect(detail).toHaveAttribute("data-tooltip", /Bleak/);
+  expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await view.locator(".gc-season-grid").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("the New mission dialog fits 560px, starts in Name, follows the name with a code and the ticks with the Threat Level", async ({
   page
 }) => {

@@ -14,7 +14,7 @@
 import { countNoun, loc } from "../../../../../i18n.mjs";
 import { SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
-import { calendarDate, compareDates, missionDatesLabel, missionYear } from "../../dates.mjs";
+import { calendarDate, missionDatesLabel, missionYear } from "../../dates.mjs";
 import {
   normalSeason,
   seasonFixedYear,
@@ -167,8 +167,10 @@ export function campaignMissions({
   guide = false,
   canUndoFile = false
 } = {}) {
-  const chosen = campaignChoices(choices),
-    seasonOf = id => (seasons?.[id] ? { id, ...normalSeason(seasons[id]) } : null);
+  const chosen = campaignChoices(choices);
+  // A season deleted while it was the filter is no filter: the list would say nothing matches with no way to see why.
+  if (chosen.season && !seasons?.[chosen.season]) chosen.season = "";
+  const seasonOf = id => (seasons?.[id] ? { id, ...normalSeason(seasons[id]) } : null);
   const names = new Map();
   for (const mission of missions) if (!mission.deleted) names.set(mission.name, (names.get(mission.name) ?? 0) + 1);
 
@@ -340,9 +342,14 @@ export function campaignMissions({
 export function missionTimeline(rows, page = 0) {
   const dated = rows
       .filter(row => row.when)
+      // A year before any month of it, a month before any day of it: one total order (compareDates alone answers 0
+      // between "Oct 1962" and "5 Oct 1962", which would make the sort depend on the names around them).
       .sort(
         (a, b) =>
-          compareDates(a.when, b.when) || (a.when.month ?? 0) - (b.when.month ?? 0) || a.name.localeCompare(b.name)
+          a.when.year - b.when.year ||
+          (a.when.month ?? 0) - (b.when.month ?? 0) ||
+          (a.when.day ?? 0) - (b.when.day ?? 0) ||
+          a.name.localeCompare(b.name)
       ),
     undated = rows.filter(row => !row.when).sort((a, b) => a.name.localeCompare(b.name)),
     all = [...dated, ...undated],

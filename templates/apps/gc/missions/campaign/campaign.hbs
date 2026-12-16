@@ -55,6 +55,6 @@
     <div role="row" class="gc-mission-row" data-key="{{id}}" data-name="{{name}}">
       <div role="gridcell" class="gc-mission-main"><b class="gc-mission-name">{{name}}</b>{{#if inForce}}<span
         class="sc2-chip gc-state-chip" data-state="active">{{inForceLabel}}</span>{{/if}}{{#if year}}<span
-        class="gc-mission-date">{{year}}</span>{{/if}}<span class="gc-mission-detail">{{qualities}} · {{missions}}</span></div>
+        class="gc-mission-date">{{year}}</span>{{/if}}<span class="gc-mission-detail" data-tooltip="{{qualities}} · {{missions}}">{{qualities}} · {{missions}}</span></div>
     </div>{{/each}}</div>
 </details>

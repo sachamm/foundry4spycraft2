@@ -134,7 +134,7 @@ async function openMapsFolder(id) {
 /** Duplicate (plan 4.1): a Filed mission asks which copy first. */
 async function duplicate(id, app) {
   const journal = journalOf(id),
-    { row, world } = rowOf(id);
+    { row } = rowOf(id);
   let mode = "asIs";
   if (row.state === "filed") {
     const answer = await systemDialog.input({
@@ -150,6 +150,8 @@ async function duplicate(id, app) {
     if (!answer) return;
     mode = answer.mode === "exact" ? "exact" : "runAgain";
   }
+  // Read after the question: the season in force or the last team may have changed while it was open.
+  const world = campaignWorld();
   const copy = await duplicateMission(journal, {
     mode,
     seasonId: world.campaign?.seasonId ?? null,
@@ -250,7 +252,7 @@ function watchMissionJournals() {
   Hooks.on("deleteActor", actor => !actor?.pack && redrawCampaignSoon());
   // A row counts its written pages.
   for (const hook of ["createJournalEntryPage", "updateJournalEntryPage", "deleteJournalEntryPage"])
-    Hooks.on(hook, page => !page?.parent?.pack && redrawCampaignSoon());
+    Hooks.on(hook, page => isWorldMissionJournal(page?.parent) && redrawCampaignSoon());
   // Any journal folder can be moved into or out of Deleted missions, taking its missions with it.
   for (const hook of ["createFolder", "updateFolder", "deleteFolder"])
     Hooks.on(hook, folder => folder?.type === "JournalEntry" && !folder.pack && redrawCampaignSoon());
@@ -321,7 +323,7 @@ export function registerCampaignView() {
         choose({ allPlanned: true });
       },
       clearMissionFilters() {
-        choose({ season: "", decade: null });
+        choose({ season: "", decade: null, page: 0 });
       },
       missionsPage(event, target) {
         choose({ page: Number.parseInt(target.dataset.page, 10) || 0 });

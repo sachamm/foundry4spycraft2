@@ -101,6 +101,13 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-mission-detail {
   margin-inline-start: auto;
 }
+/* A season's qualities are a list of any length: it shrinks and ends in an ellipsis, and the tooltip has it all. */
+.gc-shell .gc-view[data-view="campaign"] .gc-season-grid .gc-mission-main > .gc-mission-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .gc-shell .gc-view[data-view="campaign"] .gc-mission-detail.gc-tag-warn {
   color: var(--sc2-warn);
 }

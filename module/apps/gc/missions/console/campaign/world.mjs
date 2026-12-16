@@ -37,6 +37,8 @@ function writtenPages(journal) {
       !page.flags?.[SYSTEM]?.[AFTER_ACTION_FLAG] &&
       String(page.text?.content ?? "")
         .replace(/<[^>]*>/g, "")
+        // An emptied editor saves "<p>&nbsp;</p>", which is no note.
+        .replace(/&(nbsp|#160|#xa0);/gi, " ")
         .trim()
   ).length;
 }

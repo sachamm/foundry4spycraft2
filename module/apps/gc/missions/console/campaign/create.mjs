@@ -21,11 +21,24 @@ const newId = () => foundry.utils.randomID();
 const Folder = () => foundry.documents.Folder.implementation;
 const NONE = () => CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE;
 
+/** A folder create that a module's hook cancelled answers nothing; say so instead of failing on its id. */
+const made = folder => {
+  if (!folder)
+    throw new Refusal(loc`Foundry did not make the folder (a module may have stopped it). Nothing was changed.`);
+  return folder;
+};
+
 /** The Missions journal folder, made on first use. */
 export async function ensureMissionsFolder() {
   return (
     missionsRootFolder() ??
-    Folder().create({ name: loc`Missions`, type: "JournalEntry", flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } } })
+    made(
+      await Folder().create({
+        name: loc`Missions`,
+        type: "JournalEntry",
+        flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
+      })
+    )
   );
 }
 
@@ -34,24 +47,28 @@ export async function ensureDeletedFolder() {
   const found = deletedMissionsFolder();
   if (found) return found;
   const root = await ensureMissionsFolder();
-  return Folder().create({
-    name: loc`Deleted missions`,
-    type: "JournalEntry",
-    folder: root.id,
-    flags: { [SYSTEM]: { [DELETED_MISSIONS_FLAG]: true } }
-  });
+  return made(
+    await Folder().create({
+      name: loc`Deleted missions`,
+      type: "JournalEntry",
+      folder: root.id,
+      flags: { [SYSTEM]: { [DELETED_MISSIONS_FLAG]: true } }
+    })
+  );
 }
 
 /** A maps folder named after the mission, under the Scene folder "Missions" (made on first use). */
 async function makeMapsFolder(name) {
   const root =
     mapsRootFolder() ??
-    (await Folder().create({
-      name: loc`Missions`,
-      type: "Scene",
-      flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
-    }));
-  return Folder().create({ name, type: "Scene", folder: root.id });
+    made(
+      await Folder().create({
+        name: loc`Missions`,
+        type: "Scene",
+        flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
+      })
+    );
+  return made(await Folder().create({ name, type: "Scene", folder: root.id }));
 }
 
 /** The empty Briefing page a new mission's Intel Phase keeps its notes on, shown to nobody. */
@@ -81,8 +98,10 @@ export async function createMission(given, world) {
   const folder = await ensureMissionsFolder();
   let data, options;
   if (source) {
-    const from = missionRecordOf(source),
-      plan = duplicatePlan(
+    const from = missionRecordOf(source);
+    // Another GC may have cleared the source while the dialog was open.
+    if (!from) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
+    const plan = duplicatePlan(
         { id: source.id, entry: source.toObject(), record: from },
         { missions: world.missions, newId, seasonId: form.seasonId, lastTeam: form.team },
         { mode: missionState(from) === "filed" ? "runAgain" : "asIs" }
@@ -98,7 +117,8 @@ export async function createMission(given, world) {
       folder: folder.id,
       flags: { ...plan.data.flags, [SYSTEM]: { ...copied, [MISSION_FLAG]: record } }
     };
-    options = plan.options;
+    // A new Briefing page keeps the id its Intel Phase points at, whatever the copy plan asked for.
+    options = briefingId ? { ...plan.options, keepEmbeddedIds: true } : plan.options;
   } else {
     const { record, briefingId } = newMissionRecord(form, rules);
     data = {

@@ -10,7 +10,7 @@
  *   const choice = await openRowMenu(target, [{ id: "open", label: "Open in Prep" }, { id: "delete", label: "Delete…", danger: true }]);
  *
  * Keys: Up and Down move, Home and End jump, a letter goes to the next entry starting with it, Enter or Space
- * choose. The focus returns to the button.
+ * choose. The focus returns to the button, unless the menu closed because of a press elsewhere.
  */
 
 /** Where the menu's top-left corner goes so that it stays inside the host: under the button, right edges aligned. */
@@ -70,7 +70,7 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
 
   return new Promise(resolve => {
     let closed = false;
-    const close = choice => {
+    const close = (choice, { refocus = true } = {}) => {
       if (closed) return;
       closed = true;
       if (closeOpenMenu === close) closeOpenMenu = null;
@@ -78,13 +78,15 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
       document.removeEventListener("pointerdown", outside, true);
       menu.remove();
       anchor.removeAttribute("aria-expanded");
-      if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      if (refocus && anchor.isConnected) anchor.focus({ preventScroll: true });
       resolve(choice);
     };
     const outside = event => {
       if (menu.contains(event.target)) return;
-      if (anchor.contains(event.target)) Object.assign(closedBy, { anchor, at: Date.now() });
-      close(null);
+      const own = anchor.contains(event.target);
+      if (own) Object.assign(closedBy, { anchor, at: Date.now() });
+      // A press elsewhere (the canvas, another window) keeps the focus where it went.
+      close(null, { refocus: own });
     };
     closeOpenMenu = close;
     // A redraw replaces the menu's host. The caller is waiting on this promise, so a menu that left the page answers
