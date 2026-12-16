@@ -1234,6 +1234,12 @@ test("Duplicate brings a filed mission's maps folder along only while the offer 
     /stayed in Filed/
   );
   assert.deepEqual(calls, [["move", "f1"]]);
+  // The folder moved but the link was called off: the GC is told to check it.
+  const cancelled = async () => ({ cancelled: true });
+  assert.match(
+    await unfileForCopy(maps(offered), cancelled, { sourceId: "pm", folderId: "f1", copy }),
+    /left Filed, but Paper Moon 2 may not link it yet/
+  );
   const refused = async () => ({ ok: false, message: "Refused." });
   assert.equal(await unfileForCopy(maps(offered), refused, { sourceId: "pm", folderId: "f1", copy }), "Refused.");
 });

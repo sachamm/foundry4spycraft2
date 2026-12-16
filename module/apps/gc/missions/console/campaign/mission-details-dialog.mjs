@@ -107,6 +107,8 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
   const world = campaignWorld(),
     mission = world.missions.find(entry => entry.id === journalId);
   if (!mission) throw new Refusal(loc`That mission's journal is gone.`);
+  // The maps folder as the dialog opens, kept as a value, for the check before a changed folder is sent.
+  const folderBefore = mission.record?.mapsFolderId ?? null;
   const render = foundry.applications.handlebars.renderTemplate;
   let form = null;
   const answer = await dialog({
@@ -150,7 +152,7 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
   const folder = await sendMapsFolder(
     missionOp,
     () => campaignWorld().missions.find(entry => entry.id === journalId)?.record?.mapsFolderId,
-    { journalId, name: mission.name, before: mission.record?.mapsFolderId ?? null, picked: form.mapsFolderId }
+    { journalId, name: mission.name, before: folderBefore, picked: form.mapsFolderId }
   );
   if (folder?.refused) throw new Refusal(folder.refused);
   if (folder === "saved") saved = true;

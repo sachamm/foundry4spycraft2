@@ -20,7 +20,10 @@ export async function unfileForCopy(maps, run, { sourceId, folderId, copy }) {
   if (!(await maps.moveMapsFolderOutOfFiled(folderId)))
     return loc`The maps folder stayed in Filed; pick one for ${copy.name} in Mission details.`;
   const result = await run("setMapsFolder", { journalId: copy.id, folderId });
-  if (result?.ok || result?.cancelled) return null;
+  if (result?.ok) return null;
+  // The folder is already out of Filed: say so, so the GC links it by hand.
+  if (result?.cancelled)
+    return loc`The maps folder left Filed, but ${copy.name} may not link it yet. Check it in Mission details.`;
   return result?.message || loc`${copy.name} was made without its maps folder.`;
 }
 
