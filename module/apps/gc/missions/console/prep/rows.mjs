@@ -176,6 +176,8 @@ function addAntagonist(
 
 const wholeIn = (value, low, high, fallback) => {
   const number = Math.trunc(Number(value));
+  // Above the highest is the highest (99 typed as 100 stays 99); anything else unreadable is the fallback.
+  if (Number.isFinite(number) && number > high) return high;
   return number >= low && number <= high ? number : fallback;
 };
 
@@ -215,9 +217,17 @@ function changed(record, list, key, changes, fields, gone) {
     if (!Object.hasOwn(fields, field)) throw new RangeError(`A row of ${list} has no field "${field}" to change here.`);
     patch[field] = fields[field](value);
   }
-  // A standard NPC is never a full special one: changed to standard, it stops being full.
-  if (patch.type === "standard") patch.full = false;
-  return { record: { [list]: rows.map(entry => (rowKey(entry) === key ? { ...entry, ...patch } : entry)) } };
+  return {
+    record: {
+      [list]: rows.map(entry => {
+        if (rowKey(entry) !== key) return entry;
+        const next = { ...entry, ...patch };
+        // A standard NPC is never a full special one, whichever of the two changed.
+        if (list === "antagonists" && next.type !== "special" && next.full) next.full = false;
+        return next;
+      })
+    }
+  };
 }
 
 const updateObjective = (current, { id, changes } = {}) =>
@@ -324,10 +334,7 @@ function addComplication(current, { kind, key, ...row } = {}) {
       if (!label) throw new Refusal(loc`Name the complication.`);
       return {
         record: {
-          otherComplications: [
-            ...list("otherComplications"),
-            { key: id, name: label, xp: Math.trunc(Number(row.xp)) || 0 }
-          ]
+          otherComplications: [...list("otherComplications"), { key: id, name: label, xp: finite(row.xp) }]
         },
         result: { key: id }
       };
@@ -357,11 +364,11 @@ function hasResult(record, list, key, row) {
   if (row.counted || row.overcomeIn || row.doneIn) return true;
   if (!REMOVABLE[list] || list === "scriptedEvents") return false;
   // A state pressed in a played story scene, or one a played story scene counts from its listing alone (a listed
-  // complication counts there with nothing pressed, counts.mjs `rowState`).
+  // complication counts there with nothing pressed, counts.mjs `rowState`, which reads a pressed state first).
   const kind = { objectives: "objective", antagonists: "antagonist" }[list] ?? "complication";
   return Object.entries(record.storyScenes ?? {}).some(([id, scene]) => {
     if (!scene?.played) return false;
-    if (scene.played.rows && key in scene.played.rows) return true;
+    // What was pressed there, else what its listing counts there; "not here" and "not faced" count nothing.
     const state = rowState(record, { ...scene, id }, kind, key);
     return !!state && !NO_RESULT.includes(state);
   });
@@ -372,7 +379,7 @@ const NO_RESULT = ["nothere", "notfaced"];
 
 function removeRow(current, { list, key } = {}) {
   const record = recordOf(current);
-  if (!(list in REMOVABLE)) throw new RangeError(`Rows are not removed from "${list}" here.`);
+  if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not removed from "${list}" here.`);
   const rows = record[list] ?? [],
     entry = String(key ?? ""),
     at = rows.findIndex(candidate => rowKey(candidate) === entry);
@@ -404,7 +411,7 @@ function removeRow(current, { list, key } = {}) {
 
 function restoreRow(current, { list, row, at = null, listings = {} } = {}) {
   const record = recordOf(current);
-  if (!(list in REMOVABLE)) throw new RangeError(`Rows are not put back into "${list}" here.`);
+  if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not put back into "${list}" here.`);
   if (!row || typeof row !== "object") throw new TypeError("restoreRow needs the removed row.");
   const rows = [...(record[list] ?? [])],
     key = rowKey(row);
@@ -413,6 +420,9 @@ function restoreRow(current, { list, row, at = null, listings = {} } = {}) {
   // One exposure objective of each kind: one added again since the removal stands, and Undo changes nothing.
   if (list === "exposure" && rows.some(candidate => candidate?.id === row.id))
     throw new Refusal(loc`That exposure objective is already in the mission again.`);
+  // An NPC added again since the removal is one row per actor: that row stands.
+  if (list === "antagonists" && row.uuid && rows.some(candidate => candidate?.uuid === row.uuid))
+    throw new Refusal(loc`That NPC is already among the mission's antagonists again.`);
   rows.splice(Number.isSafeInteger(at) && at >= 0 && at <= rows.length ? at : rows.length, 0, row);
   const patch = { [list]: rows },
     inScene = REMOVABLE[list];

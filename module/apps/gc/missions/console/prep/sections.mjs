@@ -102,7 +102,7 @@ export function complicationForm({ threatLevel = 1, another = false } = {}) {
     <label data-when="kind=bundle|other">${esc(loc`Name`)} <input name="name" maxlength="${NAME_MAX}" /></label>
     <label data-when="kind=bundle">${esc(loc`Bundle pick Caliber (−10 XP per Caliber)`)} <input type="number" name="caliber" min="1" max="5" value="1" /></label>
     <label data-when="kind=other">${esc(loc`XP`)} <input type="number" name="xp" value="0" /></label>
-    <label data-when="kind=security|bundle">${esc(loc`How many`)} <input type="number" name="count" min="1" value="1" /></label>
+    <label data-when="kind=security|bundle">${esc(loc`How many`)} <input type="number" name="count" min="1" max="99" value="1" /></label>
     <label><input type="checkbox" name="another"${another ? " checked" : ""} /> ${esc(loc`Add another`)}</label>
   </div>`;
 }
@@ -153,7 +153,7 @@ export function complicationArgs(input, { record = {}, season = null } = {}) {
       return { kind: "bundle", name: String(input.name ?? "").trim(), caliber: Number(input.caliber), count };
     default:
       if (!String(input.name ?? "").trim()) throw new Refusal(loc`Name the complication.`);
-      return { kind: "other", name: input.name, xp: Number(input.xp) || 0 };
+      return { kind: "other", name: input.name, xp: Number.isFinite(Number(input.xp)) ? Number(input.xp) : 0 };
   }
 }
 
@@ -287,14 +287,21 @@ export const SECTIONS = {
     async prepUndoRow(event, target, app) {
       const removed = kept(app).removed;
       if (!removed) return;
-      await runPlanOp("restoreRow", {
-        journalId: removed.missionId,
-        list: removed.list,
-        row: removed.row,
-        at: removed.at,
-        listings: removed.listings
-      });
+      // Cleared first, so a redraw during the write shows no stale Undo; a refused Undo gets its line back, unless
+      // another removal took its place meanwhile.
       kept(app).removed = null;
+      try {
+        await runPlanOp("restoreRow", {
+          journalId: removed.missionId,
+          list: removed.list,
+          row: removed.row,
+          at: removed.at,
+          listings: removed.listings
+        });
+      } catch (error) {
+        kept(app).removed ??= removed;
+        throw error;
+      }
     },
     /** The GC notes page of the mission's journal: made on first use (GCs only), then opened. */
     async prepGcNotes(event, target, app) {
