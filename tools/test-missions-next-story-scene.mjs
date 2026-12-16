@@ -81,3 +81,11 @@ test("a played story scene's count or dramatic run changing under the dialog ask
   const args = { sceneId: "a3", run: "other:1" };
   assert.throws(() => ranDramaticChanges({ ...record, recordId: "r1", startedAt: 5 }, args), /mission in play changed/);
 });
+test("a placing's Undo is refused once its story scene was taken back and played again", () => {
+  const record = mission();
+  record.storyScenes.a2.played = { ...record.storyScenes.a2.played, play: "a2:2::s1:x" };
+  const unface = { sceneId: "a2", kind: "antagonist", key: "kray", state: "notfaced", play: "a2:2::s1:x" };
+  assert.ok(rowStateChanges(record, unface, playing));
+  record.storyScenes.a2.played = { ...record.storyScenes.a2.played, play: "a2:2::s1:y" };
+  assert.throws(() => rowStateChanges(record, unface, playing), /played again/);
+});

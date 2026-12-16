@@ -292,6 +292,9 @@ export function rowStateChanges(record, args = {}, sceneState = {}) {
   const sceneId = args.sceneId ?? sceneState?.storySceneId ?? null;
   if (!sceneId || !record.storyScenes?.[sceneId]?.played)
     throw new Refusal(loc`That story scene has not been played, so nothing can be counted in it.`);
+  // Asked for one play of the story scene (a placing's Undo): refused once it was taken back and played again.
+  if (args.play !== undefined && (record.storyScenes[sceneId].played.play ?? "") !== args.play)
+    throw new Refusal(loc`That story scene was played again since, so its Faced state is left as it is.`);
   const row = findRow(record, args.kind, args.key);
   if (!row) throw new Refusal(loc`That row is no longer in the mission.`);
   if (!ROW_STATES[row.kind].includes(args.state)) throw new RangeError(`Unknown ${row.kind} state: ${args.state}`);

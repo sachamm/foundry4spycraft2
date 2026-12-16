@@ -279,6 +279,8 @@ export function nextStorySceneChanges(current, args = {}) {
   // Names this step: one Undo note and one dramatic payment however often its effects run; the confirm's own token
   // keeps a step taken again after an Undo apart from the first (its receipts are new ones).
   const stamp = `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}:${args.confirm ?? ""}`;
+  // This play of the story scene, so a placing's Undo never touches a later play of it (after an Undo and replay).
+  scenes[toId].played.play = stamp;
   return {
     record: { ...patch, storyScenes: scenes },
     mirror: "now",
