@@ -119,6 +119,10 @@ function addAntagonist(
       : null,
     key = known ? rowKey(known) : idOf(id);
   let antagonists = before;
+  // Found through its type, a world copy's row takes the actor picked now (the copy it had may be gone); the row's id
+  // and what it recorded stay. A compendium row keeps its compendium uuid.
+  if (known && uuid && known.uuid !== uuid && known.uuid && !String(known.uuid).startsWith("Compendium."))
+    antagonists = before.map(entry => (entry === known ? { ...entry, uuid } : entry));
   if (!known) {
     const label = nameOf(name);
     if (!label) throw new Refusal(loc`Choose an NPC, or name the antagonist.`);
@@ -142,7 +146,10 @@ function addAntagonist(
   }
   const next = listed(current, { ...record, antagonists }, sceneId, "antagonists", key, { place });
   return {
-    record: { ...(known ? {} : { antagonists }), ...(sceneId ? { storyScenes: next.storyScenes } : {}) },
+    record: {
+      ...(antagonists === before ? {} : { antagonists }),
+      ...(sceneId ? { storyScenes: next.storyScenes } : {})
+    },
     result: { id: key, name: known?.name ?? nameOf(name), reused: !!known }
   };
 }

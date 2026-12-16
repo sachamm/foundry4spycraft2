@@ -97,7 +97,7 @@
           <span class="gc-editor-place"><label>{{@root.t.toPlace}} <input type="number" name="place-{{key}}"
                 data-list="antagonists" data-key="{{key}}" value="{{place}}" data-was="{{place}}" min="0" max="99" step="1" /></label>
             <button type="button" data-action="editorPlace" data-key="{{key}}" aria-label="{{@root.t.place}} {{name}}"
-              {{#unless canPlace}}disabled data-tooltip="{{placeHint}}"{{/unless}}>{{@root.t.place}}</button>
+              {{#unless canPlace}}disabled{{/unless}} {{#if placeHint}}data-tooltip="{{placeHint}}"{{/if}}>{{@root.t.place}}</button>
             {{#unless canPlace}}<span class="gc-note">{{placeHint}}</span>{{/unless}}</span>
           {{/unless}}
         </li>
@@ -105,6 +105,10 @@
       </ul>
       {{else}}<p class="gc-note">{{t.noAntagonists}}</p>{{/if}}
       <p class="gc-editor-add"><button type="button" data-action="editorAddAntagonist">{{t.addAntagonist}}</button>
+        {{#if moreAntagonists.length}}<select name="addAntagonistRow" aria-label="{{t.addListedAntagonist}}">
+          <option value="">{{t.chooseAntagonist}}</option>
+          {{#each moreAntagonists}}<option value="{{key}}">{{name}}</option>{{/each}}
+        </select>{{/if}}
         <span class="gc-note">{{t.dropNpc}}</span></p>
     </div>
   </div>

@@ -100,14 +100,19 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       // "May turn up" is offered for full and promoted NPCs only (4.3).
       perScene: !!(npc?.full || npc?.promoted),
       mayTurnUp: !!listing?.mayTurnUp,
-      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid),
+      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid) && Number(listing?.place ?? 1) > 0,
       placeHint: !mainMap
         ? loc`Link a map first`
         : !npc?.uuid
           ? loc`This row has no NPC actor to place`
           : goneActors.has(npc.uuid)
             ? loc`Its NPC actor was deleted`
-            : ""
+            : Number(listing?.place ?? 1) <= 0
+              ? loc`None to place: set how many first`
+              : // Add NPC to scene places up to 20 at a time.
+                Number(listing?.place) > 20
+                ? loc`Places 20 at a time; press again for the rest`
+                : ""
     };
   });
 
@@ -124,6 +129,12 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       listed: (scene.complications ?? []).includes(key)
     };
   });
+
+  // The mission's antagonists not in this story scene, named or with an actor: listed again by their row.
+  const listedKeys = new Set((scene.antagonists ?? []).map(listing => listing?.key));
+  const moreAntagonists = [...rows]
+    .filter(([key]) => !listedKeys.has(key))
+    .map(([key, entry]) => ({ key, name: entry?.name || loc`Antagonist` }));
 
   const eventRows = new Map((record.scriptedEvents ?? []).map(entry => [rowKey(entry), entry]));
   const eventName = entry => {
@@ -190,6 +201,7 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
     complications,
     events,
     moreEvents,
+    moreAntagonists,
     leadsTo,
     leadChoices,
     handouts: (scene.handouts ?? []).map(uuid => ({
@@ -241,6 +253,8 @@ export const editorLabels = (model = {}) => ({
   noEvents: loc`No scripted event listed here.`,
   addEvent: loc`Add an event`,
   chooseEvent: loc`Add an event…`,
+  addListedAntagonist: loc`List one of the mission's antagonists`,
+  chooseAntagonist: loc`One of the mission's…`,
   leadsTo: loc`Leads to`,
   addLead: loc`Add a story scene this one leads to`,
   chooseLead: loc`Add…`,

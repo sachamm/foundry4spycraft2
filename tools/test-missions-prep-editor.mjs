@@ -205,6 +205,15 @@ test("a new antagonist is listed with how many to place; an NPC already among th
     typeKey: "Compendium.p.a.Actor.g"
   });
   assert.deepEqual(fromPackLater.result, { id: "n7", name: "Guard", reused: true });
+  // A world copy's row found again through its type takes the actor picked now; its id stays.
+  const rebound = ROW_OPS.addAntagonist.apply(current(copyFirst), {
+    id: "n9",
+    name: "Guard",
+    uuid: "Actor.copy2",
+    typeKey: "Compendium.p.a.Actor.g"
+  });
+  assert.deepEqual(rebound.result, { id: "n7", name: "Guard", reused: true });
+  assert.equal(rebound.record.antagonists.find(row => row.id === "n7").uuid, "Actor.copy2");
 
   const named = ROW_OPS.addAntagonist.apply(current(), { id: "n4", name: "The buyer", xp: -5 });
   assert.equal(named.record.antagonists.at(-1).uuid, null);
@@ -285,6 +294,27 @@ test("with no map linked, Place on map says to link one first", () => {
     false
   );
   assert.deepEqual([model.antagonists[0].canPlace, model.antagonists[0].placeHint], [false, "Link a map first"]);
+});
+
+test("the mission's antagonists not in this story scene can be listed again, a named one included", () => {
+  const record = paperMoon();
+  record.antagonists.push({ id: "n5", name: "The buyer", uuid: null });
+  const model = editorModel(record, "a", world());
+  assert.ok(model.moreAntagonists.some(entry => entry.key === "n5" && entry.name === "The buyer"));
+  assert.ok(!model.moreAntagonists.some(entry => model.antagonists.some(listed => listed.key === entry.key)));
+  const html = render({ ...model, uid: "ed", titleMax: 80, t: editorLabels(model) });
+  assert.match(html, /<select name="addAntagonistRow"/);
+});
+
+test("Place on map… says when none are to be placed, and that it places 20 at a time", () => {
+  const none = paperMoon();
+  none.storyScenes.a.antagonists[0].place = 0;
+  const off = editorModel(none, "a", world()).antagonists[0];
+  assert.deepEqual([off.canPlace, off.placeHint], [false, "None to place: set how many first"]);
+  const many = paperMoon();
+  many.storyScenes.a.antagonists[0].place = 30;
+  const on = editorModel(many, "a", world()).antagonists[0];
+  assert.deepEqual([on.canPlace, on.placeHint], [true, "Places 20 at a time; press again for the rest"]);
 });
 
 test("an antagonist whose NPC actor was deleted cannot be placed, and says why", () => {

@@ -361,6 +361,11 @@ function editorClass() {
         return this.run(() => this.op("updateStoryScene", { changes: { kind: target.value } }), target);
       if (name === "style")
         return this.run(() => this.op("updateStoryScene", { changes: { style: target.value || null } }), target);
+      if (name === "addAntagonistRow") {
+        if (!target.value) return;
+        const value = target.value;
+        return this.run(() => this.op("listInStoryScene", { list: "antagonists", key: value }), target);
+      }
       if (name === "addEvent" || name === "addLead") {
         if (!target.value) return;
         const value = target.value;
@@ -569,6 +574,8 @@ function editorClass() {
       const journal = game.journal.get(this.missionId);
       if (!journal) throw new Refusal(loc`That mission's journal is gone.`);
       let page = this.model?.notes.exists ? journal.pages.get(this.model.notes.pageId) : null;
+      // Captured before any await: a redraw meanwhile may already show another GC's new page.
+      const missing = this.model?.notes.exists ? null : this.model?.notes.pageId || null;
       if (!page) {
         const name = this.model?.intel ? loc`Briefing` : this.model?.title || this.model?.name || loc`Story scene`;
         [page] = await journal.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text" }]);
@@ -576,7 +583,7 @@ function editorClass() {
         const claim = gone => this.op("claimNotesPage", { pageId: page.id, gone });
         let kept;
         try {
-          kept = await claim(this.model?.notes.pageId || null);
+          kept = await claim(missing);
           // The page recorded was deleted meanwhile: this one takes its place.
           if (kept?.pageId && kept.pageId !== page.id && !journal.pages.get(kept.pageId))
             kept = await claim(kept.pageId);
