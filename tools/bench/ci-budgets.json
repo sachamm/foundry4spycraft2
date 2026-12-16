@@ -28,7 +28,7 @@
     "updatedAt": "2026-12-14T20:30:18.261Z",
     "cases": {
       "b1/agent-sheet-l20": {"checksum":"1cdad75816d33c280acaf8ab","fslCount":4,"maxFslCount":5,"nodes":7768,"maxNodes":8553},
-      "b1/npc-and-gc-console": {"checksum":"12102855a3dbcaba3d03e006","fslCount":3,"maxFslCount":4,"nodes":5331,"maxNodes":5873},
+      "b1/npc-and-gc-console": {"checksum":"892e51b61132490c5c90321d","fslCount":0,"maxFslCount":0,"nodes":1669,"maxNodes":1844},
       "b1/roll-dialogs-space": {"checksum":"a39451fddedb183a84919d03","fslCount":4,"maxFslCount":5,"nodes":2398,"maxNodes":2646},
       "b1/chat-log-200": {"checksum":"1c21d1b5353db5752dae02e2","fslCount":0,"maxFslCount":0,"nodes":9498,"maxNodes":10456},
       "b1/chat-search": {"checksum":"28b7694f222256cc2c7ad967","fslCount":0,"maxFslCount":0,"nodes":795,"maxNodes":883},

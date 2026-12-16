@@ -1,12 +1,13 @@
+/**
+ * The GC Console's registration and today's figures. The console itself is `missions/console/shell.mjs` (the sidebar
+ * tab and the Alt+G window); its kept tools are `console-actions.mjs`. Here: `consoleContext()` (the figures and the
+ * fight that Play's Combat section draws), the hooks that redraw the console, and `openGCConsole`.
+ */
 import { signed } from "./ui.mjs";
 import { readSetting } from "../../settings.mjs";
 import { gcConsoleTips } from "../../rules/surface-tips.mjs";
 import { refuse } from "../../error-notices.mjs";
-import { systemDialog } from "../dialog-theme.mjs";
-import { installToolSearch } from "../tool-search.mjs";
-import { installResolutionGuide } from "../resolution-guide.mjs";
-/** The GC Console: sidebar tools for the mission record, scene and action dice, combat, Dramatic Conflicts and reference tables. */
-import { gcDiceStatus, initializeGCDice } from "../../services/gc-dice.mjs";
+import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { antagonistReward, threatLevel, threatBonusActionDice, missionStanding } from "../../rules/gc/mission.mjs";
 import { campaignQuality } from "../../rules/gc/campaign.mjs";
 import { campaignRuleLines } from "../../rules/campaign-rules.mjs";
@@ -21,26 +22,19 @@ import {
   missionXP,
   getSceneState,
   qualitiesInForce,
-  currentCampaignEffects,
-  fixThreatLevel
+  currentCampaignEffects
 } from "./state.mjs";
 import { todayWrite } from "./missions/today-writes.mjs";
 import { teamTriumph } from "./mission-defaults.mjs";
 import * as mission from "./mission.mjs";
-import * as spend from "./spend.mjs";
 import * as conflicts from "./conflicts.mjs";
 import * as organizations from "./organizations.mjs";
-import { addNpcToScene } from "./add-npc.mjs";
 import * as turn from "./console-turn.mjs";
 import { MissionsConsole } from "./missions/console/shell.mjs";
 import { registerConsoleFact } from "./missions/console/registry.mjs";
-import { CONSOLE_ACTIONS, GC_TOOL_DRAG, hotbarTool } from "./console-actions.mjs";
+import { combatantName } from "../token-labels.mjs";
 import {
-  VIEWS,
   VIEW_SECTIONS,
-  applyConsoleButtonTips,
-  pinConsoleTurnBar,
-  explainUnavailableControls,
   consoleWindowPosition,
   placementMoved,
   consoleView,
@@ -48,14 +42,12 @@ import {
   effectLabel,
   firstSessionChecklist,
   primaryAction,
-  qualityHandling,
-  searchOtherViews
+  qualityHandling
 } from "./console-view.mjs";
 import { termMeans } from "../glossary.mjs";
 import { shortcutLabel } from "../keybindings.mjs";
-import { combatantName } from "../token-labels.mjs";
 import { clockLabel, clockSteps } from "../game-clock.mjs";
-import { countNoun, loc } from "../../i18n.mjs";
+import { loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
@@ -64,61 +56,7 @@ import { narratedCard, openRolls } from "../../rules/narration.mjs";
 let lastCardFeedback = null;
 const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
 
-const { HandlebarsApplicationMixin } = foundry.applications.api;
-const { AbstractSidebarTab } = foundry.applications.sidebar;
 const ROMAN = ["I", "II", "III", "IV", "V"];
-/** The words a GC types for a console tool that its label does not contain. */
-const SEARCH_TERMS = () => ({
-  missionReport: loc`xp report experience award earned planned`,
-  awardStanding: loc`standing reputation net worth payout reward`,
-  recordInfraction: loc`exposure infraction penalty`,
-  spendDice: loc`gc dice action dice spend buy`,
-  gcDice: loc`gc dice pool starting reset`,
-  addNpcToScene: loc`npc place token opponent enemy library compendium import`,
-  startMission: loc`begin mission threat level`,
-  beginSession: loc`session start reset dice`,
-  nextScene: loc`scene new standard npc damage`,
-  dramaticOn: loc`dramatic scene`,
-  doubleInitiative: loc`dramatic initiative double`,
-  mobAttack: loc`mob group attack minions`,
-  groupInitiative: loc`initiative roll npc`,
-  clockAdvance: loc`time clock date`,
-  seasonQualities: loc`season campaign qualities`,
-  caliberIncrease: loc`caliber raise`,
-  hazards: loc`hazard fire falling poison`,
-  npcKnowledge: loc`npc knowledge information`
-});
-/** Tools a GC looks for here that live somewhere else. */
-const SEARCH_ELSEWHERE = () => ({
-  [loc`player request requests approve allow`]: loc`Player requests arrive as chat cards with Allow and Refuse.`,
-  [loc`disposition attitude`]: loc`Disposition changes come from a social skill check with the NPC targeted.`,
-  [loc`condition conditions status effect`]: loc`Conditions go on from the token: right-click it on the map and pick from its status icons.`
-});
-/**
- * A console action runs once at a time: a second press while it is still working, or its dialog is open, is dropped.
- * A press from the keyboard is remembered before the work starts, so the redraw after a dialog gives the focus back to
- * the same control (or, when the control is gone, to its section) instead of dropping it to the page.
- */
-const guard = work => {
-  let busy = false;
-  return async function (event, target) {
-    if (busy) return;
-    busy = true;
-    if (event?.detail === 0 && this?.element) this._pressed = controlKey(target, this.element);
-    // The pressed button says it is working until the step settles, so a slow save does not look like nothing.
-    target?.setAttribute?.("aria-busy", "true");
-    try {
-      await work.call(this, event, target);
-    } catch (error) {
-      refuse(error.message);
-    } finally {
-      busy = false;
-      target?.removeAttribute?.("aria-busy");
-    }
-    this.render();
-  };
-};
-
 /** A combatant the NPC Initiative buttons roll for: an NPC no player owns, still in the fight, with no Count yet. */
 const npcWithoutCount = c =>
   !Number.isFinite(c.initiative) && c.actor?.type === "npc" && !c.hasPlayerOwner && !c.isDefeated;
@@ -147,374 +85,6 @@ const QUALITY_HANDLING = {
   hand: () => loc`by hand`
 };
 
-export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
-  static tabName = "gc";
-
-  static DEFAULT_OPTIONS = {
-    classes: ["spycraft2", "gc-console"],
-    // One column of controls needs no more width than this, and a narrower window leaves the map in view.
-    position: { width: 480, height: 800 },
-    window: {
-      get title() {
-        return loc`GC Console`;
-      },
-      resizable: true
-    },
-    actions: {
-      editMission: guard(() => mission.editMission()),
-      startMission: guard(() => mission.startMission()),
-      endMission: guard(() => mission.endMission()),
-      resumeMission: guard(() => mission.resumeMission()),
-      planNextMission: guard(() => mission.planNextMission()),
-      missionDrafts: guard(() => mission.missionDrafts()),
-      clearMission: guard(async () => {
-        if (
-          await systemDialog.confirm({
-            window: { title: loc`Clear the mission record` },
-            content: `<p class="bad">${loc`This cannot be undone.`}</p><p>${loc`Remove every objective, complication and antagonist from the mission? To keep a copy, use Plan the next mission once it ends (it files a journal entry).`}</p>`,
-            yes: { label: loc`Clear the record`, default: false },
-            no: { label: loc`Cancel`, default: true }
-          })
-        )
-          await mission.endMission({ clear: true });
-      }),
-      recalculateTL: guard(async () => {
-        const before = getMission().threatLevel,
-          result = await fixThreatLevel();
-        ui.notifications.info(
-          result.value === before
-            ? loc`Threat Level unchanged at ${result.value}.`
-            : loc`Threat Level ${before ?? "—"} → ${result.value}.`
-        );
-        return result;
-      }),
-      addObjective: guard(() => mission.addObjective()),
-      pasteObjectives: guard(() => mission.pasteObjectives()),
-      // The inline field under the list: Enter or Add saves what is typed, and the field empties for the next one.
-      quickObjective: guard(async function (event, target) {
-        const field = target.closest(".gc-quick-add")?.querySelector("input[name='quickObjective']");
-        // The field, not the Add button that Enter clicks, keeps the keyboard for the next objective.
-        if (event?.detail === 0) this._pressed = { quick: true };
-        if (!field?.value.trim()) return field?.focus();
-        const text = field.value;
-        field.value = "";
-        // Nothing saved, or the save failed: the words go back, unless something new was typed meanwhile.
-        const giveBack = () => {
-          const now = this.element?.querySelector("input[name='quickObjective']") ?? field;
-          if (!now.value) now.value = text;
-        };
-        let added;
-        try {
-          added = await mission.addObjectiveLines(text);
-        } catch (error) {
-          giveBack();
-          throw error;
-        }
-        if (!added) giveBack();
-      }),
-      addAntagonist: guard(() => mission.addAntagonist()),
-      consoleWindow: guard(() => openGCConsole({ window: true })),
-      addComplication: guard(() => mission.addComplication()),
-      editObjective: guard((event, target) => mission.editObjective(target.dataset.key)),
-      editAntagonist: guard((event, target) => mission.editAntagonist(target.dataset.key)),
-      editOtherComplication: guard((event, target) => mission.editOtherComplication(target.dataset.key)),
-      entry: guard((event, target) =>
-        mission.changeEntry(target.dataset.list, target.dataset.key, target.dataset.change, { notify: true })
-      ),
-      recordInfraction: guard(() => mission.recordInfraction()),
-      removeInfraction: guard((event, target) => mission.removeInfraction(target.dataset.id)),
-      sessionDice: guard(() => mission.applySessionDiceAdjustments()),
-      missionReport: guard((event, target) => mission.missionReport({ planned: target.dataset.planned === "true" })),
-      awardStanding: guard(() => mission.awardStanding()),
-      seasonQualities: guard(() => mission.editSeasonQualities()),
-      caliberIncrease: guard(() => spend.recordCaliberIncrease(getMission().caliber + 1)),
-      sceneAdvance: guard(() => mission.correctSceneCount()),
-      beginSession: guard(async () => {
-        if (!(await mission.beginSession())) return;
-        const dice = gcDiceStatus();
-        ui.notifications.info(
-          loc`Session begun: the GC has ${dice.value} ${countNoun(dice.value, loc`action die`, loc`action dice`)}, and every agent's action dice and session abilities are reset.`
-        );
-      }),
-      nextScene: guard(async () => {
-        if (!(await mission.nextScene())) return;
-        const m = getMission();
-        ui.notifications.info(
-          m.active
-            ? loc`Scene ${(m.scenesPlayed ?? 0) + 1} begun: scene abilities are back and standard NPCs' damage is cleared.`
-            : loc`New scene begun: scene abilities are back and standard NPCs' damage is cleared.`
-        );
-      }),
-      refitDice: guard(async () => {
-        const status = gcDiceStatus(),
-          m = getMission();
-        if (status.lastReason !== "Session start")
-          return refuse(loc`A die has moved since the session began. Use Adjust pool instead.`);
-        const pool = await initializeGCDice({
-          playersPresent: status.playersPresent,
-          caliber: m.caliber,
-          replaceExisting: true
-        });
-        ui.notifications.info(loc`GC action dice reset to ${pool.value} for Caliber ${m.caliber}.`);
-      }),
-      openControls: guard(() => {
-        const Controls = foundry.applications?.sidebar?.apps?.ControlsConfig;
-        return Controls
-          ? new Controls().render({ force: true })
-          : refuse(loc`Open Configure Controls from Game Settings.`);
-      }),
-      openSystemSettings: guard(() => game.settings.sheet?.render?.(true)),
-      consoleView: guard((event, target) => rememberView(target.dataset.view, viewState())),
-      addOrganization: guard(() => organizations.editOrganization()),
-      editOrganization: guard((event, target) => organizations.editOrganization(target.dataset.id)),
-      organizationCard: guard((event, target) => organizations.organizationCard(target.dataset.id)),
-      removeOrganization: guard((event, target) => organizations.removeOrganization(target.dataset.id)),
-      openOrganizationNpc: guard(async (event, target) => (await fromUuid(target.dataset.uuid))?.sheet?.render(true)),
-      unlinkOrganizationNpc: guard((event, target) =>
-        organizations.unlinkOrganizationNpc(target.dataset.id, target.dataset.uuid)
-      ),
-      // The tools the new console keeps (console-actions.mjs), run here through the same guard.
-      ...Object.fromEntries(
-        Object.entries(CONSOLE_ACTIONS).map(([name, handler]) => [
-          name,
-          guard(function (event, target) {
-            return handler(event, target, this);
-          })
-        ])
-      )
-    }
-  };
-
-  static PARTS = {
-    main: {
-      template: "systems/spycraft2/templates/apps/gc-console.hbs",
-      templates: [
-        "systems/spycraft2/templates/apps/gc-console-combat.hbs",
-        "systems/spycraft2/templates/apps/gc-console-session.hbs"
-      ],
-      scrollable: [""]
-    }
-  };
-
-  _canRender(options) {
-    if (!game.user.isGM) return false;
-    return super._canRender(options);
-  }
-
-  async _prepareContext(options) {
-    return { ...(await super._prepareContext(options)), ...consoleContext(), windowed: !!this.isPopout };
-  }
-
-  /** What the GC was looking at, kept across a redraw: the scroll position, the focused control and open sub-lists. */
-  _preRender(context, options) {
-    // The row under the pointer is about to be replaced: its token is not left lit on the map.
-    this._clearHover();
-    this._kept = captureConsoleState(this.element);
-    // A keyboard press that opened a dialog left the focus on the page; the pressed control gets it back.
-    if (this._kept && this._pressed && !this._kept.focus) this._kept.focus = this._pressed;
-    this._pressed = null;
-    return super._preRender?.(context, options);
-  }
-
-  _onRender(context, options) {
-    super._onRender(context, options);
-    applyConsoleButtonTips(this.element);
-    pinConsoleTurnBar(this.element);
-    explainUnavailableControls(this.element);
-    // A tooltip left up from before the redraw would sit over whatever is drawn in its place.
-    globalThis.game?.tooltip?.deactivate?.();
-    // A tool that needs nothing but its own press can be dragged to the hotbar, where it becomes a macro.
-    for (const tool of this.element.querySelectorAll("button[data-action]")) {
-      if (!hotbarTool(tool) || tool.draggable) continue;
-      tool.draggable = true;
-      tool.addEventListener("dragstart", event => {
-        event.dataTransfer?.setData(
-          "text/plain",
-          JSON.stringify({ type: GC_TOOL_DRAG, action: tool.dataset.action, name: tool.textContent.trim() })
-        );
-      });
-    }
-    // The main button leads its row on screen, so it leads in the markup too and the keyboard reaches it first.
-    for (const primary of this.element.querySelectorAll(".controls > button.gc-primary"))
-      if (primary.parentElement.firstElementChild !== primary) primary.parentElement.prepend(primary);
-    for (const details of this.element.querySelectorAll("details.gc-section[data-section]")) {
-      const key = details.dataset.section,
-        initial = context.sections?.[key]?.open;
-      // Rendering an open section fires a toggle too; only a change from what was drawn is the GC's choice.
-      details.addEventListener("toggle", () => {
-        if (details.dataset.toolSearchActive === "true" || details.dataset.searchOpen === String(details.open)) return;
-        delete details.dataset.searchOpen;
-        if (details.open === initial && !storedSections()[key]) return;
-        rememberSection(key, details.dataset.state, details.open);
-      });
-    }
-    // Combat rows follow the tracker: a double press opens the sheet, and the pointer over a row lights its token.
-    for (const row of this.element.querySelectorAll('.gc-combat-rows [data-action="openCombatant"]')) {
-      row.addEventListener("dblclick", () => turn.openCombatant(game.combat, row.dataset.id, { sheet: true }));
-      row.addEventListener("pointerenter", () => {
-        this._hovered = row.dataset.id;
-        turn.hoverCombatant(game.combat, row.dataset.id, true);
-      });
-      row.addEventListener("pointerleave", () => this._clearHover());
-    }
-    const quick = this.element.querySelector("input[name='quickObjective']");
-    quick?.addEventListener("keydown", event => {
-      if (event.key !== "Enter" || event.isComposing) return;
-      event.preventDefault();
-      quick.closest(".gc-quick-add")?.querySelector("[data-action='quickObjective']")?.click();
-    });
-    this._wireActorDrops();
-    this._announceTurn(context);
-    // Each view keeps its own open and closed sections: a search ends on the view's own state, not another's.
-    this._search ??= {};
-    installToolSearch(
-      this.element,
-      "details.gc-section",
-      loc`Find a GC tool`,
-      (this._search[context.view ?? "all"] ??= {}),
-      {
-        terms: SEARCH_TERMS(),
-        elsewhere: { ...SEARCH_ELSEWHERE(), ...searchOtherViews(context.view) },
-        // During a fight the Combat section leads the console, so the search box stays with the sections after it.
-        before: context.combat
-          ? (this.element.querySelector('details.gc-section:not([data-section="combat"])') ?? undefined)
-          : undefined
-      }
-    );
-    // The guide is reading for a quiet moment: during a fight it goes to the end, out of the way of the turn.
-    installResolutionGuide(this.element.querySelector(".gc-console-body"), "gc", { append: !!context.combat });
-    // A fight just ended: the Console goes back to the top, where the view switch and the next step are, and a
-    // keyboard user's focus goes to the view now shown rather than to a heading further down.
-    const fightEnded = this._hadFight && !context.combat;
-    this._hadFight = !!context.combat;
-    if (fightEnded && this._kept) {
-      this._kept.scrollTop = 0;
-      const shown = this.element.querySelector('[data-action="consoleView"][aria-pressed="true"]');
-      if (this._kept.focus && shown) this._kept.focus = controlKey(shown, this.element);
-    }
-    restoreConsoleState(this.element, this._kept);
-    this._kept = null;
-    // A readied action that went off: the Console shows that character's row, with the focus on it.
-    if (this._focusRow) {
-      const row = this.element.querySelector(
-        `.gc-combat-rows [data-action="openCombatant"][data-id="${CSS.escape(this._focusRow)}"]`
-      );
-      this._focusRow = null;
-      row?.focus?.({ preventScroll: true });
-      row?.scrollIntoView?.({ block: "nearest" });
-    }
-  }
-
-  _clearHover() {
-    if (this._hovered) turn.hoverCombatant(game.combat, this._hovered, false);
-    this._hovered = null;
-  }
-
-  async close(options) {
-    // Escape closes what is on top (a token HUD, a dialog) and then every window: the console in its own window is
-    // the GC's standing tool and stays; its X closes it.
-    if (options?.closeKey && this.isPopout) return this;
-    this._clearHover();
-    return super.close(options);
-  }
-
-  /** The window's place is kept as it moves, so a reload or a crash does not lose it. */
-  _onPosition(position) {
-    super._onPosition?.(position);
-    if (!this.isPopout || !game.user?.isGM) return;
-    clearTimeout(this._positionTimer);
-    this._positionTimer = setTimeout(() => rememberPlacement(this), 400);
-  }
-
-  /**
-   * Say a new turn, or a change in who is still to roll Initiative, once, politely, from a region the redraw leaves in place: the status strip is drawn afresh each
-   * time, so a screen reader would hear all of it, or nothing, on every redraw.
-   */
-  _announceTurn(context) {
-    let live = this.element.querySelector(":scope > .gc-live");
-    if (!live) {
-      live = document.createElement("p");
-      live.className = "gc-live sc2-visually-hidden";
-      live.setAttribute("aria-live", "polite");
-      this.element.append(live);
-    }
-    // With the console both in the sidebar and in its own window, only the window speaks.
-    const speaks = this.isPopout || !this.popout?.rendered;
-    const combat = speaks ? context.combat : null;
-    const acting = combat?.started ? combat.acting : null;
-    // Before the fight begins, the Initiative rolls are what changes: say who is still to roll, and when all have.
-    const waiting = combat && !combat.started && Number.isFinite(combat.unrolled) ? combat.unrolled : null;
-    const turn = acting
-      ? loc`Round ${combat.round}: ${combatantName(acting)}'s turn.`
-      : waiting === null
-        ? ""
-        : waiting
-          ? loc`Still to roll Initiative: ${combat.unrolledNames}.`
-          : loc`Every combatant has an Initiative Count.`;
-    const requests = speaks ? (context.status?.requests ?? 0) : 0,
-      asking =
-        requests === 1 ? loc`1 player request waiting.` : requests ? loc`${requests} player requests waiting.` : "";
-    const text = [turn, asking].filter(Boolean).join(" ");
-    if (live.textContent !== text) live.textContent = text;
-  }
-
-  /**
-   * An NPC dragged from the Actors directory or a compendium: dropped on Antagonists it is recorded for XP, dropped
-   * anywhere else it opens Add NPC to scene with that NPC chosen. Both open their dialog, so nothing happens unasked.
-   */
-  _wireActorDrops() {
-    const body = this.element.querySelector(".gc-console-body");
-    if (!body) return;
-    // While something is dragged over the console, the place it would go says what a drop there does.
-    const mark = target => {
-      const section = target?.closest?.("details[data-section]")?.dataset.section;
-      body.dataset.dropAction =
-        section === "antagonists"
-          ? "record"
-          : section === "organizations" && target.closest?.("[data-organization]")
-            ? "link"
-            : "place";
-    };
-    body.addEventListener("dragover", event => {
-      if (![...(event.dataTransfer?.types ?? [])].includes("text/plain")) return;
-      event.preventDefault();
-      mark(event.target);
-    });
-    body.addEventListener("dragleave", event => {
-      if (!body.contains(event.relatedTarget)) delete body.dataset.dropAction;
-    });
-    body.addEventListener("drop", async event => {
-      let data;
-      try {
-        data = JSON.parse(event.dataTransfer?.getData("text/plain") || "null");
-      } catch {
-        return;
-      }
-      delete body.dataset.dropAction;
-      if (data?.type !== "Actor" || !data.uuid) return;
-      event.preventDefault();
-      const actor = await fromUuid(data.uuid);
-      if (actor?.type !== "npc") return refuse(loc`Only an NPC can be dropped on the GC Console.`);
-      const section = event.target?.closest?.("details[data-section]")?.dataset.section,
-        organization = event.target?.closest?.("[data-organization]")?.dataset.organization;
-      try {
-        if (section === "antagonists") await mission.addAntagonist({ uuid: actor.uuid, dropped: actor });
-        else if (section === "organizations" && organization)
-          await organizations.linkOrganizationNpc(organization, actor);
-        else await addNpcToScene({ uuid: actor.uuid });
-      } catch (error) {
-        ui.notifications.warn(error.message);
-      }
-      this.render();
-    });
-  }
-
-  async _onFirstRender(context, options) {
-    await super._onFirstRender(context, options);
-    if (!this.isPopout) game.spycraft2.gc.console = this;
-  }
-}
-
 /** The first two weapons carry their keys (Alt+1, Alt+2), in the tooltip and for assistive technology. */
 function withWeaponKeys(acting) {
   if (!acting?.weapons) return acting;
@@ -526,72 +96,6 @@ function withWeaponKeys(acting) {
     return { ...weapon, key, tip: key ? `${hint} (${key})` : hint };
   });
   return acting;
-}
-
-/** How a control is found again after a redraw: its action and the data that tells it from its neighbours. */
-const SAME = ["action", "list", "key", "change", "id", "view", "kind", "seconds", "single", "planned"];
-const twins = (root, wanted) =>
-  [...(root?.querySelectorAll?.(`[data-action="${wanted.action}"]`) ?? [])].filter(element =>
-    SAME.every(name => element.dataset[name] === wanted[name])
-  );
-const controlKey = (element, root = null) => {
-  if (!element?.dataset) return null;
-  if (element.matches?.(".sc2-tool-search input")) return { search: true };
-  if (element.matches?.("input[name='quickObjective']")) return { quick: true };
-  // A section heading has no action of its own: it is found again by its section.
-  if (element.matches?.("summary")) {
-    const section = element.closest?.("details[data-section]")?.dataset.section;
-    return section ? { section } : null;
-  }
-  const { action, list, key, change, id, view, kind, seconds, single, planned } = element.dataset;
-  if (!action) return null;
-  const wanted = { action, list, key, change, id, view, kind, seconds, single, planned };
-  // The same action can stand in two places (the acting block and the list): the place is kept too. When the
-  // control is gone after the redraw (a removed row), the focus goes to its section's heading.
-  return {
-    ...wanted,
-    nth: Math.max(0, twins(root, wanted).indexOf(element)),
-    // Its place among the same buttons of other rows: after a Remove, the next row's button takes that place.
-    row: list ? siblings(root, wanted).indexOf(element) : -1,
-    section: element.closest?.("details[data-section]")?.dataset.section ?? null,
-    // A first-session step: after a redraw the list's own next step takes the focus, not a same-named button.
-    step: !!element.closest?.(".gc-checklist, .gc-checklist-next")
-  };
-};
-/** The same button on every row of one mission list (Remove, Done…), whatever the row. */
-const siblings = (root, wanted) =>
-  [...(root?.querySelectorAll?.(`[data-action="${wanted.action}"]`) ?? [])].filter(
-    element => element.dataset.list === wanted.list && element.dataset.change === wanted.change
-  );
-
-/** Read the parts of the console's state that a redraw would otherwise drop. */
-export function captureConsoleState(root) {
-  if (!root?.querySelector) return null;
-  const scroller = root.matches?.(".gc-console-body") ? root : root.querySelector(".gc-console-body");
-  const scrolled = [root, scroller, scroller?.parentElement].find(element => element?.scrollTop > 0);
-  // Only focus that the keyboard put there is given back: a button clicked with the mouse lets go of it, so the
-  // shortcuts keep working.
-  const focused = root.contains?.(document.activeElement) ? document.activeElement : null,
-    active = focused?.matches?.(":focus-visible") ? focused : null;
-  return {
-    scrollTop: scrolled?.scrollTop ?? 0,
-    focus: controlKey(active, root),
-    selection: active?.matches?.("input") ? [active.selectionStart, active.selectionEnd] : null,
-    // Kept by their summary's words, so a list that is drawn or left out does not shift the others.
-    more: [...root.querySelectorAll("details.gc-more")].filter(details => details.open).map(moreKey),
-    // An objective half typed in the inline field survives a redraw from a fight or a setting change.
-    draft: root.querySelector("input[name='quickObjective']")?.value ?? ""
-  };
-}
-
-const moreKey = details =>
-  `${details.closest?.("[data-section]")?.dataset?.section ?? ""}:${details.querySelector("summary")?.textContent?.trim() ?? ""}`;
-
-/** After a row went away, the same button on the row that took its place, else on the row before it. */
-function nextRow(root, focus) {
-  if (!(focus.row >= 0)) return null;
-  const rows = siblings(root, focus);
-  return rows[focus.row] ?? rows[focus.row - 1] ?? null;
 }
 
 /**
@@ -618,81 +122,12 @@ function recordedActor(uuid) {
   }
 }
 
-/**
- * The pressed step's own button in the first-session list after a redraw: an enabled copy inside the list, the one
- * in the same place among the copies when there are several (B-506).
- */
-export function checklistCopy(same, nth = 0) {
-  const usable = same.filter(copy => !copy.disabled);
-  const inList = usable.filter(copy => copy.closest?.(".gc-checklist, .gc-checklist-next"));
-  if (!inList.length) return null;
-  const placed = same[nth];
-  return inList.includes(placed) ? placed : inList[0];
-}
-
-/** Put the kept state back onto a freshly drawn console. */
-export function restoreConsoleState(root, kept) {
-  if (!root?.querySelector || !kept) return;
-  const draftField = kept.draft ? root.querySelector("input[name='quickObjective']") : null;
-  if (draftField && !draftField.value) draftField.value = kept.draft;
-  for (const details of root.querySelectorAll("details.gc-more"))
-    if (kept.more?.includes(moreKey(details))) details.open = true;
-  if (kept.focus) {
-    const same = kept.focus.action ? twins(root, kept.focus) : [];
-    const heading = kept.focus.section
-      ? root.querySelector(`details[data-section="${kept.focus.section}"] > summary`)
-      : null;
-    const target = kept.focus.search
-      ? root.querySelector(".sc2-tool-search input")
-      : kept.focus.quick
-        ? root.querySelector("input[name='quickObjective']")
-        : kept.focus.step
-          ? (checklistCopy(same, kept.focus.nth) ??
-            root.querySelector(
-              '.gc-checklist li[aria-current="step"] button:not([disabled]), .gc-checklist-next button:not([disabled])'
-            ) ??
-            same.find(copy => !copy.disabled) ??
-            heading)
-          : kept.focus.action
-            ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
-            : heading;
-    // An open dialog owns the keyboard: the redrawn Console does not take the focus from it (a second Enter would
-    // press the Console's button again instead of answering the dialog).
-    const dialog = [...(root.ownerDocument?.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
-    if (!dialog || dialog.contains(root)) target?.focus?.({ preventScroll: true });
-    if (kept.selection && target?.setSelectionRange)
-      try {
-        target.setSelectionRange(...kept.selection);
-      } catch {
-        /* a field that holds no text selection */
-      }
-  }
-  if (kept.scrollTop > 0) {
-    const scroller = root.matches?.(".gc-console-body") ? root : root.querySelector(".gc-console-body");
-    for (const element of [root, scroller, scroller?.parentElement])
-      if (element && element.scrollHeight > element.clientHeight) element.scrollTop = kept.scrollTop;
-  }
-}
-
 const VIEW_SETTING = "gcConsoleView";
-/** The state the view choice belongs to: a choice made while planning does not hold once a fight is on. */
-const viewState = () => {
-  const m = getMission();
-  return game.combat ? "combat" : m.active ? "active" : m.ended ? "ended" : "planning";
-};
 /** What the choice was made in: this fight, or this mission outside a fight. It does not hold in the next one. */
 const viewKey = () => game.combat?.id ?? missionEpoch();
-function rememberView(view, state) {
-  if (!VIEWS.includes(view)) return null;
-  return game.settings.set("spycraft2", VIEW_SETTING, { view, state, key: viewKey() });
-}
 const SECTION_SETTING = "gcConsoleSections";
 function storedSections() {
   return readSetting(SECTION_SETTING, {}) ?? {};
-}
-function rememberSection(section, state, open) {
-  const stored = { ...storedSections(), [section]: { state, open } };
-  return game.settings.set("spycraft2", SECTION_SETTING, stored);
 }
 
 /** A tooltip with its shortcut, when one is bound: "Ends this turn (Alt+N)". */
@@ -1202,8 +637,7 @@ export function registerGCConsoleTab() {
     clearTimeout(app._positionTimer);
     rememberPlacement(app);
   });
-  // The redesigned console (missions/console/shell.mjs) is the sidebar tab and the Alt+G window; the old window
-  // class above is no longer reached and goes in the next step of the switch-over (#491).
+  // The redesigned console (missions/console/shell.mjs) is the sidebar tab and the Alt+G window.
   CONFIG.ui.gc = MissionsConsole;
   registerConsoleFact("liveLine", () => liveLine(game.combat, game.user?.isGM ? pendingRequests() : 0));
   const Sidebar = CONFIG.ui.sidebar;

@@ -1,7 +1,7 @@
 /**
  * What the GC Console shows in each state, as pure functions of plain data: the view, the sections each view holds,
- * which sections start open, the first-session steps and the one filled button. No Foundry needed, so the console
- * snapshot tool (tools/ui-lab/render-gc-console.mjs) and the tests use them as the console does.
+ * which sections start open, the first-session steps and the one filled button. No Foundry needed, so the tests use
+ * them as the console does.
  */
 import { loc } from "../../i18n.mjs";
 

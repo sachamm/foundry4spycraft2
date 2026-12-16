@@ -1029,16 +1029,6 @@ test("a tool used from the console search keeps the focus only when the redraw d
   assert.equal(keepsUsedFocus({ ...used, closest: () => ({}) }, root, search), false);
 });
 
-test("the console's view switch stays above a running fight", () => {
-  const html = createEnvironment().render(`${SYSTEM_PATH}templates/apps/gc-console.hbs`, {
-    combat: { started: true, round: 1 },
-    views: [{ id: "play", label: "Play" }]
-  });
-  const views = html.indexOf('class="gc-views"'),
-    fight = html.indexOf('data-section="combat"');
-  assert.ok(views > 0 && fight > views);
-});
-
 test("a focus the agent lacks shows its cost on the option itself", () => {
   const html = renderSkillOptions({ focusListId: "f", ownedFocuses: ["A"], otherFocuses: ["B"] });
   assert.match(html, /<option value="B">B \(half ranks\)<\/option>/);

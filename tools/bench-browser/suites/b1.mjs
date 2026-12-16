@@ -73,7 +73,7 @@ export async function prepareB1Fixtures(repoRoot) {
     const npcStdHtml = env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", npcStdCtx, { root: npcStdCtx });
 
     const gcCtx = consoleContext();
-    const gcHtml = env.render("systems/spycraft2/templates/apps/gc-console.hbs", gcCtx, { root: gcCtx });
+    const gcHtml = env.render("systems/spycraft2/templates/apps/gc-console-combat.hbs", gcCtx, { root: gcCtx });
 
     const featsSet = new Set(l20.system.activeFeatNames ?? []);
     const weapon = l20.items.find(i => i.type === "weapon");
@@ -304,13 +304,12 @@ export const B1_SCENARIOS = [
 
   {
     id: "b1/npc-and-gc-console",
-    description: "NPC sheets (480px) & GC Console (300px sidebar + 720px popout with combat-12 + consoleView switch)",
+    description: "NPC sheets (480px) & the GC Console's Combat section (300px sidebar + 720px window, combat-12)",
     async setup(page) {
       await page.evaluate(async () => {
         const { BrowserCollection, installBrowserShim } = await import("/tools/bench-browser/b1-shim.mjs");
         const shim = await installBrowserShim();
         const { enhanceTooltips } = await import("/module/apps/ui-tooltips.mjs");
-        const { GCConsole } = await import("/module/apps/gc/console.mjs");
         const fx = await (await fetch("/lab/fixtures.json")).json();
 
         globalThis.game.actors.clear();
@@ -352,7 +351,7 @@ export const B1_SCENARIOS = [
         }
 
         globalThis.__b1Data = fx;
-        globalThis.__b1Mods = { enhanceTooltips, GCConsole };
+        globalThis.__b1Mods = { enhanceTooltips };
       });
     },
     async prepareIteration(page) {
@@ -375,7 +374,7 @@ export const B1_SCENARIOS = [
       await page.evaluate(async () => {
         const stage = document.getElementById("sc2-b1-stage");
         const fx = globalThis.__b1Data;
-        const { enhanceTooltips, GCConsole } = globalThis.__b1Mods;
+        const { enhanceTooltips } = globalThis.__b1Mods;
 
         const npcSpec = document.createElement("form");
         npcSpec.className = "application spycraft2 sheet actor npc themed theme-dark play-mode";
@@ -384,49 +383,28 @@ export const B1_SCENARIOS = [
         stage.replaceChildren(npcSpec);
         enhanceTooltips(npcSpec);
 
-        const gcSidebar = new GCConsole({
-          id: "b1-gc-sidebar",
-          classes: ["spycraft2", "gc-console"],
-          position: { width: 300 }
-        });
-        const gcPopout = new GCConsole({
-          id: "b1-gc-popout",
-          classes: ["spycraft2", "gc-console"],
-          position: { width: 720 }
-        });
-        gcPopout.isPopout = true;
-        globalThis.__b1GcSidebar = gcSidebar;
-        globalThis.__b1GcPopout = gcPopout;
-        globalThis.game.spycraft2.gc.console = gcPopout;
-
-        await gcSidebar.render({ force: true });
-        await gcPopout.render({ force: true });
+        // The Combat section Play draws (the console's frame is the new console's; the fight block is this one).
+        for (const [id, width] of [
+          ["b1-gc-sidebar", 300],
+          ["b1-gc-popout", 720]
+        ]) {
+          const gc = document.createElement("section");
+          gc.id = id;
+          gc.className = "application spycraft2 gc-console gc-missions themed theme-dark";
+          gc.style.width = `${width}px`;
+          gc.innerHTML = `<section class="window-content"><section class="gc-console-body">${fx.gcHtml}</section></section>`;
+          stage.append(gc);
+          enhanceTooltips(gc);
+        }
       });
       await afterPaintInPage(page);
-
       const switchedViews = [];
-      for (const viewId of ["prep", "wrap", "play"]) {
-        const btn = page.locator(`#b1-gc-popout [data-action="consoleView"][data-view="${viewId}"]`).first();
-        const coords = await resolveBoxCenter(btn);
-        await trustedClick(page, coords);
-        await page.waitForFunction(
-          expected =>
-            document.querySelector('#b1-gc-popout [data-action="consoleView"][aria-pressed="true"]')?.dataset.view ===
-            expected,
-          viewId,
-          { timeout: 5000 }
-        );
-        await afterPaintInPage(page);
-        switchedViews.push(viewId);
-      }
 
       return page.evaluate(
         switched => ({
           panels: document.querySelectorAll("#sc2-b1-stage .application").length,
           combatants: document.querySelectorAll("#sc2-b1-stage .gc-console .gc-combat-rows li").length,
-          activeView:
-            document.querySelector('#b1-gc-popout [data-action="consoleView"][aria-pressed="true"]')?.dataset.view ??
-            "",
+          activeView: "play",
           switchedViews: switched
         }),
         switchedViews

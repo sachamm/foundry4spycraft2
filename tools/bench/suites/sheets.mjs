@@ -138,7 +138,7 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
         const outs = [
           ...AGENT_PART_TEMPLATES.map(([, p]) => env.render(p, agentCtx, { root: agentCtx })),
           env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", npcCtx, { root: npcCtx }),
-          env.render("systems/spycraft2/templates/apps/gc-console.hbs", consoleCtx, { root: consoleCtx })
+          env.render("systems/spycraft2/templates/apps/gc-console-combat.hbs", consoleCtx, { root: consoleCtx })
         ];
         const bytes = outs.reduce((sum, html) => sum + Buffer.byteLength(html, "utf8"), 0);
         return { bytes, hash: hashHtml(outs) };
@@ -167,7 +167,7 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
         prepWorld();
         return { ctx: consoleContext(), env: createEnvironment() };
       },
-      (env, ctx) => env.render("systems/spycraft2/templates/apps/gc-console.hbs", ctx, { root: ctx })
+      (env, ctx) => env.render("systems/spycraft2/templates/apps/gc-console-combat.hbs", ctx, { root: ctx })
     )
   ];
 }
