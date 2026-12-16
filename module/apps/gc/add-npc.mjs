@@ -465,7 +465,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
         ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: missionEpoch() } }
         : {}),
       // Its Faced state in the story scene goes too (only while it still reads Faced there).
-      ...(newlyFaced.length ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced } } : {}),
+      ...(newlyFaced.length ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: missionEpoch() } } : {}),
       placedTokens: {
         scene: scene.id,
         ids: tokens.map(token => token.id),
