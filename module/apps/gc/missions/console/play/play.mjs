@@ -396,6 +396,19 @@ export async function goToNextStoryScene({ storySceneId = null } = {}) {
   return openNextStoryScene({ storySceneId });
 }
 
+/**
+ * The map menu's "Go to … here…" (O's `setGoToStoryScene`, called as `fn({ missionId, storySceneId, sceneId })`):
+ * opens Next story scene with that story scene chosen, only while that mission is the one in play (story scene ids
+ * are unique only within a mission).
+ */
+export function goToStorySceneFromMap({ missionId = null, storySceneId = null } = {}) {
+  const inPlay = game.settings.get("spycraft2", "mission")?.missionId ?? null;
+  const record = getMission();
+  if (!missionId || missionId !== inPlay || missionState(record) !== "active")
+    return refuse(loc`That map belongs to a mission that is not in play.`);
+  return goToNextStoryScene({ storySceneId });
+}
+
 /** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
 async function goOnToNextStoryScene() {
   await flushWrites();
