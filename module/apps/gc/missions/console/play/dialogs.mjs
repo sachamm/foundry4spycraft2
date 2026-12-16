@@ -316,9 +316,11 @@ export async function openAllAtStake({ rowsHtml, setRowState, title = null, intr
             };
         const focus = option.closest("[data-row]")?.dataset.row;
         await setRowState(change);
+        // Drawn first, then the body looked up: a redraw that finished meanwhile has replaced the old one.
+        const html = await draw();
         const body = root.querySelector(".gc-all-stake");
         if (!body) return;
-        body.outerHTML = await draw();
+        body.outerHTML = html;
         roveTabStops(root);
         // Back to the row pressed: its chosen state, else its first button (Count here).
         const row = root.querySelector(`[data-row="${CSS.escape(focus ?? "")}"]`);

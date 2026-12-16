@@ -151,10 +151,18 @@ function notPlaced(record, scene) {
       ].filter(Boolean)
     )
   );
-  return (scene?.antagonists ?? [])
-    .map(listing => (record.antagonists ?? []).find(entry => (entry.key ?? entry.id) === listing?.key))
-    .filter(entry => entry?.uuid && !placed.has(entry.uuid) && !placed.has(String(entry.uuid).split(".").pop()))
-    .map(entry => entry.name || loc`Antagonist`);
+  return (
+    (scene?.antagonists ?? [])
+      .map(listing => (record.antagonists ?? []).find(entry => (entry.key ?? entry.id) === listing?.key))
+      // A bare actor id counts only for a world actor's row: an unlinked token's own row needs that token.
+      .filter(
+        entry =>
+          entry?.uuid &&
+          !placed.has(entry.uuid) &&
+          (String(entry.uuid).startsWith("Scene.") || !placed.has(String(entry.uuid).split(".").pop()))
+      )
+      .map(entry => entry.name || loc`Antagonist`)
+  );
 }
 
 /** The Intel Phase's briefing and handouts, as rows. */

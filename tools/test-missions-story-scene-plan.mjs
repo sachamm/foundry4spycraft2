@@ -477,7 +477,7 @@ test("Undo refuses after an End and Resume, and after the ended story scene was 
   assert.ok(undoNextStorySceneChanges(now, { undo: note.undo }));
   const resumed = structuredClone(now);
   resumed.record.storyScenes.a3.played.closed = true;
-  assert.throws(() => undoNextStorySceneChanges(resumed, { undo: note.undo }), /ended and resumed since/);
+  assert.throws(() => undoNextStorySceneChanges(resumed, { undo: note.undo }), /ended since/);
   const corrected = structuredClone(now);
   corrected.record.storyScenes.a2.played.rows = { o1: "done" };
   assert.throws(() => undoNextStorySceneChanges(corrected, { undo: note.undo }), /was changed since/);

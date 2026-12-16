@@ -416,14 +416,13 @@ export function undoNextStorySceneChanges(current, args = {}) {
     throw new Refusal(loc`That story scene was played again since, so that note can no longer be taken back.`);
   if (!record || storySceneInPlay(record, current.sceneState) !== undo.toId || !to?.played)
     throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
+  // Ended (and maybe resumed) since: End closed the new story scene and may have counted it, which this note does
+  // not hold. Said first, so the GC is never sent to Resume for nothing.
+  if (to.played.closed === true)
+    throw new Refusal(loc`The mission was ended since, so that Next story scene can no longer be taken back.`);
   if (missionState(record) !== "active")
     throw new Refusal(loc`${endedLine(record.name)} Resume it before taking back a Next story scene.`);
   if (current.fight) throw new Refusal(loc`A fight is on. End it before taking back a Next story scene.`);
-  // Ended and resumed since: End closed the new story scene and may have counted it, which this note does not hold.
-  if (to.played.closed === true)
-    throw new Refusal(
-      loc`The mission was ended and resumed since, so that Next story scene can no longer be taken back.`
-    );
   // The GC wrote down what happened in the new story scene: taking it back would lose those words.
   if (typeof to.played.note === "string" && to.played.note)
     throw new Refusal(
