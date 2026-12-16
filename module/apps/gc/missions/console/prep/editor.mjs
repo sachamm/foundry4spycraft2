@@ -698,7 +698,11 @@ function editorClass() {
         if (isWorldMissionJournal(page.parent)) {
           if (await showToPlayers(page)) shown += 1;
         } else if (!page.pack && page.parent && !page.parent.pack) {
-          await game.journal.constructor.show(page, { force: true });
+          // Readable from now on: the page's own default becomes Observer (only this page; its siblings and their
+          // inheritance are left as they are), then it is opened on the players' screens.
+          const observer = CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER;
+          if (!(Number(page.ownership?.default) >= observer)) await page.update({ "ownership.default": observer });
+          await game.journal.constructor.show(page, { force: false });
           shown += 1;
         }
       }

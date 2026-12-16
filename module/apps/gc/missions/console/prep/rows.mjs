@@ -410,6 +410,9 @@ function restoreRow(current, { list, row, at = null, listings = {} } = {}) {
     key = rowKey(row);
   if (rows.some(candidate => rowKey(candidate) === key))
     throw new Refusal(loc`That row is already back in the mission.`);
+  // One exposure objective of each kind: one added again since the removal stands, and Undo changes nothing.
+  if (list === "exposure" && rows.some(candidate => candidate?.id === row.id))
+    throw new Refusal(loc`That exposure objective is already in the mission again.`);
   rows.splice(Number.isSafeInteger(at) && at >= 0 && at <= rows.length ? at : rows.length, 0, row);
   const patch = { [list]: rows },
     inScene = REMOVABLE[list];

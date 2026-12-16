@@ -123,6 +123,14 @@ test("a complication of each kind joins its own list", () => {
     () => apply("addComplication", { kind: "exposure", key: "k9", id: "honor" }, resulted),
     /already has a result in play/
   );
+  // Removed, added again, then Undo: the one added again stands (one of each).
+  const removal = apply("removeRow", { list: "exposure", key: "k6" }, record);
+  const again = after(
+    "addComplication",
+    { kind: "exposure", key: "k10", id: "honor" },
+    { ...record, ...removal.record }
+  );
+  assert.throws(() => apply("restoreRow", removal.result, again), /already in the mission again/);
   record = after("addComplication", { kind: "bundle", key: "k7", name: "", caliber: 9, count: 0 }, record);
   assert.deepEqual(record.bundle.at(-1), { key: "k7", name: "Gear pick", caliber: 1, count: 1 });
   record = after("addComplication", { kind: "other", key: "k8", name: "Rain", xp: "15" }, record);
