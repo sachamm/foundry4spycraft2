@@ -415,6 +415,10 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // GC Console plan 4.3: with a story scene being played, an NPC that walks into the fight is Faced there (the scene
   // gives the reward), so recording it does not pre-set "met". Dark until the switch-over.
   const foughtIn = missionsNextEnabled() && fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
+  // The mission run the placing happened in: if another starts while the XP question is open, nothing is recorded
+  // or marked in it, and Undo names this run.
+  const placedInRun = missionEpoch(),
+    sameRun = () => missionEpoch() === placedInRun;
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
   const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
   let notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
@@ -428,7 +432,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
   if (
     (mission.name || mission.active) &&
     !antagonistRecorded(actor) &&
-    (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)]))
+    (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)])) &&
+    sameRun()
   ) {
     // An NPC that walks straight into a fight has been faced.
     recorded = await recordAntagonist(actor, { encountered: joined && !foughtIn });
@@ -445,7 +450,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
   const wasOpen = !recorded && joined && rowAtFirst && !rowAtFirst.encountered ? rowAtFirst : null;
   // What this placing newly Faces in the story scene, for its Undo: only the keys that turned Faced since.
   let newlyFaced = [];
-  if (joined) {
+  if (joined && sameRun()) {
     const viaScene = foughtIn
       ? await Promise.resolve(
           recorded ? fightHandoff.added([actor], foughtIn) : fightHandoff.faced?.([actor], foughtIn)
@@ -467,14 +472,14 @@ export async function addNpcToScene({ uuid = null } = {}) {
     [],
     {
       // The antagonist row this placing recorded goes too; a row that was there before stays.
-      ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: missionEpoch() } } : {}),
+      ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: placedInRun } } : {}),
       // A row that was there before stays, but loses the faced mark this placing gave it.
       // Only when no story scene took the encounter: there, its Faced state below is what Undo takes back.
       ...(wasOpen && !newlyFaced.length && antagonistRowFor(actor)?.encountered
-        ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: missionEpoch() } }
+        ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: placedInRun } }
         : {}),
       // Its Faced state in the story scene goes too (only while it still reads Faced there).
-      ...(newlyFaced.length ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: missionEpoch() } } : {}),
+      ...(newlyFaced.length ? { storyFaced: { sceneId: foughtIn, keys: newlyFaced, period: placedInRun } } : {}),
       placedTokens: {
         scene: scene.id,
         ids: tokens.map(token => token.id),

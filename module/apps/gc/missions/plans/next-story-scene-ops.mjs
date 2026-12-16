@@ -184,10 +184,15 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
   // (the start refuses if the counters moved after they were read); any other newer period is not claimed.
   let periodAfter = null;
   const now = periods();
-  if ((now.scene ?? null) === (before?.scene ?? null)) {
+  const unmoved = () => (periods().scene ?? null) === (before?.scene ?? null);
+  if (unmoved()) {
     await tools.patchPending({ notes: { ...(pending?.notes ?? {}), periodStarting: true } });
-    await startUsagePeriod("scene");
-    periodAfter = periods().scene ?? null;
+    // Checked again after that write: another GC may have started a period meanwhile, and that one is not ours.
+    if (unmoved()) {
+      await startUsagePeriod("scene");
+      periodAfter = periods().scene ?? null;
+    } else
+      await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), periodStarting: false } });
   } else if (
     pending?.notes?.periodStarting &&
     Number.isSafeInteger(before?.sceneSequence) &&
