@@ -338,6 +338,36 @@ const planText = scene =>
       .sort(([a], [b]) => a.localeCompare(b))
   );
 
+/**
+ * The map each unplayed story scene would offer (its first linked map that exists) as digest lines: renaming or
+ * deleting that map under the open dialog changes what the GC confirmed. `nameOf(id)` is the map's name, or null.
+ */
+export function offeredMapLines(record, nameOf) {
+  return Object.entries(record?.storyScenes ?? {})
+    .filter(([, scene]) => scene && !scene.played)
+    .map(([id, scene]) => {
+      const map = (scene.maps ?? []).find(mapId => nameOf(mapId) != null);
+      return `map=${id}:${map ?? ""}:${map ? nameOf(map) : ""}`;
+    })
+    .sort();
+}
+
+/**
+ * A scripted dramatic story scene begun while another GC started a newer scene period: that period keeps its own
+ * scene state, so when it is not dramatic, the story scene did not run dramatic and its reward flag is cleared.
+ * The record patch, or null when nothing changes.
+ */
+export function droppedDramaticChanges(record, storySceneId, nowDramatic) {
+  const scene = record?.storyScenes?.[storySceneId];
+  if (nowDramatic || !scene?.played?.ranDramatic) return null;
+  return {
+    storyScenes: {
+      ...record.storyScenes,
+      [storySceneId]: { ...scene, played: { ...scene.played, ranDramatic: false } }
+    }
+  };
+}
+
 /** Two `played` records with the same count, marks, row states, dramatic run and marks set by other means. */
 function samePlayed(a, b) {
   if (!a || !b) return a === b;

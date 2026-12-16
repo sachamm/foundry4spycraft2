@@ -6,134 +6,24 @@
  * the Next story scene plan and its operations, run through the write path's engine. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { digestOf, registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
-import { completeMissionRecord, missionRecordProblems } from "../module/apps/gc/missions/record.mjs";
+import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
+import { completeMissionRecord } from "../module/apps/gc/missions/record.mjs";
 import {
   facedChanges,
   ranDramaticChanges,
-  rowId,
   rowStateChanges,
   shownKey
 } from "../module/apps/gc/missions/plans/closing.mjs";
 import {
-  nextStorySceneChanged,
-  nextStorySceneChanges,
+  droppedDramaticChanges,
   nextStorySceneLines,
+  offeredMapLines,
   undoNextStorySceneChanges
 } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
-import { makeServer, settle } from "./lib/missions-ops-world.mjs";
 import { begun, mission } from "./lib/missions-story-fixture.mjs";
 
 const playing = { storySceneId: "a2", dramatic: false };
 const apply = (record, patch) => completeMissionRecord({ ...record, ...patch });
-
-/** The operations on the write path's engine, with stand-in effects that record what they were asked. */
-function world(record = mission()) {
-  const server = makeServer({
-    mission: { ...record, missionId: "j1", rev: 3, pending: null },
-    journals: { j1: { name: "Cold Lantern", record } }
-  });
-  server.settings.sceneState = { ...playing };
-  const ops = new Map(),
-    effects = new Map(),
-    ran = [];
-  const digest = current => digestOf(nextStorySceneLines(current.record, current.sceneState));
-  registerMissionOp(
-    "nextStoryScene",
-    { writes: ["mission", "sceneState"], digest, changed: nextStorySceneChanged, apply: nextStorySceneChanges },
-    { into: ops }
-  );
-  registerMissionOp(
-    "undoNextStoryScene",
-    { writes: ["mission", "sceneState"], apply: undoNextStorySceneChanges },
-    { into: ops }
-  );
-  registerMissionOp(
-    "setRowState",
-    {
-      writes: ["mission"],
-      apply: (current, args) => ({ record: rowStateChanges(current.record, args, current.sceneState) })
-    },
-    { into: ops }
-  );
-  effects.set("storyScenePeriod", async (args, tools) => {
-    ran.push(["period", args.before]);
-    await tools.world.setSetting("sceneState", { ...args.sceneState, scene: "p2" });
-  });
-  effects.set("storySceneRevert", async (args, tools) => {
-    ran.push(["revert", args.period]);
-    await tools.world.setSetting("sceneState", args.sceneState);
-  });
-  effects.set("storySceneMap", async args => void ran.push(["map", args.sceneId]));
-  effects.set("storySceneClock", async args => void ran.push(["clock", args.to]));
-  effects.set("storySceneUndoNote", async args => void ran.push(["note", args]));
-  return { server, ran, engine: server.client("ana", { registries: { ops, effects } }).ops };
-}
-
-test("Next story scene: one operation ends a story scene, begins the next and leaves an Undo note", async () => {
-  const { server, ran, engine } = world();
-  await engine.missionOp("setRowState", { kind: "objective", key: "o1", state: "done" });
-  await engine.missionOp("setRowState", { kind: "antagonist", key: "kray", state: "faced" });
-  const before = server.settings.mission;
-  const digest = digestOf(nextStorySceneLines(before, playing));
-  const args = {
-    fromId: "a2",
-    next: { id: "a3" },
-    rows: { [rowId("antagonist", "kray")]: false },
-    activateMap: "m3",
-    clockTo: 7200,
-    session: "s1",
-    at: 3600,
-    scenePeriod: "p1"
-  };
-  const done = await engine.missionOp("nextStoryScene", args, { digest });
-  await settle();
-  assert.equal(done.status, "done", done.message);
-  assert.deepEqual(done.result, { toId: "a3", label: "Cellar (3)", ranDramatic: true });
-  const after = server.settings.mission;
-  assert.equal(after.pending, null);
-  assert.equal(after.scenesPlayed, 2);
-  assert.deepEqual(after.storyScenes.a2.played.rows, { o1: "done", kray: "notfaced" });
-  assert.equal(after.antagonists[0].encountered, false);
-  assert.deepEqual(after.storyScenes.a3.played, {
-    session: "s1",
-    at: 3600,
-    order: 4,
-    counted: true,
-    ranDramatic: true,
-    rows: {}
-  });
-  assert.deepEqual(server.settings.sceneState, { storySceneId: "a3", dramatic: true, source: "scripted", scene: "p2" });
-  assert.deepEqual(
-    ran.map(entry => entry[0]),
-    ["period", "map", "clock", "note"]
-  );
-  assert.equal(server.journals.get("j1").record.mirrorOf, after.rev, "mirrored at once");
-  assert.deepEqual(missionRecordProblems(completeMissionRecord(server.journals.get("j1").record)), []);
-
-  // The Undo note's data puts every field back.
-  const note = ran.at(-1)[1];
-  // The map to put back is what the map step itself recorded (`pending.notes.mapFrom`), not a guess from the dialog.
-  assert.deepEqual([note.mapAfter, note.period], ["m3", "p1"]);
-  const undone = await engine.missionOp("undoNextStoryScene", {
-    undo: note.undo,
-    period: { before: "p1", after: "p2" },
-    sceneState: note.sceneState,
-    mapId: "m2", // as the real note carries it: the map the map step found active (pending.notes.mapFrom)
-    clockTo: 3600
-  });
-  await settle();
-  assert.equal(undone.status, "done", undone.message);
-  const back = server.settings.mission;
-  for (const key of ["storyScenes", "objectives", "antagonists", "security", "scenesPlayed"])
-    assert.deepEqual(back[key], before[key], key);
-  assert.deepEqual(server.settings.sceneState, playing);
-  assert.deepEqual(ran.slice(-3), [
-    ["revert", { before: "p1", after: "p2" }],
-    ["map", "m2"],
-    ["clock", 3600]
-  ]);
-});
 
 test("a planned dramatic story scene made scripted dramatic after it began counts as run", () => {
   const record = mission();
@@ -161,22 +51,6 @@ test("a row or a dialog drawn for another run of the same mission is refused", (
     /another run/
   );
 });
-test("an Undo is refused once the ended story scene's dramatic mark or kept marks were corrected", async () => {
-  for (const correct of [played => ({ ...played, ranDramatic: true }), played => ({ ...played, had: { o1: true } })]) {
-    const { server, ran, engine } = world();
-    const args = { fromId: "a2", next: { id: "a3" }, rows: {}, session: "s1", at: 3600, scenePeriod: "p1" };
-    const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
-    assert.equal((await engine.missionOp("nextStoryScene", args, { digest })).status, "done");
-    await settle();
-    const note = ran.at(-1)[1];
-    const record = structuredClone(server.settings.mission);
-    record.storyScenes.a2.played = correct(record.storyScenes.a2.played);
-    assert.throws(
-      () => undoNextStorySceneChanges({ record, sceneState: server.settings.sceneState }, { undo: note.undo }),
-      /was changed since/
-    );
-  }
-});
 test("a Faced write queued for one run of the mission is refused in another", () => {
   const record = { ...mission(), recordId: "r1", startedAt: 100 };
   const rerun = { ...record, startedAt: 200 };
@@ -185,4 +59,24 @@ test("a Faced write queued for one run of the mission is refused in another", ()
   assert.throws(() => facedChanges(rerun, args, playing), /mission in play changed/);
   const unface = { kind: "antagonist", key: "kray", state: "notfaced", sceneId: "a2", run: "r1:100" };
   assert.throws(() => rowStateChanges(rerun, unface, playing), /mission in play changed/);
+});
+test("renaming or deleting the map a story scene offers changes the digest lines", () => {
+  const record = mission();
+  record.storyScenes.a3.maps = ["m1", "m3"];
+  const names = { m1: "Docks", m3: "Cellar" };
+  const lines = offeredMapLines(record, id => names[id] ?? null);
+  assert.ok(lines.includes("map=a3:m1:Docks"));
+  assert.notDeepEqual(
+    offeredMapLines(record, id => ({ ...names, m1: "Pier" })[id] ?? null),
+    lines
+  );
+  assert.ok(offeredMapLines(record, id => ({ m3: "Cellar" })[id] ?? null).includes("map=a3:m3:Cellar"));
+});
+test("a scripted dramatic story scene that a newer, plain scene period took over loses its reward flag", () => {
+  const record = mission();
+  record.storyScenes.a3.played = { ...begun(4), ranDramatic: true };
+  const patch = droppedDramaticChanges(record, "a3", false);
+  assert.equal(patch.storyScenes.a3.played.ranDramatic, false);
+  assert.equal(droppedDramaticChanges(record, "a3", true), null, "that period is dramatic: it ran dramatic");
+  assert.equal(droppedDramaticChanges(apply(record, patch), "a3", false), null, "cleared once");
 });

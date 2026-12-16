@@ -59,6 +59,8 @@ import {
   clockStepPlan,
   refundReceipt,
   nextStorySceneLines,
+  droppedDramaticChanges,
+  offeredMapLines,
   undoNextStorySceneChanges
 } from "./next-story-scene.mjs";
 
@@ -95,7 +97,8 @@ export const nextStorySceneDigest = (record, sceneState) =>
   digestOf([
     ...nextStorySceneLines(record, sceneState),
     `season=${JSON.stringify(getCampaign().qualities ?? [])}`,
-    `carrying=${[...carryingDamage()].sort().join("|")}`
+    `carrying=${[...carryingDamage()].sort().join("|")}`,
+    ...offeredMapLines(record, id => game.scenes?.get(id)?.name ?? null)
   ]);
 
 /** The scene usage period as an operation's arguments carry it. */
@@ -238,7 +241,16 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
   )
     periodAfter = now.scene ?? null;
   // A newer period someone else started keeps its own scene state (its dramatic scene, its DC boosts); it only
-  // learns which story scene is being played, so Play follows the record this operation already wrote.
+  // learns which story scene is being played, so Play follows the record this operation already wrote. A scripted
+  // dramatic story scene that so did not run dramatic loses its reward flag (converges: cleared once).
+  if (periodAfter === null && sceneState?.dramatic) {
+    const dropped = droppedDramaticChanges(
+      tools.read().inPlayRecord,
+      sceneState.storySceneId,
+      getSceneState().dramatic === true
+    );
+    if (dropped) await tools.writeRecord(dropped);
+  }
   await tools.world.setSetting(
     "sceneState",
     periodAfter !== null
