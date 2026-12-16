@@ -9,6 +9,8 @@
   align-items: center;
   vertical-align: middle;
   width: auto;
+  /* As wide as the field it turns into, so nothing beside it moves while a press is still down. */
+  min-width: 8ch;
   min-height: var(--sc2-control-compact);
   padding: 0 2px;
   border: 1px solid transparent;
@@ -40,6 +42,7 @@
   width: 8ch;
   height: auto;
   font: inherit;
+  font-weight: 700;
 }
 
 /* A figure still being saved takes no new edit until the write settles. */

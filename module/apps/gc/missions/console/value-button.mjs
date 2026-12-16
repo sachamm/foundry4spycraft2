@@ -210,6 +210,9 @@ function setField(wrap, value) {
  * element `wireValueButtons` was given, which outlives a redraw of the view, so no control in that root takes a click
  * meanwhile; `aria-busy` shows it on the control, "Saving…" on the others. A write that fails is reported as the system reports any: a refusal as a warning, a fault rethrown to the error notice (`error-notices.mjs`).
  */
+const generations = new WeakMap();
+const latest = (busy, scope, name, generation) => generations.get(busy)?.get(busyKey(scope, name)) === generation;
+
 function track(busy, name, scope, wrap, from, run, root) {
   const key = busyKey(scope, name);
   wrap?.setAttribute("aria-busy", "true");
@@ -219,7 +222,12 @@ function track(busy, name, scope, wrap, from, run, root) {
   from.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write, name, scope } }));
   busy.set(key, write);
   showSaving(root, busy);
-  run().then(release.resolve, release.reject);
+  // Each write of a figure has its number: a redraw left over from an older write (drawn a task later) sees a newer one
+  // and draws nothing, so it never puts an old figure or hidden input back.
+  const generation = (generations.get(busy)?.get(key) ?? 0) + 1;
+  if (!generations.has(busy)) generations.set(busy, new Map());
+  generations.get(busy).set(key, generation);
+  run(generation).then(release.resolve, release.reject);
   // The write ends its busy state on whatever control shows the figure then.
   const idle = () => {
     if (busy.get(key) !== write) return;
@@ -366,9 +374,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
       if (refocus) button.focus();
       return;
     }
-    track(busy, name, scope, wrap, field, () => commit(value, refocus), root);
+    track(busy, name, scope, wrap, field, generation => commit(value, refocus, generation), root);
   };
-  const commit = async (value, refocus) => {
+  const commit = async (value, refocus, generation) => {
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
     // After Enter it takes the focus at once, so a Ctrl+Enter pressed during the save still reaches the dialog.
     if (field.isConnected) field.replaceWith(button);
@@ -397,6 +405,7 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
     // the one a redraw of the view put in its place meanwhile. The focus comes back only if it is still here (or
     // nowhere); focus already on the new control (Tab to its Clear) stays where it is.
     const show = () => {
+      if (!latest(busy, scope, name, generation)) return;
       const shown = showSaved(root, wrap, name, scope, value, busy);
       const active = shown?.ownerDocument.activeElement;
       if (refocus && !shown?.parentElement?.contains(active) && focusFree(wrap, shown)) shown?.focus();
@@ -448,18 +457,30 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
   if (!first) return;
   // The figures being saved, by scope and name (to the write): kept here on the root, which outlives the view's redraws.
   const busy = new Map();
-  root.addEventListener("click", event => {
+  root.addEventListener("click", async event => {
     const { onSet, onClear, min } = wired.get(root);
-    const button = event.target?.closest?.("[data-value-button], [data-value-clear]");
+    let button = event.target?.closest?.("[data-value-button], [data-value-clear]");
     if (!button || !root.contains(button)) return;
     event.preventDefault();
     event.stopPropagation();
+    let wrap = button.closest(".gc-value-wrap");
+    const name = button.dataset.name,
+      scope = wrap?.dataset?.valueScope ?? "";
+    // Activated with no mousedown first (a script, assistive technology): another figure still open has not been left
+    // yet. It is left now (its blur keeps it) and its save waited for, so this click comes after it, as with a mouse.
+    const other = [...root.querySelectorAll(".gc-value-field")].find(open => !wrap?.contains(open));
+    if (other) {
+      other.blur();
+      await Promise.allSettled([...busy.values()]);
+      wrap = controlNow(root, wrap, name, scope);
+      button = wrap?.querySelector(
+        button.hasAttribute("data-value-button") ? "[data-value-button]" : "[data-value-clear]"
+      );
+      if (!button) return;
+    }
     // The rule (accepted behaviour): while any figure in this root is saving, no figure and no Clear in it takes a
     // click; they show as disabled, "Saving…", until the save settles. Nothing is queued or opened later.
     if (busy.size) return;
-    const wrap = button.closest(".gc-value-wrap"),
-      name = button.dataset.name,
-      scope = wrap?.dataset?.valueScope ?? "";
     if (button.hasAttribute("data-value-button")) return void typeOver(button, { onSet, onClear, min }, busy, root);
     // Clear pressed while the figure is being typed over: what was typed goes, the figure clears. The field had the
     // focus (its mousedown was held back): the Clear takes it, so Ctrl+Enter still reaches a dialog during the write.

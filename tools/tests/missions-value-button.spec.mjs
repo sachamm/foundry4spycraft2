@@ -869,3 +869,55 @@ test("clicking from one figure to another opens the second once a quick save has
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "12", baseXp: "150" });
 });
+
+test("a Clear landing before an earlier save's redraw is not undone by that redraw", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  // Leave the field (its redraw waits a task), let the save settle, then Clear before that redraw runs.
+  await page.evaluate(async () => {
+    document.querySelector("input.gc-value-field").blur();
+    for (let i = 0; i < 50 && document.querySelector('[aria-busy="true"]'); i++) await Promise.resolve();
+    document.querySelector("button.gc-value-clear").click();
+  });
+  await page.waitForTimeout(100);
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
+  await expect(dialog.locator(".gc-value-set")).toHaveCount(0);
+});
+
+test("a figure activated with no mousedown while another is open waits for that save, then opens", async ({ page }) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  const openAtOnce = await page.evaluate(() => {
+    document.querySelector('button.gc-value[data-name="baseXp"]').click();
+    return Boolean(document.querySelector('[data-value-for="baseXp"] input.gc-value-field'));
+  });
+  expect(openAtOnce).toBe(false);
+  await expect(dialog.locator('[data-value-for="baseXp"] input.gc-value-field')).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 12],
+      ["set", "baseXp", 150]
+    ]);
+});
+
+test("a control beside the figure on its line does not move when the figure turns into its field", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false });
+  await page.evaluate(() => {
+    const line = document.querySelector("p.line");
+    line
+      .querySelector(".gc-value-wrap")
+      .insertAdjacentHTML("afterend", ' <input type="checkbox" name="tick" class="beside">');
+  });
+  const before = await dialog.locator("input.beside").boundingBox();
+  await dialog.locator("button.gc-value").click();
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  const after = await dialog.locator("input.beside").boundingBox();
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+});
