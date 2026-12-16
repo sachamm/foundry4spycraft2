@@ -107,7 +107,8 @@ async function runMissionUndo(message) {
   const note = message.flags?.[SYSTEM]?.missionUndo;
   if (!note || note.done) return null;
   if (!game.user?.isGM || !trustedUndo(message, note)) return refuse(loc`That note cannot be undone from here.`);
-  if (note.args?.period) {
+  // Only a period the step claimed is reverted; a step that claimed none is taken back without one.
+  if (note.args?.period?.after) {
     const { reason } = scenePeriodRevert(periods(), note.args.period);
     if (reason) return refuse(reason);
   }
@@ -225,6 +226,7 @@ registerMissionEffect("storySceneRevert", async ({ period, sceneState, undone = 
     const current = getSceneState();
     if (undone && current.storySceneId === undone)
       await tools.world.setSetting("sceneState", { ...current, storySceneId: sceneState?.storySceneId ?? null });
+    await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), reverted: true } });
     return;
   }
   await tools.world.setSetting("sceneState", sceneState ?? {});
@@ -300,7 +302,7 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null
     pending?.notes?.periodAfter != null && String(periods().scene ?? "") === String(pending.notes.periodAfter);
   if (!ours()) {
     const old = (gcDiceStatus().spendReceipts ?? []).find?.(r => r.sourceUuid === `missionDramatic:${stamp}`);
-    ui.notifications.warn(loc`Another scene has begun since, so the dramatic scene was not paid for now.`);
+    if (!old) ui.notifications.warn(loc`Another scene has begun since, so the dramatic scene was not paid for now.`);
     await tools.patchPending({
       notes: { ...(pending?.notes ?? {}), paid: old ? old.count : 0, paidSession: String(old?.session ?? "") }
     });
@@ -356,7 +358,7 @@ registerMissionEffect("storySceneRefund", async ({ amount, label, stamp, session
 });
 registerMissionEffect(
   "storySceneUndoNote",
-  async ({ label, undo, stamp, period, sceneState, mapId, mapAfter, clockAfter }, tools) => {
+  async ({ label, undo, stamp, period, sceneState, mapAfter, clockAfter }, tools) => {
     const pending = tools.read().setting.pending;
     if (pending?.notes?.undo) return;
     // Posted already, by a run that stopped before it could say so: that note is this step's.

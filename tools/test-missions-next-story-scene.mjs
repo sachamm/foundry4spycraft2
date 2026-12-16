@@ -83,7 +83,6 @@ test("Next story scene: one operation ends a story scene, begins the next and le
     next: { id: "a3" },
     rows: { [rowId("antagonist", "kray")]: false },
     activateMap: "m3",
-    mapBefore: "m2",
     clockTo: 7200,
     session: "s1",
     at: 3600,
@@ -116,12 +115,13 @@ test("Next story scene: one operation ends a story scene, begins the next and le
 
   // The Undo note's data puts every field back.
   const note = ran.at(-1)[1];
-  assert.deepEqual([note.mapId, note.period], ["m2", "p1"]);
+  // The map to put back is what the map step itself recorded (`pending.notes.mapFrom`), not a guess from the dialog.
+  assert.deepEqual([note.mapAfter, note.period], ["m3", "p1"]);
   const undone = await engine.missionOp("undoNextStoryScene", {
     undo: note.undo,
     period: { before: "p1", after: "p2" },
     sceneState: note.sceneState,
-    mapId: note.mapId,
+    mapId: "m2", // as the real note carries it: the map the map step found active (pending.notes.mapFrom)
     clockTo: 3600
   });
   await settle();
@@ -217,4 +217,9 @@ test("a row or a dialog drawn for another run of the same mission is refused", (
     /mission in play changed/
   );
   assert.notEqual(digestOf(nextStorySceneLines(rerun, playing)), digestOf(nextStorySceneLines(record, playing)));
+  // An Undo note from the first run is refused in the second.
+  assert.throws(
+    () => undoNextStorySceneChanges({ record: rerun, sceneState: playing }, { undo: { toId: "a2", run: "r1:100" } }),
+    /another run/
+  );
 });

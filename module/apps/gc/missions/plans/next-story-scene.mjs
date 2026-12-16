@@ -38,6 +38,7 @@ import {
   findRow,
   markOf,
   missionRows,
+  missionRun,
   storySceneInPlay,
   storySceneLabel,
   withEntry
@@ -172,8 +173,10 @@ export function nextStorySceneLines(record, sceneState) {
     ending ? `counted=${ending.counted !== false}:closed=${ending.closed === true}` : "",
     // What the dialog shows of the story scene ending: its name and what its dramatic reward line reads from.
     endingId
-      ? `${storySceneLabel(record, endingId)}:${record.storyScenes[endingId].kind}:${sceneState?.dramatic === true}:${sceneState?.source ?? ""}:${record.caliber ?? ""}:${record.baseXpOverride ?? ""}:${JSON.stringify(record.qualities ?? [])}`
+      ? `${storySceneLabel(record, endingId)}:${record.storyScenes[endingId].kind}:${sceneState?.dramatic === true}:${sceneState?.source ?? ""}`
       : "",
+    // What a planned dramatic story scene's reward line reads from, with or without a story scene ending.
+    `${record?.caliber ?? ""}:${record?.baseXpOverride ?? ""}:${JSON.stringify(record?.qualities ?? [])}`,
     ...(endingId
       ? // Everything the closing list shows of a row, so a change to its reward (a promotion, a mark) asks again.
         atStake(record, endingId)
@@ -226,7 +229,8 @@ export function nextStorySceneChanges(current, args = {}) {
     patch.scenesPlayed = (Number(record.scenesPlayed) || 0) + 1;
   }
   const scenes = { ...(patch.storyScenes ?? record.storyScenes ?? {}) };
-  undo = { ...undo, toId: null, created: false };
+  // The run of the mission: a copy or a later run keeps the same ids, and its Undo refuses this note.
+  undo = { ...undo, toId: null, created: false, run: missionRun(record) };
 
   let toId = args.next?.id ?? null;
   if (toId) {
@@ -295,7 +299,6 @@ export function nextStorySceneChanges(current, args = {}) {
             sceneState: current.sceneState ?? null,
             // What the map step moved from, so the note can put it back, and what map and clock moved to: Undo puts
             // back only what still stands as this step left it. The clock step itself notes what it moved from.
-            mapId: mapId ? (args.mapBefore ?? null) : null,
             mapAfter: mapId,
             clockAfter: clockTo
           }
@@ -346,6 +349,8 @@ export function undoNextStorySceneChanges(current, args = {}) {
     undo = args.undo ?? {};
   const scenes = { ...(record?.storyScenes ?? {}) };
   const to = scenes[undo.toId];
+  if (record && undo.run && undo.run !== missionRun(record))
+    throw new Refusal(loc`That note is from another run of the mission, so it can no longer be taken back.`);
   if (!record || storySceneInPlay(record, current.sceneState) !== undo.toId || !to?.played)
     throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
   if (missionState(record) !== "active")
