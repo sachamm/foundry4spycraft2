@@ -10,7 +10,8 @@ import {
   reviewGCDiceSettlement,
   withGCPeriodLock,
   recordGCHint,
-  reviewUndoGCDice
+  reviewUndoGCDice,
+  spendGCDiceOnce
 } from "../module/services/gc-dice.mjs";
 let settings = { usagePeriods: { session: "session1" }, gcActionDice: {} };
 globalThis.game = {
@@ -532,4 +533,40 @@ test("GC setup explains attendance, retains the entered count and does not offer
   } finally {
     Object.assign(globalThis, previous);
   }
+});
+
+test("a spend named for a step is charged once, however often the step runs", async () => {
+  settings = { usagePeriods: { session: "session1" }, gcActionDice: {} };
+  await initializeGCDice({ playersPresent: 4, caliber: 4 });
+  const first = await spendGCDiceOnce({ sourceUuid: "missionDramatic:a3:4", count: 4, reason: "Dramatic scene" });
+  assert.deepEqual(first, { sourceUuid: "missionDramatic:a3:4", count: 4, session: "session1", fresh: true });
+  assert.equal(gcDiceStatus().value, 8);
+  // A repair runs the step again: the receipt is found and nothing more is charged.
+  const again = await spendGCDiceOnce({ sourceUuid: "missionDramatic:a3:4", count: 4, reason: "Dramatic scene" });
+  assert.equal(again.fresh, false);
+  assert.equal(gcDiceStatus().value, 8);
+  // Another step pays again; a pool that cannot pay refuses.
+  await spendGCDiceOnce({ sourceUuid: "missionDramatic:a4:5", count: 4, reason: "Dramatic scene" });
+  assert.equal(gcDiceStatus().value, 4);
+  await assert.rejects(
+    spendGCDiceOnce({ sourceUuid: "missionDramatic:a5:6", count: 5, reason: "Dramatic scene" }),
+    /Not enough/
+  );
+  // A spend that belongs to an earlier session is refused by a pool of the next one, inside the pool's queue.
+  await assert.rejects(
+    spendGCDiceOnce({ sourceUuid: "missionDramatic:a6:7", count: 1, reason: "Dramatic scene", session: "session0" }),
+    /new session/
+  );
+  // So is one whose scene period has ended.
+  settings.usagePeriods = { ...settings.usagePeriods, scene: "s2" };
+  await assert.rejects(
+    spendGCDiceOnce({ sourceUuid: "missionDramatic:a6:8", count: 1, reason: "Dramatic scene", scene: "s1" }),
+    /Another scene/
+  );
+  // The receipts stay with the session's pool when it is set up again.
+  await initializeGCDice({ playersPresent: 4, caliber: 4, replaceExisting: true });
+  assert.equal(
+    (await spendGCDiceOnce({ sourceUuid: "missionDramatic:a3:4", count: 4, reason: "Dramatic scene" })).fresh,
+    false
+  );
 });

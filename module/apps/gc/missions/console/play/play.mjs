@@ -1,0 +1,497 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The Play view of the new GC Console (docs/design/gc-console.md 6.6 and 6.7; workstream M, #487): the story scene
+ * panel with At stake, Next story scene, and today's Play tools under them. Registered with the shell at load; the
+ * shell only runs while `spycraft2.missionsNext` is on.
+ *
+ * The tools under the panel (checks, the Combat section, GC dice, Dramatic Conflicts, the clock and the reference
+ * tables) are today's: their handlers and the Combat section's template come from the old console unchanged, so a
+ * fight runs exactly as it does today (6.8).
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { refuse } from "../../../../../error-notices.mjs";
+import { GCConsole, consoleContext } from "../../../console.mjs";
+import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar } from "../../../console-view.mjs";
+import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
+import { getMission, getSceneState, teamActors } from "../../../state.mjs";
+import { missionsNextEnabled } from "../../gate.mjs";
+import { missionOp } from "../../ops.mjs";
+import { countHereState, shownKey, storySceneInPlay } from "../../plans/closing.mjs";
+import { mapOffer } from "../../plans/next-story-scene.mjs";
+import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
+import { missionState } from "../../record.mjs";
+import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
+import { consoleFact, registerConsolePanel, registerConsoleView } from "../registry.mjs";
+import { flushWrites } from "../writes.mjs";
+import { allAtStake, playPanel } from "./play-view.mjs";
+import { openAllAtStake, openNextStoryScene } from "./dialogs.mjs";
+
+const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
+const COMBAT_TEMPLATE = "systems/spycraft2/templates/apps/gc-console-combat.hbs";
+const renderTemplate = (path, data) =>
+  (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
+const loadTemplates = paths => (foundry.applications.handlebars?.loadTemplates ?? globalThis.loadTemplates)(paths);
+const QUICKSTART = "https://github.com/sachamm/foundry4spycraft2/blob/main/docs/gc-quickstart.md";
+const word = key => game.i18n.localize(key);
+
+/** Today's console tools the Play view and a fight keep, by their action names (handlers in `../../../console.mjs`). */
+const TODAY = [
+  "requestCheck",
+  "directedCheck",
+  "addNpcToScene",
+  "spendDice",
+  "gcDice",
+  "dramaticOn",
+  "dramaticOff",
+  "doubleInitiative",
+  "startConflict",
+  "advanceConflict",
+  "manageConflict",
+  "clockStep",
+  "clockAdvance",
+  "clockDate",
+  "clockOpen",
+  "securityDevice",
+  "hazards",
+  "events",
+  "possessions",
+  "npcKnowledge",
+  "combatReference",
+  "openGlossary",
+  "showOpenRoll",
+  "narrateDoneRolls",
+  // The Combat section and a running fight.
+  "nextTurn",
+  "previousTurn",
+  "groupInitiative",
+  "surprise",
+  "fightAddSelected",
+  "fightEnd",
+  "fluidEvent",
+  "jointAction",
+  "mobAttack",
+  "openCombatant",
+  "triggerReadied",
+  "cardNextStep",
+  "actingAttack",
+  "actingClearCondition",
+  "actingClearError",
+  "actingDamageSave",
+  "actingDelay",
+  "actingOutcome",
+  "actingReady",
+  "actingSpend",
+  "actingSpendDice"
+];
+function todaysActions() {
+  const known = GCConsole.DEFAULT_OPTIONS.actions ?? {};
+  return Object.fromEntries(
+    TODAY.filter(name => typeof known[name] === "function").map(name => [
+      name,
+      (event, target, app) => known[name].call(app, event, target)
+    ])
+  );
+}
+
+/** The story scene being played, with the record it belongs to. */
+function playing(shell = null) {
+  const stored = shell ? shell.record : getMission();
+  const record = stored && ["active", "ended"].includes(missionState(stored)) ? stored : null,
+    sceneState = getSceneState(),
+    sceneId = record ? storySceneInPlay(record, sceneState) : null;
+  return { record, sceneState, sceneId, scene: sceneId ? record.storyScenes[sceneId] : null };
+}
+
+/** The story scene's first linked map that still exists. */
+function mapOf(scene) {
+  const map = (scene?.maps ?? []).map(id => game.scenes?.get(id)).find(Boolean);
+  return map ? { id: map.id, name: map.name, viewing: canvas?.scene?.id === map.id, active: !!map.active } : null;
+}
+
+/** Tokens on the map the GC is looking at: the team's agents, then NPCs grouped by name. */
+function tokensOnMap(record) {
+  const tokens = [...(canvas?.scene?.tokens ?? [])];
+  if (!canvas?.scene) return null;
+  const team = new Set(teamActors(record).map(actor => actor.id));
+  const groups = new Map();
+  let agents = 0;
+  for (const token of tokens) {
+    if (team.has(token.actorId)) {
+      agents += 1;
+      continue;
+    }
+    if (token.actor?.type !== "npc") continue;
+    const name = token.actor?.prototypeToken?.name || token.actor?.name || token.name;
+    const group = groups.get(name) ?? { name, count: 0, hidden: 0 };
+    group.count += 1;
+    if (token.hidden) group.hidden += 1;
+    groups.set(name, group);
+  }
+  return { agents, groups: [...groups.values()] };
+}
+
+/** Listed NPCs with an actor and no token on the map being viewed. */
+function notPlaced(record, scene) {
+  if (!canvas?.scene) return [];
+  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too, and
+  // so does the compendium entry a placed copy came from.
+  const placed = new Set(
+    [...(canvas.scene.tokens ?? [])].flatMap(token =>
+      [
+        token.actor?.uuid,
+        token.actorId,
+        token.actorId ? `Actor.${token.actorId}` : null,
+        // A compendium NPC placed by Add NPC is a world copy that keeps the compendium entry as its source.
+        token.actor?._stats?.compendiumSource,
+        token.baseActor?._stats?.compendiumSource
+      ].filter(Boolean)
+    )
+  );
+  return (scene?.antagonists ?? [])
+    .map(listing => (record.antagonists ?? []).find(entry => (entry.key ?? entry.id) === listing?.key))
+    .filter(entry => entry?.uuid && !placed.has(entry.uuid) && !placed.has(String(entry.uuid).split(".").pop()))
+    .map(entry => entry.name || loc`Antagonist`);
+}
+
+/** The Intel Phase's briefing and handouts, as rows. */
+function handoutsOf(scene) {
+  const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
+  const pages = [];
+  const notes = scene?.notesPageId ? journal?.pages?.get(scene.notesPageId) : null;
+  if (notes) pages.push(notes);
+  for (const uuid of scene?.handouts ?? []) {
+    const page = globalThis.fromUuidSync?.(uuid);
+    if (page) pages.push(page);
+  }
+  return pages.map(page => ({
+    id: page.uuid,
+    name: page.name,
+    empty: !String(page.text?.content ?? "").trim() && !page.src,
+    shown: shownLine(page)
+  }));
+}
+
+/** "shown to all" or "shown to Mara", from the page's ownership (plan 4.1); null while only the GC reads it. */
+function shownLine(page) {
+  const entry = page.parent;
+  if (!entry) return null;
+  const players = playerIds();
+  const row = shownPages(plainJournal(entry), { players }).find(shown => shown.id === page.id);
+  if (!row) return null;
+  if (row.all) return loc`shown to all`;
+  const names = row.users.map(id => game.users?.get(id)?.name).filter(Boolean);
+  return names.length ? loc`shown to ${names.join(", ")}` : null;
+}
+
+const labels = () => ({
+  panel: loc`Story scene`,
+  goToCampaign: loc`Go to Campaign`,
+  goThere: loc`Go there`,
+  notNow: loc`Not now`,
+  notes: loc`Notes`,
+  viewMap: loc`View`,
+  activate: loc`Activate for players`,
+  activateHint: loc`Shows this map to every player`,
+  onMap: loc`On the map:`,
+  open: loc`Open`,
+  show: loc`Show to players`,
+  openJournal: loc`Open journal`,
+  place: loc`Place on map…`,
+  countHere: loc`Count here`,
+  choose: loc`Choose what is at stake…`,
+  spend: loc`Spend…`,
+  endMission: loc`End mission…`,
+  goToWrapup: loc`Go to Wrap-up`,
+  resume: loc`Resume mission`,
+  beginSession: loc`Begin session…`,
+  ask: loc`Ask for a check`,
+  askHint: word("SPYCRAFT.Console.RequestCheckHint"),
+  directed: word("SPYCRAFT.Console.DirectedCheck"),
+  addNpc: loc`Add NPC to map`,
+  dice: loc`GC action dice`,
+  spendDice: loc`Spend dice…`,
+  adjustPool: word("SPYCRAFT.Console.AdjustPool"),
+  dramaticOn: word("SPYCRAFT.Template.AppsGcConsole.ScriptedDramaticSceneNoCost"),
+  dramaticOff: word("SPYCRAFT.Template.AppsGcConsole.ReturnToAStandardScene"),
+  doubleInitiative: word("SPYCRAFT.Template.AppsGcConsole.DoubleOpponentsInitiative"),
+  conflicts: word("SPYCRAFT.Template.AppsGcConsole.DramaticConflicts"),
+  startConflict: word("SPYCRAFT.Template.AppsGcConsole.Start"),
+  nextStep: word("SPYCRAFT.Template.AppsGcConsole.NextStep"),
+  manage: word("SPYCRAFT.Template.AppsGcConsole.Manage"),
+  securityDevice: word("SPYCRAFT.Template.AppsGcConsole.SecurityDevice"),
+  hazards: word("SPYCRAFT.Template.AppsGcConsole.HazardsNatureSFury"),
+  eventsRef: word("SPYCRAFT.Template.AppsGcConsole.Events"),
+  possessions: word("SPYCRAFT.Template.AppsGcConsole.RandomPossessions"),
+  npcKnowledge: word("SPYCRAFT.Template.AppsGcConsole.NpcKnowledge"),
+  combatReference: loc`Combat reference`,
+  glossary: word("SPYCRAFT.Console.Glossary")
+});
+
+/** At stake rows as HTML (the panel and the All at stake dialog draw them the same way). */
+export const stakeRowsHtml = (rows, readOnly = false, shownIn = null) =>
+  renderTemplate(`${TEMPLATES}/stake-rows.hbs`, {
+    rows,
+    readOnly: !!readOnly,
+    // The story scene these rows were drawn for: a press sends it, so a stale row never writes into a later one.
+    shownIn: shownIn ?? "",
+    countHere: loc`Count here`
+  });
+
+/** Today's Combat section as HTML, drawn by today's template from today's context. */
+async function combatSection(today) {
+  return renderTemplate(COMBAT_TEMPLATE, {
+    ...today,
+    hiddenSections: {},
+    sections: { ...today.sections, combat: { ...(today.sections?.combat ?? {}), open: !!today.combat } }
+  });
+}
+
+async function prepare(shell) {
+  const { record, sceneState, scene } = playing(shell);
+  const today = consoleContext();
+  const panel = playPanel(record, {
+    sceneState,
+    primary: shell.primary,
+    map: mapOf(scene),
+    onMap: record ? tokensOnMap(record) : null,
+    notPlaced: record && scene ? notPlaced(record, scene) : [],
+    handouts: scene?.kind === "intel" ? handoutsOf(scene) : [],
+    hasNotes: !!scene?.notesPageId
+  });
+  const running = (today.conflicts ?? []).filter(row => !row.winner).length;
+  // A map made active that another story scene lists (4.6); nothing shows during a fight.
+  // Only while the story scene it was offered under is still the one being played.
+  const offer =
+    !shell.fight && offered && offered.from === storySceneInPlay(record, sceneState)
+      ? mapOffer(record, sceneState, offered.mapId)
+      : null;
+  return {
+    ...panel,
+    inFight: !!shell.fight,
+    mapOffer: offer ? { ...offer, text: loc`This map is ${offer.label}` } : null,
+    lastLine: panel.last ?? null,
+    nextPrimary: shell.primary?.action === "nextStoryScene",
+    stakeHtml: panel.stake
+      ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, shownKey(record, panel.sceneId))
+      : "",
+    t: labels(),
+    // A fight's own block is the shell's panel; between fights the Combat section sits here, as today.
+    combatHtml: shell.fight ? "" : await combatSection(today),
+    diceNote: today.dice?.current ? String(today.dice.value) : loc`no session yet`,
+    spendKeys: today.shortcuts?.spendDice ?? "",
+    dramatic: !!today.scene?.dramatic,
+    conflicts: (today.conflicts ?? []).map(row => ({
+      id: row.id,
+      canAdvance: !!row.canAdvance,
+      line: `${row.name} (${row.type})`,
+      advanceLabel: loc`Next step: ${row.name}`,
+      manageLabel: loc`Manage ${row.name}`
+    })),
+    conflictsNote: running ? String(running) : loc`none`,
+    clock: today.clock ?? { steps: [] },
+    // Until the first mission is filed the last summary also offers the quickstart (5.3).
+    quickstart: consoleFact("guide", null)?.quickstart
+      ? { line: loc`First session?`, button: loc`Open quickstart`, href: QUICKSTART }
+      : null,
+    clockTitle: consoleFact("guide", null)?.quickstart
+      ? loc`Game clock, Reference and quickstart`
+      : loc`Game clock and Reference`,
+    open: openSections()
+  };
+}
+
+/**
+ * Which of Play's own sections (GC dice, conflicts, clock) the GC left open: kept per client in today's console
+ * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
+ */
+const SECTIONS_SETTING = "gcConsoleSections";
+const PLAY_SECTIONS = ["dice", "conflicts", "clock"];
+function storedSections() {
+  try {
+    return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};
+  } catch {
+    return {};
+  }
+}
+function openSections() {
+  const stored = storedSections();
+  return Object.fromEntries(PLAY_SECTIONS.map(key => [key, stored[`play:${key}`]?.open === true]));
+}
+function watchSections(element) {
+  for (const details of element.querySelectorAll?.("details.gc-section[data-section]") ?? []) {
+    const key = details.dataset.section;
+    if (!PLAY_SECTIONS.includes(key)) continue;
+    // Drawing an open section fires a toggle too: only a change from what was drawn is the GC's choice.
+    const drawn = details.open;
+    details.addEventListener("toggle", () => {
+      if (details.open === drawn && openSections()[key] === drawn) return;
+      game.settings.set("spycraft2", SECTIONS_SETTING, {
+        ...storedSections(),
+        [`play:${key}`]: { open: details.open }
+      });
+    });
+  }
+}
+
+/** The map most lately made active for the players, until the GC answers its line or another story scene begins. */
+let offered = null;
+
+/** One row's state, by the write path; a refusal is shown and the console redraws to the stored state. */
+async function setRowState({ kind, key, state, shownIn = null }) {
+  const result = await missionOp("setRowState", {
+    kind,
+    key,
+    state: state ?? countHereState(kind),
+    ...(shownIn ? { shownIn } : {})
+  });
+  return result.ok ? result : refuse(result.message ?? loc`That state could not be saved.`);
+}
+const splitRowId = id => {
+  const at = String(id ?? "").indexOf(":");
+  return at < 0 ? { kind: null, key: id } : { kind: id.slice(0, at), key: id.slice(at + 1) };
+};
+
+/** Open Next story scene (the filled button, Alt+Shift+N, the map menu, the map line). */
+export async function goToNextStoryScene({ storySceneId = null } = {}) {
+  await flushWrites();
+  return openNextStoryScene({ storySceneId });
+}
+
+registerConsoleView("play", {
+  template: `${TEMPLATES}/play.hbs`,
+  prepare,
+  actions: {
+    ...todaysActions(),
+    // Today's "Scripted dramatic scene", then the planned dramatic story scene being played is marked as run.
+    dramaticOn: async (event, target, app) => {
+      const known = GCConsole.DEFAULT_OPTIONS.actions?.dramaticOn;
+      await known?.call(app, event, target);
+      return noteScriptedDramatic();
+    },
+    nextStoryScene: () => goToNextStoryScene(),
+    goToWrapup: (event, target, app) => app.showView("wrapup"),
+    /** A state choice (the shell calls it with the row's group once the choice has settled). */
+    setRowState: (event, group, app, choice = {}) =>
+      setRowState({
+        ...splitRowId(choice.key ?? group?.dataset?.key),
+        state: choice.value ?? event?.target?.closest?.("[data-value]")?.dataset?.value,
+        shownIn: group?.dataset?.shownIn || null
+      }),
+    countHere: (event, target) =>
+      setRowState({ kind: target.dataset.kind, key: target.dataset.key, shownIn: target.dataset.shownIn || null }),
+    allAtStake: () =>
+      openAllAtStake({
+        rowsHtml: () => {
+          const { record, sceneId } = playing();
+          return stakeRowsHtml(
+            record ? allAtStake(record, sceneId) : [],
+            missionState(getMission()) !== "active",
+            shownKey(record, sceneId)
+          );
+        },
+        setRowState
+      }),
+    storySceneNotes: () => {
+      const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
+      const { scene } = playing();
+      const page = scene?.notesPageId ? journal?.pages?.get(scene.notesPageId) : null;
+      return page ? journal.sheet.render(true, { pageId: page.id }) : refuse(loc`That notes page is gone.`);
+    },
+    /** The handouts past the three the panel has room for are in the mission's journal. */
+    openMissionJournal: () => {
+      const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
+      return journal ? journal.sheet.render(true) : refuse(loc`The mission's journal is gone.`);
+    },
+    openHandout: async (event, target) => {
+      const page = await fromUuid(target.dataset.id);
+      return page ? page.parent.sheet.render(true, { pageId: page.id }) : refuse(loc`That page is gone.`);
+    },
+    showHandout: async (event, target, app) => {
+      const page = await fromUuid(target.dataset.id);
+      if (!page) return refuse(loc`That page is gone.`);
+      if (!(await showToPlayers(page))) return refuse(loc`That page could not be shown to the players.`);
+      // The row's "shown to" note is read from the page's ownership, which no mission write announces.
+      return app?.render?.();
+    },
+    goToMapStoryScene: async (event, target) => {
+      const storySceneId = target.dataset.id;
+      const result = await goToNextStoryScene({ storySceneId });
+      // The offer goes once the story scene has begun; a cancelled dialog leaves it on the Map row.
+      if (result?.ok) offered = null;
+      return result;
+    },
+    dismissMapOffer: (event, target, app) => {
+      offered = null;
+      // No mission write follows, so nothing else redraws the panel.
+      return app?.render?.();
+    },
+    viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
+    activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
+  },
+  onRender(element) {
+    if (!element) return;
+    watchSections(element);
+    // Today's buttons between fights get the same tips and explanations as in the fight panel.
+    applyConsoleButtonTips(element);
+    explainUnavailableControls(element);
+  },
+  find: () => [
+    { label: loc`Next story scene`, words: loc`next story scene change scene`, action: "nextStoryScene" },
+    { label: loc`All at stake`, words: loc`at stake objectives complications counted`, action: "allAtStake" }
+  ]
+});
+
+/** A running fight's block, above every view (6.8): today's Combat section with today's wiring. */
+registerConsolePanel("fight", {
+  template: `${TEMPLATES}/fight.hbs`,
+  when: shell => !!shell.fight,
+  prepare: async () => ({ combatHtml: await combatSection(consoleContext()) }),
+  onRender(element) {
+    if (!element) return;
+    applyConsoleButtonTips(element);
+    pinConsoleTurnBar(element);
+    explainUnavailableControls(element);
+    // Combat rows follow the tracker: a double press opens the sheet, and the pointer over a row lights its token.
+    for (const row of element.querySelectorAll('.gc-combat-rows [data-action="openCombatant"]')) {
+      row.addEventListener("dblclick", () => openCombatant(game.combat, row.dataset.id, { sheet: true }));
+      row.addEventListener("pointerenter", () => hoverCombatant(game.combat, row.dataset.id, true));
+      row.addEventListener("pointerleave", () => hoverCombatant(game.combat, row.dataset.id, false));
+    }
+  }
+});
+
+/** Preload the view's templates and watch for a map made active. Called once in `init`. */
+export function registerPlayView() {
+  // 4.6: a newly active map that another story scene lists is offered on the panel's Map row. Nothing moves.
+  Hooks.on("updateScene", (scene, changes) => {
+    if (changes?.active !== true || !game.user?.isGM || !missionsNextEnabled()) return;
+    const { record, sceneState } = playing();
+    offered =
+      record && mapOffer(record, sceneState, scene.id)
+        ? { mapId: scene.id, from: storySceneInPlay(record, sceneState) }
+        : null;
+    if (ui.gc?.rendered) ui.gc.render();
+  });
+  // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.
+  const mapChanged = foundry.utils.debounce(() => {
+    if (game.user?.isGM && missionsNextEnabled() && ui.gc?.rendered) ui.gc.render();
+  }, 100);
+  for (const hook of ["canvasReady", "createToken", "deleteToken"]) Hooks.on(hook, mapChanged);
+  Hooks.on("updateToken", (token, changes) => {
+    if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
+  });
+  Hooks.once("setup", () => {
+    if (!missionsNextEnabled()) return;
+    loadTemplates([
+      `${TEMPLATES}/play.hbs`,
+      `${TEMPLATES}/stake-rows.hbs`,
+      `${TEMPLATES}/fight.hbs`,
+      COMBAT_TEMPLATE,
+      `${TEMPLATES}/next-story-scene.hbs`,
+      `${TEMPLATES}/all-at-stake.hbs`
+    ]);
+  });
+}

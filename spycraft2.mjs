@@ -41,6 +41,8 @@ import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/gu
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
+import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
+import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
 import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
@@ -306,6 +308,8 @@ Hooks.once("init", () => {
   registerConsoleKeybindings();
   registerOwnershipHooks();
   registerMissionSummaryPage();
+  registerStorySceneOps();
+  registerPlayView();
   registerGCConsoleTab();
   registerGCTableSetup();
   registerMissionMaps();
