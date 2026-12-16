@@ -89,7 +89,9 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
   const rows = new Map((record.antagonists ?? []).map(entry => [rowKey(entry), entry]));
   const mainMap = (scene.maps ?? []).find(id => id in maps) ?? null;
   const antagonists = (scene.antagonists ?? []).map(listing => {
-    const npc = rows.get(listing?.key);
+    const npc = rows.get(listing?.key),
+      // One count for the field, Place on map… and its hint, whatever the stored value holds.
+      place = Number.isSafeInteger(listing?.place) ? listing.place : 1;
     return {
       key: listing?.key,
       name: npc?.name || loc`NPC deleted`,
@@ -97,21 +99,21 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       kind: npc ? kindOf(npc) : "",
       uuid: npc?.uuid ?? "",
       typeKey: npc?.typeKey ?? "",
-      place: Number.isSafeInteger(listing?.place) ? listing.place : 1,
+      place,
       // "May turn up" is offered for full and promoted NPCs only (4.3).
       perScene: !!(npc?.full || npc?.promoted),
       mayTurnUp: !!listing?.mayTurnUp,
-      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid) && Number(listing?.place ?? 1) > 0,
+      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid) && place > 0,
       placeHint: !mainMap
         ? loc`Link a map first`
         : !npc?.uuid
           ? loc`This row has no NPC actor to place`
           : goneActors.has(npc.uuid)
             ? loc`Its NPC actor was deleted`
-            : Number(listing?.place ?? 1) <= 0
+            : place <= 0
               ? loc`None to place: set how many first`
               : // Add NPC to scene places up to 20 at a time.
-                Number(listing?.place) > 20
+                place > 20
                 ? loc`Places up to 20 at a time: type how many more in the next one`
                 : ""
     };

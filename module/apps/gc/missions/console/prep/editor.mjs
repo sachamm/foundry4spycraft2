@@ -86,7 +86,7 @@ export function editorWorld(missionId, sceneId, known = new Map()) {
       // The actor checked is the one Place on map… would use: a token's own actor is placed as its base NPC.
       goneActors: (found.record.antagonists ?? [])
         .filter(row => {
-          const placed = row?.uuid?.includes(".Token.") && row.typeKey ? row.typeKey : row?.uuid;
+          const placed = placedUuid(row);
           return placed && !nameOf(placed);
         })
         .map(row => row.uuid),
@@ -161,7 +161,13 @@ function editorClass() {
             const removed = this.removed;
             if (!removed) return;
             this.removed = null;
-            await this.op("listInStoryScene", { list: removed.list, key: removed.key, ...removed.listing });
+            try {
+              await this.op("listInStoryScene", { list: removed.list, key: removed.key, ...removed.listing });
+            } catch (error) {
+              // Refused: the Undo line stays, to try again (unless another removal took its place meanwhile).
+              this.removed ??= removed;
+              throw error;
+            }
             this.focusNext = removed.focus ?? null;
           });
         },
@@ -356,7 +362,7 @@ function editorClass() {
       // value is offered; the keyboard goes back to the redrawn Use it, so leaving it still writes the draft.
       const held = this.deferred,
         heldInput = held ? this.field(held.name) : null;
-      if (heldInput && heldInput.value === held.value) {
+      if (heldInput && heldInput.value === held.value.trim()) {
         // The other client wrote the same thing: nothing is left to choose.
         this.deferred = null;
         this.remote = null;
@@ -369,7 +375,7 @@ function editorClass() {
       if (line && this.objectiveDraft && !line.value) line.value = this.objectiveDraft;
       // An offer about a field no longer drawn, or one the field already holds, is dropped.
       const offered = this.remote ? this.field(this.remote.name) : null;
-      if (this.remote && (!offered || offered.value === this.remote.value)) this.remote = null;
+      if (this.remote && (!offered || offered.value.trim() === this.remote.value)) this.remote = null;
       this.showRemote();
       if (heldInput && this.remote) this.focusNext ??= '[data-action="editorUseRemote"]';
       if (!root.dataset.sc2Editor) {
@@ -378,6 +384,8 @@ function editorClass() {
         root.addEventListener("keydown", event => this.key(event));
         root.addEventListener("input", event => {
           if (event.target?.name === "objectiveLine") this.objectiveDraft = event.target.value;
+          // Typing again after a Close was refused: the next refused Close keeps the editor open once more.
+          else if (typedField(event.target)) this.keptOpen = false;
         });
         // A press on "Use it" must not first write the text it replaces: the field keeps the keyboard.
         root.addEventListener("mousedown", event => {
@@ -643,7 +651,7 @@ function editorClass() {
       try {
         if (canvas?.scene?.id !== map.id) await map.view();
         // A token's own actor is not in Add NPC to scene's list: its base NPC is placed instead.
-        const uuid = row.uuid.includes(".Token.") && row.typeKey ? row.typeKey : row.uuid;
+        const uuid = placedUuid(row);
         // The actor may have been deleted since the editor was drawn: the picker must not fall back to another NPC.
         if (!(await fromUuid(uuid).catch(() => null))) throw new Refusal(loc`Its NPC actor was deleted`);
         await addNpcToScene({ uuid, copies: row.place, hidden: true });
@@ -663,6 +671,8 @@ function editorClass() {
       const stored = this.model?.notes.pageId || null,
         missing = stored && !journal.pages.get(stored) ? stored : null;
       if (!page) {
+        // The story scene was deleted meanwhile: no page is made for it.
+        if (!this.model) throw new Refusal(loc`This story scene is no longer in the plan.`);
         const name = this.model?.intel ? loc`Briefing` : this.model?.title || this.model?.name || loc`Story scene`;
         [page] = await journal.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text" }]);
         // Two GCs opening the notes at once: the first page written down is the one both use; the other is removed.

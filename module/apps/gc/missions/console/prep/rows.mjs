@@ -25,7 +25,6 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { rowKey } from "../../counts.mjs";
 import { PLAN_OPS } from "./plan.mjs";
-import { rowKey } from "../../counts.mjs";
 
 const WRITES = ["mission", "journal"];
 export const NAME_MAX = 120;
