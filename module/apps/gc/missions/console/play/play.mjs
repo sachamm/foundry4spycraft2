@@ -528,8 +528,8 @@ async function saveNoteDraft() {
     run: missionRun(record),
     play: record.storyScenes?.[sceneId]?.played?.play ?? ""
   });
-  for (const input of document.querySelectorAll('input[name="storySceneNote"]'))
-    if (fieldKey(input) === key && input.value !== (noteDrafts.get(key)?.value ?? input.defaultValue)) draftFrom(input);
+  // The draft is the GC's text (every keystroke and Enter keep it current): fields are never read here, so a second,
+  // untouched console showing the same line cannot replace it.
   return saveNote(key);
 }
 
@@ -568,8 +568,9 @@ async function writeNote(key) {
     refuse(result.message ?? loc`That note could not be saved.`);
     return false;
   }
-  // Stored trimmed: the field and any text typed on since start from what was saved.
-  const saved = savedNote(sceneId);
+  // What this save wrote (stored trimmed) is the base for text typed on since; a note another GC saved after it is
+  // then still caught by the next save.
+  const saved = note.trim();
   for (const input of document.querySelectorAll('input[name="storySceneNote"]'))
     if (fieldKey(input) === key) input.defaultValue = saved;
   if (draft.value.trim() === saved) noteDrafts.delete(key);
