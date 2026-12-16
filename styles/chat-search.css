@@ -46,7 +46,7 @@
   gap: 6px;
 }
 .sc2-chat-filters[hidden] {
-  display: none !important;
+  display: none;
 }
 .sc2-chat-search label {
   display: flex;
@@ -116,6 +116,7 @@
   padding: 12px;
 }
 .sc2-chat-search-results[hidden],
-.chat-scroll.sc2-chat-search-hidden {
-  display: none !important;
+.chat-scroll.sc2-chat-search-hidden,
+#chat .chat-scroll.sc2-chat-search-hidden {
+  display: none;
 }
