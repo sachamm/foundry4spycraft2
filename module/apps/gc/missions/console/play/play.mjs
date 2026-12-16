@@ -24,6 +24,7 @@ import { countHereState, shownKey, storySceneInPlay, storySceneLong } from "../.
 import { mapOffer } from "../../plans/next-story-scene.mjs";
 import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
+import { setGoToStoryScene } from "../../maps-directory.mjs";
 import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
 import { consoleFact, registerConsoleActions, registerConsolePanel, registerConsoleView } from "../registry.mjs";
 import { flushWrites } from "../writes.mjs";
@@ -569,6 +570,8 @@ registerConsolePanel("fight", {
 
 /** Preload the view's templates and watch for a map made active. Called once in `init`. */
 export function registerPlayView() {
+  // The map menu's "Go to … here…" opens Next story scene with that story scene chosen (it never acts at once).
+  setGoToStoryScene(goToStorySceneFromMap);
   // 4.6: a newly active map that another story scene lists is offered on the panel's Map row. Nothing moves.
   Hooks.on("updateScene", (scene, changes) => {
     if (changes?.active !== true || !game.user?.isGM || !missionsNextEnabled()) return;
