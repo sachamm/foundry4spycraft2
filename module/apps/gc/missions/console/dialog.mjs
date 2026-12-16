@@ -98,7 +98,13 @@ export function wireConsoleDialog(element, deliberate = null) {
     if (waiting) return;
     waiting = true;
     try {
-      while (pending.size) await Promise.allSettled([...pending]);
+      // A figure the GC opened while this waited is kept too (its blur announces its write), then waited for.
+      for (;;) {
+        while (pending.size) await Promise.allSettled([...pending]);
+        const active = element.ownerDocument.activeElement;
+        if (element.contains(active) && active.matches?.("[data-sc2-enter-own]")) active.blur();
+        if (!pending.size) break;
+      }
     } finally {
       waiting = false;
     }

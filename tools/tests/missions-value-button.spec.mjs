@@ -12,7 +12,7 @@ import { valueButtonHtml } from "../../module/apps/gc/missions/console/value-but
 const ORIGIN = "http://sc2.test";
 
 /** One dialog: a line with a figure the GC can type over, set either through callbacks or through its field. */
-async function open(page, { callbacks = true, set = false, slow = false } = {}) {
+async function open(page, { callbacks = true, set = false, slow = false, two = false } = {}) {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.route(`${ORIGIN}/**`, route => {
     const path = new URL(route.request().url()).pathname.slice(1);
@@ -28,9 +28,13 @@ async function open(page, { callbacks = true, set = false, slow = false } = {}) 
     field: !callbacks,
     label: "GC dice"
   });
+  // `two`: a second figure on its own line (the harness's slow writer fills each figure's own hidden field).
+  const second = two
+    ? `<p class="line">Base XP ${valueButtonHtml({ name: "baseXp", value: 100, rule: 100, field: !callbacks, label: "Base XP" })}</p>`
+    : "";
   await page.setContent(`<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style>
     <div class="application spycraft2 sc2-dialog" style="position:fixed;top:8px;left:400px;width:560px">
-      <div class="window-content"><form><div class="dialog-content"><p class="line">GC dice 7 → ${button} (p.397).</p></div>
+      <div class="window-content"><form><div class="dialog-content"><p class="line">GC dice 7 → ${button} (p.397).</p>${second}</div>
         <footer class="form-footer"><button type="submit" data-action="cancel">Cancel</button><button type="submit" data-action="ok">Start</button></footer>
       </form></div></div>`);
   await page.evaluate(
@@ -48,6 +52,7 @@ async function open(page, { callbacks = true, set = false, slow = false } = {}) 
         const hidden = form.querySelector('input[type="hidden"]');
         globalThis.__submits.push(event.submitter?.dataset.action ?? "none");
         if (hidden) globalThis.__submitted = hidden.value;
+        globalThis.__form = Object.fromEntries(new FormData(form));
       });
       form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
       wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
@@ -55,11 +60,12 @@ async function open(page, { callbacks = true, set = false, slow = false } = {}) 
       // `slow: "fail"`: the write is refused at once.
       const later = (name, value) =>
         slow === "fail"
-          ? Promise.reject(new Error("refused"))
+          ? Promise.reject(new TypeError("broken"))
           : new Promise(resolve =>
               setTimeout(() => {
                 globalThis.__calls.push(value === null ? ["clear", name] : ["set", name, value]);
-                dialog.querySelector('input[type="hidden"]').value = value === null ? "" : String(value);
+                dialog.querySelector(`input[type="hidden"][name="${name}"]`).value =
+                  value === null ? "" : String(value);
                 resolve();
               }, 150)
             );
@@ -241,7 +247,7 @@ test("a slow Clear, a refused write, a second confirm and a second edit while sa
   await dialog.locator('button[data-action="ok"]').click();
   await expect(dialog.locator(".gc-dialog-status")).toHaveText("A figure was not saved. Check it, then confirm again.");
   expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
-  expect(await page.evaluate(() => globalThis.__errors)).toEqual(["refused"]);
+  expect(await page.evaluate(() => globalThis.__errors)).toEqual(["broken"]);
   await expect(dialog.locator("button.gc-value")).toHaveText("5");
   await dialog.locator('button[data-action="ok"]').click();
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
@@ -255,6 +261,32 @@ test("Tab from a set figure to its Clear keeps the focus on Clear after the save
   await expect(dialog.locator("button.gc-value")).toHaveText("11");
   await expect(dialog.locator("button.gc-value-clear")).toBeFocused();
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 11]]);
+});
+
+test("a slow save does not take the focus from another figure being typed, and a confirm keeps that figure too", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // While the first write is pending, the GC opens the second figure and types.
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("1");
+  await page.waitForTimeout(250);
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.type("50");
+  await expect(dialog.locator("input.gc-value-field")).toHaveValue("150");
+  // A confirm while that figure is still open: it is kept and its write waited for.
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator('[data-value-for="baseXp"]')).not.toHaveAttribute("aria-busy", "true");
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("13");
+  await dialog.locator('button[data-action="ok"]').click();
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("175");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 3000 }).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "13", baseXp: "175" });
 });
 
 test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {

@@ -134,8 +134,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   async #draw(definition, shell) {
     try {
       const data = (await definition.prepare(shell)) ?? {};
-      // The shared figure-by-hand partial (plan v18 19.1) is there for every view's template.
-      await loadValueButtonPartial();
+      // The shared figure-by-hand partial (plan v18 19.1) is there for every view's template. A failed load stops
+      // only a view that uses it (its template then fails here); every other view draws, and the next draw retries.
+      await loadValueButtonPartial().catch(error => console.warn("spycraft2 | value button partial", error));
       return { html: await renderTemplate(definition.template, { ...data, shell }), data, ok: true };
     } catch (error) {
       console.error(`spycraft2 | console block "${definition.id}" failed`, error);

@@ -30,6 +30,7 @@
  * so a dialog that redraws on change picks the figure up. A field typed in a deliberate console dialog keeps its own
  * Enter (`data-sc2-enter-own`, see `dialog.mjs`).
  */
+import { refuseOrThrow } from "../../../../error-notices.mjs";
 import { loc } from "../../../../i18n.mjs";
 
 export const VALUE_BUTTON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/value-button.hbs";
@@ -117,7 +118,8 @@ function setField(wrap, value) {
 /**
  * Run one write of a control: announced from `from` as `sc2-commit` (bubbling, `detail.write` its promise) so a
  * console dialog waits for it, and the control is busy (`aria-busy`, no new edit or Clear) until it settles, so two
- * writes of one figure never overlap. A write that fails is still reported as an error.
+ * writes of one figure never overlap. A write that fails is reported as the system reports any: a refusal as a
+ * warning, a fault rethrown to the error notice (`error-notices.mjs`).
  */
 function track(wrap, from, run) {
   wrap?.setAttribute("aria-busy", "true");
@@ -129,9 +131,18 @@ function track(wrap, from, run) {
   const idle = () => wrap?.removeAttribute("aria-busy");
   write.then(idle, error => {
     idle();
-    throw error;
+    refuseOrThrow(error);
   });
   return write;
+}
+
+/** Whether a control may take the focus back after its save: the focus is on it, or on nothing. */
+function focusFree(wrap, shown) {
+  const doc = (shown ?? wrap)?.ownerDocument,
+    active = doc?.activeElement;
+  return (
+    !active || active === doc.body || Boolean(wrap?.contains(active)) || Boolean(shown?.parentElement?.contains(active))
+  );
 }
 
 /** Draw a control again for the figure now saved (`null`: the rule's figure), and return its new button. */
@@ -191,7 +202,8 @@ function typeOver(button, { onSet, onClear, min }) {
     if (!refocus) await new Promise(resolve => setTimeout(resolve));
     // A callback that saved without drawing the view again leaves this control: it now shows what was saved.
     const shown = button.isConnected ? redrawControl(wrap, value) : null;
-    if (refocus) shown?.focus();
+    // The focus comes back only if it is still here (or nowhere): a GC already typing another figure keeps it.
+    if (refocus && focusFree(wrap, shown)) shown?.focus();
   };
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -232,7 +244,8 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
     track(wrap, button, async () => {
       await (onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null));
-      redrawControl(wrap, null)?.focus();
+      const shown = redrawControl(wrap, null);
+      if (focusFree(wrap, shown)) shown?.focus();
     });
   });
 }
