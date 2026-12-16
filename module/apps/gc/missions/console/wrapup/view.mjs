@@ -81,19 +81,35 @@ function settledAgents(record = getMission()) {
 /**
  * The base XP value button (plan v18, 19.1): it turns into a number field in place, focused and selected. Enter or
  * leaving the field writes the GC's own figure; Esc puts the button back unchanged. A blank field writes nothing.
- * The action ends only when the field closes: the shell redraws the console after every action, and a redraw before
- * that would take the field away as soon as it opened.
+ * The field lives in `editing`, not in the page: the press only marks it open, and every drawing of the view (the
+ * action's own redraw, or one the world causes while the GC types) puts it back with what was typed.
  */
+let editing = null;
 function editBaseXp(event, target) {
-  if (!target?.isConnected) return null;
-  let closed;
-  const ended = new Promise(resolve => (closed = resolve));
-  const input = target.ownerDocument.createElement("input");
-  Object.assign(input, { type: "number", min: 0, step: 1, value: target.dataset.value ?? "" });
+  if (target?.isConnected) editing = { text: null };
+  return null;
+}
+
+/** The view's `onRender`: the open base XP field, drawn again in place of its button. */
+function drawBaseXpEditor(element) {
+  if (!editing) return;
+  const target = element?.querySelector?.('[data-action="editBaseXp"]');
+  if (!target) {
+    editing = null;
+    return;
+  }
+  const mine = editing,
+    input = target.ownerDocument.createElement("input");
+  Object.assign(input, { type: "number", min: 0, step: 1, value: mine.text ?? target.dataset.value ?? "" });
   input.className = "gc-value-input";
   input.setAttribute("aria-label", loc`Base XP`);
+  input.addEventListener("input", () => (mine.text = input.value));
   let done = false;
-  const save = async (write, refocus) => {
+  const finish = async (write, refocus) => {
+    // A field a later drawing replaced is not this one: only the field on screen ends the edit.
+    if (done || editing !== mine || !input.isConnected) return null;
+    done = true;
+    editing = null;
     const text = input.value.trim();
     input.replaceWith(target);
     // Enter or Esc gives the button the focus back; leaving the field leaves the focus where the GC put it.
@@ -103,32 +119,17 @@ function editBaseXp(event, target) {
     if (!Number.isSafeInteger(value) || value < 0) return refuse(loc`Enter a whole number of base XP, 0 or more.`);
     return run("setBaseXp", { value });
   };
-  const finish = async (write, refocus = true) => {
-    if (done) return;
-    done = true;
-    try {
-      closed(await save(write, refocus));
-    } catch (error) {
-      closed(null);
-      throw error;
-    }
-  };
   input.addEventListener("keydown", keyEvent => {
-    if (keyEvent.key === "Enter") {
-      keyEvent.preventDefault();
-      keyEvent.stopPropagation();
-      finish(true);
-    } else if (keyEvent.key === "Escape") {
-      keyEvent.preventDefault();
-      keyEvent.stopPropagation();
-      finish(false);
-    }
+    if (keyEvent.key !== "Enter" && keyEvent.key !== "Escape") return;
+    keyEvent.preventDefault();
+    keyEvent.stopPropagation();
+    finish(keyEvent.key === "Enter", true);
   });
   input.addEventListener("blur", () => finish(true, false));
+  const fresh = mine.text === null;
   target.replaceWith(input);
   input.focus();
-  input.select();
-  return ended;
+  if (fresh) input.select();
 }
 
 /**
@@ -238,6 +239,7 @@ function prepSettleBanner(journalId) {
 registerConsoleView("wrapup", {
   template: TEMPLATE,
   prepare,
+  onRender: element => drawBaseXpEditor(element),
   actions: {
     endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,
