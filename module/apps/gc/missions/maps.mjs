@@ -111,13 +111,13 @@ const targetRecord = current => {
 registerMissionOp("setMapsFolder", {
   writes: ["mission", "journal"],
   // `ifNone` (a newly made folder): a folder another GC linked meanwhile stays, and the answer names it.
-  apply(current, { folderId = null, ifNone = false }) {
+  apply(current, { folderId = null, ifNone = false, filedBefore = false }) {
     const record = targetRecord(current);
     const has = record.mapsFolderId;
     // A folder made for a request that waited (New mission, the picker's "Create a map…") is not linked to a mission
-    // filed meanwhile. A folder the GC picks by hand is linked in any state (owner's principle 1: the GC can change
-    // everything).
-    if (ifNone && missionState(record) === "filed")
+    // filed meanwhile (`filedBefore` says it was already filed when the folder was asked for: that one is linked). A
+    // folder the GC picks by hand is linked in any state (owner's principle 1: the GC can change everything).
+    if (ifNone && !filedBefore && missionState(record) === "filed")
       throw new Refusal(loc`${current.name} has been filed since this folder was asked for.`);
     if (ifNone && has && has !== folderId && (!globalThis.game?.folders || game.folders.get(has)))
       return { result: { folderId: has } };
@@ -188,8 +188,11 @@ async function flaggedFolderId(flag, name, parentId) {
   if (!folder) throw new RangeError(loc`The ${name} folder could not be made in the Scenes directory.`);
   // Another GC may have made one in the same moment. Every client reads the same one of the two, so that one is
   // used. Ours is not deleted here: the active GM's merge (mergeDuplicateMapsFolders, run when a Scene folder is
-  // made) takes it away with its checks, so only one place removes a flagged folder.
-  return mapsFolders(mapsWorld())[key]?.id ?? folder.id;
+  // made) takes it away with its checks, so only one place removes a flagged folder. A module's hook that strips the
+  // flag leaves no folder every client can find, so nothing is moved into an ordinary one.
+  const used = mapsFolders(mapsWorld())[key]?.id;
+  if (!used) throw new RangeError(loc`The ${name} folder could not be made in the Scenes directory.`);
+  return used;
 }
 const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 
@@ -332,6 +335,7 @@ export async function makeMapsFolder(journalId, { name } = {}) {
     const record = missionRecordOf(journal);
     if (!record) return { linked: null };
     if (record.mapsFolderId && game.folders?.get(record.mapsFolderId)) return { linked: record.mapsFolderId };
+    const filedBefore = missionState(record) === "filed";
     const place = mapsFolderPlaceNow();
     const parent = place.topLevel ? null : await rootFolderId();
     const folder = await foundry.documents.Folder.implementation.create({
@@ -340,12 +344,12 @@ export async function makeMapsFolder(journalId, { name } = {}) {
       folder: parent
     });
     // A module's hook can stop the folder being made without an error.
-    return folder ? { folder } : { linked: null };
+    return folder ? { folder, filedBefore } : { linked: null };
   });
   if (!made.folder) return made.linked;
-  const { folder } = made;
+  const { folder, filedBefore } = made;
   // Two requests at once each make a folder; the operation links the first and answers the second with it.
-  const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id, ifNone: true });
+  const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id, ifNone: true, filedBefore });
   // Another GC may have linked a folder in the meantime: the lead's answer says whose folder won. (A repaired
   // operation answers without a result; the record is read then.)
   const linked = result.ok
@@ -405,6 +409,7 @@ async function offerFolderRename(journal) {
   namesBefore.delete(journal.id);
   const offer = mapsFolderRename(mapsWorld(), journal.id, before, journal.name);
   if (!offer) return;
+  const allowed = () => missionsNextEnabled() && Boolean(game.user?.isGM);
   const yes = await systemDialog.confirm({
     window: { title: loc`Rename the maps folder` },
     content: `<p>${esc(loc`${offer.to} keeps its maps in the Scene folder "${offer.from}". Rename the folder to "${offer.to}" too?`)}</p>`,
@@ -413,7 +418,8 @@ async function offerFolderRename(journal) {
     rejectClose: false
   });
   // Asked again after the answer: the folder may have been renamed or unlinked while the question was open.
-  const still = yes ? mapsFolderRename(mapsWorld(), journal.id, before, journal.name) : null;
+  // The feature may have been switched off meanwhile too.
+  const still = yes && allowed() ? mapsFolderRename(mapsWorld(), journal.id, before, journal.name) : null;
   if (still?.folderId === offer.folderId && still.to === offer.to)
     await game.folders?.get(offer.folderId)?.update({ name: offer.to });
 }

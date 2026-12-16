@@ -849,3 +849,38 @@ test("File's effect fails when a module redirects the folder's move into Filed",
   assert.equal(await maps.fileMaps({ journalId: "rd" }), true);
   assert.equal(folders.get(rdFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
 });
+
+test("a mission already filed when its folder is asked for gets the folder linked", async () => {
+  await paperMoon();
+  journalDoc("af", "Ash Fall", planned("Ash Fall", { code: "AF" }));
+  await journals.get("af").update({ "flags.spycraft2.==mission": { ...recordOf("af"), ...stateFields("filed") } });
+  const folderId = await maps.makeMapsFolder("af");
+  assert.ok(folderId);
+  assert.equal(recordOf("af").mapsFolderId, folderId);
+});
+
+test("File's effect fails when a module strips the flag from a folder it makes", async () => {
+  await paperMoon();
+  journalDoc("sf", "Salt Flat", planned("Salt Flat", { code: "SF" }));
+  const sfFolder = await maps.makeMapsFolder("sf");
+  await journals.get("sf").update({ "flags.spycraft2.==mission": { ...recordOf("sf"), ...stateFields("filed") } });
+  whileCreating = data => {
+    whileCreating = null;
+    delete data.flags;
+  };
+  await assert.rejects(maps.fileMaps({ journalId: "sf" }), /Filed folder could not be made/);
+  assert.equal(folders.get(sfFolder).parentId, flaggedFolder(MAPS_ROOT_FLAG).id);
+  assert.equal(await maps.fileMaps({ journalId: "sf" }), true);
+  assert.equal(folders.get(sfFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
+});
+
+test("a rename answered after the feature is switched off changes nothing", async () => {
+  await paperMoon();
+  const folder = folders.get(recordOf("pm").mapsFolderId);
+  whileAsking = () => (settings.missionsNext = false);
+  await journals.get("pm").update({ name: "Paper Sun" });
+  await new Promise(resolve => setImmediate(resolve));
+  settings.missionsNext = true;
+  assert.equal(confirms.length, 1);
+  assert.equal(folder.name, "Paper Moon");
+});
