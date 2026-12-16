@@ -38,9 +38,12 @@ export const VALUE_BUTTON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missio
 let partial = null;
 /** Register the partial once, so any console view's template can include it (the shell calls this). */
 export function loadValueButtonPartial() {
-  // A load that fails is forgotten, so the next draw tries again rather than failing for the rest of the session.
+  // A load that fails is forgotten, so the next draw tries again rather than failing for the rest of the session;
+  // so is a call made before Foundry's template loader exists.
+  const load = globalThis.foundry?.applications?.handlebars?.loadTemplates;
+  if (typeof load !== "function") return Promise.resolve();
   return (partial ??= Promise.resolve()
-    .then(() => globalThis.foundry?.applications?.handlebars?.loadTemplates?.([VALUE_BUTTON_TEMPLATE]))
+    .then(() => load([VALUE_BUTTON_TEMPLATE]))
     .catch(error => {
       partial = null;
       throw error;
@@ -104,7 +107,8 @@ export function typedValue(text, { min = 0 } = {}) {
   if (typed === "") return null;
   if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(typed)) return undefined;
   const value = Number(typed.replaceAll(",", ""));
-  return Number.isSafeInteger(value) && value >= min ? value : undefined;
+  // "-0" is 0.
+  return Number.isSafeInteger(value) && value >= min ? value + 0 : undefined;
 }
 
 /** The hidden field of a control drawn with `field: true`, set and announced (the default when no callback). */
@@ -126,7 +130,9 @@ function track(wrap, from, run) {
   // Announced before the write starts: `from` may leave the page as it runs (the field gives way to the button).
   let release;
   const write = new Promise((resolve, reject) => (release = { resolve, reject }));
-  from.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write } }));
+  from.dispatchEvent(
+    new CustomEvent("sc2-commit", { bubbles: true, detail: { write, name: wrap?.dataset?.valueFor ?? null } })
+  );
   run().then(release.resolve, release.reject);
   const idle = () => wrap?.removeAttribute("aria-busy");
   write.then(idle, error => {
@@ -196,8 +202,14 @@ function typeOver(button, { onSet, onClear, min }) {
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
     if (field.isConnected) field.replaceWith(button);
     if (value === undefined || (value !== null && value === before)) return refocus ? button.focus() : undefined;
-    if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
-    else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
+    try {
+      if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
+      else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
+    } catch (error) {
+      // A refused write after Enter leaves the focus on the figure, not on the page.
+      if (refocus && button.isConnected && focusFree(wrap, button)) button.focus();
+      throw error;
+    }
     // Left by Tab or a click: the focus lands on its new place only after the blur, so wait for it first.
     if (!refocus) await new Promise(resolve => setTimeout(resolve));
     // A callback that saved without drawing the view again leaves this control: it now shows what was saved.

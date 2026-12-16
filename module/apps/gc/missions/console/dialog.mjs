@@ -69,22 +69,32 @@ export function wireConsoleDialog(element, deliberate = null) {
   // confirming (Ctrl+Enter, a click on the confirm button, Enter or Space on it) waits until no write is pending, so
   // the confirm reads the figure saved. One wait at a time: a second request while it waits is the same request, and
   // a write announced meanwhile is waited for too. A write that failed, even one that failed before the click arrived,
-  // stops that confirm once and says so: the GC sees the figure as it stands and confirms again.
-  const pending = new Set();
-  let failed = false,
-    waiting = false;
+  // stops that confirm once and says so: the GC sees the figure as it stands and confirms again. Failures are kept per
+  // figure (`detail.name`): a later write of the same figure that succeeds clears its failure.
+  const pending = new Set(),
+    failed = new Set();
+  let waiting = false;
   element.addEventListener("sc2-commit", event => {
     const write = event.detail?.write;
     if (!write?.then) return;
+    const key = event.detail.name ?? write;
     pending.add(write);
     write.then(
-      () => pending.delete(write),
       () => {
         pending.delete(write);
-        failed = true;
+        failed.delete(key);
+      },
+      () => {
+        pending.delete(write);
+        failed.add(key);
       }
     );
   });
+  /** Keep a figure still open in the dialog (its blur announces its write). */
+  const keepOpenFigure = () => {
+    const active = element.ownerDocument.activeElement;
+    if (element.contains(active) && active.matches?.("[data-sc2-enter-own]")) active.blur();
+  };
   const press = () => {
     confirmed = true;
     try {
@@ -93,7 +103,7 @@ export function wireConsoleDialog(element, deliberate = null) {
       confirmed = false;
     }
   };
-  const held = () => waiting || failed || pending.size > 0;
+  const held = () => waiting || failed.size > 0 || pending.size > 0;
   const confirmAfterWrites = async () => {
     if (waiting) return;
     waiting = true;
@@ -101,15 +111,14 @@ export function wireConsoleDialog(element, deliberate = null) {
       // A figure the GC opened while this waited is kept too (its blur announces its write), then waited for.
       for (;;) {
         while (pending.size) await Promise.allSettled([...pending]);
-        const active = element.ownerDocument.activeElement;
-        if (element.contains(active) && active.matches?.("[data-sc2-enter-own]")) active.blur();
+        keepOpenFigure();
         if (!pending.size) break;
       }
     } finally {
       waiting = false;
     }
-    if (failed) {
-      failed = false;
+    if (failed.size) {
+      failed.clear();
       return say(loc`A figure was not saved. Check it, then confirm again.`);
     }
     if (element.isConnected) press();
@@ -118,7 +127,10 @@ export function wireConsoleDialog(element, deliberate = null) {
     "click",
     event => {
       const button = confirm();
-      if (confirmed || !held() || !button?.contains(event.target)) return;
+      if (confirmed || !button?.contains(event.target)) return;
+      // A click with no mousedown first (a script, an access key, assistive technology) has not blurred the field.
+      keepOpenFigure();
+      if (!held()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       confirmAfterWrites();

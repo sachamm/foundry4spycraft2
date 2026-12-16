@@ -75,6 +75,7 @@ test("a typed figure: a whole number kept, a blank gives the rule's back, anythi
   assert.equal(typedValue("0x10"), undefined);
   assert.equal(typedValue("1e3"), undefined);
   assert.equal(typedValue("+5"), undefined);
+  assert.ok(Object.is(typedValue("-0"), 0), '"-0" is 0');
 });
 
 test("a partial that fails to load is tried again on the next draw", async () => {

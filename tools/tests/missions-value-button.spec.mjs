@@ -59,7 +59,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       // `slow`: the write lands a while later and only then fills the hidden field the confirm reads.
       // `slow: "fail"`: the write is refused at once.
       const later = (name, value) =>
-        slow === "fail"
+        slow === "fail" || (slow === "failOnce" && !globalThis.__failedOnce++)
           ? Promise.reject(new TypeError("broken"))
           : new Promise(resolve =>
               setTimeout(() => {
@@ -70,6 +70,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
               }, 150)
             );
       globalThis.__errors = [];
+      globalThis.__failedOnce = 0;
       window.addEventListener("unhandledrejection", event => {
         event.preventDefault();
         globalThis.__errors.push(String(event.reason?.message ?? event.reason));
@@ -273,7 +274,7 @@ test("a slow save does not take the focus from another figure being typed, and a
   // While the first write is pending, the GC opens the second figure and types.
   await dialog.locator('button.gc-value[data-name="baseXp"]').click();
   await page.keyboard.type("1");
-  await page.waitForTimeout(250);
+  await expect(dialog.locator('[data-value-for="gcDice"]')).not.toHaveAttribute("aria-busy", "true");
   await expect(dialog.locator("input.gc-value-field")).toBeFocused();
   await page.keyboard.type("50");
   await expect(dialog.locator("input.gc-value-field")).toHaveValue("150");
@@ -287,6 +288,33 @@ test("a slow save does not take the focus from another figure being typed, and a
   await page.keyboard.type("175");
   await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 3000 }).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "13", baseXp: "175" });
+});
+
+test("a refused write keeps the focus on its figure; saving that figure again clears the failure", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: "failOnce" });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("7");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator("button.gc-value")).toBeFocused();
+  await expect.poll(() => page.evaluate(() => globalThis.__errors)).toEqual(["broken"]);
+  // The GC types it again and it saves: the confirm goes through with no warning.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("8");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator("button.gc-value")).toHaveText("8");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("8");
+  await expect(dialog.locator(".gc-dialog-status")).toHaveCount(0);
+});
+
+test("a confirm activated without a mousedown still keeps the figure being typed", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("16");
+  await page.evaluate(() => document.querySelector('button[data-action="ok"]').click());
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("16");
 });
 
 test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {
