@@ -859,3 +859,84 @@ test("promoting an NPC under the open dialog changes what the GC confirmed", () 
   assert.notEqual(digestOf(nextStorySceneLines(renamed, playing)), before);
   assert.notEqual(digestOf(nextStorySceneLines({ ...record, caliber: 5 }, playing)), before);
 });
+test("Next story scene: one operation ends a story scene, begins the next and leaves an Undo note", async () => {
+  const { server, ran, engine } = world();
+  await engine.missionOp("setRowState", { kind: "objective", key: "o1", state: "done" });
+  await engine.missionOp("setRowState", { kind: "antagonist", key: "kray", state: "faced" });
+  const before = server.settings.mission;
+  const digest = digestOf(nextStorySceneLines(before, playing));
+  const args = {
+    fromId: "a2",
+    next: { id: "a3" },
+    rows: { [rowId("antagonist", "kray")]: false },
+    activateMap: "m3",
+    clockTo: 7200,
+    session: "s1",
+    at: 3600,
+    scenePeriod: "p1"
+  };
+  const done = await engine.missionOp("nextStoryScene", args, { digest });
+  await settle();
+  assert.equal(done.status, "done", done.message);
+  assert.deepEqual(done.result, { toId: "a3", label: "Cellar (3)", ranDramatic: true });
+  const after = server.settings.mission;
+  assert.equal(after.pending, null);
+  assert.equal(after.scenesPlayed, 2);
+  assert.deepEqual(after.storyScenes.a2.played.rows, { o1: "done", kray: "notfaced" });
+  assert.equal(after.antagonists[0].encountered, false);
+  assert.deepEqual(after.storyScenes.a3.played, {
+    session: "s1",
+    at: 3600,
+    order: 4,
+    counted: true,
+    ranDramatic: true,
+    rows: {}
+  });
+  assert.deepEqual(server.settings.sceneState, { storySceneId: "a3", dramatic: true, source: "scripted", scene: "p2" });
+  assert.deepEqual(
+    ran.map(entry => entry[0]),
+    ["period", "map", "clock", "note"]
+  );
+  assert.equal(server.journals.get("j1").record.mirrorOf, after.rev, "mirrored at once");
+  assert.deepEqual(missionRecordProblems(completeMissionRecord(server.journals.get("j1").record)), []);
+
+  // The Undo note's data puts every field back.
+  const note = ran.at(-1)[1];
+  // The map to put back is what the map step itself recorded (`pending.notes.mapFrom`), not a guess from the dialog.
+  assert.deepEqual([note.mapAfter, note.period], ["m3", "p1"]);
+  const undone = await engine.missionOp("undoNextStoryScene", {
+    undo: note.undo,
+    period: { before: "p1", after: "p2" },
+    sceneState: note.sceneState,
+    mapId: "m2", // as the real note carries it: the map the map step found active (pending.notes.mapFrom)
+    clockTo: 3600
+  });
+  await settle();
+  assert.equal(undone.status, "done", undone.message);
+  const back = server.settings.mission;
+  for (const key of ["storyScenes", "objectives", "antagonists", "security", "scenesPlayed"])
+    assert.deepEqual(back[key], before[key], key);
+  assert.deepEqual(server.settings.sceneState, playing);
+  assert.deepEqual(ran.slice(-3), [
+    ["revert", { before: "p1", after: "p2" }],
+    ["map", "m2"],
+    ["clock", 3600]
+  ]);
+});
+
+test("an Undo is refused once the ended story scene's dramatic mark or kept marks were corrected", async () => {
+  for (const correct of [played => ({ ...played, ranDramatic: true }), played => ({ ...played, had: { o1: true } })]) {
+    const { server, ran, engine } = world();
+    const args = { fromId: "a2", next: { id: "a3" }, rows: {}, session: "s1", at: 3600, scenePeriod: "p1" };
+    const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+    assert.equal((await engine.missionOp("nextStoryScene", args, { digest })).status, "done");
+    await settle();
+    const note = ran.at(-1)[1];
+    const record = structuredClone(server.settings.mission);
+    record.storyScenes.a2.played = correct(record.storyScenes.a2.played);
+    assert.throws(
+      () => undoNextStorySceneChanges({ record, sceneState: server.settings.sceneState }, { undo: note.undo }),
+      /was changed since/
+    );
+  }
+});
