@@ -147,13 +147,29 @@ function setField(wrap, value, now = () => wrap) {
         new Event("change", { bubbles: true })
       );
   if (!pressed.get(doc)) return announce();
-  const after = () => {
+  // Kept as waiting, so a figure opened by that same press sends it first (`flushChanges`).
+  const waiting = held.get(doc) ?? new Set();
+  held.set(doc, waiting);
+  let sent = false;
+  const send = () => {
+    if (sent) return;
+    sent = true;
+    waiting.delete(send);
     doc.removeEventListener("pointerup", after, true);
     doc.removeEventListener("pointercancel", after, true);
-    setTimeout(announce);
+    announce();
   };
+  const after = () => setTimeout(send);
+  waiting.add(send);
   doc.addEventListener("pointerup", after, true);
   doc.addEventListener("pointercancel", after, true);
+}
+
+// The changes waiting for a press's click, per document.
+const held = new WeakMap();
+/** Send now every change still waiting for a press's click (a dialog may redraw on it). */
+function flushChanges(doc) {
+  for (const send of [...(held.get(doc) ?? [])]) send();
 }
 
 /**
@@ -389,7 +405,14 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     // meanwhile waits for it, then clears (announced at once, so a confirm waits for both).
     const before = busy.get(busyKey(scope, name));
     if (button.hasAttribute("data-value-button")) {
-      if (!before) typeOver(button, { onSet, onClear, min }, busy, root, clears);
+      if (before) return;
+      // A change still waiting for this click (another figure closed by the same press) goes first: a dialog that
+      // redraws on it then draws this figure again, and the field opens on the figure as drawn now.
+      flushChanges(button.ownerDocument);
+      const now = button.isConnected
+        ? button
+        : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
+      if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears);
       return;
     }
     // A second Clear of the same figure while one is pending or queued adds nothing.

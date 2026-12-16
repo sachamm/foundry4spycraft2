@@ -103,7 +103,12 @@ export function wireConsoleDialog(element, deliberate = null) {
       open =
         from?.closest?.("[data-sc2-enter-own]") ??
         (active && element.contains?.(active) && active.matches?.("[data-sc2-enter-own]") ? active : null);
-    open?.blur?.();
+    if (!open) return;
+    const wrap = open.closest?.(".gc-value-wrap");
+    open.blur?.();
+    // The field gave way to its figure: the keyboard stays there, in the dialog (Escape still reaches it).
+    const doc = element.ownerDocument;
+    if (doc && !element.contains?.(doc.activeElement)) wrap?.querySelector?.("[data-value-button]")?.focus?.();
   };
   const press = () => {
     confirmed = true;

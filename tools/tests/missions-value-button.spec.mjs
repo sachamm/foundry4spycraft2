@@ -763,9 +763,8 @@ test("a confirm waiting for a write is dropped by Escape, and by the dialog clos
   await dialog.locator("button.gc-value").click();
   await page.keyboard.type("12");
   await page.keyboard.press("Control+Enter");
-  await page.evaluate(() =>
-    document.querySelector(".application").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-  );
+  // The keyboard stayed in the dialog, so the GC's Escape reaches it.
+  await page.keyboard.press("Escape");
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
@@ -814,4 +813,27 @@ test("a dialog that redraws on change still gets the click that closed the field
   await expect(dialog.locator('label.tick input[name="tick"]')).toBeChecked();
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
   await expect.poll(() => page.evaluate(() => globalThis.__changes)).toContain("gcDice=12");
+});
+
+test("clicking from one figure to another in a dialog that redraws on change opens the second one", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, two: true });
+  await page.evaluate(() => {
+    const form = document.querySelector("form");
+    // Redraw every figure on a change, as a dialog that draws its content again would.
+    form.addEventListener("change", event => {
+      if (event.target.type !== "hidden") return;
+      for (const wrap of form.querySelectorAll(".gc-value-wrap")) wrap.replaceWith(wrap.cloneNode(true));
+    });
+  });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "12", baseXp: "150" });
 });
