@@ -147,9 +147,18 @@ function redrawControl(wrap, value) {
       label: button.dataset.label ?? "",
       field: Boolean(wrap.querySelector('input[type="hidden"]'))
     });
+  // Focus inside the control (Tab from the field lands on Clear) stays on the same part of the new one.
+  const active = wrap.ownerDocument.activeElement,
+    part = wrap.contains(active)
+      ? active.matches("[data-value-clear]")
+        ? "[data-value-clear]"
+        : "[data-value-button]"
+      : null;
   const fresh = wrap.ownerDocument.createRange().createContextualFragment(html).firstElementChild;
   wrap.replaceWith(fresh);
-  return fresh.querySelector("[data-value-button]");
+  const figure = fresh.querySelector("[data-value-button]");
+  if (part) (fresh.querySelector(part) ?? figure).focus();
+  return figure;
 }
 
 /** Turn one value button into its number field. */
@@ -178,6 +187,8 @@ function typeOver(button, { onSet, onClear, min }) {
     if (value === undefined || (value !== null && value === before)) return refocus ? button.focus() : undefined;
     if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
     else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
+    // Left by Tab or a click: the focus lands on its new place only after the blur, so wait for it first.
+    if (!refocus) await new Promise(resolve => setTimeout(resolve));
     // A callback that saved without drawing the view again leaves this control: it now shows what was saved.
     const shown = button.isConnected ? redrawControl(wrap, value) : null;
     if (refocus) shown?.focus();

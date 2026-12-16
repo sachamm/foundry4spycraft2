@@ -148,7 +148,7 @@ test("Ctrl+Enter while a figure is typed keeps the figure before the dialog conf
   await dialog.locator("button.gc-value").click();
   await page.keyboard.type("11");
   await page.keyboard.press("Control+Enter");
-  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__submitted)).toBe("11");
 });
 
@@ -245,6 +245,16 @@ test("a slow Clear, a refused write, a second confirm and a second edit while sa
   await expect(dialog.locator("button.gc-value")).toHaveText("5");
   await dialog.locator('button[data-action="ok"]').click();
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+});
+
+test("Tab from a set figure to its Clear keeps the focus on Clear after the save", async ({ page }) => {
+  const dialog = await open(page, { set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("button.gc-value")).toHaveText("11");
+  await expect(dialog.locator("button.gc-value-clear")).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 11]]);
 });
 
 test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {
