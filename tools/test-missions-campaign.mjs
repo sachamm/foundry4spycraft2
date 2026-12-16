@@ -1370,3 +1370,15 @@ test("the season dialog stays open on a pair of qualities that cannot be in forc
   assert.match(refusal, /cannot be in force together/);
   assert.equal(seasonFormRefusal({ name: "Split", "quality.faction": true }), "");
 });
+
+test("Mission details keeps a stored hour the form has no field for", () => {
+  const timed = record({ ...PAPER_MOON, date: { year: 1962, month: 10, day: 3, hour: 21 } });
+  const form = detailsValues(timed, "Paper Moon");
+  assert.deepEqual(detailsChanges(timed, "Paper Moon", { ...form, date: { year: 1962, month: 10, day: 3 } }), {});
+  assert.deepEqual(detailsChanges(timed, "Paper Moon", { ...form, date: { year: 1962, month: 10, day: 4 } }).date, {
+    year: 1962,
+    month: 10,
+    day: 4,
+    hour: 21
+  });
+});

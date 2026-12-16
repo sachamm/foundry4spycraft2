@@ -119,6 +119,9 @@ export function detailsChanges(record, name, form, { shownAgents = null } = {}) 
   const before = detailsValues(record, name),
     after = tidyDetailsForm(form),
     fixed = ["active", "ended"].includes(missionState(record ?? {}));
+  // The form has no hour field: a stored hour stays with the date the GC kept or retyped.
+  if (Number.isSafeInteger(before.date?.hour) && after.date)
+    after.date = storedDate({ ...after.date, hour: before.date.hour }) ?? after.date;
   // Team members the form had no box for (an agent deleted or not in this world) stay on the team.
   if (shownAgents)
     after.team = [...after.team, ...before.team.filter(id => !shownAgents.has(id) && !after.team.includes(id))];
