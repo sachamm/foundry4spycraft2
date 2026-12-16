@@ -317,6 +317,47 @@ test("a confirm activated without a mousedown still keeps the figure being typed
   expect(await page.evaluate(() => globalThis.__submitted)).toBe("16");
 });
 
+test("Esc after a refused save writes nothing, so the confirm still warns", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: "fail" });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("7");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__errors)).toEqual(["broken"]);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.press("Escape");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect(dialog.locator(".gc-dialog-status")).toHaveText("A figure was not saved. Check it, then confirm again.");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+});
+
+test("a figure drawn again while its save is pending still takes no new edit", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // The view draws the control again (unlocked markup) before the write lands.
+  await page.evaluate(() => {
+    const wrap = document.querySelector(".gc-value-wrap");
+    wrap.removeAttribute("aria-busy");
+    wrap.replaceWith(wrap.cloneNode(true));
+  });
+  await dialog.locator("button.gc-value").click();
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await dialog.locator("button.gc-value").click();
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(1);
+});
+
+test("Clear pressed while typing over a set figure clears it without saving what was typed", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("20");
+  await dialog.locator("button.gc-value-clear").click();
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
+});
+
 test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {
   const dialog = await open(page);
   await page.evaluate(async origin => {
