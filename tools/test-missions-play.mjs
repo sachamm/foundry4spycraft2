@@ -124,7 +124,7 @@ test("the panel of an Active mission: title, map, tokens, At stake within the ro
   assert.match(html, /class="gc-primary" data-action="nextStoryScene"/);
   // One click acts; Choose… beside it opens the dialog.
   assert.match(html, /data-action="chooseNextStoryScene"/);
-  assert.match(html, /name="storySceneNote" data-scene-id="a2"/);
+  assert.match(html, /name="storySceneNote" data-sc2-enter-own data-scene-id="a2"/);
 });
 
 test("fewer rows than the budget are all shown; events and the last story scene take a row each", () => {
