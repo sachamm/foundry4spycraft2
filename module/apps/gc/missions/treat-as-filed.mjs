@@ -88,7 +88,15 @@ export async function treatAsFiled(journalId) {
   // repair (summary-page/hooks.mjs) may run first and would set an inheriting page to None (migration step 7). Only
   // the pages are written here; the entry's own ownership waits until the record is.
   const before = new Map([...journal.pages].map(page => [page.id, { ...page.ownership }]));
-  const settled = await settleInheritingPages(journal);
+  const { pages: settled, settled: complete } = await settleInheritingPages(journal);
+  // A page a module would not let change would lose its readers to the summary's repair: nothing is filed then.
+  if (!complete) {
+    await restoreInheritance(journal, before, settled);
+    ui.notifications?.warn(
+      loc`${journal.name} could not be made a filed mission: a page's ownership could not be set.`
+    );
+    return false;
+  }
   let result;
   try {
     result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });

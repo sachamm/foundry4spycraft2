@@ -344,3 +344,20 @@ test("a lone record write that throws leaves nothing pending, so the pages inher
   assert.equal(recordOf("solo"), null);
   assert.deepEqual(entry.pages[0].ownership, { default: -1 });
 });
+
+test("nothing is filed when a module stops the pages' ownership from being settled", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("stuck", "Stuck note", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
+  const updatePages = entry.updateEmbeddedDocuments.bind(entry);
+  entry.updateEmbeddedDocuments = async () => undefined;
+  try {
+    assert.equal(await filed.treatAsFiled("stuck"), false);
+  } finally {
+    entry.updateEmbeddedDocuments = updatePages;
+  }
+  assert.equal(recordOf("stuck"), null);
+  assert.deepEqual(entry.pages[0].ownership, { default: -1 });
+});

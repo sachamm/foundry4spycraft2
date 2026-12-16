@@ -273,13 +273,15 @@ export async function showToPlayers(page, users = null) {
 /**
  * Give every page of a plain world journal that inherits the journal's levels as its own, and change nothing else
  * (the journal's own ownership included). "Treat as a filed mission…" runs it before the record is written.
- * @returns {Promise<Array<{_id: string, ownership: object}>>} the page changes written
+ * @returns {Promise<{pages: Array<{_id: string, ownership: object}>, settled: boolean}>} the page changes sent, and
+ *   whether none is left to make (a module's hook can stop an update without an error)
  */
 export async function settleInheritingPages(entry) {
-  if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return [];
-  const { pages } = ownershipRepairs(plainJournal(entry), { players: playerIds(), inherit: "entry" });
+  if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return { pages: [], settled: false };
+  const plan = () => ownershipRepairs(plainJournal(entry), { players: playerIds(), inherit: "entry" }).pages;
+  const pages = plan();
   if (pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", pages, ensureOptions());
-  return pages;
+  return { pages, settled: plan().length === 0 };
 }
 
 /**
