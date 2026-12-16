@@ -1058,7 +1058,7 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
   const { createMission } = await import("../module/apps/gc/missions/console/campaign/create.mjs");
   let n = 0;
   const made = { folders: [], journals: [] };
-  const saved = { foundry: globalThis.foundry, game: globalThis.game, CONST: globalThis.CONST };
+  const saved = { foundry: globalThis.foundry, game: globalThis.game, CONST: globalThis.CONST, ui: globalThis.ui };
   globalThis.CONST = { DOCUMENT_OWNERSHIP_LEVELS: { NONE: 0 }, JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 } };
   globalThis.game = { folders: made.folders, journal: { get: () => null } };
   globalThis.foundry = {
@@ -1089,10 +1089,16 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
   try {
     const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
     // Cancel: no answer, nothing made.
-    const cancelled = await askNewMission(world, { dialog: async () => null });
+    const cancelled = await askNewMission(world, { mapsNote: null, dialog: async () => null });
     assert.equal(cancelled, null);
+    // The maps workstream's note on where the folder goes is printed under the tick.
+    await askNewMission(world, {
+      mapsNote: "Made at the top level.",
+      dialog: async options => (assert.match(options.content, /<p class="hint">Made at the top level\.<\/p>/), null)
+    });
     // Submit: the dialog's OK callback reads the form as the browser hands it over.
     const form = await askNewMission(world, {
+      mapsNote: null,
       dialog: async options => {
         assert.match(options.content, /name="name"[^>]*data-sc2-first/);
         const values = { name: " Paper Moon ", code: "", copyFrom: "", seasonId: "s1", caliber: "2", "team.k": true };
@@ -1111,6 +1117,7 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     assert.equal(journal.folder, made.folders[0].id, "made in the Missions folder, made on first use");
     assert.equal(made.folders[0].flags.spycraft2.missionsRoot, true);
     assert.deepEqual(journal.options, { keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
+    assert.equal(made.folders.length, 1, "no maps folder: the tick was off");
     const mission = journal.flags.spycraft2.mission,
       [intelId, intel] = Object.entries(mission.storyScenes).find(([, scene]) => scene.kind === "intel");
     assert.ok(intelId);
@@ -1120,9 +1127,30 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     );
     assert.deepEqual([mission.code, mission.caliber, mission.team, mission.state], ["PM2", 2, ["k"], "planned"]);
     assert.equal(mission.mapsFolderId ?? null, null);
+    // With the tick on, the maps workstream makes the folder once the journal exists; a failure only warns.
+    const asked = [],
+      warned = [];
+    globalThis.ui = { notifications: { warn: text => warned.push(text) } };
+    const withMaps = await createMission({ ...form, name: "Glass Road", mapsFolder: true }, world, {
+      maps: { makeMapsFolder: async (journalId, options) => (asked.push([journalId, options.name]), "f9") }
+    });
+    assert.deepEqual(asked, [[withMaps.id, "Glass Road"]]);
+    assert.equal(warned.length, 0);
+    const consoleError = console.error;
+    console.error = () => {};
+    try {
+      const noFolder = await createMission({ ...form, name: "Cold Iron", mapsFolder: true }, world, {
+        maps: { makeMapsFolder: async () => null }
+      });
+      assert.equal(noFolder.name, "Cold Iron");
+      assert.match(warned[0], /Cold Iron was made, but its maps folder was not/);
+    } finally {
+      console.error = consoleError;
+    }
     // A form the rules refuse never reaches Foundry.
+    const journalsBefore = made.journals.length;
     await assert.rejects(() => createMission({ name: "" }, world), /needs a name/);
-    assert.equal(made.journals.length, 1);
+    assert.equal(made.journals.length, journalsBefore);
     // Notes typed under More details go to a GC notes page nobody else sees; the Briefing stays empty.
     const noted = await createMission({ ...form, name: "Salt Run", notes: "Safe house <b>&</b>" }, world);
     const gcPage = noted.pages.find(page => page.flags?.spycraft2?.gcNotes);
@@ -1140,6 +1168,116 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
   } finally {
     Object.assign(globalThis, saved);
   }
+});
+
+test("Mission details lists the Scene folders by path, keeps an unknown one, and reads the pick", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { mapsFolderOptions, detailsFormOf } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    const folders = [
+      { id: "m", name: "Missions", parentId: null },
+      { id: "pm", name: "Paper Moon", parentId: "m" },
+      { id: "x", name: "Atlas", parentId: null }
+    ];
+    assert.deepEqual(
+      mapsFolderOptions(folders, "pm").map(option => [option.value, option.label, option.selected]),
+      [
+        ["", "No maps folder", false],
+        ["x", "Atlas", false],
+        ["m", "Missions", false],
+        ["pm", "Missions › Paper Moon", true]
+      ]
+    );
+    const lost = mapsFolderOptions(folders, "gone");
+    assert.deepEqual(
+      lost.find(option => option.selected),
+      { value: "gone", label: "Unknown folder", selected: true }
+    );
+    assert.equal(mapsFolderOptions(folders, null)[0].selected, true);
+    assert.equal(detailsFormOf({ name: "A", mapsFolderId: "" }).mapsFolderId, "");
+    assert.equal(detailsFormOf({ name: "A" }).mapsFolderId, null);
+  } finally {
+    globalThis.foundry = saved;
+  }
+});
+
+test("Duplicate brings a filed mission's maps folder along only while the offer stands", async () => {
+  const { unfileForCopy } = await import("../module/apps/gc/missions/console/campaign/copy-maps.mjs");
+  const copy = { id: "c", name: "Paper Moon 2" };
+  const calls = [];
+  const maps = (offer, moved = true) => ({
+    unfileMapsFor: () => offer,
+    moveMapsFolderOutOfFiled: async folderId => (calls.push(["move", folderId]), moved)
+  });
+  const run = async (name, args) => (calls.push([name, args.journalId, args.folderId]), { ok: true });
+  const offered = { offered: true, ticked: true, folderId: "f1" };
+  assert.equal(await unfileForCopy(maps(offered), run, { sourceId: "pm", folderId: "f1", copy }), null);
+  assert.deepEqual(calls, [
+    ["move", "f1"],
+    ["setMapsFolder", "c", "f1"]
+  ]);
+  // Another GC changed the source's folder while the dialog was open: nothing moves.
+  calls.length = 0;
+  const changed = await unfileForCopy(maps({ ...offered, folderId: "f2" }), run, {
+    sourceId: "pm",
+    folderId: "f1",
+    copy
+  });
+  assert.match(changed, /changed meanwhile/);
+  assert.deepEqual(calls, []);
+  assert.match(await unfileForCopy(maps({ offered: false }), run, { sourceId: "pm", folderId: "f1", copy }), /changed/);
+  // The move did not happen: no link, a warning.
+  assert.match(
+    await unfileForCopy(maps(offered, false), run, { sourceId: "pm", folderId: "f1", copy }),
+    /stayed in Filed/
+  );
+  assert.deepEqual(calls, [["move", "f1"]]);
+  // The folder moved but the link was called off: the GC is told to check it.
+  const cancelled = async () => ({ cancelled: true });
+  assert.match(
+    await unfileForCopy(maps(offered), cancelled, { sourceId: "pm", folderId: "f1", copy }),
+    /left Filed, but Paper Moon 2 may not link it yet/
+  );
+  const refused = async () => ({ ok: false, message: "Refused." });
+  assert.equal(await unfileForCopy(maps(offered), refused, { sourceId: "pm", folderId: "f1", copy }), "Refused.");
+});
+
+test("Mission details sends a maps folder only when the GC changed it, never over another GC's change", async () => {
+  const { sendMapsFolder } = await import("../module/apps/gc/missions/console/campaign/copy-maps.mjs");
+  const sent = [];
+  const run = async (name, args) => (sent.push([name, args.folderId]), { ok: true });
+  const base = { journalId: "pm", name: "Paper Moon", before: "f1" };
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: null }), "unchanged");
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: "f1" }), "unchanged");
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: "f2" }), "saved");
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: "" }), "saved");
+  assert.deepEqual(sent, [
+    ["setMapsFolder", "f2"],
+    ["setMapsFolder", null]
+  ]);
+  const stale = await sendMapsFolder(run, () => "f9", { ...base, picked: "f2" });
+  assert.match(stale.refused, /Paper Moon's maps folder was changed while the dialog was open/);
+  assert.equal(sent.length, 2);
+  assert.equal(
+    await sendMapsFolder(
+      async () => ({ cancelled: true }),
+      () => "f1",
+      { ...base, picked: "f2" }
+    ),
+    "cancelled"
+  );
+  assert.deepEqual(
+    await sendMapsFolder(
+      async () => ({ ok: false, message: "No." }),
+      () => "f1",
+      { ...base, picked: "f2" }
+    ),
+    {
+      refused: "No."
+    }
+  );
 });
 
 test("Campaign redraws when a journal's mission flag is cleared, not for other journals", async () => {

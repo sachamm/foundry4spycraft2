@@ -42,6 +42,7 @@ import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world
 import { agentRows } from "./agents-view.mjs";
 import { caliberRoseNow } from "./caliber.mjs";
 import { raiseCaliber } from "./caliber-dialog.mjs";
+import { unfileForCopy } from "./copy-maps.mjs";
 import * as organizationTools from "../../../organizations.mjs";
 import { openPlayedOrder } from "./played-order-dialog.mjs";
 
@@ -171,19 +172,21 @@ async function openJournal(id) {
   await journal.sheet.render(true, pageId ? { pageId } : {});
 }
 
+/** The maps workstream shows the folder, opened, in the Scenes directory. */
 async function openMapsFolder(id) {
-  const folder = game.folders?.get(missionRecordOf(journalOf(id))?.mapsFolderId);
-  if (!folder) throw new Refusal(loc`This mission's maps folder is gone. Pick another in Mission details.`);
-  for (let at = folder; at; at = at.folder) game.folders._expanded[at.uuid] = true;
-  ui.sidebar?.changeTab?.("scenes", "primary");
-  await ui.scenes?.render?.();
+  if (!(await (await import("../../maps.mjs")).openMapsFolder(id)))
+    throw new Refusal(loc`This mission's maps folder is gone. Pick another in Mission details.`);
 }
 
 /** Duplicate (plan 4.1): a Filed mission asks which copy first. */
 async function duplicate(id, app) {
   const { row } = rowOf(id);
-  let mode = "asIs";
+  let mode = "asIs",
+    unfile = null;
   if (row.state === "filed") {
+    const maps = await import("../../maps.mjs");
+    // The maps workstream offers to bring the filed mission's maps folder out of Filed for the copy.
+    const offer = maps.unfileMapsFor(id);
     const answer = await systemDialog.input({
       window: { title: loc`Duplicate ${row.name}` },
       rejectClose: false,
@@ -191,11 +194,16 @@ async function duplicate(id, app) {
         loc`Run it again now: the season in force, undated, no own year, the last mission's team`
       )}</label><label><input type="radio" name="mode" value="exact"> ${esc(
         loc`Exact copy: its plan as it was, with its planned date`
-      )}</label></div>`,
+      )}</label>${
+        offer.offered
+          ? `<label><input type="checkbox" name="unfileMaps"${offer.ticked ? " checked" : ""}> ${esc(offer.label)}</label>`
+          : ""
+      }</div>`,
       ok: { label: loc`Duplicate` }
     });
     if (!answer) return;
     mode = answer.mode === "exact" ? "exact" : "runAgain";
+    if (offer.offered && answer.unfileMaps === true) unfile = { maps, folderId: offer.folderId };
   }
   // Read after the question: the season in force or the last team may have changed while it was open.
   const world = campaignWorld(),
@@ -205,7 +213,13 @@ async function duplicate(id, app) {
     seasonId: world.campaign?.seasonId ?? null,
     lastTeam: lastTeam(world)
   });
-  if (copy) app.announce(loc`${copy.name} was made.`);
+  if (!copy) return;
+  if (unfile) {
+    // The copy owns the folder once it is out of Filed; the source keeps its map links.
+    const warning = await unfileForCopy(unfile.maps, missionOp, { sourceId: id, folderId: unfile.folderId, copy });
+    if (warning) ui.notifications?.warn(warning);
+  }
+  app.announce(loc`${copy.name} was made.`);
 }
 
 async function deleteMission(id, app) {
