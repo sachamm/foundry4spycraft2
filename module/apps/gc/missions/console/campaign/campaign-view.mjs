@@ -336,6 +336,21 @@ export function campaignMissions({
 }
 
 /**
+ * The row Start names, from what the list shows: the first Planned mission by planned order, but only while the
+ * filters show it, so the button never starts a mission the GC cannot see. Its label carries the code when two
+ * missions share the name, as the row does.
+ */
+export function shownStartRow(list, missionId) {
+  if (!missionId) return null;
+  for (const group of list?.groups ?? []) {
+    if (group.id === "deleted") continue;
+    const row = (group.rows ?? []).find(line => line?.id === missionId && !line.deleted);
+    if (row) return row;
+  }
+  return null;
+}
+
+/**
  * One timeline of every shown mission by in-world date, a page at a time; undated ones come last. A gap of more
  * than a year between neighbours is marked by a `{ gap: text }` line.
  */

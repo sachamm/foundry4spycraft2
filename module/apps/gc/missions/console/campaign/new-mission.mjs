@@ -229,3 +229,13 @@ export function newMissionCollides(journal, missions = []) {
         (missionState(record) === "planned" && missionState(mine) === "planned" && record.order === mine.order))
   );
 }
+
+/**
+ * What to tell the GC when the lead did not place a just-made mission that shares a code or place: `placed` is what
+ * the placing run answered (null when the GC cancelled the wait for the lead) or `{ error }` when it failed. The
+ * mission exists in both cases; the warning names it and the way to put it right. Nothing when it was placed.
+ */
+export function placingWarning(name, placed) {
+  if (placed && !placed.error) return "";
+  return loc`${name} was made, but it may share a code or a planned place with another mission. Give it a code of its own in its details and drag its row into place.`;
+}

@@ -23,10 +23,17 @@ import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import { consoleAction, consoleFact, registerConsoleView } from "../registry.mjs";
 import { CAMPAIGN_OPS } from "./campaign-ops.mjs";
-import { campaignChoices, campaignMissions, deleteRefusal, journalOpenPage, seasonRows } from "./campaign-view.mjs";
+import {
+  campaignChoices,
+  campaignMissions,
+  deleteRefusal,
+  journalOpenPage,
+  seasonRows,
+  shownStartRow
+} from "./campaign-view.mjs";
 import { createMission, ensureDeletedFolder } from "./create.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
-import { lastTeam, newMissionCollides } from "./new-mission.mjs";
+import { lastTeam, newMissionCollides, placingWarning } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
 import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world.mjs";
 
@@ -62,7 +69,8 @@ function prepare(shell) {
     list = listOf(world),
     inForce = seasonInForce(world.seasons, world.campaign),
     primary = shell.primary ?? null,
-    first = shell.missions?.find(mission => mission.state === "planned") ?? null,
+    firstId = shell.missions?.find(mission => mission.state === "planned")?.id ?? null,
+    first = shownStartRow(list, firstId),
     playing = shell.setting === "active" || shell.setting === "ended";
   const seasonList = seasonRows({
     seasons: world.seasons,
@@ -78,7 +86,7 @@ function prepare(shell) {
       first && !playing
         ? {
             id: first.id,
-            label: loc`Start ${first.name}…`,
+            label: loc`Start ${first.label}…`,
             filled: primary?.action === "startMission" && primary.missionId === first.id
           }
         : null,
@@ -278,8 +286,13 @@ export function registerCampaignView() {
         // Foundry answers a create that a module stopped with nothing.
         if (!journal) throw new Refusal(loc`The mission was not made: something on this world stopped its journal.`);
         // Another GC may have made one in the same moment: the lead gives this one a code and a place of its own.
-        if (newMissionCollides(journal, campaignWorld().missions))
-          await run("placeNewMission", { journalId: journal.id });
+        if (newMissionCollides(journal, campaignWorld().missions)) {
+          // The journal is made either way: a placing that was cancelled or failed leaves it with a shared code or
+          // place, so say so and open it anyway; the row's Edit details… and the planned order put it right.
+          const placed = await run("placeNewMission", { journalId: journal.id }).catch(error => ({ error }));
+          const warning = placingWarning(journal.name, placed);
+          if (warning) globalThis.ui?.notifications?.warn(warning);
+        }
         await app.showView("prep", { missionId: journal.id });
       },
       openMission(event, target, app) {

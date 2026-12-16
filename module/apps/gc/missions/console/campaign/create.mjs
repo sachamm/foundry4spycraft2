@@ -28,10 +28,32 @@ const made = folder => {
   return folder;
 };
 
+/**
+ * Make a first-use folder once on this client: two New missions pressed together wait for one create instead of
+ * each making a folder. Two GCs on different clients can still each make one; that is harmless, since every reader
+ * finds missions, the Deleted folder and the maps root by their flags, never by a single folder, and each finder
+ * picks the same one (the world's folder order is the same on every client).
+ * @param {string} key
+ * @param {() => object|null} find
+ * @param {() => Promise<object>} make
+ */
+const making = new Map();
+export async function folderOnce(key, find, make) {
+  const found = find();
+  if (found) return found;
+  if (!making.has(key))
+    making.set(
+      key,
+      Promise.resolve()
+        .then(make)
+        .finally(() => making.delete(key))
+    );
+  return making.get(key);
+}
+
 /** The Missions journal folder, made on first use. */
-export async function ensureMissionsFolder() {
-  return (
-    missionsRootFolder() ??
+export function ensureMissionsFolder() {
+  return folderOnce("missions", missionsRootFolder, async () =>
     made(
       await Folder().create({
         name: loc`Missions`,
@@ -43,31 +65,31 @@ export async function ensureMissionsFolder() {
 }
 
 /** The Deleted missions folder, made on first use inside Missions. */
-export async function ensureDeletedFolder() {
-  const found = deletedMissionsFolder();
-  if (found) return found;
-  const root = await ensureMissionsFolder();
-  return made(
-    await Folder().create({
-      name: loc`Deleted missions`,
-      type: "JournalEntry",
-      folder: root.id,
-      flags: { [SYSTEM]: { [DELETED_MISSIONS_FLAG]: true } }
-    })
-  );
+export function ensureDeletedFolder() {
+  return folderOnce("deleted", deletedMissionsFolder, async () => {
+    const root = await ensureMissionsFolder();
+    return made(
+      await Folder().create({
+        name: loc`Deleted missions`,
+        type: "JournalEntry",
+        folder: root.id,
+        flags: { [SYSTEM]: { [DELETED_MISSIONS_FLAG]: true } }
+      })
+    );
+  });
 }
 
 /** A maps folder named after the mission, under the Scene folder "Missions" (made on first use). */
 async function makeMapsFolder(name) {
-  const root =
-    mapsRootFolder() ??
+  const root = await folderOnce("maps", mapsRootFolder, async () =>
     made(
       await Folder().create({
         name: loc`Missions`,
         type: "Scene",
         flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
       })
-    );
+    )
+  );
   return made(await Folder().create({ name, type: "Scene", folder: root.id }));
 }
 

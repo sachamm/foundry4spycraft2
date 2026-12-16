@@ -22,6 +22,7 @@ import {
   missionMenu,
   plannedOrderAfterMove,
   seasonRows,
+  shownStartRow,
   teamToSettle
 } from "../module/apps/gc/missions/console/campaign/campaign-view.mjs";
 import {
@@ -30,6 +31,7 @@ import {
   newMissionCollides,
   newMissionRecord,
   newMissionRefusal,
+  placingWarning,
   suggestCode,
   threatLine,
   tidyMissionForm
@@ -852,4 +854,42 @@ test("Campaign redraws when a journal's mission flag is cleared, not for other j
   assert.equal(journalUpdateRedraws(plain, { name: "Lore" }), false);
   assert.equal(journalUpdateRedraws({ ...plain, pack: "world.x" }, { flags: { spycraft2: {} } }), false);
   assert.equal(journalUpdateRedraws({ id: "m", flags: { spycraft2: { mission: {} } } }, { name: "x" }), true);
+});
+
+test("Start names the first Planned mission only while the filters show it, by the row's label", () => {
+  const twins = campaignMissions({
+    missions: [
+      mission("a", "Salt Line", { order: 1, code: "SL" }),
+      mission("b", "Salt Line", { order: 2, code: "SL2" })
+    ]
+  });
+  assert.equal(shownStartRow(twins, "a").label, "Salt Line (SL)");
+  const filtered = campaignMissions({ missions: WORLD, seasons: SEASONS, choices: { season: "s2" } });
+  const hidden = WORLD.find(row => !filtered.planned.some(shown => shown.id === row.id) && row.record?.order);
+  assert.ok(hidden, "the fixture hides a Planned mission under the season filter");
+  assert.equal(shownStartRow(filtered, hidden.id), null);
+  assert.equal(shownStartRow(filtered, filtered.planned[0].id).id, filtered.planned[0].id);
+  assert.equal(shownStartRow(filtered, null), null);
+});
+
+test("a just-made mission the lead did not place is still made, and the GC is told how to put it right", () => {
+  assert.match(placingWarning("Salt Line", null), /^Salt Line was made, but it may share a code/);
+  assert.match(placingWarning("Salt Line", { error: new Error("lost") }), /drag its row into place/);
+  assert.equal(placingWarning("Salt Line", { ok: true }), "");
+});
+
+test("first-use folders are made once on a client when two creates ask together", async () => {
+  const { folderOnce } = await import("../module/apps/gc/missions/console/campaign/create.mjs");
+  let made = 0,
+    folder = null;
+  const make = async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    folder = { id: `f${++made}` };
+    return folder;
+  };
+  const [a, b] = await Promise.all([folderOnce("t", () => folder, make), folderOnce("t", () => folder, make)]);
+  assert.equal(made, 1);
+  assert.equal(a, b);
+  assert.equal(await folderOnce("t", () => folder, make), a, "a later ask finds the folder");
+  assert.equal(made, 1);
 });
