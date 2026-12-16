@@ -162,7 +162,12 @@ function readChoices(form, plan) {
  * Open Next story scene. `storySceneId` chooses that story scene instead of the planned next one (the map menu and
  * the map line). Resolves to the operation's result, or null when the GC cancels or the dialog may not open.
  */
-export async function openNextStoryScene({ storySceneId = null, mapId = null, message: why = null } = {}) {
+export async function openNextStoryScene({
+  storySceneId = null,
+  mapId = null,
+  message: why = null,
+  strict = false
+} = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
   let message = why,
@@ -173,6 +178,9 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null, me
       plan = withChosenMap(nextStoryScenePlan(record, world), record, storySceneId, mapId);
     if (plan.refuse) return refuse(plan.refuse);
     const digest = nextStorySceneDigest(record, world.sceneState);
+    // `strict` (a map's "Go to … here…"): that story scene or nothing, also on a retry after it was played meanwhile.
+    if (strict && storySceneId && !plan.choices.some(choice => choice.id === storySceneId))
+      return refuse(loc`That story scene was played or taken out of the plan meanwhile.`);
     const first = plan.choices.find(choice => choice.id === storySceneId) ?? plan.choices[0] ?? null;
     const steps = clockSteps();
     const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
@@ -188,6 +196,13 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null, me
     const endingPlay = plan.ending
       ? `${missionRun(record)}@${plan.ending.id}@${record.storyScenes?.[plan.ending.id]?.played?.play ?? ""}`
       : null;
+    // The story scene it was typed for was ended meanwhile: the text is not put on the new one, only shown above.
+    if (kept && kept.play !== endingPlay && kept.value.trim() && kept.value.trim() !== kept.was) {
+      message = [message, loc`What happened was not saved for the story scene ended meanwhile: "${kept.value.trim()}"`]
+        .filter(Boolean)
+        .join(" ");
+      kept = null;
+    }
     // Another GC saved a different note meanwhile: the field shows theirs, and the GC's own text stays readable above.
     if (
       kept &&

@@ -429,11 +429,17 @@ registerConsoleActions("playedStoryScene", {
 });
 
 /** Open Next story scene (Choose…, the map menu, the map line). `mapId`: the map the GC chose it from. */
-export async function goToNextStoryScene({ storySceneId = null, mapId = null } = {}) {
+export async function goToNextStoryScene({ storySceneId = null, mapId = null, missionId = null } = {}) {
   // An unsaved What happened line stops here: the panel keeps it for the GC to save or clear.
   if (!(await saveNoteDraft())) return null;
   await flushWrites();
-  return openNextStoryScene({ storySceneId, mapId });
+  // Chosen from a map: still that mission, in play, after the waits above (the dialog checks the story scene).
+  if (missionId) {
+    const inPlay = game.settings.get("spycraft2", "mission")?.missionId ?? null;
+    if (missionId !== inPlay || missionState(getMission()) !== "active")
+      return refuse(loc`That map belongs to a mission that is not in play.`);
+  }
+  return openNextStoryScene({ storySceneId, mapId, strict: !!missionId });
 }
 
 /**
@@ -446,7 +452,7 @@ export function goToStorySceneFromMap({ missionId = null, storySceneId = null, s
   const record = getMission();
   if (!missionId || missionId !== inPlay || missionState(record) !== "active")
     return refuse(loc`That map belongs to a mission that is not in play.`);
-  return goToNextStoryScene({ storySceneId, mapId: sceneId });
+  return goToNextStoryScene({ storySceneId, mapId: sceneId, missionId });
 }
 
 /** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
