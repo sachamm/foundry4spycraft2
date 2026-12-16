@@ -62,7 +62,8 @@ registerMissionEffect("reopenSettlements", async ({ periodKey, uuids, before = n
   for (const uuid of uuids ?? []) {
     const actor = await fromUuid(uuid);
     const reward = actor?.system?.missionXPRewards?.[key];
-    // A reward settled after Resume (a replay after a new settlement) is a new one and stays as it is.
+    // A reward settled after Resume (a replay after a new settlement) is a new one and stays as it is. Accepted
+    // limit: one settled between Resume's record write and this effect also stays; Settle again in Wrap-up fixes it.
     const newer = Number.isFinite(before) && Number.isFinite(reward?.at) && reward.at > before;
     if (reward && !reward.reopened && !newer) await actor.update({ [`system.missionXPRewards.${key}.reopened`]: true });
   }

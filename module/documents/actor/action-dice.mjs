@@ -1197,6 +1197,8 @@ export const ActorActionDice = Base =>
       }
       const expectedContext = settlementContext();
       // A late settlement's own figures fill in what the caller left out, so they never fall back to 0 and TL 1.
+      // Accepted limit: `settlement` is the caller's read of the record (Wrap-up reads it at the press); it is not
+      // re-read from the record here.
       let input = settlementOptions;
       if (Object.keys(input).length && settlement)
         input = {

@@ -792,3 +792,13 @@ test("File reads waivers from the record and its digest moves with the roster; R
   const resumed = END_OPS.resume.apply({ inPlay: true, record }, { settled: [], at: 1234 });
   assert.equal(resumed.pending.then.find(entry => entry.effect === "reopenSettlements").args.before, 1234);
 });
+
+test("a cleared Threat Level compares with the agent's level, and End refuses a typed figure that is not a number", () => {
+  const record = ended(),
+    figures = { ...record.settlementFigures, threatLevel: null },
+    cleared = { ...record, settlementFigures: figures },
+    reward = { baseXP: figures.baseXP, threatLevel: 2, level: 5 };
+  assert.deepEqual(figuresDiffer(cleared, "a1", reward)?.now.threatLevel, 5);
+  assert.equal(figuresDiffer(cleared, "a1", { ...reward, threatLevel: 5 }), null);
+  assert.match(endPlan(coldLantern(), world(), { baseXP: "lots" }).refuse, /whole number of base XP/);
+});

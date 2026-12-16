@@ -175,14 +175,16 @@ export function figuresDiffer(record, actorId, reward) {
   const figures = record?.settlementFigures;
   // A reward that kept no base XP (an older build's) cannot be compared, so it is left as it is.
   if (!figures || !reward || reward.reopened || !Number.isSafeInteger(reward.baseXP)) return null;
-  const now = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null },
+  // No Threat Level on the record settles at the agent's level (the dialog's default), so compare with that.
+  const level = Number.isSafeInteger(reward.level) ? reward.level : null,
+    now = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? level },
     then = {
       baseXP: Number(reward.baseXP),
       threatLevel: Number.isSafeInteger(reward.threatLevel) ? reward.threatLevel : null
     };
   if (then.baseXP === now.baseXP && (now.threatLevel === null || then.threatLevel === now.threatLevel)) return null;
   const seen = figures.seen?.[actorId];
-  if (seen && seen.baseXP === now.baseXP && seen.threatLevel === now.threatLevel) return null;
+  if (seen && seen.baseXP === now.baseXP && seen.threatLevel === (figures.threatLevel ?? null)) return null;
   return { then, now };
 }
 
@@ -259,6 +261,12 @@ export function endPlan(record, world = {}, choices = {}) {
   // Narrated: no story scene beyond the Intel Phase was planned or played, so the GC types the count.
   const narrated = !storyScenesOf(record).some(scene => scene.kind !== "intel"),
     scenesPlayed = narrated ? wholeOrNull(choices.scenesPlayed, { max: 1000 }) : null;
+  // A figure typed but not a whole number refuses, so the GC never loses what they asked for without a word.
+  const typed = value => value !== undefined && value !== null && String(value).trim() !== "";
+  if (narrated && typed(choices.scenesPlayed) && scenesPlayed === null)
+    return { refuse: loc`Enter a whole number of story scenes, 0 or more.` };
+  if (typed(choices.baseXP) && wholeOrNull(choices.baseXP) === null)
+    return { refuse: loc`Enter a whole number of base XP, 0 or more.` };
   if (scenesPlayed !== null) after = { ...after, scenesPlayed };
 
   const dramatic = dramaticRows(after, choices.dramatic),
