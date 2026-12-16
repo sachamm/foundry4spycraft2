@@ -251,9 +251,13 @@ export function setStateByHand(current, { journalId, state, restore = null } = {
     const live = (current.journals ?? []).filter(journal => journal.id !== id && !journal.deleted && journal.record);
     const back = { ...restore };
     if (state === "filed") {
-      const taken = live
-        .filter(journal => missionState(journal.record) === "filed")
-        .map(j => Number(j.record.playedOrder) || 0);
+      // Every held place counts, in play too: Start gives a mission its played place and File keeps it.
+      const taken = [
+        ...live.map(journal => journal.record.playedOrder),
+        current.setting?.missionId !== id ? current.inPlayRecord?.playedOrder : null
+      ]
+        .map(Number)
+        .filter(place => Number.isFinite(place) && place > 0);
       if (taken.includes(Number(back.playedOrder))) back.playedOrder = Math.max(0, ...taken) + 1;
     } else {
       const planned = live.map(journal => journal.record).filter(other => missionState(other) === "planned");

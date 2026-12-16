@@ -1493,6 +1493,16 @@ test("setStateByHand marks a mission filed or Planned again, never the mission i
     ]
   });
   assert.equal(setStateByHand(taken, back.result.undo.args).record.playedOrder, 8);
+  // A mission in play holds its played place from Start: 4 is taken by pm, and the next free is after its 9.
+  const inPlay = world(next, {
+    inPlayRecord: record({ state: "active", active: true, playedOrder: 9 }),
+    journals: [
+      { id: "cl", record: next },
+      { id: "pm", record: record({ state: "active", active: true, playedOrder: 4 }) },
+      { id: "gw", record: record({ state: "filed", playedOrder: 7 }) }
+    ]
+  });
+  assert.equal(setStateByHand(inPlay, back.result.undo.args).record.playedOrder, 10);
   // Pressed twice, or after another GC filed it by hand again: refused, so their step is not overwritten.
   assert.throws(() => setStateByHand(world(filed), back.result.undo.args), /Cold Lantern is already Filed/);
 
