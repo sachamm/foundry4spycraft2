@@ -11,6 +11,8 @@
         <span>{{name}} (<span class="gc-next-note" data-note="{{note}}" data-other="{{other}}">{{note}}</span>)</span>{{#if paysWhenDone}}
         <span class="gc-help" tabindex="0" role="note" aria-label="{{@root.t.openHelp}}" data-tooltip="{{@root.t.openHelp}}">?</span>{{/if}}</label>{{/each}}
     </div>{{/if}}
+    <label class="gc-next-happened"><span class="sc2-caption">{{t.happened}}</span>
+      <input type="text" name="note" data-sc2-enter-own maxlength="2000" value="{{ending.happened}}" placeholder="{{t.happenedHint}}"></label>
   </fieldset>
   {{/if}}
   <fieldset class="gc-next-choices">
@@ -18,7 +20,7 @@
     {{#if noneLeft}}<p class="gc-note">{{noneLeft}} <button type="button" class="sc2-action" data-next-end>{{t.endMission}}</button></p>{{/if}}
     {{#each choices}}<label class="gc-tick"><input type="radio" name="next" value="{{id}}"{{#if chosen}} checked{{/if}}> {{label}}</label>{{/each}}
     <label class="gc-tick"><input type="radio" name="next" value=""{{#if extra.chosen}} checked{{/if}}> {{extra.label}}</label>
-    <label class="gc-next-title" hidden><span class="sc2-caption">{{t.title}}</span> <input type="text" name="title" maxlength="80"></label>
+    <label class="gc-next-title" hidden><span class="sc2-caption">{{t.title}}</span> <input type="text" name="title" maxlength="80" placeholder="{{extra.untitled}}"></label>
     <p class="gc-note gc-next-skips" role="status" hidden></p>
     <label class="gc-tick"><input type="checkbox" name="dramatic"> <span class="gc-next-dramatic"></span></label>
     <p class="gc-note gc-next-unticked" hidden></p>

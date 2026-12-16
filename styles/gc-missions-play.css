@@ -169,6 +169,24 @@
 .gc-console-dialog .gc-next-scene [hidden] {
   display: none;
 }
+/* "What happened": one line, the field takes what the caption leaves (plan 19.2). */
+.gc-shell .gc-play-happened > label,
+.gc-console-dialog .gc-next-happened {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gc-shell .gc-play-happened > label {
+  flex: 1 1 0;
+}
+:is(.gc-shell .gc-play-happened, .gc-console-dialog .gc-next-happened) input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+}
+.gc-console-dialog .gc-next-happened {
+  margin-top: 6px;
+}
 .gc-console-dialog .gc-next-title {
   display: flex;
   align-items: center;
