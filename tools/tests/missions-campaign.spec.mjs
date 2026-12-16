@@ -675,6 +675,12 @@ test("Played order and dates fits its dialog, moves rows with Alt+arrows and sor
     expect((await box(button)).height).toBeGreaterThanOrEqual(36);
   const rows = await page.evaluate(() => globalThis.__played.playedOrderForm(document.querySelector("#dialog form")));
   expect(rows.map(row => row.journalId)).toEqual(["b", "c", "a"]);
-  expect(rows[1]).toEqual({ journalId: "c", seasonId: "s1", date: { year: 1958, month: 4 }, team: ["k"] });
+  expect(rows[1]).toEqual({
+    journalId: "c",
+    seasonId: "s1",
+    date: { year: 1958, month: 4 },
+    team: ["k"],
+    shown: ["k", "g", "t"]
+  });
   await shot(page, "played-order");
 });
