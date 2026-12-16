@@ -232,6 +232,20 @@ test("a removed story scene comes back where it was, with the links that led to 
   );
 });
 
+test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {
+  const record = paperMoon();
+  record.storyScenes.a.maps = ["m1", "m4"];
+  const without = after("listInStoryScene", { id: "a", list: "maps", key: "m1", listed: false }, current(record));
+  assert.deepEqual(without.storyScenes.a.maps, ["m4"]);
+  const back = after("listInStoryScene", { id: "a", list: "maps", key: "m1", at: 0 }, current(without));
+  assert.deepEqual(back.storyScenes.a.maps, ["m1", "m4"]);
+  // With no place given, or one past the end, it goes last.
+  assert.deepEqual(
+    after("listInStoryScene", { id: "a", list: "maps", key: "m9", at: 99 }, current(record)).storyScenes.a.maps,
+    ["m1", "m4", "m9"]
+  );
+});
+
 test("a story scene that has been played is not removed: what it recorded counts toward XP", () => {
   const record = paperMoon({ state: "active" });
   record.storyScenes.a.played = { order: 1, counted: true, rows: { o1: "done" } };

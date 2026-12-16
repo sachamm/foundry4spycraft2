@@ -17,7 +17,8 @@
  *   moveStoryScene     { id, to }                      `to`: the new place among the planned ones, from 0
  *   removeStoryScene   { id }                          result `{ id, scene, leadsFrom }`, what restore takes
  *   restoreStoryScene  { id, scene, leadsFrom? }       the Undo of a removal
- *   listInStoryScene   { id, list, key, listed?, place?, mayTurnUp?, keepCounting? }
+ *   listInStoryScene   { id, list, key, listed?, place?, mayTurnUp?, keepCounting?, at? }
+ *                      `at`: where a new entry of a plain list goes (an Undo puts a map back as the main one)
  *                      list: objectives | complications | antagonists | events | maps | handouts | leadsTo
  *   setOwnYear         { year }   and   clearDate {}   Readiness's two answers to "A flashback?"
  */
@@ -210,7 +211,10 @@ function restoreStoryScene(current, { id, scene, leadsFrom = [] } = {}) {
 
 const rowsOf = (record, list) => LISTS[list].rows.flatMap(name => record[name] ?? []);
 
-function listInStoryScene(current, { id, list, key, listed = true, place, mayTurnUp, keepCounting = false } = {}) {
+function listInStoryScene(
+  current,
+  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null } = {}
+) {
   const record = recordOf(current),
     scene = sceneOf(record, id),
     spec = Object.hasOwn(LISTS, list) ? LISTS[list] : null;
@@ -246,7 +250,11 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
         if (!target || entry === id || target.kind === "intel")
           throw new Refusal(loc`A story scene leads to another story scene of this mission.`);
       }
-      next[list] = before.includes(entry) ? before : [...before, entry];
+      if (before.includes(entry)) next[list] = before;
+      else {
+        const spot = Number.isSafeInteger(at) ? Math.max(0, Math.min(at, before.length)) : before.length;
+        next[list] = [...before.slice(0, spot), entry, ...before.slice(spot)];
+      }
     } else next[list] = before.filter(other => other !== entry);
   }
   // The story scene being played (4.3): listing an objective or a complication also starts it here; unlisting a

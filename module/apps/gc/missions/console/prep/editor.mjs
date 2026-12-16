@@ -66,6 +66,12 @@ export function editorWorld(missionId, sceneId) {
   };
 }
 
+/** The text fields written on blur, Enter or Close, and what each writes. */
+const TEXT_CHANGES = {
+  title: value => ({ title: value }),
+  ownYear: value => ({ ownYear: value === "" ? null : Math.trunc(Number(value)) })
+};
+
 /** The open editors of this client, by mission and story scene. */
 const editors = new Map();
 const editorKey = (missionId, sceneId) => `${missionId}.${sceneId}`;
@@ -109,6 +115,7 @@ function editorClass() {
           });
         },
         editorUseRemote() {
+          this.deferred = null;
           const remote = this.remote,
             input = remote ? this.field(remote.name) : null;
           if (input) {
@@ -250,6 +257,16 @@ function editorClass() {
         root.addEventListener("mousedown", event => {
           if (event.target.closest?.('[data-action="editorUseRemote"]')) event.preventDefault();
         });
+        root.addEventListener("focusout", event => {
+          // A draft put back after a redraw is not "changed" to the browser: leaving its field writes it all the same.
+          const text = event.target;
+          if (!this.drawing && text?.matches?.("input[data-was]") && Object.hasOwn(TEXT_CHANGES, text.name))
+            if (text.value.trim() !== text.dataset.was) this.textChanged(text);
+          const leaving = event.target?.closest?.('[data-action="editorUseRemote"]'),
+            back = event.relatedTarget && this.deferred && event.relatedTarget === this.field(this.deferred);
+          if (leaving && this.deferred && !back) this.writeDeferred();
+          if (back) this.deferred = null;
+        });
         root.addEventListener("dragover", event => event.preventDefault());
         root.addEventListener("drop", event => this.dropped(event));
       }
@@ -273,9 +290,7 @@ function editorClass() {
         name = target?.name;
       if (!name || !this.model || this.drawing) return;
       const { list, key } = target.dataset;
-      if (name === "title") return this.commitText(target, value => ({ title: value }));
-      if (name === "ownYear")
-        return this.commitText(target, value => ({ ownYear: value === "" ? null : Math.trunc(Number(value)) }));
+      if (Object.hasOwn(TEXT_CHANGES, name)) return this.textChanged(target);
       if (name === "kind")
         return this.run(() => this.op("updateStoryScene", { changes: { kind: target.value } }), target);
       if (name === "style")
@@ -299,7 +314,27 @@ function editorClass() {
     }
 
     /** Write a text field unless it holds what was drawn. */
-    commitText(input, changes) {
+    /**
+     * A text field left: write it, unless the keyboard went to "Use it" for this field's other value. Then the draft
+     * waits: pressing Use it drops it, leaving Use it any other way writes it (the mouse path never blurs the field).
+     */
+    textChanged(input) {
+      if (this.remote?.name !== input.name) return this.commitText(input);
+      setTimeout(() => {
+        const active = input.ownerDocument?.activeElement;
+        if (active?.closest?.('[data-action="editorUseRemote"]')) this.deferred = input.name;
+        else this.commitText(input);
+      }, 0);
+    }
+
+    /** The draft held back while the keyboard was on "Use it" is written after all. */
+    writeDeferred() {
+      const input = this.deferred ? this.field(this.deferred) : null;
+      this.deferred = null;
+      if (input) return this.commitText(input);
+    }
+
+    commitText(input, changes = TEXT_CHANGES[input.name]) {
       const value = input.value.trim();
       if (value === input.dataset.was) return this.queue;
       input.dataset.was = value;
@@ -344,14 +379,16 @@ function editorClass() {
         this.focusNext = '[data-action="editorAsk"]';
         return;
       }
-      const listing = list === "antagonists" ? (scene.antagonists ?? []).find(entry => entry?.key === key) : null;
+      const listing = list === "antagonists" ? (scene.antagonists ?? []).find(entry => entry?.key === key) : null,
+        // Undo puts a plain entry back in its place: the first map is the main one.
+        at = list === "antagonists" ? -1 : (scene[list] ?? []).indexOf(key);
       await this.op("listInStoryScene", { list, key, listed: false, keepCounting: !!keepCounting });
       if (undo && !["objectives", "complications"].includes(list)) {
         this.removed = {
           list,
           key,
           name: name || loc`the row`,
-          listing: listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : {}
+          listing: listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}
         };
         this.focusNext = '[data-action="editorUndo"]';
       }
@@ -432,7 +469,9 @@ function editorClass() {
     /** Close and Esc write the field being typed in first (6.4). */
     async close(options) {
       const input = this.element?.querySelector("input[data-was]:focus");
-      if (input) input.dispatchEvent(new Event("change", { bubbles: true }));
+      if (input && Object.hasOwn(TEXT_CHANGES, input.name)) this.commitText(input);
+      else if (input) input.dispatchEvent(new Event("change", { bubbles: true }));
+      this.writeDeferred();
       await this.queue;
       editors.delete(editorKey(this.missionId, this.sceneId));
       return super.close(options);

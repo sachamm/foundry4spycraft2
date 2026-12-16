@@ -769,6 +769,37 @@ test("a change made elsewhere does not overwrite the field being typed in: the o
   expect(await ops(page)).toEqual([]);
 });
 
+test("by keyboard too: reaching Use it does not write the draft first; leaving it another way does", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]'),
+    useIt = editor(page).locator(".gc-editor-remote button");
+  const elsewhere = async value =>
+    page.evaluate(
+      async ({ origin, value }) => {
+        globalThis.__world.records.pm.storyScenes.a.title = value;
+        const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+        refreshStorySceneEditors("pm");
+      },
+      { origin: ORIGIN, value }
+    );
+  await title.fill("My draft");
+  await elsewhere("The cipher vault");
+  await useIt.focus();
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveValue("The cipher vault");
+  expect(await ops(page)).toEqual([]);
+  // Typed again, the other value offered again, the keyboard on Use it and then gone elsewhere: the draft is written.
+  await title.fill("Second draft");
+  await elsewhere("The strong room");
+  await useIt.focus();
+  await editor(page).locator('input[name="kind"]').first().focus();
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("Second draft");
+});
+
 test("Close writes the field being typed in first; opening the same story scene again uses the one editor", async ({
   page
 }) => {
