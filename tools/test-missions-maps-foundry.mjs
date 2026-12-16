@@ -40,6 +40,8 @@ function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1
       if (blockedFolders.has(id)) return undefined;
       if ("folder" in change) doc.parentId = change.folder;
       if ("name" in change) doc.name = change.name;
+      for (const key of Object.keys(change))
+        if (key.startsWith("flags.spycraft2.-=")) delete doc.flags.spycraft2?.[key.slice("flags.spycraft2.-=".length)];
       return doc;
     }
   };
@@ -610,8 +612,14 @@ test("a Missions or Filed folder made twice is merged into the one every client 
   const old = folderDoc({ name: "Old job", type: "Scene", folder: extra.id });
   sceneDoc("loose", "Loose map", extra.id);
   sceneDoc("moved", "Moved meanwhile", extra.id);
-  // A mission linked straight to the extra folder is linked to the kept one before it goes.
-  await missionOp("setMapsFolder", { journalId: "pm", folderId: extra.id });
+  // A third Filed that the GC set as Paper Moon's maps folder by hand keeps its maps and its link: it only loses its
+  // flag.
+  const owned = folderDoc(
+    { name: "Filed", type: "Scene", folder: root.id, flags: { spycraft2: { [FILED_MAPS_FLAG]: true } } },
+    "z5"
+  );
+  sceneDoc("own", "Own map", owned.id);
+  await missionOp("setMapsFolder", { journalId: "pm", folderId: owned.id });
   // Only the active GM merges.
   game.users.activeGM = { id: "bea" };
   assert.equal(hooks.createFolder.length > 0, true);
@@ -625,10 +633,13 @@ test("a Missions or Filed folder made twice is merged into the one every client 
     scenes.get("moved").folderId = null;
     return updateFolders(updates);
   };
-  assert.equal(await maps.mergeDuplicateMapsFolders(), 1);
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 2);
   foundry.documents.Folder.implementation.updateDocuments = updateFolders;
   assert.equal(scenes.get("moved").folderId, null);
-  assert.equal(recordOf("pm").mapsFolderId, kept.id);
+  assert.deepEqual(
+    [recordOf("pm").mapsFolderId, folders.has(owned.id), flagOf(owned, FILED_MAPS_FLAG), scenes.get("own").folderId],
+    [owned.id, true, false, owned.id]
+  );
   assert.equal(folders.has(extra.id), false);
   assert.equal(old.parentId, kept.id);
   assert.equal(scenes.get("loose").folderId, kept.id);
@@ -695,4 +706,30 @@ test("a story scene saved in an earlier scene usage period is not the one being 
   assert.equal(maps.mapsWorld().storySceneId, null);
   settings.sceneState = { scene: "new", storySceneId: "a" };
   assert.equal(maps.mapsWorld().storySceneId, "a");
+});
+
+test("a folder made for a mission filed meanwhile is taken away again, unless something was put in it", async () => {
+  reset();
+  journalDoc("lt", "Late", planned("Late"));
+  const fileIt = () =>
+    journals.get("lt").update({ "flags.spycraft2.==mission": { ...recordOf("lt"), ...stateFields("filed") } });
+  whileCreating = async () => ((whileCreating = null), await fileIt());
+  const logged = ui.notifications.warn;
+  ui.notifications.warn = () => {};
+  assert.equal(await maps.makeMapsFolder("lt"), null);
+  const count = folders.size;
+  assert.equal([...folders.values()].filter(entry => entry.name === "Late").length, 0, "refused for certain: removed");
+  // Unfiled, then filed again while a map is dropped into the new folder: the folder stays.
+  await journals.get("lt").update({ "flags.spycraft2.==mission": { ...recordOf("lt"), ...stateFields("planned") } });
+  const create = foundry.documents.Folder.implementation.create;
+  foundry.documents.Folder.implementation.create = async data => {
+    const made = await create(data);
+    sceneDoc("dropped", "Dropped", made.id);
+    await fileIt();
+    return made;
+  };
+  assert.equal(await maps.makeMapsFolder("lt"), null);
+  foundry.documents.Folder.implementation.create = create;
+  ui.notifications.warn = logged;
+  assert.equal(folders.size, count + 1, "a folder that holds a map is never removed");
 });

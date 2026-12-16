@@ -202,27 +202,26 @@ const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
  * folders. Safe to run again: it works from the world as it is then. Until it has run, `inFiledMaps` counts every
  * Filed folder as Filed.
  */
-export async function mergeDuplicateMapsFolders() {
-  // Missions linked straight to an extra folder are linked to the kept one first, outside the folder queue (see
-  // makeMapsFolder: an operation is never awaited while holding it).
-  for (const { keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
-    for (const mission of mapsWorld().missions.filter(entry => extraIds.includes(entry.record?.mapsFolderId)))
-      await missionOp("setMapsFolder", { journalId: mission.id, folderId: keepId });
-  return oneAtATime(mergeDuplicatesNow);
-}
+export const mergeDuplicateMapsFolders = () => oneAtATime(mergeDuplicatesNow);
 async function mergeDuplicatesNow() {
   let merged = 0;
-  for (const { keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
+  for (const { flag, keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
     for (const extraId of extraIds)
       try {
-        if (await mergeOne(keepId, extraId)) merged += 1;
+        if (await mergeOne(flag, keepId, extraId)) merged += 1;
       } catch (error) {
         // One folder that cannot be merged now does not stop the others; it is tried again next time.
         console.error(loc`Field Agent's Handbook | Maps folder`, error);
       }
   return merged;
 }
-async function mergeOne(keepId, extraId) {
+async function mergeOne(flag, keepId, extraId) {
+  // A mission whose maps folder the GC set to the extra folder itself keeps it, with its maps: the folder only loses
+  // its flag and becomes an ordinary folder. No mission link is changed, so no operation is needed here.
+  if (mapsWorld().missions.some(mission => mission.record?.mapsFolderId === extraId)) {
+    await game.folders?.get(extraId)?.update({ [`flags.${SYSTEM}.-=${flag}`]: null });
+    return !game.folders?.get(extraId)?.flags?.[SYSTEM]?.[flag];
+  }
   const into = folder => ({ _id: folder.id, folder: keepId });
   // Each list is read just before its move: another GC may move a map or folder during a wait. A folder that
   // holds the kept one, or would sit deeper than Foundry allows inside it, stays (and so does the extra).
@@ -236,7 +235,7 @@ async function mergeOne(keepId, extraId) {
   if (childFolders.length) await foundry.documents.Folder.implementation.updateDocuments(childFolders.map(into));
   const childMaps = mapsWorld().scenes.filter(scene => scene.folderId === extraId);
   if (childMaps.length) await foundry.documents.Scene.implementation.updateDocuments(childMaps.map(into));
-  // Taken away only once empty and no mission links it: a move a module stopped leaves it, to be tried again next time.
+  // Taken away only once empty and no mission links it (one may have been linked to it meanwhile): a move a module stopped leaves it, to be tried again next time.
   const after = mapsWorld();
   const empty =
     !after.folders.some(folder => folder.parentId === extraId) &&
@@ -327,8 +326,16 @@ export async function makeMapsFolder(journalId, { name } = {}) {
     ? (result.result?.folderId ?? missionRecordOf(game.journal?.get(journalId))?.mapsFolderId ?? null)
     : null;
   if (linked === folder.id) return folder.id;
-  // Ours is taken away again only when the operation failed or another folder is known to have won.
-  if (!result.ok || linked) await deleteFolder(folder.id);
+  // Ours is taken away again only when the lead is known to have refused it (refused, changed) or another folder is
+  // known to have won. After an answer that leaves the outcome unknown (no answer, lost, taken over, failed) it may
+  // be linked after all, so it stays. And only while it is still empty and no mission links it.
+  const sure = linked || ["refused", "changed"].includes(result.status);
+  const world = mapsWorld();
+  const unused =
+    !world.folders.some(entry => entry.parentId === folder.id) &&
+    !world.scenes.some(scene => scene.folderId === folder.id) &&
+    !world.missions.some(mission => mission.record?.mapsFolderId === folder.id);
+  if (sure && unused) await deleteFolder(folder.id);
   if (!result.ok && result.message) ui.notifications?.warn(result.message);
   return linked;
 }
