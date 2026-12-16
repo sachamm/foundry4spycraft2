@@ -339,6 +339,23 @@ async function markFaced(actors, { list = false, sceneId } = {}) {
 fightHandoff.faced = actors => markFaced(actors);
 fightHandoff.added = (actors, sceneId) => markFaced(actors, { list: true, sceneId });
 fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
+/** The keys of these NPCs' rows not yet Faced in that story scene: what a placing would newly Face there. */
+fightHandoff.notFaced = (actors, sceneId) => {
+  const rows = getMission()?.storyScenes?.[sceneId]?.played?.rows ?? {};
+  return rowKeysOf(actors).filter(key => rows[key] !== "faced");
+};
+/**
+ * A placing's Undo: rows it Faced in that story scene go back to Not faced, only while they still read Faced there
+ * (a later change is kept). Run before the placing's own antagonist row is taken away.
+ */
+fightHandoff.unface = async ({ sceneId, keys = [] } = {}) => {
+  const record = getMission();
+  const rows = record?.storyScenes?.[sceneId]?.played?.rows ?? {};
+  for (const key of keys.filter(key => rows[key] === "faced")) {
+    const result = await missionOp("setRowState", { sceneId, kind: "antagonist", key, state: "notfaced" });
+    if (!result.ok) ui.notifications.warn(result.message ?? loc`A Faced state was not put back.`);
+  }
+};
 
 /**
  * After the GC dice tools made the scene scripted dramatic: the planned dramatic story scene being played ran dramatic.

@@ -11,6 +11,9 @@
  *   added(actors)   NPCs the end-of-fight offer or Add NPC to map added to the mission: listed in that story scene
  *                   and Faced
  *
- * Each returns a promise of how many rows changed.
+ *   notFaced(actors, sceneId)   the keys of their rows not yet Faced there (for a placing's Undo)
+ *   unface({ sceneId, keys })   a placing's Undo: those rows back to Not faced while they still read Faced
+ *
+ * faced and added return a promise of how many rows changed.
  */
-export const fightHandoff = { faced: null, added: null, scene: null };
+export const fightHandoff = { faced: null, added: null, scene: null, notFaced: null, unface: null };
