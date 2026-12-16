@@ -132,8 +132,11 @@ function wireSearch(root) {
     }
     for (const group of list.querySelectorAll("optgroup"))
       group.hidden = [...group.children].every(option => option.hidden);
+    const was = list.value;
     if (list.selectedOptions[0]?.hidden) list.value = words.length && first ? first.value : "";
     else if (words.length && first && !list.value) list.value = first.value;
+    // The dialog's Add waits for an NPC or a name: tell it the choice changed.
+    if (list.value !== was) list.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
 
@@ -158,6 +161,8 @@ function wireCreate(root) {
 /** The world actor for a chosen NPC: a compendium NPC is imported once and reused after that. */
 async function worldActor(uuid) {
   let actor = uuid ? await fromUuid(uuid) : null;
+  // Checked before an import: a compendium actor that is not an NPC is never brought into the world.
+  if (uuid && actor?.type !== "npc") throw new Refusal(loc`That NPC could not be found.`);
   if (actor?.pack) {
     const { importedCopy } = await import("../../../add-npc.mjs");
     const sidebar = globalThis.ui?.sidebar,

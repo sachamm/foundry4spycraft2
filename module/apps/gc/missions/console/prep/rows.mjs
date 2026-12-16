@@ -109,9 +109,12 @@ function addAntagonist(
   const record = recordOf(current),
     before = record.antagonists ?? [],
     // The same actor, or a world copy of the compendium NPC a row was added from (its typeKey is that row's uuid).
+    // Either may come first; a token's own actor stays its own row.
+    sameType = entry =>
+      !!typeKey && (entry.uuid === typeKey || (entry.typeKey === typeKey && !String(entry.uuid).includes(".Token."))),
     known = uuid
       ? (before.find(entry => entry.uuid === uuid) ??
-        (typeKey && typeKey !== uuid ? before.find(entry => entry.uuid === typeKey) : null) ??
+        (String(uuid).includes(".Token.") ? null : before.find(sameType)) ??
         null)
       : null,
     key = known ? rowKey(known) : idOf(id);

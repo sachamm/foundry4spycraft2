@@ -140,26 +140,22 @@ function editorClass() {
           this.showRemote();
         },
         editorAddMap(event, target) {
-          return this.run(() => this.addMap(), target);
+          return this.interact(() => this.addMap(), target);
         },
         editorAddObjective(event, target) {
           // A line typed beside the button is added as Enter would; an empty or unreadable one opens the dialog.
           const line = this.field("objectiveLine");
           if (line && parseObjectiveLine(line.value)) return this.addObjectiveLine(line);
-          return this.run(async () => {
-            await addObjectiveDialog({ missionId: this.missionId, sceneId: this.sceneId });
-          }, target);
+          return this.interact(() => addObjectiveDialog({ missionId: this.missionId, sceneId: this.sceneId }), target);
         },
         editorAddAntagonist(event, target) {
-          return this.run(async () => {
-            await addAntagonistDialog({ missionId: this.missionId, sceneId: this.sceneId });
-          }, target);
+          return this.interact(() => addAntagonistDialog({ missionId: this.missionId, sceneId: this.sceneId }), target);
         },
         editorPlace(event, target) {
-          return this.run(() => this.place(target.dataset.key), target);
+          return this.interact(() => this.place(target.dataset.key), target);
         },
         editorOpenNotes(event, target) {
-          return this.run(() => this.openNotes(), target);
+          return this.interact(() => this.openNotes(), target);
         },
         editorClose() {
           return this.close();
@@ -217,6 +213,26 @@ function editorClass() {
       });
       this.queue = next.catch(() => {});
       return next;
+    }
+
+    /**
+     * A dialog, a map placement or a page opened from the editor. Writes already made settle first, but the dialog
+     * itself waits outside the queue: redraws from other clients, edits here and Close go on while it is open. One
+     * at a time: a second press while one is open does nothing.
+     */
+    async interact(work, target = null) {
+      if (this.asking) return;
+      this.asking = true;
+      try {
+        await this.queue;
+        await work();
+      } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+        refuse(error.message);
+      } finally {
+        this.asking = false;
+      }
+      if (this.rendered) return this.run(() => {}, target);
     }
 
     async _prepareContext() {
@@ -505,7 +521,7 @@ function editorClass() {
       const data = safe(() => foundry.applications.ux.TextEditor.implementation.getDragEventData(event), null);
       if (!data?.uuid) return;
       event.preventDefault();
-      return this.run(async () => {
+      return this.interact(async () => {
         if (data.type === "Scene") {
           const map = await fromUuid(data.uuid);
           if (!map?.id || map.pack) throw new Refusal(loc`Import that map into the world first.`);
@@ -557,7 +573,18 @@ function editorClass() {
         const name = this.model?.intel ? loc`Briefing` : this.model?.title || this.model?.name || loc`Story scene`;
         [page] = await journal.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text" }]);
         // Two GCs opening the notes at once: the first page written down is the one both use; the other is removed.
-        const kept = await this.op("claimNotesPage", { pageId: page.id, gone: this.model?.notes.pageId || null });
+        const claim = gone => this.op("claimNotesPage", { pageId: page.id, gone });
+        let kept;
+        try {
+          kept = await claim(this.model?.notes.pageId || null);
+          // The page recorded was deleted meanwhile: this one takes its place.
+          if (kept?.pageId && kept.pageId !== page.id && !journal.pages.get(kept.pageId))
+            kept = await claim(kept.pageId);
+        } catch (error) {
+          // Not recorded (the story scene went, say): the empty page is not left behind.
+          await page.delete().catch(() => {});
+          throw error;
+        }
         if (kept?.pageId && kept.pageId !== page.id && journal.pages.get(kept.pageId)) {
           await page.delete().catch(() => {});
           page = journal.pages.get(kept.pageId);

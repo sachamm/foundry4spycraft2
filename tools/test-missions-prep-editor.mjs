@@ -195,6 +195,16 @@ test("a new antagonist is listed with how many to place; an NPC already among th
     sceneId: "c"
   });
   assert.deepEqual(copy.result, { id: "n7", name: "Guard", reused: true });
+  // The other way round: the world copy first, the compendium NPC second.
+  const copyFirst = paperMoon();
+  copyFirst.antagonists.push({ id: "n7", name: "Guard", uuid: "Actor.copy", typeKey: "Compendium.p.a.Actor.g" });
+  const fromPackLater = ROW_OPS.addAntagonist.apply(current(copyFirst), {
+    id: "n8",
+    name: "Guard",
+    uuid: "Compendium.p.a.Actor.g",
+    typeKey: "Compendium.p.a.Actor.g"
+  });
+  assert.deepEqual(fromPackLater.result, { id: "n7", name: "Guard", reused: true });
 
   const named = ROW_OPS.addAntagonist.apply(current(), { id: "n4", name: "The buyer", xp: -5 });
   assert.equal(named.record.antagonists.at(-1).uuid, null);

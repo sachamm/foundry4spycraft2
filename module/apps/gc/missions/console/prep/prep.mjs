@@ -360,6 +360,10 @@ export function registerPrepView() {
   for (const [name, definition] of Object.entries({ ...PLAN_OPS, ...ROW_OPS })) registerMissionOp(name, definition);
   // A change to a mission, here or on another client, redraws its open story scene editors.
   globalThis.Hooks?.on("updateJournalEntry", journal => refreshStorySceneEditors(journal.id));
+  // A mission journal deleted shows its editors' "gone" state; an actor or a map deleted updates Place on map….
+  globalThis.Hooks?.on("deleteJournalEntry", journal => refreshStorySceneEditors(journal.id));
+  for (const hook of ["deleteActor", "deleteScene", "updateScene"])
+    globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
   globalThis.Hooks?.on("updateSetting", setting => {
     if (setting.key === "spycraft2.mission") refreshStorySceneEditors();
   });
