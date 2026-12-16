@@ -286,6 +286,18 @@ export const MISSION_DRAG = "spycraft2.mission";
 export const prepMacroCommand = journalId =>
   `const app = await game.spycraft2.gc.open();\nawait app?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
 
+/**
+ * A macro this drop may reuse: one the system made for this mission, made by a GC, that no player can edit (a GC
+ * running a macro a player changed would run the player's code with a GC's rights).
+ */
+function trustedMacro(macro, journalId) {
+  if (macro.flags?.[SYSTEM]?.missionPrep !== journalId || !macro.author?.isGM) return false;
+  const OWNER = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+  return !Object.entries(macro.ownership ?? {}).some(
+    ([id, level]) => level >= OWNER && (id === "default" || !game.users?.get(id)?.isGM)
+  );
+}
+
 const making = new Map();
 /** `hotbarDrop`: a mission row makes (or finds) its macro. Returns false when it took the drop. */
 export function onMissionHotbarDrop(_bar, data, slot) {
@@ -296,7 +308,7 @@ export function onMissionHotbarDrop(_bar, data, slot) {
   const command = prepMacroCommand(journal.id);
   (async () => {
     // Two drops before the first macro exists share its making.
-    let macro = game.macros.find(entry => entry.command === command && entry.isOwner);
+    let macro = game.macros.find(entry => entry.command === command && trustedMacro(entry, journal.id));
     if (!macro && making.has(command)) macro = await making.get(command);
     if (!macro) {
       const made = foundry.documents.Macro.implementation.create({

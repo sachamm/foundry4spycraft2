@@ -466,3 +466,11 @@ test("File keeps the folder out of Filed while Shared maps itself sits in Filed"
   }
   assert.ok(plan.shared.length > 0, "Cold Lantern has a map another mission uses");
 });
+
+test("Duplicate leaves the folder in Filed, unticked, when a live mission keeps its maps in a folder inside it", () => {
+  const world = sampleWorld();
+  world.folders.push(folder("filed", "Filed", "root", flag(FILED_MAPS_FLAG)), folder("inner", "Inner", "fGN"));
+  world.folders.find(entry => entry.id === "fGN").parentId = "filed";
+  world.missions[0].record.mapsFolderId = "inner";
+  assert.deepEqual([unfileMapsPlan(world, "gn").offered, unfileMapsPlan(world, "gn").ticked], [true, false]);
+});

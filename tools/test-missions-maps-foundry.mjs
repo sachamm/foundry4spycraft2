@@ -522,7 +522,9 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
   const macros = [];
   const assigned = [];
   foundry.documents.Macro = {
-    implementation: { create: async data => (macros.push({ ...data, isOwner: true }), macros.at(-1)) }
+    implementation: {
+      create: async data => (macros.push({ ...data, isOwner: true, author: game.user, ownership: {} }), macros.at(-1))
+    }
   };
   game.macros = macros;
   game.user.assignHotbarMacro = async (macro, slot) => assigned.push([macro.name, slot]);
@@ -548,6 +550,11 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
     ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3]
   ]);
+  // A matching macro a player can edit is not reused: a new one is made.
+  macros[0].ownership = { player1: 3 };
+  drop({ type: "spycraft2.mission", id: "pm" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(macros.length, 2, "a player-editable macro is never run for a GC");
   // A macro a module would not let be made leaves the slot alone.
   macros.length = 0;
   assigned.length = 0;
@@ -784,4 +791,22 @@ test("a mission linked to the extra folder during a merge keeps what is still in
   assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
   foundry.documents.Folder.implementation.updateDocuments = updateFolders;
   assert.deepEqual([folders.has(extra.id), scenes.get("stay").folderId], [true, extra.id]);
+});
+
+test("a merge stops when the extra folder loses its flag meanwhile", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
+  folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "a4");
+  const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "z2");
+  folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+  sceneDoc("unflagged", "Stays too", extra.id);
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    await updateFolders(updates);
+    delete extra.flags.spycraft2[FILED_MAPS_FLAG];
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.deepEqual([folders.has(extra.id), scenes.get("unflagged").folderId], [true, extra.id]);
 });

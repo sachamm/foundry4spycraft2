@@ -450,7 +450,8 @@ export function unfileMapsPlan(world, journalId) {
     return { offered: false, ticked: false, folderId: null, label: null };
   return {
     offered: true,
-    ticked: otherOwners(world, new Set([folder.id]), journalId).length === 0,
+    // As File: a mission in play or Planned that keeps its maps in this folder or one inside it leaves it unticked.
+    ticked: otherOwners(world, foldersUnder(world, folder.id), journalId).length === 0,
     folderId: folder.id,
     label: loc`Move ${mission.name}'s maps folder out of Filed for the copy (${mission.name} keeps its map links)`
   };
