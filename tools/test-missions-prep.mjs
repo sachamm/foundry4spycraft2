@@ -268,7 +268,7 @@ test("Undo puts a played state back only if nobody changed the row since the rem
   record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
   const live = extra => current(extra, { inPlay: true, sceneState: { storySceneId: "a" } });
   const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record));
-  const undo = { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced", after: "notfaced" };
+  const undo = { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced", after: "notfaced", undo: true };
   // Untouched since: the result comes back.
   assert.equal(after("listInStoryScene", undo, live(off)).storyScenes.a.played.rows.n1, "faced");
   // Another client pressed a result since: Undo lists the row again and keeps that newer result.
@@ -282,6 +282,22 @@ test("Undo puts a played state back only if nobody changed the row since the rem
   // ...and keeps that listing's count and "may turn up" as the other client left them.
   assert.deepEqual(twice.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
   assert.equal(twice.storyScenes.a.antagonists[0].place, 2);
+});
+
+test("Undo in a story scene not yet played keeps a listing another GC made meanwhile", () => {
+  const record = paperMoon();
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, current(record));
+  const relisted = after(
+    "listInStoryScene",
+    { id: "a", list: "antagonists", key: "n1", place: 3, mayTurnUp: true },
+    current(off)
+  );
+  const undone = after(
+    "listInStoryScene",
+    { id: "a", list: "antagonists", key: "n1", place: 1, mayTurnUp: false, undo: true },
+    current(relisted)
+  );
+  assert.deepEqual(undone.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
 });
 
 test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {

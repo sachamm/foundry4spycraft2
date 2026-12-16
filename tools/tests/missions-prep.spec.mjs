@@ -873,6 +873,17 @@ test("Use it sits right after its field: Tab from the field reaches it before an
   expect(await ops(page)).toEqual([]);
 });
 
+test("Tab from a count just typed moves on: the write does not pull the keyboard back", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const count = editor(page).locator('input[name="place-n1"]');
+  await count.fill("3");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => ops(page)).toEqual(["listInStoryScene"]);
+  await expect(count).not.toBeFocused();
+  await expect(editor(page).locator('[data-action="editorAddAntagonist"]')).toBeFocused();
+});
+
 test("a new objective typed but not added survives a redraw from a tick elsewhere", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   await openEditor(page, "a");

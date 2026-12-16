@@ -20,6 +20,7 @@
  *   listInStoryScene   { id, list, key, listed?, place?, mayTurnUp?, keepCounting?, at? }
  *                      `at`: where a new entry of a plain list goes (an Undo puts a map back as the main one)
  *                      `state`: an Undo's played-row state to put back with the listing (null: none recorded)
+ *                      `undo`: an Undo; a row already listed again keeps its listing as it is
  *                      `after`: the state the removal left; `state` is put back only if the row still has it and
  *                      is still off the list (another client may have relisted it or pressed a result since)
  *                      list: objectives | complications | antagonists | events | maps | handouts | leadsTo
@@ -231,7 +232,7 @@ const rowsOf = (record, list) => LISTS[list].rows.flatMap(name => record[name] ?
 
 function listInStoryScene(
   current,
-  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null, state, after } = {}
+  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null, state, after, undo = false } = {}
 ) {
   const record = recordOf(current),
     scene = sceneOf(record, id),
@@ -257,8 +258,8 @@ function listInStoryScene(
           // "May turn up" is for full and promoted NPCs only (4.3).
           mayTurnUp: perScene && (mayTurnUp === undefined ? !!known?.mayTurnUp : !!mayTurnUp)
         };
-      // An Undo (`after` given) of a row listed again meanwhile keeps that listing as the other client left it.
-      if (known && after !== undefined) next.antagonists = before;
+      // An Undo of a row listed again meanwhile keeps that listing as the other client left it.
+      if (known && undo) next.antagonists = before;
       else
         next.antagonists = known ? before.map(other => (other?.key === entry ? listing : other)) : [...before, listing];
     } else next.antagonists = before.filter(listing => listing?.key !== entry);

@@ -391,10 +391,15 @@ function editorClass() {
       }
       input.dataset.was = value;
       if (this.remote?.name === input.name) this.remote = null;
-      const changes = TEXT_CHANGES[input.name];
-      if (changes) return this.run(() => this.op("updateStoryScene", { changes: changes(value) }));
-      const { list, key } = input.dataset;
-      return this.run(() => this.op("listInStoryScene", { list, key, place: Number(value) }), input);
+      const changes = TEXT_CHANGES[input.name],
+        { list, key } = input.dataset;
+      // No control is named: the keyboard stays where the GC took it (Tab, a click), not back on the field. The
+      // browser moves the keyboard after "change", so the write waits a turn for it to land before the redraw.
+      return this.run(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (changes) await this.op("updateStoryScene", { changes: changes(value) });
+        else await this.op("listInStoryScene", { list, key, place: Number(value) });
+      });
     }
 
     key(event) {
@@ -404,16 +409,23 @@ function editorClass() {
         event.preventDefault();
         const objective = parseObjectiveLine(input.value);
         if (!objective) return;
+        const typed = input.value;
         input.value = "";
         this.objectiveDraft = "";
         this.focusNext = 'input[name="objectiveLine"]';
         return this.run(async () => {
-          await runPlanOp("addObjective", {
-            journalId: this.missionId,
-            id: newId(),
-            sceneId: this.model?.intel ? null : this.sceneId,
-            ...objective
-          });
+          try {
+            await runPlanOp("addObjective", {
+              journalId: this.missionId,
+              id: newId(),
+              sceneId: this.model?.intel ? null : this.sceneId,
+              ...objective
+            });
+          } catch (error) {
+            // Refused: the text comes back, unless another objective has been typed since.
+            if (!this.objectiveDraft) this.objectiveDraft = typed;
+            throw error;
+          }
         });
       }
       if (input?.matches?.("input[data-was]")) {
@@ -448,6 +460,8 @@ function editorClass() {
           // After Undo the keyboard goes to the row put back (its Remove), where there is one.
           focus: `[data-action="editorUnlist"][data-list="${CSS.escape(list)}"][data-key="${CSS.escape(key)}"]`,
           listing: {
+            // An Undo: a row listed again meanwhile keeps that listing as the other client left it.
+            undo: true,
             ...(listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}),
             // What the row had recorded here, so Undo puts its result back too (null: nothing recorded).
             ...(scene.played ? { state: scene.played.rows?.[key] ?? null, after: left?.rows?.[key] ?? null } : {})
@@ -511,6 +525,8 @@ function editorClass() {
         if (canvas?.scene?.id !== map.id) await map.view();
         // A token's own actor is not in Add NPC to scene's list: its base NPC is placed instead.
         const uuid = row.uuid.includes(".Token.") && row.typeKey ? row.typeKey : row.uuid;
+        // The actor may have been deleted since the editor was drawn: the picker must not fall back to another NPC.
+        if (!(await fromUuid(uuid).catch(() => null))) throw new Refusal(loc`Its NPC actor was deleted`);
         await addNpcToScene({ uuid, copies: row.place, hidden: true });
       } finally {
         await this.maximize();
