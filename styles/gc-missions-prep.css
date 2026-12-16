@@ -1,0 +1,260 @@
+/* The Prep view of the GC Console (plan v17, 6.3). Heights are the plan's (5.1): banner line, header and rows 36,
+   facts 52, section summaries 44; the shell puts 4px under every block. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-height: var(--sc2-control);
+  padding: 1px 8px;
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: 4px;
+  background: var(--sc2-raised);
+}
+/* The words keep a readable width: in a narrow console the buttons go under them. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-banner-text {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-banner button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Header: state, mission picker, date, Start, menu. The picker gives way first, then the Start button's name. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--sc2-control);
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-header > * {
+  flex: none;
+  margin: 0;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-picker {
+  flex: 1 1 8ch;
+  min-width: 8ch;
+  width: auto;
+  height: var(--sc2-control);
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-date {
+  white-space: nowrap;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-start {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 0.3em;
+  min-width: 9ch;
+  max-width: 46%;
+  white-space: nowrap;
+}
+/* The one button whose text may be cut (style guide rule 2's exception): the mission's name, never "Start". */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-start-name {
+  flex: 0 1 auto;
+  min-width: 2ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-start-name + span {
+  margin-left: -0.3em;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-menu, [data-row-menu]) {
+  min-width: var(--sc2-control);
+  padding: 0;
+  font-weight: 700;
+}
+
+/* Facts: four in one 52px row; each opens where its figure is set or worked out. */
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  height: 52px;
+  margin: 0 0 4px;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-facts .sc2-field {
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  height: 52px;
+  min-height: 0;
+  padding: 2px 6px;
+  text-align: start;
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-facts :is(.sc2-caption, .sc2-value) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Rows inside a section stack with no gap, 36px each. */
+.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-notes, .gc-prep-grid) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-notes > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-height: var(--sc2-control);
+  margin: 0;
+  padding: 0 0 0 6px;
+  border: 0;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-notes .gc-row-text {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-notes .gc-row-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-info .gc-row-text {
+  color: var(--sc2-ink-muted);
+}
+
+/* A section action sits beside the summary, never inside it (style guide 6.9). */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-frame {
+  position: relative;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-frame > details {
+  margin: 0;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-frame > details > summary {
+  padding-inline-end: 12.5em;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-frame-actions {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+
+.gc-shell .gc-view[data-view="prep"] .gc-prep-scene {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  min-height: var(--sc2-control);
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-scene > [role="gridcell"] {
+  flex: none;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-scene > .gc-prep-scene-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* The row is one button: mark, title (cut first), tags, facts. */
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-open {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: var(--sc2-control);
+  /* A row with more tags and missing things than its width shows what fits; the tooltip and name say it all. */
+  overflow: hidden;
+  padding: 0 6px;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+  background: none;
+  border-color: transparent;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-open:is(:hover, :focus-visible) {
+  border-color: var(--sc2-action);
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-open > * {
+  flex: none;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-mark {
+  min-width: 2.6em;
+  font-weight: 700;
+  color: var(--sc2-ink-muted);
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-open > .gc-prep-title {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-fact {
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+/* What a story scene still lacks is told by its words ("no map"); the weight only repeats it. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-lacking {
+  font-style: italic;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-scene[draggable="true"] {
+  cursor: grab;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-row-menu {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 4px 3.4em;
+}
+.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-add, .gc-prep-unlisted, .gc-prep-removed) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--sc2-control);
+  margin: 0;
+  padding: 0 0 0 6px;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-unlisted {
+  flex-wrap: wrap;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-removed > span {
+  flex: 1 1 auto;
+}
+
+/* Sidebar tab (300px): the header takes two lines (state, picker and menu, then Start), and a row keeps only what
+   it lacks beside its title; its tooltip has the rest. */
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-date {
+  display: none;
+}
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-header {
+  flex-wrap: wrap;
+  height: auto;
+  gap: 4px 6px;
+}
+.gc-console-body.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-start {
+  flex: 1 0 100%;
+  order: 1;
+  max-width: none;
+}
+/* Four facts do not fit 280px with their names whole: two rows of two. */
+.gc-console-body.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: auto;
+}
+/* The quick-add field is the way in here; the section's button would only repeat it. */
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-frame > details > summary {
+  padding-inline-end: 0;
+}
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-frame-actions {
+  display: none;
+}
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-fact:not(.gc-prep-lacking) {
+  display: none;
+}

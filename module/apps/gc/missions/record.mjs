@@ -87,6 +87,9 @@ const FIELDS = Object.freeze({
   keepFolder: result("boolean", false),
   storyScenes: plan("object", () => ({})),
   dramaticOverride: plan("any", null, { nullable: true }),
+  // The GC's own base XP for the mission (plan v18, 19.1): null, or a whole number that `missionBaseXP` returns as
+  // the total whatever the rules work out. A plan key, so Duplicate keeps it.
+  baseXpOverride: plan("integer", null, { nullable: true }),
   caliber: plan("integer", today.caliber),
   threatAdjust: plan("integer", today.threatAdjust),
   threatOverride: plan("integer", today.threatOverride, { nullable: true }),
