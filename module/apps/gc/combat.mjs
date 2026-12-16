@@ -2300,7 +2300,9 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     let picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
     // Another mission started (or this one ran again) while the offer was open: its list is not the fight's, and
     // the answer counts for nothing (nobody is left out of the next offer).
-    const stale = missionEpoch() !== foughtInRun;
+    // Checked before every write: a mission started while one was being recorded gets none of the rest.
+    const sameFight = () => missionEpoch() === foughtInRun && (!foughtRun || fightHandoff.run?.() === foughtRun);
+    const stale = !sameFight();
     if (stale && picked.length)
       ui.notifications.warn(loc`The mission changed while this was open, so nothing was added to mission XP.`);
     if (stale) picked = [];
@@ -2312,8 +2314,6 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     // switch-over. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
     // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
     const viaScene = !!foughtIn && !!fightHandoff.added;
-    // Checked before every write: a mission started while one was being recorded gets none of the rest.
-    const sameFight = () => missionEpoch() === foughtInRun && (!foughtRun || fightHandoff.run?.() === foughtRun);
     // Those recorded are handed off even when a later one fails, so none of them loses its Faced mark.
     const recorded = [],
       failed = [];

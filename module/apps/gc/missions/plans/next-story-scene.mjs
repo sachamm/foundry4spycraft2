@@ -443,7 +443,8 @@ export function undoNextStorySceneChanges(current, args = {}) {
   // An extra story scene made by that step goes with it, unless it was planned further since: then it stays in
   // the plan, unplayed.
   if (undo.created && (!undo.createdAs || planText(to) === undo.createdAs)) delete scenes[undo.toId];
-  else scenes[undo.toId] = { ...to, played: null };
+  // Kept as a planned story scene the GC can choose again (an extra one is never offered).
+  else scenes[undo.toId] = { ...to, played: null, ...(undo.created ? { extra: false } : {}) };
   if (undo.fromId && scenes[undo.fromId]) scenes[undo.fromId] = { ...scenes[undo.fromId], played: undo.fromPlayed };
   let patch = { storyScenes: scenes };
   for (const row of given) {
