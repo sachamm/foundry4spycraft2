@@ -37,9 +37,13 @@ export const VALUE_BUTTON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missio
 let partial = null;
 /** Register the partial once, so any console view's template can include it (the shell calls this). */
 export function loadValueButtonPartial() {
-  return (partial ??= Promise.resolve(
-    globalThis.foundry?.applications?.handlebars?.loadTemplates?.([VALUE_BUTTON_TEMPLATE])
-  ));
+  // A load that fails is forgotten, so the next draw tries again rather than failing for the rest of the session.
+  return (partial ??= Promise.resolve()
+    .then(() => globalThis.foundry?.applications?.handlebars?.loadTemplates?.([VALUE_BUTTON_TEMPLATE]))
+    .catch(error => {
+      partial = null;
+      throw error;
+    }));
 }
 
 const shownOf = value => (Number.isFinite(value) ? value.toLocaleString("en-US") : String(value ?? ""));
@@ -117,27 +121,29 @@ function typeOver(button, { onSet, onClear, min }) {
   field.dataset.sc2EnterOwn = "true";
   field.setAttribute("aria-label", button.getAttribute("aria-label") ?? "");
   let done = false;
-  const finish = async keep => {
+  // `refocus`: Enter and Esc put the focus back on the figure; leaving the field (Tab, a click) keeps it where it went.
+  const finish = async (keep, refocus) => {
     if (done) return;
     done = true;
     const value = keep ? typedValue(field.value, { min }) : undefined,
       before = button.dataset.value === "" ? null : Number(button.dataset.value);
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
     if (field.isConnected) field.replaceWith(button);
-    if (value === undefined || (value !== null && value === before)) return button.focus();
+    if (value === undefined || (value !== null && value === before)) return refocus ? button.focus() : undefined;
     if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
     else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
-    if (button.isConnected) button.focus();
+    if (refocus && button.isConnected) button.focus();
   };
   field.addEventListener("keydown", event => {
     if (event.key !== "Enter" && event.key !== "Escape") return;
     // The field takes its Enter (no form submit, no dialog confirm) and its Esc (the window stays open).
     event.preventDefault();
     event.stopPropagation();
-    finish(event.key === "Enter");
+    finish(event.key === "Enter", true);
   });
   field.addEventListener("change", event => event.stopPropagation());
-  field.addEventListener("blur", () => finish(true));
+  // Kept on blur, synchronously up to the callback, so a confirm that blurs the field first reads the new figure.
+  field.addEventListener("blur", () => finish(true, false));
   button.replaceWith(field);
   field.focus();
   field.select();

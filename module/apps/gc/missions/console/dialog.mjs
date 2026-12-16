@@ -72,6 +72,8 @@ export function wireConsoleDialog(element, deliberate = null) {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
+        // A figure being typed in place is kept first (its blur commits it), so the confirm reads it.
+        event.target?.closest?.("[data-sc2-enter-own]")?.blur?.();
         confirmed = true;
         try {
           confirm()?.click();

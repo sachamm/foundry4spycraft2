@@ -65,3 +65,27 @@ test("a typed figure: a whole number kept, a blank gives the rule's back, anythi
   assert.equal(typedValue("2.5"), undefined);
   assert.equal(typedValue("ten"), undefined);
 });
+
+test("a partial that fails to load is tried again on the next draw", async () => {
+  const { loadValueButtonPartial } = await import("../module/apps/gc/missions/console/value-button.mjs");
+  let calls = 0;
+  globalThis.foundry = {
+    applications: {
+      handlebars: {
+        loadTemplates: async paths => {
+          calls += 1;
+          if (calls === 1) throw new Error("network");
+          return paths;
+        }
+      }
+    }
+  };
+  try {
+    await assert.rejects(loadValueButtonPartial(), /network/);
+    assert.deepEqual(await loadValueButtonPartial(), [VALUE_BUTTON_TEMPLATE]);
+    await loadValueButtonPartial();
+    assert.equal(calls, 2, "loaded once it worked, and not again");
+  } finally {
+    delete globalThis.foundry;
+  }
+});

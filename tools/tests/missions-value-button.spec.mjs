@@ -45,7 +45,9 @@ async function open(page, { callbacks = true, set = false } = {}) {
       globalThis.__changes = [];
       form.addEventListener("submit", event => {
         event.preventDefault();
+        const hidden = form.querySelector('input[type="hidden"]');
         globalThis.__submits.push(event.submitter?.dataset.action ?? "none");
+        if (hidden) globalThis.__submitted = hidden.value;
       });
       form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
       wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
@@ -120,4 +122,23 @@ test("without callbacks the hidden field carries the figure and announces it; Cl
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
   expect(await page.evaluate(() => globalThis.__changes)).toEqual(["gcDice=3", "gcDice="]);
   expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+});
+
+test("Ctrl+Enter while a figure is typed keeps the figure before the dialog confirms", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Control+Enter");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("11");
+});
+
+test("leaving the field with Tab keeps the figure and leaves the focus where it went", async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("8");
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 8]]);
+  await expect(dialog.locator("button.gc-value")).not.toBeFocused();
+  expect(await page.evaluate(() => document.activeElement?.dataset?.action ?? null)).toBe("cancel");
 });
