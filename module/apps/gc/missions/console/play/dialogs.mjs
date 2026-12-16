@@ -11,6 +11,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { consoleAction, consoleFact } from "../registry.mjs";
+import { roveTabStops } from "../keys.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
@@ -284,12 +285,24 @@ export async function openAllAtStake({ rowsHtml, setRowState }) {
         const body = root.querySelector(".gc-all-stake");
         if (!body) return;
         body.outerHTML = await draw();
-        root
-          .querySelector(
-            `[data-row="${CSS.escape(focus ?? "")}"] [aria-checked="true"], [data-row="${CSS.escape(focus ?? "")}"] button`
-          )
-          ?.focus();
+        roveTabStops(root);
+        // Back to the row pressed: its chosen state, else its first button (Count here).
+        const row = root.querySelector(`[data-row="${CSS.escape(focus ?? "")}"]`);
+        (row?.querySelector('[role="radio"][aria-checked="true"]') ?? row?.querySelector("button"))?.focus();
       });
+      // A state choice is one Tab stop; the arrow keys move along it and choose, as in the console (style guide).
+      root.addEventListener("keydown", key => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[key.key];
+        const group = key.target.closest?.('[role="radiogroup"]');
+        if (!step || !group || key.altKey || key.ctrlKey || key.metaKey) return;
+        const options = [...group.querySelectorAll('[role="radio"]')].filter(option => !option.disabled);
+        const at = options.indexOf(key.target.closest('[role="radio"]'));
+        const next = options[(at + step + options.length) % options.length];
+        if (!next) return;
+        key.preventDefault();
+        next.click();
+      });
+      roveTabStops(root);
     }
   });
 }

@@ -284,8 +284,41 @@ async function prepare(shell) {
     clockTitle: consoleFact("guide", null)?.quickstart
       ? loc`Game clock, Reference and quickstart`
       : loc`Game clock and Reference`,
-    open: {}
+    open: openSections()
   };
+}
+
+/**
+ * Which of Play's own sections (GC dice, conflicts, clock) the GC left open: kept per client in today's console
+ * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
+ */
+const SECTIONS_SETTING = "gcConsoleSections";
+const PLAY_SECTIONS = ["dice", "conflicts", "clock"];
+function storedSections() {
+  try {
+    return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};
+  } catch {
+    return {};
+  }
+}
+function openSections() {
+  const stored = storedSections();
+  return Object.fromEntries(PLAY_SECTIONS.map(key => [key, stored[`play:${key}`]?.open === true]));
+}
+function watchSections(element) {
+  for (const details of element.querySelectorAll?.("details.gc-section[data-section]") ?? []) {
+    const key = details.dataset.section;
+    if (!PLAY_SECTIONS.includes(key)) continue;
+    // Drawing an open section fires a toggle too: only a change from what was drawn is the GC's choice.
+    const drawn = details.open;
+    details.addEventListener("toggle", () => {
+      if (details.open === drawn && openSections()[key] === drawn) return;
+      game.settings.set("spycraft2", SECTIONS_SETTING, {
+        ...storedSections(),
+        [`play:${key}`]: { open: details.open }
+      });
+    });
+  }
 }
 
 /** The map most lately made active for the players, until the GC answers its line or another story scene begins. */
@@ -376,6 +409,9 @@ registerConsoleView("play", {
     },
     viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
+  },
+  onRender(element) {
+    if (element) watchSections(element);
   },
   find: () => [
     { label: loc`Next story scene`, words: loc`next story scene change scene`, action: "nextStoryScene" },
