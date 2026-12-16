@@ -118,58 +118,59 @@ export function typedValue(text, { min = 0 } = {}) {
   return Number.isSafeInteger(value) && value >= min ? value + 0 : undefined;
 }
 
-// Whether a pointer is pressed in each document (kept by `watchPresses`): a field left by a press keeps its figure on
-// blur, before that press's click arrives.
+// Whether a pointer is pressed in each document (kept by `watchPresses`): a field left by a press (its blur comes on
+// mousedown) writes only once that press's click is through, so a view or dialog that redraws on the write never
+// takes away the control the GC is clicking.
 const pressed = new WeakMap();
 function watchPresses(doc) {
   if (!doc || pressed.has(doc)) return;
   pressed.set(doc, false);
   doc.addEventListener("pointerdown", () => pressed.set(doc, true), true);
-  // Released at pointerup: a change waiting for it is sent a task later, after the click that press makes.
+  // Released at pointerup: a write waiting for it runs a task later, after the click that press makes.
   const release = () => pressed.set(doc, false);
   doc.addEventListener("pointerup", release, true);
   doc.addEventListener("pointercancel", release, true);
 }
 
+// The writes waiting for a press's click, per document: each `go` starts one now.
+const waitingWrites = new WeakMap();
+
 /**
- * The hidden field of a control drawn with `field: true`, set and announced (the default when no callback). The value
- * is set at once (a confirm reads it); its `change` waits while a pointer is pressed, until after that press's click,
- * so a dialog that redraws on change does not take away the control the GC is clicking.
+ * Wait, if a pointer is pressed, until after its click; `null` if none is. `flushWrites` starts the waiting writes at
+ * once (a click that opens another figure does so first).
  */
-function setField(wrap, value, now = () => wrap) {
+function afterPress(doc) {
+  if (!doc || !pressed.get(doc)) return null;
+  const waiting = waitingWrites.get(doc) ?? new Set();
+  waitingWrites.set(doc, waiting);
+  return new Promise(resolve => {
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      waiting.delete(go);
+      doc.removeEventListener("pointerup", after, true);
+      doc.removeEventListener("pointercancel", after, true);
+      resolve();
+    };
+    const after = () => setTimeout(go);
+    waiting.add(go);
+    doc.addEventListener("pointerup", after, true);
+    doc.addEventListener("pointercancel", after, true);
+  });
+}
+
+/** Start every write still waiting for a press's click. */
+function flushWrites(doc) {
+  for (const go of [...(waitingWrites.get(doc) ?? [])]) go();
+}
+
+/** The hidden field of a control drawn with `field: true`, set and announced (the default when no callback). */
+function setField(wrap, value) {
   const hidden = wrap?.querySelector('input[type="hidden"]');
   if (!hidden) return;
   hidden.value = value === null ? "" : String(value);
-  // Announced from the field of the control in place by then (`now`): the control may have been drawn again.
-  const doc = hidden.ownerDocument,
-    announce = () =>
-      (hidden.isConnected ? hidden : now()?.querySelector('input[type="hidden"]'))?.dispatchEvent(
-        new Event("change", { bubbles: true })
-      );
-  if (!pressed.get(doc)) return announce();
-  // Kept as waiting, so a figure opened by that same press sends it first (`flushChanges`).
-  const waiting = held.get(doc) ?? new Set();
-  held.set(doc, waiting);
-  let sent = false;
-  const send = () => {
-    if (sent) return;
-    sent = true;
-    waiting.delete(send);
-    doc.removeEventListener("pointerup", after, true);
-    doc.removeEventListener("pointercancel", after, true);
-    announce();
-  };
-  const after = () => setTimeout(send);
-  waiting.add(send);
-  doc.addEventListener("pointerup", after, true);
-  doc.addEventListener("pointercancel", after, true);
-}
-
-// The changes waiting for a press's click, per document.
-const held = new WeakMap();
-/** Send now every change still waiting for a press's click (a dialog may redraw on it). */
-function flushChanges(doc) {
-  for (const send of [...(held.get(doc) ?? [])]) send();
+  hidden.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 /**
@@ -330,9 +331,13 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
     if (field.isConnected) field.replaceWith(button);
     if (refocus) button.focus();
     try {
-      const now = () => controlNow(root, wrap, name, scope);
-      if (value === null) await (onClear ? onClear(name, wrap, scope) : setField(wrap, null, now));
-      else await (onSet ? onSet(name, value, wrap, scope) : setField(wrap, value, now));
+      // Left by a press: the write waits until that press's click is through (see `watchPresses`).
+      const wait = afterPress(button.ownerDocument);
+      if (wait) await wait;
+      // The field written is the one of this figure in place now (a redraw meanwhile draws it from what it knew).
+      const target = controlNow(root, wrap, name, scope) ?? wrap;
+      if (value === null) await (onClear ? onClear(name, target, scope) : setField(target, null));
+      else await (onSet ? onSet(name, value, target, scope) : setField(target, value));
     } catch (error) {
       // A refused write leaves the focus on the figure rather than on the page (after Enter, or after a Ctrl+Enter that
       // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there. A control drawn again
@@ -406,13 +411,20 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     const before = busy.get(busyKey(scope, name));
     if (button.hasAttribute("data-value-button")) {
       if (before) return;
-      // A change still waiting for this click (another figure closed by the same press) goes first: a dialog that
-      // redraws on it then draws this figure again, and the field opens on the figure as drawn now.
-      flushChanges(button.ownerDocument);
-      const now = button.isConnected
-        ? button
-        : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
-      if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears);
+      // A write still waiting for this click (another figure closed by the same press) goes first, and is waited for:
+      // a view or dialog that redraws on it then draws this figure again, and the field opens on the figure as drawn.
+      const doc = button.ownerDocument;
+      if (waitingWrites.get(doc)?.size) {
+        const others = [...busy.values()];
+        flushWrites(doc);
+        return Promise.allSettled(others).then(() => {
+          const now = button.isConnected
+            ? button
+            : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
+          if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears);
+        });
+      }
+      typeOver(button, { onSet, onClear, min }, busy, root, clears);
       return;
     }
     // A second Clear of the same figure while one is pending or queued adds nothing.
@@ -448,9 +460,7 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
         }
         // The callback gets the scope of the click, and no control if none of this scope is drawn any more.
         try {
-          await (onClear
-            ? onClear(name, target, scope)
-            : setField(target, null, () => controlNow(root, target, name, scope)));
+          await (onClear ? onClear(name, target, scope) : setField(target, null));
         } catch (error) {
           // A refused Clear leaves the focus on its figure (or the one drawn in its place) if it is on nothing.
           const figure = controlNow(root, target, name, scope)?.querySelector("[data-value-button]");

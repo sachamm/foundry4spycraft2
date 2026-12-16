@@ -837,3 +837,70 @@ test("clicking from one figure to another in a dialog that redraws on change ope
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "12", baseXp: "150" });
 });
+
+test("a callback that redraws both figures at once still lets the click open the second one", async ({ page }) => {
+  const dialog = await open(page, { two: true });
+  await page.evaluate(async origin => {
+    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const dialog = document.querySelector(".application");
+    const redraw = () => {
+      for (const wrap of dialog.querySelectorAll(".gc-value-wrap")) wrap.replaceWith(wrap.cloneNode(true));
+    };
+    wireValueButtons(dialog, {
+      onSet: (name, value) => {
+        globalThis.__calls.push(["set", name, value]);
+        redraw();
+      },
+      onClear: name => {
+        globalThis.__calls.push(["clear", name]);
+        redraw();
+      }
+    });
+  }, ORIGIN);
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 12],
+      ["set", "baseXp", 150]
+    ]);
+});
+
+test("a press held on a control that redraws the dialog from its own state still keeps the typed figure", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false });
+  await page.evaluate(async origin => {
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const form = document.querySelector("form");
+    const label = document.createElement("label");
+    label.className = "tick";
+    label.innerHTML = '<input type="checkbox" name="tick"> Show the Briefing';
+    form.querySelector(".dialog-content").append(label);
+    // The tick redraws the figure from what the dialog knew when it opened (the rule's 5), as a cached view would.
+    label.querySelector("input").addEventListener("change", () => {
+      form.querySelector(".gc-value-wrap").outerHTML = valueButtonHtml({
+        name: "gcDice",
+        value: 5,
+        rule: 5,
+        field: true,
+        label: "GC dice"
+      });
+    });
+  }, ORIGIN);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  const box = await dialog.locator('label.tick input[name="tick"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  await expect(dialog.locator('label.tick input[name="tick"]')).toBeChecked();
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
+  await expect(dialog.locator("button.gc-value")).toHaveText("12");
+});
