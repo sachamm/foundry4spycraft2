@@ -1151,3 +1151,35 @@ test("clicking from one figure to another in a dialog whose redraw moves the foc
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__form)).toMatchObject({ gcDice: "12", baseXp: "150" });
 });
+
+test("a figure typed while its opening waits is kept when the GC Tabs away before the first save lands", async ({
+  page
+}) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Tab");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 12],
+      ["set", "baseXp", 150]
+    ]);
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+});
+
+test("a figure typed and kept with Enter while its opening waits, then confirmed at once, is in the confirm", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 4000 }).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "12", baseXp: "150" });
+});

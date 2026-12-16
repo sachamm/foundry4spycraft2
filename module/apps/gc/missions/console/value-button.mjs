@@ -128,7 +128,7 @@ export function typedValue(text, { min = 0 } = {}) {
 // mousedown) writes only once that press's click is through, so a view or dialog that redraws on the write never
 // takes away the control the GC is clicking.
 const pressed = new WeakMap();
-const RELEASES = ["pointerup", "mouseup", "pointercancel", "contextmenu"];
+const RELEASES = ["pointerup", "mouseup", "pointercancel", "contextmenu", "dragend"];
 function watchPresses(doc) {
   if (!doc || pressed.has(doc)) return;
   pressed.set(doc, false);
@@ -142,11 +142,20 @@ function watchPresses(doc) {
   // Released at pointerup (or mouseup): a write waiting for it runs a task later, after the click that press makes.
   const release = () => pressed.set(doc, false);
   for (const type of RELEASES) doc.addEventListener(type, release, true);
-  // A press whose release never reaches the page (the window lost the focus) holds nothing either.
-  doc.defaultView?.addEventListener?.("blur", () => {
+  // A press whose release never reaches the page (the window lost the focus, a native menu took the release) holds
+  // nothing either: a pointer seen moving with no button down ends it.
+  const lost = () => {
     release();
     flushWrites(doc);
-  });
+  };
+  doc.defaultView?.addEventListener?.("blur", lost);
+  doc.addEventListener(
+    "pointermove",
+    event => {
+      if (pressed.get(doc) && event.buttons === 0) lost();
+    },
+    true
+  );
 }
 
 // The writes waiting for a press's click, per document: each `go` starts one now.
@@ -273,8 +282,9 @@ const busyKey = (scope, name) => JSON.stringify([scope ?? "", name ?? null]);
 /** Every control of figure `name` and `scope` in `root`. */
 function controlsOf(root, name, scope) {
   const key = globalThis.CSS?.escape ? CSS.escape(name) : String(name).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  // A closed window's controls are nowhere: nothing is written into a form no longer on the page.
   return [...(root?.querySelectorAll?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? [])].filter(
-    control => (control.dataset.valueScope ?? "") === scope
+    control => control.isConnected && (control.dataset.valueScope ?? "") === scope
   );
 }
 
@@ -301,7 +311,14 @@ function showSaved(root, wrap, name, scope, value, busy) {
 }
 
 /** Turn one value button into its number field. */
-function typeOver(button, { onSet, onClear, min }, busy, root, clears, { typed = "", edited = false } = {}) {
+function typeOver(
+  button,
+  { onSet, onClear, min },
+  busy,
+  root,
+  clears,
+  { typed = "", edited = false, quiet = false } = {}
+) {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input"),
@@ -339,6 +356,7 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears, { typed =
         () => clears.delete(key),
         () => clears.delete(key)
       );
+    return write;
   };
   const commit = async (value, refocus) => {
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
@@ -389,16 +407,20 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears, { typed =
   // figure's own Clear keeps the focus in the field (no blur, so what was typed is not saved); the Clear then drops
   // the field (`sc2Drop`) and clears.
   const clearing = event => {
+    if (!field.isConnected) return wrap.removeEventListener("mousedown", clearing, true);
     if (event.target?.closest?.("[data-value-clear]")) event.preventDefault();
   };
   wrap?.addEventListener("mousedown", clearing, true);
   field.sc2Drop = () => finish(false, false);
+  // Keep what is typed now (the write's promise, or nothing if there is nothing to write).
+  field.sc2Keep = refocus => finish(true, refocus);
   field.addEventListener("blur", () => finish(true, false));
   button.replaceWith(field);
-  field.focus();
+  // `quiet`: the GC has already moved on, so the field takes no focus (it is kept at once by the caller).
+  if (!quiet) field.focus();
   // Keys typed while the opening waited for another figure's save replace the figure, as if typed into the field.
   if (edited || typed) field.value = typed;
-  else field.select();
+  else if (!quiet) field.select();
   return field;
 }
 
@@ -463,20 +485,24 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       if (waitingWrites.get(doc)?.size) {
         const others = [...busy.values()];
         // Keys typed meanwhile are the field's (the focus may sit on this figure, or wherever a redraw put it, but not
-        // in a field): what is typed (Backspace and Delete included), Enter to keep it once the field opens, Esc to
-        // drop the opening. Tab, a press anywhere but this figure, or a click on another figure drops it too; focus a
-        // redraw moves by itself does not.
+        // in a field): what is typed (Backspace and Delete included), and Enter to keep it once the field opens.
+        // Untouched, the opening is dropped by Esc, Tab, a press anywhere but this figure, a click on another figure
+        // or typing elsewhere. Once typed into, leaving it the same ways (Esc aside, which drops what was typed) keeps
+        // the figure, as leaving an open field does. The opening is announced like a write, so a confirm waits for it.
         const early = { typed: "", edited: false, enter: false };
         let dropped = false;
         const grab = event => {
-          if (dropped || ask !== asks || editing(doc) || event.ctrlKey || event.metaKey || event.altKey) return;
-          if (event.isComposing) return;
+          if (early.enter || dropped || ask !== asks || editing(doc)) return;
+          if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
           const key = event.key;
-          if (key === "Tab" || key === "Escape") {
+          if (key === "Tab") {
             dropped = true;
-            if (key === "Tab") return;
+            return;
+          }
+          if (key === "Escape") {
+            Object.assign(early, { typed: "", edited: false });
+            dropped = true;
           } else if (key === "Enter") early.enter = true;
-          else if (early.enter) return event.preventDefault();
           else if (key === "Backspace") early.typed = early.typed.slice(0, -1);
           else if (key === "Delete") early.typed = "";
           else if (key === " ") {
@@ -492,18 +518,29 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
           if (!controlNow(root, wrap, name, scope)?.contains(event.target) && !button.contains(event.target))
             dropped = true;
         };
+        let settle;
+        const opening = new Promise(resolve => (settle = resolve));
+        button.dispatchEvent(
+          new CustomEvent("sc2-commit", {
+            bubbles: true,
+            detail: { write: opening, name, scope: wrap?.dataset?.valueScope ?? "" }
+          })
+        );
         doc.addEventListener("keydown", grab, true);
         doc.addEventListener("pointerdown", away, true);
         flushWrites(doc);
-        return Promise.allSettled(others).then(() => {
+        Promise.allSettled(others).then(() => {
           doc.removeEventListener("keydown", grab, true);
           doc.removeEventListener("pointerdown", away, true);
-          if (dropped || ask !== asks || editing(doc)) return;
+          const kept = early.edited || early.enter,
+            left = dropped || ask !== asks || editing(doc);
           const now = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
-          if (!now || busy.get(busyKey(scope, name))) return;
-          const field = typeOver(now, { onSet, onClear, min }, busy, root, clears, early);
-          if (early.enter) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          if ((left && !kept) || !now || busy.get(busyKey(scope, name))) return settle();
+          const field = typeOver(now, { onSet, onClear, min }, busy, root, clears, { ...early, quiet: left });
+          // Kept at once after Enter (the focus back on the figure) or when the GC has moved on (the focus left alone).
+          settle(left || early.enter ? field.sc2Keep(!left) : undefined);
         });
+        return;
       }
       typeOver(button, { onSet, onClear, min }, busy, root, clears);
       return;
