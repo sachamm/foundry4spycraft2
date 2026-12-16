@@ -169,7 +169,14 @@ test("the three sections hold each row's count, its override and the mission-wid
   const record = endedRecord();
   record.objectives[0].scenesOverride = 2;
   record.timeLimit = { ignored: true };
-  const [objectives, antagonists, complications] = wrapupModel({ record, setting: "ended", team }).sections;
+  const model = wrapupModel({ record, setting: "ended", team }),
+    played = model;
+  const [objectives, antagonists, complications] = model.sections;
+  // Each played story scene, in played order, opens M's All at stake on it.
+  assert.deepEqual(
+    played.played.map(row => row.name),
+    ["Intel Phase", "Docks at night (1)", "Cellar (2)", "Rooftop escape (3)", "Extra: Back alley"]
+  );
   assert.equal(objectives.title, "Objectives (2)");
   assert.deepEqual(
     objectives.rows.map(row => [row.name, row.mark, row.count, row.overridden]),

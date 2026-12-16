@@ -17,7 +17,7 @@ import { missionState } from "../../record.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
 import { rulesBaseXP } from "../../plans/end.mjs";
 import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
-import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { consoleAction, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
 import { endMissionDialog, fileMissionDialog, fileStrayDialog, setFileHost } from "./dialogs.mjs";
@@ -225,6 +225,11 @@ registerConsoleView("wrapup", {
     settleLate: (event, target) => settleLate(lateKey(target).journalId, lateKey(target).actorId),
     wontSettleLate: (event, target) => wontSettle(lateKey(target).journalId, lateKey(target).actorId),
     forgetNextStart: () => forgetWaitingStart(),
+    // M's All at stake for a played story scene (its console action `playedStoryScene`, registered by play.mjs).
+    openPlayed(event, target, app) {
+      const open = consoleAction("playedStoryScene");
+      return open ? open.call(app, event, target, app) : refuse(loc`The Play view is not loaded.`);
+    },
     setScenesOverride,
     clearScenesOverride: (event, target) =>
       run("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),

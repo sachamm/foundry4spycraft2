@@ -17,6 +17,7 @@
 import { countNoun, loc } from "../../../../../i18n.mjs";
 import { missionCounts, rowKey, storyScenesOf } from "../../counts.mjs";
 import { figuresDiffer, missionWideRows } from "../../plans/end.mjs";
+import { storySceneShort } from "../shell-view.mjs";
 import { rewardKey, settlementStanding } from "../../plans/settle.mjs";
 
 const number = value => Number(value).toLocaleString("en-US");
@@ -90,6 +91,18 @@ function sections(record) {
       wide
     }
   ].map(section => ({ ...section, none: !(section.rows.length + section.placed.length + section.wide.length) }));
+}
+
+/** "Played story scenes…" (plan v18, 19.1): each opens M's All at stake on it, to change its row states by hand. */
+function playedScenes(record) {
+  return storyScenesOf(record)
+    .filter(scene => scene.played)
+    .sort((a, b) => (Number(a.played.order) || 0) - (Number(b.played.order) || 0))
+    .map(scene => {
+      const short = storySceneShort(record, scene.id);
+      const name = short ? `${short.title}${short.suffix}` : scene.id;
+      return { id: scene.id, name, label: loc`Open what was at stake in ${name}` };
+    });
 }
 
 export function wrapupModel({
@@ -233,6 +246,10 @@ export function wrapupModel({
     header: filed ? loc`${name}, filed` : loc`Wrap up ${name}`,
     next: next ? { text: loc`then ${next.name}`, forget: loc`Forget` } : null,
     facts,
+    firstFact: facts[0],
+    restFacts: facts.slice(1),
+    // The first fact opens to the played story scenes, so the list costs no height until it is wanted.
+    played: playedScenes(record),
     steps,
     sections: sections(record),
     labels: { set: loc`Set…`, clear: loc`Clear`, none: loc`None.` }
