@@ -107,8 +107,7 @@ function addStoryScene(current, { id, title = "", kind = "standard" } = {}) {
     scenes = { ...(record.storyScenes ?? {}) };
   if (scenes[key]) throw new Refusal(loc`That story scene is already in the plan.`);
   if (!STORY_SCENE_KINDS.includes(kind)) throw new RangeError(`Unknown story scene kind: ${kind}`);
-  if (kind === "intel" && Object.values(scenes).some(scene => scene.kind === "intel"))
-    throw new Refusal(loc`This mission already has an Intel Phase (p.423).`);
+  // A second Intel Phase is the GC's call: Readiness notes it (a mission has one, p.423), nothing refuses it (19.1).
   scenes[key] = { ...defaultStoryScene(kind), title: titleOf(title) };
   const planned = plannedIds({ storyScenes: scenes }).filter(entry => entry !== key);
   return {
@@ -199,8 +198,6 @@ function restoreStoryScene(current, { id, scene, leadsFrom = [] } = {}) {
     scenes = { ...(record.storyScenes ?? {}) };
   if (scenes[key]) throw new Refusal(loc`That story scene is already back in the plan.`);
   if (!scene || typeof scene !== "object") throw new TypeError("restoreStoryScene needs the removed story scene.");
-  if (scene.kind === "intel" && Object.values(scenes).some(other => other.kind === "intel"))
-    throw new Refusal(loc`This mission already has an Intel Phase (p.423).`);
   // Back at the place it left: before the one that now holds its old sort.
   const planned = plannedIds(record),
     at = planned.findIndex(other => (Number(scenes[other].sort) || 0) >= (Number(scene.sort) || 0));

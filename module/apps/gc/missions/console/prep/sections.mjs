@@ -17,9 +17,9 @@ import { cancelButton, cancellable, freeCancel, holdUntilValid } from "../../../
 import { rowKey } from "../../counts.mjs";
 import { seasonQualityIds } from "../../seasons.mjs";
 import { consoleDialog } from "../dialog.mjs";
-import { addAntagonistDialog, addObjectiveDialog, objectiveForm } from "./add-rows.mjs";
+import { addAntagonistDialog, addObjectiveDialog, antagonistArgs, objectiveForm, worldActor } from "./add-rows.mjs";
 import { shownLine } from "./editor-view.mjs";
-import { NAME_MAX } from "./rows.mjs";
+import { NAME_MAX, exposureKept } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
 import { prepWorld } from "./world.mjs";
 
@@ -53,10 +53,23 @@ const formDialog = (title, content, ok, refusal = null) =>
     }
   });
 
-/** The Edit antagonist form, as markup: the row's own name, type, XP and whether it is a full special NPC. */
-export function antagonistEditForm(row = {}) {
+/**
+ * The Edit antagonist form, as markup: the row's own name, type, XP and whether it is a full special NPC; and, for a
+ * row typed without one, the NPC actor to link it to (v18 19.2), from `npcChoices`.
+ */
+export function antagonistEditForm(row = {}, choices = []) {
+  const link =
+    row.uuid || !choices.length
+      ? ""
+      : `<label>${esc(loc`NPC actor`)} <select name="uuid"><option value="" selected>${esc(loc`None yet`)}</option>${choices
+          .map(
+            choice =>
+              `<option value="${esc(choice.uuid)}">${esc(choice.name)}${choice.source ? ` (${esc(choice.source)})` : ""}</option>`
+          )
+          .join("")}</select></label>`;
   return `<div class="spycraft2-roll-options">
     <label>${esc(loc`Name`)} <input name="name" maxlength="${NAME_MAX}" value="${esc(row.name ?? "")}" data-sc2-first autofocus /></label>
+    ${link}
     <label>${esc(loc`Type`)} <select name="type">${options(
       [
         ["standard", loc`Standard`],
@@ -149,6 +162,9 @@ export function complicationArgs(input, { record = {}, season = null } = {}) {
     }
     case "exposure":
       if (!T.exposure.some(entry => entry.id === input.exposure)) throw new Refusal(loc`Choose an exposure objective.`);
+      // Checked here too, so the dialog stays open with the reason (addComplication refuses it all the same).
+      if (exposureKept(record, input.exposure))
+        throw new Refusal(loc`That exposure objective already has a result in play: it stays as it is.`);
       return { kind: "exposure", id: input.exposure };
     case "bundle":
       return { kind: "bundle", name: String(input.name ?? "").trim(), caliber: Number(input.caliber), count };
@@ -158,10 +174,13 @@ export function complicationArgs(input, { record = {}, season = null } = {}) {
   }
 }
 
-/** The reason the Add complication dialog stays open, or "". */
-const complicationRefusal = mission => values => {
+/** The reason the Add complication dialog stays open, or "": read against the mission as it is at each check. */
+const complicationRefusal = missionId => values => {
+  const now = prepWorld(missionId);
+  if (!now) return loc`That mission's journal is gone.`;
   try {
-    complicationArgs(values, mission);
+    // A scripted quality is checked against the qualities the mission's XP reads (those in force while in play).
+    complicationArgs(values, { record: now.record, season: now.xpSeason ?? now.season });
     return "";
   } catch (error) {
     if (error instanceof Refusal) return error.message;
@@ -172,13 +191,11 @@ const complicationRefusal = mission => values => {
 async function addComplicationDialog(missionId, another = false) {
   const found = prepWorld(missionId);
   if (!found) throw new Refusal(loc`That mission's journal is gone.`);
-  // A scripted quality is checked against the qualities the mission's XP reads (those in force while in play).
-  const mission = { record: found.record, season: found.xpSeason ?? found.season };
   const input = await formDialog(
     loc`Add complication`,
     complicationForm({ threatLevel: found.world.threatLevel ?? 1, another }),
     loc`Add complication`,
-    complicationRefusal(mission)
+    complicationRefusal(missionId)
   );
   if (!input) return null;
   // Checked again against the mission and qualities as they are now: another GC may have changed them meanwhile.
@@ -265,12 +282,18 @@ export const SECTIONS = {
       const missionId = app.missionId,
         row = rowOf(missionId, "antagonists", target.dataset.key);
       if (!row) throw new Refusal(loc`That NPC is no longer among the mission's antagonists.`);
-      const input = await formDialog(loc`Edit ${row.name}`, antagonistEditForm(row), loc`Save antagonist`, values =>
-        !String(values.name ?? "").trim()
-          ? loc`Name the antagonist.`
-          : values.full && values.type !== "special"
-            ? loc`A full NPC is a special one: set Type to Special first.`
-            : ""
+      // A row typed with no NPC actor can be linked to one here; Place on map… then works.
+      const choices = row.uuid ? [] : await (await import("../../../add-npc.mjs")).npcChoices();
+      const input = await formDialog(
+        loc`Edit ${row.name}`,
+        antagonistEditForm(row, choices),
+        loc`Save antagonist`,
+        values =>
+          !String(values.name ?? "").trim()
+            ? loc`Name the antagonist.`
+            : values.full && values.type !== "special"
+              ? loc`A full NPC is a special one: set Type to Special first.`
+              : ""
       );
       if (!input) return;
       const drawn = {
@@ -279,12 +302,17 @@ export const SECTIONS = {
         xp: Number(row.xp) || 0,
         full: !!row.full
       };
-      await saveChanges("updateAntagonist", missionId, { id: target.dataset.key }, drawn, {
+      const values = {
         name: String(input.name ?? "").trim(),
         type: input.type,
         xp: Number(input.xp),
         full: !!input.full
-      });
+      };
+      if (input.uuid) {
+        const { uuid, typeKey, actorName } = antagonistArgs(input, await worldActor(input.uuid));
+        Object.assign(values, { uuid, typeKey, actorName });
+      }
+      await saveChanges("updateAntagonist", missionId, { id: target.dataset.key }, drawn, values);
     },
     async prepAddComplication(event, target, app) {
       open(app, "complications");

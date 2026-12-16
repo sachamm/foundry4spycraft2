@@ -12,7 +12,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { GC_DATA } from "../../../../../rules/gc-tables.mjs";
 import { cancelButton, cancellable, freeCancel, holdUntilValid } from "../../../../dialog-kit.mjs";
 import { consoleDialog } from "../dialog.mjs";
-import { NAME_MAX } from "./rows.mjs";
+import { GRADE_MAX, NAME_MAX } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
 
 const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
@@ -28,18 +28,11 @@ export function gradeXP() {
 
 /** The Add objective form, as markup; with `values` (an objective) it is the Edit form, with no "Add another". */
 export function objectiveForm({ another = false, values = null } = {}) {
-  const xp = gradeXP(),
-    chosen = values ? Number(values.grade) || 1 : 1;
-  // A grade the GC set above the rules' 5 stays a choice, so an unrelated edit does not lower it.
-  const grades = [1, 2, 3, 4, 5, ...(Number.isSafeInteger(chosen) && chosen > 5 ? [chosen] : [])]
-    .map(
-      grade =>
-        `<option value="${grade}"${grade === chosen ? " selected" : ""}>${esc(loc`Grade ${grade} (${xp[grade] ?? grade * 25} XP)`)}</option>`
-    )
-    .join("");
+  const chosen = values ? Number(values.grade) || 1 : 1;
   return `<div class="spycraft2-roll-options">
     <label>${esc(loc`Name`)} <input name="name" maxlength="${NAME_MAX}" value="${esc(values?.name ?? "")}" data-sc2-first autofocus /></label>
-    <label>${esc(loc`Grade (Table 7.6, p.431)`)} <select name="grade">${grades}</select></label>
+    <label>${esc(loc`Grade (Table 7.6, p.431)`)} <input type="number" name="grade" min="1" step="1" value="${chosen}" /></label>
+    <p class="hint">${esc(loc`Each grade pays ${gradeXP()[1] ?? 25} XP. The rules go from 1 to ${GRADE_MAX}; a higher grade is kept.`)}</p>
     <label><input type="checkbox" name="critical"${tick(values?.critical)} /> ${esc(loc`Critical objective (failing it causes exposure)`)}</label>
     <label><input type="checkbox" name="secondary"${tick(values?.secondary)} /> ${esc(loc`Secondary objective (p.430)`)}</label>
     ${values ? "" : `<label><input type="checkbox" name="another"${tick(another)} /> ${esc(loc`Add another`)}</label>`}
@@ -164,7 +157,7 @@ function wireCreate(root) {
 }
 
 /** The world actor for a chosen NPC: a compendium NPC is imported once and reused after that. */
-async function worldActor(uuid) {
+export async function worldActor(uuid) {
   let actor = uuid ? await fromUuid(uuid) : null;
   // Checked before an import: a compendium actor that is not an NPC is never brought into the world.
   if (uuid && actor?.type !== "npc") throw new Refusal(loc`That NPC could not be found.`);

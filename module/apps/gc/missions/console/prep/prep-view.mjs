@@ -233,18 +233,25 @@ export function fixButton(note, { missionId, hasIntel = true } = {}) {
  * @param {{ missionId: string, hasIntel?: boolean, held?: boolean, open?: boolean|null }} options
  *   `held`: the guide's next step is 2 to 5; `open`: the GC's own choice this session, when made
  */
-export function readinessBlock(readiness, { missionId, hasIntel = true, held = false, open = null } = {}) {
+export function readinessBlock(
+  readiness,
+  { missionId, hasIntel = true, held = false, open = null, narrated = false } = {}
+) {
   const notes = readiness?.notes ?? [],
     count = notes.length;
+  // A narrated mission (no numbered story scene, v18 19.2) is run from the table's talk: its notes are there for the
+  // GC who wants them, closed until opened, and never block anything.
   const summary = held
     ? loc`Readiness: ${count} more ${countNoun(count, loc`note`, loc`notes`)} after the guide`
     : count
-      ? loc`Readiness: ${counted(count, loc`note`, loc`notes`)}`
+      ? narrated
+        ? loc`Readiness: ${counted(count, loc`note`, loc`notes`)} (optional)`
+        : loc`Readiness: ${counted(count, loc`note`, loc`notes`)}`
       : loc`Readiness: nothing to note`;
   return {
     count,
     summary,
-    open: held ? false : (open ?? count > 0),
+    open: held ? false : (open ?? (count > 0 && !narrated)),
     notes: notes.map(note => ({
       id: note.id,
       text: note.text,
@@ -401,7 +408,8 @@ export function prepModel({
       missionId,
       hasIntel,
       held: !!guide?.holdsReadiness,
-      open: open.readiness ?? null
+      open: open.readiness ?? null,
+      narrated: !storyScenesOf(record).some(scene => scene.kind !== "intel" && !scene.extra)
     }),
     scenes: {
       summary: storyScenesSummary(record),

@@ -107,7 +107,7 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       placeHint: !mainMap
         ? loc`Link a map first`
         : !npc?.uuid
-          ? loc`This row has no NPC actor to place`
+          ? loc`Link an NPC first: Edit in Prep's Antagonists`
           : goneActors.has(npc.uuid)
             ? loc`Its NPC actor was deleted`
             : place <= 0
