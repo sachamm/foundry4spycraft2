@@ -49,6 +49,7 @@ function endWorldNow(record) {
  */
 async function chargeCriticalExposure(same = () => true) {
   const record = getMission(),
+    periodKey = record?.periodKey ?? null,
     { dueFor } = criticalExposure(record),
     team = teamActors(record),
     recorded = [],
@@ -89,7 +90,7 @@ async function chargeCriticalExposure(same = () => true) {
           });
         }
         if (!same()) throw new Refusal(loc`The mission in the setting changed after End. Exposure was not charged.`);
-        const saved = await missionOp("addInfractions", { rows: recorded });
+        const saved = await missionOp("addInfractions", { rows: recorded, periodKey });
         if (!saved.ok) throw new Refusal(saved.message ?? loc`The exposure rows could not be saved.`);
         for (const id of saved.result?.accepted ?? []) accepted.add(id);
         // Rows the mission turned away are not charged.

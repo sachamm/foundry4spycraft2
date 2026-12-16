@@ -152,7 +152,8 @@ export function wrapupModel({
     infractions = (record.infractions ?? []).length;
   const rewardOf = id => team.find(agent => agent.id === id)?.rewards?.[rewardKey(standing.period)];
   const settledRow = agent => {
-    const differ = figuresDiffer(record, agent.id, rewardOf(agent.id));
+    // While the mission is in play again the figures kept at End are stale: nothing to settle again yet.
+    const differ = active ? null : figuresDiffer(record, agent.id, rewardOf(agent.id));
     if (!differ) return { ...agent, state: loc`settled`, buttons: [] };
     const tl = differ.now.threatLevel !== null && differ.then.threatLevel !== differ.now.threatLevel;
     return {

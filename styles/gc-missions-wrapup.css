@@ -138,3 +138,8 @@
 :is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value-input {
   width: 10ch;
 }
+/* The played story scenes line opens a list: it keeps the disclosure marker that the fact row's flex would hide. */
+.gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-played > summary.gc-wrapup-fact {
+  display: list-item;
+  cursor: pointer;
+}

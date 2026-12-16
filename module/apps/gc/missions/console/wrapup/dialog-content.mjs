@@ -124,7 +124,7 @@ export function endChoices(plan, input = {}) {
     if (`row-${index}` in input && ticked !== row.ticked) rows[row.id] = ticked;
   });
   return {
-    counted: input.counted !== false,
+    counted: "counted" in input ? input.counted !== false : plan.counted !== false,
     rows,
     dramatic: Object.fromEntries(
       plan.dramatic.map((row, index) => [row.id, input[`dram-${index}`] === "bypassed" ? "bypassed" : "none"])
@@ -143,7 +143,8 @@ export function endChoices(plan, input = {}) {
   };
 }
 /** A form's number, or null for a blank field ("" or null, as Foundry's form data gives them). */
-const blankless = value => (value === "" || value === null || value === undefined ? null : Number(value));
+const blankless = value =>
+  value === null || value === undefined || (typeof value === "string" && value.trim() === "") ? null : Number(value);
 
 /** A value button turns into its number field in place, focused; Esc puts the button back with the field blank. */
 export function wireValueButtons(root) {

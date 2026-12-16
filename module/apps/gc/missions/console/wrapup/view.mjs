@@ -87,14 +87,15 @@ function settledAgents(record = getMission()) {
 let editing = null;
 /** Which mission an open field belongs to: a field opened on one is never drawn on another. */
 const editingOf = () => ({ journalId: settingJournalId(), periodKey: getMission()?.periodKey ?? null });
-function editBaseXp(event, target) {
-  if (target?.isConnected) editing = { text: null, ...editingOf() };
+function editBaseXp(event, target, app) {
+  // The window it was opened in: with the console both in the sidebar and popped out, only that one draws it.
+  if (target?.isConnected) editing = { text: null, app, ...editingOf() };
   return null;
 }
 
 /** The view's `onRender`: the open base XP field, drawn again in place of its button. */
-function drawBaseXpEditor(element) {
-  if (!editing) return;
+function drawBaseXpEditor(element, app) {
+  if (!editing || (editing.app && app && editing.app !== app)) return;
   const now = editingOf();
   if (now.journalId !== editing.journalId || now.periodKey !== editing.periodKey) {
     editing = null;
@@ -107,7 +108,13 @@ function drawBaseXpEditor(element) {
   }
   const mine = editing,
     input = target.ownerDocument.createElement("input");
-  Object.assign(input, { type: "number", min: 0, step: 1, value: mine.text ?? target.dataset.value ?? "" });
+  Object.assign(input, {
+    type: "number",
+    min: 0,
+    max: 1_000_000,
+    step: 1,
+    value: mine.text ?? target.dataset.value ?? ""
+  });
   input.className = "gc-value-input";
   input.setAttribute("aria-label", loc`Base XP`);
   // The button's focus key: the shell, putting the focus back after a redraw (the button pressed, or the field
@@ -225,6 +232,7 @@ async function setScenesOverride(event, target) {
         number: "value",
         label: loc`Story scenes`,
         min: 0,
+        max: 1000,
         value: entry.scenesOverride ?? entry.scenes ?? 1,
         required: true
       }
@@ -269,7 +277,7 @@ function prepSettleBanner(journalId) {
 registerConsoleView("wrapup", {
   template: TEMPLATE,
   prepare,
-  onRender: element => drawBaseXpEditor(element),
+  onRender: (element, context, app) => drawBaseXpEditor(element, app),
   actions: {
     endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,

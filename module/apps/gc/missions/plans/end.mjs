@@ -504,8 +504,11 @@ export const END_OPS = Object.freeze({
   /** `{ rows }`: exposure rows to add to the mission in the setting (End's charge for critical objectives). */
   addInfractions: {
     writes: ["mission"],
-    apply(current, { rows = [] } = {}) {
+    apply(current, { rows = [], periodKey } = {}) {
       const record = inSetting(current);
+      // `periodKey`, when sent: the mission just ended; another one, or one in play again, refuses.
+      if (periodKey !== undefined && ((record.periodKey ?? null) !== periodKey || record.active))
+        throw new Refusal(loc`The mission in the setting changed after End. Exposure was not charged.`);
       if (!Array.isArray(rows)) throw new Refusal(loc`There are no infractions to add.`);
       // A critical objective already charged to that agent (another GC confirmed first) is not charged twice.
       const exposure = criticalExposure(record),
