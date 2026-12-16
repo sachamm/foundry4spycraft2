@@ -149,20 +149,25 @@ export function wireValueButtons(root) {
   for (const button of root?.querySelectorAll?.("[data-value-for]") ?? []) {
     const input = root.querySelector(`input[name="${button.dataset.valueFor}"]`);
     if (!input) continue;
+    // The figure last kept with Enter, and the button's own words before any: Esc goes back to them together.
+    let kept = "";
+    const label = button.textContent;
     button.addEventListener("click", () => {
       button.hidden = true;
       input.hidden = false;
       input.focus();
       input.select?.();
     });
-    // Enter keeps the figure typed and puts the button back showing it; it never submits the dialog. Esc drops it.
+    // Enter keeps the figure typed and puts the button back showing it; it never submits the dialog. Esc drops
+    // what was typed since, back to the figure last kept (or none).
     // Leaving the field keeps it open with its figure, which the dialog's OK sends.
     input.addEventListener("keydown", event => {
       if (event.key !== "Escape" && event.key !== "Enter") return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === "Escape") input.value = "";
-      else if (input.value.trim() !== "") button.textContent = input.value.trim();
+      if (event.key === "Enter") kept = input.value.trim();
+      input.value = kept;
+      button.textContent = kept || label;
       input.hidden = true;
       button.hidden = false;
       button.focus();

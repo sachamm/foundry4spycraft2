@@ -16,7 +16,11 @@ import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/mi
 import { endPlan } from "../../module/apps/gc/missions/plans/end.mjs";
 import { filePlan } from "../../module/apps/gc/missions/plans/file.mjs";
 import { wrapupModel } from "../../module/apps/gc/missions/console/wrapup/model.mjs";
-import { endDialogContent, fileDialogContent } from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
+import {
+  endDialogContent,
+  fileDialogContent,
+  wireValueButtons
+} from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const hbs = createEnvironment();
@@ -265,6 +269,45 @@ test("End mission at its worst case: three dramatic rows and six count lines fit
   await expect(dialog.locator("fieldset legend", { hasText: "did not run dramatic" })).toHaveCount(3);
   await expect(dialog.locator('input[type="radio"]:checked')).toHaveCount(3);
   await shot(page, "end-dialog");
+});
+
+test("End's base XP value button: Enter keeps the figure without submitting, Esc goes back to the figure kept", async ({
+  page
+}) => {
+  const dialog = await openDialog(
+    page,
+    endDialogContent(endPlan(coldLantern(), world), { critical: "" }),
+    "End mission"
+  );
+  // The wiring is plain DOM work, so the module's own function runs in the page as it is.
+  await page.evaluate(source => {
+    document.querySelector("form").addEventListener("submit", event => {
+      event.preventDefault();
+      document.body.dataset.submitted = "yes";
+    });
+    new Function(`return ${source}`)()(document.querySelector(".application"));
+  }, wireValueButtons.toString());
+  const button = dialog.locator('[data-value-for="baseXP"]'),
+    input = dialog.locator('input[name="baseXP"]'),
+    label = await button.innerText();
+  await button.click();
+  await input.fill("900");
+  await input.press("Enter");
+  await expect(button).toHaveText("900");
+  await expect(input).toBeHidden();
+  expect(await page.evaluate(() => document.body.dataset.submitted ?? "no")).toBe("no");
+  // A second edit dropped with Esc goes back to 900, label and value together.
+  await button.click();
+  await input.fill("1200");
+  await input.press("Escape");
+  await expect(button).toHaveText("900");
+  await expect(input).toHaveValue("900");
+  // Dropped before any figure was kept: blank, and the button's own words.
+  await button.click();
+  await input.fill("");
+  await input.press("Enter");
+  await expect(button).toHaveText(label);
+  await expect(input).toHaveValue("");
 });
 
 test("File mission: open steps in warning colour with their buttons, the maps row and the hide tick", async ({

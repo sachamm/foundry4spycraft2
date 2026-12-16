@@ -135,9 +135,11 @@ function settledFor(actor, journalId) {
 function drawButton(button, actor, report) {
   const current = cardCurrent(report),
     settled = current && settledFor(actor, report.journalId);
+  button.dataset.label ??= button.textContent;
   button.disabled = !current || settled;
   if (!current) button.textContent = OUT_OF_DATE();
   else if (settled) button.textContent = loc`${characterName(actor)}: settled`;
+  else button.textContent = button.dataset.label;
   return current && !settled;
 }
 
@@ -152,9 +154,13 @@ function renderReportCard(message, html) {
       button.hidden = true;
       continue;
     }
-    if (!drawButton(button, actor, report)) continue;
+    drawButton(button, actor, report);
+    // Every button listens, so one drawn out of date can be pressed once the card is current again; a press
+    // checks the card first.
     button.addEventListener("click", async () => {
+      if (!drawButton(button, actor, report)) return;
       button.disabled = true;
+      button.setAttribute("aria-busy", "true");
       try {
         if (game.user.isGM) await settleFromCard(actor.id, report);
         else {
@@ -168,6 +174,7 @@ function renderReportCard(message, html) {
       } catch (error) {
         refuse(error?.message ?? String(error));
       } finally {
+        button.removeAttribute("aria-busy");
         // A chat card is not redrawn when the actor changes: it is brought up to date here.
         drawButton(button, actor, report);
       }
@@ -189,3 +196,23 @@ registerRelay("missionSettle", {
   }
 });
 Hooks.on("renderChatMessageHTML", renderReportCard);
+
+/**
+ * A chat card is not redrawn when an actor or the mission changes, so its buttons are brought up to date here: a
+ * player's request returns before the GC settles, and the settlement then lands as an actor update.
+ */
+function refreshReportCards() {
+  if (!missionsNextEnabled()) return;
+  for (const button of document.querySelectorAll?.("[data-sc2-settle]") ?? []) {
+    const id = button.closest("[data-message-id]")?.dataset?.messageId,
+      report = game.messages?.get(id)?.flags?.[SYSTEM]?.missionReport,
+      actor = game.actors?.get(button.dataset.sc2Settle);
+    if (report && actor && !button.hidden && button.getAttribute("aria-busy") !== "true")
+      drawButton(button, actor, report);
+  }
+}
+Hooks.on("updateActor", refreshReportCards);
+Hooks.on("updateJournalEntry", refreshReportCards);
+Hooks.on("updateSetting", setting => {
+  if (setting?.key === `${SYSTEM}.mission`) refreshReportCards();
+});

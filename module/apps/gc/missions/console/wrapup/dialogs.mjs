@@ -108,10 +108,22 @@ export async function endMissionDialog(app = null) {
     { digest: endPlan(record, world, choices).digest }
   );
   if (!result.ok) return refuse(result.message ?? loc`The mission could not be ended.`);
+  // The follow-ups act on the mission just ended only: another GC may Resume it, or file it and start the next,
+  // between them. Each checks the setting still holds that journal and period, ended.
+  const endedJournal = settingJournalId(),
+    endedPeriod = getMission()?.periodKey ?? null;
+  const stillEnded = () => {
+    const now = getMission();
+    if (settingJournalId() === endedJournal && (now?.periodKey ?? null) === endedPeriod && !now?.active) return true;
+    refuse(loc`The mission in the setting changed after End. Finish from Wrap-up.`);
+    return false;
+  };
   // A critical objective ticked done in "What happened" is no longer charged.
   const after = criticalExposure(getMission());
-  if (input.recordCritical === true && teamActors(getMission()).some(actor => after.dueFor(actor.id).length))
+  if (input.recordCritical === true && teamActors(getMission()).some(actor => after.dueFor(actor.id).length)) {
+    if (!stillEnded()) return result;
     await chargeCriticalExposure();
+  }
   const own = Number.isSafeInteger(choices.baseXP);
   await gcSay(
     `<b>${esc(loc`Mission ${plan.name} ended.`)}</b> ${esc(
@@ -124,8 +136,14 @@ export async function endMissionDialog(app = null) {
   await rememberChoice("endMission", "fileNow", input.fileNow === true);
   // One confirm for the common case (plan v18, 19.2): the XP report goes out, and File it now files with File's
   // defaults; open steps (standing, settlements) stay in Wrap-up as File allows.
-  if (input.postReport === true) await consoleAction("postXPReport")?.call(app, null, null, app);
-  if (input.fileNow === true) await fileWithDefaults(app);
+  if (input.postReport === true) {
+    if (!stillEnded()) return result;
+    await consoleAction("postXPReport")?.call(app, null, null, app);
+  }
+  if (input.fileNow === true) {
+    if (!stillEnded()) return result;
+    await fileWithDefaults(app);
+  }
   return result;
 }
 

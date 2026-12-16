@@ -144,15 +144,16 @@ async function settleAgain(event, target) {
   const path = `system.missionXPRewards.${key}.reopened`;
   await actor.update({ [path]: true });
   let result = null;
+  const journalId = settingJournalId();
   try {
-    const journalId = settingJournalId();
     result = journalId ? await settleLate(journalId, actor.id) : await actor.settleMissionXP();
   } finally {
     // Cancelled or failed: close it again, but only the reward reopened here (a Resume meanwhile keeps its own).
-    // A Resume meanwhile (the mission active again, or another period) reopened it for good: it is left open.
+    // A Resume of this mission meanwhile (active again, or another period) reopened it for good: it is left open.
+    // The mission is read from its own journal, so one filed since (and the next started) still closes it again.
     const reward = actor.system?.missionXPRewards?.[key],
-      now = getMission(),
-      unchanged = missionState(now) !== "active" && rewardKey(settlementPeriod(now, runningPeriod())) === key;
+      now = journalId ? missionRecordOf(game.journal?.get(journalId)) : getMission(),
+      unchanged = !!now && missionState(now) !== "active" && rewardKey(settlementPeriod(now, runningPeriod())) === key;
     if (!result && unchanged && reward?.reopened && reward.settlementId === before.settlementId && !before.reopened)
       await actor.update({ [path]: false });
   }
