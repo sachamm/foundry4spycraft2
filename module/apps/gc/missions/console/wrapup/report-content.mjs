@@ -4,10 +4,12 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { esc } from "../../../../../html.mjs";
+import { signed } from "../../../../../handlebars-helpers.mjs";
 
 const number = value => Number(value).toLocaleString("en-US");
 const money = value => `$${Math.abs(value).toLocaleString("en-US")}`;
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+// A signed figure takes a true minus (style guide 4.4), from the system's shared helper.
+const signedMoney = value => `${Number(value) < 0 ? "\u2212" : "+"}${money(value)}`;
 
 /**
  * `parts`: `{ name, threatLevel, caliber, rows: [{ group, label, xp, ignored }], total, setByGC, rulesTotal,
@@ -42,7 +44,7 @@ export function xpReportContent(parts) {
     `<p>${table || esc(loc`No XP earned yet.`)}</p>`,
     `<p><b>${esc(base)}</b>${warnings.length ? `<br><span class="bad">${warnings.map(esc).join("<br>")}</span>` : ""}</p>`,
     `<p><b>${esc(loc`Per character`)}</b> (p.440)<br>${(parts.characters ?? []).join("<br>")}</p>`,
-    `<p>${esc(loc`Standing: Reputation ${signed(parts.standing?.reputation ?? 0)} or Net Worth +${money(parts.standing?.netWorth ?? 0)} each.`)}</p>`,
+    `<p>${esc(loc`Standing: Reputation ${signed(parts.standing?.reputation ?? 0)} or Net Worth ${signedMoney(parts.standing?.netWorth ?? 0)} each.`)}</p>`,
     buttons ? `<div class="roll-controls sc2-mission-report-settle">${buttons}</div>` : "",
     `</div>`
   ].join("");

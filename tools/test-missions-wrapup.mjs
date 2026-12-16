@@ -491,4 +491,17 @@ test("the XP report card has one Settle button per agent in place of the sheet i
   assert.equal(html.includes("Abilities tab"), false);
   const active = xpReportContent({ name: "x", rows: [], total: 0, warnings: [], characters: [], agents: [] });
   assert.equal(active.includes("data-sc2-settle"), false);
+  // Negative figures take a true minus (style guide 4.4), the money one included.
+  const minus = xpReportContent({
+    name: "x",
+    rows: [{ group: "Gear", label: "Bundle", xp: -10 }],
+    total: 0,
+    warnings: [],
+    characters: [],
+    agents: [],
+    standing: { reputation: -2, netWorth: -5000 }
+  });
+  assert.ok(minus.includes("Bundle: \u221210"));
+  assert.ok(minus.includes("Reputation \u22122 or Net Worth \u2212$5,000"));
+  assert.equal(/: -\d/.test(minus), false);
 });
