@@ -33,7 +33,10 @@ const entryId = target => {
 };
 
 let goToStoryScene = null;
-/** The Play view supplies how "Go to … here…" opens Next story scene: `fn({ storySceneId, sceneId })`. */
+/**
+ * The Play view supplies how "Go to … here…" opens Next story scene: `fn({ missionId, storySceneId, sceneId })`.
+ * `missionId` is the mission in play when the entry was checked; Play should refuse when it is no longer in play.
+ */
 export function setGoToStoryScene(fn) {
   goToStoryScene = typeof fn === "function" ? fn : null;
 }
@@ -185,9 +188,11 @@ async function goTo(sceneId, shown = null, { always = false } = {}) {
       always
     }));
   if (!entry || fightRunning()) return;
-  if (!sceneMenu(mapsWorld(), sceneId).goTo.some(now => now.storySceneId === entry.storySceneId))
+  // Both ids are checked: another mission may be in play now, with a story scene of the same id listing this map.
+  const still = now => now.missionId === entry.missionId && now.storySceneId === entry.storySceneId;
+  if (!sceneMenu(mapsWorld(), sceneId).goTo.some(still))
     return void ui.notifications?.warn(loc`That story scene can no longer be gone to from this map.`);
-  await goToStoryScene?.({ storySceneId: entry.storySceneId, sceneId });
+  await goToStoryScene?.({ missionId: entry.missionId, storySceneId: entry.storySceneId, sceneId });
 }
 
 /** A plain list in a dialog: who uses this map or NPC. */

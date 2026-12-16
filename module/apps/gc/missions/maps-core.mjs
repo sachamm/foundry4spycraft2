@@ -35,8 +35,8 @@ export const BADGE_LIMIT = 2;
 // Two GCs can each make a flagged folder at the same moment; every client then takes the same one, by id (compared
 // by code unit, so a browser's language does not change the order).
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const flagged = (world, flag) =>
-  (world.folders ?? []).filter(folder => folder.flags?.[SYSTEM]?.[flag]).sort(byId)[0] ?? null;
+const allFlagged = (world, flag) => (world.folders ?? []).filter(folder => folder.flags?.[SYSTEM]?.[flag]).sort(byId);
+const flagged = (world, flag) => allFlagged(world, flag)[0] ?? null;
 const folderOf = (world, id) => (id ? ((world.folders ?? []).find(folder => folder.id === id) ?? null) : null);
 const live = state => state !== "filed";
 const bySort = scenes =>
@@ -51,6 +51,20 @@ export const mapsFolders = world => ({
   shared: flagged(world, SHARED_MAPS_FLAG),
   filed: flagged(world, FILED_MAPS_FLAG)
 });
+
+/**
+ * Flagged folders made twice: when two GCs each made one and neither saw the other's in time, both may be in use.
+ * `[{ flag, keepId, extraIds }]`: the one every client reads (`mapsFolders`) is kept; what the others hold moves
+ * into it and they are taken away (`maps.mjs`, on one GC client).
+ */
+export function duplicateMapsFolders(world) {
+  return [MAPS_ROOT_FLAG, SHARED_MAPS_FLAG, FILED_MAPS_FLAG]
+    .map(flag => {
+      const [keep, ...extra] = allFlagged(world, flag);
+      return { flag, keepId: keep?.id ?? null, extraIds: extra.map(folder => folder.id) };
+    })
+    .filter(entry => entry.extraIds.length);
+}
 
 /** How deep a folder sits: 1 at the top level. 0 for no folder. */
 export function folderDepth(world, id) {
@@ -261,7 +275,7 @@ export function missionsUsingActor(world, actorUuid) {
  *   - `unlinks`: one per link from a mission in play or Planned: `{ missionId, storySceneId, label }`
  *   - `using`: true when any mission or season uses the map ("Missions using this map…")
  *   - `goTo`: for an Active mission, the story scenes that list this map and are not being played:
- *     `{ storySceneId, label, long }`
+ *     `{ missionId, storySceneId, label, long }` (a story scene id is unique only within its mission)
  */
 export function sceneMenu(world, sceneId, uses = mapUses(world)) {
   const mine = uses[sceneId] ?? [];
@@ -276,7 +290,12 @@ export function sceneMenu(world, sceneId, uses = mapUses(world)) {
     using: mine.length > 0 || Object.values(world.seasons ?? {}).some(season => season?.introMapId === sceneId),
     goTo: liveUses
       .filter(use => use.inPlay && use.state === "active" && !use.now)
-      .map(use => ({ storySceneId: use.storySceneId, long: use.long, label: loc`Go to ${use.long} here…` }))
+      .map(use => ({
+        missionId: use.missionId,
+        storySceneId: use.storySceneId,
+        long: use.long,
+        label: loc`Go to ${use.long} here…`
+      }))
   };
 }
 
@@ -360,7 +379,7 @@ export function filingMoves(world, journalId, uses = mapUses(world)) {
   const folder = folderOf(world, mission?.record?.mapsFolderId);
   const { root, shared, filed } = mapsFolders(world);
   const none = { offered: false, ticked: false, reason: null, folderId: folder?.id ?? null, shared: [], lines: [] };
-  if (!folder || isUnder(world, folder.id, filed)) return none;
+  if (!folder || inFiledMaps(world, folder.id)) return none;
   // Missions, Shared maps and Filed themselves, and any folder that holds one of them, are never filed.
   const inside = foldersUnder(world, folder.id);
   if ([root, shared, filed].some(reserved => reserved && inside.has(reserved.id))) return none;
@@ -396,18 +415,20 @@ export function filingMoves(world, journalId, uses = mapUses(world)) {
   return { ...plan, lines: plan.shared.map(entry => entry.line) };
 }
 
-/** True for a folder anywhere inside Filed. */
-export const inFiledMaps = (world, folderId) => isUnder(world, folderId, mapsFolders(world).filed);
+/** True for a folder anywhere inside Filed (any folder flagged Filed, until a second one is merged away). */
+export const inFiledMaps = (world, folderId) =>
+  allFlagged(world, FILED_MAPS_FLAG).some(filed => isUnder(world, folderId, filed));
 
 /**
  * What Duplicate offers for a filed mission's maps folder (4.4, "Move Cold Lantern's maps folder out of Filed for
- * the copy"): `offered` when the folder sits in Filed, `ticked` when no mission in play or Planned owns it.
+ * the copy"): `offered` when the mission is filed and its folder sits in Filed, `ticked` when no mission in play or
+ * Planned owns it.
  */
 export function unfileMapsPlan(world, journalId) {
   const mission = (world.missions ?? []).find(entry => entry.id === journalId);
   const folder = folderOf(world, mission?.record?.mapsFolderId);
-  const { filed } = mapsFolders(world);
-  if (!folder || !isUnder(world, folder.id, filed))
+  // Only a filed mission is asked about: a mission in play or Planned whose folder sits in Filed still uses it.
+  if (!folder || missionState(mission.record) !== "filed" || !inFiledMaps(world, folder.id))
     return { offered: false, ticked: false, folderId: null, label: null };
   return {
     offered: true,

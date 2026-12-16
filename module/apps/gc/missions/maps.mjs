@@ -23,6 +23,7 @@
  *   createMapInMapsFolder(journalId)      Foundry's Create Scene dialog, in the mission's maps folder
  *   moveMapsFolderOutOfFiled(folderId)    for a copy of a filed mission
  *   openMapsFolder(journalId)             shows the folder in the Scenes directory
+ *   mergeDuplicateMapsFolders()           one Missions, Shared maps and Filed again (run by the active GM by itself)
  */
 import { loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
@@ -37,6 +38,7 @@ import {
   FILED_MAPS_FLAG,
   MAPS_ROOT_FLAG,
   SHARED_MAPS_FLAG,
+  duplicateMapsFolders,
   filingMoves,
   folderDepth,
   inFiledMaps,
@@ -169,6 +171,46 @@ async function flaggedFolderId(flag, name, parentId) {
 }
 const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 
+/**
+ * Two GCs can each make a flagged folder and each keep theirs when neither saw the other's in time (Foundry has no
+ * transactions). Once both are known, one GC client (Foundry's active GM) moves what the extra one holds into the
+ * one every client reads and takes the extra away, so missions are never split between two Missions or two Filed
+ * folders. Safe to run again: it works from the world as it is then. Until it has run, `inFiledMaps` counts every
+ * Filed folder as Filed.
+ */
+export const mergeDuplicateMapsFolders = () => oneAtATime(mergeDuplicatesNow);
+async function mergeDuplicatesNow() {
+  let merged = 0;
+  for (const { keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
+    for (const extraId of extraIds) {
+      const world = mapsWorld();
+      const into = folder => ({ _id: folder.id, folder: keepId });
+      const childFolders = world.folders.filter(folder => folder.parentId === extraId && folder.id !== keepId);
+      const childMaps = world.scenes.filter(scene => scene.folderId === extraId);
+      if (childFolders.length) await foundry.documents.Folder.implementation.updateDocuments(childFolders.map(into));
+      if (childMaps.length) await foundry.documents.Scene.implementation.updateDocuments(childMaps.map(into));
+      // Taken away only once empty: a move a module stopped leaves it, to be tried again next time.
+      const after = mapsWorld();
+      const empty =
+        !after.folders.some(folder => folder.parentId === extraId) &&
+        !after.scenes.some(scene => scene.folderId === extraId);
+      if (empty && game.folders?.get(extraId)) {
+        await game.folders.get(extraId).delete();
+        merged += 1;
+      }
+    }
+  return merged;
+}
+const mergeHere = () =>
+  missionsNextEnabled() &&
+  game.user?.isGM &&
+  (game.users?.activeGM ?? null) === game.user &&
+  duplicateMapsFolders(mapsWorld()).length > 0;
+const mergeIfNeeded = () => {
+  if (mergeHere())
+    mergeDuplicateMapsFolders().catch(error => console.error(loc`Field Agent's Handbook | Maps folder`, error));
+};
+
 /** File's folder moves (4.4), safe to run twice: shared maps to Shared maps, then the folder into Filed. */
 export const fileMaps = args => oneAtATime(() => fileMapsNow(args));
 async function fileMapsNow({ journalId, folderId = null }) {
@@ -290,8 +332,12 @@ async function offerFolderRename(journal) {
     await game.folders?.get(offer.folderId)?.update({ name: offer.to });
 }
 
-/** The rename offer. Called once in `init`; the hooks return at once while the switch is off. */
+/** The rename offer and the merge of doubled flagged folders. Called once in `init`; the hooks return at once while the switch is off. */
 export function registerMissionMaps() {
+  Hooks.once("ready", mergeIfNeeded);
+  Hooks.on("createFolder", folder => {
+    if (folder?.type === "Scene") mergeIfNeeded();
+  });
   Hooks.on("preUpdateJournalEntry", (journal, change) => {
     if (!missionsNextEnabled() || !game.user?.isGM || !("name" in (change ?? {}))) return;
     if (missionRecordOf(journal)?.mapsFolderId) namesBefore.set(journal.id, journal.name);
