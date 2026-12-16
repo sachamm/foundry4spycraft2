@@ -527,3 +527,41 @@ test("a Clear queued behind a save keeps the figure busy until the Clear lands",
   await expect.poll(() => page.evaluate(() => globalThis.__calls.length)).toBe(2);
   await expect(dialog.locator(".gc-value-wrap")).not.toHaveAttribute("aria-busy", "true");
 });
+
+test("a Clear queued behind a save still clears after the view moved on to another mission", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.evaluate(async origin => {
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    document.querySelector(".gc-value-wrap").outerHTML = valueButtonHtml({
+      name: "gcDice",
+      value: 3,
+      rule: 3,
+      field: true,
+      scope: "other"
+    });
+  }, ORIGIN);
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 11],
+      ["clear", "gcDice"]
+    ]);
+  await expect(dialog.locator("button.gc-value")).toHaveText("3");
+});
+
+test("a refused save after Ctrl+Enter closed the field leaves the focus on the figure for a retry", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: "failOnce" });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("7");
+  await page.keyboard.press("Control+Enter");
+  await expect(dialog.locator(".gc-dialog-status")).toHaveText("A figure was not saved. Check it, then confirm again.");
+  await expect(dialog.locator("button.gc-value")).toBeFocused();
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+});

@@ -262,8 +262,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
       if (value === null) await (onClear ? onClear(name, wrap) : setField(wrap, null));
       else await (onSet ? onSet(name, value, wrap) : setField(wrap, value));
     } catch (error) {
-      // A refused write after Enter leaves the focus on the figure, not on the page.
-      if (refocus && button.isConnected && focusFree(wrap, button)) button.focus();
+      // A refused write leaves the focus on the figure rather than on the page (after Enter, or after a Ctrl+Enter that
+      // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there.
+      if (button.isConnected && focusFree(wrap, button)) button.focus();
       throw error;
     }
     // Left by Tab or a click: the focus lands on its new place only after the blur, so wait for it first.
@@ -338,11 +339,14 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
         if (before) {
           await before.catch(() => {});
           // The save waited for drew its control again: the one now in place is cleared, if it is still this figure
-          // (same scope) and still set by the GC.
+          // (same scope); one showing the rule's figure already needs nothing. With the view moved on to another
+          // mission the Clear still goes through its callback, which writes the figure it was pressed for (the
+          // callbacks of the click, not of a later wiring); a figure kept only in a dialog's field has nowhere to go.
           target = controlNow(root, wrap, name, scope);
-          if (!target?.querySelector(".gc-value-set")) return;
+          if (target && !target.querySelector(".gc-value-set")) return;
+          if (!target && !onClear) return;
         }
-        await (onClear ? onClear(name, target) : setField(target, null));
+        await (onClear ? onClear(name, target ?? wrap) : setField(target, null));
         const shown = showSaved(root, target, name, scope, null, busy);
         if (focusFree(target, shown)) shown?.focus();
       },
