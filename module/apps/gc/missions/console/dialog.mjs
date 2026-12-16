@@ -83,7 +83,7 @@ export function wireConsoleDialog(element, deliberate = null) {
   element.addEventListener("sc2-commit", event => {
     const write = event.detail?.write;
     if (!write?.then) return;
-    const key = event.detail.name ?? write;
+    const key = event.detail.name == null ? write : JSON.stringify([event.detail.scope ?? "", event.detail.name]);
     pending.add(write);
     write.then(
       () => {
@@ -96,10 +96,14 @@ export function wireConsoleDialog(element, deliberate = null) {
       }
     );
   });
-  /** Keep a figure still open in the dialog (its blur announces its write). */
-  const keepOpenFigure = () => {
-    const active = element.ownerDocument.activeElement;
-    if (element.contains(active) && active.matches?.("[data-sc2-enter-own]")) active.blur();
+  /** Keep a figure still open in the dialog (its blur announces its write): the one a key was pressed in, or the one
+   *  with the focus. */
+  const keepOpenFigure = (from = null) => {
+    const active = element.ownerDocument?.activeElement,
+      open =
+        from?.closest?.("[data-sc2-enter-own]") ??
+        (active && element.contains?.(active) && active.matches?.("[data-sc2-enter-own]") ? active : null);
+    open?.blur?.();
   };
   const press = () => {
     confirmed = true;
@@ -108,6 +112,13 @@ export function wireConsoleDialog(element, deliberate = null) {
     } finally {
       confirmed = false;
     }
+  };
+  // A stopped confirm keeps the keyboard in the dialog (a field it closed may have left the focus on the page), so the
+  // GC can confirm again at once: on the first figure, else the dialog's first control, never the confirm button.
+  const keepKeyboard = () => {
+    const doc = element.ownerDocument;
+    if (!doc || element.contains?.(doc.activeElement)) return;
+    (element.querySelector("[data-value-button]") ?? element.querySelector("[data-sc2-first]"))?.focus?.();
   };
   const held = () => waiting || failed.size > 0 || pending.size > 0;
   const confirmAfterWrites = async () => {
@@ -121,10 +132,12 @@ export function wireConsoleDialog(element, deliberate = null) {
     }
     if (reopened) {
       reopened = false;
-      return say(loc`A figure is being typed: confirm again once it is set.`);
+      keepKeyboard();
+      return say(loc`A figure was changed while waiting. Check it, then confirm again.`);
     }
     if (failed.size) {
       failed.clear();
+      keepKeyboard();
       return say(loc`A figure was not saved. Check it, then confirm again.`);
     }
     if (element.isConnected) press();
@@ -155,7 +168,7 @@ export function wireConsoleDialog(element, deliberate = null) {
         event.preventDefault();
         event.stopPropagation();
         // A figure being typed in place is kept first (its blur commits it), and the confirm waits for the writes.
-        event.target?.closest?.("[data-sc2-enter-own]")?.blur?.();
+        keepOpenFigure(event.target);
         reopened = false;
         if (!held()) return press();
         confirmAfterWrites();

@@ -68,7 +68,7 @@ export function valueButtonModel({ name, value, rule, set = false, label = "", f
     dataValue: Number.isFinite(value) ? String(value) : "",
     ruleValue: Number.isFinite(rule) ? String(rule) : "",
     label,
-    scope: scope ? String(scope) : "",
+    scope: scope == null ? "" : String(scope),
     shown,
     set: Boolean(set),
     field: Boolean(field),
@@ -129,28 +129,29 @@ function setField(wrap, value) {
 /**
  * Run one write of a figure: announced from `from` as `sc2-commit` (bubbling, `detail.write` its promise, `detail.name`
  * the figure) so a console dialog waits for it. Only a real write is announced (not Esc, a typo or the same figure).
- * The figure is busy until the write settles: its name is held in `busy` (name to write), kept for the element
- * `wireValueButtons` was given, which outlives a redraw of the view, so a control drawn again meanwhile takes no new edit or Clear and
- * two writes of one figure never overlap; `aria-busy` shows it on the control. A write that fails is reported as the
+ * The figure is busy until the write settles: it is held in `busy` (by scope and name, to its write), kept for the
+ * element `wireValueButtons` was given, which outlives a redraw of the view, so a control drawn again meanwhile opens
+ * no field and two writes of one figure never overlap, while another mission's figure of the same name stays free; `aria-busy` shows it on the control. A write that fails is reported as the
  * system reports any: a refusal as a warning, a fault rethrown to the error notice (`error-notices.mjs`).
  */
-function track(busy, name, wrap, from, run, root) {
+function track(busy, name, scope, wrap, from, run, root) {
+  const key = busyKey(scope, name);
   wrap?.setAttribute("aria-busy", "true");
   // Announced before the write starts: `from` may leave the page as it runs (the field gives way to the button).
   let release;
   const write = new Promise((resolve, reject) => (release = { resolve, reject }));
-  from.dispatchEvent(
-    new CustomEvent("sc2-commit", { bubbles: true, detail: { write, name: wrap?.dataset?.valueFor ?? null } })
-  );
-  busy.set(name, write);
+  from.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write, name, scope } }));
+  busy.set(key, write);
   run().then(release.resolve, release.reject);
   // Only the last write of a figure (a Clear may queue behind a save) ends its busy state, on whatever control shows
   // it then.
   const idle = () => {
-    if (busy.get(name) !== write) return;
-    busy.delete(name);
-    wrap?.removeAttribute("aria-busy");
-    for (const control of controlsOf(root, name)) control.removeAttribute("aria-busy");
+    if (busy.get(key) !== write) return;
+    busy.delete(key);
+    // The control it started on, unless the view reused it for a figure busy of its own; and every control of it now.
+    if (!busy.has(busyKey(wrap?.dataset?.valueScope ?? "", wrap?.dataset?.valueFor)))
+      wrap?.removeAttribute("aria-busy");
+    for (const control of controlsOf(root, name, scope)) control.removeAttribute("aria-busy");
   };
   write.then(idle, error => {
     idle();
@@ -197,10 +198,15 @@ function redrawControl(wrap, value, busy = false) {
   return figure;
 }
 
-/** Every control of figure `name` in `root`. */
-function controlsOf(root, name) {
+/** The key of a figure in the busy map: its scope and name. */
+const busyKey = (scope, name) => JSON.stringify([scope ?? "", name ?? null]);
+
+/** Every control of figure `name` and `scope` in `root`. */
+function controlsOf(root, name, scope) {
   const key = globalThis.CSS?.escape ? CSS.escape(name) : String(name).replaceAll('"', '\\"');
-  return [...(root?.querySelectorAll?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? [])];
+  return [...(root?.querySelectorAll?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? [])].filter(
+    control => (control.dataset.valueScope ?? "") === scope
+  );
 }
 
 /**
@@ -208,7 +214,7 @@ function controlsOf(root, name) {
  * must still be this figure's (same name and scope): a view may also change a control in place for another mission.
  */
 function controlNow(root, wrap, name, scope) {
-  const now = wrap?.isConnected ? wrap : (controlsOf(root, name)[0] ?? null);
+  const now = wrap?.isConnected ? wrap : (controlsOf(root, name, scope)[0] ?? null);
   return now && now.dataset.valueFor === name && (now.dataset.valueScope ?? "") === scope ? now : null;
 }
 
@@ -220,7 +226,7 @@ function controlNow(root, wrap, name, scope) {
  */
 function showSaved(root, wrap, name, scope, value, busy) {
   const now = controlNow(root, wrap, name, scope);
-  return now ? redrawControl(now, value, busy.has(name)) : null;
+  return now ? redrawControl(now, value, busy.has(busyKey(scope, name))) : null;
 }
 
 /** Turn one value button into its number field. */
@@ -253,7 +259,7 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
       if (refocus) button.focus();
       return;
     }
-    track(busy, name, wrap, field, () => commit(value, refocus), root);
+    track(busy, name, scope, wrap, field, () => commit(value, refocus), root);
   };
   const commit = async (value, refocus) => {
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
@@ -265,8 +271,12 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
       else await (onSet ? onSet(name, value, wrap, scope) : setField(wrap, value));
     } catch (error) {
       // A refused write leaves the focus on the figure rather than on the page (after Enter, or after a Ctrl+Enter that
-      // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there.
-      if (button.isConnected && focusFree(wrap, button)) button.focus();
+      // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there. A control drawn again
+      // meanwhile takes it in this one's place.
+      const figure = button.isConnected
+        ? button
+        : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
+      if (figure && focusFree(wrap, figure)) figure.focus();
       throw error;
     }
     // Left by Tab or a click: the focus lands on its new place only after the blur, so wait for it first.
@@ -321,21 +331,22 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     event.preventDefault();
     event.stopPropagation();
     const wrap = button.closest(".gc-value-wrap"),
-      name = button.dataset.name;
+      name = button.dataset.name,
+      scope = wrap?.dataset?.valueScope ?? "";
     // A figure still being saved takes no new edit until that write settles, even if drawn again. A Clear pressed
     // meanwhile waits for it, then clears (announced at once, so a confirm waits for both).
-    const before = busy.get(name);
+    const before = busy.get(busyKey(scope, name));
     if (button.hasAttribute("data-value-button")) {
       if (!before) typeOver(button, { onSet, onClear, min }, busy, root);
       return;
     }
     // Clear pressed while the figure is being typed over: what was typed goes, the figure clears.
     wrap?.querySelector(".gc-value-field")?.sc2Drop?.();
-    const scope = wrap?.dataset?.valueScope ?? "";
     // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
     track(
       busy,
       name,
+      scope,
       wrap,
       button,
       async () => {
