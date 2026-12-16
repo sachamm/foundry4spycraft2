@@ -121,15 +121,19 @@ export function wireConsoleDialog(element, deliberate = null) {
     (element.querySelector("[data-value-button]") ?? element.querySelector("[data-sc2-first]"))?.focus?.();
   };
   const held = () => waiting || failed.size > 0 || pending.size > 0;
+  // Each wait has its number; Cancel or a close while it waits moves the number on, so that wait never confirms.
+  let asked = 0;
   const confirmAfterWrites = async () => {
     if (waiting) return;
     waiting = true;
     reopened = false;
+    const mine = ++asked;
     try {
       while (pending.size) await Promise.allSettled([...pending]);
     } finally {
       waiting = false;
     }
+    if (mine !== asked) return;
     if (reopened) {
       reopened = false;
       keepKeyboard();
@@ -146,6 +150,11 @@ export function wireConsoleDialog(element, deliberate = null) {
     "click",
     event => {
       const button = confirm();
+      // Any other footer button (Cancel) or the window's close drops a confirm that is waiting.
+      if (!button?.contains(event.target) && event.target?.closest?.(".form-footer button, [data-action='close']")) {
+        asked++;
+        return;
+      }
       if (confirmed || !button?.contains(event.target)) return;
       // A click with no mousedown first (a script, an access key, assistive technology) has not blurred the field.
       keepOpenFigure();

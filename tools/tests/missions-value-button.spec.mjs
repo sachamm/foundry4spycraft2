@@ -76,7 +76,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
                       : ["set", name, value]
                 );
                 resolve();
-              }, 150)
+              }, 400)
             );
       globalThis.__errors = [];
       globalThis.__failedOnce = 0;
@@ -531,7 +531,7 @@ test("a Clear queued behind a save keeps the figure busy until the Clear lands",
   await page.keyboard.type("11");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  // Between the two writes (each lands 150 ms after it starts), the figure shown is still busy.
+  // Between the two writes (each lands 400 ms after it starts), the figure shown is still busy.
   await expect.poll(() => page.evaluate(() => globalThis.__calls.length), { intervals: [10] }).toBe(1);
   expect(await page.evaluate(() => document.querySelector(".gc-value-wrap").getAttribute("aria-busy"))).toBe("true");
   await expect.poll(() => page.evaluate(() => globalThis.__calls.length)).toBe(2);
@@ -690,5 +690,50 @@ test("a second Clear of a figure while the first is still pending adds nothing",
   await page.evaluate(() => document.querySelector("button.gc-value-clear")?.click());
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
   await page.waitForTimeout(300);
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+});
+
+test("a save that lands after two missions' controls swapped places shows on its own mission's control", async ({
+  page
+}) => {
+  const dialog = await open(page, { slow: true, scope: "m1", two: true });
+  await dialog.locator('[data-value-scope="m1"] button.gc-value').click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // The view reuses the first control for mission m2 and draws m1's figure further down.
+  await page.evaluate(async origin => {
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const wrap = document.querySelector('[data-value-scope="m1"]');
+    wrap.dataset.valueScope = "m2";
+    const line = document.createElement("p");
+    line.innerHTML = valueButtonHtml({ name: "gcDice", value: 5, rule: 5, scope: "m1" });
+    document.querySelector(".dialog-content").append(line);
+  }, ORIGIN);
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12, "m1"]]);
+  await expect(dialog.locator('[data-value-scope="m1"] button.gc-value')).toHaveText("12");
+  await expect(dialog.locator('[data-value-scope="m2"] button.gc-value')).toHaveText("5");
+});
+
+test("Cancel while a confirm waits for a write drops that confirm", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  // The harness form records Cancel as a submit too; the confirm that waited must not follow it.
+  await dialog.locator('button[data-action="cancel"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["cancel"]);
+});
+
+test("a Clear pressed while a blank field is clearing the figure adds nothing", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Enter");
+  await dialog.locator("button.gc-value-clear").click();
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+  await page.waitForTimeout(500);
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
 });

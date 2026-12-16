@@ -214,8 +214,10 @@ function controlsOf(root, name, scope) {
  * must still be this figure's (same name and scope): a view may also change a control in place for another mission.
  */
 function controlNow(root, wrap, name, scope) {
-  const now = wrap?.isConnected ? wrap : (controlsOf(root, name, scope)[0] ?? null);
-  return now && now.dataset.valueFor === name && (now.dataset.valueScope ?? "") === scope ? now : null;
+  // The same element first, if it is still this figure's; else the one of this name and scope wherever it is now (a
+  // view may have reused the element for another mission and drawn this one elsewhere).
+  if (wrap?.isConnected && wrap.dataset.valueFor === name && (wrap.dataset.valueScope ?? "") === scope) return wrap;
+  return controlsOf(root, name, scope)[0] ?? null;
 }
 
 /**
@@ -230,7 +232,7 @@ function showSaved(root, wrap, name, scope, value, busy) {
 }
 
 /** Turn one value button into its number field. */
-function typeOver(button, { onSet, onClear, min }, busy, root) {
+function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input"),
@@ -259,7 +261,15 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
       if (refocus) button.focus();
       return;
     }
-    track(busy, name, scope, wrap, field, () => commit(value, refocus), root);
+    // A blank field clears: a Clear pressed meanwhile adds nothing, as for a second Clear.
+    const key = busyKey(scope, name);
+    if (value === null) clears.add(key);
+    const write = track(busy, name, scope, wrap, field, () => commit(value, refocus), root);
+    if (value === null)
+      write.then(
+        () => clears.delete(key),
+        () => clears.delete(key)
+      );
   };
   const commit = async (value, refocus) => {
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
@@ -340,7 +350,7 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     // meanwhile waits for it, then clears (announced at once, so a confirm waits for both).
     const before = busy.get(busyKey(scope, name));
     if (button.hasAttribute("data-value-button")) {
-      if (!before) typeOver(button, { onSet, onClear, min }, busy, root);
+      if (!before) typeOver(button, { onSet, onClear, min }, busy, root, clears);
       return;
     }
     // A second Clear of the same figure while one is pending or queued adds nothing.
