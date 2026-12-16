@@ -40,6 +40,7 @@ import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/gu
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
+import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
@@ -295,6 +296,7 @@ Hooks.once("init", () => {
   registerMissionOps();
   registerMissionOpDialogs();
   installSeasonOps();
+  registerPrepView();
   registerMissionGuide();
   registerConsoleKeybindings();
   registerOwnershipHooks();

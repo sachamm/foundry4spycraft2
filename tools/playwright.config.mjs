@@ -30,6 +30,7 @@ export default defineConfig({
     "blast.spec.mjs",
     "required-fields.spec.mjs",
     "dialog-space.spec.mjs",
+    "missions-prep.spec.mjs",
     "missions-guide.spec.mjs",
     "missions-shell.spec.mjs",
     "mission-summary.spec.mjs"
