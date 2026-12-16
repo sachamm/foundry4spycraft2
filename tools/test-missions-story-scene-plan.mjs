@@ -556,6 +556,9 @@ test("Undo keeps a mark corrected since, and an extra story scene planned furthe
   const still = apply(planned.record, undoNextStorySceneChanges(planned, { undo: note.undo }).record);
   assert.deepEqual(still.storyScenes.x1.maps, ["m9"]);
   assert.equal(still.storyScenes.x1.played, null);
+  // ...as a planned story scene the GC can choose again.
+  assert.equal(still.storyScenes.x1.extra, false);
+  assert.ok(nextStoryScenePlan(still, { sceneState: playing }).choices.some(choice => choice.id === "x1"));
 });
 test("Undo keeps a mark corrected by hand after the new story scene gave it", async () => {
   const { server, ran, engine } = world();
