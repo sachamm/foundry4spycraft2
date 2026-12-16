@@ -226,7 +226,8 @@ const replaceWith = (before, next) => {
  * next place in played order and no `periodKey`, so nobody is asked to settle it. Planned clears its results as a
  * copy does, keeps its code, maps folder and record id, and goes last in planned order. With `restore` (the Undo),
  * the record is put back as given, so edits made after the step are taken back with it; refused when the mission is
- * already in that state (taken back twice, or set by hand again meanwhile).
+ * already in that state (taken back twice, or set by hand again meanwhile), or Filed with a `periodKey` (played and
+ * filed since; filing by hand clears it).
  */
 export function setStateByHand(current, { journalId, state, restore = null } = {}) {
   const record = current.record;
@@ -241,6 +242,10 @@ export function setStateByHand(current, { journalId, state, restore = null } = {
     if (missionState(restore) !== state) throw new TypeError("setStateByHand: restore does not have that state.");
     // Another GC took it back already, or set it by hand themselves: the Undo would overwrite their step.
     if (from === state) throw new Refusal(loc`${name} is already ${stateWord(state)}.`);
+    // Filing by hand clears `periodKey`; a Filed record that has one was played and filed since, so an old Undo
+    // would wipe those results (and skip the rewards check Make Planned again asks first).
+    if (from === "filed" && record.periodKey)
+      throw new Refusal(loc`${name} was played and filed since. Its old Undo would clear those results.`);
     return { record: replaceWith(record, restore), result: { state } };
   }
   if (state === from) return { result: { state, unchanged: true } };

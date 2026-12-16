@@ -1491,6 +1491,12 @@ test("setStateByHand marks a mission filed or Planned again, never the mission i
   const marked = setStateByHand(world(planned), { journalId: "cl", state: "filed" });
   assert.deepEqual(marked.record, { state: "filed", active: false, ended: false, playedOrder: 8, periodKey: null });
   assert.equal(marked.result.undo.label, "Salt Line marked as filed by hand");
+  // Filed by hand, made Planned again, then played and filed: the first Undo would wipe that play, so it is refused.
+  const playedSince = record({ name: "Salt Line", state: "filed", playedOrder: 9, periodKey: "p9" });
+  assert.throws(() => setStateByHand(world(playedSince), marked.result.undo.args), /played and filed since/);
+  // Still filed by hand (no periodKey): the Undo goes through.
+  const byHand = { ...planned, ...marked.record };
+  assert.equal(setStateByHand(world(byHand), marked.result.undo.args).record.state, "planned");
   assert.throws(
     () => setStateByHand(world(planned, { setting: { missionId: "cl" } }), { journalId: "cl", state: "filed" }),
     /use End or Resume/
