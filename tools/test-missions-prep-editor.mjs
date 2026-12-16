@@ -325,7 +325,10 @@ test("Place on map… says when none are to be placed, and that it places 20 at 
   const many = paperMoon();
   many.storyScenes.a.antagonists[0].place = 30;
   const on = editorModel(many, "a", world()).antagonists[0];
-  assert.deepEqual([on.canPlace, on.placeHint], [true, "Places 20 at a time; press again for the rest"]);
+  assert.deepEqual(
+    [on.canPlace, on.placeHint],
+    [true, "Places up to 20 at a time: type how many more in the next one"]
+  );
 });
 
 test("an antagonist whose NPC actor was deleted cannot be placed, and says why", () => {

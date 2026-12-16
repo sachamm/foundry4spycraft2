@@ -359,9 +359,13 @@ export function registerPrepView() {
   registered = true;
   for (const [name, definition] of Object.entries({ ...PLAN_OPS, ...ROW_OPS })) registerMissionOp(name, definition);
   // A change to a mission, here or on another client, redraws its open story scene editors.
-  globalThis.Hooks?.on("updateJournalEntry", journal => refreshStorySceneEditors(journal.id));
+  // Every open editor: the journal may be a mission or a handout one lists.
+  globalThis.Hooks?.on("updateJournalEntry", () => refreshStorySceneEditors());
+  // A handout (a journal or one of its pages) renamed or deleted: every open editor may list it.
+  for (const hook of ["updateJournalEntryPage", "deleteJournalEntryPage"])
+    globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
   // A mission journal deleted shows its editors' "gone" state; an actor or a map deleted updates Place on map….
-  globalThis.Hooks?.on("deleteJournalEntry", journal => refreshStorySceneEditors(journal.id));
+  globalThis.Hooks?.on("deleteJournalEntry", () => refreshStorySceneEditors());
   for (const hook of ["deleteActor", "deleteScene", "updateScene"])
     globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
   globalThis.Hooks?.on("updateSetting", setting => {

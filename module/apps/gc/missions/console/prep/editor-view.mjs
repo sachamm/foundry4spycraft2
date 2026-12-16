@@ -111,7 +111,7 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
               ? loc`None to place: set how many first`
               : // Add NPC to scene places up to 20 at a time.
                 Number(listing?.place) > 20
-                ? loc`Places 20 at a time; press again for the rest`
+                ? loc`Places up to 20 at a time: type how many more in the next one`
                 : ""
     };
   });

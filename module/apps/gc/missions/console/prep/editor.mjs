@@ -43,27 +43,25 @@ const AT = {
 };
 
 /** The names the world supplies to `editorModel` for one story scene, or null when the mission is gone. */
-export function editorWorld(missionId, sceneId) {
+export function editorWorld(missionId, sceneId, known = new Map()) {
   const found = prepWorld(missionId);
   if (!found) return null;
   const journal = globalThis.game?.journal?.get(missionId),
-    scene = found.record.storyScenes?.[sceneId];
+    scene = found.record.storyScenes?.[sceneId],
+    // A compendium document resolved ahead (its pack index may not be loaded yet), else the world's own.
+    nameOf = uuid => (known.has(uuid) ? known.get(uuid) : (safe(() => fromUuidSync(uuid), null)?.name ?? null));
   return {
     ...found,
     names: {
       maps: Object.fromEntries([...(globalThis.game?.scenes ?? [])].map(map => [map.id, map.name])),
-      docs: Object.fromEntries(
-        (scene?.handouts ?? [])
-          .map(uuid => [uuid, safe(() => fromUuidSync(uuid)?.name, null)])
-          .filter(([, name]) => name)
-      ),
+      docs: Object.fromEntries((scene?.handouts ?? []).map(uuid => [uuid, nameOf(uuid)]).filter(([, name]) => name)),
       pages: Object.fromEntries([...(journal?.pages ?? [])].map(page => [page.id, page.name])),
       // Place on map… is off for a row whose actor is gone: the picker would otherwise offer another NPC.
       // The actor checked is the one Place on map… would use: a token's own actor is placed as its base NPC.
       goneActors: (found.record.antagonists ?? [])
         .filter(row => {
           const placed = row?.uuid?.includes(".Token.") && row.typeKey ? row.typeKey : row?.uuid;
-          return placed && !safe(() => fromUuidSync(placed), null);
+          return placed && !nameOf(placed);
         })
         .map(row => row.uuid),
       nowId: found.world.nowId,
@@ -72,6 +70,29 @@ export function editorWorld(missionId, sceneId) {
       published: found.record.published === true
     }
   };
+}
+
+/** Where Place on map… finds a row's actor: a token's own actor is placed as its base NPC. */
+const placedUuid = row => (row?.uuid?.includes(".Token.") && row.typeKey ? row.typeKey : row?.uuid);
+
+/**
+ * The names of the compendium documents this story scene's editor shows (handouts, antagonists' actors), read
+ * asynchronously: a pack's index is not loaded at startup, so `fromUuidSync` alone would call them deleted.
+ */
+async function compendiumNames(missionId, sceneId) {
+  const record = prepWorld(missionId)?.record,
+    uuids = [
+      ...(record?.storyScenes?.[sceneId]?.handouts ?? []),
+      ...(record?.antagonists ?? []).map(placedUuid)
+    ].filter(uuid => String(uuid ?? "").startsWith("Compendium."));
+  const names = new Map();
+  await Promise.all(
+    [...new Set(uuids)].map(async uuid => {
+      const found = await Promise.resolve(fromUuid(uuid)).catch(() => null);
+      names.set(uuid, found?.name ?? null);
+    })
+  );
+  return names;
 }
 
 /** The text fields written on blur, Enter or Close, and what each writes. */
@@ -123,6 +144,8 @@ function editorClass() {
             const ask = this.ask;
             if (!ask) return;
             this.ask = null;
+            // The keyboard goes back to the row's tick (an Undo line, where there is one, takes it instead).
+            this.focusNext = `input[data-list="${CSS.escape(ask.list)}"][data-key="${CSS.escape(ask.key)}"]`;
             await this.unlist(ask.list, ask.key, ask.name, { keepCounting: target.dataset.answer === "keep" });
           });
         },
@@ -240,7 +263,8 @@ function editorClass() {
     }
 
     async _prepareContext() {
-      const found = editorWorld(this.missionId, this.sceneId),
+      const known = await compendiumNames(this.missionId, this.sceneId),
+        found = editorWorld(this.missionId, this.sceneId, known),
         model = found ? editorModel(found.record, this.sceneId, found.names, this.ask) : null;
       this.model = model;
       if (!model)
@@ -365,18 +389,14 @@ function editorClass() {
         return this.run(() => this.op("updateStoryScene", { changes: { kind: target.value } }), target);
       if (name === "style")
         return this.run(() => this.op("updateStoryScene", { changes: { style: target.value || null } }), target);
-      if (name === "addAntagonistRow") {
+      if (name === "addAntagonistRow" || name === "addEvent" || name === "addLead") {
         if (!target.value) return;
-        const value = target.value;
-        return this.run(() => this.op("listInStoryScene", { list: "antagonists", key: value }), target);
-      }
-      if (name === "addEvent" || name === "addLead") {
-        if (!target.value) return;
-        const value = target.value;
-        return this.run(
-          () => this.op("listInStoryScene", { list: name === "addEvent" ? "events" : "leadsTo", key: value }),
-          target
-        );
+        const value = target.value,
+          into = { addAntagonistRow: "antagonists", addEvent: "events", addLead: "leadsTo" }[name];
+        // The last choice listed takes the choice away: the keyboard goes to the row just listed (its Remove).
+        if ([...target.options].filter(option => option.value).length <= 1)
+          this.focusNext = `[data-action="editorUnlist"][data-list="${into}"][data-key="${CSS.escape(value)}"]`;
+        return this.run(() => this.op("listInStoryScene", { list: into, key: value }), target);
       }
       if (target.type === "checkbox" && (list === "objectives" || list === "complications")) {
         if (target.checked) return this.run(() => this.op("listInStoryScene", { list, key, listed: true }), target);
@@ -396,10 +416,15 @@ function editorClass() {
       // The choice waits in the queue, so a press that follows (Remove, Close, Place on map…) waits for it too.
       return this.run(async () => {
         await new Promise(resolve => setTimeout(resolve, 0));
-        const active = input.ownerDocument?.activeElement;
+        // Use it was pressed meanwhile (the offer is gone): the draft it replaced is not written.
+        if (this.remote?.name !== input.name) return;
+        // A redraw meanwhile replaced the field: the one on screen holds the draft now.
+        const field = input.isConnected ? input : this.field(input.name);
+        if (!field) return;
+        const active = field.ownerDocument?.activeElement;
         if (active?.closest?.('[data-action="editorUseRemote"]'))
-          this.deferred = { name: input.name, value: input.value };
-        else await this.commitField(input)?.();
+          this.deferred = { name: field.name, value: field.value };
+        else await this.commitField(field)?.();
       });
     }
 
@@ -586,9 +611,10 @@ function editorClass() {
     async openNotes() {
       const journal = game.journal.get(this.missionId);
       if (!journal) throw new Refusal(loc`That mission's journal is gone.`);
-      let page = this.model?.notes.exists ? journal.pages.get(this.model.notes.pageId) : null;
+      let page = this.model?.notes.pageId ? (journal.pages.get(this.model.notes.pageId) ?? null) : null;
       // Captured before any await: a redraw meanwhile may already show another GC's new page.
-      const missing = this.model?.notes.exists ? null : this.model?.notes.pageId || null;
+      const stored = this.model?.notes.pageId || null,
+        missing = stored && !journal.pages.get(stored) ? stored : null;
       if (!page) {
         const name = this.model?.intel ? loc`Briefing` : this.model?.title || this.model?.name || loc`Story scene`;
         [page] = await journal.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text" }]);

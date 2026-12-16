@@ -915,6 +915,19 @@ test("an older offer goes when another change elsewhere saves what is being type
   await expect(title).toHaveValue("My draft");
 });
 
+test("listing the last event left in the choice gives the keyboard to that event's Remove", async ({ page }) => {
+  const record = paperMoon();
+  record.scriptedEvents = [{ key: "e1", name: "Phone line cut", dice: 2 }];
+  await openPrep(page, { records: { pm: record } });
+  await openEditor(page, "a");
+  const last = "e1";
+  await editor(page).locator('select[name="addEvent"]').selectOption(last);
+  await expect(editor(page).locator('select[name="addEvent"]')).toHaveCount(0);
+  await expect(
+    editor(page).locator(`[data-action="editorUnlist"][data-list="events"][data-key="${last}"]`)
+  ).toBeFocused();
+});
+
 test("a new objective typed but not added survives a redraw from a tick elsewhere", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   await openEditor(page, "a");
