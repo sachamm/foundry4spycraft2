@@ -158,7 +158,8 @@ export function withFigures(record, patch = {}) {
     baseXP = recordBaseXP(after, record.qualitiesAtEnd ?? []),
     threatLevel = Number.isSafeInteger(after.threatLevel) ? after.threatLevel : null;
   if (baseXP === figures.baseXP && threatLevel === figures.threatLevel) return patch;
-  return { ...patch, settlementFigures: { ...figures, baseXP, threatLevel } };
+  // New figures drop every Leave it: each was the GC's word on the figures then, not on these.
+  return { ...patch, settlementFigures: { ...figures, baseXP, threatLevel, seen: {} } };
 }
 
 /** The rules' base XP of a record, leaving out the GC's own figure. */
@@ -477,12 +478,16 @@ export const END_OPS = Object.freeze({
       return { record: { infractions: [...(record.infractions ?? []), ...rows] } };
     }
   },
-  /** `{ rowId, ignored }`: a mission-wide complication's "ignored (half)" tick, in Wrap-up. */
+  /**
+   * `{ rowId, label, ignored }`: a mission-wide complication's "ignored (half)" tick, in Wrap-up. Row ids are list
+   * positions, so `label` (the row the GC pressed) must still be at `rowId`: one removed elsewhere refuses.
+   */
   setIgnored: {
     writes: ["mission"],
-    apply(current, { rowId, ignored } = {}) {
+    apply(current, { rowId, label, ignored } = {}) {
       const record = inSetting(current);
-      if (!missionWideRows(record).some(row => row.id === rowId)) throw new Refusal(loc`That complication is gone.`);
+      if (!missionWideRows(record).some(row => row.id === rowId && row.label === label))
+        throw new Refusal(loc`That complication is gone.`);
       return { record: withFigures(record, ignoredPatch(record, { [rowId]: ignored === true })) };
     }
   },
@@ -541,18 +546,22 @@ export const END_OPS = Object.freeze({
       const record = inSetting(current);
       return record.reportPosted
         ? { result: { changed: false } }
-        : { record: { reportPosted: true }, result: { changed: true } };
+        : { record: withFigures(record, { reportPosted: true }), result: { changed: true } };
     }
   },
   /** `{ actorId }`: Leave it, for an agent who settled at other figures; holds until the figures change again. */
   leaveFigures: {
     writes: ["mission"],
     apply(current, { actorId } = {}) {
-      const record = inSetting(current),
-        figures = record.settlementFigures;
-      if (!figures || !actorId) throw new Refusal(loc`There are no settlement figures to leave.`);
-      const seen = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null };
-      return { record: { settlementFigures: { ...figures, seen: { ...(figures.seen ?? {}), [actorId]: seen } } } };
+      const record = inSetting(current);
+      if (!record.settlementFigures || !actorId) throw new Refusal(loc`There are no settlement figures to leave.`);
+      // Left at the figures the record reads now, refreshed first like every Wrap-up write.
+      const patch = withFigures(record),
+        figures = patch.settlementFigures ?? record.settlementFigures,
+        seen = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null };
+      return {
+        record: { ...patch, settlementFigures: { ...figures, seen: { ...(figures.seen ?? {}), [actorId]: seen } } }
+      };
     }
   }
 });

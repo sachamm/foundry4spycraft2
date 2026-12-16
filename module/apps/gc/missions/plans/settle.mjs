@@ -10,6 +10,7 @@
 import { loc } from "../../../../i18n.mjs";
 import { Refusal } from "../../../../error-notices.mjs";
 import { missionState } from "../record.mjs";
+import { withFigures } from "./end.mjs";
 
 /** The key a mission period has in an agent's reward and award ledgers. */
 export const rewardKey = period => encodeURIComponent(String(period ?? "initial")).replaceAll(".", "%2E");
@@ -58,7 +59,7 @@ export const SETTLE_OPS = Object.freeze({
       if (!actorId) throw new Refusal(loc`Choose the agent who will not settle.`);
       if (record.settleWaived?.[actorId]) return { result: { changed: false } };
       return {
-        record: { settleWaived: { ...(record.settleWaived ?? {}), [actorId]: true } },
+        record: withFigures(record, { settleWaived: { ...(record.settleWaived ?? {}), [actorId]: true } }),
         result: { changed: true }
       };
     }
@@ -69,7 +70,7 @@ export const SETTLE_OPS = Object.freeze({
       const record = settles(current.record);
       if (!record.settleWaived?.[actorId]) return { result: { changed: false } };
       const { [actorId]: _gone, ...rest } = record.settleWaived;
-      return { record: { settleWaived: rest }, result: { changed: true } };
+      return { record: withFigures(record, { settleWaived: rest }), result: { changed: true } };
     }
   }
 });

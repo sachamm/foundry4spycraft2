@@ -138,9 +138,10 @@ function planOrRefuse(plan) {
 }
 
 /**
- * The operations. `file` takes `{ journalId?, team, names, shown, maps, next, choices }`; with a digest in
- * `missionOp`'s options the lead refuses when the dialog's lines changed, and without one (the "says it is in play
- * but is not" notice's [File it]) it files as the record stands. `undoFile` takes nothing.
+ * The operations. `file` takes `{ journalId?, team, names, shown, maps, next, choices, digest? }`. The digest goes
+ * in the args, not `missionOp`'s options, because it is optional here (an op with a `digest` hook must have one):
+ * with it the lead refuses when the dialog's lines changed, and without it (the "says it is in play but is not"
+ * notice's [File it]) it files as the record stands. `undoFile` takes nothing.
  */
 export const FILE_OPS = Object.freeze({
   file: {

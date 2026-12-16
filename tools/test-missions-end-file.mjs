@@ -12,6 +12,7 @@ import {
   DOWNTIME_PATH,
   END_OPS,
   endPlan,
+  figuresDiffer,
   ignoredPatch,
   missionWideRows,
   recordBaseXP,
@@ -694,4 +695,34 @@ test("End's digest moves with another GC's done, ignored or base XP edit; File r
   // End, then a Threat Level edit, then File: the filed figures read the new Threat Level.
   const filed = filePlan(ended({ threatLevel: 6 }), fileWorld());
   assert.equal(filed.record.settlementFigures.threatLevel, 6);
+});
+
+test("every Wrap-up write refreshes the figures, new figures drop Leave it, and a moved complication refuses", () => {
+  const base = ended(),
+    at = record => ({ inPlay: true, record });
+  // A Threat Level edited elsewhere is read by the next write, whichever it is.
+  const tl = { ...base, threatLevel: 5 };
+  assert.equal(END_OPS.markReportPosted.apply(at(tl)).record.settlementFigures.threatLevel, 5);
+  assert.equal(SETTLE_OPS.wontSettle.apply(at(tl), { actorId: "a1" }).record.settlementFigures.threatLevel, 5);
+  assert.equal(END_OPS.leaveFigures.apply(at(tl), { actorId: "a1" }).record.settlementFigures.threatLevel, 5);
+  // Leave it at 200, then 300, a settlement at 300, then back to 200: the new difference shows.
+  const fig = (record, baseXP) => ({ ...record, settlementFigures: { ...record.settlementFigures, baseXP } });
+  let record = fig(base, 200);
+  const reward = { baseXP: 100, threatLevel: record.settlementFigures.threatLevel };
+  record = { ...record, ...END_OPS.leaveFigures.apply(at(record), { actorId: "a1" }).record };
+  assert.equal(figuresDiffer(record, "a1", reward), null, "left as it is");
+  record = { ...record, ...END_OPS.setBaseXp.apply(at(record), { value: 300 }).record };
+  assert.deepEqual(record.settlementFigures.seen, {}, "new figures drop the Leave it");
+  record = { ...record, ...END_OPS.setBaseXp.apply(at(record), { value: 200 }).record };
+  assert.ok(figuresDiffer(record, "a1", { ...reward, baseXP: 300 }), "the 300 settlement now differs");
+  // Row ids are positions: the label pressed must still be there.
+  const rows = missionWideRows(base);
+  if (rows.length) {
+    const [row] = rows;
+    assert.ok(END_OPS.setIgnored.apply(at(base), { rowId: row.id, label: row.label, ignored: true }).record);
+    assert.throws(
+      () => END_OPS.setIgnored.apply(at(base), { rowId: row.id, label: "Something else", ignored: true }),
+      /gone/
+    );
+  }
 });
