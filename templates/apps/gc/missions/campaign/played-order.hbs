@@ -1,0 +1,19 @@
+{{!-- Played order and dates… (docs/design/gc-console.md 6.1, 11.3). Every string comes from played-order-dialog.mjs. --}}
+<div class="spycraft2-roll-options gc-played-order">
+  <p class="hint">{{t.intro}}</p>
+  <p class="controls"><button type="button" data-played-by-dates data-tooltip="{{t.byDatesHint}}">{{t.byDates}}</button></p>
+  <ol class="gc-played-list">{{#each rows}}
+    <li data-played-row="{{id}}">
+      <div class="gc-played-head"><span class="gc-played-place">{{place}}</span><b class="gc-played-name">{{name}}</b>
+        <button type="button" data-played-move="-1" aria-label="{{name}}: {{@root.t.up}}" data-tooltip="{{@root.t.up}} (Alt+↑)"><i
+          class="fa-solid fa-arrow-up" aria-hidden="true"></i></button><button type="button" data-played-move="1"
+          aria-label="{{name}}: {{@root.t.down}}" data-tooltip="{{@root.t.down}} (Alt+↓)"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button></div>
+      <div class="gc-played-fields">
+        <label>{{@root.t.season}} <select name="{{id}}.seasonId">{{#each seasons}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+        <label>{{@root.t.year}} <input type="number" name="{{id}}.year" value="{{year}}" min="1" max="9999" step="1" inputmode="numeric"></label>
+        <label>{{@root.t.month}} <select name="{{id}}.month">{{#each months}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+      </div>
+      {{#if agents.length}}<fieldset class="gc-played-team"><legend>{{@root.t.team}}</legend>{{#each agents}}<label><input type="checkbox"
+        name="{{../id}}.team.{{id}}"{{#if ticked}} checked{{/if}}> {{label}}</label>{{/each}}</fieldset>{{/if}}
+    </li>{{/each}}</ol>
+</div>

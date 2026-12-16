@@ -41,7 +41,7 @@ export async function raiseCaliber(
     throw new Refusal(loc`${mission.name} changed while you were answering. Nothing was raised; ask again.`);
   if (plan.inPlay) {
     const steps = await recordCaliberIncrease(plan.to);
-    if (!steps) return false;
+    if (!steps || (Array.isArray(steps) && !steps.length)) return false;
     rememberRise({ missionId: journalId, played: playedCount(fresh.record), caliber: plan.to });
     return true;
   }

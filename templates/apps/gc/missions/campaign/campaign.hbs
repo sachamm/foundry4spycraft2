@@ -24,6 +24,8 @@
   {{#each list.groups}}
   {{#if fold}}<details class="gc-mission-group" data-campaign-group="{{id}}" data-find-block{{#if open}} open{{/if}}>
     <summary><span class="gc-group-title">{{title}}</span>{{#if note}}<span class="gc-note gc-tag-warn">{{note}}</span>{{/if}}</summary>{{/if}}
+  {{#if playedOrder}}<p class="controls gc-campaign-more"><button type="button" data-action="playedOrder"
+    data-tooltip="{{@root.t.playedOrderHint}}">{{@root.t.playedOrder}}</button></p>{{/if}}
   {{#if rows.length}}<div role="grid" class="gc-mission-grid" aria-label="{{label}}" data-grid="{{id}}"
     {{#if reorder}} data-reorder="reorderMission"{{/if}}>{{#each rows}}{{#if gap}}
     <div role="row" class="gc-mission-gap"><div role="gridcell" class="gc-note">{{gap}}</div></div>{{else}}

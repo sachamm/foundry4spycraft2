@@ -330,7 +330,9 @@ export function campaignMissions({
         label: loc`Filed missions, in played order`,
         note: filedNote,
         open: chosen.filed,
-        rows: filedRows
+        rows: filedRows,
+        // Always offered: the old missions the migration filed are dated and ordered here (6.1, 11.3).
+        playedOrder: true
       },
       { ...deletedGroup, count: deleted.length }
     ]),
