@@ -1484,6 +1484,15 @@ test("setStateByHand marks a mission filed or Planned again, never the mission i
   for (const [key, value] of Object.entries(undone.record)) if (value === undefined) delete restored[key];
   assert.deepEqual(restored, filed);
   assert.equal(back.result.undo.label, "Cold Lantern made Planned again");
+  // Another mission took its played place meanwhile: it comes back last (gw holds 7, so 8), never sharing 4.
+  const taken = world(next, {
+    journals: [
+      { id: "cl", record: next },
+      { id: "sl", record: record({ state: "filed", playedOrder: 4 }) },
+      { id: "gw", record: record({ state: "filed", playedOrder: 7 }) }
+    ]
+  });
+  assert.equal(setStateByHand(taken, back.result.undo.args).record.playedOrder, 8);
   // Pressed twice, or after another GC filed it by hand again: refused, so their step is not overwritten.
   assert.throws(() => setStateByHand(world(filed), back.result.undo.args), /Cold Lantern is already Filed/);
 
@@ -1497,6 +1506,13 @@ test("setStateByHand marks a mission filed or Planned again, never the mission i
   // Still filed by hand (no periodKey): the Undo goes through.
   const byHand = { ...planned, ...marked.record };
   assert.equal(setStateByHand(world(byHand), marked.result.undo.args).record.state, "planned");
+  // Its planned place was taken meanwhile (sl holds 5): it comes back last in planned order.
+  const placed = record({ name: "Salt Line", code: "SL", order: 5 });
+  const markedPlaced = setStateByHand(world(placed), { journalId: "cl", state: "filed" });
+  assert.equal(
+    setStateByHand(world({ ...placed, ...markedPlaced.record }), markedPlaced.result.undo.args).record.order,
+    6
+  );
   assert.throws(
     () => setStateByHand(world(planned, { setting: { missionId: "cl" } }), { journalId: "cl", state: "filed" }),
     /use End or Resume/

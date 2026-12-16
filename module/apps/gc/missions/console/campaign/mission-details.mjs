@@ -227,7 +227,8 @@ const replaceWith = (before, next) => {
  * copy does, keeps its code, maps folder and record id, and goes last in planned order. With `restore` (the Undo),
  * the record is put back as given, so edits made after the step are taken back with it; refused when the mission is
  * already in that state (taken back twice, or set by hand again meanwhile), or Filed with a `periodKey` (played and
- * filed since; filing by hand clears it).
+ * filed since; filing by hand clears it). A played or planned place another mission took meanwhile is not shared:
+ * the mission comes back last.
  */
 export function setStateByHand(current, { journalId, state, restore = null } = {}) {
   const record = current.record;
@@ -246,7 +247,19 @@ export function setStateByHand(current, { journalId, state, restore = null } = {
     // would wipe those results (and skip the rewards check Make Planned again asks first).
     if (from === "filed" && record.periodKey)
       throw new Refusal(loc`${name} was played and filed since. Its old Undo would clear those results.`);
-    return { record: replaceWith(record, restore), result: { state } };
+    // A place another mission took meanwhile is not shared: the mission comes back last instead (as Restore does).
+    const live = (current.journals ?? []).filter(journal => journal.id !== id && !journal.deleted && journal.record);
+    const back = { ...restore };
+    if (state === "filed") {
+      const taken = live
+        .filter(journal => missionState(journal.record) === "filed")
+        .map(j => Number(j.record.playedOrder) || 0);
+      if (taken.includes(Number(back.playedOrder))) back.playedOrder = Math.max(0, ...taken) + 1;
+    } else {
+      const planned = live.map(journal => journal.record).filter(other => missionState(other) === "planned");
+      if (planned.some(other => other.order === back.order)) back.order = lastOrder(planned);
+    }
+    return { record: replaceWith(record, back), result: { state } };
   }
   if (state === from) return { result: { state, unchanged: true } };
   const others = (current.journals ?? []).filter(journal => journal.id !== id && !journal.deleted);
