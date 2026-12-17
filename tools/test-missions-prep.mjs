@@ -634,6 +634,13 @@ test("the four facts: Caliber as a Roman numeral, Threat Level, base XP and the 
   );
   assert.deepEqual(after("setBaseXpOverride", { value: null }).baseXpOverride, null);
   assert.throws(() => apply("setBaseXpOverride", { value: -5 }), TypeError);
+  // An ended mission's settlement figures follow the GC's figure, so Wrap-up settles at it and shows the change.
+  const ended = { ...paperMoon(), settlementFigures: { baseXP: 1, threatLevel: null, seen: { a1: true } } };
+  const settled = after("setBaseXpOverride", { value: 900 }, current(ended));
+  assert.deepEqual(
+    [settled.baseXpOverride, settled.settlementFigures.baseXP, settled.settlementFigures.seen],
+    [900, 900, {}]
+  );
 });
 
 test("every Readiness note that names a place to fix it gets a button that goes there", () => {

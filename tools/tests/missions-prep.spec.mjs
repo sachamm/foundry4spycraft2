@@ -405,6 +405,8 @@ test("Base XP is the GC's to type: Enter keeps it with Clear beside it; Clear gi
   await page.keyboard.press("Enter");
   await expect(fact.locator(".sc2-caption")).toHaveText("GC's base XP");
   await expect(fact.locator("[data-value-button]")).toHaveText("1,200");
+  // The keyboard stays on the figure through the redraw.
+  await expect(fact.locator("[data-value-button]")).toBeFocused();
   await expect(fact.locator("[data-value-button]")).toHaveAttribute("data-tooltip", `By the rules: ${rule}`);
   expect(await page.evaluate(() => globalThis.__world.records.pm.baseXpOverride)).toBe(1200);
   // The figure and Clear fit the 52px fact.

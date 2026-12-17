@@ -34,6 +34,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { rowKey, rowStartState } from "../../counts.mjs";
 import { STORY_SCENE_KINDS, defaultStoryScene, missionState } from "../../record.mjs";
+import { withFigures } from "../../plans/end.mjs";
 
 export const TITLE_MAX = 80;
 const WRITES = ["mission", "journal"];
@@ -329,11 +330,14 @@ function setOwnYear(current, { year } = {}) {
 }
 
 function setBaseXpOverride(current, { value = null } = {}) {
-  recordOf(current);
-  if (value === null || value === undefined || value === "") return { record: { baseXpOverride: null } };
-  const xp = Number(value);
-  if (!Number.isSafeInteger(xp) || xp < 0) throw new TypeError("The GC's base XP is a whole number of 0 or more.");
-  return { record: { baseXpOverride: xp } };
+  const record = recordOf(current);
+  let xp = null;
+  if (value !== null && value !== undefined && value !== "") {
+    xp = Number(value);
+    if (!Number.isSafeInteger(xp) || xp < 0) throw new TypeError("The GC's base XP is a whole number of 0 or more.");
+  }
+  // An ended or filed mission's settlement figures follow, as End's own setBaseXp does (Wrap-up shows the change).
+  return { record: withFigures(record, { baseXpOverride: xp }) };
 }
 
 function clearDate(current) {

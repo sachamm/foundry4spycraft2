@@ -440,8 +440,13 @@ function onRender(element, context, app) {
   // The Base XP fact: the GC's own figure, or blank or Clear for the rules' (v18 19.1). Written for the mission the
   // control was drawn for (its scope), never the one shown when a slow save lands; the control redraws itself.
   // Then the view is drawn again (as an action's end does), so the caption and the average per story scene follow.
+  const BASE_XP = '[data-fact="baseXP"] [data-value-button]';
   const setBaseXp = async (scope, value) => {
     await runPlanOp("setBaseXpOverride", { journalId: scope, value });
+    // The keyboard stays on the figure through the redraw when it was there (or nowhere), as the control itself does.
+    const active = app.element?.ownerDocument?.activeElement;
+    if (!active || active === active.ownerDocument.body || active.closest?.('[data-fact="baseXP"]'))
+      app.focusAfter?.(BASE_XP);
     await app.render();
   };
   wireValueButtons(element, {
