@@ -140,12 +140,13 @@ A mission does not need a plan. For a one-evening operation you run from your he
 
 1. **New mission…**, type the name, Enter.
 2. **Start (name)…**, then Ctrl+Enter.
-3. Play the evening. Each time the story moves on, press **Next story scene**: with nothing planned it starts "Extra
+3. **Begin session…**, then Enter: it sets up the GC action dice and the agents' starting dice for the evening.
+4. Play the evening. Each time the story moves on, press **Next story scene**: with nothing planned it starts "Extra
    story scene 1", "Extra story scene 2" and so on. Type a line in **What happened** if you want a note of it. When
    the team does something worth XP, type it in **Add what happened here**: `3 Saved the defector` (an objective of
    grade 3, done), `Kray 300` with NPC picked (faced) or `Collapsed stairs 40` with Complication picked (overcome).
-4. **End mission…**: check the base XP (click it to set your own), tick **File it now**, confirm.
-5. Each player presses their agent's button on the XP report card.
+5. **End mission…**: check the base XP (click it to set your own), tick **File it now**, confirm.
+6. Each player presses their agent's button on the XP report card.
 
 Readiness notes never stop a start; every step above is the full console with its usual choices taken, so you can
 plan more of the next mission whenever you like. Any figure the console works out can be set by hand: see "Setting

@@ -113,7 +113,7 @@ Prep shows one mission: the one you last opened, else the one in play, else the 
 - The Intel Phase's editor has the Briefing and handouts in place of objectives, each with Show to players.
 - Removing a story scene, a row, a map link, a handout or an event leaves an Undo line. A story scene that has been played cannot be removed.
 
-Dropping works in the editor as well: a map links it, an NPC opens Add antagonist with it chosen, and a journal page becomes its notes. In Prep's list, dragging a story-scene row moves it.
+Dropping works in the editor as well: a map links it, and an NPC opens Add antagonist with it chosen. In the Intel Phase's editor, a dropped journal entry or page becomes a handout; other story scenes refuse it. In Prep's list, dragging a story-scene row moves it.
 
 ### What the mission is worth
 
