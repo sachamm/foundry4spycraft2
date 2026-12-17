@@ -31,8 +31,12 @@ const NAME = "baseXp",
 const scopeOf = node => node?.closest?.(".gc-value-wrap")?.dataset?.valueScope ?? "";
 const baseXpField = node => node?.matches?.(".gc-value-field") && node.closest?.(`[data-value-for="${NAME}"]`);
 
+// `text` is null until the GC types: a field opened again then shows the figure drawn now, selected, as a fresh one.
 let draft = null;
-const wiredRoots = new WeakSet();
+/** How long a field taken off the page waits for the drawing that brings it back (a view switch never does). */
+const KEEP_MS = 2000;
+// Each view element's window and queue, the newest call's (as `wireValueButtons` keeps its callbacks).
+const wiredRoots = new WeakMap();
 
 export function wireBaseXp(element, app, { scope, save, queue }) {
   if (!element) return;
@@ -41,20 +45,22 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
     onClear: (name, control, at) => save(null, at),
     max: BASE_XP_MAX
   });
-  if (!wiredRoots.has(element)) {
-    wiredRoots.add(element);
+  const first = !wiredRoots.has(element);
+  wiredRoots.set(element, { app, queue });
+  if (first) {
+    const own = () => wiredRoots.get(element);
     element.addEventListener("sc2-commit", event => {
       if (event.detail?.name !== NAME) return;
       draft = null;
       const write = event.detail?.write;
-      if (write?.then) queue(write);
+      if (write?.then) own().queue(write);
     });
     element.addEventListener("focusin", event => {
       const field = event.target;
       if (!baseXpField(field)) return;
       // The shell puts the focus back on this key after a redraw (focusSelector), so the field opened again keeps it.
       field.dataset.focusKey = FIELD_KEY;
-      draft = { app, scope: scopeOf(field), text: field.value };
+      draft = { app: own().app, scope: scopeOf(field), text: null, removedAt: null };
     });
     element.addEventListener("input", event => {
       if (draft && baseXpField(event.target)) draft.text = event.target.value;
@@ -78,11 +84,21 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
         if (!baseXpField(field) || field.sc2BlurAgain) return;
         event.stopPropagation();
         queueMicrotask(() => {
-          if (!field.isConnected) return;
+          if (!field.isConnected) {
+            // Taken away: kept only for the drawing that follows at once, never for a later visit to Wrap-up.
+            const kept = draft;
+            if (kept) kept.removedAt = Date.now();
+            setTimeout(() => {
+              if (draft === kept && kept?.removedAt) draft = null;
+            }, KEEP_MS);
+            return;
+          }
+          // Focused again meanwhile: still open.
+          if (field.ownerDocument.activeElement === field) return;
           draft = null;
           field.sc2BlurAgain = true;
           try {
-            field.dispatchEvent(new FocusEvent("blur"));
+            field.dispatchEvent(new FocusEvent("blur", { relatedTarget: event.relatedTarget }));
           } finally {
             field.sc2BlurAgain = false;
           }
@@ -94,6 +110,7 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
   // The field a redraw took away comes back, for the same window and mission only.
   const open = draft;
   if (!open || (open.app && app && open.app !== app)) return;
+  if (open.removedAt && Date.now() - open.removedAt > KEEP_MS) return void (draft = null);
   const button = [...element.querySelectorAll(`[data-value-button][data-name="${NAME}"]`)].find(
     node => scopeOf(node) === open.scope
   );
@@ -102,7 +119,8 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
   button.click();
   const field = wrap?.querySelector(".gc-value-field");
   if (!field) return void (draft = null);
-  field.value = open.text;
+  // Untouched, the field keeps the figure drawn now, selected; typed, it gets its text back.
+  if (open.text !== null) field.value = open.text;
   field.dataset.focusKey = FIELD_KEY;
-  draft = open;
+  draft = { ...open, removedAt: null };
 }

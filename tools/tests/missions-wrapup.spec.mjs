@@ -344,11 +344,11 @@ test("Wrap-up's base XP field survives a redraw while typed, and ends when the G
     globalThis.__queued = [];
     globalThis.__refuse = false;
     // A drawing of the view: a new view element each time, as the shell's redraw makes.
-    globalThis.__draw = () => {
+    globalThis.__draw = (value = 1325) => {
       document.body.innerHTML = `<div class="gc-view"><p>Base XP ${valueButtonHtml({
         name: "baseXp",
-        value: 1325,
-        rule: 1325,
+        value,
+        rule: value,
         label: "Base XP",
         scope: "s1"
       })}</p><button type="button" id="other">Other</button></div>`;
@@ -388,6 +388,23 @@ test("Wrap-up's base XP field survives a redraw while typed, and ends when the G
   expect(await page.evaluate(() => globalThis.__saves)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => globalThis.__saves)).toEqual([[1400, "s1"]]);
+  // Redrawn before the first key, with a new figure (another GC ticked an objective): the field opens on the new
+  // figure, selected, so typing replaces it; left untouched, nothing is saved.
+  await page.locator("button.gc-value").click();
+  await page.evaluate(() => globalThis.__draw(1450));
+  await expect(field).toHaveValue("1450");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.locator("button.gc-value").click();
+  await page.evaluate(() => globalThis.__draw(1450));
+  await page.keyboard.type("900");
+  await expect(field).toHaveValue("900");
+  await page.keyboard.press("Escape");
+  await page.locator("button.gc-value").click();
+  await page.evaluate(() => globalThis.__draw(1450));
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => globalThis.__draw());
+  expect(await page.evaluate(() => globalThis.__saves)).toEqual([[1400, "s1"]]);
   // Left with Tab after typing: kept, and the write handed to the console's queue.
   await page.locator("button.gc-value").click();
   await page.keyboard.type("1350");
