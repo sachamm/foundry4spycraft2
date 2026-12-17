@@ -83,11 +83,14 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
         const field = event.target;
         if (!baseXpField(field) || field.sc2BlurAgain) return;
         event.stopPropagation();
+        // The draft of this field, as it is now: a drawing that wires its replacement at once restores a new draft
+        // before the microtask below runs, and that one is never expired here.
+        const kept = draft;
         queueMicrotask(() => {
           if (!field.isConnected) {
             // Taken away: kept only for the drawing that follows at once, never for a later visit to Wrap-up.
-            const kept = draft;
-            if (kept) kept.removedAt = Date.now();
+            if (!kept || draft !== kept) return;
+            kept.removedAt = Date.now();
             setTimeout(() => {
               if (draft === kept && kept?.removedAt) draft = null;
             }, KEEP_MS);

@@ -375,6 +375,10 @@ test("Wrap-up's base XP field survives a redraw while typed, and ends when the G
   await page.evaluate(() => globalThis.__draw());
   await expect(field).toHaveValue("14");
   await expect(field).toBeFocused();
+  // A second redraw well after the first still brings it back (the first removal's expiry is not the new draft's).
+  await page.waitForTimeout(2200);
+  await page.evaluate(() => globalThis.__draw());
+  await expect(field).toHaveValue("14");
   await page.keyboard.type("00");
   // An emptied field is not a Clear either.
   await page.evaluate(() => {
