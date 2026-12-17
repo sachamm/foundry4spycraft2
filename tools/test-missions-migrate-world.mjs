@@ -333,3 +333,14 @@ test("a setting change a module cancels fails the run, so the mission in play is
   assert.equal(stored.mission.missionId, undefined);
   assert.equal(stored.missionsMigration, "failed");
 });
+
+test("a world that stored the hidden switch as off is switched on before anything moves", async () => {
+  const { stored, calls } = installWorld({
+    settings: { missionsNext: false, mission: { name: "Paper Moon", caliber: 3 }, campaign: { qualities: [] } }
+  });
+  await migrateMissions();
+  assert.equal(stored.missionsNext, true);
+  assert.deepEqual(calls.sets[0], ["missionsNext", true]);
+  // With the switch on, the moved plan's journal gets its summary.
+  assert.equal(calls.pages.length, 1);
+});

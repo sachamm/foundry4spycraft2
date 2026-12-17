@@ -110,6 +110,9 @@ function missingJournals(plan) {
  */
 export async function migrateMissions() {
   if (!game.users?.activeGM?.isSelf) return null;
+  // The switch-over turns the new console on for good: a world that stored the hidden `missionsNext` switch as off
+  // (a test world) would otherwise be migrated while the old console stays, with the summaries and operations off.
+  if (game.settings.get(SYSTEM, "missionsNext") !== true) await game.settings.set(SYSTEM, "missionsNext", true);
   const settings = Object.fromEntries(READS.map(key => [key, structuredClone(game.settings.get(SYSTEM, key) ?? {})]));
   const plan = missionsMigrationPlan(settings, journalIndex(), {
     newId: () => foundry.utils.randomID(),
