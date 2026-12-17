@@ -6,10 +6,13 @@
  * readiness, the "Start will" lines and the footer. A "hold" plan (another mission in play) gives only its line.
  * `startChoices(values)` turns the form's values back into the operation's `choices`.
  *
- * Field names: `season`, `setClock`, `behind` (radio: "redate" | "back"), `map`, `dramatic`, `fromClock.<agentId>`.
+ * Field names: `season`, `setClock`, `behind` (radio: "redate" | "back"), `map`, `dramatic`, `briefing`,
+ * `fromClock.<agentId>`; each "Start will" effect `do.liquidation.<agentId>`, `do.healing.<agentId>`,
+ * `do.sessionDice`, `do.gcDice` (ticked: Start does it); `gcDice`, the GC's own figure for the pool ("" for the rule's).
  */
 import { loc } from "../../../../../i18n.mjs";
-import { startChecks } from "../../plans/start.mjs";
+import { startChecks, typedDice } from "../../plans/start.mjs";
+import { valueButtonHtml } from "../value-button.mjs";
 
 export function startDialogModel(plan, { confirmKey = "Ctrl+Enter" } = {}) {
   if (plan?.status !== "ready")
@@ -58,11 +61,17 @@ export function startDialogModel(plan, { confirmKey = "Ctrl+Enter" } = {}) {
     dramaticTick: plan.dramaticRow
       ? { name: "dramatic", text: plan.dramaticRow.text, ticked: plan.dramaticRow.ticked }
       : null,
+    briefingTick: plan.briefingRow
+      ? { name: "briefing", text: plan.briefingRow.text, ticked: plan.briefingRow.ticked }
+      : null,
     readiness: plan.readiness,
     will: plan.will.map(line => ({
       id: line.id,
       text: line.text,
-      tick: line.tick ? { name: `fromClock.${line.tick.key}`, label: line.tick.label, ticked: line.tick.ticked } : null
+      tick: line.tick ? { name: `fromClock.${line.tick.key}`, label: line.tick.label, ticked: line.tick.ticked } : null,
+      apply: line.apply ?? null,
+      under: line.under ?? null,
+      value: line.value ? { ...line.value, lead: line.lead, after: line.after } : null
     })),
     footer: {
       warning: loc`Start cannot be undone. ${confirmKey} starts ${plan.name}.`,
@@ -92,13 +101,42 @@ export function wrongStartHelp() {
 export function startChoices(values = {}) {
   const choices = {},
     fromClock = {};
-  for (const key of ["season", "setClock", "map", "dramatic"]) if (key in values) choices[key] = values[key] === true;
+  for (const key of ["season", "setClock", "map", "dramatic", "briefing"])
+    if (key in values) choices[key] = values[key] === true;
+  // An unticked effect is one Start leaves alone; the period has no tick and always begins.
+  const skip = { liquidation: [], healing: [], sessionDice: false, gcDice: false };
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== false) continue;
+    const [lead, kind, ...rest] = key.split("."),
+      id = rest.join(".");
+    if (lead !== "do") continue;
+    if ((kind === "liquidation" || kind === "healing") && id) skip[kind].push(id);
+    else if (kind === "sessionDice" || kind === "gcDice") skip[kind] = true;
+  }
+  if (skip.liquidation.length || skip.healing.length || skip.sessionDice || skip.gcDice) choices.skip = skip;
+  // A `skip` object stands only when no tick was sent at all: a tick given (even back on) always wins.
+  const ticks = Object.keys(values).some(key => key.startsWith("do."));
+  if (values.skip && typeof values.skip === "object" && !ticks) choices.skip = values.skip;
+  const typed = typedDice(values.gcDice);
+  if (typed !== null) choices.gcDice = typed;
   if (values.behind === "back" || values.behind === "redate") choices.behind = values.behind;
   for (const [key, value] of Object.entries(values))
     if (key.startsWith("fromClock.") && value === true) fromClock[key.slice("fromClock.".length)] = true;
   if (values.fromClock && typeof values.fromClock === "object")
     for (const [id, value] of Object.entries(values.fromClock)) if (value === true) fromClock[id] = true;
   if (Object.keys(fromClock).length) choices.fromClock = fromClock;
+  return choices;
+}
+
+/**
+ * The choices sent with the confirm: the dialog's, plus the Briefing as the GC last saw it. A Briefing ticked keeps
+ * its page (`briefingPageId`), so a repair shows only that page; with no Briefing ticked (none, or unticked),
+ * `briefing: false`, so a repair never shows a page that appeared after the confirm.
+ */
+export function confirmedChoices(values, plan) {
+  const choices = startChoices(values);
+  if (choices.briefing !== false && plan?.briefingPageId) choices.briefingPageId = plan.briefingPageId;
+  else choices.briefing = false;
   return choices;
 }
 
@@ -110,6 +148,32 @@ const esc = text =>
     .replaceAll('"', "&quot;");
 const tick = ({ name, text, ticked }) =>
   `<label class="gc-start-tick"><input type="checkbox" name="${esc(name)}"${ticked ? " checked" : ""} /> <span>${esc(text)}</span></label>`;
+/** The GC's figure for the pool: the shared value button (19.1), its hidden field read with the dialog's other fields. */
+const valueButton = ({ name, shown, rule, set }) =>
+  valueButtonHtml({ name, value: shown, rule, set, field: true, label: loc`GC dice` });
+const lineBody = line =>
+  line.value ? `${esc(line.value.lead)} ${valueButton(line.value)} ${esc(line.value.after)}` : esc(line.text);
+const subTick = line =>
+  line.tick ? `<div class="gc-start-sub">${tick({ ...line.tick, text: line.tick.label })}</div>` : "";
+/** The "Start will" list: an effect the GC can leave out has its tick before it, with its other lines under it. */
+const willList = lines =>
+  lines
+    .filter(line => !line.under || !lines.some(other => other.apply?.name === line.under))
+    .map(line => {
+      if (!line.apply) return `<li>${lineBody(line)}${subTick(line)}</li>`;
+      const rest = lines.filter(other => other.under === line.apply.name),
+        off = line.apply.ticked ? "" : " gc-start-off",
+        name = esc(line.apply.name),
+        checked = line.apply.ticked ? " checked" : "",
+        body = `<span>${[line, ...rest].map(lineBody).join("<br>")}</span>`,
+        // A line holding a value button is not a <label>: a click on the figure, its Clear or around them must never
+        // toggle the tick. Its checkbox is named by the line's text instead.
+        held = [line, ...rest].some(entry => entry.value)
+          ? `<span class="gc-start-tick"><input type="checkbox" name="${name}"${checked} aria-label="${esc(line.text)}" /> ${body}</span>`
+          : `<label class="gc-start-tick"><input type="checkbox" name="${name}"${checked} /> ${body}</label>`;
+      return `<li class="gc-start-apply${off}">${held}${[line, ...rest].map(subTick).join("")}</li>`;
+    })
+    .join("");
 const help = (text, label) =>
   `<button type="button" class="gc-start-help" data-tooltip="${esc(text)}" aria-label="${esc(label)}">?</button>`;
 
@@ -182,6 +246,7 @@ export function startDialogHtml(model, { settle = false } = {}) {
     model.mapTick ? tick(model.mapTick) : "",
     model.mapLine ? `<p>${esc(model.mapLine)}</p>` : "",
     model.dramaticTick ? tick(model.dramaticTick) : "",
+    model.briefingTick ? tick(model.briefingTick) : "",
     model.readiness.count
       ? `<div class="gc-start-readiness"><p>${esc(model.readiness.title)}</p><ul>${model.readiness.lines
           .map(line => `<li>${esc(line)}</li>`)
@@ -189,9 +254,7 @@ export function startDialogHtml(model, { settle = false } = {}) {
             ""
           )}</ul><p class="controls">${model.readiness.more ? `<span>${esc(model.readiness.more)}</span> ` : ""}<button type="button" data-start="prep">${esc(loc`Open in Prep`)}</button></p></div>`
       : "",
-    `<div class="gc-start-will"><p>${esc(loc`Start will:`)}</p><ul>${model.will
-      .map(line => `<li>${esc(line.text)}${line.tick ? ` ${tick({ ...line.tick, text: line.tick.label })}` : ""}</li>`)
-      .join("")}</ul></div>`,
+    `<div class="gc-start-will"><p>${esc(loc`Start will:`)}</p><ul>${willList(model.will)}</ul></div>`,
     `<p class="gc-start-footer">${esc(model.footer.warning)} ${help(model.footer.help, loc`About starting a mission`)}</p>`
   ];
   return `<div class="gc-start">${parts.filter(Boolean).join("\n")}</div>`;

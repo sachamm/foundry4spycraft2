@@ -27,13 +27,15 @@ import { teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { owedSettlementHandlers, startPreview } from "../../plans/start-host.mjs";
-import { beginSessionPlan, gcDiceTotal } from "../../plans/start-session.mjs";
+import { beginSessionPlan, gcDiceTotal, presentOf } from "../../plans/start-session.mjs";
 import { byPlannedOrder, caliberLabel } from "../../plans/start.mjs";
 import { missionState } from "../../record.mjs";
 import { consoleAction, registerConsoleActions } from "../registry.mjs";
 import { storySceneShort } from "../shell-view.mjs";
 import { confirmKeyLabel, consoleDialog } from "../shell.mjs";
-import { startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
+import { wireValueButtons } from "../value-button.mjs";
+import { valueFieldChanged } from "./value-change.mjs";
+import { confirmedChoices, startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
 
 let waiting = null;
 export const waitingStart = () => waiting;
@@ -108,9 +110,18 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
           body.replaceChildren(document.createRange().createContextualFragment(html));
           (focus ? body.querySelector(focus) : null)?.focus();
         };
+        // The GC dice figure is the shared value button (19.1): typed over or cleared, it sets its hidden field and sends
+        // a change, and the preview is drawn again from it like any other field.
+        wireValueButtons(body);
         body.addEventListener("change", event => {
-          const name = event.target?.name,
-            value = event.target?.type === "radio" ? `[value="${event.target.value}"]` : "";
+          const target = event.target,
+            name = target?.name;
+          const figure = valueFieldChanged(body, target);
+          if (figure) return redraw(figure);
+          // The value button's own editor stops its change (value-button.mjs); this guard keeps a redraw from ever
+          // tearing it down before its blur commits, should one get through.
+          if (!name || target.closest?.(".gc-value-wrap")) return;
+          const value = target?.type === "radio" ? `[value="${target.value}"]` : "";
           redraw(name ? `[name="${CSS.escape(name)}"]${value}` : null);
         });
         body.addEventListener("click", async event => {
@@ -143,7 +154,8 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
                 ? ".gc-start-identity"
                 : `[data-start="settle"]`;
           redraw(again);
-          if (!body.contains(document.activeElement)) body.querySelector(".gc-start-identity")?.focus();
+          if (body.isConnected && !body.contains(document.activeElement))
+            body.querySelector(".gc-start-identity")?.focus();
         });
       }
     });
@@ -158,8 +170,15 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
       return null;
     }
     if (!values) return null;
+    // The dialog's own choices stay as the GC gave them (a stale confirm reopens the dialog with them); only the
+    // op's copy also carries the Briefing as the GC saw it (see `confirmedChoices`). `plan` is the last preview
+    // drawn (every redraw replaces it), so a tick given in the dialog is in it.
     choices = startChoices(values);
-    const result = await missionOp("start", { journalId: targetId, choices }, { digest });
+    const result = await missionOp(
+      "start",
+      { journalId: targetId, choices: confirmedChoices(values, plan) },
+      { digest }
+    );
     if (result.ok) {
       app?.announce?.(loc`${plan.name} has started.`);
       return result;
@@ -233,16 +252,15 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     rejectClose: false,
     ok: { label: loc`Begin session` },
     content: `<div class="gc-start"><ul>${plan.lines.map(line => `<li>${esc(line)}</li>`).join("")}</ul>
-      <label data-tooltip="${esc(playerAttendanceHint())}">${esc(loc`Player characters present`)} <input type="number" name="present" min="1" step="1" value="${plan.present}" /></label>
+      <label data-tooltip="${esc(playerAttendanceHint())}">${esc(loc`Player characters present`)} <input type="number" name="present" min="0" step="1" value="${plan.present}" /></label>
       ${caliberField}
       <p class="gc-note" data-gc-dice-total aria-live="polite">${esc(gcDiceTotal(plan.present, plan.caliber.value, team.length))}</p></div>`,
-    validate: values => (!(Number(values.present) >= 1) ? loc`At least one player character must be present.` : ""),
     render(event, dialog) {
       const root = dialog?.element ?? event?.target,
         total = root?.querySelector?.("[data-gc-dice-total]");
       // The total follows what is typed, so the GC sees the pool before beginning.
       const follow = () => {
-        const present = Math.max(0, Math.trunc(Number(root.querySelector('[name="present"]')?.value)) || 0),
+        const present = presentOf(root.querySelector('[name="present"]')?.value, plan.present),
           caliber = Number(root.querySelector('[name="caliber"]')?.value) || plan.caliber.value;
         if (total) total.textContent = gcDiceTotal(present, caliber, team.length);
       };
@@ -262,7 +280,8 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     ui.notifications?.warn(loc`The mission or the session changed while this was open. Look again, then begin.`);
     return openBeginSession(app);
   }
-  const present = Math.max(1, Math.trunc(Number(input.present)) || plan.present),
+  // The GC's count stands, none included (a rule warns, never refuses: plan v18 19); a blank keeps the suggestion.
+  const present = presentOf(input.present, plan.present),
     caliber = plan.caliber.choose
       ? Math.min(5, Math.max(1, Math.trunc(Number(input.caliber)) || 1))
       : plan.caliber.value;

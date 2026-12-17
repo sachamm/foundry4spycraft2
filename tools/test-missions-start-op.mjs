@@ -90,7 +90,8 @@ function table({
       maps: { m1: "Control's office" },
       viewedMap: null,
       timers: 0,
-      owed: []
+      owed: [],
+      briefing: { pageId: server.briefingPage ?? "brief", hasText: true }
     }),
     period: () => server.period,
     async startPeriod() {
@@ -174,6 +175,11 @@ function table({
     async activateMap(sceneId) {
       server.write("map", {});
       server.map = sceneId;
+    },
+    briefingPageId: () => server.briefingPage ?? "brief",
+    async showBriefing(journalId, pageId) {
+      server.write("briefing", {});
+      server.shown = `${journalId}:${pageId}`;
     }
   };
   const { def, effects, worldOf } = startOperation(host);
@@ -215,6 +221,7 @@ const outcomeOf = server => ({
   period: server.period,
   clock: server.clock,
   map: server.map,
+  shown: server.shown,
   gcDice: server.gcDice
 });
 
@@ -303,6 +310,86 @@ test("a failure after each write of a Start, then reconciliation, equals an unin
   await assert.rejects(untouched.start());
   assert.equal(untouched.server.period, 7);
   assert.equal(untouched.server.settings.mission.missionId, "cold");
+});
+
+test("what the GC unticked or typed holds through a failure at each write and its repair", async () => {
+  // Gannet's liquidation roll and Tinker's healing are left out, and the GC's dice are set to 9 by hand.
+  const choices = { skip: { liquidation: ["gannet"], healing: ["tinker"] }, gcDice: 9, briefing: false };
+  const whole = table();
+  const tinker = clone(whole.server.agents.tinker);
+  assert.equal((await whole.start(choices)).ok, true);
+  assert.equal(whole.server.agents.gannet.liquidationMissions, 1, "Gannet's count is left as it was");
+  assert.equal("liquidation:gannet" in whole.server.messages, false);
+  assert.deepEqual(whole.server.agents.tinker.care, tinker.care, "Tinker's healing is left alone");
+  assert.deepEqual(whole.server.agents.tinker.downtimeFrom, tinker.downtimeFrom);
+  assert.equal(whole.server.agents.kestrel.liquidationMissions, 0, "what stayed ticked is done");
+  const { startSet, ...pool } = whole.server.gcDice;
+  assert.deepEqual(pool, { current: true, value: 9, caliber: 2, caliberShortfall: 0 });
+  assert.match(startSet, /^paper:.+/, "the pool keeps which Start set it");
+  assert.equal(whole.server.shown, undefined, "the Briefing was unticked");
+  const total = whole.server.writes.length;
+  for (let at = 2; at <= total; at += 1) {
+    const { server, ana, start } = table();
+    server.failAt = at;
+    await start(choices).then(
+      result => assert.equal(result.ok, true, `write ${at}`),
+      error => assert.match(error.message, /write failed/)
+    );
+    await settle();
+    assert.equal((await ana.ops.reconcileMissions()).status, "done", `write ${at}`);
+    assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
+  }
+});
+
+test("a GC dice figure typed at Start is not put back by a repair over a die spent since", async () => {
+  const { server, ana, start } = table();
+  // The write just after the pool's fails once, and a die is spent before the step runs again.
+  const write = server.write.bind(server);
+  let after = false,
+    failed = false;
+  server.write = (kind, detail) => {
+    if (after && !failed) {
+      failed = true;
+      server.gcDice.value -= 1;
+      throw new Error(`write failed: ${kind}`);
+    }
+    if (kind === "gcDice") after = true;
+    return write(kind, detail);
+  };
+  await start({ gcDice: 9 }).catch(error => assert.match(error.message, /write failed/));
+  await settle();
+  assert.equal(failed, true);
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.settings.mission.pending, null, "the Start finished");
+  assert.equal(server.gcDice.value, 8, "the die spent after Start set the pool is kept");
+});
+
+test("a repair does not show a page that is no longer the mission's Briefing", async () => {
+  const { server, ana, start } = table();
+  // The write just before the Briefing is shown fails; meanwhile the GC makes another page the Briefing.
+  const write = server.write.bind(server);
+  let failed = false;
+  server.write = (kind, detail) => {
+    if (kind === "briefing" && !failed) {
+      failed = true;
+      server.briefingPage = "other";
+      throw new Error(`write failed: ${kind}`);
+    }
+    return write(kind, detail);
+  };
+  await start().catch(error => assert.match(error.message, /write failed/));
+  await settle();
+  assert.equal(failed, true);
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.settings.mission.pending, null, "the Start finished");
+  assert.equal(server.shown, undefined, "the old page is not shown to players");
+});
+
+test("an unticked GC dice line leaves the pool exactly as it is; the Briefing is shown by default", async () => {
+  const { server, start } = table();
+  assert.equal((await start({ skip: { gcDice: true } })).ok, true);
+  assert.deepEqual(server.gcDice, { current: true, value: 7, caliber: 3 });
+  assert.equal(server.shown, "paper:brief");
 });
 
 test("the period that will not start abandons the Start with nothing changed", async () => {
@@ -643,4 +730,12 @@ test("a mission dated by year only still counts downtime from the first day the 
   // Moved from 15 March 1962 to 1 January 1963: 1 for the mission and 9 full months.
   assert.deepEqual(server.agents.tinker.care.i1, { healingTotal: 4, missions: 10, healed: true });
   assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1963, month: 1, day: 1 });
+});
+
+test("a Briefing replaced before Start's first write is not shown: the confirmed page goes with the choices", async () => {
+  const { server, start } = table();
+  // The GC confirmed with "brief" as the Briefing; another page became the Briefing before the record was written.
+  server.briefingPage = "other";
+  assert.equal((await start({ briefingPageId: "brief" })).ok, true);
+  assert.equal(server.shown, undefined, "neither page is shown to players");
 });

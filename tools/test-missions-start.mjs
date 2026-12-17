@@ -10,9 +10,21 @@ import {
   healingPlan,
   monthsOn
 } from "../module/apps/gc/missions/plans/start-healing.mjs";
-import { startChecks, startDigestLines, startPlan, startRecord } from "../module/apps/gc/missions/plans/start.mjs";
-import { beginSessionPlan, gcDiceTotal, timeOfDay } from "../module/apps/gc/missions/plans/start-session.mjs";
 import {
+  startChecks,
+  startDigestLines,
+  startPlan,
+  startRecord,
+  startSkips
+} from "../module/apps/gc/missions/plans/start.mjs";
+import {
+  beginSessionPlan,
+  gcDiceTotal,
+  presentOf,
+  timeOfDay
+} from "../module/apps/gc/missions/plans/start-session.mjs";
+import {
+  confirmedChoices,
   startChoices,
   startDialogHtml,
   startDialogModel
@@ -461,6 +473,8 @@ test("Start will: every effect in its order, each with its arithmetic", () => {
     "begin a new mission usage period (once-per-mission uses come back);",
     "reset Kestrel's liquidation count: no longer targeted (p.440);",
     "roll for Gannet, targeted: 1d20, 6 or less (mission 2 in a row, p.440);",
+    "count Kestrel's downtime from 1 Oct 1962;",
+    "count Gannet's downtime from 1 Oct 1962;",
     "heal Tinker's broken limb: 2 missions left → healed (1 for the mission, 6 full months of downtime since 20 Mar 1962, p.332);",
     "heal Rook's internal rupture (off the team): 3 missions left → healed (6 full months of downtime since 20 Mar 1962, p.332);",
     "roll the healing time of Rook's concussion (off the team) (1d4 missions), then count 6 missions toward it (6 full months of downtime since 20 Mar 1962, p.332);",
@@ -786,4 +800,150 @@ test("a liquidation count changed since the rolls is left as it is; the same wri
   assert.equal(agentWrite({ liquidationMissions: 1 }, change, before).liquidationMissions, 2);
   assert.equal(agentWrite({ liquidationMissions: 2 }, change, before).liquidationMissions, 2);
   assert.equal("liquidationMissions" in agentWrite({ liquidationMissions: 0 }, change, before), false);
+});
+
+/* ------------------------------------ Owner's principles of 2026-12-16 ------------------------------------ */
+
+test("every Start effect but the period is a tick; what the GC unticks is left out of the plan", () => {
+  const agents = [
+    agent("kestrel", "Kestrel", { liquidationMissions: 2 }),
+    agent("gannet", "Gannet", { targeted: true, liquidationMissions: 1 }),
+    agent("tinker", "Tinker", {
+      downtimeFrom: d(1962, 3, 20),
+      injuries: [injury("i1", "broken limb", { healingTotal: 8, missions: 6 })]
+    })
+  ];
+  const base = { agents, session: { running: true }, gcDice: { current: true, value: 7, caliber: 3 } };
+  const all = startPlan(mission({ threatOverride: 9 }), world(base));
+  const ticks = all.will.filter(line => line.apply).map(line => [line.id, line.apply.name, line.apply.ticked]);
+  assert.deepEqual(ticks, [
+    ["liquidation:kestrel", "do.liquidation.kestrel", true],
+    ["liquidation:gannet", "do.liquidation.gannet", true],
+    ["anchor:kestrel", "do.healing.kestrel", true],
+    ["anchor:gannet", "do.healing.gannet", true],
+    ["anchor:tinker", "do.healing.tinker", true],
+    ["sessionDice", "do.sessionDice", true],
+    ["gcDice", "do.gcDice", true]
+  ]);
+  assert.equal(all.will.find(line => line.id === "period").apply, undefined, "the period always begins");
+  const skip = { liquidation: ["gannet"], healing: ["tinker", "kestrel"], sessionDice: true, gcDice: true };
+  const some = startPlan(mission({ threatOverride: 9 }), world({ ...base, choices: { skip } }));
+  assert.deepEqual(
+    some.liquidation.map(entry => entry.id),
+    ["kestrel"]
+  );
+  // Tinker's healing and Kestrel's downtime day are left out; a healthy agent's day has a tick of its own.
+  assert.deepEqual(
+    some.healing.map(entry => entry.id),
+    ["gannet"]
+  );
+  assert.equal(some.sessionDice, null);
+  assert.equal(some.gcDiceSet, "keep");
+  // The lines stay, unticked, so the GC can tick them again; Tinker's anchor stays where it was.
+  assert.equal(some.will.find(line => line.id === "liquidation:gannet").apply.ticked, false);
+  assert.deepEqual(some.startAnchors.tinker, { year: 1962, month: 3, day: 20 });
+  assert.equal(some.will.find(line => line.id === "anchor:kestrel").apply.ticked, false);
+  assert.deepEqual(all.startAnchors.kestrel, { year: 1962, month: 3, day: 15 });
+  assert.equal(some.startAnchors.kestrel, undefined, "Kestrel had no downtime day, and Start leaves none");
+  // The default digest does not depend on the ticks.
+  assert.deepEqual(
+    startDigestLines(mission({ threatOverride: 9 }), world({ ...base, choices: { skip } })),
+    startDigestLines(mission({ threatOverride: 9 }), world(base))
+  );
+});
+
+test("the GC's dice can be typed over the rule's figure, and the dialog sends the ticks back", () => {
+  const plan = startPlan(
+    mission(),
+    world({ gcDice: { current: true, value: 7, caliber: 3 }, choices: { gcDice: 12 } })
+  );
+  const line = plan.will.find(entry => entry.id === "gcDice");
+  assert.equal(line.text, "GC dice 7, sized for Caliber III; Paper Moon is II: 7 → 12 (set by GC; by the rules 5).");
+  assert.deepEqual(line.value, { name: "gcDice", shown: 12, rule: 5, set: true });
+  assert.equal(plan.gcDiceSet, 12);
+  // A pool already sized for the Caliber shows its line only once the GC has typed a figure.
+  const same = startPlan(mission(), world({ gcDice: { current: true, value: 5, caliber: 2 }, choices: { gcDice: 3 } }));
+  assert.equal(
+    same.will.find(entry => entry.id === "gcDice").text,
+    "GC dice 5, already sized for Caliber II: 5 → 3 (set by GC; by the rules 5)."
+  );
+  assert.deepEqual(
+    startChoices({
+      "do.liquidation.gannet": false,
+      "do.healing.tinker": false,
+      "do.gcDice": true,
+      gcDice: "9",
+      briefing: false
+    }),
+    {
+      briefing: false,
+      skip: { liquidation: ["gannet"], healing: ["tinker"], sessionDice: false, gcDice: false },
+      gcDice: 9
+    }
+  );
+  assert.deepEqual(startChoices({ gcDice: "", "do.sessionDice": true }), {});
+});
+
+test("Show the Briefing to players: ticked when it has text, unticked when empty, absent with no Briefing", () => {
+  const written = startPlan(mission(), world({ briefing: { pageId: "b1", hasText: true } }));
+  assert.deepEqual(written.briefingRow, { ticked: true, text: "Show the Briefing to players" });
+  assert.equal(written.briefingPageId, "b1");
+  const empty = startPlan(mission(), world({ briefing: { pageId: "b1", hasText: false } }));
+  assert.equal(empty.briefingRow.ticked, false);
+  assert.equal(empty.briefingPageId, null);
+  assert.equal(
+    startPlan(mission(), world({ briefing: { pageId: "b1", hasText: false }, choices: { briefing: true } }))
+      .briefingPageId,
+    "b1"
+  );
+  assert.equal(startPlan(mission(), world()).briefingRow, null);
+});
+
+test("Begin session takes nobody present with a warning instead of refusing", () => {
+  assert.equal(gcDiceTotal(0, 2, 3), "GC dice: 0 present + 2 × Caliber II = 4. Check: nobody present.");
+});
+
+test("only a number or digits are a typed GC dice figure; true, [] or blanks keep the rule", () => {
+  for (const gcDice of [true, false, [], [7], "   ", "", null, undefined, -1, 2.5, "x", "1e2", "0x10", "-3"])
+    assert.equal(startSkips({ gcDice }).gcDiceValue, null, JSON.stringify(gcDice));
+  assert.equal(startSkips({ gcDice: 0 }).gcDiceValue, 0);
+  assert.equal(startSkips({ gcDice: " 9 " }).gcDiceValue, 9);
+  for (const gcDice of [[7], "1e2", "0x10", true]) assert.equal("gcDice" in startChoices({ gcDice }), false);
+  assert.equal(startChoices({ gcDice: "12" }).gcDice, 12);
+});
+
+test("Begin session reads the count present one way for the live total and the save: a blank keeps the suggestion", () => {
+  assert.equal(presentOf("", 4), 4);
+  assert.equal(presentOf("  ", 4), 4);
+  assert.equal(presentOf(undefined, 4), 4);
+  assert.equal(presentOf("0", 4), 0);
+  assert.equal(presentOf("3", 4), 3);
+  assert.equal(presentOf("-2", 4), 0);
+  assert.equal(gcDiceTotal(presentOf("", 4), 2, 4), gcDiceTotal(4, 2, 4));
+});
+
+test("startChoices keeps a whole id after do.<kind>., and the do.* ticks win over a stray skip object", () => {
+  assert.deepEqual(startChoices({ "do.healing.a.b": false }).skip.healing, ["a.b"]);
+  assert.deepEqual(startChoices({ "do.sessionDice": false, skip: { gcDice: true } }).skip.sessionDice, true);
+});
+
+test("a tick sent back on wins over a stray skip object", () => {
+  assert.equal(startChoices({ "do.gcDice": true, skip: { gcDice: true } }).skip, undefined);
+  assert.deepEqual(startChoices({ skip: { gcDice: true } }).skip, { gcDice: true });
+});
+
+test("the confirm carries the Briefing as the GC saw it: its page when ticked, else briefing: false", () => {
+  const values = { "do.gcDice": true };
+  assert.deepEqual(confirmedChoices(values, { briefingPageId: "brief" }), { briefingPageId: "brief" });
+  assert.deepEqual(confirmedChoices(values, { briefingPageId: null }), { briefing: false });
+  // An explicit untick is never paired with a page.
+  assert.deepEqual(confirmedChoices({ briefing: false }, { briefingPageId: "brief" }), { briefing: false });
+  // The dialog's own choices (kept for a stale confirm that reopens it) carry neither.
+  assert.deepEqual(startChoices(values), {});
+  // A populated Briefing that appears after a confirm with none is not ticked by a repair.
+  const plan = startPlan(
+    mission(),
+    world({ briefing: { pageId: "late", hasText: true }, choices: confirmedChoices(values, { briefingPageId: null }) })
+  );
+  assert.equal(plan.briefingPageId, null);
 });
