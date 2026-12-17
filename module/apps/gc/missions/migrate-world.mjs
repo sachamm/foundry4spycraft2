@@ -7,8 +7,7 @@
  *
  * `migrateMissions()` is the world step of migration version 10 (module/migrations/index.mjs): it reads the stored
  * settings and the world's journals, asks `missionsMigrationPlan` what to make, and makes it in the order that file
- * gives (folders, journals, settings, ownership). The Mission summary pages follow from reconciliation, which runs
- * once the migration is done (`ensureMissionPages`). A run that fails half-way throws, so the world keeps its old
+ * gives (folders, journals, settings, ownership, summary pages). A run that fails half-way throws, so the world keeps its old
  * schema version and the step runs again at the next load; the plan skips what a run already made.
  *
  * `missionsMigration` (world, hidden): "" before, "running" while it runs, "done", or "failed". Other GCs see a line
@@ -16,7 +15,8 @@
  */
 import { loc } from "../../../i18n.mjs";
 import { missionsMigrationNotice, missionsMigrationPlan } from "./migrate.mjs";
-import { ensureOwnership, ownershipRepairs, playerIds } from "./ownership.mjs";
+import { ensureOptions, ensureOwnership, ownershipRepairs, playerIds } from "./ownership.mjs";
+import { ensureMissionPage } from "./summary-page/ensure.mjs";
 import { clockDate } from "./dates.mjs";
 
 const SYSTEM = "spycraft2";
@@ -76,6 +76,30 @@ export function journalIndex(world = game) {
   return { folders, entries };
 }
 
+const migratedIds = plan => [...new Set([...plan.journals.create, ...plan.journals.update].map(entry => entry._id))];
+
+/**
+ * The planned journals that are not in the world, or whose record lacks what was written: a made journal must hold
+ * a record, an updated one the plain values the update gave (`state`, `playedOrder`).
+ */
+function missingJournals(plan) {
+  const recordOf = id => game.journal?.get(id)?.flags?.spycraft2?.mission;
+  const made = plan.journals.create.filter(entry => !recordOf(entry._id)).map(entry => entry._id);
+  const changed = plan.journals.update
+    .filter(({ _id, flags }) => {
+      const record = recordOf(_id),
+        wrote = flags?.spycraft2?.mission ?? {};
+      return (
+        !record ||
+        Object.entries(wrote).some(
+          ([key, value]) => (value === null || typeof value !== "object") && record[key] !== value
+        )
+      );
+    })
+    .map(entry => entry._id);
+  return [...made, ...changed];
+}
+
 /**
  * Build the plan for this world and carry it out. Lead GC only. Returns the plan's counts, or null when there was
  * nothing to move. Throws when a write fails (the migration then counts a failure and runs again next time).
@@ -97,19 +121,30 @@ export async function migrateMissions() {
   try {
     if (plan.folders.length)
       await foundry.documents.Folder.implementation.createDocuments(plan.folders, { keepId: true });
-    // The record is meant: the copy hook leaves it as it is (copies.mjs).
+    // The record is meant: the copy hook leaves it as it is (copies.mjs). The journal writes carry the system's
+    // own mark, so neither the summary hooks nor the ownership hooks act on them: both apply the ownership rule
+    // with inherit "none", which would hide pages players read through the journal before step 7 runs.
     if (plan.journals.create.length)
       await foundry.documents.JournalEntry.implementation.createDocuments(plan.journals.create, {
         keepId: true,
-        spycraft2: { keepRecord: true }
+        spycraft2: { keepRecord: true, ensure: true }
       });
     if (plan.journals.update.length)
-      await foundry.documents.JournalEntry.implementation.updateDocuments(plan.journals.update);
+      await foundry.documents.JournalEntry.implementation.updateDocuments(plan.journals.update, ensureOptions());
+    // A module may cancel a create or an update without an error. The settings are cleared only once every
+    // journal holds its record, so a cancelled write fails the run and it is tried again at the next load.
+    const missing = missingJournals(plan);
+    if (missing.length) throw new Error(`spycraft2 | Missions migration: journals not written: ${missing.join(", ")}`);
     for (const [key, value] of Object.entries(plan.settings)) await game.settings.set(SYSTEM, key, value);
-    // Step 7: each player keeps reading the pages they read before, by the rule ownership.mjs applies everywhere.
+    // Step 7: each player keeps reading the pages they read before, by the rule ownership.mjs applies everywhere;
+    // then the journal gets its Mission summary (no page inherits any more, so the rule there changes nothing).
     for (const { id } of plan.ownership) {
       const entry = game.journal?.get(id);
       if (entry) await ensureOwnership(entry, { inherit: "entry" });
+    }
+    for (const id of migratedIds(plan)) {
+      const entry = game.journal?.get(id);
+      if (entry) await ensureMissionPage(entry);
     }
   } catch (error) {
     await game.settings.set(SYSTEM, STATUS, "failed").catch(() => null);

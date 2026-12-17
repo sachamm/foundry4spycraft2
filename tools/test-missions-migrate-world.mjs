@@ -14,7 +14,14 @@ const merge = (target, patch) => {
 };
 
 /** A stand-in world: settings, journal folders and entries, the document classes the migration calls. */
-function installWorld({ settings = {}, folders = [], entries = [], lead = true, failCreate = false } = {}) {
+function installWorld({
+  settings = {},
+  folders = [],
+  entries = [],
+  lead = true,
+  failCreate = false,
+  cancel = null
+} = {}) {
   const stored = { missionsMigration: "", ...structuredClone(settings) },
     calls = { creates: [], updates: [], folders: [], sets: [], notices: [] };
   const collection = list =>
@@ -87,11 +94,12 @@ function installWorld({ settings = {}, folders = [], entries = [], lead = true, 
       createDocuments: async (data, options) => {
         if (failCreate) throw new Error("the server refused");
         calls.creates.push({ data, options });
-        for (const entry of data) journal.push(entryDoc(entry));
+        // A module's preCreate hook that returns false drops the document without an error.
+        for (const entry of data) if (cancel !== "create") journal.push(entryDoc(entry));
       },
-      updateDocuments: async data => {
-        calls.updates.push(data);
-        for (const { _id, ...change } of data) merge(journal.get(_id), change);
+      updateDocuments: async (data, options) => {
+        calls.updates.push({ data, options });
+        for (const { _id, ...change } of data) if (cancel !== "update") merge(journal.get(_id), change);
       }
     }
   };
@@ -158,7 +166,9 @@ test("the lead moves the mission in play, a draft and an old filed record, then 
   // The Missions folder first, then the journals made with their ids and records kept, then the old record.
   assert.equal(calls.folders[0].data[0].flags.spycraft2.missionsRoot, true);
   assert.deepEqual(calls.folders[0].options, { keepId: true });
-  assert.deepEqual(calls.creates[0].options, { keepId: true, spycraft2: { keepRecord: true } });
+  // Marked as the system's own, so the summary and ownership hooks leave them to step 7 (inherit "entry").
+  assert.deepEqual(calls.creates[0].options, { keepId: true, spycraft2: { keepRecord: true, ensure: true } });
+  assert.deepEqual(calls.updates[0].options, { spycraft2: { ensure: true } });
   assert.deepEqual(
     calls.creates[0].data.map(entry => entry.name),
     ["Cold Lantern", "Paper Moon"]
@@ -194,3 +204,26 @@ test("only the lead GC migrates", async () => {
   assert.equal(await migrateMissions(), null);
   assert.deepEqual(calls.sets, []);
 });
+
+for (const cancel of ["create", "update"])
+  test(`a ${cancel} that a module cancels fails the run before the settings change`, async () => {
+    const { stored, calls } = installWorld({
+      settings: {
+        mission: { name: "Cold Lantern", active: true, recordId: "run1" },
+        campaign: { qualities: [] },
+        seasons: {}
+      },
+      folders: [recordsFolder],
+      entries: [{ _id: "old", name: "Night Ferry", folder: "rec", createdTime: 5 }],
+      cancel
+    });
+    await assert.rejects(migrateMissions(), /journals not written/);
+    assert.equal(stored.missionsMigration, "failed");
+    // The mission in play is still where it was, so the next load plans it again.
+    assert.equal(stored.mission.missionId, undefined);
+    assert.equal(stored.mission.name, "Cold Lantern");
+    assert.deepEqual(
+      calls.sets.map(([key]) => key),
+      ["missionsMigration", "missionsMigration"]
+    );
+  });

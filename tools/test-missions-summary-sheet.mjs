@@ -363,6 +363,8 @@ test("the repair's own writes, other pages, other journals and compendiums start
   handlers.deleteJournalEntryPage(summaryPage(mission()), ours, "ana");
   handlers.createJournalEntryPage(summaryPage(mission()), ours);
   handlers.updateJournalEntry(mission(), { pages: [] }, ours);
+  // The missions migration's own creates: it applies the ownership rule and makes the summary itself.
+  handlers.createJournalEntry(mission(), ours);
   handlers.deleteJournalEntryPage({ type: "text", parent: mission() }, {}, "ana");
   handlers.createJournalEntryPage({ type: "text", parent: mission() }, {});
   handlers.deleteJournalEntryPage(summaryPage(mission({ record: null })), {}, "ana");

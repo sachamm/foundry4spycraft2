@@ -35,8 +35,8 @@ export function summaryPageHooks({
   };
   return {
     /** A new journal, or an imported one: its summary rode in with it, or is missing. */
-    createJournalEntry(journal) {
-      if (enabled() !== true || !isWorld(journal)) return;
+    createJournalEntry(journal, options) {
+      if (enabled() !== true || ours(options) || !isWorld(journal)) return;
       if (needsRepair(journal)) repair(journal);
     },
 
