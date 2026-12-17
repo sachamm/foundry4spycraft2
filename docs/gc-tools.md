@@ -1,70 +1,273 @@
 # Game Control tools
 
-Open the **GC Console** with Alt+G (it opens as a window beside the chat log), from the sidebar tab after Combat, marked with a spy icon (GC only), or run `game.spycraft2.gc.open()`. Every function is also available under `game.spycraft2.gc` for macros, and any console button that needs no row or combatant (Spend dice, Next scene, XP report and the like) can be dragged to the hotbar, where it becomes a macro that runs `game.spycraft2.gc.run("…")`. Page references are printed page numbers.
+Open the **GC Console** with Alt+G (it opens as a window beside the chat log), from the sidebar tab after Combat, marked with a spy icon (GC only), or run `game.spycraft2.gc.open()`. Every function is also available under `game.spycraft2.gc` for macros, and any console button that needs no row or combatant (Spend dice, Post XP report and the like) can be dragged to the hotbar, where it becomes a macro that runs `game.spycraft2.gc.run("…")`. A mission's row in the Campaign view can be dragged there too: it makes a macro that opens that mission in Prep. Page references are printed page numbers.
 
 New to the console? Start with [gc-quickstart.md](gc-quickstart.md).
 
-Foundry already supplies scenes, tokens, journals, roll tables and the combat tracker. These tools add what is specific to this system's rules.
+Foundry already supplies maps (its Scene documents), tokens, journals, roll tables and the combat tracker. These tools add what is specific to this system's rules. The console links to Foundry's documents and never copies them: maps stay in the Scenes directory, notes in the Journal, NPCs in Actors.
 
-## Running a session
+## Words the console uses
 
-- The console has three views. **Prep** shows the mission record, the opposition and the campaign, with a
-  first-session list that ticks itself. **Play** shows combat, the scene and the GC action dice. **Wrap-up** lists
-  the closing steps: XP report, exposure, standing, End mission. The console picks the view from the state of play
-  (planning, a mission or a fight under way, a mission ended) and keeps your own choice until that state changes. The
-  search looks through every section whatever the view.
-- The strip at the top names the mission and its state, the scene period, the round and whose turn it is, and the GC
-  action dice left of the starting number.
-- **Begin session** (top of the console) starts the session's usage period, sets up the GC pool from the team and the
-  mission's Caliber, and applies each agent's starting-dice adjustments in one step. **Next scene** starts a new scene
-  period and counts the scene on the active mission. **Start mission** also starts a mission period, and rolls the
-  liquidation check (p.440) for each agent whose standing is below −20 Reputation or −$1,000,000 Net Worth. An agent
-  below 0 is marked burned on the sheet and beside their name in the console, and cannot allocate reserves, make
-  Requests or Gear checks.
-- Until the GC action dice are set up the console offers **Set up GC action dice**, pre-filled with the players present and the Caliber.
-- On an open NPC card the GC gets **GC boost** and **Activate threat… (GC dice)**, paid from the GC pool.
-- A player's request to change something they do not own (damage to an NPC, treating a teammate) arrives as a card in
-  the GC's chat with **Allow** and **Decline**, so play is not stopped by a pop-up. The card says when it runs out
-  (the *Time to answer a player's request* setting, 110 seconds by default), and ends by saying whether the change was
-  applied or failed. The console's status strip counts the requests waiting. A request open when the GC's client
-  reloads is marked lost, and the player asks again.
+| Word | What it means here |
+| --- | --- |
+| **mission** | One operation, planned or played (pp.423–440). Each mission is a journal entry in the Missions folder. |
+| **story scene** | A scene in the rules' sense: once-per-scene uses, the dramatic state, standard NPCs' damage and XP all follow it (pp.424, 440). The console never says "scene" alone. |
+| **Intel Phase** | The briefing every mission opens with (p.423). It comes first, has no number and earns no XP of its own. |
+| **extra story scene** | A story scene added during play that the plan did not have. |
+| **map** | A Foundry Scene document. |
+| **maps folder** | The folder in the Scenes directory that holds one mission's maps. |
+| **in play** | The one mission that Play and Wrap-up work on: it has started and has not yet been replaced by the next Start. |
+| **counted** | A row (an objective, a complication, an NPC) earns XP for this story scene. An objective pays only once it is done. |
+| **season** | A run of linked missions that share their campaign qualities (pp.405, 425). |
+| **filed** | Finished and kept. |
+| **Mission summary** | The view-only first page of a mission's journal, for GCs. |
+
+A story scene is named "Docks at night (2)" in lists and buttons and "Story scene 2: Docks at night" in headings. Planned story scenes are numbered by their place in the plan; the Intel Phase and extra story scenes have no number, so nothing is renumbered during play.
+
+## The console
+
+- **Four views**, switched with the tabs under the status strip: **Campaign** (every mission, the seasons, the agents and the organizations), **Prep** (one mission's plan), **Play** (the story scene being played, fights, checks and the GC action dice) and **Wrap-up** (the closing steps of the mission in play). The console opens in Campaign while no mission is in play, in Play while one is active and in Wrap-up once it has ended; it keeps your own choice of view after that.
+- **The status strip** names the mission in play with its state, the story scene being played, a `DRAMATIC` mark while it is dramatic, and how many planned story scenes have been played. Its second line shows the GC action dice, the round during a fight and the player requests waiting. Press the mission's name to open it in Prep, or the story scene to open Play. With nothing in play it names the next planned mission.
+- **One filled button** in a view is the step you most likely take next: New mission… in an empty Campaign, "Start Paper Moon…" for the first planned mission, Begin session… on a new session day, Next story scene during a session, Next turn in a fight, then each Wrap-up step in turn. A view can have none. A new session day begins at 6 a.m., so a game that runs past midnight is still one session.
+- **Find** (Ctrl+F while the console has the keyboard) searches the console's tools and the missions by name. Esc closes it.
+- **Console dialogs** share one behavior: Enter confirms from any field, Esc cancels, and a long dialog scrolls while its buttons stay in view. Start mission is the exception, described below.
+- **Lists** (missions, story scenes) take one Tab stop. Up and Down move, Enter opens the row, Right reaches the row's menu, and Alt+Up or Alt+Down moves a row in the order.
+- The **sidebar tab** shows the same four views in a narrower layout.
 
 World settings that change the flow:
 
-- *Show opponents' Defense to players* (on): players can resolve an attack against the targeted token in one click.
+- _Show opponents' Defense to players_ (on): players can resolve an attack against the targeted token in one click.
   Off keeps NPC Defense hidden; players pick the target in the resolve dialog.
-- *Trust the table* (off): dialogs open with the player's declaration boxes already ticked, with a note saying so.
+- _Trust the table_ (off): dialogs open with the player's declaration boxes already ticked, with a note saying so.
   Boxes that only said the GC agreed are gone whatever this says; the rules trust the table.
-- *Record fluid initiative from damage* (on): losing wounds to an applied damage roll records the fluid initiative
+- _Record fluid initiative from damage_ (on): losing wounds to an applied damage roll records the fluid initiative
   event without a trip to the console.
 
-## Mission record (pp.423–440)
+A player's request to change something they do not own (damage to an NPC, treating a teammate) arrives as a card in the GC's chat with **Allow** and **Decline**, so play is not stopped by a pop-up. The card says when it runs out (the _Time to answer a player's request_ setting, 110 seconds by default), and ends by saying whether the change was applied or failed. A request open when the GC's client reloads is marked lost, and the player asks again.
 
-One mission is stored per world.
+## Missions (pp.423–440)
 
-- **Threat Level** — sum of the team's career levels ÷ 5, rounded up, with an optional −2…+2 adjustment or a fixed value for published missions. It is calculated when you press **Start mission** and stays fixed until you recalculate it.
-- **Caliber** — I–V. **Raise Caliber to …** (under More mission tools) also gives the GC pool its 2 dice (p.398).
-- **Objectives** — grade × 25 XP, counted when marked complete. Table 7.6's samples are offered when adding one. One critical objective is free; each extra is +25 XP; none is −50 XP.
-- **Antagonists** — pick an NPC actor to read its XP reward. Each NPC type counts once; special NPCs count ×4; a ‘full’ or promoted special NPC earns 300 XP per scene. An antagonist counts once it is marked as faced.
-- Each objective, antagonist and other complication has **Edit…**, which opens its dialog filled in and replaces the row in place, keeping its Done or Faced mark.
-- **Complications** — scripted dramatic scenes (first free, +100 XP each extra, −50 XP for none), time limit (+50), campaign qualities, security devices (XP from the device's Power Rating), gear restrictions (Table 7.8), exposure objectives (Table 7.7), mission bundle picks (−10 XP per Caliber, −1 per Common Item) and free-form entries. Marking one **ignored** halves it, rounded up. While the mission runs, a gear restriction takes its picks off every agent's sheet, where the player (or the GC, as the row says) records which categories lose them; for the two list restrictions, enter the allowed weapons or Mechanisms one per line and the sheet flags picks that are not on the list.
-- **XP report** — posts the base reward and each character's total: (base + 25 per awarded action die, capped at 25 × level) × the lower of career level and Threat Level. The agent sheet's **Settle mission XP** dialog is pre-filled from the record; settlement itself is unchanged.
-- **Exposure** — recording an infraction immediately lowers that agent's Reputation or Net Worth; committing it to prevent an equal or worse one costs half, rounded up.
-- **Standing** — pays Table 7.10's reward by Caliber, shifted by Table 7.5 when the Threat Level was adjusted.
-- **Starting-dice adjustments** — applies the p.61 Threat Level bonus and campaign-quality changes to each team member's current action dice, once per session. Use it after starting the session.
+Any number of missions can be planned; one is in play at a time. A mission is in one of four states:
 
-NPCs with **Follow mission TL** ticked use the active mission's Threat Level instead of their own number. Existing NPCs are unticked and unchanged.
+| State | Means | How it gets there |
+| --- | --- | --- |
+| **Planned** | Being prepared. | New mission…, Duplicate, or an import. |
+| **Active** | Being played: the Threat Level is fixed and the mission's usage period runs. | Start mission…, or Resume mission from Ended. |
+| **Ended** | The operation is over; the XP report, settling and standing are still to do. | End mission…, or Undo file. |
+| **Filed** | Done and kept. | File mission… |
 
-## Scene and GC action dice (pp.397–399, 424, 452)
+There is no pausing. An Ended mission can be resumed (Resume mission) until it is filed. To run a filed mission again, either duplicate it and start the copy, which keeps the filed one and its results, or make it Planned again in Mission details, which clears its results and keeps its plan (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
-The session pool is the existing one (players present + 2 × Caliber). **Spend dice** covers every listed use, charges the pool and rolls the right die:
+### Where a mission is kept
+
+Each mission is a journal entry in the **Missions** journal folder, which the console makes the first time it is needed. The journal holds the mission's pages:
+
+- **Mission summary**, always first. It shows the plan (and, once the mission is filed, the outcome) to GCs and cannot be edited: change the mission in the console. It has one button, which opens the console on that mission. Players never see it. If you delete it, it is put back; to remove a mission, use Delete… on its Campaign row.
+- **Briefing**, the Intel Phase's page, hidden from players until you show it.
+- A notes page for each story scene and a **GC notes** page, each made the first time you open it.
+- **After-action notes**, an empty page added when the mission is filed, for your own account of what happened.
+
+Add any other pages you like. A page you add starts hidden from players.
+
+**Showing pages to players.** Use **Show to players** on the Briefing or on a handout, from the Intel Phase's editor in Prep or its rows in Play. Foundry's own ownership controls on a page work too, for everyone or for one player. The journal entry's own ownership follows its pages and cannot be set by hand: it is listed in a player's Journal sidebar only while that player has been shown at least one page.
+
+**Linking and embedding the summary.** Drag the Mission summary page into the text of any journal page to make a link; the link is labelled with the mission's name and code. Change `@UUID` to `@Embed` in that text to show a three-line card instead: state, team, Caliber, Threat Level and the base XP. Both are for GCs; a player who follows one sees only "This page is for the GC."
+
+### Campaign view
+
+- **Missions** lists the mission in play, then the Planned ones in planned order, then closed groups for Filed and Deleted missions. Filter by season or decade, and sort by planned order or by in-world date. Drag a Planned row, or press Alt+Up or Alt+Down, to change the planned order.
+- A row's menu has Open in Prep, Edit details…, Start mission… (Planned), Duplicate, Open journal, Open maps folder, Move to top, Undo file (for the mission last filed, until the next Start) and Delete….
+- **Delete…** moves the journal to a **Deleted missions** folder, where **Restore** brings it back. Nothing is lost until you empty that folder yourself, and a mission's maps are never deleted. The mission in play, or the one last filed until the next Start, cannot be deleted.
+- **Duplicate** copies a Planned or in-play mission's plan, without any results. For a Filed mission it asks whether to run it again now (the season in force, no date, the last mission's team) or to make an exact copy of the plan as it was.
+- A Filed row says how many of its agents are still to settle.
+- **Played order and dates…**, in the Filed group's menu, puts missions filed by an older version into the order and dates they were played.
+- **Seasons**, **Agents** (the next team first) and **Organizations** follow.
+
+### New mission and Mission details
+
+**New mission…** shows the name, team, Caliber and season, each already filled in (the last mission's team and Caliber, the season in force), so a name and Enter is enough. **More details** holds the rest and stays open once you have opened it: a short code (used on map badges and made unique for you), **Copy from** another mission's plan, the in-world date, **Make a maps folder** (a folder named after the mission under Missions in the Scenes directory) and **Notes**, which go on the mission's private GC notes page, never to players (write what players read on the Intel Phase's Briefing page). The new mission opens in Prep with an Intel Phase.
+
+**Edit details…** (Prep's header menu, or the Caliber or Threat Level fact) opens the same form with more fields: the maps folder, an own year for a mission set in the past, the Threat Level adjustment or a fixed Threat Level, and a **Published** tick for a mission written for publication, which keeps its fixed figures and hides the per-story-scene XP warning. Nothing is locked once a mission has started; the form says what each change does to a mission in play. For a mission that is not in play, Mission details also has its **State** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
+
+- **Threat Level** is the team's career levels added together, divided by 5 and rounded up (p.423), with an optional adjustment of −2 to +2. It is set when the mission starts and stays fixed after that: type another in Mission details to set it by hand, or press **Recalculate Threat Level** in Prep to work it out again from the team.
+- **Caliber** runs from I to V. **Raise the Caliber…**, in Prep's Notes and More mission tools, raises it under the rules during a mission, which also gives the GC 2 dice for each step (p.398).
+
+NPCs with **Follow mission TL** ticked use the Threat Level of the mission in play instead of their own number.
+
+### Prep view
+
+Prep shows one mission: the one you last opened, else the one in play, else the first Planned one. The name in the header is a picker for any other.
+
+- **Facts**: Caliber, Threat Level, base XP and the average per story scene. The last two open the XP breakdown. As a guide, aim for about 500 base XP a story scene; over 750 in one draws a note (p.440).
+- **Readiness** lists what the plan still lacks, each note with a **Fix** button that opens the place to fix it. The notes inform and never block: a mission can be started with any of them open.
+- **Story scenes**: the Intel Phase, then the numbered story scenes. Type a title in the field under the list and press Enter to add one. A row opens its editor; its menu has Make dramatic or Make standard, Move to top and Remove. Drag a row or press Alt+Up or Alt+Down to reorder; the numbers follow.
+- **Objectives**, **Antagonists** and **Complications** list every row of the mission with its XP, wherever it is listed. Each has a quick-add line: `3 Steal the plans !` adds an objective (grade first, `!` for a critical one), `Dock guard 120` an antagonist with that XP, and `Alarm grid 50` a complication. Enter adds the row and keeps the line ready for the next. An antagonist added this way needs no NPC actor; link one later with Edit, which **Place on map…** needs.
+- **Notes and More mission tools** holds the GC notes page and the rare tools.
+- A line above the header appears when it matters: another mission is in play, this one has ended or is filed, or an agent has not settled.
+
+**The story scene editor** saves each change as you make it; it has Close and no Save. For one story scene it sets the title, standard or scripted dramatic (p.435), a style, its maps (the first is its main map), the objectives, antagonists and complications listed in it, the events held for it, the story scenes it leads to, and its notes page. A row can be listed in several story scenes.
+
+- Type `3 Steal the plans !` in the objective field and press Enter: the grade comes first and `!` marks a critical objective.
+- **Add antagonist…** picks an NPC from the world or a compendium, reads its XP from its build and lists it in this story scene. It places no token. **Place on map…** then views the story scene's main map and places the number you set, hidden.
+- **May turn up** marks a full special NPC that might appear here: the planned XP leaves that listing out.
+- The Intel Phase's editor has the Briefing and handouts in place of objectives, each with Show to players.
+- Removing a story scene, a row, a map link, a handout or an event leaves an Undo line. A story scene that has been played cannot be removed.
+
+Dropping works in the editor as well: a map links it, and an NPC opens Add antagonist with it chosen. In the Intel Phase's editor, a dropped journal entry or page becomes a handout; other story scenes refuse it. In Prep's list, dragging a story-scene row moves it.
+
+### What the mission is worth
+
+- **Objectives**: grade × 25 XP, paid only for an objective that is done, once for each played story scene it was open or done in. One critical objective is free, each further one adds 25 XP and having none costs 50 XP. An objective can be marked secondary (p.430).
+- **Antagonists**: an ordinary NPC type pays its XP once a mission, when first faced; a special NPC pays four times its XP, once; a full or promoted special NPC pays 300 XP for each story scene it is faced in (pp.441, 452).
+- **Complications placed in a story scene** (security devices by Power Rating, free-form entries): their XP for each story scene they are counted in, and half, rounded up, for one the team bypassed (p.435).
+- **Scripted dramatic story scenes**: the first is free, each further one that runs adds 100 XP, and a mission with none, or where none ran or was bypassed, loses 50 XP. One the team bypassed counts half.
+- **Mission-wide complications**: a time limit (+50), campaign qualities, gear restrictions (Table 7.8), exposure objectives (Table 7.7), mission bundle picks (−10 XP per Caliber, −1 per Common Item). Marking one **ignored** halves it, rounded up. While the mission runs, a gear restriction takes its picks off every agent's sheet, where the player (or the GC, as the row says) chooses which categories lose them; for the two list restrictions, enter the allowed weapons or Mechanisms one per line and the sheet flags picks that are not on the list.
+
+Before a mission starts, these are worked out from the plan. Once it is in play they follow what happened: each row counts for the story scenes it was counted in. Any of these figures can be set by hand; see the next section.
+
+## Setting figures and states by hand
+
+The console works the figures out by the rules, and you can change any of them. A figure you set reads "(set by GC)", with **Clear** beside it to go back to the rules; the rules' own figure stays in its tooltip ("By the rules: 1,325").
+
+| What | Where |
+| --- | --- |
+| How many story scenes a row counts for | Its row in Wrap-up's Objectives and Antagonists (**Set…**); a complication counts from the played story scenes, so correct its state there |
+| A row's XP, an objective's grade | The row, in Prep (a grade above 5 is kept, with a warning) |
+| Whether a row was done or faced | **Mark done** or **Mark faced** on its row in Wrap-up; for one story scene, Wrap-up's **Open what was at stake in…** opens the states of any played story scene |
+| The mission's base XP | The End mission dialog, and Wrap-up's step 2: click the figure, type, Enter |
+| How many story scenes were played, for a mission played with no story scenes planned | The End mission dialog |
+| Threat Level, Caliber, team, date, season | Mission details, in any state |
+
+**Marking a mission filed, or Planned again.** Mission details' **State** changes a mission that is not in play between Planned and Filed: to record a mission played before you used the console, or to plan a filed one again. It changes nothing on the agents: no XP, standing, healing or rolls, so settle anything earned by hand on their sheets. Making a mission Planned again clears its results (story scenes played, rows marked, XP figures) and keeps its plan; it asks first, and is refused while an agent still has to settle it. The mission in play only changes state through Start, End, Resume, File and Undo file.
+
+**Treat as a filed mission…**, in the Journal directory's menu of an ordinary journal entry, turns that entry into a filed mission placed last in the played order, keeping its pages as its written record. Date it and move it with **Played order and dates…** in Campaign.
+
+Per-agent XP, standing, healing and dice keep their usual GC controls on the agent's sheet and in the settle prompt.
+
+## Seasons, dates and the year
+
+A **season** groups linked missions and holds their season qualities. Every world has at least one, and every mission belongs to one. The **season in force** is the one whose qualities apply now. It changes only when you tick the season row in a Start dialog, press **Switch…** in Prep, or edit that season; Switch… lists the qualities added and removed before you confirm, and leaves an Undo note.
+
+A season with the Historical quality has a **Historical year**: one fixed year, or "each mission's date". A fixed-year season can also be **played as a flashback**, for a prequel season set before the present of your campaign.
+
+A mission's **in-world date** is a year, month, day and hour, all optional. Its **own year** (in Mission details) is for a whole mission set in the past or sent back in time.
+
+- **Prices and gear follow the mission's year**: its own year if it has one, else its season's Historical year, and a season set to each mission's date uses the mission's date. Without Historical, money is never converted (p.407).
+- **Start moves the game clock forward to the mission's date** and never back unless you choose that. A mission dated behind the clock is re-dated to the clock by default. A flashback mission leaves the clock where it is.
+- A **flashback story scene** (a style in its editor, with its own year) leaves the clock alone; prices and gear follow its year while it is played.
+
+Dates use the real calendar, so weekdays and leap years are those of the year shown.
+
+## Maps and the Scenes directory
+
+Maps stay ordinary Foundry Scenes. A mission only links to them.
+
+- **Link a map** by dropping it on a story-scene row in Prep, from the editor's **Add a map…**, or from the map's menu in the Scenes directory (**Link this map to a story scene…**). Linking moves nothing. One map can serve several story scenes and several missions.
+- Prep lists maps that sit in the mission's maps folder and are in no story scene, each with **Link**.
+- In the Scenes directory, a linked map carries a badge with the mission's code and the story scene's number ("CL 2", "Intel", "CL extra"), and "now" on the main map of the story scene being played. The map's menu adds Unlink, **Missions using this map…** and, for the mission in play, **Go to Cellar (3) here…**, which opens Next story scene with that story scene chosen.
+- An NPC's menu in the Actors directory has **Missions using this NPC**.
+- When you activate a map that another story scene of the mission in play lists, Play offers "This map is Cellar (3)" with **Go there** and **Not now**. Nothing changes until you choose.
+- Filing offers to move the mission's maps folder into **Missions › Filed**. A map that another mission still uses, or that a season links into each new Intel Phase, goes to **Shared maps** instead, and the dialog says why.
+
+## Running a session
+
+### Start mission
+
+**Start mission…** opens a preview of everything Start will do. Nothing changes until you confirm. The preview names the mission, its date, Caliber, season and team, then lists:
+
+- **Check** lines when something looks unintended: this is not the next planned mission, or the clock would go back. **Note** lines mark a season change or a clock jump of a year or more.
+- Agents who have **not settled** an earlier filed mission, each with **Settle…** and **Won't settle**.
+- Ticks for switching the season in force, setting the clock, activating the first map and running a dramatic first story scene.
+- Up to three Readiness notes.
+- **Start will**: the new mission usage period (once-per-mission uses come back); the liquidation check (p.440) for each targeted agent; injury healing from downtime (p.332), one step for the mission plus one for each full month since the agent last played, with agents off the team healing by their months alone; and the GC action dice resized if they were set up for another Caliber (p.397).
+
+An agent whose standing is below −20 Reputation or −$1,000,000 Net Worth is targeted for the liquidation check. An agent below 0 is marked burned on the sheet and in the Agents list, and cannot allocate reserves, make Requests or Gear checks.
+
+**Start cannot be undone**, because it rolls dice everyone sees. So the confirm is deliberate: press Ctrl+Enter (⌘+Enter on macOS), click the Start button, or Tab to that button and press Enter. A plain Enter anywhere else only reminds you of this.
+
+- **Started too early?** There is nothing to do. The mission is in play and Prep still edits it.
+- **Started the wrong mission?** A wrong start still counts as a start: end that mission and file it, then start the one you meant. Since nobody earned anything, untick **Post the XP report** in the End dialog, mark each agent **Won't settle** in Wrap-up, and award no standing. Start's Undo notes in chat take back its healing, liquidation count and starting dice. The clock and the season it moved are put right in the next Start dialog (choose "Set the clock back" where it is offered, and tick the season row if it is unticked) or by hand: **Set the date…** under Play's Game clock and Reference, and **Switch…** in Prep.
+- **Another mission still in play?** Start offers **Go to Wrap-up** instead and remembers the mission you wanted: the File button then reads "File and start Paper Moon".
+
+### Begin session
+
+**Begin session…** starts the session's usage period, sets up the GC action dice from the player characters present and the Caliber (p.397), and applies each agent's starting-dice adjustments (the p.61 Threat Level bonus and campaign-quality changes), once a session. It can be pressed before or after Start: whichever comes second adds only what the first could not. With no mission started yet it asks which Caliber to size the dice for.
+
+On an open NPC card the GC gets **GC boost** and **Activate threat… (GC dice)**, paid from the GC action dice.
+
+### Play between fights
+
+The panel at the top of Play is the story scene being played:
+
+- **Map**: its main map, with **Activate for players**. **On the map** counts the tokens there; **Not placed** names listed NPCs with no token yet, with **Place on map…**.
+- **At stake here**: each objective, complication and NPC listed in this story scene, with its state as a row of choices. The first choice is where a row starts, so most rows need no press.
+
+  | Row | States |
+  | --- | --- |
+  | Objective | Open, Done, Not here |
+  | Complication | Counted, Overcome, Bypassed (half), Not here |
+  | Full or promoted special NPC (pays for each story scene) | Not faced, Faced here |
+  | Any other NPC: an ordinary type, or a special NPC that is not full | Not faced, Faced (pays once a mission) |
+
+  A fight marks its listed NPCs as faced by itself. **All at stake** lists every row of the mission; **Count here** counts a row in this story scene that the plan did not list here.
+- **Events held here**, each with **Spend…** at its cost in GC action dice (p.399).
+- **Add what happened here**, for something the plan did not have: pick Objective, NPC or Complication and type `3 Saved the defector` or `Kray 300`. Enter adds the row, lists it in this story scene and marks it done, faced or overcome.
+- During the **Intel Phase** the panel shows the Briefing and handouts with Show to players, and reminds you that mission gear is picked now.
+
+Below the panel: **Next story scene** with **Choose…**, **Ask for a check**, **Directed check** and **Add NPC to map**; then Combat, GC action dice, Dramatic Conflicts, and Game clock and Reference.
+
+**Next story scene** (Alt+Shift+N) acts at once with its usual choices: what the panel shows as counted, the next planned story scene (or a new extra one, "Extra story scene 1", when none is left), dramatic as planned, its map activated, the clock unmoved. One Undo note in chat takes it back. **Choose…** beside it, the map menu's Go to … here… and Play's map offer open the dialog instead:
+
+- **Count it toward the mission** is ticked; untick it for a brief transition the table did not play out. Under it, **Counted in it** lists what this story scene pays for; untick anything that did not happen here.
+- **Next**: the next planned story scene, any other unplayed one, or **An extra story scene** with a title. A story scene you skip stays in the plan and earns nothing unless it is played later.
+- Ticks to run a planned dramatic story scene as planned, to activate its map for players and to move the clock on.
+- Confirming brings back once-per-story-scene uses, clears standard NPCs' damage and ends a dramatic state. One Undo note in chat takes all of it back.
+- **What happened (optional)**: one line of your own about the story scene, also on Play's panel. It is kept with the story scene.
+
+It is not offered during a fight. Stopping for the night needs no press: the story scene stays as it is until the next session.
+
+With no mission in play, sessions, checks and fights still work; Play only lacks the story scene panel.
+
+### End mission and Wrap-up
+
+**End mission…** is for the end of the operation, not the end of a session. It closes the last story scene as Next story scene does, asks for each scripted dramatic story scene that did not run whether the team bypassed it or it did not come up (p.435), lists rows that were counted less often than planned, offers the ignored ticks for mission-wide complications and records the end date. Then it shows the **base XP**, which you can set by hand, and two ticks: **Post the XP report** (ticked) and **File it now** (unticked; the console remembers your choice). With both ticked, one confirm ends the mission, posts the report and files it; anything still open stays in Wrap-up.
+
+Wrap-up then numbers the closing steps. None of them blocks the next.
+
+1. **End mission.** **Resume mission** reopens the mission with nothing changed.
+2. **Post XP report** posts the base XP and each character's total: (base + 25 per awarded action die, capped at 25 × level) × the lower of career level and Threat Level. The base XP figure here can be set by hand. The report card has a **Settle (name)'s XP** button for each agent, which that agent's player or a GC can press; a card posted before the mission's results changed says it is out of date and sends you to Wrap-up.
+3. **Settle XP**, for each agent: **Settle…** here, the report card, or the player's own sheet. **Won't settle** is for an agent who was killed, retired or rewarded by hand; it leaves an Undo note. When the figures change after an agent settled, the row shows both and offers **Settle again…** or **Leave it**.
+4. **Record exposure…**: an infraction lowers that agent's Reputation or Net Worth at once; committing it to prevent an equal or worse one costs half, rounded up.
+5. **Award standing…** pays Table 7.10's reward by Caliber, shifted by Table 7.5 when the Threat Level was adjusted.
+6. **File mission…** keeps the mission as a filed one, adds the After-action notes page, and offers to move the maps folder into Filed and to hide the pages you showed to players. Steps still open are listed with their buttons; Wrap-up keeps them until the next Start.
+
+The base XP is worked out when the mission ends and can still be changed in Wrap-up until the mission is filed. Changing a filed mission in Prep later does not change XP or standing already paid.
+
+**Undo file** returns the mission last filed to Ended, until the next Start.
+
+**Settling late.** An agent who has not settled when the next mission starts can still settle afterwards, with the filed mission's own figures: from that mission's line in Prep, from the next Start dialog, or from its Campaign row, which shows how many are still to settle. The mission now in play is settled separately.
+
+## Sharing and reusing missions
+
+- **A similar mission**: Duplicate on its Campaign row, or Copy from in New mission.
+- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. An imported mission always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
+- **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy, except that a filed mission the world no longer has returns as filed.
+- **An older journal**: **Treat as a filed mission…** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
+
+## With more than one GC
+
+Changes to missions are made by one GC's console at a time, the **lead GC** (Foundry's active GM); the other GCs' consoles pass their changes to it. If the lead's console does not answer, yours says so and offers to apply the change itself. If a step is interrupted, by a closed browser for instance, the lead's console finishes it the next time it loads; a step that keeps failing is shown with **Try again** and a way to skip it.
+
+## GC action dice and dramatic story scenes (pp.397–399, 424, 452)
+
+The GC action dice for a session are the player characters present + 2 × Caliber. **Spend dice** covers every listed use, charges the pool and rolls the right die:
 
 - d4, or d6 for a minion, d8 for a henchman, d10 for a mastermind; each story-critical grade raises it one type, to d12 at most.
-- Boosting a DC uses a d12, once per DC (three times in a dramatic scene).
+- Boosting a DC uses a d12, once per DC (three times in a dramatic story scene).
 - A standard NPC's threats cannot be activated without *treacherous* (attacks) or *prodigy* (skills).
-- Promote a standard NPC (2 dice), save a special NPC (4; 3 for a henchman, 2 for a mastermind; never from death in a dramatic scene), add a campaign quality (its listed cost), prompt a dramatic scene (4), prompt an event (1–4, one less with a trigger).
+- Promote a standard NPC (2 dice), save a special NPC (4; 3 for a henchman, 2 for a mastermind; never from death in a dramatic story scene), add a campaign quality (its listed cost), prompt a dramatic story scene (4), prompt an event (1–4, one less with a trigger).
 
-A **dramatic scene** lasts until the next scene starts. While it lasts, GC dice explode on a natural 1 as well as the maximum, the extra spends appear, and **Double opponents' Initiative** doubles each non-player Count once, to at most 50.
+A story scene is **dramatic** either because the plan scripted it so and you ran it as planned (ticked at Start or in Next story scene), or because you paid for it with GC action dice (**Make it dramatic** in Next story scene, or Spend dice); only the scripted kind counts toward the mission's XP. The dramatic state lasts until the next story scene starts. While it lasts, GC dice explode on a natural 1 as well as the maximum, the extra spends appear, and **Double opponents' Initiative** doubles each non-player Count once, to at most 50.
 
 ## Combat (pp.323–324)
 
@@ -120,6 +323,8 @@ These shortcuts are listed under Configure Controls, where each can be changed o
 | Alt+N     | Next turn                                          | GC  |
 | Alt+P     | Previous turn                                      | GC  |
 | Alt+G     | Open the GC Console (as a window, by default)      | GC  |
+| Alt+Shift+N | Next story scene, for the mission in play (not during a fight) | GC  |
+| Ctrl+F    | Find, while the console has the keyboard           | GC  |
 | Alt+S     | Open the sheet of the combatant whose turn it is   | GC  |
 | Alt+E     | End my turn: ends the turn while the acting combatant is yours (a GC ends the current turn) | All |
 | Alt+C     | Open the sheet of the character you play (the one chosen in User Configuration, else the only agent you own) | All |
@@ -132,10 +337,12 @@ These shortcuts are listed under Configure Controls, where each can be changed o
 A button clicked with the mouse lets go of the focus, so the shortcuts keep working after a click. Alt+S follows the
 turn: the sheet it opened last closes when it opens the next one.
 
-On Linux and Windows some browsers use Alt with a digit to switch tabs. If Alt+1 or Alt+2 changes the tab instead,
-rebind them under Configure Controls (the button sits in the console's Reference section).
+Four more GC shortcuts, one to open the console on each of its views (Campaign, Prep, Play, Wrap-up), are listed under Configure Controls with no key set; give them keys there if you want them.
 
-Every control is also reachable with Tab; Enter submits a dialog and Esc cancels it.
+On Linux and Windows some browsers use Alt with a digit to switch tabs. If Alt+1 or Alt+2 changes the tab instead,
+rebind them under Configure Controls (the button sits under Play's Game clock and Reference).
+
+Every control is also reachable with Tab; Enter submits a dialog and Esc cancels it. The Start mission dialog alone needs Ctrl+Enter (⌘+Enter on macOS), a click, or Enter on its focused Start button.
 
 ### What a hit did
 
@@ -152,9 +359,15 @@ back the GC dice, and frees the damage card to be applied again. If a number has
 vitality and wounds then get back the amount the step took, counted from where they stand now. A GC boost or a
 critical bought from a card changes the card itself and leaves no Undo note.
 
+The console's mission steps follow one rule. A removal or a reorder (a story scene, a row, a map link, a deleted
+mission) leaves an Undo line or note, and so do Next story scene, Won't settle and a season switch. Ticks, state
+choices and field edits leave none: change them back. End mission has Resume mission, and File mission has Undo file
+until the next Start. Start mission is never undone as a whole; its two Undo notes take back the liquidation counts
+and the healing and downtime (a healing time already rolled stands), and the starting-dice adjustment keeps its own.
+
 ## Standard NPC damage (pp.331–332, 452)
 
-Standard NPCs and animals have a Damage section under their weapons. **Roll Damage save…** rolls against DC 10 + half of all damage taken this scene. A failure kills (lethal) or knocks out (subdual, stress); blast damage adds a failed save per 10 points missed; each die spent activating a critical hit is an automatic failure; each *tough* grade ignores one failed save per scene. Accumulated damage clears when a save fails or a new scene starts. The **save adjustment** field holds the +1 per wound / per 2 vitality conversion.
+Standard NPCs and animals have a Damage section under their weapons. **Roll Damage save…** rolls against DC 10 + half of all damage taken this story scene. A failure kills (lethal) or knocks out (subdual, stress); blast damage adds a failed save per 10 points missed; each die spent activating a critical hit is an automatic failure; each *tough* grade ignores one failed save per story scene. Accumulated damage clears when a save fails or the next story scene starts. The **save adjustment** field holds the +1 per wound / per 2 vitality conversion.
 
 The sheet also has an NPC **skill check** (the higher of Competence and the skilled bonus, which also sets the result cap) and **Disposition**.
 
@@ -168,9 +381,9 @@ All seven types are supported with their printed Strategies, requirements, modif
 
 ## Campaign qualities (pp.405–408)
 
-All 60 qualities are listed with XP modifier and action die cost. Season qualities apply to every mission; mission qualities are scripted (XP applies) or bought with action dice (no XP).
+All 60 qualities are listed with XP modifier and action die cost. Season qualities are set on the season (Campaign view, Seasons) and apply to every mission while that season is in force; mission qualities are scripted (XP applies) or bought with action dice (no XP).
 
-The qualities in force change the rolls themselves: threat and attack modifiers (Violent, Subtle), Triumph thresholds (the Spectacle qualities), range and blast increments (Gunmen), critical injury bands and costs (Bloodbath and its kin), stress (Tense, Mellow), falling damage (Wire-Fu), the skill caps (Omni-Competent), surprise and persuasion modifiers (Paranoid), error ranges (Comedy of Errors), action dice (Spirited), Lead Advantage and challenge counts (Speed-Frame, Thriller) and the honor exposure penalty (Virtuous, Corrupt). Season qualities that change characters reach the sheets too: the growth schedules (Fast and Slow Attributes, Feats, Interests, Proficiencies and Growth), Small Screen's 32 points, Fragile's fixed vitality, Jack-of-All-Trades, the tree qualities (a feat from that tree may fill another tree's choice), and Big Budget's +4 Wealth. Big Budget and Shoe-String Budget move the Caliber a mission gear pick or Request may reach. Under Historical, money follows Table 7.4 for the year the game clock shows (×0.1 in the 1950s up to ×0.6 in the 1980s): Net Worth awards, Net Worth request costs and Spending Cash. Gear newer than that year stays in the gear browser as a gadget one Caliber up, and mission picks and Requests are checked at that Caliber; an item that would pass Caliber V cannot be had. Play qualities with effects of their own are applied as well: Bottomless Clip stops counting shots in weapons of 5 or more, Omni-Competent halves skill penalties, Comedy of Errors caps skill error activation at 2 dice and slows take 10, Common Spectacle's Triumph share goes into mission XP (with the Crossroads share), and Gladiators sets CQB Range to 20 ft. and gives +1 Defense against ranged attacks per Melee or Unarmed Combat feat, NPCs included. Catch Phrase adds a reminder to threat cards. Feat Purchase puts a **Buy a feat** button on the feats pane (1,000 XP per career level, never below the level's minimum), Modular trades feats for attribute points at 2 each, Soap allows one more Subplot, and Routine turns off Crossroads Titles. The Campaign qualities section lists each change in force.
+The qualities in force change the rolls themselves: threat and attack modifiers (Violent, Subtle), Triumph thresholds (the Spectacle qualities), range and blast increments (Gunmen), critical injury bands and costs (Bloodbath and its kin), stress (Tense, Mellow), falling damage (Wire-Fu), the skill caps (Omni-Competent), surprise and persuasion modifiers (Paranoid), error ranges (Comedy of Errors), action dice (Spirited), Lead Advantage and challenge counts (Speed-Frame, Thriller) and the honor exposure penalty (Virtuous, Corrupt). Season qualities that change characters reach the sheets too: the growth schedules (Fast and Slow Attributes, Feats, Interests, Proficiencies and Growth), Small Screen's 32 points, Fragile's fixed vitality, Jack-of-All-Trades, the tree qualities (a feat from that tree may fill another tree's choice), and Big Budget's +4 Wealth. Big Budget and Shoe-String Budget move the Caliber a mission gear pick or Request may reach. Under Historical, money follows Table 7.4 for the mission's year (×0.1 in the 1950s up to ×0.6 in the 1980s; see Seasons, dates and the year): Net Worth awards, Net Worth request costs and Spending Cash. Gear newer than that year stays in the gear browser as a gadget one Caliber up, and mission picks and Requests are checked at that Caliber; an item that would pass Caliber V cannot be had. Play qualities with effects of their own are applied as well: Bottomless Clip stops counting shots in weapons of 5 or more, Omni-Competent halves skill penalties, Comedy of Errors caps skill error activation at 2 dice and slows take 10, Common Spectacle's Triumph share goes into mission XP (with the Crossroads share), and Gladiators sets CQB Range to 20 ft. and gives +1 Defense against ranged attacks per Melee or Unarmed Combat feat, NPCs included. Catch Phrase adds a reminder to threat cards. Feat Purchase puts a **Buy a feat** button on the feats pane (1,000 XP per career level, never below the level's minimum), Modular trades feats for attribute points at 2 each, Soap allows one more Subplot, and Routine turns off Crossroads Titles. The Campaign qualities section lists each change in force.
 
 ## Organizations (pp.389–395)
 
@@ -184,9 +397,9 @@ Security devices at any Power Rating with sensor and trap rolls (Table 7.9), haz
 
 - Strategy choices are entered by the GC; players tell the GC their choice privately. Opposed checks are rolled on the sheets and the totals typed in.
 - Advantage effects other than Lead, Swap, Victory and Halt are reported, not applied.
-- Campaign qualities that need a ruling at the table (a DC the GC calls aloud, which side a scene favors, Black & White's sides, a Revolving Door return) appear as card notes or in the Campaign qualities section.
+- Campaign qualities that need a ruling at the table (a DC the GC calls aloud, which side a story scene favors, Black & White's sides, a Revolving Door return) appear as card notes or in the Campaign qualities section.
 - Organization goal dice and turning-point morale are listed on the summary card; the GC grants them.
-- Initiative boosts for the dramatic-scene spend change the Count; Defense and DC boosts are reported for the GC to apply.
+- Initiative boosts for the dramatic story scene spend change the Count; Defense and DC boosts are reported for the GC to apply.
 - Some printed cells are garbled or inconsistent in the source text; each is listed under `anomalies` in `src/data/gc-tables.json` and `src/data/conflicts.json` and kept as printed.
 
 Where the data lives and how it is tested: [maintaining-gc-data.md](maintaining-gc-data.md).
