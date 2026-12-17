@@ -1113,7 +1113,9 @@ export function liveLine(fight = game.combat, requests = 0) {
         : ""
       : waiting.length
         ? loc`Still to roll Initiative: ${waiting.map(c => c.name).join(", ")}.`
-        : loc`Every combatant has an Initiative Count.`;
+        : fight.turns?.length
+          ? loc`Every combatant has an Initiative Count.`
+          : "";
   const asking =
     requests === 1 ? loc`1 player request waiting.` : requests ? loc`${requests} player requests waiting.` : "";
   return [turnLine, asking].filter(Boolean).join(" ");

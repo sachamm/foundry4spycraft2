@@ -3931,6 +3931,14 @@ test("a console tool that needs only its own press can go to the hotbar and be r
     await runConsoleTool("spendDice");
     // Run detached: the tool need not have a button in the view on screen.
     assert.deepEqual(ran, [["function", "spendDice", { detached: true }]]);
+    // A kept tool a view wraps runs as the view registered it, like its button.
+    const { consoleAction, registerConsoleActions } = await import("../module/apps/gc/missions/console/registry.mjs");
+    if (!consoleAction("dramaticOn")) registerConsoleActions("hotbar-test", { dramaticOn: async () => "wrapped" });
+    const wrapped = consoleAction("dramaticOn");
+    let used = null;
+    ui.gc = { runAction: async handler => (used = handler) };
+    await runConsoleTool("dramaticOn");
+    assert.equal(used, wrapped);
   } finally {
     ui.notifications.warn = keepWarn;
     ui.gc = keepGC;
@@ -3946,6 +3954,8 @@ test("the new console's live line says who is still to roll Initiative, then who
   ];
   assert.equal(liveLine({ started: false, turns }), "Still to roll Initiative: Ana, Guard.");
   assert.equal(liveLine({ started: false, turns: [turns[3]] }), "Every combatant has an Initiative Count.");
+  // An encounter with nobody in it yet says nothing about Initiative.
+  assert.equal(liveLine({ started: false, turns: [] }), "");
   assert.equal(liveLine({ started: true, round: 1, combatant: { name: "Ana" }, turns }), "Round 1: Ana's turn.");
   assert.equal(liveLine(null), "");
   assert.equal(liveLine(null, 1), "1 player request waiting.");

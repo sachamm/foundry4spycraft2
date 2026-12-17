@@ -6,6 +6,7 @@
  * `runAction` runs one at a time, shows a refusal as a notice and redraws afterwards.
  */
 import { requestSkillCheck } from "./request-check.mjs";
+import { consoleAction } from "./missions/console/registry.mjs";
 import { startDirectedCheck } from "../directed-checks.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { manageGCDice } from "../../services/gc-dice.mjs";
@@ -314,7 +315,9 @@ export function wireHotbarTools(root) {
  */
 export async function runConsoleTool(action) {
   if (!game.user?.isGM) return refuse(loc`The GC Console is for the Game Control.`);
-  const handler = Object.hasOwn(CONSOLE_ACTIONS, action) ? CONSOLE_ACTIONS[action] : null;
+  // Only a kept tool, but as the view registered it: Play wraps some (Scripted dramatic scene marks the planned
+  // dramatic story scene as run), and a macro must do what the button does.
+  const handler = Object.hasOwn(CONSOLE_ACTIONS, action) ? (consoleAction(action) ?? CONSOLE_ACTIONS[action]) : null;
   if (typeof handler !== "function")
     return refuse(loc`The GC Console has no tool called ${action}; the mission tools are in the console's views now.`);
   const target = globalThis.document?.createElement?.("button") ?? {
