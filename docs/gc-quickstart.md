@@ -34,8 +34,8 @@ back.
 Before the guide, make the agents: each player creates an agent actor and follows the setup list on its sheet. The
 Sample Agents compendium has finished characters if you want to start at once.
 
-1. **Create a mission.** Press **New mission…**, type a name and press Enter. The team, Caliber and season are
-   filled in for you; tick the agents who are going. The date, a code and the rest wait under **More details**. The
+1. **Create a mission.** Press **New mission…** and type a name. The Caliber and season are filled in for you;
+   tick the agents who are going, then press Enter. The date, a code and the rest wait under **More details**. The
    mission opens in Prep with an **Intel Phase** (the briefing) already in its plan.
 2. **Add two story scenes; make one dramatic.** Type a title in the field under the story-scene list and press Enter,
    then the next. **Make dramatic** is in a row's menu. A mission wants at least two story scenes after the Intel

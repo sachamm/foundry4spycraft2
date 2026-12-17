@@ -56,7 +56,7 @@ Any number of missions can be planned; one is in play at a time. A mission is in
 | **Ended** | The operation is over; the XP report, settling and standing are still to do. | End mission…, or Undo file. |
 | **Filed** | Done and kept. | File mission… |
 
-There is no pausing and no reopening. To run a filed mission again, duplicate it and start the copy.
+There is no pausing. An Ended mission can be resumed (Resume mission) until it is filed. To run a filed mission again, either duplicate it and start the copy, which keeps the filed one and its results, or make it Planned again in Mission details, which clears its results and keeps its plan (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
 ### Where a mission is kept
 
@@ -186,7 +186,7 @@ An agent whose standing is below −20 Reputation or −$1,000,000 Net Worth is 
 **Start cannot be undone**, because it rolls dice everyone sees. So the confirm is deliberate: press Ctrl+Enter (⌘+Enter on macOS), click the Start button, or Tab to that button and press Enter. A plain Enter anywhere else only reminds you of this.
 
 - **Started too early?** There is nothing to do. The mission is in play and Prep still edits it.
-- **Started the wrong mission?** A wrong start still counts as a start: end that mission and file it like any other, then start the one you meant. Start's Undo notes in chat take back its healing, liquidation count and starting dice. The clock and the season it moved are put right in the next Start dialog (choose "Set the clock back" where it is offered, and tick the season row if it is unticked) or by hand: **Set the date…** under Play's Game clock and Reference, and **Switch…** in Prep.
+- **Started the wrong mission?** A wrong start still counts as a start: end that mission and file it, then start the one you meant. Since nobody earned anything, untick **Post the XP report** in the End dialog, mark each agent **Won't settle** in Wrap-up, and award no standing. Start's Undo notes in chat take back its healing, liquidation count and starting dice. The clock and the season it moved are put right in the next Start dialog (choose "Set the clock back" where it is offered, and tick the season row if it is unticked) or by hand: **Set the date…** under Play's Game clock and Reference, and **Switch…** in Prep.
 - **Another mission still in play?** Start offers **Go to Wrap-up** instead and remembers the mission you wanted: the File button then reads "File and start Paper Moon".
 
 ### Begin session
