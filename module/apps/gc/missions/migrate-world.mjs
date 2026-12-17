@@ -15,7 +15,7 @@
  */
 import { loc } from "../../../i18n.mjs";
 import { missionsMigrationNotice, missionsMigrationPlan } from "./migrate.mjs";
-import { ensureOptions, ensureOwnership, ownershipRepairs, playerIds } from "./ownership.mjs";
+import { ensureOptions, ensureOwnership, inheritingPageChanges, ownershipRepairs, playerIds } from "./ownership.mjs";
 import { ensureMissionPages } from "./summary-page/ensure.mjs";
 import { clockDate } from "./dates.mjs";
 
@@ -138,6 +138,16 @@ export async function migrateMissions() {
       const entry = game.journal?.get(id);
       if (entry) await ensureOwnership(entry, { inherit: "entry" });
     }
+    // A module may cancel the page updates without an error: no record goes on while a page still inherits.
+    mustExist(
+      "page ownership",
+      plan.ownership
+        .map(({ id }) => id)
+        .filter(id => {
+          const entry = game.journal?.get(id);
+          return entry && inheritingPageChanges(entry).length > 0;
+        })
+    );
     // The record is meant: the copy hook leaves it as it is (copies.mjs). The journal writes carry the system's
     // own mark, so neither the summary hooks nor the ownership hooks act on them while the migration runs.
     if (plan.journals.create.length)

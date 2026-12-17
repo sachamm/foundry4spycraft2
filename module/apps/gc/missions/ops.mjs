@@ -142,7 +142,11 @@ const world = {
   userActive: id => game.users?.get(id)?.active === true,
   userIsGM: id => game.users?.get(id)?.isGM === true,
   serverTime: () => game.time.serverTime,
-  migrating: worldMigrating,
+  // Also while the missions migration is unfinished (it failed, or a run stopped part way): reconciliation would
+  // otherwise adopt the old `mission` setting into a second journal before the next load hands it over.
+  migrating() {
+    return worldMigrating() || ["running", "failed"].includes(this.getSetting("missionsMigration"));
+  },
   getSetting(key) {
     try {
       return clone(game.settings.get(SYSTEM, key));

@@ -61,6 +61,7 @@ function installWorld({
       async updateEmbeddedDocuments(type, changes, options) {
         calls.order.push(["pages", doc.id]);
         calls.pageUpdates.push({ journal: doc.id, changes, options });
+        if (world.cancel === "pages") return;
         for (const { _id, ...change } of changes)
           merge(
             doc.pages.find(page => page.id === _id),
@@ -70,7 +71,7 @@ function installWorld({
     };
     return doc;
   };
-  const world = { failSet };
+  const world = { failSet, cancel };
   const journal = collection(entries.map(entryDoc));
   globalThis.game = {
     user: { isGM: true },
@@ -296,4 +297,27 @@ test("journals an earlier failed run wrote get their summary when the run is rep
     [made]
   );
   assert.equal(stored.missionsMigration, "done");
+});
+
+test("a cancelled page ownership update fails the run before the old record becomes a mission", async () => {
+  const { stored, calls, journal } = installWorld({
+    settings: { campaign: { qualities: [] }, seasons: {} },
+    folders: [recordsFolder],
+    entries: [
+      {
+        _id: "old",
+        name: "Night Ferry",
+        folder: "rec",
+        createdTime: 5,
+        ownership: { default: 2 },
+        pages: [{ id: "p1", name: "Debrief", type: "text", ownership: { default: -1 } }]
+      }
+    ],
+    cancel: "pages"
+  });
+  await assert.rejects(migrateMissions(), /page ownership not written: old/);
+  // The journal is no mission yet, so nothing can hide the inheriting page; the next load tries again.
+  assert.equal(journal.get("old").flags.spycraft2, undefined);
+  assert.deepEqual(calls.updates, []);
+  assert.equal(stored.missionsMigration, "failed");
 });
