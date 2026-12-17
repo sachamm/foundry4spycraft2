@@ -17,7 +17,12 @@ import {
   startRecord,
   startSkips
 } from "../module/apps/gc/missions/plans/start.mjs";
-import { beginSessionPlan, gcDiceTotal, timeOfDay } from "../module/apps/gc/missions/plans/start-session.mjs";
+import {
+  beginSessionPlan,
+  gcDiceTotal,
+  presentOf,
+  timeOfDay
+} from "../module/apps/gc/missions/plans/start-session.mjs";
 import {
   startChoices,
   startDialogHtml,
@@ -904,4 +909,14 @@ test("only a number or digits are a typed GC dice figure; true, [] or blanks kee
   assert.equal(startSkips({ gcDice: " 9 " }).gcDiceValue, 9);
   for (const gcDice of [[7], "1e2", "0x10", true]) assert.equal("gcDice" in startChoices({ gcDice }), false);
   assert.equal(startChoices({ gcDice: "12" }).gcDice, 12);
+});
+
+test("Begin session reads the count present one way for the live total and the save: a blank keeps the suggestion", () => {
+  assert.equal(presentOf("", 4), 4);
+  assert.equal(presentOf("  ", 4), 4);
+  assert.equal(presentOf(undefined, 4), 4);
+  assert.equal(presentOf("0", 4), 0);
+  assert.equal(presentOf("3", 4), 3);
+  assert.equal(presentOf("-2", 4), 0);
+  assert.equal(gcDiceTotal(presentOf("", 4), 2, 4), gcDiceTotal(4, 2, 4));
 });

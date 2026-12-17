@@ -82,3 +82,10 @@ export function beginSessionPlan({
       };
   return { lines, caliber, present: Math.max(1, team), again, offset };
 }
+
+/** How many are present, as typed: a blank keeps the suggestion, anything else is a whole number from 0. The
+ * live total and the save read it the same way, so the pool made is the one the GC saw. */
+export const presentOf = (typed, suggested) => {
+  const text = String(typed ?? "").trim();
+  return text === "" ? suggested : Math.max(0, Math.trunc(Number(text)) || 0);
+};

@@ -27,7 +27,7 @@ import { teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { owedSettlementHandlers, startPreview } from "../../plans/start-host.mjs";
-import { beginSessionPlan, gcDiceTotal } from "../../plans/start-session.mjs";
+import { beginSessionPlan, gcDiceTotal, presentOf } from "../../plans/start-session.mjs";
 import { byPlannedOrder, caliberLabel } from "../../plans/start.mjs";
 import { missionState } from "../../record.mjs";
 import { consoleAction, registerConsoleActions } from "../registry.mjs";
@@ -252,7 +252,7 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
         total = root?.querySelector?.("[data-gc-dice-total]");
       // The total follows what is typed, so the GC sees the pool before beginning.
       const follow = () => {
-        const present = Math.max(0, Math.trunc(Number(root.querySelector('[name="present"]')?.value)) || 0),
+        const present = presentOf(root.querySelector('[name="present"]')?.value, plan.present),
           caliber = Number(root.querySelector('[name="caliber"]')?.value) || plan.caliber.value;
         if (total) total.textContent = gcDiceTotal(present, caliber, team.length);
       };
@@ -273,8 +273,7 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     return openBeginSession(app);
   }
   // The GC's count stands, none included (a rule warns, never refuses: plan v18 19); a blank keeps the suggestion.
-  const typed = String(input.present ?? "").trim(),
-    present = typed === "" ? plan.present : Math.max(0, Math.trunc(Number(typed)) || 0),
+  const present = presentOf(input.present, plan.present),
     caliber = plan.caliber.choose
       ? Math.min(5, Math.max(1, Math.trunc(Number(input.caliber)) || 1))
       : plan.caliber.value;
