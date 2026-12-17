@@ -23,7 +23,7 @@ function installWorld({
   cancel = null
 } = {}) {
   const stored = { missionsMigration: "", missionsNext: true, ...structuredClone(settings) },
-    calls = { creates: [], updates: [], folders: [], pages: [], sets: [], notices: [] };
+    calls = { creates: [], updates: [], folders: [], pages: [], pageUpdates: [], order: [], sets: [], notices: [] };
   const collection = list =>
     Object.assign(list, { get: id => list.find(item => item.id === id), find: list.find.bind(list) });
   const folderDocs = collection(
@@ -57,7 +57,15 @@ function installWorld({
         );
       },
       async deleteEmbeddedDocuments() {},
-      async updateEmbeddedDocuments() {}
+      async updateEmbeddedDocuments(type, changes, options) {
+        calls.order.push(["pages", doc.id]);
+        calls.pageUpdates.push({ journal: doc.id, changes, options });
+        for (const { _id, ...change } of changes)
+          merge(
+            doc.pages.find(page => page.id === _id),
+            change
+          );
+      }
     };
     return doc;
   };
@@ -106,6 +114,7 @@ function installWorld({
       },
       updateDocuments: async (data, options) => {
         calls.updates.push({ data, options });
+        calls.order.push(["journals", ...data.map(entry => entry._id)]);
         for (const { _id, ...change } of data) if (cancel !== "update") merge(journal.get(_id), change);
       }
     }
@@ -239,3 +248,28 @@ for (const cancel of ["create", "update"])
       ["missionsMigration", "missionsMigration"]
     );
   });
+
+test("pages players read through an old record keep their readers, before the record goes on the journal", async () => {
+  const { calls, journal } = installWorld({
+    settings: { campaign: { qualities: [] }, seasons: {} },
+    folders: [recordsFolder],
+    entries: [
+      {
+        _id: "old",
+        name: "Night Ferry",
+        folder: "rec",
+        createdTime: 5,
+        ownership: { default: 2 },
+        pages: [{ id: "p1", name: "Debrief", type: "text", ownership: { default: -1 } }]
+      }
+    ]
+  });
+  await migrateMissions();
+  // The page takes the journal's Observer level as its own, and that is written before the journal's record.
+  assert.equal(journal.get("old").pages.find(page => page.id === "p1").ownership.default, 2);
+  assert.deepEqual(calls.order.slice(0, 2), [
+    ["pages", "old"],
+    ["journals", "old"]
+  ]);
+  assert.deepEqual(calls.pageUpdates[0].options, { spycraft2: { ensure: true } });
+});

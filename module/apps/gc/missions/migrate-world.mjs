@@ -7,7 +7,7 @@
  *
  * `migrateMissions()` is the world step of migration version 10 (module/migrations/index.mjs): it reads the stored
  * settings and the world's journals, asks `missionsMigrationPlan` what to make, and makes it in the order that file
- * gives (folders, journals, settings, ownership, summary pages). A run that fails half-way throws, so the world keeps its old
+ * gives (folders, ownership, journals, settings, summary pages). A run that fails half-way throws, so the world keeps its old
  * schema version and the step runs again at the next load; the plan skips what a run already made.
  *
  * `missionsMigration` (world, hidden): "" before, "running" while it runs, "done", or "failed". Other GCs see a line
@@ -121,9 +121,15 @@ export async function migrateMissions() {
   try {
     if (plan.folders.length)
       await foundry.documents.Folder.implementation.createDocuments(plan.folders, { keepId: true });
+    // Step 7 runs before any old entry gets its record: each player keeps reading the pages they read before, by
+    // the rule ownership.mjs applies everywhere. Once no page inherits, the rule with inherit "none" (the summary
+    // repair, reconciliation at the next ready even after a failed run) has nothing left to hide.
+    for (const { id } of plan.ownership) {
+      const entry = game.journal?.get(id);
+      if (entry) await ensureOwnership(entry, { inherit: "entry" });
+    }
     // The record is meant: the copy hook leaves it as it is (copies.mjs). The journal writes carry the system's
-    // own mark, so neither the summary hooks nor the ownership hooks act on them: both apply the ownership rule
-    // with inherit "none", which would hide pages players read through the journal before step 7 runs.
+    // own mark, so neither the summary hooks nor the ownership hooks act on them while the migration runs.
     if (plan.journals.create.length)
       await foundry.documents.JournalEntry.implementation.createDocuments(plan.journals.create, {
         keepId: true,
@@ -136,12 +142,7 @@ export async function migrateMissions() {
     const missing = missingJournals(plan);
     if (missing.length) throw new Error(`spycraft2 | Missions migration: journals not written: ${missing.join(", ")}`);
     for (const [key, value] of Object.entries(plan.settings)) await game.settings.set(SYSTEM, key, value);
-    // Step 7: each player keeps reading the pages they read before, by the rule ownership.mjs applies everywhere;
-    // then the journal gets its Mission summary (no page inherits any more, so the rule there changes nothing).
-    for (const { id } of plan.ownership) {
-      const entry = game.journal?.get(id);
-      if (entry) await ensureOwnership(entry, { inherit: "entry" });
-    }
+    // Then the journal gets its Mission summary (no page inherits any more, so the rule there changes nothing).
     for (const id of migratedIds(plan)) {
       const entry = game.journal?.get(id);
       if (entry) await ensureMissionPage(entry);
