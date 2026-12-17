@@ -22,8 +22,8 @@ function installWorld({
   failCreate = false,
   cancel = null
 } = {}) {
-  const stored = { missionsMigration: "", ...structuredClone(settings) },
-    calls = { creates: [], updates: [], folders: [], sets: [], notices: [] };
+  const stored = { missionsMigration: "", missionsNext: true, ...structuredClone(settings) },
+    calls = { creates: [], updates: [], folders: [], pages: [], sets: [], notices: [] };
   const collection = list =>
     Object.assign(list, { get: id => list.find(item => item.id === id), find: list.find.bind(list) });
   const folderDocs = collection(
@@ -50,6 +50,13 @@ function installWorld({
       async update(change) {
         merge(doc, change);
       },
+      async createEmbeddedDocuments(type, pages, options) {
+        calls.pages.push({ journal: doc.id, pages, options });
+        doc.pages.push(
+          ...pages.map(page => ({ ...page, id: page._id, toObject: () => ({ ownership: page.ownership }) }))
+        );
+      },
+      async deleteEmbeddedDocuments() {},
       async updateEmbeddedDocuments() {}
     };
     return doc;
@@ -181,6 +188,11 @@ test("the lead moves the mission in play, a draft and an old filed record, then 
   assert.deepEqual(
     calls.sets.filter(([key]) => key === "missionsMigration").map(([, value]) => value),
     ["running", "done"]
+  );
+  // Each made or filed journal gets its Mission summary after the ownership step.
+  assert.deepEqual(
+    calls.pages.map(({ journal: id, pages }) => [id, pages.map(page => page.type)]),
+    [...calls.creates[0].data.map(entry => entry._id), "old"].map(id => [id, ["mission"]])
   );
   assert.match(calls.notices.at(-1)[1], /Campaign view/);
   // A second run (the next load, or another lead) makes nothing.
