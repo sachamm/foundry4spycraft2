@@ -399,17 +399,27 @@ export function startOperation(host) {
         // Unticked in the preview: the GC's pool is left exactly as it is.
         if (plan.gcDiceSet === "keep" || !host.world(state).gcDice?.current) return;
         // Sized from the pool as it is under its lock, so a die spent or awarded meanwhile is kept. A figure the GC
-        // typed is the pool's new value instead (run again, it changes nothing).
+        // typed is the pool's new value instead, written once: the pool keeps which Start wrote it (`startSet`), so a
+        // repair that runs this step again never puts it back over a die spent or awarded since.
+        const pending = pendingOf(state),
+          mark = `${pending.journalId ?? ""}:${pending.confirmed ?? ""}`;
         await host.changeGCDice(pool => {
-          const typed = Number.isSafeInteger(plan.gcDiceSet) ? plan.gcDiceSet : null,
-            sized =
-              typed === null
-                ? sizeGCDice(pool, plan.caliber)
-                : { value: typed, caliber: plan.caliber, caliberShortfall: 0 };
+          const typed = Number.isSafeInteger(plan.gcDiceSet) ? plan.gcDiceSet : null;
+          if (typed !== null && pool.startSet === mark) return null;
+          const sized =
+            typed === null
+              ? sizeGCDice(pool, plan.caliber)
+              : { value: typed, caliber: plan.caliber, caliberShortfall: 0 };
           return sized.value !== pool.value ||
             sized.caliber !== pool.caliber ||
-            sized.caliberShortfall !== count(pool.caliberShortfall)
-            ? { value: sized.value, caliber: sized.caliber, caliberShortfall: sized.caliberShortfall }
+            sized.caliberShortfall !== count(pool.caliberShortfall) ||
+            typed !== null
+            ? {
+                value: sized.value,
+                caliber: sized.caliber,
+                caliberShortfall: sized.caliberShortfall,
+                ...(typed !== null ? { startSet: mark } : {})
+              }
             : null;
         });
       }

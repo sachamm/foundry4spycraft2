@@ -437,8 +437,18 @@ export function startPlan(record, world = {}) {
           : loc`roll for ${entry.name}, targeted: 1d20, ${entry.target} or less (mission ${entry.missions} in a row, p.440);`
     })),
     ...healingAll.flatMap(entry => {
-      const lines = healingLines(entry, clockAfter),
+      const shown = healingLines(entry, clockAfter),
         writes = entry.anchorTo || entry.injuries.length;
+      // A healthy agent whose downtime day moves has no line of its own: it gets one, so the GC can leave it out too.
+      const lines =
+        writes && !shown.length && entry.anchorTo
+          ? [
+              {
+                id: `anchor:${entry.id}`,
+                text: loc`count ${entry.name}'s downtime from ${dateLabel(entry.anchorTo, { weekday: false })};`
+              }
+            ]
+          : shown;
       // One tick per agent, on their first line: the agent's healing and downtime day go together.
       // The lines after the first are under its tick (`under`).
       return writes && lines.length

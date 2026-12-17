@@ -461,6 +461,8 @@ test("Start will: every effect in its order, each with its arithmetic", () => {
     "begin a new mission usage period (once-per-mission uses come back);",
     "reset Kestrel's liquidation count: no longer targeted (p.440);",
     "roll for Gannet, targeted: 1d20, 6 or less (mission 2 in a row, p.440);",
+    "count Kestrel's downtime from 1 Oct 1962;",
+    "count Gannet's downtime from 1 Oct 1962;",
     "heal Tinker's broken limb: 2 missions left → healed (1 for the mission, 6 full months of downtime since 20 Mar 1962, p.332);",
     "heal Rook's internal rupture (off the team): 3 missions left → healed (6 full months of downtime since 20 Mar 1962, p.332);",
     "roll the healing time of Rook's concussion (off the team) (1d4 missions), then count 6 missions toward it (6 full months of downtime since 20 Mar 1962, p.332);",
@@ -805,27 +807,32 @@ test("every Start effect but the period is a tick; what the GC unticks is left o
   assert.deepEqual(ticks, [
     ["liquidation:kestrel", "do.liquidation.kestrel", true],
     ["liquidation:gannet", "do.liquidation.gannet", true],
+    ["anchor:kestrel", "do.healing.kestrel", true],
+    ["anchor:gannet", "do.healing.gannet", true],
     ["anchor:tinker", "do.healing.tinker", true],
     ["sessionDice", "do.sessionDice", true],
     ["gcDice", "do.gcDice", true]
   ]);
   assert.equal(all.will.find(line => line.id === "period").apply, undefined, "the period always begins");
-  const skip = { liquidation: ["gannet"], healing: ["tinker"], sessionDice: true, gcDice: true };
+  const skip = { liquidation: ["gannet"], healing: ["tinker", "kestrel"], sessionDice: true, gcDice: true };
   const some = startPlan(mission({ threatOverride: 9 }), world({ ...base, choices: { skip } }));
   assert.deepEqual(
     some.liquidation.map(entry => entry.id),
     ["kestrel"]
   );
-  // Tinker's healing is left out; a healthy agent's downtime day has no line of its own and still moves.
+  // Tinker's healing and Kestrel's downtime day are left out; a healthy agent's day has a tick of its own.
   assert.deepEqual(
     some.healing.map(entry => entry.id),
-    ["kestrel", "gannet"]
+    ["gannet"]
   );
   assert.equal(some.sessionDice, null);
   assert.equal(some.gcDiceSet, "keep");
   // The lines stay, unticked, so the GC can tick them again; Tinker's anchor stays where it was.
   assert.equal(some.will.find(line => line.id === "liquidation:gannet").apply.ticked, false);
   assert.deepEqual(some.startAnchors.tinker, { year: 1962, month: 3, day: 20 });
+  assert.equal(some.will.find(line => line.id === "anchor:kestrel").apply.ticked, false);
+  assert.deepEqual(all.startAnchors.kestrel, { year: 1962, month: 3, day: 15 });
+  assert.equal(some.startAnchors.kestrel, undefined, "Kestrel had no downtime day, and Start leaves none");
   // The default digest does not depend on the ticks.
   assert.deepEqual(
     startDigestLines(mission({ threatOverride: 9 }), world({ ...base, choices: { skip } })),

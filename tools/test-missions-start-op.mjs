@@ -322,7 +322,9 @@ test("what the GC unticked or typed holds through a failure at each write and it
   assert.deepEqual(whole.server.agents.tinker.care, tinker.care, "Tinker's healing is left alone");
   assert.deepEqual(whole.server.agents.tinker.downtimeFrom, tinker.downtimeFrom);
   assert.equal(whole.server.agents.kestrel.liquidationMissions, 0, "what stayed ticked is done");
-  assert.deepEqual(whole.server.gcDice, { current: true, value: 9, caliber: 2, caliberShortfall: 0 });
+  const { startSet, ...pool } = whole.server.gcDice;
+  assert.deepEqual(pool, { current: true, value: 9, caliber: 2, caliberShortfall: 0 });
+  assert.match(startSet, /^paper:/, "the pool keeps which Start set it");
   assert.equal(whole.server.shown, undefined, "the Briefing was unticked");
   const total = whole.server.writes.length;
   for (let at = 2; at <= total; at += 1) {
@@ -336,6 +338,27 @@ test("what the GC unticked or typed holds through a failure at each write and it
     assert.equal((await ana.ops.reconcileMissions()).status, "done", `write ${at}`);
     assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
   }
+});
+
+test("a GC dice figure typed at Start is not put back by a repair over a die spent since", async () => {
+  const { server, start } = table();
+  // The write just after the pool's fails once, and a die is spent before the step runs again.
+  const write = server.write.bind(server);
+  let after = false,
+    failed = false;
+  server.write = (kind, detail) => {
+    if (after && !failed) {
+      failed = true;
+      server.gcDice.value -= 1;
+      throw new Error(`write failed: ${kind}`);
+    }
+    if (kind === "gcDice") after = true;
+    return write(kind, detail);
+  };
+  await start({ gcDice: 9 }).catch(error => assert.match(error.message, /write failed/));
+  await settle();
+  assert.equal(failed, true);
+  assert.equal(server.gcDice.value, 8, "the die spent after Start set the pool is kept");
 });
 
 test("an unticked GC dice line leaves the pool exactly as it is; the Briefing is shown by default", async () => {
