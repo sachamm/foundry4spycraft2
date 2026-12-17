@@ -168,6 +168,8 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
     }
     if (!values) return null;
     choices = startChoices(values);
+    // The Briefing page the GC saw is kept with the choices from the start, so a repair shows only that page.
+    if (plan.briefingPageId) choices.briefingPageId = plan.briefingPageId;
     const result = await missionOp("start", { journalId: targetId, choices }, { digest });
     if (result.ok) {
       app?.announce?.(loc`${plan.name} has started.`);

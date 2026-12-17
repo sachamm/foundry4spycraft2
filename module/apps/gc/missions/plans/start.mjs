@@ -22,7 +22,7 @@
  *     owed: [{ id, name, agents: [{ id, name }] }],   filed missions still to settle, most recently played first
  *     readiness,                                the `world` argument of `missionReadiness`
  *     briefing: { pageId, hasText } | null,     the Intel Phase's Briefing page, when it exists
- *     choices: { season, setClock, behind, map, dramatic, briefing, fromClock: { [agentId]: true },
+ *     choices: { season, setClock, behind, map, dramatic, briefing, briefingPageId, fromClock: { [agentId]: true },
  *                skip: { liquidation: [agentId], healing: [agentId], sessionDice, gcDice }, gcDice: number | null }
  *   }
  *
@@ -267,21 +267,26 @@ function healingLines(entry, clock) {
   return lines;
 }
 
+/**
+ * A GC dice figure typed by the GC: a whole number from 0, or a string of decimal digits; anything else (true, [7],
+ * blanks, "1e2", "0x10") is null.
+ */
+export function typedDice(value) {
+  const typed =
+    typeof value === "number" ? value : typeof value === "string" && /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(typed) && typed >= 0 ? typed : null;
+}
+
 /** The effects the GC unticked and the GC dice they typed, from `choices` (anything malformed reads as "do it"). */
 export function startSkips(choices = {}) {
   const skip = choices.skip ?? {},
-    ids = list => (Array.isArray(list) ? list.filter(id => typeof id === "string") : []),
-    // Only a number or a string of digits is a typed figure: Number() would read true, [] or blanks as 1 or 0.
-    typed =
-      typeof choices.gcDice === "number" || (typeof choices.gcDice === "string" && choices.gcDice.trim() !== "")
-        ? Number(choices.gcDice)
-        : NaN;
+    ids = list => (Array.isArray(list) ? list.filter(id => typeof id === "string") : []);
   return {
     liquidation: ids(skip.liquidation),
     healing: ids(skip.healing),
     sessionDice: skip.sessionDice === true,
     gcDice: skip.gcDice === true,
-    gcDiceValue: Number.isSafeInteger(typed) && typed >= 0 ? typed : null
+    gcDiceValue: typedDice(choices.gcDice)
   };
 }
 
@@ -512,7 +517,12 @@ export function startPlan(record, world = {}) {
     sceneState: { storySceneId: first?.id ?? null, dramatic: dramaticRow?.ticked === true },
     firstStoryScene: first,
     mapId: mapRow?.kind === "activate" && mapRow.ticked ? mapRow.mapId : null,
-    briefingPageId: briefingRow?.ticked ? briefing.pageId : null,
+    // Shown only if it is still the page the GC confirmed (`choices.briefingPageId`, kept from the first write), so
+    // a repair never shares a page that has since replaced the Briefing.
+    briefingPageId:
+      briefingRow?.ticked && (choices.briefingPageId == null || choices.briefingPageId === briefing.pageId)
+        ? briefing.pageId
+        : null,
     liquidation,
     healing,
     sessionDice,

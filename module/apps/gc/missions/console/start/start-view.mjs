@@ -11,7 +11,7 @@
  * `do.sessionDice`, `do.gcDice` (ticked: Start does it); `gcDice`, the GC's own figure for the pool ("" for the rule's).
  */
 import { loc } from "../../../../../i18n.mjs";
-import { startChecks } from "../../plans/start.mjs";
+import { startChecks, typedDice } from "../../plans/start.mjs";
 import { valueButtonHtml } from "../value-button.mjs";
 
 export function startDialogModel(plan, { confirmKey = "Ctrl+Enter" } = {}) {
@@ -114,8 +114,8 @@ export function startChoices(values = {}) {
   }
   if (skip.liquidation.length || skip.healing.length || skip.sessionDice || skip.gcDice) choices.skip = skip;
   if (values.skip && typeof values.skip === "object") choices.skip = values.skip;
-  const typed = String(values.gcDice ?? "").trim();
-  if (typed !== "" && Number.isSafeInteger(Number(typed)) && Number(typed) >= 0) choices.gcDice = Number(typed);
+  const typed = typedDice(values.gcDice);
+  if (typed !== null) choices.gcDice = typed;
   if (values.behind === "back" || values.behind === "redate") choices.behind = values.behind;
   for (const [key, value] of Object.entries(values))
     if (key.startsWith("fromClock.") && value === true) fromClock[key.slice("fromClock.".length)] = true;

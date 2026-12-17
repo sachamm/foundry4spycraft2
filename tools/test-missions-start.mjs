@@ -898,8 +898,10 @@ test("Begin session takes nobody present with a warning instead of refusing", ()
 });
 
 test("only a number or digits are a typed GC dice figure; true, [] or blanks keep the rule", () => {
-  for (const gcDice of [true, false, [], "   ", "", null, undefined, -1, 2.5, "x"])
+  for (const gcDice of [true, false, [], [7], "   ", "", null, undefined, -1, 2.5, "x", "1e2", "0x10", "-3"])
     assert.equal(startSkips({ gcDice }).gcDiceValue, null, JSON.stringify(gcDice));
   assert.equal(startSkips({ gcDice: 0 }).gcDiceValue, 0);
   assert.equal(startSkips({ gcDice: " 9 " }).gcDiceValue, 9);
+  for (const gcDice of [[7], "1e2", "0x10", true]) assert.equal("gcDice" in startChoices({ gcDice }), false);
+  assert.equal(startChoices({ gcDice: "12" }).gcDice, 12);
 });

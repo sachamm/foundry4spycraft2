@@ -91,7 +91,7 @@ function table({
       viewedMap: null,
       timers: 0,
       owed: [],
-      briefing: { pageId: "brief", hasText: true }
+      briefing: { pageId: server.briefingPage ?? "brief", hasText: true }
     }),
     period: () => server.period,
     async startPeriod() {
@@ -730,4 +730,12 @@ test("a mission dated by year only still counts downtime from the first day the 
   // Moved from 15 March 1962 to 1 January 1963: 1 for the mission and 9 full months.
   assert.deepEqual(server.agents.tinker.care.i1, { healingTotal: 4, missions: 10, healed: true });
   assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1963, month: 1, day: 1 });
+});
+
+test("a Briefing replaced before Start's first write is not shown: the confirmed page goes with the choices", async () => {
+  const { server, start } = table();
+  // The GC confirmed with "brief" as the Briefing; another page became the Briefing before the record was written.
+  server.briefingPage = "other";
+  assert.equal((await start({ briefingPageId: "brief" })).ok, true);
+  assert.equal(server.shown, undefined, "neither page is shown to players");
 });
