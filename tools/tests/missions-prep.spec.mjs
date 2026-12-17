@@ -434,6 +434,8 @@ for (const width of [null, 300]) {
         whole = await box(fact);
       // A figure past 999,999 is cut short rather than pushing Clear out of the fact; its name reads it whole.
       expect(await fits(fact.locator(".sc2-value"))).toBe(true);
+      // Up to 999,999 the figure itself shows whole.
+      if (typed.length <= 6) expect(await fits(fact.locator("[data-value-button]"))).toBe(true);
       expect(button.x).toBeGreaterThanOrEqual(whole.x);
       expect(clear.x + clear.width).toBeLessThanOrEqual(whole.x + whole.width);
       await expect(fact.locator("[data-value-button]")).toHaveAttribute(
@@ -473,6 +475,38 @@ test("a slow Base XP save that lands after the GC opened another mission leaves 
   await expect(field).toBeFocused();
   await expect(fact().locator(".sc2-caption")).toHaveText("Base XP");
   expect(await page.evaluate(() => globalThis.__world.records.sl.baseXpOverride ?? null)).toBe(null);
+});
+
+test("a slow Base XP save that lands after the GC went to another mission and back leaves the newer edit alone", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon(), sl: saltLine() } });
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  const fact = () => view(page).locator('[data-fact="baseXP"]'),
+    picker = () => view(page).locator('select[name="prepMission"]');
+  await fact().locator("[data-value-button]").click();
+  await page.keyboard.type("1200");
+  await page.keyboard.press("Enter");
+  await picker().selectOption("sl");
+  await expect(view(page).locator(".gc-prep-start")).toHaveAttribute("aria-label", "Start Salt Line…");
+  await picker().selectOption("pm");
+  await expect(view(page).locator(".gc-prep-start")).not.toHaveAttribute("aria-label", "Start Salt Line…");
+  // Back on Paper Moon, the GC begins a newer figure before the first save lands.
+  await fact().locator("[data-value-button]").click();
+  const field = fact().locator("input.gc-value-field");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("90");
+  await expect(field).toHaveValue("90");
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__world.records.pm.baseXpOverride)).toBe(1200);
+  await page.waitForTimeout(200);
+  await expect(field).toHaveValue("90");
+  await expect(field).toBeFocused();
 });
 
 test("quick-add: Enter adds a story scene at the end and the field keeps the keyboard", async ({ page }) => {

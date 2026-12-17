@@ -331,9 +331,13 @@ function setOwnYear(current, { year } = {}) {
 
 function setBaseXpOverride(current, { value = null } = {}) {
   const record = recordOf(current);
+  // A number, or the digits typed; blank (or nothing) gives the rules' figure back. Anything else is refused.
+  const typed = typeof value === "string" ? value.trim() : value;
   let xp = null;
-  if (value !== null && value !== undefined && value !== "") {
-    xp = Number(value);
+  if (typed !== null && typed !== undefined && typed !== "") {
+    if (typeof typed !== "number" && typeof typed !== "string")
+      throw new TypeError("The GC's base XP is a whole number of 0 or more.");
+    xp = Number(typed);
     if (!Number.isSafeInteger(xp) || xp < 0) throw new TypeError("The GC's base XP is a whole number of 0 or more.");
   }
   // An ended or filed mission's settlement figures follow, as End's own setBaseXp does (Wrap-up shows the change).
