@@ -271,20 +271,17 @@ function healingLines(entry, clock) {
 export function startSkips(choices = {}) {
   const skip = choices.skip ?? {},
     ids = list => (Array.isArray(list) ? list.filter(id => typeof id === "string") : []),
-    typed = Number(choices.gcDice);
+    // Only a number or a string of digits is a typed figure: Number() would read true, [] or blanks as 1 or 0.
+    typed =
+      typeof choices.gcDice === "number" || (typeof choices.gcDice === "string" && choices.gcDice.trim() !== "")
+        ? Number(choices.gcDice)
+        : NaN;
   return {
     liquidation: ids(skip.liquidation),
     healing: ids(skip.healing),
     sessionDice: skip.sessionDice === true,
     gcDice: skip.gcDice === true,
-    gcDiceValue:
-      choices.gcDice !== null &&
-      choices.gcDice !== undefined &&
-      choices.gcDice !== "" &&
-      Number.isSafeInteger(typed) &&
-      typed >= 0
-        ? typed
-        : null
+    gcDiceValue: Number.isSafeInteger(typed) && typed >= 0 ? typed : null
   };
 }
 

@@ -205,23 +205,41 @@ test("the GC dice figure is the shared value button: typed over, it is in the fo
   await openStart(page);
   await page.evaluate(async origin => {
     const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
-    const form = document.querySelector("form");
+    const { valueFieldChanged } = await import(`${origin}/module/apps/gc/missions/console/start/value-change.mjs`);
+    const form = document.querySelector("form"),
+      body = document.querySelector("[data-start-body]");
     form.addEventListener("submit", () => (globalThis.__gcDice = new FormData(form).get("gcDice")));
-    wireValueButtons(document.querySelector("[data-start-body]"));
+    wireValueButtons(body);
+    // The dialog's own change step for a value button's field (the redraw itself needs Foundry): tick, then focus.
+    body.addEventListener("change", event => {
+      const figure = valueFieldChanged(body, event.target);
+      if (figure) requestAnimationFrame(() => body.querySelector(figure)?.focus());
+    });
   }, ORIGIN);
   const dialog = page.locator(".gc-console-dialog");
   const value = dialog.locator('button.gc-value[data-name="gcDice"]');
+  const tick = dialog.locator('input[name="do.gcDice"]');
+  // The line holding the figure is not a label: a click on the figure or around it never toggles the tick.
+  await expect(dialog.locator('label:has([data-value-for="gcDice"])')).toHaveCount(0);
+  await expect(tick).toHaveAttribute("aria-label", /GC dice/);
+  // Unticked, then a figure typed: the GC wants it applied, so the tick comes back.
+  await tick.uncheck();
   await value.click();
   await page.keyboard.type("9");
   await page.keyboard.press("Enter");
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("9");
   await expect(value).toHaveText("9");
   await expect(dialog.locator('[data-value-for="gcDice"] .gc-value-set')).toBeVisible();
+  await expect(tick).toBeChecked();
+  await expect(value).toBeFocused();
+  await dialog.locator('[data-value-for="gcDice"] .gc-value-set').click();
+  await expect(tick).toBeChecked();
   // Two clicks to set the figure (the figure, then Enter; 19.3), and the typed Enter never started the mission.
   expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
   await dialog.locator('[data-value-for="gcDice"] button.gc-value-clear').click();
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
   await expect(value).toHaveText("5");
+  await expect(tick).toBeChecked();
   await value.click();
   await page.keyboard.type("11");
   await page.keyboard.press("Control+Enter");

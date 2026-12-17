@@ -10,7 +10,13 @@ import {
   healingPlan,
   monthsOn
 } from "../module/apps/gc/missions/plans/start-healing.mjs";
-import { startChecks, startDigestLines, startPlan, startRecord } from "../module/apps/gc/missions/plans/start.mjs";
+import {
+  startChecks,
+  startDigestLines,
+  startPlan,
+  startRecord,
+  startSkips
+} from "../module/apps/gc/missions/plans/start.mjs";
 import { beginSessionPlan, gcDiceTotal, timeOfDay } from "../module/apps/gc/missions/plans/start-session.mjs";
 import {
   startChoices,
@@ -889,4 +895,11 @@ test("Show the Briefing to players: ticked when it has text, unticked when empty
 
 test("Begin session takes nobody present with a warning instead of refusing", () => {
   assert.equal(gcDiceTotal(0, 2, 3), "GC dice: 0 present + 2 × Caliber II = 4. Check: nobody present.");
+});
+
+test("only a number or digits are a typed GC dice figure; true, [] or blanks keep the rule", () => {
+  for (const gcDice of [true, false, [], "   ", "", null, undefined, -1, 2.5, "x"])
+    assert.equal(startSkips({ gcDice }).gcDiceValue, null, JSON.stringify(gcDice));
+  assert.equal(startSkips({ gcDice: 0 }).gcDiceValue, 0);
+  assert.equal(startSkips({ gcDice: " 9 " }).gcDiceValue, 9);
 });

@@ -34,6 +34,7 @@ import { consoleAction, registerConsoleActions } from "../registry.mjs";
 import { storySceneShort } from "../shell-view.mjs";
 import { confirmKeyLabel, consoleDialog } from "../shell.mjs";
 import { wireValueButtons } from "../value-button.mjs";
+import { valueFieldChanged } from "./value-change.mjs";
 import { startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
 
 let waiting = null;
@@ -113,8 +114,11 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
         // a change, and the preview is drawn again from it like any other field.
         wireValueButtons(body);
         body.addEventListener("change", event => {
-          const name = event.target?.name,
-            value = event.target?.type === "radio" ? `[value="${event.target.value}"]` : "";
+          const target = event.target,
+            name = target?.name;
+          const figure = valueFieldChanged(body, target);
+          if (figure) return redraw(figure);
+          const value = target?.type === "radio" ? `[value="${target.value}"]` : "";
           redraw(name ? `[name="${CSS.escape(name)}"]${value}` : null);
         });
         body.addEventListener("click", async event => {

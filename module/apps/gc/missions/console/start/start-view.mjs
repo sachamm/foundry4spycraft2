@@ -147,8 +147,16 @@ const willList = lines =>
     .map(line => {
       if (!line.apply) return `<li>${lineBody(line)}${subTick(line)}</li>`;
       const rest = lines.filter(other => other.under === line.apply.name),
-        off = line.apply.ticked ? "" : " gc-start-off";
-      return `<li class="gc-start-apply${off}"><label class="gc-start-tick"><input type="checkbox" name="${esc(line.apply.name)}"${line.apply.ticked ? " checked" : ""} /> <span>${[line, ...rest].map(lineBody).join("<br>")}</span></label>${[line, ...rest].map(subTick).join("")}</li>`;
+        off = line.apply.ticked ? "" : " gc-start-off",
+        name = esc(line.apply.name),
+        checked = line.apply.ticked ? " checked" : "",
+        body = `<span>${[line, ...rest].map(lineBody).join("<br>")}</span>`,
+        // A line holding a value button is not a <label>: a click on the figure, its Clear or around them must never
+        // toggle the tick. Its checkbox is named by the line's text instead.
+        held = [line, ...rest].some(entry => entry.value)
+          ? `<span class="gc-start-tick"><input type="checkbox" name="${name}"${checked} aria-label="${esc(line.text)}" /> ${body}</span>`
+          : `<label class="gc-start-tick"><input type="checkbox" name="${name}"${checked} /> ${body}</label>`;
+      return `<li class="gc-start-apply${off}">${held}${[line, ...rest].map(subTick).join("")}</li>`;
     })
     .join("");
 const help = (text, label) =>
