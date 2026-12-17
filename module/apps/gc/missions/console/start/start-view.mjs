@@ -107,13 +107,14 @@ export function startChoices(values = {}) {
   const skip = { liquidation: [], healing: [], sessionDice: false, gcDice: false };
   for (const [key, value] of Object.entries(values)) {
     if (value !== false) continue;
-    const [lead, kind, id] = key.split(".");
+    const [lead, kind, ...rest] = key.split("."),
+      id = rest.join(".");
     if (lead !== "do") continue;
     if ((kind === "liquidation" || kind === "healing") && id) skip[kind].push(id);
     else if (kind === "sessionDice" || kind === "gcDice") skip[kind] = true;
   }
   if (skip.liquidation.length || skip.healing.length || skip.sessionDice || skip.gcDice) choices.skip = skip;
-  if (values.skip && typeof values.skip === "object") choices.skip = values.skip;
+  if (values.skip && typeof values.skip === "object" && !choices.skip) choices.skip = values.skip;
   const typed = typedDice(values.gcDice);
   if (typed !== null) choices.gcDice = typed;
   if (values.behind === "back" || values.behind === "redate") choices.behind = values.behind;

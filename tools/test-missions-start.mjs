@@ -920,3 +920,8 @@ test("Begin session reads the count present one way for the live total and the s
   assert.equal(presentOf("-2", 4), 0);
   assert.equal(gcDiceTotal(presentOf("", 4), 2, 4), gcDiceTotal(4, 2, 4));
 });
+
+test("startChoices keeps a whole id after do.<kind>., and the do.* ticks win over a stray skip object", () => {
+  assert.deepEqual(startChoices({ "do.healing.a.b": false }).skip.healing, ["a.b"]);
+  assert.deepEqual(startChoices({ "do.sessionDice": false, skip: { gcDice: true } }).skip.sessionDice, true);
+});

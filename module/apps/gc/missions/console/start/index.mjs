@@ -118,6 +118,9 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
             name = target?.name;
           const figure = valueFieldChanged(body, target);
           if (figure) return redraw(figure);
+          // The value button's own editor stops its change (value-button.mjs); this guard keeps a redraw from ever
+          // tearing it down before its blur commits, should one get through.
+          if (!name || target.closest?.(".gc-value-wrap")) return;
           const value = target?.type === "radio" ? `[value="${target.value}"]` : "";
           redraw(name ? `[name="${CSS.escape(name)}"]${value}` : null);
         });
@@ -169,6 +172,7 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
     if (!values) return null;
     choices = startChoices(values);
     // The Briefing page the GC saw is kept with the choices from the start, so a repair shows only that page.
+    // `plan` is the last preview drawn (every redraw replaces it), so a tick given in the dialog is in it.
     if (plan.briefingPageId) choices.briefingPageId = plan.briefingPageId;
     const result = await missionOp("start", { journalId: targetId, choices }, { digest });
     if (result.ok) {

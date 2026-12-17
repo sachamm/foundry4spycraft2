@@ -85,3 +85,7 @@
   color: var(--sc2-ink-muted);
   text-decoration: line-through;
 }
+/* An unticked effect's own sub-choices (count downtime from the clock) are muted with it. */
+.gc-console-dialog .gc-start-will .gc-start-off .gc-start-sub {
+  color: var(--sc2-ink-muted);
+}
