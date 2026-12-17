@@ -142,10 +142,16 @@ const world = {
   userActive: id => game.users?.get(id)?.active === true,
   userIsGM: id => game.users?.get(id)?.isGM === true,
   serverTime: () => game.time.serverTime,
-  // Also while the missions migration is unfinished (it failed, or a run stopped part way): reconciliation would
-  // otherwise adopt the old `mission` setting into a second journal before the next load hands it over.
+  // Also while the missions migration is unfinished: the world's data is older than migration 10, or a run failed
+  // or stopped part way. Reconciliation would otherwise adopt the old `mission` setting into a second journal before
+  // the migration hands it over. (10 is fixed: a later, unrelated schema step must not hold the missions back.)
   migrating() {
-    return worldMigrating() || ["running", "failed"].includes(this.getSetting("missionsMigration"));
+    const schema = this.getSetting("schemaVersion");
+    return (
+      worldMigrating() ||
+      (typeof schema === "number" && schema < 10) ||
+      ["running", "failed"].includes(this.getSetting("missionsMigration"))
+    );
   },
   getSetting(key) {
     try {

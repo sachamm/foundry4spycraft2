@@ -110,72 +110,35 @@ function missingJournals(plan) {
  */
 export async function migrateMissions() {
   if (!game.users?.activeGM?.isSelf) return null;
-  // The switch-over turns the new console on for good: a world that stored the hidden `missionsNext` switch as off
-  // (a test world) would otherwise be migrated while the old console stays, with the summaries and operations off.
-  if (game.settings.get(SYSTEM, "missionsNext") !== true) await game.settings.set(SYSTEM, "missionsNext", true);
-  const settings = Object.fromEntries(READS.map(key => [key, structuredClone(game.settings.get(SYSTEM, key) ?? {})]));
-  const plan = missionsMigrationPlan(settings, journalIndex(), {
-    newId: () => foundry.utils.randomID(),
-    clockDate: clockDate(),
-    ownershipRepairs: entry => ownershipRepairs(entry, { players: playerIds(), inherit: "entry" })
-  });
-  if (plan.nothing) {
-    // A run that failed after its journals were written finishes here: every mission
-    // journal gets the summary it lacks before the migration counts as done.
-    if (game.settings.get(SYSTEM, STATUS) !== "done") await ensureMissionPages();
-    await game.settings.set(SYSTEM, STATUS, "done");
-    return null;
-  }
-  await game.settings.set(SYSTEM, STATUS, "running");
-  ui.notifications?.info(loc`Moving missions into the Journal…`);
+  // Every write is read back (a module may cancel one without an error): the migration counts as done only once
+  // "done" is stored, and any failure, from the first write on, marks it failed and throws, so the schema version
+  // stays and the next load runs it again.
+  const setChecked = async (key, value) => {
+    await game.settings.set(SYSTEM, key, value);
+    mustExist("settings", same(game.settings.get(SYSTEM, key), value) ? [] : [key]);
+  };
+  let plan;
   try {
-    if (plan.folders.length)
-      await foundry.documents.Folder.implementation.createDocuments(plan.folders, { keepId: true });
-    mustExist(
-      "folders",
-      plan.folders.filter(folder => !game.folders?.get(folder._id)).map(folder => folder._id)
-    );
-    // Step 7 runs before any old entry gets its record: each player keeps reading the pages they read before, by
-    // the rule ownership.mjs applies everywhere. Once no page inherits, the rule with inherit "none" (the summary
-    // repair, reconciliation at the next ready even after a failed run) has nothing left to hide.
-    for (const { id } of plan.ownership) {
-      const entry = game.journal?.get(id);
-      if (entry) await ensureOwnership(entry, { inherit: "entry" });
+    // The switch-over turns the new console on for good: a world that stored the hidden `missionsNext` switch as
+    // off (a test world) would otherwise be migrated while the old console stays, with summaries and operations off.
+    if (game.settings.get(SYSTEM, "missionsNext") !== true) await setChecked("missionsNext", true);
+    const settings = Object.fromEntries(READS.map(key => [key, structuredClone(game.settings.get(SYSTEM, key) ?? {})]));
+    plan = missionsMigrationPlan(settings, journalIndex(), {
+      newId: () => foundry.utils.randomID(),
+      clockDate: clockDate(),
+      ownershipRepairs: entry => ownershipRepairs(entry, { players: playerIds(), inherit: "entry" })
+    });
+    if (plan.nothing) {
+      // A run that failed after its journals were written finishes here: every mission journal gets the summary
+      // it lacks before the migration counts as done.
+      if (game.settings.get(SYSTEM, STATUS) !== "done") await ensureMissionPages();
+      await setChecked(STATUS, "done");
+      return null;
     }
-    // A module may cancel the page updates without an error: no record goes on while a page still inherits.
-    mustExist(
-      "page ownership",
-      plan.ownership
-        .map(({ id }) => id)
-        .filter(id => {
-          const entry = game.journal?.get(id);
-          return entry && inheritingPageChanges(entry).length > 0;
-        })
-    );
-    // The record is meant: the copy hook leaves it as it is (copies.mjs). The journal writes carry the system's
-    // own mark, so neither the summary hooks nor the ownership hooks act on them while the migration runs.
-    if (plan.journals.create.length)
-      await foundry.documents.JournalEntry.implementation.createDocuments(plan.journals.create, {
-        keepId: true,
-        spycraft2: { keepRecord: true, ensure: true }
-      });
-    if (plan.journals.update.length)
-      await foundry.documents.JournalEntry.implementation.updateDocuments(plan.journals.update, ensureOptions());
-    // The settings are cleared only once every journal holds its record, so a cancelled write fails the run and it
-    // is tried again at the next load.
-    mustExist("journals", missingJournals(plan));
-    for (const [key, value] of Object.entries(plan.settings)) await game.settings.set(SYSTEM, key, value);
-    // A module may cancel a setting change without an error (ops.mjs checks the same): the migration is not done
-    // until the handoff landed, so reconciliation never adopts the old `mission` setting into a second journal.
-    mustExist(
-      "settings",
-      Object.entries(plan.settings)
-        .filter(([key, value]) => !same(game.settings.get(SYSTEM, key), value))
-        .map(([key]) => key)
-    );
-    // Then every mission journal gets its Mission summary, those an earlier failed run wrote included (no page
-    // inherits any more, so the rule there changes nothing).
-    await ensureMissionPages();
+    await setChecked(STATUS, "running");
+    ui.notifications?.info(loc`Moving missions into the Journal…`);
+    await carryOut(plan);
+    await setChecked(STATUS, "done");
   } catch (error) {
     await game.settings.set(SYSTEM, STATUS, "failed").catch(() => null);
     ui.notifications?.error(
@@ -186,8 +149,58 @@ export async function migrateMissions() {
     );
     throw error;
   }
-  await game.settings.set(SYSTEM, STATUS, "done");
   const notice = missionsMigrationNotice(plan.counts);
   if (notice) ui.notifications?.info(notice, { permanent: true });
   return plan.counts;
+}
+
+/** The plan's writes, in order; throws at the first one that did not land. */
+async function carryOut(plan) {
+  if (plan.folders.length)
+    await foundry.documents.Folder.implementation.createDocuments(plan.folders, { keepId: true });
+  mustExist(
+    "folders",
+    plan.folders.filter(folder => !game.folders?.get(folder._id)).map(folder => folder._id)
+  );
+  // Step 7 runs before any old entry gets its record: each player keeps reading the pages they read before, by
+  // the rule ownership.mjs applies everywhere. Once no page inherits, the rule with inherit "none" (the summary
+  // repair, reconciliation at the next ready even after a failed run) has nothing left to hide.
+  for (const { id } of plan.ownership) {
+    const entry = game.journal?.get(id);
+    if (entry) await ensureOwnership(entry, { inherit: "entry" });
+  }
+  // A module may cancel the page updates without an error: no record goes on while a page still inherits.
+  mustExist(
+    "page ownership",
+    plan.ownership
+      .map(({ id }) => id)
+      .filter(id => {
+        const entry = game.journal?.get(id);
+        return entry && inheritingPageChanges(entry).length > 0;
+      })
+  );
+  // The record is meant: the copy hook leaves it as it is (copies.mjs). The journal writes carry the system's
+  // own mark, so neither the summary hooks nor the ownership hooks act on them while the migration runs.
+  if (plan.journals.create.length)
+    await foundry.documents.JournalEntry.implementation.createDocuments(plan.journals.create, {
+      keepId: true,
+      spycraft2: { keepRecord: true, ensure: true }
+    });
+  if (plan.journals.update.length)
+    await foundry.documents.JournalEntry.implementation.updateDocuments(plan.journals.update, ensureOptions());
+  // The settings are cleared only once every journal holds its record, so a cancelled write fails the run and it
+  // is tried again at the next load.
+  mustExist("journals", missingJournals(plan));
+  for (const [key, value] of Object.entries(plan.settings)) await game.settings.set(SYSTEM, key, value);
+  // A module may cancel a setting change without an error (ops.mjs checks the same): the migration is not done
+  // until the handoff landed, so reconciliation never adopts the old `mission` setting into a second journal.
+  mustExist(
+    "settings",
+    Object.entries(plan.settings)
+      .filter(([key, value]) => !same(game.settings.get(SYSTEM, key), value))
+      .map(([key]) => key)
+  );
+  // Then every mission journal gets its Mission summary, those an earlier failed run wrote included (no page
+  // inherits any more, so the rule there changes nothing).
+  await ensureMissionPages();
 }
