@@ -85,7 +85,7 @@ Add any other pages you like. A page you add starts hidden from players.
 
 ### New mission and Mission details
 
-**New mission…** shows the name, team, Caliber and season, each already filled in (the last mission's team and Caliber, the season in force), so a name and Enter is enough. **More details** holds the rest and stays open once you have opened it: a short code (used on map badges and made unique for you), **Copy from** another mission's plan, the in-world date, **Make a maps folder** (a folder named after the mission under Missions in the Scenes directory) and a line about the mission, which goes on its Briefing. The new mission opens in Prep with an Intel Phase.
+**New mission…** shows the name, team, Caliber and season, each already filled in (the last mission's team and Caliber, the season in force), so a name and Enter is enough. **More details** holds the rest and stays open once you have opened it: a short code (used on map badges and made unique for you), **Copy from** another mission's plan, the in-world date, **Make a maps folder** (a folder named after the mission under Missions in the Scenes directory) and **Notes**, which go on the mission's private GC notes page, never to players (write what players read on the Intel Phase's Briefing page). The new mission opens in Prep with an Intel Phase.
 
 **Edit details…** (Prep's header menu, or the Caliber or Threat Level fact) opens the same form with more fields: the maps folder, an own year for a mission set in the past, the Threat Level adjustment or a fixed Threat Level, and a **Published** tick for a mission written for publication, which keeps its fixed figures and hides the per-story-scene XP warning. Nothing is locked once a mission has started; the form says what each change does to a mission in play. For a mission that is not in play, Mission details also has its **State** (see Setting figures and states by hand).
 
@@ -131,7 +131,7 @@ The console works the figures out by the rules, and you can change any of them. 
 
 | What | Where |
 | --- | --- |
-| How many story scenes a row counts for | Its row in Wrap-up's Objectives, Antagonists and Complications (**Set…**) |
+| How many story scenes a row counts for | Its row in Wrap-up's Objectives and Antagonists (**Set…**); a complication counts from the played story scenes, so correct its state there |
 | A row's XP, an objective's grade | The row, in Prep (a grade above 5 is kept, with a warning) |
 | Whether a row was done or faced | **Mark done** or **Mark faced** on its row in Wrap-up; for one story scene, Wrap-up's **Open what was at stake in…** opens the states of any played story scene |
 | The mission's base XP | The End mission dialog, and Wrap-up's step 2: click the figure, type, Enter |
