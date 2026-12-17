@@ -24,8 +24,9 @@ const VIEWS = {
     <p class="controls"><button type="button" data-action="spendDice" data-search-terms="buy boost">Spend dice</button></p></details>
   <details class="gc-section" data-section="clock" open><summary><span class="gc-section-title">Game clock</span></summary>
     <p class="controls"><button type="button" data-action="clockAdvance">Advance time</button></p></details>
+  <details class="gc-section" data-section="combat"><summary><span class="gc-section-title">Combat</span></summary>
   <section class="gc-open-rolls"><details class="gc-section" data-section="openRolls"><summary><span
-    class="gc-section-title">Open rolls (3)</span></summary><p>Kestrel: Bluff check</p></details></section>`,
+    class="gc-section-title">Open rolls (3)</span></summary><p>Kestrel: Bluff check</p></details></section></details>`,
   "fixture/wrapup.hbs": `<p class="controls"><button type="button" class="gc-primary" data-action="postXPReport">Post XP report</button></p>`,
   "fixture/campaign.hbs": `<details class="gc-section" open><summary><span class="gc-section-title">Missions</span></summary><p>Paper Moon</p></details>
   <details class="gc-section"><summary><span class="gc-section-title">Seasons</span></summary><p>Season 1</p></details>`,
@@ -411,6 +412,8 @@ test("the strip's Open rolls count opens the Open rolls summary in one click, fr
   await expect(page.locator('details[data-section="openRolls"]')).toHaveCount(0);
   await count.click();
   await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveText("Play");
+  // In a fight the list sits inside a folded Combat section: that opens too.
+  await expect(page.locator('details[data-section="combat"]')).toHaveAttribute("open", "");
   await expect(page.locator('details[data-section="openRolls"]')).toHaveAttribute("open", "");
   await expect(page.locator('details[data-section="openRolls"] > summary')).toBeFocused();
 });

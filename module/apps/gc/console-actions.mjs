@@ -324,7 +324,8 @@ export async function runConsoleTool(action) {
   };
   target.dataset.action = action;
   const app = ui.gc;
-  if (typeof app?.runAction === "function") return app.runAction(handler, { detail: 1 }, target);
+  // The tool may have no button in the view on screen (Campaign, say): it runs all the same, one action at a time.
+  if (typeof app?.runAction === "function") return app.runAction(handler, { detail: 1 }, target, { detached: true });
   try {
     return await handler({ detail: 1 }, target, app);
   } catch (error) {

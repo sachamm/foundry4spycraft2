@@ -12,7 +12,8 @@
  * - `showOpenRolls()`  open the Open rolls summary (the strip's count);
  * - `announce(text)`  say a line politely to screen readers (a reorder, a state choice);
  * - `focusAfter(selector)`  where the keyboard goes after the next redraw;
- * - `runAction(handler, event, target)`  what every registered action runs through.
+ * - `runAction(handler, event, target, { detached })`  what every registered action runs through; `detached` for a
+ *   tool run by name with no control on screen (a hotbar macro).
  * Lists and state choices get their keys from keys.mjs.
  */
 import { loc } from "../../../../i18n.mjs";
@@ -327,7 +328,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (!this.element?.querySelector(selector)) await this.showView("play");
     const details = this.element?.querySelector(selector);
     if (!details) return null;
-    details.open = true;
+    // During a fight the list sits inside Combat: every fold around it opens too, or its summary cannot take focus.
+    for (let fold = details; fold; fold = fold.parentElement?.closest("details")) fold.open = true;
     details.querySelector("summary")?.focus();
     details.scrollIntoView?.({ block: "nearest" });
     return this;
@@ -339,7 +341,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   }
 
   /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */
-  async runAction(handler, event, target) {
+  async runAction(handler, event, target, { detached = false } = {}) {
     // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
     if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
     if (MissionsConsole.#busy) return false;
@@ -354,7 +356,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       await flushWrites();
       // A waiting save redraws the console: the action is handed the control as it is drawn now.
       let stands = true;
-      if (target && !target.isConnected && selector) {
+      // A tool run by name (a hotbar macro: `detached`) has no drawn control to stand for, so it always runs.
+      if (!detached && target && !target.isConnected && selector) {
         const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
         // The redraw took the control away, or switched it off: what was pressed no longer stands.
         stands = !!drawn && !drawn.disabled && drawn.getAttribute("aria-disabled") !== "true";

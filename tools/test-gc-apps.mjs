@@ -3925,9 +3925,12 @@ test("a console tool that needs only its own press can go to the hotbar and be r
     await runConsoleTool("beginSession");
     assert.match(refusals[0], /no tool called beginSession/);
     const ran = [];
-    ui.gc = { runAction: async (handler, event, target) => ran.push([typeof handler, target.dataset.action]) };
+    ui.gc = {
+      runAction: async (handler, event, target, options) => ran.push([typeof handler, target.dataset.action, options])
+    };
     await runConsoleTool("spendDice");
-    assert.deepEqual(ran, [["function", "spendDice"]]);
+    // Run detached: the tool need not have a button in the view on screen.
+    assert.deepEqual(ran, [["function", "spendDice", { detached: true }]]);
   } finally {
     ui.notifications.warn = keepWarn;
     ui.gc = keepGC;
