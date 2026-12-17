@@ -16,7 +16,7 @@
 import { loc } from "../../../i18n.mjs";
 import { missionsMigrationNotice, missionsMigrationPlan } from "./migrate.mjs";
 import { ensureOptions, ensureOwnership, ownershipRepairs, playerIds } from "./ownership.mjs";
-import { ensureMissionPage } from "./summary-page/ensure.mjs";
+import { ensureMissionPages } from "./summary-page/ensure.mjs";
 import { clockDate } from "./dates.mjs";
 
 const SYSTEM = "spycraft2";
@@ -76,7 +76,10 @@ export function journalIndex(world = game) {
   return { folders, entries };
 }
 
-const migratedIds = plan => [...new Set([...plan.journals.create, ...plan.journals.update].map(entry => entry._id))];
+/** A module may cancel a create or an update without an error: fail the run when a planned document is not there. */
+function mustExist(kind, ids) {
+  if (ids.length) throw new Error(`spycraft2 | Missions migration: ${kind} not written: ${ids.join(", ")}`);
+}
 
 /**
  * The planned journals that are not in the world, or whose record lacks what was written: a made journal must hold
@@ -113,6 +116,9 @@ export async function migrateMissions() {
     ownershipRepairs: entry => ownershipRepairs(entry, { players: playerIds(), inherit: "entry" })
   });
   if (plan.nothing) {
+    // A run that failed after its journals were written finishes here: every mission
+    // journal gets the summary it lacks before the migration counts as done.
+    if (game.settings.get(SYSTEM, STATUS) !== "done") await ensureMissionPages();
     await game.settings.set(SYSTEM, STATUS, "done");
     return null;
   }
@@ -121,6 +127,10 @@ export async function migrateMissions() {
   try {
     if (plan.folders.length)
       await foundry.documents.Folder.implementation.createDocuments(plan.folders, { keepId: true });
+    mustExist(
+      "folders",
+      plan.folders.filter(folder => !game.folders?.get(folder._id)).map(folder => folder._id)
+    );
     // Step 7 runs before any old entry gets its record: each player keeps reading the pages they read before, by
     // the rule ownership.mjs applies everywhere. Once no page inherits, the rule with inherit "none" (the summary
     // repair, reconciliation at the next ready even after a failed run) has nothing left to hide.
@@ -137,16 +147,13 @@ export async function migrateMissions() {
       });
     if (plan.journals.update.length)
       await foundry.documents.JournalEntry.implementation.updateDocuments(plan.journals.update, ensureOptions());
-    // A module may cancel a create or an update without an error. The settings are cleared only once every
-    // journal holds its record, so a cancelled write fails the run and it is tried again at the next load.
-    const missing = missingJournals(plan);
-    if (missing.length) throw new Error(`spycraft2 | Missions migration: journals not written: ${missing.join(", ")}`);
+    // The settings are cleared only once every journal holds its record, so a cancelled write fails the run and it
+    // is tried again at the next load.
+    mustExist("journals", missingJournals(plan));
     for (const [key, value] of Object.entries(plan.settings)) await game.settings.set(SYSTEM, key, value);
-    // Then the journal gets its Mission summary (no page inherits any more, so the rule there changes nothing).
-    for (const id of migratedIds(plan)) {
-      const entry = game.journal?.get(id);
-      if (entry) await ensureMissionPage(entry);
-    }
+    // Then every mission journal gets its Mission summary, those an earlier failed run wrote included (no page
+    // inherits any more, so the rule there changes nothing).
+    await ensureMissionPages();
   } catch (error) {
     await game.settings.set(SYSTEM, STATUS, "failed").catch(() => null);
     ui.notifications?.error(

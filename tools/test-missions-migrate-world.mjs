@@ -20,7 +20,8 @@ function installWorld({
   entries = [],
   lead = true,
   failCreate = false,
-  cancel = null
+  cancel = null,
+  failSet = null
 } = {}) {
   const stored = { missionsMigration: "", missionsNext: true, ...structuredClone(settings) },
     calls = { creates: [], updates: [], folders: [], pages: [], pageUpdates: [], order: [], sets: [], notices: [] };
@@ -69,6 +70,7 @@ function installWorld({
     };
     return doc;
   };
+  const world = { failSet };
   const journal = collection(entries.map(entryDoc));
   globalThis.game = {
     user: { isGM: true },
@@ -84,6 +86,7 @@ function installWorld({
     settings: {
       get: (scope, key) => structuredClone(stored[key]),
       set: async (scope, key, value) => {
+        if (key === world.failSet) throw new Error("the setting was refused");
         calls.sets.push([key, value]);
         stored[key] = structuredClone(value);
       }
@@ -95,12 +98,13 @@ function installWorld({
       createDocuments: async (data, options) => {
         calls.folders.push({ data, options });
         for (const folder of data)
-          folderDocs.push({
-            ...folder,
-            id: folder._id,
-            folder: null,
-            toObject: () => ({ flags: folder.flags })
-          });
+          if (cancel !== "folder")
+            folderDocs.push({
+              ...folder,
+              id: folder._id,
+              folder: null,
+              toObject: () => ({ flags: folder.flags })
+            });
       }
     }
   };
@@ -130,7 +134,7 @@ function installWorld({
       error: text => calls.notices.push(["error", text])
     }
   };
-  return { stored, calls, journal };
+  return { stored, calls, journal, world };
 }
 
 const recordsFolder = { id: "rec", name: "Mission records", type: "JournalEntry", folder: null };
@@ -201,7 +205,7 @@ test("the lead moves the mission in play, a draft and an old filed record, then 
   // Each made or filed journal gets its Mission summary after the ownership step.
   assert.deepEqual(
     calls.pages.map(({ journal: id, pages }) => [id, pages.map(page => page.type)]),
-    [...calls.creates[0].data.map(entry => entry._id), "old"].map(id => [id, ["mission"]])
+    ["old", ...calls.creates[0].data.map(entry => entry._id)].map(id => [id, ["mission"]])
   );
   assert.match(calls.notices.at(-1)[1], /Campaign view/);
   // A second run (the next load, or another lead) makes nothing.
@@ -226,7 +230,7 @@ test("only the lead GC migrates", async () => {
   assert.deepEqual(calls.sets, []);
 });
 
-for (const cancel of ["create", "update"])
+for (const cancel of ["folder", "create", "update"])
   test(`a ${cancel} that a module cancels fails the run before the settings change`, async () => {
     const { stored, calls } = installWorld({
       settings: {
@@ -238,7 +242,7 @@ for (const cancel of ["create", "update"])
       entries: [{ _id: "old", name: "Night Ferry", folder: "rec", createdTime: 5 }],
       cancel
     });
-    await assert.rejects(migrateMissions(), /journals not written/);
+    await assert.rejects(migrateMissions(), /not written/);
     assert.equal(stored.missionsMigration, "failed");
     // The mission in play is still where it was, so the next load plans it again.
     assert.equal(stored.mission.missionId, undefined);
@@ -272,4 +276,24 @@ test("pages players read through an old record keep their readers, before the re
     ["journals", "old"]
   ]);
   assert.deepEqual(calls.pageUpdates[0].options, { spycraft2: { ensure: true } });
+});
+
+test("journals an earlier failed run wrote get their summary when the run is repeated", async () => {
+  const { stored, calls, world } = installWorld({
+    settings: { mission: { name: "Cold Lantern", active: true, recordId: "run1" }, campaign: { qualities: [] } },
+    failSet: "campaign"
+  });
+  await assert.rejects(migrateMissions(), /setting was refused/);
+  assert.equal(stored.missionsMigration, "failed");
+  const made = calls.creates[0].data[0]._id;
+  assert.deepEqual(calls.pages, []);
+  world.failSet = null;
+  await migrateMissions();
+  // The second run makes no journal again, and the one the first run made gets its summary.
+  assert.equal(calls.creates.length, 1);
+  assert.deepEqual(
+    calls.pages.map(({ journal: id }) => id),
+    [made]
+  );
+  assert.equal(stored.missionsMigration, "done");
 });
