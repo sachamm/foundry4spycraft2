@@ -21,7 +21,8 @@ function installWorld({
   lead = true,
   failCreate = false,
   cancel = null,
-  failSet = null
+  failSet = null,
+  cancelSet = null
 } = {}) {
   const stored = { missionsMigration: "", missionsNext: true, ...structuredClone(settings) },
     calls = { creates: [], updates: [], folders: [], pages: [], pageUpdates: [], order: [], sets: [], notices: [] };
@@ -71,7 +72,7 @@ function installWorld({
     };
     return doc;
   };
-  const world = { failSet, cancel };
+  const world = { failSet, cancelSet, cancel };
   const journal = collection(entries.map(entryDoc));
   globalThis.game = {
     user: { isGM: true },
@@ -88,6 +89,7 @@ function installWorld({
       get: (scope, key) => structuredClone(stored[key]),
       set: async (scope, key, value) => {
         if (key === world.failSet) throw new Error("the setting was refused");
+        if (key === world.cancelSet) return;
         calls.sets.push([key, value]);
         stored[key] = structuredClone(value);
       }
@@ -319,5 +321,15 @@ test("a cancelled page ownership update fails the run before the old record beco
   // The journal is no mission yet, so nothing can hide the inheriting page; the next load tries again.
   assert.equal(journal.get("old").flags.spycraft2, undefined);
   assert.deepEqual(calls.updates, []);
+  assert.equal(stored.missionsMigration, "failed");
+});
+
+test("a setting change a module cancels fails the run, so the mission in play is handed over at the next load", async () => {
+  const { stored } = installWorld({
+    settings: { mission: { name: "Cold Lantern", active: true, recordId: "run1" }, campaign: { qualities: [] } },
+    cancelSet: "mission"
+  });
+  await assert.rejects(migrateMissions(), /settings not written: mission/);
+  assert.equal(stored.mission.missionId, undefined);
   assert.equal(stored.missionsMigration, "failed");
 });

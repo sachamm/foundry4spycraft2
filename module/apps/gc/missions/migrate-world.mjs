@@ -18,6 +18,7 @@ import { missionsMigrationNotice, missionsMigrationPlan } from "./migrate.mjs";
 import { ensureOptions, ensureOwnership, inheritingPageChanges, ownershipRepairs, playerIds } from "./ownership.mjs";
 import { ensureMissionPages } from "./summary-page/ensure.mjs";
 import { clockDate } from "./dates.mjs";
+import { same } from "./ops-core.mjs";
 
 const SYSTEM = "spycraft2";
 const STATUS = "missionsMigration";
@@ -161,6 +162,14 @@ export async function migrateMissions() {
     // is tried again at the next load.
     mustExist("journals", missingJournals(plan));
     for (const [key, value] of Object.entries(plan.settings)) await game.settings.set(SYSTEM, key, value);
+    // A module may cancel a setting change without an error (ops.mjs checks the same): the migration is not done
+    // until the handoff landed, so reconciliation never adopts the old `mission` setting into a second journal.
+    mustExist(
+      "settings",
+      Object.entries(plan.settings)
+        .filter(([key, value]) => !same(game.settings.get(SYSTEM, key), value))
+        .map(([key]) => key)
+    );
     // Then every mission journal gets its Mission summary, those an earlier failed run wrote included (no page
     // inherits any more, so the rule there changes nothing).
     await ensureMissionPages();
