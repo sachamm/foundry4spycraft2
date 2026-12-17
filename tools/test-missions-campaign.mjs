@@ -404,7 +404,10 @@ test("reorderMissions writes each moved mission's planned order and leaves delet
 test("deleteMission moves the journal to Deleted missions, restoreMission moves it back, the setting's mission is refused", () => {
   assert.deepEqual(deleteMission(current(JOURNALS), { journalId: "pm", folderId: "bin" }), {
     journals: { pm: { folderId: "bin" } },
-    result: { from: "root" }
+    result: {
+      from: "root",
+      undo: { label: "Deleted Paper Moon", op: "restoreMission", args: { journalId: "pm", folderId: "root" } }
+    }
   });
   assert.deepEqual(deleteMission(current(JOURNALS), { journalId: "old", folderId: "bin" }), {
     result: { from: "bin-child" }
@@ -1480,10 +1483,46 @@ test("setStateByHand marks a mission filed or Planned again, never the mission i
   const restored = { ...next, ...undone.record };
   for (const [key, value] of Object.entries(undone.record)) if (value === undefined) delete restored[key];
   assert.deepEqual(restored, filed);
+  assert.equal(back.result.undo.label, "Cold Lantern made Planned again");
+  // Another mission took its played place meanwhile: it comes back last (gw holds 7, so 8), never sharing 4.
+  const taken = world(next, {
+    journals: [
+      { id: "cl", record: next },
+      { id: "sl", record: record({ state: "filed", playedOrder: 4 }) },
+      { id: "gw", record: record({ state: "filed", playedOrder: 7 }) }
+    ]
+  });
+  assert.equal(setStateByHand(taken, back.result.undo.args).record.playedOrder, 8);
+  // A mission in play holds its played place from Start: 4 is taken by pm, and the next free is after its 9.
+  const inPlay = world(next, {
+    inPlayRecord: record({ state: "active", active: true, playedOrder: 9 }),
+    journals: [
+      { id: "cl", record: next },
+      { id: "pm", record: record({ state: "active", active: true, playedOrder: 4 }) },
+      { id: "gw", record: record({ state: "filed", playedOrder: 7 }) }
+    ]
+  });
+  assert.equal(setStateByHand(inPlay, back.result.undo.args).record.playedOrder, 10);
+  // Pressed twice, or after another GC filed it by hand again: refused, so their step is not overwritten.
+  assert.throws(() => setStateByHand(world(filed), back.result.undo.args), /Cold Lantern is already Filed/);
 
   const planned = record({ name: "Salt Line", code: "SL" });
   const marked = setStateByHand(world(planned), { journalId: "cl", state: "filed" });
   assert.deepEqual(marked.record, { state: "filed", active: false, ended: false, playedOrder: 8, periodKey: null });
+  assert.equal(marked.result.undo.label, "Salt Line marked as filed by hand");
+  // Filed by hand, made Planned again, then played and filed: the first Undo would wipe that play, so it is refused.
+  const playedSince = record({ name: "Salt Line", state: "filed", playedOrder: 9, periodKey: "p9" });
+  assert.throws(() => setStateByHand(world(playedSince), marked.result.undo.args), /played and filed since/);
+  // Still filed by hand (no periodKey): the Undo goes through.
+  const byHand = { ...planned, ...marked.record };
+  assert.equal(setStateByHand(world(byHand), marked.result.undo.args).record.state, "planned");
+  // Its planned place was taken meanwhile (sl holds 5): it comes back last in planned order.
+  const placed = record({ name: "Salt Line", code: "SL", order: 5 });
+  const markedPlaced = setStateByHand(world(placed), { journalId: "cl", state: "filed" });
+  assert.equal(
+    setStateByHand(world({ ...placed, ...markedPlaced.record }), markedPlaced.result.undo.args).record.order,
+    6
+  );
   assert.throws(
     () => setStateByHand(world(planned, { setting: { missionId: "cl" } }), { journalId: "cl", state: "filed" }),
     /use End or Resume/
@@ -1638,6 +1677,57 @@ test("Planned again is refused when an agent comes to owe while the GC is answer
       true
     );
     assert.equal(sent, 1);
+  } finally {
+    globalThis.foundry = saved;
+  }
+});
+
+test("Campaign Undo notes post only the Campaign's own operations; a note that fails to post leaves the step standing", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { CAMPAIGN_UNDO_OPS, postCampaignUndo } =
+      await import("../module/apps/gc/missions/console/campaign/campaign-undo.mjs");
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    assert.deepEqual(
+      [...CAMPAIGN_UNDO_OPS],
+      ["restoreMission", "setStateByHand", "createSeason", "restoreSeasonInForce"]
+    );
+    const posted = [];
+    const post = async (...note) => (posted.push(note), "note");
+    const undo = { label: "Deleted Paper Moon", op: "restoreMission", args: { journalId: "pm", folderId: "root" } };
+    assert.equal(await postCampaignUndo(undo, post), "note");
+    assert.deepEqual(posted, [["Deleted Paper Moon", "restoreMission", { journalId: "pm", folderId: "root" }]]);
+    assert.equal(await postCampaignUndo(null, post), null);
+    assert.equal(await postCampaignUndo({ ...undo, op: "deleteMission" }, post), null);
+    assert.equal(posted.length, 1);
+    const logged = console.error;
+    console.error = () => {};
+    try {
+      const fails = async () => {
+        throw new Error("chat down");
+      };
+      assert.equal(await postCampaignUndo(undo, fails), null);
+    } finally {
+      console.error = logged;
+    }
+    // Mission details posts what the operation answered.
+    const notes = [];
+    const stateUndo = {
+      label: "Cold Lantern marked as filed by hand",
+      op: "setStateByHand",
+      args: { journalId: "cl" }
+    };
+    assert.equal(
+      await setStateByHandAsked("cl", { name: "Cold Lantern" }, "filed", {
+        world: () => ({ missions: [{ id: "cl", name: "Cold Lantern", owing: [] }], agents: [] }),
+        run: async () => ({ ok: true, result: { state: "filed", undo: stateUndo } }),
+        postUndo: async note => notes.push(note)
+      }),
+      true
+    );
+    assert.deepEqual(notes, [stateUndo]);
   } finally {
     globalThis.foundry = saved;
   }

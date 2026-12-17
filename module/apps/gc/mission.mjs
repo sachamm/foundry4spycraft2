@@ -42,6 +42,7 @@ import {
 } from "./state.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { withUndo, postUndo } from "../undo.mjs";
+import { todayWrite } from "./missions/today-writes.mjs";
 import { standingStatus, liquidationCheck } from "../../rules/standing.mjs";
 import { startUsagePeriod } from "../../services/periods.mjs";
 import { gcDiceStatus, initializeGCDice, playerAttendanceHint } from "../../services/gc-dice.mjs";
@@ -343,16 +344,9 @@ export async function correctSceneCount() {
 /** Mark a promoted NPC's antagonist row so its XP is worked out per scene; returns the line for the spend card. */
 export async function markAntagonistPromoted(actor) {
   requireGC();
-  const mine = rowOf(actor);
-  if (!getMission().antagonists.some(mine)) await recordAntagonist(actor);
-  // A GC promotes an NPC that is in play, so it has been faced and its reward counts (pp.398, 452).
-  await updateMission(now => ({
-    antagonists: now.antagonists.map(entry =>
-      mine(entry)
-        ? { ...entry, promoted: true, encountered: true, scenes: Math.max(1, Number(entry.scenes) || 1) }
-        : entry
-    )
-  }));
+  // A GC promotes an NPC that is in play, so it has been faced and its reward counts (pp.398, 452). The row is
+  // added first when the mission does not list the NPC yet.
+  await todayWrite("promoteAntagonist", { row: antagonistRow(actor), actor: actorKeys(actor) });
   return loc`${characterName(actor)} is special until the mission ends; its XP counts 300 for each scene it appears in. Add scenes on the console's Antagonists list.`;
 }
 
@@ -1043,6 +1037,9 @@ const rowOf = actor => entry => {
   );
 };
 
+/** What an NPC's antagonist row is matched by, sent to the lead GC with a write (today-writes-core.mjs `rowFor`). */
+export const actorKeys = actor => ({ uuid: actor.uuid, typeKey: typeKeyOf(actor), source: sourceOf(actor) });
+
 /** This NPC's antagonist row on the mission's XP record, or null. */
 export const antagonistRowFor = actor => (actor ? (getMission().antagonists.find(rowOf(actor)) ?? null) : null);
 
@@ -1064,18 +1061,29 @@ export async function markAntagonistsFaced(actors) {
   const open = entry => !entry.encountered && (uuids.has(entry.typeKey) || uuids.has(entry.uuid));
   const mission = getMission();
   if (!game.user?.isGM || !mission.active || !uuids.size || !mission.antagonists.some(open)) return 0;
-  let count = 0;
-  await updateMission(now => ({
-    antagonists: now.antagonists.map(entry => (open(entry) ? (count++, { ...entry, encountered: true }) : entry))
-  }));
-  return count;
+  // Counted where it is written, against the mission as it is then.
+  const count = await todayWrite("markAntagonistsFaced", {
+    actors: [...(actors ?? [])].filter(Boolean).map(actorKeys)
+  });
+  return Number(count) || 0;
 }
 
 /** Add an NPC actor to the mission's XP record without a dialog; a type already listed is left alone. */
 export async function recordAntagonist(actor, { encountered = false } = {}) {
   requireGC();
   if (!actor || antagonistRecorded(actor)) return null;
-  const antagonist = {
+  const made = antagonistRow(actor, { encountered }),
+    row = await todayWrite("recordAntagonist", { row: made, actor: actorKeys(actor) });
+  if (row) return row;
+  // No row back: either the type was listed meanwhile by someone else (null, as when it was listed before, so this
+  // caller's Undo never takes away another's row), or a repair finished this write (the row is this one's).
+  const now = antagonistRowFor(actor);
+  return now?.id === made.id ? now : null;
+}
+
+/** A new antagonist row for an NPC, as Add NPC and a fight record it. */
+function antagonistRow(actor, { encountered = false } = {}) {
+  return {
     id: foundry.utils.randomID(),
     uuid: actor.uuid,
     typeKey: typeKeyOf(actor),
@@ -1087,8 +1095,6 @@ export async function recordAntagonist(actor, { encountered = false } = {}) {
     scenes: 1,
     encountered
   };
-  await updateMission(mission => ({ antagonists: [...mission.antagonists, antagonist] }));
-  return antagonist;
 }
 
 /** A complication the dialog would refuse once closed, said while it is still open; "" when it can be saved. */

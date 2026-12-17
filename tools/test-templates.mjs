@@ -74,7 +74,9 @@ test("every partial a template calls is preloaded by the sheet part that renders
     "module/sheets/item-sheet.mjs",
     "module/sheets/vehicle-sheet.mjs",
     "module/apps/gc/console.mjs",
-    "module/apps/gc/missions/summary-page/sheet.mjs"
+    "module/apps/gc/missions/summary-page/sheet.mjs",
+    // The console shell loads the shared value-button partial before it draws any view (`loadValueButtonPartial`).
+    "module/apps/gc/missions/console/value-button.mjs"
   ]
     .map(file => readFileSync(join(ROOT, file), "utf8"))
     .join("\n");

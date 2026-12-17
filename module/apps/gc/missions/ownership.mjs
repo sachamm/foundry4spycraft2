@@ -271,6 +271,28 @@ export async function showToPlayers(page, users = null) {
 }
 
 /**
+ * Give every page of a plain world journal that inherits the journal's levels as its own, and change nothing else
+ * (the journal's own ownership included). "Treat as a filed mission…" runs it before the record is written.
+ * `pages` is `inheritingPageChanges(entry)`, read by the caller first so it knows what may have been written if
+ * the update throws part way.
+ * @returns {Promise<boolean>} whether none is left to make (a module's hook can stop an update without an error)
+ *
+ * Accepted limit (contract decision 10(b)): Foundry has no compare-and-set, so this checks what it can last thing
+ * after the call (nothing left inheriting, the journal's own levels unchanged). A module that rewrites a level inside
+ * the update itself (Observer written as None, say) is not detected: that one-call gap stays.
+ */
+export const inheritingPageChanges = entry =>
+  ownershipRepairs(plainJournal(entry), { players: playerIds(), inherit: "entry" }).pages;
+export async function settleInheritingPages(entry, pages) {
+  if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return false;
+  const levels = () => JSON.stringify(Object.entries(entry.ownership ?? {}).sort());
+  const before = levels();
+  if (pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", pages, ensureOptions());
+  // The journal's own levels changed meanwhile (another GC): the pages took the old ones, so it is not settled.
+  return inheritingPageChanges(entry).length === 0 && levels() === before;
+}
+
+/**
  * File's hide tick: every page shown by its default goes back to GC only and the journal follows.
  * @returns {Promise<number>} how many pages were hidden.
  */

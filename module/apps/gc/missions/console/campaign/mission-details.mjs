@@ -30,6 +30,7 @@ const whole = (value, min, max) => {
   const number = typeof value === "string" && value.trim() === "" ? NaN : Number(value);
   return value !== null && Number.isSafeInteger(number) && number >= min && number <= max ? number : null;
 };
+const stateWord = state => (state === "filed" ? loc`Filed` : loc`Planned`);
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export const DETAIL_KEYS = Object.freeze([
   "name",
@@ -224,24 +225,50 @@ const replaceWith = (before, next) => {
  * `setStateByHand`: Planned to Filed or back, for a mission that is not in the setting (plan 19.1). Filed takes the
  * next place in played order and no `periodKey`, so nobody is asked to settle it. Planned clears its results as a
  * copy does, keeps its code, maps folder and record id, and goes last in planned order. With `restore` (the Undo),
- * the record is put back as given.
+ * the record is put back as given, so edits made after the step are taken back with it; refused when the mission is
+ * already in that state (taken back twice, or set by hand again meanwhile), or Filed with a `periodKey` (played and
+ * filed since; filing by hand clears it). A played or planned place another mission took meanwhile is not shared:
+ * the mission comes back last.
  */
 export function setStateByHand(current, { journalId, state, restore = null } = {}) {
   const record = current.record;
   if (!record) throw new Refusal(loc`That mission's journal is gone.`);
   const id = journalId ?? current.journalId;
   if (!id || current.setting?.missionId === id) throw new Refusal(loc`This is the mission in play: use End or Resume.`);
-  const from = missionState(record);
+  const from = missionState(record),
+    name = (current.journals ?? []).find(journal => journal.id === id)?.name ?? record.name ?? loc`That mission`;
   if (!["planned", "filed"].includes(from))
     throw new Refusal(loc`Only a Planned or Filed mission can be changed here.`);
   if (restore) {
     if (missionState(restore) !== state) throw new TypeError("setStateByHand: restore does not have that state.");
-    return { record: replaceWith(record, restore), result: { state } };
+    // Another GC took it back already, or set it by hand themselves: the Undo would overwrite their step.
+    if (from === state) throw new Refusal(loc`${name} is already ${stateWord(state)}.`);
+    // Filing by hand clears `periodKey`; a Filed record that has one was played and filed since, so an old Undo
+    // would wipe those results (and skip the rewards check Make Planned again asks first).
+    if (from === "filed" && record.periodKey)
+      throw new Refusal(loc`${name} was played and filed since. Its old Undo would clear those results.`);
+    // A place another mission took meanwhile is not shared: the mission comes back last instead (as Restore does).
+    const live = (current.journals ?? []).filter(journal => journal.id !== id && !journal.deleted && journal.record);
+    const back = { ...restore };
+    if (state === "filed") {
+      // Every held place counts, in play too: Start gives a mission its played place and File keeps it.
+      const taken = [
+        ...live.map(journal => journal.record.playedOrder),
+        current.setting?.missionId !== id ? current.inPlayRecord?.playedOrder : null
+      ]
+        .map(Number)
+        .filter(place => Number.isFinite(place) && place > 0);
+      if (taken.includes(Number(back.playedOrder))) back.playedOrder = Math.max(0, ...taken) + 1;
+    } else {
+      const planned = live.map(journal => journal.record).filter(other => missionState(other) === "planned");
+      if (planned.some(other => other.order === back.order)) back.order = lastOrder(planned);
+    }
+    return { record: replaceWith(record, back), result: { state } };
   }
   if (state === from) return { result: { state, unchanged: true } };
   const others = (current.journals ?? []).filter(journal => journal.id !== id && !journal.deleted);
   const undo = {
-    label: state === "filed" ? loc`Marked as filed by hand` : loc`Made Planned again`,
+    label: state === "filed" ? loc`${name} marked as filed by hand` : loc`${name} made Planned again`,
     op: "setStateByHand",
     args: { journalId: id, state: from, restore: record }
   };
