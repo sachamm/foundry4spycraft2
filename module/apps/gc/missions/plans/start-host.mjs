@@ -419,6 +419,11 @@ const host = {
     const scene = game.scenes?.get(sceneId);
     if (scene && !scene.active) await scene.activate();
   },
+  /** The mission's Briefing page as it is now (the Intel Phase's notes page), or null. */
+  briefingPageId: journalId => {
+    const journal = game.journal?.get(journalId);
+    return journal ? (briefingOf(missionRecordOf(journal), journalId)?.pageId ?? null) : null;
+  },
   /** G's Show to players: readable for every player, kept in their Journal, opened on their screens. */
   async showBriefing(journalId, pageId) {
     const page = game.journal?.get(journalId)?.pages?.get(pageId);

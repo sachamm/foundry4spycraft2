@@ -118,7 +118,7 @@ function gcDiceLine(dice, { resize, name, apply }) {
       ? loc`GC dice ${dice.before}, sized for Caliber ${caliberLabel(dice.from)}; ${name} is ${caliberLabel(dice.caliber)}: ${dice.before} →`
       : loc`GC dice ${dice.before}, already sized for Caliber ${caliberLabel(dice.caliber)}: ${dice.before} →`,
     shortfall = dice.caliberShortfall
-      ? ` ${loc`${dice.caliberShortfall} that could not be taken come off the next rise.`}`
+      ? ` ${dice.caliberShortfall === 1 ? loc`1 that could not be taken comes off the next rise.` : loc`${dice.caliberShortfall} that could not be taken come off the next rise.`}`
       : "",
     // The dialog's value button shows "(set by GC)" and the rule's figure itself; the line's text (the digest, the
     // chat) says both in words.

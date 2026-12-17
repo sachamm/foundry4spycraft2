@@ -23,6 +23,7 @@
  *     changeGCDice(change)     under the pool's lock, write what change(pool) returns (null: nothing)
  *     setClock(date)           move the game clock's date (never world time)
  *     activateMap(sceneId)
+ *     briefingPageId(journalId)   the mission's Briefing page as it is now, or null
  *     showBriefing(journalId, pageId)   show the Briefing page to every player (run again on a repair: shown again)
  *   }
  *
@@ -508,7 +509,12 @@ export function startOperation(host) {
   const effects = {
     startClock: ({ to }) => host.setClock(to),
     startMap: ({ sceneId }) => host.activateMap(sceneId),
-    startBriefing: ({ journalId, pageId }) => host.showBriefing(journalId, pageId)
+    // A repair runs this again, so the page is shown only while it is still the mission's Briefing: a page the GC
+    // has since made something else (private notes) is never shared on the strength of the old confirm. The GC can
+    // still show the new Briefing by hand.
+    startBriefing: async ({ journalId, pageId }) => {
+      if (host.briefingPageId(journalId) === pageId) await host.showBriefing(journalId, pageId);
+    }
   };
   return { def, effects, worldOf, startShownDigest };
 }

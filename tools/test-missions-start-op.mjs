@@ -176,6 +176,7 @@ function table({
       server.write("map", {});
       server.map = sceneId;
     },
+    briefingPageId: () => server.briefingPage ?? "brief",
     async showBriefing(journalId, pageId) {
       server.write("briefing", {});
       server.shown = `${journalId}:${pageId}`;
@@ -341,7 +342,7 @@ test("what the GC unticked or typed holds through a failure at each write and it
 });
 
 test("a GC dice figure typed at Start is not put back by a repair over a die spent since", async () => {
-  const { server, start } = table();
+  const { server, ana, start } = table();
   // The write just after the pool's fails once, and a die is spent before the step runs again.
   const write = server.write.bind(server);
   let after = false,
@@ -358,7 +359,30 @@ test("a GC dice figure typed at Start is not put back by a repair over a die spe
   await start({ gcDice: 9 }).catch(error => assert.match(error.message, /write failed/));
   await settle();
   assert.equal(failed, true);
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.settings.mission.pending, null, "the Start finished");
   assert.equal(server.gcDice.value, 8, "the die spent after Start set the pool is kept");
+});
+
+test("a repair does not show a page that is no longer the mission's Briefing", async () => {
+  const { server, ana, start } = table();
+  // The write just before the Briefing is shown fails; meanwhile the GC makes another page the Briefing.
+  const write = server.write.bind(server);
+  let failed = false;
+  server.write = (kind, detail) => {
+    if (kind === "briefing" && !failed) {
+      failed = true;
+      server.briefingPage = "other";
+      throw new Error(`write failed: ${kind}`);
+    }
+    return write(kind, detail);
+  };
+  await start().catch(error => assert.match(error.message, /write failed/));
+  await settle();
+  assert.equal(failed, true);
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.settings.mission.pending, null, "the Start finished");
+  assert.equal(server.shown, undefined, "the old page is not shown to players");
 });
 
 test("an unticked GC dice line leaves the pool exactly as it is; the Briefing is shown by default", async () => {
