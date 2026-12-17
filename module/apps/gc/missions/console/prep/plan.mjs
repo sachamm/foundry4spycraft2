@@ -27,6 +27,8 @@
  *   claimNotesPage     { id, pageId, gone? }   a story scene's notes page, first one written wins: an id already
  *                      recorded is kept (and returned) unless it is `gone`, the page the caller found missing
  *   setOwnYear         { year }   and   clearDate {}   Readiness's two answers to "A flashback?"
+ *   setBaseXpOverride  { value }                       the GC's own base XP (v18 19.1): a whole number of 0 or more,
+ *                                                      or null for the rules' figure
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
@@ -326,6 +328,14 @@ function setOwnYear(current, { year } = {}) {
   return { record: { ownYear: FIELDS.ownYear(year) } };
 }
 
+function setBaseXpOverride(current, { value = null } = {}) {
+  recordOf(current);
+  if (value === null || value === undefined || value === "") return { record: { baseXpOverride: null } };
+  const xp = Number(value);
+  if (!Number.isSafeInteger(xp) || xp < 0) throw new TypeError("The GC's base XP is a whole number of 0 or more.");
+  return { record: { baseXpOverride: xp } };
+}
+
 function clearDate(current) {
   recordOf(current);
   return { record: { date: null } };
@@ -342,7 +352,8 @@ export const PLAN_OPS = Object.freeze(
       restoreStoryScene,
       listInStoryScene,
       setOwnYear,
-      clearDate
+      clearDate,
+      setBaseXpOverride
     }).map(([name, apply]) => [name, Object.freeze({ writes: WRITES, apply })])
   )
 );

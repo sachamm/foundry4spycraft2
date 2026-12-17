@@ -134,6 +134,9 @@ test("an antagonist or complication typed as one line: the name, then its XP as 
   assert.deepEqual(parseNamedXpLine("Guard 1,000 XP"), { name: "Guard", xp: 1000 });
   assert.deepEqual(parseNamedXpLine("Vault -1,250"), { name: "Vault", xp: -1250 });
   assert.deepEqual(parseNamedXpLine("Room 1,00"), { name: "Room 1,00", xp: null });
+  // Six digits at most, grouped or not; a group with a leading zero stays part of the name.
+  assert.deepEqual(parseNamedXpLine("Guard 1,000,000"), { name: "Guard 1,000,000", xp: null });
+  assert.deepEqual(parseNamedXpLine("Guard 01,000"), { name: "Guard 01,000", xp: null });
   assert.deepEqual(parseNamedXpLine("Rain −25"), { name: "Rain", xp: -25 });
   assert.deepEqual(parseNamedXpLine("Rain all night"), { name: "Rain all night", xp: null });
   // A lone number is a name, not an XP.

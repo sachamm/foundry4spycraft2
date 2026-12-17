@@ -394,6 +394,29 @@ test("past 720px the header and facts span both columns", async ({ page }) => {
   expect(second.left).toBeGreaterThan(readiness.right);
 });
 
+test("Base XP is the GC's to type: Enter keeps it with Clear beside it; Clear gives the rules' figure back", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  const fact = view(page).locator('[data-fact="baseXP"]'),
+    rule = await fact.locator("[data-value-button]").textContent();
+  await fact.locator("[data-value-button]").click();
+  await page.keyboard.type("1200");
+  await page.keyboard.press("Enter");
+  await expect(fact.locator(".sc2-caption")).toHaveText("GC's base XP");
+  await expect(fact.locator("[data-value-button]")).toHaveText("1,200");
+  await expect(fact.locator("[data-value-button]")).toHaveAttribute("data-tooltip", `By the rules: ${rule}`);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.baseXpOverride)).toBe(1200);
+  // The figure and Clear fit the 52px fact.
+  expect((await box(fact)).height).toBe(52);
+  expect(await fits(fact.locator(".sc2-value"))).toBe(true);
+  expect(await fits(fact.locator(".sc2-caption"))).toBe(true);
+  await fact.locator("[data-value-clear]").click();
+  await expect(fact.locator(".sc2-caption")).toHaveText("Base XP");
+  await expect(fact.locator("[data-value-button]")).toHaveText(rule);
+  expect(await ops(page)).toEqual(["setBaseXpOverride", "setBaseXpOverride"]);
+});
+
 test("quick-add: Enter adds a story scene at the end and the field keeps the keyboard", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   const field = view(page).locator('input[name="prepNewStoryScene"]');

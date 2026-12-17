@@ -12,6 +12,7 @@ import { missionState } from "../../record.mjs";
 import { storyScenesOf } from "../../counts.mjs";
 import { missionDatesLabel, missionYear, calendarDate } from "../../dates.mjs";
 import { stateChip } from "../shell-view.mjs";
+import { valueButtonModel } from "../value-button.mjs";
 
 const number = value => Math.round(Number(value) || 0).toLocaleString("en-US");
 const ROMAN = ["", "I", "II", "III", "IV", "V"];
@@ -160,8 +161,12 @@ export function startButton({ mission, firstPlanned = null, inPlay = null, fille
 
 /** The four facts under the header (6.3). Caliber and Threat Level open Mission details; the XP ones the breakdown. */
 export function prepFacts({ record, missionId, xp = { total: 0, scenes: [] }, threatLevel = null } = {}) {
+  // The GC's own base XP (v18 19.1) stands for the rules' figure; the rules' stays in the tooltip.
+  const own = record?.baseXpOverride,
+    set = Number.isSafeInteger(own) && own >= 0,
+    total = set ? own : xp.total;
   const scenes = xp.scenes?.length ?? 0,
-    each = scenes ? xp.total / scenes : null,
+    each = scenes ? total / scenes : null,
     caliber = ROMAN[record?.caliber] ?? "";
   const details = field => ({ action: "editDetails", key: missionId, field });
   return [
@@ -181,11 +186,16 @@ export function prepFacts({ record, missionId, xp = { total: 0, scenes: [] }, th
     },
     {
       id: "baseXP",
-      label: loc`Base XP`,
-      value: number(xp.total),
-      action: "prepXPBreakdown",
-      key: missionId,
-      tooltip: loc`The planned base XP. Opens the XP breakdown`
+      label: set ? loc`GC's base XP` : loc`Base XP`,
+      valueButton: valueButtonModel({
+        name: "baseXpOverride",
+        value: total,
+        rule: xp.total,
+        set,
+        label: loc`Base XP`,
+        // Whose figure it is: a save landing after the GC picked another mission stays with this one.
+        scope: missionId
+      })
     },
     {
       id: "perScene",
@@ -193,7 +203,7 @@ export function prepFacts({ record, missionId, xp = { total: 0, scenes: [] }, th
       value: each === null ? "—" : number(each),
       action: "prepXPBreakdown",
       key: missionId,
-      tooltip: loc`average; aim about 500, p.440`
+      tooltip: loc`average; aim about 500, p.440. Opens the XP breakdown`
     }
   ];
 }

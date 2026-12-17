@@ -32,6 +32,7 @@ import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
 import { ROW_OPS, quickRowArgs } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
+import { wireValueButtons } from "../value-button.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionState } from "../../record.mjs";
 import { consoleAction } from "../registry.mjs";
@@ -435,6 +436,17 @@ function onRender(element, context, app) {
     event.preventDefault();
     // The field itself is the action's target, so the focus comes back to it after the redraw (9).
     app.runAction(VIEW.actions.addStoryScene, event, input);
+  });
+  // The Base XP fact: the GC's own figure, or blank or Clear for the rules' (v18 19.1). Written for the mission the
+  // control was drawn for (its scope), never the one shown when a slow save lands; the control redraws itself.
+  // Then the view is drawn again (as an action's end does), so the caption and the average per story scene follow.
+  const setBaseXp = async (scope, value) => {
+    await runPlanOp("setBaseXpOverride", { journalId: scope, value });
+    await app.render();
+  };
+  wireValueButtons(element, {
+    onSet: (name, value, control, scope) => setBaseXp(scope, value),
+    onClear: (name, control, scope) => setBaseXp(scope, null)
   });
   kept.rowDrafts ??= {};
   for (const field of element.querySelectorAll('input[name="prepQuickRow"]')) {

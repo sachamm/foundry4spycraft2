@@ -88,6 +88,7 @@ test("every plan operation registers with the write path and leaves a record tha
     "moveStoryScene",
     "removeStoryScene",
     "restoreStoryScene",
+    "setBaseXpOverride",
     "setOwnYear",
     "updateStoryScene"
   ]);
@@ -99,7 +100,8 @@ test("every plan operation registers with the write path and leaves a record tha
     ["removeStoryScene", { id: "c" }],
     ["listInStoryScene", { id: "d", list: "complications", key: "s1" }],
     ["setOwnYear", { year: 1955 }],
-    ["clearDate", {}]
+    ["clearDate", {}],
+    ["setBaseXpOverride", { value: 1200 }]
   ];
   for (const [name, args] of samples) {
     const record = after(name, args);
@@ -598,25 +600,40 @@ test("the four facts: Caliber as a Roman numeral, Threat Level, base XP and the 
     facts.map(fact => fact.label),
     ["Caliber", "Threat Level", "Base XP", "Per story scene"]
   );
-  assert.deepEqual(
-    facts.map(fact => fact.value),
-    ["II", "3", xp.total.toLocaleString("en-US"), Math.round(xp.total / 4).toLocaleString("en-US")]
-  );
+  const shown = facts => facts.map(fact => fact.valueButton?.shown ?? fact.value);
+  assert.deepEqual(shown(facts), [
+    "II",
+    "3",
+    xp.total.toLocaleString("en-US"),
+    Math.round(xp.total / 4).toLocaleString("en-US")
+  ]);
   assert.deepEqual(
     facts.map(fact => fact.action),
-    ["editDetails", "editDetails", "prepXPBreakdown", "prepXPBreakdown"]
+    ["editDetails", "editDetails", undefined, "prepXPBreakdown"]
   );
   assert.deepEqual(
     facts.slice(0, 2).map(fact => fact.field),
     ["caliber", "threat"]
   );
-  assert.equal(facts[3].tooltip, "average; aim about 500, p.440");
+  assert.equal(facts[3].tooltip, "average; aim about 500, p.440. Opens the XP breakdown");
+  // Base XP is a value button (v18 19.1): the rules' figure in its tooltip.
+  assert.deepEqual((({ name, set, tooltip }) => ({ name, set, tooltip }))(facts[2].valueButton), {
+    name: "baseXpOverride",
+    set: false,
+    tooltip: `By the rules: ${xp.total.toLocaleString("en-US")}`
+  });
   const bare = prepFacts({ record: { ...defaultMissionRecord(), caliber: 0 }, missionId: "x" });
+  assert.deepEqual(shown(bare), ["—", "—", "0", "—"]);
+  const four = { total: 1375, scenes: [1, 2, 3, 4] };
+  assert.equal(prepFacts({ record, missionId: "pm", xp: four })[2].valueButton.shown, "1,375");
+  // The GC's own figure stands, says so, and the average follows it.
+  const own = prepFacts({ record: { ...record, baseXpOverride: 1200 }, missionId: "pm", xp: four });
   assert.deepEqual(
-    bare.map(fact => fact.value),
-    ["—", "—", "0", "—"]
+    [own[2].label, own[2].valueButton.shown, own[2].valueButton.set, own[2].valueButton.tooltip, own[3].value],
+    ["GC's base XP", "1,200", true, "By the rules: 1,375", "300"]
   );
-  assert.equal(prepFacts({ record, missionId: "pm", xp: { total: 1375, scenes: [1, 2, 3, 4] } })[2].value, "1,375");
+  assert.deepEqual(after("setBaseXpOverride", { value: null }).baseXpOverride, null);
+  assert.throws(() => apply("setBaseXpOverride", { value: -5 }), TypeError);
 });
 
 test("every Readiness note that names a place to fix it gets a button that goes there", () => {

@@ -77,8 +77,8 @@ export function parseNamedXpLine(text) {
   const line = String(text ?? "")
     .trim()
     .replace(/^[-*•]\s*/, "");
-  // "1,000" as the console writes XP, or plain digits.
-  const priced = /^(.*?)\s+([+\-−]?(?:\d{1,3}(?:,\d{3}){1,2}|\d{1,6}))\s*(?:xp)?$/i.exec(line);
+  // "1,000" as the console writes XP, or plain digits; six digits at most either way.
+  const priced = /^(.*?)\s+([+\-−]?(?:[1-9]\d{0,2},\d{3}|\d{1,6}))\s*(?:xp)?$/i.exec(line);
   const name = nameOf(priced ? priced[1] : line);
   if (!name) return null;
   return { name, xp: priced ? Number(priced[2].replace("−", "-").replaceAll(",", "")) : null };

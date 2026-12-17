@@ -92,6 +92,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Base XP is the GC's to type over (v18 19.1): the caption says "set by GC", so the cell keeps the figure and Clear. */
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-facts .gc-prep-value {
+  display: flex;
+  flex-direction: column;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value .sc2-value {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-hair);
+  overflow: visible;
+}
+/* A quarter of the facts row is narrow: the figure and its field take 6ch here (a base XP has at most 6 digits), so
+   the figure and Clear fit side by side and nothing moves when the figure turns into its field. */
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value :is(button.gc-value, button.gc-value-clear) {
+  min-height: var(--sc2-control-compact);
+  padding: 0 var(--sc2-space-hair);
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value button.gc-value {
+  min-width: 6ch;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value input.gc-value-field {
+  width: 6ch;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-value .gc-value-set {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* Rows inside a section stack with no gap, 36px each. */
 .gc-shell .gc-view[data-view="prep"] :is(.gc-prep-notes, .gc-prep-grid) {
