@@ -88,8 +88,7 @@ const baseXpScope = () => JSON.stringify([settingJournalId(), getMission()?.peri
 
 /** Write the GC's base XP (`null`: the rules' figure) for the mission it was typed on, else refuse. */
 async function saveBaseXp(value, scope) {
-  if (scope !== baseXpScope())
-    throw new Refusal(loc`The mission in the setting changed; that base XP was not saved.`);
+  if (scope !== baseXpScope()) throw new Refusal(loc`The mission in the setting changed; that base XP was not saved.`);
   const result = await missionOp("setBaseXp", { value });
   if (!result.ok) throw new Refusal(result.message ?? loc`That could not be saved.`);
   return result;
