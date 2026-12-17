@@ -308,13 +308,18 @@ test("End's base XP is the shared value button: typed then End mission clicked, 
       globalThis.__forms.push(new FormData(form).get("baseXP"));
     });
     wireConsoleDialog(root, { hint: "Press Ctrl+Enter, or End mission, to end it." });
-    wireValueButtons(root);
+    wireValueButtons(root, { max: 1_000_000 });
   }, origin);
   await line.locator("button.gc-value").click();
   await page.keyboard.type("1200");
   // Straight from the field to End mission: the field's write lands first.
   await dialog.locator('button[data-action="ok"]').click();
   await expect.poll(() => page.evaluate(() => globalThis.__forms)).toEqual(["1200"]);
+  // Above End's ceiling the figure is not kept, so End never closes on a figure it would refuse.
+  await line.locator("button.gc-value").click();
+  await page.keyboard.type("2000000");
+  await page.keyboard.press("Enter");
+  await expect(line.locator("button.gc-value")).toHaveText("1,200");
   // Clear sends the rules' figure back: a blank hidden field, which End reads as "back to the rules".
   await line.locator("button.gc-value-clear").click();
   await expect(line.locator(".gc-value-set")).toHaveCount(0);

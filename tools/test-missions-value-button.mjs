@@ -63,6 +63,9 @@ test("a typed figure: a whole number kept, a blank gives the rule's back, anythi
   assert.equal(typedValue("   "), null);
   assert.equal(typedValue("-1"), undefined);
   assert.equal(typedValue("-1", { min: -5 }), -1);
+  // A ceiling: a figure above `max` is not a figure (End's base XP stops at 1,000,000).
+  assert.equal(typedValue("1,000,000", { max: 1_000_000 }), 1_000_000);
+  assert.equal(typedValue("1000001", { max: 1_000_000 }), undefined);
   assert.equal(typedValue("2.5"), undefined);
   assert.equal(typedValue("ten"), undefined);
   // Separators only where they belong; no hexadecimal or exponent notation.

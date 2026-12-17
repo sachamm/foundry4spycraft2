@@ -7,6 +7,9 @@ import { esc } from "../../../../../html.mjs";
 import { dramaticXPLine } from "../../plans/end.mjs";
 import { valueButtonHtml, wireValueButtons } from "../value-button.mjs";
 
+/** The largest base XP End and Wrap-up keep (plans/end.mjs `wholeOrNull`). */
+export const BASE_XP_MAX = 1_000_000;
+
 const list = items => `<ul>${items.map(item => `<li>${esc(item)}</li>`).join("")}</ul>`;
 const tick = (name, label, { on = false, locked = false, first = false, attrs = "" } = {}) =>
   `<label><input type="checkbox" name="${name}"${on ? " checked" : ""}${locked ? " disabled" : ""}${first ? " data-sc2-first" : ""}${attrs}> <span>${label}</span></label>`;
@@ -158,7 +161,8 @@ const blankless = value =>
 /** Local ticks (6.7): an unticked row reads "(not here)", and unticking "Count it" hides the list. */
 export function wireEndDialog(root) {
   // No callbacks: the figure goes in its hidden field, and the deliberate dialog waits for it before End reads it.
-  wireValueButtons(root);
+  // The ceiling is End's own (`wholeOrNull`): a larger figure is never kept, so End never closes on one it refuses.
+  wireValueButtons(root, { max: BASE_XP_MAX });
   const counted = root?.querySelector?.('input[name="counted"]'),
     rows = root?.querySelector?.("[data-counted-list]");
   counted?.addEventListener("change", () => {
