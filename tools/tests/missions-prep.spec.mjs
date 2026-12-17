@@ -446,6 +446,29 @@ for (const width of [null, 300]) {
   });
 }
 
+test("while a Base XP save runs, the figure takes no second edit, so a slow save never meets a newer one", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  const fact = view(page).locator('[data-fact="baseXP"]');
+  await fact.locator("[data-value-button]").click();
+  await page.keyboard.type("1200");
+  await page.keyboard.press("Enter");
+  // Clicking the figure (or Clear) again during the save opens nothing.
+  await fact.locator("[data-value-button]").click();
+  await expect(fact.locator("input.gc-value-field")).toHaveCount(0);
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect(fact.locator(".sc2-caption")).toHaveText("GC's base XP");
+  await expect(fact.locator("[data-value-button]")).toHaveText("1,200");
+  expect(await ops(page)).toEqual(["setBaseXpOverride"]);
+});
+
 test("a slow Base XP save that lands after the GC opened another mission leaves that mission's edit alone", async ({
   page
 }) => {

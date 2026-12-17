@@ -159,7 +159,8 @@ export function startButton({ mission, firstPlanned = null, inPlay = null, fille
   };
 }
 
-/** The four facts under the header (6.3). Caliber and Threat Level open Mission details; the XP ones the breakdown. */
+/** The four facts under the header (6.3). Caliber and Threat Level open Mission details; Base XP is the GC's to type over
+ * (the shared value button), and Per story scene opens the XP breakdown. */
 export function prepFacts({ record, missionId, xp = { total: 0, scenes: [] }, threatLevel = null } = {}) {
   // The GC's own base XP (v18 19.1) stands for the rules' figure; the rules' stays in the tooltip.
   const own = record?.baseXpOverride,

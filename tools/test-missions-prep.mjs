@@ -635,12 +635,13 @@ test("the four facts: Caliber as a Roman numeral, Threat Level, base XP and the 
   assert.deepEqual(after("setBaseXpOverride", { value: null }).baseXpOverride, null);
   assert.throws(() => apply("setBaseXpOverride", { value: -5 }), TypeError);
   // Only a number or typed digits: blank gives the rules' figure back, and 0 is a figure of its own.
-  for (const value of [true, false, {}, [], "1.5", "abc"])
+  for (const value of [true, false, {}, [], "1.5", "abc", "0x10", "1e3", "+100", "-0", "-5", 1.5])
     assert.throws(() => apply("setBaseXpOverride", { value }), TypeError, String(value));
   assert.deepEqual(
-    ["   ", "", undefined, " 800 ", 0, "0"].map(value => after("setBaseXpOverride", { value }).baseXpOverride),
-    [null, null, null, 800, 0, 0]
+    ["   ", "", undefined, " 800 ", 0, "0", -0].map(value => after("setBaseXpOverride", { value }).baseXpOverride),
+    [null, null, null, 800, 0, 0, 0]
   );
+  assert.ok(Object.is(after("setBaseXpOverride", { value: -0 }).baseXpOverride, 0));
   // An ended mission's settlement figures follow the GC's figure, so Wrap-up settles at it and shows the change.
   const ended = { ...paperMoon(), settlementFigures: { baseXP: 1, threatLevel: null, seen: { a1: true } } };
   const settled = after("setBaseXpOverride", { value: 900 }, current(ended));
@@ -648,6 +649,11 @@ test("the four facts: Caliber as a Roman numeral, Threat Level, base XP and the 
     [settled.baseXpOverride, settled.settlementFigures.baseXP, settled.settlementFigures.seen],
     [900, 900, {}]
   );
+  // Cleared on an ended mission, the settlement figures go back to the rules' figure.
+  const cleared = after("setBaseXpOverride", { value: null }, current({ ...ended, baseXpOverride: 900 }));
+  assert.equal(cleared.baseXpOverride, null);
+  assert.notEqual(cleared.settlementFigures.baseXP, 900);
+  assert.deepEqual(cleared.settlementFigures.seen, {});
 });
 
 test("every Readiness note that names a place to fix it gets a button that goes there", () => {
