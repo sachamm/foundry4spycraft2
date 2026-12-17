@@ -6,9 +6,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { esc } from "../../../../../html.mjs";
 import { dramaticXPLine } from "../../plans/end.mjs";
 import { valueButtonHtml, wireValueButtons } from "../value-button.mjs";
-
-/** The largest base XP End and Wrap-up keep (plans/end.mjs `wholeOrNull`). */
-export const BASE_XP_MAX = 1_000_000;
+import { BASE_XP_MAX } from "./base-xp.mjs";
 
 const list = items => `<ul>${items.map(item => `<li>${esc(item)}</li>`).join("")}</ul>`;
 const tick = (name, label, { on = false, locked = false, first = false, attrs = "" } = {}) =>
@@ -149,7 +147,7 @@ export function endChoices(plan, input = {}) {
     // The figure's hidden field: the GC's own, or "" for the rules' figure, which clears one the record held.
     ...(blankless(input.baseXP) !== null
       ? { baseXP: blankless(input.baseXP) }
-      : plan.baseXPSet === true && "baseXP" in input
+      : plan.baseXPSet === true && input.baseXP !== undefined
         ? { baseXP: null }
         : {})
   };

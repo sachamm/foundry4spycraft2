@@ -327,6 +327,79 @@ test("End's base XP is the shared value button: typed then End mission clicked, 
   await expect.poll(() => page.evaluate(() => globalThis.__forms)).toEqual(["1200", ""]);
 });
 
+test("Wrap-up's base XP field survives a redraw while typed, and ends when the GC leaves it", async ({ page }) => {
+  const origin = "http://sc2.test";
+  await page.route(`${origin}/**`, route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>wrap-up</title>" });
+    return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(ROOT, path), "utf8") });
+  });
+  await page.goto(`${origin}/`);
+  await page.evaluate(async origin => {
+    globalThis.foundry = { applications: { api: { DialogV2: {} } } };
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const { wireBaseXp } = await import(`${origin}/module/apps/gc/missions/console/wrapup/base-xp.mjs`);
+    const app = {};
+    globalThis.__saves = [];
+    // A drawing of the view: a new view element each time, as the shell's redraw makes.
+    globalThis.__draw = () => {
+      document.body.innerHTML = `<div class="gc-view"><p>Base XP ${valueButtonHtml({
+        name: "baseXp",
+        value: 1325,
+        rule: 1325,
+        label: "Base XP",
+        scope: "s1"
+      })}</p><button type="button" id="other">Other</button></div>`;
+      wireBaseXp(document.querySelector(".gc-view"), app, {
+        scope: () => "s1",
+        save: async (value, scope) => void globalThis.__saves.push([value, scope]),
+        queue: () => null
+      });
+    };
+    globalThis.__draw();
+  }, origin);
+  // Another GC's write redraws the view while the figure is typed. Chromium (Foundry's app) blurs a field taken off
+  // the page, so the figure typed is kept as if the GC had left the field, and nothing is opened again.
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("1300");
+  await page.evaluate(() => globalThis.__draw());
+  await expect.poll(() => page.evaluate(() => globalThis.__saves)).toEqual([[1300, "s1"]]);
+  await expect(page.locator("input.gc-value-field")).toHaveCount(0);
+  // A browser that sends no blur then (Firefox): the field comes back with its text, focused, and Enter keeps it.
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("1400");
+  await page.evaluate(() => {
+    const quiet = event => event.stopImmediatePropagation();
+    window.addEventListener("blur", quiet, true);
+    globalThis.__draw();
+    window.removeEventListener("blur", quiet, true);
+  });
+  await expect(page.locator("input.gc-value-field")).toHaveValue("1400");
+  await expect(page.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__saves))
+    .toEqual([
+      [1300, "s1"],
+      [1400, "s1"]
+    ]);
+  // Opened and left with Tab, nothing changed: the next drawing does not open it again.
+  await page.locator("button.gc-value").click();
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => globalThis.__draw());
+  await expect(page.locator("input.gc-value-field")).toHaveCount(0);
+  // Esc ends it too.
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("9");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => globalThis.__draw());
+  await expect(page.locator("input.gc-value-field")).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__saves)).toEqual([
+    [1300, "s1"],
+    [1400, "s1"]
+  ]);
+});
+
 test("File mission: open steps in warning colour with their buttons, the maps row and the hide tick", async ({
   page
 }) => {

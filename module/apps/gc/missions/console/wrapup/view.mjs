@@ -29,8 +29,7 @@ import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
 import { owedMissions, settleLate, standingOf, wontSettle } from "./settle.mjs";
 import { openPlayedStoryScene } from "../play/play.mjs";
-import { wireValueButtons } from "../value-button.mjs";
-import { BASE_XP_MAX } from "./dialog-content.mjs";
+import { wireBaseXp } from "./base-xp.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
@@ -93,82 +92,6 @@ async function saveBaseXp(value, scope) {
   const result = await missionOp("setBaseXp", { value });
   if (!result.ok) throw new Refusal(result.message ?? loc`That could not be saved.`);
   return result;
-}
-
-/**
- * A base XP field still being typed when the view is drawn again (another GC's write redraws the console): the shared
- * control keeps what was typed only in its field, which a redraw takes away unsaved. Kept here by window and mission,
- * it is opened again with its text in the new drawing. Enter, Esc, a write, or leaving the field ends it.
- */
-let draft = null,
-  draws = 0;
-const FIELD_KEY = "wrapup-base-xp-field";
-const scopeOf = node => node?.closest?.(".gc-value-wrap")?.dataset?.valueScope ?? "";
-
-const wiredRoots = new WeakSet();
-/**
- * The view's `onRender`: the shared value button (plan v18, 19.1) on the base XP. A figure kept by leaving its field
- * with a press (Post XP report) is written only after that press's click (value-button.mjs); its write is also put in
- * the console's write queue the moment it is announced (`sc2-commit`), so the action that click runs, which flushes
- * the queue first, reads the new figure.
- */
-function wireBaseXp(element, app) {
-  if (!element) return;
-  draws++;
-  wireValueButtons(element, {
-    onSet: (name, value, control, scope) => saveBaseXp(value, scope),
-    onClear: (name, control, scope) => saveBaseXp(null, scope),
-    max: BASE_XP_MAX
-  });
-  if (!wiredRoots.has(element)) {
-    wiredRoots.add(element);
-    element.addEventListener("sc2-commit", event => {
-      draft = null;
-      const write = event.detail?.write;
-      // The value button reports its own failure; the queue only waits for it.
-      if (write?.then) deferWrite("wrapup.baseXp", () => write.catch(() => null), 0);
-    });
-    element.addEventListener("focusin", event => {
-      const field = event.target?.closest?.(".gc-value-field");
-      if (!field) return;
-      // The shell puts the focus back on this key after a redraw (focusSelector), so the field opened again keeps it.
-      field.dataset.focusKey = FIELD_KEY;
-      draft = { app, scope: scopeOf(field), text: field.value };
-    });
-    element.addEventListener("input", event => {
-      if (draft && event.target?.matches?.(".gc-value-field")) draft.text = event.target.value;
-    });
-    element.addEventListener(
-      "keydown",
-      event => {
-        if (event.target?.matches?.(".gc-value-field") && (event.key === "Enter" || event.key === "Escape"))
-          draft = null;
-      },
-      true
-    );
-    // Left by the GC: ended, unless the view was drawn again meanwhile (that took the field away, not the GC).
-    element.addEventListener("focusout", event => {
-      if (!event.target?.matches?.(".gc-value-field")) return;
-      const at = draws;
-      setTimeout(() => {
-        if (draws === at && !event.target.isConnected) draft = null;
-      });
-    });
-  }
-  // The field taken away by this drawing comes back, for the same window and mission only.
-  const open = draft;
-  if (!open || (open.app && app && open.app !== app)) return;
-  if (open.scope !== baseXpScope()) return void (draft = null);
-  const button = [...element.querySelectorAll('[data-value-button][data-name="baseXp"]')].find(
-    node => scopeOf(node) === open.scope
-  );
-  if (!button) return;
-  button.click();
-  const field = element.querySelector(".gc-value-field");
-  if (!field) return;
-  field.value = open.text;
-  field.dataset.focusKey = FIELD_KEY;
-  draft = open;
 }
 
 /**
@@ -283,7 +206,12 @@ function prepSettleBanner(journalId) {
 registerConsoleView("wrapup", {
   template: TEMPLATE,
   prepare,
-  onRender: (element, context, app) => wireBaseXp(element, app),
+  onRender: (element, context, app) =>
+    wireBaseXp(element, app, {
+      scope: baseXpScope,
+      save: saveBaseXp,
+      queue: write => deferWrite("wrapup.baseXp", () => write, 0)
+    }),
   actions: {
     endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,
