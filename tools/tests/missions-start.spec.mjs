@@ -28,6 +28,11 @@ const agent = (id, name, extra = {}) => ({
 
 /** Every row, three Check lines, three readiness notes, three targeted agents and three injuries (plan 6.5). */
 function worstCase() {
+  return startDialogModel(startPlan(...worstCaseInputs()));
+}
+
+/** The record and world of the worst case, for a test that redraws the dialog from them. */
+function worstCaseInputs() {
   const record = {
     ...defaultMissionRecord(),
     name: "Paper Moon",
@@ -39,42 +44,44 @@ function worstCase() {
     team: ["kestrel", "gannet", "tinker"],
     storyScenes: { a: { ...defaultStoryScene("dramatic"), sort: 1, title: "Control's briefing", maps: ["m1"] } }
   };
-  const plan = startPlan(record, {
-    journalId: "pm",
-    name: "Paper Moon",
-    seasons: {
-      s1: { name: "Season 1", qualities: [], sort: 1 },
-      vienna: { name: "Vienna 1962-63", qualities: ["historical"], historicalYear: "dates", sort: 2 }
-    },
-    campaign: { seasonId: "s1", qualities: [] },
-    clock: d(1962, 3, 15),
-    missions: [
-      { id: "sl", name: "Salt Line", state: "planned", order: 1 },
-      { id: "pm", name: "Paper Moon", state: "planned", order: 2 }
-    ],
-    agents: [
-      agent("kestrel", "Kestrel", { injuries: [injury("i1", "broken limb", { healingTotal: 8, missions: 6 })] }),
-      agent("gannet", "Gannet", { injuries: [injury("i2", "concussion", {})] }),
-      agent("tinker", "Tinker", {
-        downtimeFrom: d(1963, 1, 1),
-        injuries: [injury("i3", "internal rupture", { healingTotal: 9, missions: 2 })]
-      })
-    ],
-    session: { running: true },
-    gcDice: { current: true, value: 7, caliber: 3 },
-    maps: { m1: "Control's office" },
-    timers: 2,
-    owed: ["Cold Lantern", "Glass Wake", "Red Ledger", "Night Ferry"].map((name, index) => ({
-      id: `f${index}`,
-      name,
+  return [
+    record,
+    {
+      journalId: "pm",
+      name: "Paper Moon",
+      seasons: {
+        s1: { name: "Season 1", qualities: [], sort: 1 },
+        vienna: { name: "Vienna 1962-63", qualities: ["historical"], historicalYear: "dates", sort: 2 }
+      },
+      campaign: { seasonId: "s1", qualities: [] },
+      clock: d(1962, 3, 15),
+      missions: [
+        { id: "sl", name: "Salt Line", state: "planned", order: 1 },
+        { id: "pm", name: "Paper Moon", state: "planned", order: 2 }
+      ],
       agents: [
-        { id: "gannet", name: "Gannet" },
-        { id: "tinker", name: "Tinker" }
-      ]
-    })),
-    choices: { behind: "back" }
-  });
-  return startDialogModel(plan);
+        agent("kestrel", "Kestrel", { injuries: [injury("i1", "broken limb", { healingTotal: 8, missions: 6 })] }),
+        agent("gannet", "Gannet", { injuries: [injury("i2", "concussion", {})] }),
+        agent("tinker", "Tinker", {
+          downtimeFrom: d(1963, 1, 1),
+          injuries: [injury("i3", "internal rupture", { healingTotal: 9, missions: 2 })]
+        })
+      ],
+      session: { running: true },
+      gcDice: { current: true, value: 7, caliber: 3 },
+      maps: { m1: "Control's office" },
+      timers: 2,
+      owed: ["Cold Lantern", "Glass Wake", "Red Ledger", "Night Ferry"].map((name, index) => ({
+        id: `f${index}`,
+        name,
+        agents: [
+          { id: "gannet", name: "Gannet" },
+          { id: "tinker", name: "Tinker" }
+        ]
+      })),
+      choices: { behind: "back" }
+    }
+  ];
 }
 
 async function openStart(page, { settle = true } = {}) {
@@ -203,19 +210,45 @@ test("the GC dice figure is the shared value button: typed over, it is in the fo
   page
 }) => {
   await openStart(page);
-  await page.evaluate(async origin => {
-    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
-    const { valueFieldChanged } = await import(`${origin}/module/apps/gc/missions/console/start/value-change.mjs`);
-    const form = document.querySelector("form"),
-      body = document.querySelector("[data-start-body]");
-    form.addEventListener("submit", () => (globalThis.__gcDice = new FormData(form).get("gcDice")));
-    wireValueButtons(body);
-    // The dialog's own change step for a value button's field (the redraw itself needs Foundry): tick, then focus.
-    body.addEventListener("change", event => {
-      const figure = valueFieldChanged(body, event.target);
-      if (figure) requestAnimationFrame(() => body.querySelector(figure)?.focus());
-    });
-  }, ORIGIN);
+  const inputs = worstCaseInputs();
+  await page.evaluate(
+    async ({ origin, record, world }) => {
+      const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+      const { valueFieldChanged } = await import(`${origin}/module/apps/gc/missions/console/start/value-change.mjs`);
+      const { startPlan } = await import(`${origin}/module/apps/gc/missions/plans/start.mjs`);
+      const { startChoices, startDialogHtml, startDialogModel } = await import(
+        `${origin}/module/apps/gc/missions/console/start/start-view.mjs`
+      );
+      const form = document.querySelector("form"),
+        body = document.querySelector("[data-start-body]");
+      form.addEventListener("submit", () => (globalThis.__gcDice = new FormData(form).get("gcDice")));
+      wireValueButtons(body);
+      // The dialog's change step as openStartMission runs it: tick, then the whole body drawn again from the choices
+      // (as Start's redraw replaces it), then focus on the figure.
+      const values = () => {
+        const out = {};
+        for (const field of form.querySelectorAll("[name]"))
+          out[field.name] =
+            field.type === "checkbox"
+              ? field.checked
+              : field.type === "radio"
+                ? field.checked
+                  ? field.value
+                  : out[field.name]
+                : field.value;
+        return out;
+      };
+      body.addEventListener("change", event => {
+        const figure = valueFieldChanged(body, event.target);
+        if (!figure) return;
+        const choices = startChoices(values());
+        body.innerHTML = startDialogHtml(startDialogModel(startPlan(record, { ...world, choices })), { settle: true });
+        globalThis.__redraws = (globalThis.__redraws ?? 0) + 1;
+        body.querySelector(figure)?.focus();
+      });
+    },
+    { origin: ORIGIN, record: inputs[0], world: inputs[1] }
+  );
   const dialog = page.locator(".gc-console-dialog");
   const value = dialog.locator('button.gc-value[data-name="gcDice"]');
   const tick = dialog.locator('input[name="do.gcDice"]');
@@ -232,6 +265,7 @@ test("the GC dice figure is the shared value button: typed over, it is in the fo
   await expect(dialog.locator('[data-value-for="gcDice"] .gc-value-set')).toBeVisible();
   await expect(tick).toBeChecked();
   await expect(value).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__redraws)).toBe(1);
   await dialog.locator('[data-value-for="gcDice"] .gc-value-set').click();
   await expect(tick).toBeChecked();
   // Two clicks to set the figure (the figure, then Enter; 19.3), and the typed Enter never started the mission.

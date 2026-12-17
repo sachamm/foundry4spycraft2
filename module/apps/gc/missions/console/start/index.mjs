@@ -35,7 +35,7 @@ import { storySceneShort } from "../shell-view.mjs";
 import { confirmKeyLabel, consoleDialog } from "../shell.mjs";
 import { wireValueButtons } from "../value-button.mjs";
 import { valueFieldChanged } from "./value-change.mjs";
-import { startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
+import { confirmedChoices, startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
 
 let waiting = null;
 export const waitingStart = () => waiting;
@@ -170,10 +170,9 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
       return null;
     }
     if (!values) return null;
-    choices = startChoices(values);
-    // The Briefing page the GC saw is kept with the choices from the start, so a repair shows only that page.
-    // `plan` is the last preview drawn (every redraw replaces it), so a tick given in the dialog is in it.
-    if (plan.briefingPageId) choices.briefingPageId = plan.briefingPageId;
+    // The Briefing as the GC saw it goes with the choices from the first write (see `confirmedChoices`). `plan` is
+    // the last preview drawn (every redraw replaces it), so a tick given in the dialog is in it.
+    choices = confirmedChoices(values, plan);
     const result = await missionOp("start", { journalId: targetId, choices }, { digest });
     if (result.ok) {
       app?.announce?.(loc`${plan.name} has started.`);

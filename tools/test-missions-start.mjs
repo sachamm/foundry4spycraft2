@@ -24,6 +24,7 @@ import {
   timeOfDay
 } from "../module/apps/gc/missions/plans/start-session.mjs";
 import {
+  confirmedChoices,
   startChoices,
   startDialogHtml,
   startDialogModel
@@ -924,4 +925,21 @@ test("Begin session reads the count present one way for the live total and the s
 test("startChoices keeps a whole id after do.<kind>., and the do.* ticks win over a stray skip object", () => {
   assert.deepEqual(startChoices({ "do.healing.a.b": false }).skip.healing, ["a.b"]);
   assert.deepEqual(startChoices({ "do.sessionDice": false, skip: { gcDice: true } }).skip.sessionDice, true);
+});
+
+test("a tick sent back on wins over a stray skip object", () => {
+  assert.equal(startChoices({ "do.gcDice": true, skip: { gcDice: true } }).skip, undefined);
+  assert.deepEqual(startChoices({ skip: { gcDice: true } }).skip, { gcDice: true });
+});
+
+test("the confirm carries the Briefing as the GC saw it: its page when ticked, else briefing: false", () => {
+  const values = { "do.gcDice": true };
+  assert.deepEqual(confirmedChoices(values, { briefingPageId: "brief" }), { briefingPageId: "brief" });
+  assert.deepEqual(confirmedChoices(values, { briefingPageId: null }), { briefing: false });
+  // A populated Briefing that appears after a confirm with none is not ticked by a repair.
+  const plan = startPlan(
+    mission(),
+    world({ briefing: { pageId: "late", hasText: true }, choices: confirmedChoices(values, { briefingPageId: null }) })
+  );
+  assert.equal(plan.briefingPageId, null);
 });

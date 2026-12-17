@@ -114,7 +114,9 @@ export function startChoices(values = {}) {
     else if (kind === "sessionDice" || kind === "gcDice") skip[kind] = true;
   }
   if (skip.liquidation.length || skip.healing.length || skip.sessionDice || skip.gcDice) choices.skip = skip;
-  if (values.skip && typeof values.skip === "object" && !choices.skip) choices.skip = values.skip;
+  // A `skip` object stands only when no tick was sent at all: a tick given (even back on) always wins.
+  const ticks = Object.keys(values).some(key => key.startsWith("do."));
+  if (values.skip && typeof values.skip === "object" && !ticks) choices.skip = values.skip;
   const typed = typedDice(values.gcDice);
   if (typed !== null) choices.gcDice = typed;
   if (values.behind === "back" || values.behind === "redate") choices.behind = values.behind;
@@ -123,6 +125,18 @@ export function startChoices(values = {}) {
   if (values.fromClock && typeof values.fromClock === "object")
     for (const [id, value] of Object.entries(values.fromClock)) if (value === true) fromClock[id] = true;
   if (Object.keys(fromClock).length) choices.fromClock = fromClock;
+  return choices;
+}
+
+/**
+ * The choices sent with the confirm: the dialog's, plus the Briefing as the GC last saw it. A Briefing ticked keeps
+ * its page (`briefingPageId`), so a repair shows only that page; with no Briefing ticked (none, or unticked),
+ * `briefing: false`, so a repair never shows a page that appeared after the confirm.
+ */
+export function confirmedChoices(values, plan) {
+  const choices = startChoices(values);
+  if (plan?.briefingPageId) choices.briefingPageId = plan.briefingPageId;
+  else choices.briefing = false;
   return choices;
 }
 
