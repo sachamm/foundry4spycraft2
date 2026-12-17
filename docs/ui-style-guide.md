@@ -339,7 +339,7 @@ Motion is limited to colour transitions of 120ms or less, inside `@media (prefer
 - **At most one primary per region.** A region is a card, a dialog footer, a console view or the sheet's act tier. The primary is the most likely next step, not the first one in code order. A region may have none when no step is clearly next (7.7).
 - **A button never truncates its label.** When room is short, the text beside the button gives way first. The one exception is a mission's name on a Start button ("Start Paper Moon…"): CSS clips the name with an ellipsis, and the accessible name, the tooltip and the dialog title keep it whole.
 - Every button is a real `<button type="button">` with one of these classes. Do not add new ad hoc button classes; `.sc2-btn` is unused and can go.
-- Destructive buttons name what they destroy ("Clear mission record (objectives, antagonists, complications)") and ask once.
+- Destructive buttons name what they destroy ("Delete the mission and its plan") and ask once.
 - An action with a time cost shows it as a tag (`data-sc2-cost`, `sheet-agent.css:132-135`).
 
 ### 6.2 Tiles and stat blocks
@@ -405,16 +405,16 @@ An empty list says what goes there and offers the one button that fills it: "No 
 
 ### 6.12 State choices
 
-A row whose states exclude one another (an objective that is Open, Done or Not here) shows them as one **segmented choice**: a `role="radiogroup"` named for the row, each state a `role="radio"` segment with its word as the label, exactly one pressed. Use it in place of a select or a set of toggle buttons when there are two to four states and the GC changes them during play.
+A row whose states exclude one another (an objective that is Open, Done or Not here) shows them as one **segmented choice**: a `role="radiogroup"` named for the row, each state a `role="radio"` segment with its word as the label, exactly one checked (`aria-checked="true"`). Use it in place of a select or a set of toggle buttons when there are two to four states and the GC changes them during play.
 
 - The first segment is the state the row starts in, so the usual case needs no press.
 - The group is one Tab stop. Left and Right move and select; a click saves at once, and a keyboard change saves after a short pause or when focus leaves, announced in a `role="status"` line ("Alarm grid: Overcome"). A change still waiting is saved before any dialog opens or the view changes.
 - Segments are at least 28px tall with 13px text. The row's name truncates; the choice never wraps. In a 300px column the choice goes under the name.
-- The accessible name gives the row, its kind, the state and the other choices ("Alarm grid, security: Counted. Choose Overcome, Bypassed or Not here"). The pressed state is shown by fill and weight, never by colour alone.
+- The accessible name gives the row, its kind, the state and the other choices ("Alarm grid, security: Counted. Choose Overcome, Bypassed or Not here"). The checked state is shown by fill and weight, never by colour alone.
 
 ### 6.13 Figures the GC sets by hand
 
-Principle 2 in one pattern: a figure the rules work out and the GC may change (a mission's base XP, a row's story-scene count) is drawn as a **value button**, borderless until hover or focus. Click, Enter or Space turns it into a number field in place, focused and selected; Enter or leaving the field keeps the figure (one named operation), a blank field gives the rule's figure back, and Esc keeps the old one. A figure the GC set reads "1,200 (set by GC)" with a quiet **Clear** beside it, and its tooltip gives the rule's figure ("By the rules: 1,325"). Inside a dialog that confirms deliberately (9.1), Enter in the field belongs to the field and never confirms the dialog. Never lock a figure instead: a value the GC cannot set here is reached by a named path (Mission details, the sheet).
+Principle 2 in one pattern: a figure the rules work out and the GC may change (a mission's base XP) is drawn as a **value button**, borderless until hover or focus. Click, Enter or Space turns it into a number field in place, focused and selected; Enter or leaving the field keeps the figure (one named operation), a blank field gives the rule's figure back, and Esc keeps the old one. A figure the GC set reads "1,200 (set by GC)" with a quiet **Clear** beside it, and its tooltip gives the rule's figure ("By the rules: 1,325"). In any dialog, Enter in the open field belongs to the field: it keeps the figure and never submits the dialog, nor writes the deliberate-confirm reminder (9.1). Never lock a figure instead: a value the GC cannot set here is reached by a named path (Mission details, the sheet).
 
 ---
 
@@ -662,7 +662,7 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 ### 9.1 Keyboard
 
 - Every interactive element is a `<button>`, input, select or summary, in a logical Tab order. Templates no longer author `<a data-action>` (0 today); keep it that way.
-- The sheet tablist is one Tab stop that hands off to the panel. Dialogs trap focus and return it on close; focus starts in the first meaningful field, or on the primary if there is none. Enter submits from any control except a button (which activates itself) and a textarea; Esc cancels. A step that cannot be undone (Start mission) is confirmed deliberately: Ctrl+Enter (⌘+Enter on macOS, one platform-labelled string), a click, or Enter on its focused button. Focus never starts on that button, a plain Enter elsewhere writes a reminder to a `role="status"` line in the footer, and the warning sits in the sticky footer. Chat card buttons are reachable by Tab.
+- The sheet tablist is one Tab stop that hands off to the panel. Dialogs trap focus and return it on close; focus starts in the first meaningful field, or on the primary if there is none. Enter submits from any control except a button (which activates itself), a textarea, and an open value-button field (6.13), which keeps its figure; Esc cancels. A step that cannot be undone (Start mission) is confirmed deliberately: Ctrl+Enter (⌘+Enter on macOS, one platform-labelled string), a click, or Enter on its focused button. Focus never starts on that button, a plain Enter elsewhere writes a reminder to a `role="status"` line in the footer, and the warning sits in the sticky footer. Chat card buttons are reachable by Tab.
 - Focus is shown by one rule: a 3px `--sc2-focus-color` outline, offset 3px (the `:focus-visible` rule in `components.css`). Do not add other focus styles; the warm ring on icon buttons was the last one and has been removed.
 
 **Keybindings** (registered in `module/apps/keybindings.mjs` and, for the console's own, `module/apps/gc/missions/console/console-keys.mjs`, with `game.keybindings.register`, all rebindable under Configure Controls, documented in `docs/gc-tools.md`):

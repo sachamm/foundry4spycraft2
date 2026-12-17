@@ -6,7 +6,7 @@ Operation Glass Wake is an original first-session scenario for four level-1 agen
 
 Open **Compendium Packs → The Field Agent's Handbook → Operation Glass Wake**, open the adventure and choose **Import Adventure**. No add-on module is required. The imported private GM journal begins with **Start Here — Import and Mission Setup** and includes the session run sheet. The separate Player Briefing has Observer access for players; PCs require player ownership assignments.
 
-The adventure contains three maps, nine actors, three journals with four pages (the GM journal, the Player Briefing and the mission itself), one macro and their folders. The reception stages Leila and Luc, Jun, Mara and Luka. The annex stages Niko and four independent watchkeepers. The warehouse stages Milo, four watchkeepers and Ada. Maps retain their walls, doors and lighting. The three maps start inactive; move the agents between maps according to the route they take.
+The adventure contains three maps, nine actors, three journals with four pages (two in the GM journal, one in the Player Briefing, and the mission's Briefing page), one macro and their folders. The reception stages Leila and Luc, Jun, Mara and Luka. The annex stages Niko and four independent watchkeepers. The warehouse stages Milo, four watchkeepers and Ada. Maps retain their walls, doors and lighting. The three maps start inactive; move the agents between maps according to the route they take.
 
 The import brings the mission with it: **Operation Glass Wake — Session 1** appears in the GC Console's Campaign view as a Planned mission, with its team, two objectives, two antagonist types, an Intel Phase whose Briefing page points to the Player Briefing, and three story scenes, each linked to its map. The Encounters folder is its maps folder. Importing never replaces a mission already in the world; if this one is imported twice, the second arrives as a separate Planned copy. Nothing starts by itself: action dice, XP, the game clock, map activation and player ownership stay as they were.
 
@@ -14,7 +14,7 @@ Run the macro **Open Glass Wake in Prep**, linked from Start Here and found in t
 
 A world that already ran the earlier **Glass Wake — Configure Mission** macro keeps that mission: at the update it becomes a Planned mission in the Campaign view, and an old copy of the macro run later does the same. Importing the adventure again adds the new Planned journal beside it.
 
-Imported documents have stable IDs distinct from the system's starter cast and blank sample maps. They retain the earlier standalone Glass Wake adventure's IDs so Foundry can identify a reimport. Reimporting can overwrite those previously imported documents after Foundry's warning; preserve campaign edits before accepting it. The built-in compendium is GM-only and is never automatically imported on world launch.
+Imported documents have stable IDs distinct from the system's starter cast and blank sample maps. They retain the earlier standalone Glass Wake adventure's IDs so Foundry can identify a reimport. Reimporting can overwrite those previously imported maps, actors, journals and the macro after Foundry's warning; preserve campaign edits before accepting it. The mission journal is the one exception: it is never overwritten, and a second import brings it in as a separate Planned copy. The built-in compendium is GM-only and is never automatically imported on world launch.
 
 ## Authoring and release packaging
 

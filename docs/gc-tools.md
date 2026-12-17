@@ -87,10 +87,10 @@ Add any other pages you like. A page you add starts hidden from players.
 
 **New mission…** shows the name, team, Caliber and season, each already filled in (the last mission's team and Caliber, the season in force), so a name and Enter is enough. **More details** holds the rest and stays open once you have opened it: a short code (used on map badges and made unique for you), **Copy from** another mission's plan, the in-world date, **Make a maps folder** (a folder named after the mission under Missions in the Scenes directory) and **Notes**, which go on the mission's private GC notes page, never to players (write what players read on the Intel Phase's Briefing page). The new mission opens in Prep with an Intel Phase.
 
-**Edit details…** (Prep's header menu, or the Caliber or Threat Level fact) opens the same form with more fields: the maps folder, an own year for a mission set in the past, the Threat Level adjustment or a fixed Threat Level, and a **Published** tick for a mission written for publication, which keeps its fixed figures and hides the per-story-scene XP warning. Nothing is locked once a mission has started; the form says what each change does to a mission in play. For a mission that is not in play, Mission details also has its **State** (see Setting figures and states by hand).
+**Edit details…** (Prep's header menu, or the Caliber or Threat Level fact) opens the same form with more fields: the maps folder, an own year for a mission set in the past, the Threat Level adjustment or a fixed Threat Level, and a **Published** tick for a mission written for publication, which keeps its fixed figures and hides the per-story-scene XP warning. Nothing is locked once a mission has started; the form says what each change does to a mission in play. For a mission that is not in play, Mission details also has its **State** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
 - **Threat Level** is the team's career levels added together, divided by 5 and rounded up (p.423), with an optional adjustment of −2 to +2. It is set when the mission starts and stays fixed after that: type another in Mission details to set it by hand, or press **Recalculate Threat Level** in Prep to work it out again from the team.
-- **Caliber** runs from I to V. **Raise the Caliber…** raises it under the rules during a mission, which also gives the GC 2 dice for each step (p.398).
+- **Caliber** runs from I to V. **Raise the Caliber…**, in Prep's Notes and More mission tools, raises it under the rules during a mission, which also gives the GC 2 dice for each step (p.398).
 
 NPCs with **Follow mission TL** ticked use the Threat Level of the mission in play instead of their own number.
 
@@ -167,7 +167,7 @@ Maps stay ordinary Foundry Scenes. A mission only links to them.
 - In the Scenes directory, a linked map carries a badge with the mission's code and the story scene's number ("CL 2", "Intel", "CL extra"), and "now" on the main map of the story scene being played. The map's menu adds Unlink, **Missions using this map…** and, for the mission in play, **Go to Cellar (3) here…**, which opens Next story scene with that story scene chosen.
 - An NPC's menu in the Actors directory has **Missions using this NPC**.
 - When you activate a map that another story scene of the mission in play lists, Play offers "This map is Cellar (3)" with **Go there** and **Not now**. Nothing changes until you choose.
-- Filing offers to move the mission's maps folder into **Missions › Filed**. A map that another mission or a season's Intel Phase still uses goes to **Shared maps** instead, and the dialog says why.
+- Filing offers to move the mission's maps folder into **Missions › Filed**. A map that another mission still uses, or that a season links into each new Intel Phase, goes to **Shared maps** instead, and the dialog says why.
 
 ## Running a session
 
@@ -206,8 +206,8 @@ The panel at the top of Play is the story scene being played:
   | --- | --- |
   | Objective | Open, Done, Not here |
   | Complication | Counted, Overcome, Bypassed (half), Not here |
-  | Full or promoted special NPC | Not faced, Faced here |
-  | Ordinary NPC type | Not faced, Faced (pays once a mission) |
+  | Full or promoted special NPC (pays for each story scene) | Not faced, Faced here |
+  | Any other NPC: an ordinary type, or a special NPC that is not full | Not faced, Faced (pays once a mission) |
 
   A fight marks its listed NPCs as faced by itself. **All at stake** lists every row of the mission; **Count here** counts a row in this story scene that the plan did not list here.
 - **Events held here**, each with **Spend…** at its cost in GC action dice (p.399).
@@ -241,7 +241,7 @@ Wrap-up then numbers the closing steps. None of them blocks the next.
 5. **Award standing…** pays Table 7.10's reward by Caliber, shifted by Table 7.5 when the Threat Level was adjusted.
 6. **File mission…** keeps the mission as a filed one, adds the After-action notes page, and offers to move the maps folder into Filed and to hide the pages you showed to players. Steps still open are listed with their buttons; Wrap-up keeps them until the next Start.
 
-The base XP is fixed when the mission ends. A later change to a filed mission in Prep does not change XP or standing already paid.
+The base XP is worked out when the mission ends and can still be changed in Wrap-up until the mission is filed. Changing a filed mission in Prep later does not change XP or standing already paid.
 
 **Undo file** returns the mission last filed to Ended, until the next Start.
 
@@ -252,7 +252,7 @@ The base XP is fixed when the mission ends. A later change to a filed mission in
 - **A similar mission**: Duplicate on its Campaign row, or Copy from in New mission.
 - **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. An imported mission always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
 - **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy, except that a filed mission the world no longer has returns as filed.
-- **An older journal**: **Treat as a filed mission…** (see Setting figures and states by hand).
+- **An older journal**: **Treat as a filed mission…** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
 ## With more than one GC
 
@@ -367,7 +367,7 @@ and the healing and downtime (a healing time already rolled stands), and the sta
 
 ## Standard NPC damage (pp.331–332, 452)
 
-Standard NPCs and animals have a Damage section under their weapons. **Roll Damage save…** rolls against DC 10 + half of all damage taken this story scene. A failure kills (lethal) or knocks out (subdual, stress); blast damage adds a failed save per 10 points missed; each die spent activating a critical hit is an automatic failure; each *tough* grade ignores one failed save per scene. Accumulated damage clears when a save fails or the next story scene starts. The **save adjustment** field holds the +1 per wound / per 2 vitality conversion.
+Standard NPCs and animals have a Damage section under their weapons. **Roll Damage save…** rolls against DC 10 + half of all damage taken this story scene. A failure kills (lethal) or knocks out (subdual, stress); blast damage adds a failed save per 10 points missed; each die spent activating a critical hit is an automatic failure; each *tough* grade ignores one failed save per story scene. Accumulated damage clears when a save fails or the next story scene starts. The **save adjustment** field holds the +1 per wound / per 2 vitality conversion.
 
 The sheet also has an NPC **skill check** (the higher of Competence and the skilled bonus, which also sets the result cap) and **Disposition**.
 
@@ -383,7 +383,7 @@ All seven types are supported with their printed Strategies, requirements, modif
 
 All 60 qualities are listed with XP modifier and action die cost. Season qualities are set on the season (Campaign view, Seasons) and apply to every mission while that season is in force; mission qualities are scripted (XP applies) or bought with action dice (no XP).
 
-The qualities in force change the rolls themselves: threat and attack modifiers (Violent, Subtle), Triumph thresholds (the Spectacle qualities), range and blast increments (Gunmen), critical injury bands and costs (Bloodbath and its kin), stress (Tense, Mellow), falling damage (Wire-Fu), the skill caps (Omni-Competent), surprise and persuasion modifiers (Paranoid), error ranges (Comedy of Errors), action dice (Spirited), Lead Advantage and challenge counts (Speed-Frame, Thriller) and the honor exposure penalty (Virtuous, Corrupt). Season qualities that change characters reach the sheets too: the growth schedules (Fast and Slow Attributes, Feats, Interests, Proficiencies and Growth), Small Screen's 32 points, Fragile's fixed vitality, Jack-of-All-Trades, the tree qualities (a feat from that tree may fill another tree's choice), and Big Budget's +4 Wealth. Big Budget and Shoe-String Budget move the Caliber a mission gear pick or Request may reach. Under Historical, money follows Table 7.4 for the mission's year (see Seasons, dates and the year) (×0.1 in the 1950s up to ×0.6 in the 1980s): Net Worth awards, Net Worth request costs and Spending Cash. Gear newer than that year stays in the gear browser as a gadget one Caliber up, and mission picks and Requests are checked at that Caliber; an item that would pass Caliber V cannot be had. Play qualities with effects of their own are applied as well: Bottomless Clip stops counting shots in weapons of 5 or more, Omni-Competent halves skill penalties, Comedy of Errors caps skill error activation at 2 dice and slows take 10, Common Spectacle's Triumph share goes into mission XP (with the Crossroads share), and Gladiators sets CQB Range to 20 ft. and gives +1 Defense against ranged attacks per Melee or Unarmed Combat feat, NPCs included. Catch Phrase adds a reminder to threat cards. Feat Purchase puts a **Buy a feat** button on the feats pane (1,000 XP per career level, never below the level's minimum), Modular trades feats for attribute points at 2 each, Soap allows one more Subplot, and Routine turns off Crossroads Titles. The Campaign qualities section lists each change in force.
+The qualities in force change the rolls themselves: threat and attack modifiers (Violent, Subtle), Triumph thresholds (the Spectacle qualities), range and blast increments (Gunmen), critical injury bands and costs (Bloodbath and its kin), stress (Tense, Mellow), falling damage (Wire-Fu), the skill caps (Omni-Competent), surprise and persuasion modifiers (Paranoid), error ranges (Comedy of Errors), action dice (Spirited), Lead Advantage and challenge counts (Speed-Frame, Thriller) and the honor exposure penalty (Virtuous, Corrupt). Season qualities that change characters reach the sheets too: the growth schedules (Fast and Slow Attributes, Feats, Interests, Proficiencies and Growth), Small Screen's 32 points, Fragile's fixed vitality, Jack-of-All-Trades, the tree qualities (a feat from that tree may fill another tree's choice), and Big Budget's +4 Wealth. Big Budget and Shoe-String Budget move the Caliber a mission gear pick or Request may reach. Under Historical, money follows Table 7.4 for the mission's year (×0.1 in the 1950s up to ×0.6 in the 1980s; see Seasons, dates and the year): Net Worth awards, Net Worth request costs and Spending Cash. Gear newer than that year stays in the gear browser as a gadget one Caliber up, and mission picks and Requests are checked at that Caliber; an item that would pass Caliber V cannot be had. Play qualities with effects of their own are applied as well: Bottomless Clip stops counting shots in weapons of 5 or more, Omni-Competent halves skill penalties, Comedy of Errors caps skill error activation at 2 dice and slows take 10, Common Spectacle's Triumph share goes into mission XP (with the Crossroads share), and Gladiators sets CQB Range to 20 ft. and gives +1 Defense against ranged attacks per Melee or Unarmed Combat feat, NPCs included. Catch Phrase adds a reminder to threat cards. Feat Purchase puts a **Buy a feat** button on the feats pane (1,000 XP per career level, never below the level's minimum), Modular trades feats for attribute points at 2 each, Soap allows one more Subplot, and Routine turns off Crossroads Titles. The Campaign qualities section lists each change in force.
 
 ## Organizations (pp.389–395)
 
