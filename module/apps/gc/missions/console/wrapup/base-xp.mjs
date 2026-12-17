@@ -16,8 +16,10 @@
  *   which flushes the queue first, reads the new figure.
  * - A field still being typed when the view is drawn again (another GC's write redraws the console) would go unsaved:
  *   the shared control keeps what was typed only in its field. It is kept as a draft for its window and mission and
- *   opened again, with its text, in the next drawing. Enter, Esc, a write, or the GC leaving the field (its blur; a
- *   redraw takes the field away without one) ends the draft.
+ *   opened again, with its text, in the next drawing; nothing half typed is written. Enter, Esc, a write, or the GC
+ *   leaving the field ends the draft.
+ * - `queue(write)` gets the write as the value button runs it, failure included, so an action clicked straight from
+ *   the field stops when the figure it would read was not saved.
  */
 import { wireValueButtons } from "../value-button.mjs";
 
@@ -45,8 +47,7 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
       if (event.detail?.name !== NAME) return;
       draft = null;
       const write = event.detail?.write;
-      // The value button reports its own failure; the queue only waits for it.
-      if (write?.then) queue(write.catch(() => null));
+      if (write?.then) queue(write);
     });
     element.addEventListener("focusin", event => {
       const field = event.target;
@@ -66,10 +67,26 @@ export function wireBaseXp(element, app, { scope, save, queue }) {
       },
       true
     );
+    // A blur is held back for a moment: a redraw that takes the field off the page also blurs it (Chromium), and that
+    // must not keep a figure half typed ("14" of "1400", or a blank that clears). Once the removal is through (a
+    // microtask later, still before the click of the press that left the field), a field still on the page was left
+    // by the GC: its blur is sent again and the value button keeps the figure. A field taken away keeps its draft.
     element.addEventListener(
       "blur",
       event => {
-        if (baseXpField(event.target)) draft = null;
+        const field = event.target;
+        if (!baseXpField(field) || field.sc2BlurAgain) return;
+        event.stopPropagation();
+        queueMicrotask(() => {
+          if (!field.isConnected) return;
+          draft = null;
+          field.sc2BlurAgain = true;
+          try {
+            field.dispatchEvent(new FocusEvent("blur"));
+          } finally {
+            field.sc2BlurAgain = false;
+          }
+        });
       },
       true
     );

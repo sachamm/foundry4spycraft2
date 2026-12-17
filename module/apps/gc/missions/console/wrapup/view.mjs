@@ -210,7 +210,16 @@ registerConsoleView("wrapup", {
     wireBaseXp(element, app, {
       scope: baseXpScope,
       save: saveBaseXp,
-      queue: write => deferWrite("wrapup.baseXp", () => write, 0)
+      // A failed save stops the action that waits for it (the value button has already said why).
+      queue: write =>
+        deferWrite(
+          "wrapup.baseXp",
+          () =>
+            write.catch(() => {
+              throw new Refusal(loc`The base XP was not saved, so nothing else was done.`);
+            }),
+          0
+        )
     }),
   actions: {
     endMission: (event, target, app) => endMissionDialog(app),
