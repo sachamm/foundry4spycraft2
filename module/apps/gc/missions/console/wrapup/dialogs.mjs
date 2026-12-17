@@ -19,7 +19,7 @@ import { DOWNTIME_PATH, criticalExposure, endPlan } from "../../plans/end.mjs";
 import { filePlan, namedUuids } from "../../plans/file.mjs";
 import { getSeasons } from "../../seasons.mjs";
 import { consoleAction } from "../registry.mjs";
-import { consoleDialog } from "../dialog.mjs";
+import { confirmKeyLabel, consoleDialog } from "../dialog.mjs";
 import { standingOf } from "./settle.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { endChoices, endDialogContent, fileDialogContent, wireEndDialog } from "./dialog-content.mjs";
@@ -126,6 +126,9 @@ export async function endMissionDialog(app = null) {
     }),
     ok: { label: loc`End mission` },
     rejectClose: false,
+    // Deliberate (dialog.mjs): a plain Enter never ends the mission, and every confirm waits for the base XP figure
+    // typed in place (value-button.mjs) to reach its hidden field, so End reads the figure the GC typed.
+    deliberate: { hint: loc`Press ${confirmKeyLabel()}, or End mission, to end it.` },
     render: (event, dialog) => wireEndDialog(dialog?.element ?? event?.target)
   });
   if (!input) return null;

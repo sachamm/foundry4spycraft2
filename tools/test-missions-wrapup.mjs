@@ -101,7 +101,7 @@ test("Active: End mission is the filled button, agents cannot settle yet and Fil
   );
   assert.deepEqual(stepOf(model, "end").buttons, [{ action: "endMission", label: "End mission…", cls: "gc-primary" }]);
   assert.equal(stepOf(model, "report").state, "base XP earned");
-  assert.equal(stepOf(model, "report").value.text, "1,325");
+  assert.equal(stepOf(model, "report").value.shown, "1,325");
   assert.deepEqual(
     stepOf(model, "settle").agents.map(agent => [agent.name, agent.state, agent.buttons.length]),
     [
@@ -399,18 +399,23 @@ test("Wrap-up rows toggle done and faced, any row takes a count, and step 2's ba
   );
   assert.equal(antagonists.rows[0].toggle, "Mark not faced");
   const report = stepOf(model, "report");
-  assert.equal(report.value.action, "editBaseXp");
-  assert.equal(report.value.title, "By the rules: 1,325");
+  // The shared value button (value-button.mjs): the rules' figure in its tooltip, its own Clear while set.
+  assert.equal(report.value.name, "baseXp");
+  assert.equal(report.value.tooltip, "By the rules: 1,325");
+  assert.equal(report.value.set, false);
   assert.deepEqual(buttons(report), ["postXPReport"]);
   const own = { ...record, baseXpOverride: 2000, settlementFigures: { ...record.settlementFigures, baseXP: 2000 } };
   const set = stepOf(wrapupModel({ record: own, setting: "ended", team, baseXP: 2000, rulesXP: 1325 }), "report");
-  assert.equal(set.value.text, "2,000 (set by GC)");
-  assert.deepEqual(buttons(set), ["postXPReport", "clearBaseXp"]);
-  // The base XP can be set before End too.
+  assert.deepEqual([set.value.shown, set.value.set, set.value.setText], ["2,000", true, "(set by GC)"]);
+  assert.deepEqual(buttons(set), ["postXPReport"]);
+  // Scoped to the mission it shows, so a late save never lands on another's button.
   assert.equal(
-    stepOf(wrapupModel({ record: coldLantern(), setting: "active", team }), "report").value.action,
-    "editBaseXp"
+    stepOf(wrapupModel({ record: own, setting: "ended", team, baseXP: 2000, scope: '["j1","p7"]' }), "report").value
+      .scope,
+    '["j1","p7"]'
   );
+  // The base XP can be set before End too.
+  assert.equal(stepOf(wrapupModel({ record: coldLantern(), setting: "active", team }), "report").value.name, "baseXp");
 });
 
 test("an agent who settled at other figures sees both, with Settle again and Leave it; nobody's XP moves", () => {
@@ -457,9 +462,14 @@ test("an agent who settled at other figures sees both, with Settle again and Lea
 test("End's base XP is a value button with the rules' figure in its tooltip, and File it now is remembered", () => {
   const plan = endPlan(coldLantern({ baseXpOverride: 900 }), world);
   const html = endDialogContent(plan, { fileNow: true });
-  assert.ok(html.includes('data-value-for="baseXP"') && html.includes("900 (set by GC)"));
+  assert.ok(html.includes('data-value-for="baseXP"') && html.includes(">900</button>") && html.includes("(set by GC)"));
   assert.ok(html.includes(`data-tooltip="By the rules: ${plan.rulesXPLabel}"`));
-  assert.ok(html.includes('name="baseXP"') && html.includes(" hidden>"));
+  // The figure rides in its hidden field; Clear (shown while set) sends null, which goes back to the rules' figure.
+  assert.ok(html.includes('<input type="hidden" name="baseXP" value="900">') && html.includes("data-value-clear"));
+  assert.equal(endChoices(plan, { baseXP: "" }).baseXP, null);
+  assert.equal(endPlan(coldLantern({ baseXpOverride: 900 }), world, { baseXP: null }).record.baseXpOverride, null);
+  assert.equal("baseXP" in endChoices(plan, {}), false);
+  assert.equal(endChoices(plan, { baseXP: "900" }).baseXP, 900);
   assert.ok(html.includes('name="fileNow" checked'));
   assert.equal(endDialogContent(plan).includes('name="fileNow" checked'), false);
   // Report, then File it now, come last, after the end date.

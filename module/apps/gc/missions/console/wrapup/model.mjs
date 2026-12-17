@@ -10,6 +10,8 @@
  *   running   the mission usage period running now
  *   baseXP    the base XP earned as the record reads now (the GC's own figure when set)
  *   rulesXP   the rules' base XP, for the value button's tooltip (defaults to `baseXP`)
+ *   scope     whose base XP the value button shows (the mission in the setting: journal id and period), so a save
+ *             that lands after the view moved on to another mission never touches its button
  *   afterAction  whether the After-action notes page exists
  *   next      `{ id, name }` of a mission whose Start waits on this File, or null
  *   primary   the shell's filled button, `{ action }` or null
@@ -19,6 +21,7 @@ import { missionCounts, rowKey, storyScenesOf } from "../../counts.mjs";
 import { figuresDiffer, missionWideRows } from "../../plans/end.mjs";
 import { storySceneShort } from "../shell-view.mjs";
 import { rewardKey, settlementStanding } from "../../plans/settle.mjs";
+import { valueButtonModel } from "../value-button.mjs";
 
 const number = value => Number(value).toLocaleString("en-US");
 const scenes = count => `${count} ${countNoun(count, loc`story scene`, loc`story scenes`)}`;
@@ -114,6 +117,7 @@ export function wrapupModel({
   running = "initial",
   baseXP = 0,
   rulesXP = baseXP,
+  scope = "",
   afterAction = false,
   next = null,
   primary = null
@@ -204,20 +208,14 @@ export function wrapupModel({
     {
       id: "report",
       buttons: [button("postXPReport", loc`Post XP report`)],
-      // The base XP is a value button (plan v18, 19.1): click, type, Enter; the rules' figure is in its tooltip.
-      value: {
-        action: "editBaseXp",
-        text: own ? loc`${number(baseXP)} (set by GC)` : number(baseXP),
-        value: baseXP,
-        title: loc`By the rules: ${number(rulesXP)}`,
-        label: loc`Base XP ${number(baseXP)}: set your own`
-      },
+      // The base XP is the shared value button (plan v18, 19.1; value-button.mjs): click, type, Enter; its own Clear
+      // goes back to the rules' figure, which is in its tooltip.
+      value: valueButtonModel({ name: "baseXp", value: baseXP, rule: rulesXP, set: own, label: loc`Base XP`, scope }),
       state: [
         own ? loc`base XP` : loc`base XP earned`,
         ...(figures && Number.isSafeInteger(figures.threatLevel) ? [loc`Threat Level ${figures.threatLevel}`] : []),
         ...(record.reportPosted ? [loc`posted`] : [])
-      ].join("; "),
-      after: own ? [button("clearBaseXp", loc`Clear`, { label2: loc`Use the rules' base XP` })] : []
+      ].join("; ")
     },
     { id: "settle", label: loc`Settle XP (Settle… here, or the player's own sheet)`, buttons: [], agents },
     {

@@ -29,6 +29,7 @@ import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
 import { owedMissions, settleLate, standingOf, wontSettle } from "./settle.mjs";
 import { openPlayedStoryScene } from "../play/play.mjs";
+import { wireValueButtons } from "../value-button.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
@@ -63,6 +64,7 @@ function prepare(shell) {
     running: runningPeriod(),
     baseXP: Number.isSafeInteger(kept) ? kept : missionXP().total,
     rulesXP: rulesBaseXP(record, (over ? record.qualitiesAtEnd : null) ?? getCampaign().qualities ?? []),
+    scope: baseXpScope(),
     afterAction: !!afterActionPage(settingJournal()),
     next: waitingStart(),
     primary: shell.primary
@@ -79,90 +81,40 @@ function settledAgents(record = getMission()) {
 }
 
 /**
- * The base XP value button (plan v18, 19.1): it turns into a number field in place, focused and selected. Enter or
- * leaving the field writes the GC's own figure; Esc puts the button back unchanged. A blank field writes nothing.
- * The field lives in `editing`, not in the page: the press only marks it open, and every drawing of the view (the
- * action's own redraw, or one the world causes while the GC types) puts it back with what was typed.
+ * Whose base XP the Wrap-up's value button shows: the mission in the setting, by journal and run (`periodKey`). A
+ * save typed for one never lands on another (value-button.mjs `scope`).
  */
-let editing = null;
-/** Which mission an open field belongs to: a field opened on one is never drawn on another. */
-const editingOf = () => ({ journalId: settingJournalId(), periodKey: getMission()?.periodKey ?? null });
-function editBaseXp(event, target, app) {
-  // The window it was opened in: with the console both in the sidebar and popped out, only that one draws it.
-  if (target?.isConnected) editing = { text: null, app, ...editingOf() };
-  return null;
+const baseXpScope = () => JSON.stringify([settingJournalId(), getMission()?.periodKey ?? null]);
+
+/** Write the GC's base XP (`null`: the rules' figure) for the mission it was typed on, else refuse. */
+async function saveBaseXp(value, scope) {
+  if (scope !== baseXpScope())
+    throw new Refusal(loc`The mission in the setting changed; that base XP was not saved.`);
+  const result = await missionOp("setBaseXp", { value });
+  if (!result.ok) throw new Refusal(result.message ?? loc`That could not be saved.`);
+  return result;
 }
 
-/** The view's `onRender`: the open base XP field, drawn again in place of its button. */
-function drawBaseXpEditor(element, app) {
-  if (!editing || (editing.app && app && editing.app !== app)) return;
-  const now = editingOf();
-  if (now.journalId !== editing.journalId || now.periodKey !== editing.periodKey) {
-    editing = null;
-    return;
-  }
-  const target = element?.querySelector?.('[data-action="editBaseXp"]');
-  if (!target) {
-    editing = null;
-    return;
-  }
-  const mine = editing,
-    input = target.ownerDocument.createElement("input");
-  Object.assign(input, {
-    type: "number",
-    min: 0,
-    max: 1_000_000,
-    step: 1,
-    value: mine.text ?? target.dataset.value ?? ""
+const wiredRoots = new WeakSet();
+/**
+ * The view's `onRender`: the shared value button (plan v18, 19.1) on the base XP. A figure kept by leaving its field
+ * with a press (Post XP report) is written only after that press's click (value-button.mjs); its write is also put in
+ * the console's write queue the moment it is announced (`sc2-commit`), so the action that click runs, which flushes
+ * the queue first, reads the new figure.
+ */
+function wireBaseXp(element) {
+  if (!element) return;
+  wireValueButtons(element, {
+    onSet: (name, value, control, scope) => saveBaseXp(value, scope),
+    onClear: (name, control, scope) => saveBaseXp(null, scope)
   });
-  input.className = "gc-value-input";
-  input.setAttribute("aria-label", loc`Base XP`);
-  // The button's focus key: the shell, putting the focus back after a redraw (the button pressed, or the field
-  // itself), finds the field, so it is never blurred and closed by that.
-  input.dataset.focusKey = target.dataset.focusKey || "editBaseXp";
-  input.addEventListener("input", () => (mine.text = input.value));
-  let done = false;
-  const finish = async (write, refocus) => {
-    // A field a later drawing replaced is not this one: only the field on screen ends the edit.
-    if (done || editing !== mine || !input.isConnected) return null;
-    done = true;
-    editing = null;
-    const text = input.value.trim();
-    input.replaceWith(target);
-    // Enter or Esc gives the button the focus back; leaving the field leaves the focus where the GC put it.
-    if (refocus) target.focus();
-    if (!write || text === "" || Number(text) === Number(target.dataset.value)) return null;
-    const value = Number(text);
-    if (!Number.isSafeInteger(value) || value < 0) return refuse(loc`Enter a whole number of base XP, 0 or more.`);
-    // Through the console's write queue, which every action flushes first: a press right after leaving the field
-    // (Post XP report) waits for the new figure. Only for the mission it was typed on.
-    const { journalId, periodKey } = mine;
-    deferWrite(
-      "wrapup.baseXp",
-      async () => {
-        const at = editingOf();
-        if (at.journalId !== journalId || at.periodKey !== periodKey)
-          throw new Refusal(loc`The mission in the setting changed; that base XP was not saved.`);
-        const result = await missionOp("setBaseXp", { value });
-        if (!result.ok) throw new Refusal(result.message ?? loc`That could not be saved.`);
-        return result;
-      },
-      0,
-      error => refuse(error.message)
-    );
-    return null;
-  };
-  input.addEventListener("keydown", keyEvent => {
-    if (keyEvent.key !== "Enter" && keyEvent.key !== "Escape") return;
-    keyEvent.preventDefault();
-    keyEvent.stopPropagation();
-    finish(keyEvent.key === "Enter", true);
+  if (wiredRoots.has(element)) return;
+  wiredRoots.add(element);
+  element.addEventListener("sc2-commit", event => {
+    const write = event.detail?.write;
+    // The value button reports its own failure; the queue only waits for it.
+    if (write?.then) deferWrite("wrapup.baseXp", () => write.catch(() => null), 0);
   });
-  input.addEventListener("blur", () => finish(true, false));
-  const fresh = mine.text === null;
-  target.replaceWith(input);
-  input.focus();
-  if (fresh) input.select();
 }
 
 /**
@@ -277,7 +229,7 @@ function prepSettleBanner(journalId) {
 registerConsoleView("wrapup", {
   template: TEMPLATE,
   prepare,
-  onRender: (element, context, app) => drawBaseXpEditor(element, app),
+  onRender: element => wireBaseXp(element),
   actions: {
     endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,
@@ -324,8 +276,6 @@ registerConsoleView("wrapup", {
         key: target.dataset.key,
         done: target.getAttribute("aria-pressed") !== "true"
       }),
-    editBaseXp,
-    clearBaseXp: () => run("setBaseXp", { value: null }),
     settleAgain,
     leaveFigures: (event, target) =>
       run("leaveFigures", { actorId: target.dataset.key, expect: JSON.parse(target.dataset.expect || "null") })

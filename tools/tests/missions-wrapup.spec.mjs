@@ -9,18 +9,15 @@
  * each case is also written there as a PNG.
  */
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { ROOT, createEnvironment } from "../lib/hbs-harness.mjs";
 import { systemCss } from "../lib/system-css.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/missions/record.mjs";
 import { endPlan } from "../../module/apps/gc/missions/plans/end.mjs";
 import { filePlan } from "../../module/apps/gc/missions/plans/file.mjs";
 import { wrapupModel } from "../../module/apps/gc/missions/console/wrapup/model.mjs";
-import {
-  endDialogContent,
-  fileDialogContent,
-  wireValueButtons
-} from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
+import { endDialogContent, fileDialogContent } from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const hbs = createEnvironment();
@@ -271,50 +268,58 @@ test("End mission at its worst case: three dramatic rows and six count lines fit
   await shot(page, "end-dialog");
 });
 
-test("End's base XP value button: Enter keeps the figure without submitting, Esc goes back to the figure kept", async ({
+test("End's base XP is the shared value button: typed then End mission clicked, End reads the typed figure", async ({
   page
 }) => {
+  // The dialog's modules load from a stand-in origin, as missions-value-button.spec.mjs does.
+  const origin = "http://sc2.test";
+  await page.route(`${origin}/**`, route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>end</title>" });
+    return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(ROOT, path), "utf8") });
+  });
+  await page.goto(`${origin}/`);
   const dialog = await openDialog(
     page,
-    endDialogContent(endPlan(coldLantern(), world), { critical: "" }),
+    endDialogContent(endPlan(coldLantern({ baseXpOverride: 900 }), world), { critical: "" }),
     "End mission"
   );
-  // The wiring is plain DOM work, so the module's own function runs in the page as it is.
-  await page.evaluate(source => {
-    document.querySelector("form").addEventListener("submit", event => {
+  // Set by the GC: figure, "(set by GC)" and Clear on one line, inside the dialog.
+  const line = dialog.locator(".gc-wrapup-value-row");
+  await expect(line.locator("button.gc-value")).toHaveText("900");
+  await expect(line.locator(".gc-value-set")).toBeVisible();
+  const tops = await line.evaluate(row =>
+    [...row.querySelectorAll("button.gc-value, .gc-value-set, .gc-value-clear")].map(node =>
+      Math.round(node.getBoundingClientRect().top)
+    )
+  );
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(4);
+  expect(await overflow(dialog)).toEqual([]);
+  // End is a deliberate dialog (dialog.mjs): the confirm waits for the figure's write to its hidden field.
+  await page.evaluate(async origin => {
+    globalThis.foundry = { applications: { api: { DialogV2: {} } } };
+    const { wireConsoleDialog } = await import(`${origin}/module/apps/gc/missions/console/dialog.mjs`);
+    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const root = document.querySelector(".application"),
+      form = root.querySelector("form");
+    globalThis.__forms = [];
+    form.addEventListener("submit", event => {
       event.preventDefault();
-      document.body.dataset.submitted = "yes";
+      globalThis.__forms.push(new FormData(form).get("baseXP"));
     });
-    new Function(`return ${source}`)()(document.querySelector(".application"));
-  }, wireValueButtons.toString());
-  const button = dialog.locator('[data-value-for="baseXP"]'),
-    input = dialog.locator('input[name="baseXP"]'),
-    label = await button.innerText();
-  await button.click();
-  await input.fill("900");
-  await input.press("Enter");
-  await expect(button).toHaveText("900");
-  await expect(input).toBeHidden();
-  expect(await page.evaluate(() => document.body.dataset.submitted ?? "no")).toBe("no");
-  // A second edit dropped with Esc goes back to 900, label and value together.
-  await button.click();
-  await input.fill("1200");
-  await input.press("Escape");
-  await expect(button).toHaveText("900");
-  await expect(input).toHaveValue("900");
-  // A figure the field refuses stays in view.
-  await button.click();
-  await input.fill("-5");
-  await input.press("Enter");
-  await expect(input).toBeVisible();
-  await input.press("Escape");
-  await expect(button).toHaveText("900");
-  // Dropped before any figure was kept: blank, and the button's own words.
-  await button.click();
-  await input.fill("");
-  await input.press("Enter");
-  await expect(button).toHaveText(label);
-  await expect(input).toHaveValue("");
+    wireConsoleDialog(root, { hint: "Press Ctrl+Enter, or End mission, to end it." });
+    wireValueButtons(root);
+  }, origin);
+  await line.locator("button.gc-value").click();
+  await page.keyboard.type("1200");
+  // Straight from the field to End mission: the field's write lands first.
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__forms)).toEqual(["1200"]);
+  // Clear sends the rules' figure back: a blank hidden field, which End reads as "back to the rules".
+  await line.locator("button.gc-value-clear").click();
+  await expect(line.locator(".gc-value-set")).toHaveCount(0);
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__forms)).toEqual(["1200", ""]);
 });
 
 test("File mission: open steps in warning colour with their buttons, the maps row and the hide tick", async ({

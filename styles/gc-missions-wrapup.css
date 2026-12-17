@@ -121,22 +121,10 @@
 .sc2-dialog .gc-wrapup-dialog .gc-wrapup-sub {
   margin: 0 0 var(--sc2-space-1) calc(var(--sc2-space-4) + var(--sc2-space-2));
 }
-/* A value button (plan v18, 19.1): a figure the GC may set, with no border until hover or focus. */
-:is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 4ch;
-  padding: 0 var(--sc2-space-1);
-  border: 1px solid transparent;
-  background: none;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-}
-:is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value:is(:hover, :focus-visible) {
-  border-color: var(--sc2-rule-strong);
-}
-:is(.gc-shell .gc-view[data-view="wrapup"], .gc-wrapup-dialog) .gc-value-input {
-  width: 10ch;
+/* The base XP figure is the shared value button (gc-missions-value.css); a long "(set by GC) Clear" wraps whole. */
+.gc-shell .gc-view[data-view="wrapup"] .gc-value-wrap {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 /* The played story scenes line opens a list: it keeps the disclosure marker that the fact row's flex would hide. */
 .gc-shell .gc-view[data-view="wrapup"] .gc-wrapup-played > summary.gc-wrapup-fact {
