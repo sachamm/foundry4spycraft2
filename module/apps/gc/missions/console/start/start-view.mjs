@@ -135,7 +135,7 @@ export function startChoices(values = {}) {
  */
 export function confirmedChoices(values, plan) {
   const choices = startChoices(values);
-  if (plan?.briefingPageId) choices.briefingPageId = plan.briefingPageId;
+  if (choices.briefing !== false && plan?.briefingPageId) choices.briefingPageId = plan.briefingPageId;
   else choices.briefing = false;
   return choices;
 }

@@ -170,10 +170,15 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
       return null;
     }
     if (!values) return null;
-    // The Briefing as the GC saw it goes with the choices from the first write (see `confirmedChoices`). `plan` is
-    // the last preview drawn (every redraw replaces it), so a tick given in the dialog is in it.
-    choices = confirmedChoices(values, plan);
-    const result = await missionOp("start", { journalId: targetId, choices }, { digest });
+    // The dialog's own choices stay as the GC gave them (a stale confirm reopens the dialog with them); only the
+    // op's copy also carries the Briefing as the GC saw it (see `confirmedChoices`). `plan` is the last preview
+    // drawn (every redraw replaces it), so a tick given in the dialog is in it.
+    choices = startChoices(values);
+    const result = await missionOp(
+      "start",
+      { journalId: targetId, choices: confirmedChoices(values, plan) },
+      { digest }
+    );
     if (result.ok) {
       app?.announce?.(loc`${plan.name} has started.`);
       return result;

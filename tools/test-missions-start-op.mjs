@@ -325,7 +325,7 @@ test("what the GC unticked or typed holds through a failure at each write and it
   assert.equal(whole.server.agents.kestrel.liquidationMissions, 0, "what stayed ticked is done");
   const { startSet, ...pool } = whole.server.gcDice;
   assert.deepEqual(pool, { current: true, value: 9, caliber: 2, caliberShortfall: 0 });
-  assert.match(startSet, /^paper:/, "the pool keeps which Start set it");
+  assert.match(startSet, /^paper:.+/, "the pool keeps which Start set it");
   assert.equal(whole.server.shown, undefined, "the Briefing was unticked");
   const total = whole.server.writes.length;
   for (let at = 2; at <= total; at += 1) {

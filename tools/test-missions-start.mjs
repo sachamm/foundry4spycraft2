@@ -936,6 +936,10 @@ test("the confirm carries the Briefing as the GC saw it: its page when ticked, e
   const values = { "do.gcDice": true };
   assert.deepEqual(confirmedChoices(values, { briefingPageId: "brief" }), { briefingPageId: "brief" });
   assert.deepEqual(confirmedChoices(values, { briefingPageId: null }), { briefing: false });
+  // An explicit untick is never paired with a page.
+  assert.deepEqual(confirmedChoices({ briefing: false }, { briefingPageId: "brief" }), { briefing: false });
+  // The dialog's own choices (kept for a stale confirm that reopens it) carry neither.
+  assert.deepEqual(startChoices(values), {});
   // A populated Briefing that appears after a confirm with none is not ticked by a repair.
   const plan = startPlan(
     mission(),

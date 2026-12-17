@@ -5,7 +5,7 @@
  */
 export function valueFieldChanged(body, field) {
   const name = field?.name;
-  if (field?.type !== "hidden" || !name) return null;
+  if (field?.type !== "hidden" || !name || !field.closest?.(".gc-value-wrap")) return null;
   const key = globalThis.CSS?.escape ? CSS.escape(name) : name,
     box = body?.querySelector?.(`[name="do.${key}"]`);
   if (box && field.value !== "") box.checked = true;

@@ -405,7 +405,7 @@ export function startOperation(host) {
         const pending = pendingOf(state),
           mark = `${pending.journalId ?? ""}:${pending.confirmed ?? ""}`;
         await host.changeGCDice(pool => {
-          const typed = Number.isSafeInteger(plan.gcDiceSet) ? plan.gcDiceSet : null;
+          const typed = Number.isSafeInteger(plan.gcDiceSet) && plan.gcDiceSet >= 0 ? plan.gcDiceSet : null;
           if (typed !== null && pool.startSet === mark) return null;
           const sized =
             typed === null
