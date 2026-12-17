@@ -9,18 +9,15 @@
  * each case is also written there as a PNG.
  */
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { ROOT, createEnvironment } from "../lib/hbs-harness.mjs";
 import { systemCss } from "../lib/system-css.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/missions/record.mjs";
 import { endPlan } from "../../module/apps/gc/missions/plans/end.mjs";
 import { filePlan } from "../../module/apps/gc/missions/plans/file.mjs";
 import { wrapupModel } from "../../module/apps/gc/missions/console/wrapup/model.mjs";
-import {
-  endDialogContent,
-  fileDialogContent,
-  wireValueButtons
-} from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
+import { endDialogContent, fileDialogContent } from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const hbs = createEnvironment();
@@ -271,50 +268,175 @@ test("End mission at its worst case: three dramatic rows and six count lines fit
   await shot(page, "end-dialog");
 });
 
-test("End's base XP value button: Enter keeps the figure without submitting, Esc goes back to the figure kept", async ({
+test("End's base XP is the shared value button: typed then End mission clicked, End reads the typed figure", async ({
   page
 }) => {
+  // The dialog's modules load from a stand-in origin, as missions-value-button.spec.mjs does.
+  const origin = "http://sc2.test";
+  await page.route(`${origin}/**`, route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>end</title>" });
+    return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(ROOT, path), "utf8") });
+  });
+  await page.goto(`${origin}/`);
   const dialog = await openDialog(
     page,
-    endDialogContent(endPlan(coldLantern(), world), { critical: "" }),
+    endDialogContent(endPlan(coldLantern({ baseXpOverride: 900 }), world), { critical: "" }),
     "End mission"
   );
-  // The wiring is plain DOM work, so the module's own function runs in the page as it is.
-  await page.evaluate(source => {
-    document.querySelector("form").addEventListener("submit", event => {
+  // Set by the GC: figure, "(set by GC)" and Clear on one line, inside the dialog.
+  const line = dialog.locator(".gc-wrapup-value-row");
+  await expect(line.locator("button.gc-value")).toHaveText("900");
+  await expect(line.locator(".gc-value-set")).toBeVisible();
+  const tops = await line.evaluate(row =>
+    [...row.querySelectorAll("button.gc-value, .gc-value-set, .gc-value-clear")].map(node =>
+      Math.round(node.getBoundingClientRect().top)
+    )
+  );
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(4);
+  expect(await overflow(dialog)).toEqual([]);
+  // End is a deliberate dialog (dialog.mjs): the confirm waits for the figure's write to its hidden field.
+  await page.evaluate(async origin => {
+    globalThis.foundry = { applications: { api: { DialogV2: {} } } };
+    const { wireConsoleDialog } = await import(`${origin}/module/apps/gc/missions/console/dialog.mjs`);
+    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const root = document.querySelector(".application"),
+      form = root.querySelector("form");
+    globalThis.__forms = [];
+    form.addEventListener("submit", event => {
       event.preventDefault();
-      document.body.dataset.submitted = "yes";
+      globalThis.__forms.push(new FormData(form).get("baseXP"));
     });
-    new Function(`return ${source}`)()(document.querySelector(".application"));
-  }, wireValueButtons.toString());
-  const button = dialog.locator('[data-value-for="baseXP"]'),
-    input = dialog.locator('input[name="baseXP"]'),
-    label = await button.innerText();
-  await button.click();
-  await input.fill("900");
-  await input.press("Enter");
-  await expect(button).toHaveText("900");
-  await expect(input).toBeHidden();
-  expect(await page.evaluate(() => document.body.dataset.submitted ?? "no")).toBe("no");
-  // A second edit dropped with Esc goes back to 900, label and value together.
-  await button.click();
-  await input.fill("1200");
-  await input.press("Escape");
-  await expect(button).toHaveText("900");
-  await expect(input).toHaveValue("900");
-  // A figure the field refuses stays in view.
-  await button.click();
-  await input.fill("-5");
-  await input.press("Enter");
-  await expect(input).toBeVisible();
-  await input.press("Escape");
-  await expect(button).toHaveText("900");
-  // Dropped before any figure was kept: blank, and the button's own words.
-  await button.click();
-  await input.fill("");
-  await input.press("Enter");
-  await expect(button).toHaveText(label);
-  await expect(input).toHaveValue("");
+    wireConsoleDialog(root, { hint: "Press Ctrl+Enter, or End mission, to end it." });
+    wireValueButtons(root, { max: 1_000_000 });
+  }, origin);
+  await line.locator("button.gc-value").click();
+  await page.keyboard.type("1200");
+  // Straight from the field to End mission: the field's write lands first.
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__forms)).toEqual(["1200"]);
+  // Above End's ceiling the figure is not kept, so End never closes on a figure it would refuse.
+  await line.locator("button.gc-value").click();
+  await page.keyboard.type("2000000");
+  await page.keyboard.press("Enter");
+  await expect(line.locator("button.gc-value")).toHaveText("1,200");
+  // Clear sends the rules' figure back: a blank hidden field, which End reads as "back to the rules".
+  await line.locator("button.gc-value-clear").click();
+  await expect(line.locator(".gc-value-set")).toHaveCount(0);
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__forms)).toEqual(["1200", ""]);
+});
+
+test("Wrap-up's base XP field survives a redraw while typed, and ends when the GC leaves it", async ({ page }) => {
+  const origin = "http://sc2.test";
+  await page.route(`${origin}/**`, route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "") return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>wrap-up</title>" });
+    return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(ROOT, path), "utf8") });
+  });
+  await page.goto(`${origin}/`);
+  await page.evaluate(async origin => {
+    globalThis.foundry = { applications: { api: { DialogV2: {} } } };
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const { wireBaseXp } = await import(`${origin}/module/apps/gc/missions/console/wrapup/base-xp.mjs`);
+    const app = {};
+    globalThis.__saves = [];
+    globalThis.__queued = [];
+    globalThis.__refuse = false;
+    // A drawing of the view: a new view element each time, as the shell's redraw makes.
+    globalThis.__draw = (value = 1325) => {
+      document.body.innerHTML = `<div class="gc-view"><p>Base XP ${valueButtonHtml({
+        name: "baseXp",
+        value,
+        rule: value,
+        label: "Base XP",
+        scope: "s1"
+      })}</p><button type="button" id="other">Other</button></div>`;
+      wireBaseXp(document.querySelector(".gc-view"), app, {
+        scope: () => "s1",
+        save: async (value, scope) => {
+          if (globalThis.__refuse) throw new Error("refused");
+          globalThis.__saves.push([value, scope]);
+        },
+        queue: write =>
+          write.then(
+            () => globalThis.__queued.push("saved"),
+            () => globalThis.__queued.push("failed")
+          )
+      });
+    };
+    globalThis.__draw();
+  }, origin);
+  const field = page.locator("input.gc-value-field");
+  // Another GC's write redraws the view half way through "1400" (Chromium blurs a field taken off the page): nothing
+  // half typed is saved, and the field comes back with its text, focused.
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("14");
+  await page.evaluate(() => globalThis.__draw());
+  await expect(field).toHaveValue("14");
+  await expect(field).toBeFocused();
+  // A second redraw well after the first still brings it back (the first removal's expiry is not the new draft's).
+  await page.waitForTimeout(2200);
+  await page.evaluate(() => globalThis.__draw());
+  await expect(field).toHaveValue("14");
+  await page.keyboard.type("00");
+  // An emptied field is not a Clear either.
+  await page.evaluate(() => {
+    const open = document.querySelector("input.gc-value-field");
+    open.value = "";
+    open.dispatchEvent(new Event("input", { bubbles: true }));
+    globalThis.__draw();
+  });
+  await expect(field).toHaveValue("");
+  await page.keyboard.type("1400");
+  expect(await page.evaluate(() => globalThis.__saves)).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__saves)).toEqual([[1400, "s1"]]);
+  // Redrawn before the first key, with a new figure (another GC ticked an objective): the field opens on the new
+  // figure, selected, so typing replaces it; left untouched, nothing is saved.
+  await page.locator("button.gc-value").click();
+  await page.evaluate(() => globalThis.__draw(1450));
+  await expect(field).toHaveValue("1450");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.locator("button.gc-value").click();
+  await page.evaluate(() => globalThis.__draw(1450));
+  await page.keyboard.type("900");
+  await expect(field).toHaveValue("900");
+  await page.keyboard.press("Escape");
+  await page.locator("button.gc-value").click();
+  await page.evaluate(() => globalThis.__draw(1450));
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => globalThis.__draw());
+  expect(await page.evaluate(() => globalThis.__saves)).toEqual([[1400, "s1"]]);
+  // Left with Tab after typing: kept, and the write handed to the console's queue.
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("1350");
+  await page.keyboard.press("Tab");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__saves))
+    .toEqual([
+      [1400, "s1"],
+      [1350, "s1"]
+    ]);
+  await expect.poll(() => page.evaluate(() => globalThis.__queued)).toEqual(["saved", "saved"]);
+  // Opened and left unchanged: the next drawing does not open it again. Esc ends it too.
+  await page.evaluate(() => globalThis.__draw());
+  await page.locator("button.gc-value").click();
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => globalThis.__draw());
+  await expect(field).toHaveCount(0);
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("9");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => globalThis.__draw());
+  await expect(field).toHaveCount(0);
+  // A save that fails reaches the queue as a failure, so an action waiting on it stops.
+  await page.evaluate(() => (globalThis.__refuse = true));
+  await page.locator("button.gc-value").click();
+  await page.keyboard.type("1500");
+  await page.locator("#other").click();
+  await expect.poll(() => page.evaluate(() => globalThis.__queued)).toEqual(["saved", "saved", "failed"]);
 });
 
 test("File mission: open steps in warning colour with their buttons, the maps row and the hide tick", async ({

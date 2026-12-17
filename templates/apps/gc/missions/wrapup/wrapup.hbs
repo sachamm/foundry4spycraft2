@@ -13,9 +13,8 @@
   {{#each steps}}
   <li class="gc-wrapup-step" data-step="{{id}}">
     <div class="gc-wrapup-row"><span class="gc-wrapup-n" aria-hidden="true">{{number}}.</span>{{#if label}}<span
-      class="gc-wrapup-label">{{label}}</span>{{/if}}{{#if value}}<button type="button" class="gc-value"
-      data-action="{{value.action}}" data-focus-key="{{value.action}}" data-value="{{value.value}}" data-tooltip="{{value.title}}"
-      aria-label="{{value.label}}">{{value.text}}</button><span class="gc-note gc-wrapup-state">{{state}}</span>{{/if}}{{#each
+      class="gc-wrapup-label">{{label}}</span>{{/if}}{{#if value}}{{> "systems/spycraft2/templates/apps/gc/missions/value-button.hbs" value}}<span
+      class="gc-note gc-wrapup-state">{{state}}</span>{{/if}}{{#each
       buttons}}<button type="button" class="{{cls}}" data-action="{{action}}">{{label}}</button>{{/each}}{{#unless value}}{{#if
       state}}<span class="gc-note gc-wrapup-state">{{state}}</span>{{/if}}{{/unless}}{{#each after}}<button
       type="button" class="{{cls}}" data-action="{{action}}"{{#if label2}} aria-label="{{label2}}"{{/if}}>{{label}}</button>{{/each}}</div>

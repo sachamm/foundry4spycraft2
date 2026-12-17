@@ -233,12 +233,14 @@ function refreshReportCards() {
     const id = button.closest("[data-message-id]")?.dataset?.messageId,
       report = game.messages?.get(id)?.flags?.[SYSTEM]?.missionReport,
       actor = game.actors?.get(button.dataset.sc2Settle);
-    if (report && actor && !button.hidden && button.getAttribute("aria-busy") !== "true")
-      drawButton(button, actor, report);
+    if (!report || button.hidden || button.getAttribute("aria-busy") === "true") continue;
+    // An agent deleted since the card was posted has nothing to settle: the button goes.
+    if (actor) drawButton(button, actor, report);
+    else button.hidden = true;
   }
 }
-Hooks.on("updateActor", refreshReportCards);
-Hooks.on("updateJournalEntry", refreshReportCards);
+for (const hook of ["updateActor", "deleteActor", "updateJournalEntry", "deleteJournalEntry"])
+  Hooks.on(hook, () => refreshReportCards());
 Hooks.on("updateSetting", setting => {
   if (setting?.key === `${SYSTEM}.mission`) refreshReportCards();
 });

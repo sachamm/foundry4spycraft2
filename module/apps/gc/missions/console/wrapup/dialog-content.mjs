@@ -5,6 +5,8 @@
 import { loc } from "../../../../../i18n.mjs";
 import { esc } from "../../../../../html.mjs";
 import { dramaticXPLine } from "../../plans/end.mjs";
+import { valueButtonHtml, wireValueButtons } from "../value-button.mjs";
+import { BASE_XP_MAX } from "./base-xp.mjs";
 
 const list = items => `<ul>${items.map(item => `<li>${esc(item)}</li>`).join("")}</ul>`;
 const tick = (name, label, { on = false, locked = false, first = false, attrs = "" } = {}) =>
@@ -102,14 +104,17 @@ export function endDialogContent(plan, { critical = "", reportPosted = false, fi
         .join("")}</fieldset>`
     );
   if (plan.endDateLabel) parts.push(`<p>${esc(loc`End date: ${plan.endDateLabel}`)}</p>`);
-  // Base XP as a value button (plan v18, 19.1): a click turns it into a number field; blank keeps the figure shown.
-  const shown = plan.baseXPSet ? loc`${plan.baseXPLabel} (set by GC)` : plan.baseXPLabel;
+  // Base XP as the shared value button (plan v18, 19.1; value-button.mjs): click, type, Enter; Clear goes back to the
+  // rules' figure. Its hidden field carries the GC's figure ("" while the rules' stands) with the dialog's answers.
   parts.push(
-    `<p class="gc-wrapup-value-row"><span>${esc(loc`Base XP:`)}</span> <button type="button" class="gc-value" data-value-for="baseXP" data-tooltip="${esc(
-      loc`By the rules: ${plan.rulesXPLabel ?? plan.baseXPLabel}`
-    )}" aria-label="${esc(loc`Base XP ${shown}: set your own`)}">${esc(shown)}</button><input type="number" class="gc-value-input" name="baseXP" min="0" max="1000000" step="1" placeholder="${esc(
-      plan.baseXPLabel
-    )}" aria-label="${esc(loc`Base XP`)}" hidden></p>`,
+    `<p class="gc-wrapup-value-row"><span>${esc(loc`Base XP:`)}</span> ${valueButtonHtml({
+      name: "baseXP",
+      value: plan.baseXP,
+      rule: plan.rulesXP ?? plan.baseXP,
+      set: plan.baseXPSet === true,
+      label: loc`Base XP`,
+      field: true
+    })}</p>`,
     tick("postReport", esc(loc`Post the XP report`), { on: !reportPosted }),
     tick("fileNow", esc(loc`File it now`), { on: fileNow })
   );
@@ -139,49 +144,23 @@ export function endChoices(plan, input = {}) {
         .map(([id, name]) => [id, input[name] === true])
     ),
     ...(plan.narrated && blankless(input.scenesPlayed) !== null ? { scenesPlayed: blankless(input.scenesPlayed) } : {}),
-    ...(blankless(input.baseXP) !== null ? { baseXP: blankless(input.baseXP) } : {})
+    // The figure's hidden field: the GC's own, or "" for the rules' figure, which clears one the record held.
+    ...(blankless(input.baseXP) !== null
+      ? { baseXP: blankless(input.baseXP) }
+      : plan.baseXPSet === true && input.baseXP !== undefined
+        ? { baseXP: null }
+        : {})
   };
 }
 /** A form's number, or null for a blank field ("" or null, as Foundry's form data gives them). */
 const blankless = value =>
   value === null || value === undefined || (typeof value === "string" && value.trim() === "") ? null : Number(value);
 
-/** A value button turns into its number field in place, focused; Esc puts the button back with the field blank. */
-export function wireValueButtons(root) {
-  for (const button of root?.querySelectorAll?.("[data-value-for]") ?? []) {
-    const input = root.querySelector(`input[name="${button.dataset.valueFor}"]`);
-    if (!input) continue;
-    // The figure last kept with Enter, and the button's own words before any: Esc goes back to them together.
-    let kept = "";
-    const label = button.textContent;
-    button.addEventListener("click", () => {
-      button.hidden = true;
-      input.hidden = false;
-      input.focus();
-      input.select?.();
-    });
-    // Enter keeps the figure typed and puts the button back showing it; it never submits the dialog. Esc drops
-    // what was typed since, back to the figure last kept (or none).
-    // Leaving the field keeps it open with its figure, which the dialog's OK sends.
-    input.addEventListener("keydown", event => {
-      if (event.key !== "Escape" && event.key !== "Enter") return;
-      event.preventDefault();
-      event.stopPropagation();
-      // A figure the field refuses (below 0, not whole) stays in view to be corrected.
-      if (event.key === "Enter" && !input.checkValidity()) return void input.reportValidity();
-      if (event.key === "Enter") kept = input.value.trim();
-      input.value = kept;
-      button.textContent = kept || label;
-      input.hidden = true;
-      button.hidden = false;
-      button.focus();
-    });
-  }
-}
-
 /** Local ticks (6.7): an unticked row reads "(not here)", and unticking "Count it" hides the list. */
 export function wireEndDialog(root) {
-  wireValueButtons(root);
+  // No callbacks: the figure goes in its hidden field, and the deliberate dialog waits for it before End reads it.
+  // The ceiling is End's own (`wholeOrNull`): a larger figure is never kept, so End never closes on one it refuses.
+  wireValueButtons(root, { max: BASE_XP_MAX });
   const counted = root?.querySelector?.('input[name="counted"]'),
     rows = root?.querySelector?.("[data-counted-list]");
   counted?.addEventListener("change", () => {

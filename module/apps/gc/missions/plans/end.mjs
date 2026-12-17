@@ -20,7 +20,7 @@
  * "ignored (half)" ticks; `{ ["objectives:" | "antagonists:" + key]: boolean }`, the "What happened" ticks the GC
  * changed (done, faced); the number of story scenes played of a narrated mission (one whose counts do not come
  * from story scenes); and the GC's own base XP, which the settlements then use whatever the rules say (Sacha,
- * 2026-12-16: every figure is the GC's to change).
+ * 2026-12-16: every figure is the GC's to change), or `null` to go back to the rules' figure.
  *
  * End fixes the figures settlements use (`settlementFigures`, `qualitiesAtEnd`), writes `endDate` (left out for a
  * mission with its own year or in a season played as a flashback) and moves each team anchor that still reads the
@@ -301,9 +301,11 @@ export function endPlan(record, world = {}, choices = {}) {
         anchors[agent.id] = { before, after: clockDay };
     }
 
-  // A base XP typed in End is the GC's own figure (`baseXpOverride`); blank keeps what the record holds.
+  // A base XP typed in End is the GC's own figure (`baseXpOverride`); `null` (the figure cleared in the dialog) goes
+  // back to the rules' figure; left out (or blank) keeps what the record holds.
   const ownXP = wholeOrNull(choices.baseXP);
   if (ownXP !== null) after = { ...after, baseXpOverride: ownXP };
+  else if (choices.baseXP === null) after = { ...after, baseXpOverride: null };
   const rulesXP = rulesBaseXP(after, qualities),
     baseXP = recordBaseXP(after, qualities),
     patch = {
@@ -590,8 +592,10 @@ export const END_OPS = Object.freeze({
       return { record: withFigures(record, { baseXpOverride: next }), result: { changed: true } };
     }
   },
-  /** The XP report card was posted for an ended or filed mission (Wrap-up step 2 reads "posted"). */
-  /** `{ periodKey? }`: the mission the report was posted for; sent, another mission (or one in play) refuses. */
+  /**
+   * The XP report card was posted for an ended or filed mission (Wrap-up step 2 reads "posted"). `{ periodKey? }`:
+   * the mission the report was posted for; sent, another mission (or one in play) refuses.
+   */
   markReportPosted: {
     writes: ["mission"],
     apply(current, { periodKey } = {}) {

@@ -14,8 +14,8 @@
  *   valueButtonModel({ name, value, rule, set, label, field, scope })   what the partial draws
  *   valueButtonHtml(input)                                       the same markup, for views built as strings
  *   VALUE_BUTTON_TEMPLATE                                        the partial: {{> (VALUE_BUTTON_TEMPLATE) model}}
- *   wireValueButtons(root, { onSet, onClear })                   the click, Enter, Esc and blur wiring
- *   typedValue(text, { min })                                    what a typed figure means
+ *   wireValueButtons(root, { onSet, onClear, min, max })         the click, Enter, Esc and blur wiring
+ *   typedValue(text, { min, max })                               what a typed figure means
  *
  * `name` keys the figure (`data-name`). `value` is the figure shown (the GC's while `set`), `rule` the rules' own,
  * `label` names the figure for screen readers ("Base XP"). With `field: true` the control also carries a hidden
@@ -114,17 +114,17 @@ export function valueButtonHtml(input) {
 }
 
 /**
- * What a typed figure means: a whole number at least `min`, `null` for a blank field (the rule's figure back), or
+ * What a typed figure means: a whole number from `min` to `max`, `null` for a blank field (the rule's figure back), or
  * `undefined` for anything else (the old figure stays). Thousands separators are allowed only where they belong
  * ("1,200"); "2,5", a lone ",", "0x10" or "1e3" are not figures.
  */
-export function typedValue(text, { min = 0 } = {}) {
+export function typedValue(text, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
   const typed = String(text ?? "").trim();
   if (typed === "") return null;
   if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(typed)) return undefined;
   const value = Number(typed.replaceAll(",", ""));
   // "-0" is 0.
-  return Number.isSafeInteger(value) && value >= min ? value + 0 : undefined;
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value + 0 : undefined;
 }
 
 // Whether a pointer is pressed in each document (kept by `watchPresses`): a field left by a press (its blur comes on
@@ -345,7 +345,7 @@ function showSaved(root, wrap, name, scope, value, busy) {
 }
 
 /** Turn one value button into its number field. */
-function typeOver(button, { onSet, onClear, min }, busy, root) {
+function typeOver(button, { onSet, onClear, min, max }, busy, root) {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input"),
@@ -362,7 +362,7 @@ function typeOver(button, { onSet, onClear, min }, busy, root) {
     if (started) return;
     started = true;
     wrap?.removeEventListener("mousedown", clearing, true);
-    const value = keep ? typedValue(field.value, { min }) : undefined,
+    const value = keep ? typedValue(field.value, { min, max }) : undefined,
       before = button.dataset.value === "" ? null : Number(button.dataset.value);
     // Esc, a typo or the same figure: no write, nothing announced. The button comes back in the field's place.
     if (
@@ -447,18 +447,18 @@ const wired = new WeakMap();
 
 /**
  * Wire every value button inside `root`. Safe to call again after a redraw: the listener goes on `root` once, and a
- * later call's callbacks and minimum replace the earlier ones.
+ * later call's callbacks, minimum and maximum replace the earlier ones.
  */
-export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 } = {}) {
+export function wireValueButtons(root, { onSet = null, onClear = null, min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
   if (!root?.addEventListener) return;
   watchPresses(root.ownerDocument);
   const first = !wired.has(root);
-  wired.set(root, { onSet, onClear, min });
+  wired.set(root, { onSet, onClear, min, max });
   if (!first) return;
   // The figures being saved, by scope and name (to the write): kept here on the root, which outlives the view's redraws.
   const busy = new Map();
   root.addEventListener("click", async event => {
-    const { onSet, onClear, min } = wired.get(root);
+    const { onSet, onClear, min, max } = wired.get(root);
     let button = event.target?.closest?.("[data-value-button], [data-value-clear]");
     if (!button || !root.contains(button)) return;
     event.preventDefault();
@@ -481,7 +481,8 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
     // The rule (accepted behaviour): while any figure in this root is saving, no figure and no Clear in it takes a
     // click; they show as disabled, "Saving…", until the save settles. Nothing is queued or opened later.
     if (busy.size) return;
-    if (button.hasAttribute("data-value-button")) return void typeOver(button, { onSet, onClear, min }, busy, root);
+    if (button.hasAttribute("data-value-button"))
+      return void typeOver(button, { onSet, onClear, min, max }, busy, root);
     // Clear pressed while the figure is being typed over: what was typed goes, the figure clears. The field had the
     // focus (its mousedown was held back): the Clear takes it, so Ctrl+Enter still reaches a dialog during the write.
     const open = wrap?.querySelector(".gc-value-field");
