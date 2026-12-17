@@ -90,7 +90,8 @@ function table({
       maps: { m1: "Control's office" },
       viewedMap: null,
       timers: 0,
-      owed: []
+      owed: [],
+      briefing: { pageId: "brief", hasText: true }
     }),
     period: () => server.period,
     async startPeriod() {
@@ -174,6 +175,10 @@ function table({
     async activateMap(sceneId) {
       server.write("map", {});
       server.map = sceneId;
+    },
+    async showBriefing(journalId, pageId) {
+      server.write("briefing", {});
+      server.shown = `${journalId}:${pageId}`;
     }
   };
   const { def, effects, worldOf } = startOperation(host);
@@ -215,6 +220,7 @@ const outcomeOf = server => ({
   period: server.period,
   clock: server.clock,
   map: server.map,
+  shown: server.shown,
   gcDice: server.gcDice
 });
 
@@ -303,6 +309,40 @@ test("a failure after each write of a Start, then reconciliation, equals an unin
   await assert.rejects(untouched.start());
   assert.equal(untouched.server.period, 7);
   assert.equal(untouched.server.settings.mission.missionId, "cold");
+});
+
+test("what the GC unticked or typed holds through a failure at each write and its repair", async () => {
+  // Gannet's liquidation roll and Tinker's healing are left out, and the GC's dice are set to 9 by hand.
+  const choices = { skip: { liquidation: ["gannet"], healing: ["tinker"] }, gcDice: 9, briefing: false };
+  const whole = table();
+  const tinker = clone(whole.server.agents.tinker);
+  assert.equal((await whole.start(choices)).ok, true);
+  assert.equal(whole.server.agents.gannet.liquidationMissions, 1, "Gannet's count is left as it was");
+  assert.equal("liquidation:gannet" in whole.server.messages, false);
+  assert.deepEqual(whole.server.agents.tinker.care, tinker.care, "Tinker's healing is left alone");
+  assert.deepEqual(whole.server.agents.tinker.downtimeFrom, tinker.downtimeFrom);
+  assert.equal(whole.server.agents.kestrel.liquidationMissions, 0, "what stayed ticked is done");
+  assert.deepEqual(whole.server.gcDice, { current: true, value: 9, caliber: 2, caliberShortfall: 0 });
+  assert.equal(whole.server.shown, undefined, "the Briefing was unticked");
+  const total = whole.server.writes.length;
+  for (let at = 2; at <= total; at += 1) {
+    const { server, ana, start } = table();
+    server.failAt = at;
+    await start(choices).then(
+      result => assert.equal(result.ok, true, `write ${at}`),
+      error => assert.match(error.message, /write failed/)
+    );
+    await settle();
+    assert.equal((await ana.ops.reconcileMissions()).status, "done", `write ${at}`);
+    assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
+  }
+});
+
+test("an unticked GC dice line leaves the pool exactly as it is; the Briefing is shown by default", async () => {
+  const { server, start } = table();
+  assert.equal((await start({ skip: { gcDice: true } })).ok, true);
+  assert.deepEqual(server.gcDice, { current: true, value: 7, caliber: 3 });
+  assert.equal(server.shown, "paper:brief");
 });
 
 test("the period that will not start abandons the Start with nothing changed", async () => {

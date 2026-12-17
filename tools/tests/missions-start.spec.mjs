@@ -166,3 +166,65 @@ test("Start's confirm is deliberate: Enter on a tick, a radio or the region only
   await page.keyboard.press("Control+Enter");
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
 });
+
+test("each Start effect has its own tick and the GC dice figure is a value button; a typed figure keeps its Enter", async ({
+  page
+}) => {
+  await openStart(page);
+  const dialog = page.locator(".gc-console-dialog");
+  // Liquidation for three agents, healing for three, the session's dice and the GC's dice.
+  await expect(dialog.locator('.gc-start-will input[name^="do."]')).toHaveCount(8);
+  await expect(dialog.locator('.gc-start-will input[name^="do."]:not(:checked)')).toHaveCount(0);
+  const value = dialog.locator('.gc-value[data-name="gcDice"]');
+  await expect(value).toHaveText("5");
+  await expect(value).toHaveAttribute("data-tooltip", "By the rules: 5");
+  // A field that takes its own Enter (the value button's number field) is not held back by the deliberate rule.
+  await value.evaluate(button => {
+    const field = document.createElement("input");
+    Object.assign(field, { type: "number", value: "9" });
+    field.dataset.sc2EnterOwn = "true";
+    // As the Start dialog's field does: it takes the Enter, so the form is never submitted by it.
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      globalThis.__own = field.value;
+    });
+    button.replaceWith(field);
+    field.focus();
+  });
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => globalThis.__own)).toBe("9");
+  await expect(dialog.locator(".gc-dialog-status")).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  expect(await dialog.locator(".dialog-content").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("the GC dice figure is the shared value button: typed over, it is in the form and confirmed; Clear gives the rule back", async ({
+  page
+}) => {
+  await openStart(page);
+  await page.evaluate(async origin => {
+    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    const form = document.querySelector("form");
+    form.addEventListener("submit", () => (globalThis.__gcDice = new FormData(form).get("gcDice")));
+    wireValueButtons(document.querySelector("[data-start-body]"));
+  }, ORIGIN);
+  const dialog = page.locator(".gc-console-dialog");
+  const value = dialog.locator('button.gc-value[data-name="gcDice"]');
+  await value.click();
+  await page.keyboard.type("9");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("9");
+  await expect(value).toHaveText("9");
+  await expect(dialog.locator('[data-value-for="gcDice"] .gc-value-set')).toBeVisible();
+  // Two clicks to set the figure (the figure, then Enter; 19.3), and the typed Enter never started the mission.
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await dialog.locator('[data-value-for="gcDice"] button.gc-value-clear').click();
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+  await expect(value).toHaveText("5");
+  await value.click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__gcDice)).toBe("11");
+});

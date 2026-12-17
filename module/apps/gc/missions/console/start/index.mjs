@@ -33,6 +33,7 @@ import { missionState } from "../../record.mjs";
 import { consoleAction, registerConsoleActions } from "../registry.mjs";
 import { storySceneShort } from "../shell-view.mjs";
 import { confirmKeyLabel, consoleDialog } from "../shell.mjs";
+import { wireValueButtons } from "../value-button.mjs";
 import { startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
 
 let waiting = null;
@@ -108,6 +109,9 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
           body.replaceChildren(document.createRange().createContextualFragment(html));
           (focus ? body.querySelector(focus) : null)?.focus();
         };
+        // The GC dice figure is the shared value button (19.1): typed over or cleared, it sets its hidden field and sends
+        // a change, and the preview is drawn again from it like any other field.
+        wireValueButtons(body);
         body.addEventListener("change", event => {
           const name = event.target?.name,
             value = event.target?.type === "radio" ? `[value="${event.target.value}"]` : "";
@@ -143,7 +147,8 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
                 ? ".gc-start-identity"
                 : `[data-start="settle"]`;
           redraw(again);
-          if (!body.contains(document.activeElement)) body.querySelector(".gc-start-identity")?.focus();
+          if (body.isConnected && !body.contains(document.activeElement))
+            body.querySelector(".gc-start-identity")?.focus();
         });
       }
     });
@@ -233,10 +238,9 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     rejectClose: false,
     ok: { label: loc`Begin session` },
     content: `<div class="gc-start"><ul>${plan.lines.map(line => `<li>${esc(line)}</li>`).join("")}</ul>
-      <label data-tooltip="${esc(playerAttendanceHint())}">${esc(loc`Player characters present`)} <input type="number" name="present" min="1" step="1" value="${plan.present}" /></label>
+      <label data-tooltip="${esc(playerAttendanceHint())}">${esc(loc`Player characters present`)} <input type="number" name="present" min="0" step="1" value="${plan.present}" /></label>
       ${caliberField}
       <p class="gc-note" data-gc-dice-total aria-live="polite">${esc(gcDiceTotal(plan.present, plan.caliber.value, team.length))}</p></div>`,
-    validate: values => (!(Number(values.present) >= 1) ? loc`At least one player character must be present.` : ""),
     render(event, dialog) {
       const root = dialog?.element ?? event?.target,
         total = root?.querySelector?.("[data-gc-dice-total]");
@@ -262,7 +266,9 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     ui.notifications?.warn(loc`The mission or the session changed while this was open. Look again, then begin.`);
     return openBeginSession(app);
   }
-  const present = Math.max(1, Math.trunc(Number(input.present)) || plan.present),
+  // The GC's count stands, none included (a rule warns, never refuses: plan v18 19); a blank keeps the suggestion.
+  const typed = String(input.present ?? "").trim(),
+    present = typed === "" ? plan.present : Math.max(0, Math.trunc(Number(typed)) || 0),
     caliber = plan.caliber.choose
       ? Math.min(5, Math.max(1, Math.trunc(Number(input.caliber)) || 1))
       : plan.caliber.value;

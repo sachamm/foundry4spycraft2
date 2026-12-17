@@ -21,10 +21,14 @@
  *     timers,                                   how many timers are running
  *     owed: [{ id, name, agents: [{ id, name }] }],   filed missions still to settle, most recently played first
  *     readiness,                                the `world` argument of `missionReadiness`
- *     choices: { season, setClock, behind, map, dramatic, fromClock: { [agentId]: true } }
+ *     briefing: { pageId, hasText } | null,     the Intel Phase's Briefing page, when it exists
+ *     choices: { season, setClock, behind, map, dramatic, briefing, fromClock: { [agentId]: true },
+ *                skip: { liquidation: [agentId], healing: [agentId], sessionDice, gcDice }, gcDice: number | null }
  *   }
  *
- * `choices` are the dialog's ticks; a key left out takes the row's default. The plan it returns:
+ * `choices` are the dialog's ticks; a key left out takes the row's default. Every "Start will" line but the usage
+ * period can be unticked (owner's principle of 2026-12-16, plan v18 19.1): `skip` names what Start leaves alone,
+ * and `gcDice` is a pool the GC typed over the rule's figure. The plan it returns:
  *
  *   { status: "ready" | "hold" | "refused", message, ... }
  *
@@ -34,7 +38,9 @@
  *    `dramaticRow`, `readiness`, `will` (the "Start will" lines, each `{ id, text, tick? }`), `next` (the first
  *    Planned mission when it is another one), and what the operation writes: `record` (the patch that does not depend
  *    on the moment of the start), `campaign`, `clockTo`, `sceneState`, `mapId`, `liquidation`, `healing`,
- *    `sessionDice`, `gcDice`. `lines` holds every line shown, for the digest.
+ *    `sessionDice`, `gcDice`, `briefingPageId`. `lines` holds every line shown, for the digest. A "Start will" line
+ *    the GC can untick carries `apply: { name, ticked }`, and the lines that go with it `under` (that name); the GC
+ *    dice line carries `value: { name, shown, rule, set }`.
  *
  * `startChecks(plan)` gives the Check lines (warnings first, then notes); they inform and never refuse.
  * `startConfirmedLines(record, world)` are the lines the dialog shows with the GC's ticks: their digest is what the
@@ -104,6 +110,27 @@ function sessionDiceChanges(team, bonus, quality) {
     const change = wanted - (given?.change ?? 0);
     return change ? [{ id: agent.id, name: agent.name, change }] : [];
   });
+}
+
+/** The GC dice line: its text whole (for the digest), and the parts around the figure the GC can type over. */
+function gcDiceLine(dice, { resize, name, apply }) {
+  const lead = resize
+      ? loc`GC dice ${dice.before}, sized for Caliber ${caliberLabel(dice.from)}; ${name} is ${caliberLabel(dice.caliber)}: ${dice.before} →`
+      : loc`GC dice ${dice.before}, already sized for Caliber ${caliberLabel(dice.caliber)}: ${dice.before} →`,
+    shortfall = dice.caliberShortfall
+      ? ` ${loc`${dice.caliberShortfall} that could not be taken come off the next rise.`}`
+      : "",
+    // The dialog's value button shows "(set by GC)" and the rule's figure itself; the line's text (the digest, the
+    // chat) says both in words.
+    after = (dice.set ? "" : loc`(p.397).`) + shortfall;
+  return {
+    id: "gcDice",
+    text: `${lead} ${dice.value} ${dice.set ? loc`(set by GC; by the rules ${dice.rule}).` : loc`(p.397).`}${shortfall}`,
+    lead,
+    after,
+    value: { name: "gcDice", shown: dice.value, rule: dice.rule, set: dice.set },
+    apply
+  };
 }
 
 function sessionDiceLine(changes, team, threat, levels, bonus) {
@@ -240,10 +267,32 @@ function healingLines(entry, clock) {
   return lines;
 }
 
+/** The effects the GC unticked and the GC dice they typed, from `choices` (anything malformed reads as "do it"). */
+export function startSkips(choices = {}) {
+  const skip = choices.skip ?? {},
+    ids = list => (Array.isArray(list) ? list.filter(id => typeof id === "string") : []),
+    typed = Number(choices.gcDice);
+  return {
+    liquidation: ids(skip.liquidation),
+    healing: ids(skip.healing),
+    sessionDice: skip.sessionDice === true,
+    gcDice: skip.gcDice === true,
+    gcDiceValue:
+      choices.gcDice !== null &&
+      choices.gcDice !== undefined &&
+      choices.gcDice !== "" &&
+      Number.isSafeInteger(typed) &&
+      typed >= 0
+        ? typed
+        : null
+  };
+}
+
 /** See the header. */
 export function startPlan(record, world = {}) {
   const name = world.name ?? record?.name ?? "",
-    choices = world.choices ?? {};
+    choices = world.choices ?? {},
+    skips = startSkips(choices);
   if (!record || missionState(record) !== "planned")
     return { status: "refused", message: loc`${name} is not a planned mission, so it cannot be started.` };
   if (world.inPlay && world.inPlay.id !== world.journalId)
@@ -302,6 +351,14 @@ export function startPlan(record, world = {}) {
     first?.kind === "dramatic"
       ? { ticked: choices.dramatic !== false, text: loc`Run it dramatic, as planned (p.435)` }
       : null;
+  // The Intel Phase's Briefing, shown to the players as the mission starts: ticked when it has text (19.2).
+  const briefing = world.briefing?.pageId ? world.briefing : null,
+    briefingRow = briefing
+      ? {
+          ticked: typeof choices.briefing === "boolean" ? choices.briefing : briefing.hasText === true,
+          text: briefing.hasText ? loc`Show the Briefing to players` : loc`Show the Briefing to players (it is empty)`
+        }
+      : null;
 
   // Readiness and owed settlements.
   const ready = missionReadiness(record, season, world.readiness ?? {}),
@@ -327,22 +384,38 @@ export function startPlan(record, world = {}) {
     };
 
   // What Start does, in the order it does it (4.2).
-  const liquidation = liquidationOf(team),
-    healing = healingPlan(agents, {
+  const liquidationAll = liquidationOf(team),
+    healingAll = healingPlan(agents, {
       team: team.map(agent => agent.id),
       clock: clockAfter,
       fromClock: choices.fromClock ?? {}
     }),
+    // What the GC unticked is left alone: the lines stay, unticked, and the operation leaves those effects out.
+    liquidation = liquidationAll.filter(entry => !skips.liquidation.includes(entry.id)),
+    healing = healingAll.filter(entry => !skips.healing.includes(entry.id)),
     bonus = world.session?.running ? threatBonusActionDice(threat.value, levels) : 0,
     // No team, no adjustment: the older adjustment would fall back to every player's agent.
-    sessionDice = world.session?.running && team.length ? { bonus, levels } : null,
+    sessionDiceAll = world.session?.running && team.length ? { bonus, levels } : null,
+    sessionDice = skips.sessionDice ? null : sessionDiceAll,
     // What each agent's dice actually move by: the session's adjustment is redone to this mission's Threat Level and
     // the qualities in force after Start, less what this session already gave, so a smaller bonus shows as a loss.
-    diceChanges = sessionDice
+    diceChanges = sessionDiceAll
       ? sessionDiceChanges(team, bonus, startingDiceQuality(campaignPatch ?? campaign, record))
       : [],
     pool = world.gcDice?.current ? sizeGCDice(world.gcDice, record.caliber) : null,
-    gcDice = pool && pool.from !== null && pool.from !== pool.caliber ? { ...pool, before: world.gcDice.value } : null;
+    resize = pool && pool.from !== null && pool.from !== pool.caliber,
+    // The GC's own figure wins over the rule's (19.1). The line shows when Start resizes the pool (the pool keeps its
+    // own controls otherwise), and stays once the GC has typed a figure.
+    gcDiceShown =
+      pool && (resize || skips.gcDiceValue !== null)
+        ? {
+            ...pool,
+            before: world.gcDice.value,
+            rule: pool.value,
+            set: skips.gcDiceValue !== null,
+            ...(skips.gcDiceValue !== null ? { value: skips.gcDiceValue, caliberShortfall: 0 } : {})
+          }
+        : null;
   // The day Start leaves on each team agent's downtime anchor, for End to compare with (contract decision 8).
   const startAnchors = Object.fromEntries(
     team.flatMap(agent => {
@@ -355,28 +428,37 @@ export function startPlan(record, world = {}) {
       id: "period",
       text: loc`begin a new mission usage period (once-per-mission uses come back);`
     },
-    ...liquidation.map(entry => ({
+    ...liquidationAll.map(entry => ({
       id: `liquidation:${entry.id}`,
+      apply: { name: `do.liquidation.${entry.id}`, ticked: !skips.liquidation.includes(entry.id) },
       text:
         entry.target === null
           ? loc`reset ${entry.name}'s liquidation count: no longer targeted (p.440);`
           : loc`roll for ${entry.name}, targeted: 1d20, ${entry.target} or less (mission ${entry.missions} in a row, p.440);`
     })),
-    ...healing.flatMap(entry => healingLines(entry, clockAfter)),
+    ...healingAll.flatMap(entry => {
+      const lines = healingLines(entry, clockAfter),
+        writes = entry.anchorTo || entry.injuries.length;
+      // One tick per agent, on their first line: the agent's healing and downtime day go together.
+      // The lines after the first are under its tick (`under`).
+      return writes && lines.length
+        ? [
+            { ...lines[0], apply: { name: `do.healing.${entry.id}`, ticked: !skips.healing.includes(entry.id) } },
+            ...lines.slice(1).map(line => ({ ...line, under: `do.healing.${entry.id}` }))
+          ]
+        : lines;
+    }),
     ...(diceChanges.length
-      ? [{ id: "sessionDice", text: sessionDiceLine(diceChanges, team, threat, levels, bonus) }]
-      : []),
-    ...(gcDice
       ? [
           {
-            id: "gcDice",
-            text:
-              loc`GC dice ${gcDice.before}, sized for Caliber ${caliberLabel(gcDice.from)}; ${name} is ${caliberLabel(gcDice.caliber)}: ${gcDice.before} → ${gcDice.value} (p.397).` +
-              (gcDice.caliberShortfall
-                ? ` ${gcDice.caliberShortfall === 1 ? loc`1 that could not be taken comes off the next rise.` : loc`${gcDice.caliberShortfall} that could not be taken come off the next rise.`}`
-                : "")
+            id: "sessionDice",
+            text: sessionDiceLine(diceChanges, team, threat, levels, bonus),
+            apply: { name: "do.sessionDice", ticked: !skips.sessionDice }
           }
         ]
+      : []),
+    ...(gcDiceShown
+      ? [gcDiceLine(gcDiceShown, { resize, name, apply: { name: "do.gcDice", ticked: !skips.gcDice } })]
       : [])
   ];
 
@@ -401,6 +483,7 @@ export function startPlan(record, world = {}) {
     prices,
     mapRow,
     dramaticRow,
+    briefingRow,
     readiness,
     will,
     // What the operation writes.
@@ -422,10 +505,13 @@ export function startPlan(record, world = {}) {
     sceneState: { storySceneId: first?.id ?? null, dramatic: dramaticRow?.ticked === true },
     firstStoryScene: first,
     mapId: mapRow?.kind === "activate" && mapRow.ticked ? mapRow.mapId : null,
+    briefingPageId: briefingRow?.ticked ? briefing.pageId : null,
     liquidation,
     healing,
     sessionDice,
-    gcDice: pool
+    gcDice: pool,
+    // What the dice step does with the GC's pool: "keep" (unticked), a number the GC typed, or null (size it).
+    gcDiceSet: skips.gcDice ? "keep" : skips.gcDiceValue
   };
   const checks = startChecks(plan);
   plan.lines = [
@@ -443,6 +529,7 @@ export function startPlan(record, world = {}) {
     prices?.text,
     mapRow?.text,
     dramaticRow?.text,
+    briefingRow?.text,
     readiness.title,
     ...readiness.lines,
     readiness.more,

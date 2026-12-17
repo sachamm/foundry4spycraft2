@@ -23,6 +23,7 @@
  *     changeGCDice(change)     under the pool's lock, write what change(pool) returns (null: nothing)
  *     setClock(date)           move the game clock's date (never world time)
  *     activateMap(sceneId)
+ *     showBriefing(journalId, pageId)   show the Briefing page to every player (run again on a repair: shown again)
  *   }
  *
  * The steps, each safe to run again after a crash:
@@ -31,7 +32,7 @@
  *   period    the new mission usage period (not repeatable: passed over once the period moved)
  *   record    the journal's record becomes the setting's, Active, with the writes still to do in `pending.then`
  *             and the rest of the plan in `pending.plan`
- *   then      the season in force, the clock, the story scene in play, the first map
+ *   then      the season in force, the clock, the story scene in play, the first map, the Briefing shown
  *   rolls     every roll is evaluated without a message and stored, with each agent's before-values, in one write
  *   agents    per agent: the liquidation count, injury care and downtime anchor; a Marked for Death event into the
  *             record; then the agent's stored rolls are posted
@@ -193,7 +194,10 @@ export function startOperation(host) {
             ...(plan.campaign ? [{ setting: "campaign", patch: plan.campaign }] : []),
             ...(plan.clockTo ? [{ effect: "startClock", args: { to: plan.clockTo } }] : []),
             { setting: "sceneState", patch: { ...plan.sceneState, scene: host.sceneKey() } },
-            ...(plan.mapId ? [{ effect: "startMap", args: { sceneId: plan.mapId } }] : [])
+            ...(plan.mapId ? [{ effect: "startMap", args: { sceneId: plan.mapId } }] : []),
+            ...(plan.briefingPageId
+              ? [{ effect: "startBriefing", args: { journalId: state.journalId, pageId: plan.briefingPageId } }]
+              : [])
           ],
           plan: {
             name: plan.name,
@@ -203,7 +207,8 @@ export function startOperation(host) {
             clock: plan.clockTo ? { from: host.world(state).clock ?? null, to: plan.clockTo } : null,
             liquidation: plan.liquidation,
             healing: plan.healing,
-            sessionDice: plan.sessionDice
+            sessionDice: plan.sessionDice,
+            gcDiceSet: plan.gcDiceSet ?? null
           }
         });
       }
@@ -391,10 +396,16 @@ export function startOperation(host) {
         // "Skip the rest" before the record was adopted leaves no plan: nothing started, so nothing is sized.
         if (!plan) return;
         if (plan.sessionDice) await host.adjustSessionDice();
-        if (!host.world(state).gcDice?.current) return;
-        // Sized from the pool as it is under its lock, so a die spent or awarded meanwhile is kept.
+        // Unticked in the preview: the GC's pool is left exactly as it is.
+        if (plan.gcDiceSet === "keep" || !host.world(state).gcDice?.current) return;
+        // Sized from the pool as it is under its lock, so a die spent or awarded meanwhile is kept. A figure the GC
+        // typed is the pool's new value instead (run again, it changes nothing).
         await host.changeGCDice(pool => {
-          const sized = sizeGCDice(pool, plan.caliber);
+          const typed = Number.isSafeInteger(plan.gcDiceSet) ? plan.gcDiceSet : null,
+            sized =
+              typed === null
+                ? sizeGCDice(pool, plan.caliber)
+                : { value: typed, caliber: plan.caliber, caliberShortfall: 0 };
           return sized.value !== pool.value ||
             sized.caliber !== pool.caliber ||
             sized.caliberShortfall !== count(pool.caliberShortfall)
@@ -486,7 +497,8 @@ export function startOperation(host) {
   };
   const effects = {
     startClock: ({ to }) => host.setClock(to),
-    startMap: ({ sceneId }) => host.activateMap(sceneId)
+    startMap: ({ sceneId }) => host.activateMap(sceneId),
+    startBriefing: ({ journalId, pageId }) => host.showBriefing(journalId, pageId)
   };
   return { def, effects, worldOf, startShownDigest };
 }

@@ -70,3 +70,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A "Start will" effect the GC can leave out: its tick stands before the line; unticked, the line is muted. */
+.gc-console-dialog .gc-start-will .gc-start-apply {
+  list-style: none;
+  margin-inline-start: -20px;
+}
+.gc-console-dialog .gc-start-will .gc-start-tick {
+  font-size: inherit;
+}
+.gc-console-dialog .gc-start-will .gc-start-sub {
+  padding-inline-start: 22px;
+}
+.gc-console-dialog .gc-start-will .gc-start-off > .gc-start-tick > span {
+  color: var(--sc2-ink-muted);
+  text-decoration: line-through;
+}
