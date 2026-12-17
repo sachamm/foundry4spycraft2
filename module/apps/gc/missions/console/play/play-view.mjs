@@ -21,6 +21,14 @@ import { numberedStoryScenes } from "../shell-view.mjs";
 import { nextExtraTitle } from "../../plans/next-story-scene.mjs";
 import { HAPPENED_KINDS } from "../../plans/add-happened.mjs";
 
+/**
+ * Whether Open rolls is drawn open, and whether the stored choice goes back to closed: once no roll is open the
+ * summary is gone, so the next batch starts closed again (plan 6.6: never a standing open list in Play).
+ */
+export function openRollsFold(total, storedOpen) {
+  return { open: total > 0 && storedOpen === true, reset: !(total > 0) && storedOpen === true };
+}
+
 /** The quick-add's kinds as the select shows them, and the example line each one puts in the empty field. */
 export const HAPPENED_LABELS = {
   objective: () => loc`Objective`,

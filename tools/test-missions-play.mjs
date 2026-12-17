@@ -6,7 +6,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createEnvironment } from "./lib/hbs-harness.mjs";
-import { FLEXIBLE_ROWS, allAtStake, playPanel } from "../module/apps/gc/missions/console/play/play-view.mjs";
+import {
+  FLEXIBLE_ROWS,
+  allAtStake,
+  openRollsFold,
+  playPanel
+} from "../module/apps/gc/missions/console/play/play-view.mjs";
 import { rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
 import { nextStoryScenePlan } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
 import { completeMissionRecord } from "../module/apps/gc/missions/record.mjs";
@@ -277,4 +282,14 @@ test("during a fight the story scene panel gives way; a map offer takes the Map 
   assert.match(offer, /data-action="goToMapStoryScene" data-id="a3"/);
   assert.match(offer, /data-action="dismissMapOffer"/);
   assert.doesNotMatch(offer, /data-action="activateStoryMap"/);
+});
+
+test("Open rolls opened for one batch starts closed again once every roll is narrated", () => {
+  // The GC opened it (the strip's count, or Narrate done): it stays open while rolls are open.
+  assert.deepEqual(openRollsFold(3, true), { open: true, reset: false });
+  // The last roll narrated: the summary goes and the stored choice goes back to closed...
+  assert.deepEqual(openRollsFold(0, true), { open: false, reset: true });
+  // ...so the next roll shows the closed summary.
+  assert.deepEqual(openRollsFold(1, false), { open: false, reset: false });
+  assert.deepEqual(openRollsFold(0, false), { open: false, reset: false });
 });

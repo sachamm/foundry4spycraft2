@@ -40,7 +40,7 @@ import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { HAPPENED_HINTS } from "./play-view.mjs";
-import { allAtStake, playPanel } from "./play-view.mjs";
+import { allAtStake, openRollsFold, playPanel } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -261,13 +261,15 @@ async function combatSection(today) {
  */
 async function openRollsSection(today) {
   const rolls = today.openRolls;
+  const fold = openRollsFold(rolls?.total ?? 0, openSections().openRolls);
+  if (fold.reset) setSection("openRolls", false);
   if (!rolls?.total) return "";
   return renderTemplate(`${TEMPLATES}/open-rolls.hbs`, {
     title: loc`Open rolls`,
     rows: rolls.rows,
     total: rolls.total,
     ready: rolls.ready,
-    open: openSections().openRolls
+    open: fold.open
   });
 }
 
@@ -351,6 +353,8 @@ function watchSections(element) {
     button.addEventListener("click", () => {
       const details = button.closest(".gc-open-rolls")?.querySelector("details");
       if (details) details.open = true;
+      // Stored at once: the toggle event comes a task later, and the action's redraw may come first.
+      setSection("openRolls", true);
     });
   for (const details of element.querySelectorAll?.("details.gc-section[data-section]") ?? []) {
     const key = details.dataset.section;
@@ -359,12 +363,15 @@ function watchSections(element) {
     const drawn = details.open;
     details.addEventListener("toggle", () => {
       if (details.open === drawn && openSections()[key] === drawn) return;
-      game.settings.set("spycraft2", SECTIONS_SETTING, {
-        ...storedSections(),
-        [`play:${key}`]: { open: details.open }
-      });
+      setSection(key, details.open);
     });
   }
+}
+function setSection(key, open) {
+  if (storedSections()[`play:${key}`]?.open === open) return;
+  Promise.resolve(
+    game.settings.set("spycraft2", SECTIONS_SETTING, { ...storedSections(), [`play:${key}`]: { open } })
+  ).catch(error => console.error("spycraft2 | could not keep a Play section's fold", error));
 }
 
 /** The map most lately made active for the players, until the GC answers its line or another story scene begins. */
