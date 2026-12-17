@@ -443,6 +443,9 @@ function onRender(element, context, app) {
   const BASE_XP = '[data-fact="baseXP"] [data-value-button]';
   const setBaseXp = async (scope, value) => {
     await runPlanOp("setBaseXpOverride", { journalId: scope, value });
+    // A slow save that lands after the GC opened another mission (or left Prep) draws nothing and moves no focus, so an
+    // edit begun there is kept; that mission's view reads the saved figure when it is next drawn.
+    if (app.missionId !== scope || !app.element?.querySelector('.gc-view[data-view="prep"]')) return;
     // The keyboard stays on the figure through the redraw when it was there (or nowhere), as the control itself does.
     const active = app.element?.ownerDocument?.activeElement;
     if (!active || active === active.ownerDocument.body || active.closest?.('[data-fact="baseXP"]'))

@@ -419,6 +419,62 @@ test("Base XP is the GC's to type: Enter keeps it with Clear beside it; Clear gi
   expect(await ops(page)).toEqual(["setBaseXpOverride", "setBaseXpOverride"]);
 });
 
+for (const width of [null, 300]) {
+  test(`Base XP: a figure of 999,999 or more still fits with Clear${width ? " at 300px" : ""}`, async ({ page }) => {
+    await openPrep(page, { records: { pm: paperMoon() } }, width ? { popout: false, width } : {});
+    const fact = view(page).locator('[data-fact="baseXP"]');
+    for (const typed of ["999999", "12345678"]) {
+      await fact.locator("[data-value-button]").click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type(typed);
+      await page.keyboard.press("Enter");
+      await expect(fact.locator("[data-value-button]")).toHaveText(Number(typed).toLocaleString("en"));
+      const button = await box(fact.locator("[data-value-button]")),
+        clear = await box(fact.locator("[data-value-clear]")),
+        whole = await box(fact);
+      // A figure past 999,999 is cut short rather than pushing Clear out of the fact; its name reads it whole.
+      expect(await fits(fact.locator(".sc2-value"))).toBe(true);
+      expect(button.x).toBeGreaterThanOrEqual(whole.x);
+      expect(clear.x + clear.width).toBeLessThanOrEqual(whole.x + whole.width);
+      await expect(fact.locator("[data-value-button]")).toHaveAttribute(
+        "aria-label",
+        new RegExp(Number(typed).toLocaleString("en"))
+      );
+    }
+  });
+}
+
+test("a slow Base XP save that lands after the GC opened another mission leaves that mission's edit alone", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon(), sl: saltLine() } });
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  const fact = () => view(page).locator('[data-fact="baseXP"]');
+  await fact().locator("[data-value-button]").click();
+  await page.keyboard.type("1200");
+  await page.keyboard.press("Enter");
+  await view(page).locator('select[name="prepMission"]').selectOption("sl");
+  await expect(view(page).locator(".gc-prep-start")).toHaveAttribute("aria-label", "Start Salt Line…");
+  // The GC starts typing Salt Line's own figure while Paper Moon's save is still out.
+  await fact().locator("[data-value-button]").click();
+  await page.keyboard.type("75");
+  const field = fact().locator("input.gc-value-field");
+  await expect(field).toHaveValue("75");
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__world.records.pm.baseXpOverride)).toBe(1200);
+  // Salt Line is not redrawn under the GC: the half-typed figure and the keyboard stay where they were.
+  await page.waitForTimeout(200);
+  await expect(field).toHaveValue("75");
+  await expect(field).toBeFocused();
+  await expect(fact().locator(".sc2-caption")).toHaveText("Base XP");
+  expect(await page.evaluate(() => globalThis.__world.records.sl.baseXpOverride ?? null)).toBe(null);
+});
+
 test("quick-add: Enter adds a story scene at the end and the field keeps the keyboard", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
   const field = view(page).locator('input[name="prepNewStoryScene"]');

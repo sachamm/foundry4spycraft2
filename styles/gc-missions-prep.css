@@ -97,20 +97,29 @@
   display: flex;
   flex-direction: column;
 }
-.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value .sc2-value {
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value :is(.sc2-value, .gc-value-wrap) {
   display: flex;
   align-items: center;
   gap: var(--sc2-space-hair);
+  min-width: 0;
   overflow: visible;
 }
-/* A quarter of the facts row is narrow: the figure and its field take 6ch here (a base XP has at most 6 digits), so
-   the figure and Clear fit side by side and nothing moves when the figure turns into its field. */
+/* A quarter of the facts row is narrow: the figure and its field take 6ch here (a base XP of up to 999,999), so the
+   figure and Clear fit side by side and nothing moves when the figure turns into its field. A larger figure the GC
+   types is still kept: it is cut short with an ellipsis (its aria-label reads it whole) and Clear always stays in view. */
 .gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value :is(button.gc-value, button.gc-value-clear) {
   min-height: var(--sc2-control-compact);
   padding: 0 var(--sc2-space-hair);
 }
 .gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value button.gc-value {
   min-width: 6ch;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value button.gc-value-clear {
+  flex: none;
 }
 .gc-console-body.gc-shell .gc-view[data-view="prep"] .gc-prep-value input.gc-value-field {
   width: 6ch;
