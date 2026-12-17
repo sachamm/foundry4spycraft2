@@ -30,7 +30,8 @@
  *                   ownership,        [{ id, repairs }] for the old entries that became mission journals
  *                   counts }          { inPlay, planned, drafts, filed } for the GC's notice
  *
- * Carry it out in this order: folders, journals, settings, ownership, then the summary pages. Every creation carries
+ * Carry it out in this order: folders, ownership (before an old entry holds its record, so no rule that hides
+ * inheriting pages can reach it first), journals, settings, then the summary pages. Every creation carries
  * `missionSource: { kind, key }` ("setting" with the record id, or "draft" with the draft id), and a run skips what a
  * source already names, so a run that failed half-way is safe to repeat.
  *

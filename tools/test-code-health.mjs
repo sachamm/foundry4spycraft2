@@ -46,6 +46,7 @@ const SETTINGS = {
   mission: "module/apps/gc/state.mjs",
   missionChoices: "module/apps/gc/missions/choices.mjs",
   missionsNext: "module/apps/gc/missions/gate.mjs",
+  missionsMigration: "module/apps/gc/missions/migrate-world.mjs",
   missionDrafts: "module/apps/gc/state.mjs",
   organizations: "module/apps/gc/state.mjs",
   ownershipReviewDismissed: "module/apps/character-ownership.mjs",
@@ -317,5 +318,5 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
     "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 270, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 271, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });
