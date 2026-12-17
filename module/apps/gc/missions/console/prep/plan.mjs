@@ -27,11 +27,14 @@
  *   claimNotesPage     { id, pageId, gone? }   a story scene's notes page, first one written wins: an id already
  *                      recorded is kept (and returned) unless it is `gone`, the page the caller found missing
  *   setOwnYear         { year }   and   clearDate {}   Readiness's two answers to "A flashback?"
+ *   setBaseXpOverride  { value }                       the GC's own base XP (v18 19.1): a whole number of 0 or more,
+ *                                                      or null for the rules' figure
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { rowKey, rowStartState } from "../../counts.mjs";
 import { STORY_SCENE_KINDS, defaultStoryScene, missionState } from "../../record.mjs";
+import { withFigures } from "../../plans/end.mjs";
 
 export const TITLE_MAX = 80;
 const WRITES = ["mission", "journal"];
@@ -326,6 +329,21 @@ function setOwnYear(current, { year } = {}) {
   return { record: { ownYear: FIELDS.ownYear(year) } };
 }
 
+function setBaseXpOverride(current, { value = null } = {}) {
+  const record = recordOf(current);
+  // A number, or only digits typed; blank (or nothing) gives the rules' figure back. Anything else is refused.
+  const typed = typeof value === "string" ? value.trim() : value;
+  let xp = null;
+  if (typed !== null && typed !== undefined && typed !== "") {
+    const whole = typeof typed === "number" || (typeof typed === "string" && /^\d+$/.test(typed));
+    xp = whole ? Number(typed) : NaN;
+    if (!Number.isSafeInteger(xp) || xp < 0) throw new TypeError("The GC's base XP is a whole number of 0 or more.");
+    xp = Math.abs(xp); // -0 is 0
+  }
+  // An ended or filed mission's settlement figures follow, as End's own setBaseXp does (Wrap-up shows the change).
+  return { record: withFigures(record, { baseXpOverride: xp }) };
+}
+
 function clearDate(current) {
   recordOf(current);
   return { record: { date: null } };
@@ -342,7 +360,8 @@ export const PLAN_OPS = Object.freeze(
       restoreStoryScene,
       listInStoryScene,
       setOwnYear,
-      clearDate
+      clearDate,
+      setBaseXpOverride
     }).map(([name, apply]) => [name, Object.freeze({ writes: WRITES, apply })])
   )
 );

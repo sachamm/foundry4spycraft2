@@ -24,9 +24,11 @@
   <button type="button" class="sc2-action gc-prep-menu" data-action="{{menu.action}}" data-key="{{missionId}}" data-from="{{menu.from}}"
     aria-label="{{t.menu}}" aria-haspopup="menu" data-tooltip="{{t.menuHint}}">⋮</button>
 </div>
-<div class="gc-facts gc-prep-facts gc-wide">{{#each facts}}
+<div class="gc-facts gc-prep-facts gc-wide">{{#each facts}}{{#if valueButton}}
+  <div class="sc2-field gc-prep-value" data-fact="{{id}}"><span class="sc2-caption">{{label}}</span><span
+    class="sc2-value">{{> "systems/spycraft2/templates/apps/gc/missions/value-button.hbs" valueButton}}</span></div>{{else}}
   <button type="button" class="sc2-field" data-action="{{action}}" data-key="{{key}}"{{#if field}} data-field="{{field}}"{{/if}}
-    data-fact="{{id}}" data-tooltip="{{tooltip}}"><span class="sc2-caption">{{label}}</span><span class="sc2-value">{{value}}</span></button>{{/each}}
+    data-fact="{{id}}" data-tooltip="{{tooltip}}"><span class="sc2-caption">{{label}}</span><span class="sc2-value">{{value}}</span></button>{{/if}}{{/each}}
 </div>
 {{#if seasonLine}}<p class="gc-note gc-prep-season gc-wide"><span>{{seasonLine.text}}</span>{{#if seasonLine.button}}
   <button type="button" class="sc2-action" data-action="{{seasonLine.button.action}}" data-key="{{seasonLine.button.key}}">{{seasonLine.button.label}}</button>{{/if}}</p>{{/if}}
