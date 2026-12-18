@@ -76,7 +76,7 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
   assert.equal(exported.record.scenesPlayed, 2);
   assert.equal(exported.record.pending, undefined);
   assert.equal(exported.record.rev, undefined);
-  assert.deepEqual(exported.sceneState, { storySceneId: "s1", dramatic: true });
+  assert.deepEqual(exported.sceneState, { storySceneId: "s1", dramatic: true, dcBoosts: 0, source: null });
   assert.equal(exported.pages.length, 2);
   assert.ok(!exported.pages.some(p => p.type === "mission"));
 
@@ -97,7 +97,7 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
   assert.equal(imported.record.infractions.length, 1);
   assert.notEqual(imported.record.code, "CL");
   assert.equal(imported.record.order, 5);
-  assert.deepEqual(imported.sceneState, { storySceneId: "s1", dramatic: true });
+  assert.deepEqual(imported.sceneState, { storySceneId: "s1", dramatic: true, dcBoosts: 0, source: null });
   assert.equal(imported.pages.length, 2);
   assert.equal(imported.pages[0]._id, "fresh-2");
   assert.equal(imported.pages[1]._id, "fresh-3");
@@ -330,7 +330,7 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   const ok = await ana.missionOp("adoptImportedMission", {
     journalId: "j-new",
     record: importedRecord,
-    sceneState: { storySceneId: "s1", dramatic: true }
+    sceneState: { storySceneId: "s1", dramatic: true, dcBoosts: 2, source: "dramatic" }
   });
   assert.equal(ok.ok, true);
   assert.equal(server.settings.mission.missionId, "j-new");
@@ -344,7 +344,8 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   assert.equal(server.settings.sceneState.scene, server.settings.usagePeriods.scene);
   assert.equal(server.settings.sceneState.storySceneId, "s1");
   assert.equal(server.settings.sceneState.dramatic, true);
-  assert.equal(server.settings.sceneState.dcBoosts, 0);
+  assert.equal(server.settings.sceneState.dcBoosts, 2);
+  assert.equal(server.settings.sceneState.source, "dramatic");
   assert.equal(server.settings.sceneState.dcBoostsByCheck, undefined);
   // Outgoing Filed mission was mirrored to its journal before adoption.
   assert.equal(server.journals.get("j-old").record.name, "Old Op");
@@ -395,4 +396,29 @@ test("buildMissionExport reads authoritative filed record from mission setting w
   } finally {
     globalThis.game = prevGame;
   }
+});
+
+test("export/import preserves authoritative record name and transferable scene modifiers", () => {
+  const journal = {
+    id: "j-name",
+    name: "Stale Journal Name",
+    flags: { spycraft2: { mission: { ...defaultMissionRecord(), name: "Stale Journal Name" } } },
+    pages: []
+  };
+  const activeRecord = { ...defaultMissionRecord(), name: "Authoritative Record Name", ...stateFields("active") };
+  const exported = buildMissionExport(journal, {
+    activeRecord,
+    sceneState: { storySceneId: null, dramatic: true, dcBoosts: 3, source: "dramatic" }
+  });
+  assert.equal(exported.name, "Authoritative Record Name");
+  assert.equal(exported.sceneState.dcBoosts, 3);
+  assert.equal(exported.sceneState.source, "dramatic");
+  const imported = prepareMissionImport(
+    { ...exported, name: "Mismatched Wrapper Name" },
+    { missions: [], newId: () => "n1", noneOwnership: 0 }
+  );
+  assert.equal(imported.name, "Authoritative Record Name");
+  assert.equal(imported.record.name, "Authoritative Record Name");
+  assert.equal(imported.sceneState.dcBoosts, 3);
+  assert.equal(imported.sceneState.source, "dramatic");
 });

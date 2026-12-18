@@ -178,8 +178,8 @@ const adoptImportedMission = {
         await tools.world.setSetting("sceneState", {
           scene,
           dramatic: imported?.dramatic === true,
-          source: null,
-          dcBoosts: 0,
+          source: typeof imported?.source === "string" && imported.source ? imported.source : null,
+          dcBoosts: Number.isSafeInteger(imported?.dcBoosts) && imported.dcBoosts > 0 ? imported.dcBoosts : 0,
           storySceneId: imported?.storySceneId ?? null
         });
       }

@@ -136,20 +136,27 @@ async function closeOpenRollStatus(
       return "pending";
     }
     const wasResolved = Boolean(fresh.resolved);
-    const luck =
-      !wasResolved && !fresh.betterLuckRefunded && actor?.settleBetterLuck
-        ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
-        : null;
+    if (!wasResolved) {
+      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
+      const luck =
+        !fresh.betterLuckRefunded && actor?.settleBetterLuck
+          ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
+          : null;
+      if (luck) {
+        await message.update({ "flags.spycraft2.betterLuckRefunded": true });
+        try {
+          await actor.settleBetterLuck(luck, message);
+        } catch (error) {
+          await message.update({ "flags.spycraft2.betterLuckRefunded": false }).catch(() => {});
+          throw error;
+        }
+      }
+    }
     await message.update({
       "flags.spycraft2.resolved": true,
       "flags.spycraft2.narrated": true,
-      "flags.spycraft2.closedBy": "gc",
-      ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {})
+      "flags.spycraft2.closedBy": "gc"
     });
-    if (!wasResolved) {
-      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
-      if (luck) await actor.settleBetterLuck(luck, message);
-    }
     return "closed";
   };
   return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();

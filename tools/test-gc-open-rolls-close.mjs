@@ -120,3 +120,72 @@ test("closeOpenRoll and closeAllOpenRolls guard pending requests, handle resolve
     globalThis.ui = prevUi;
   }
 });
+
+test("closeOpenRoll is recoverable on retireCheckBonusPool, settleBetterLuck, and final card-write failures without duplicate refunds", async () => {
+  const prevFromUuidSync = globalThis.fromUuidSync;
+  let failRetire = true,
+    failSettle = true,
+    failFinalWrite = true,
+    refundCalls = 0;
+  const actor = {
+    uuid: "Actor.a2",
+    system: {
+      activeFeatNames: ["Better Luck Next Time"],
+      actionDice: { value: 1, max: 5 }
+    },
+    usagePeriods: {},
+    async retireCheckBonusPool() {
+      if (failRetire) {
+        failRetire = false;
+        throw new Error("retire failed");
+      }
+    },
+    async settleBetterLuck() {
+      if (failSettle) {
+        failSettle = false;
+        throw new Error("settle failed");
+      }
+      refundCalls++;
+    }
+  };
+  const msg = makeMessage("m-retry", {
+    actorUuid: "Actor.a2",
+    boostSpent: 1,
+    betterLuckRefunds: [{ source: "action", dice: 1, rolls: [1] }]
+  });
+  const baseUpdate = msg.update.bind(msg);
+  msg.update = async patch => {
+    if (patch["flags.spycraft2.resolved"] === true && failFinalWrite) {
+      failFinalWrite = false;
+      throw new Error("final write failed");
+    }
+    return baseUpdate(patch);
+  };
+  globalThis.fromUuidSync = uuid => (uuid === "Actor.a2" ? actor : null);
+  try {
+    // 1. retireCheckBonusPool throws -> roll remains open and unresolved.
+    await assert.rejects(() => closeOpenRoll("m-retry", [msg], { quiet: true }), /retire failed/);
+    assert.equal(msg.flags.spycraft2.resolved, undefined);
+    assert.equal(refundCalls, 0);
+
+    // 2. settleBetterLuck throws -> betterLuckRefunded rolled back, roll remains open.
+    await assert.rejects(() => closeOpenRoll("m-retry", [msg], { quiet: true }), /settle failed/);
+    assert.equal(msg.flags.spycraft2.resolved, undefined);
+    assert.equal(msg.flags.spycraft2.betterLuckRefunded, false);
+    assert.equal(refundCalls, 0);
+
+    // 3. settleBetterLuck succeeds, final resolved write throws -> roll remains open with betterLuckRefunded: true.
+    await assert.rejects(() => closeOpenRoll("m-retry", [msg], { quiet: true }), /final write failed/);
+    assert.equal(msg.flags.spycraft2.resolved, undefined);
+    assert.equal(msg.flags.spycraft2.betterLuckRefunded, true);
+    assert.equal(refundCalls, 1);
+
+    // 4. Final retry completes closure without calling settleBetterLuck a second time.
+    assert.equal(await closeOpenRoll("m-retry", [msg], { quiet: true }), true);
+    assert.equal(msg.flags.spycraft2.resolved, true);
+    assert.equal(msg.flags.spycraft2.narrated, true);
+    assert.equal(refundCalls, 1);
+  } finally {
+    globalThis.fromUuidSync = prevFromUuidSync;
+  }
+});

@@ -76,13 +76,15 @@ export function buildMissionExport(journal, { activeRecord = null, sceneState = 
     version: MISSION_EXPORT_VERSION,
     exportedAt: new Date().toISOString(),
     sourceJournalId: journal?.id ?? null,
-    name: String(journal?.name ?? record.name ?? loc`Untitled mission`),
+    name: String(record.name ?? journal?.name ?? loc`Untitled mission`),
     record,
     ...(sceneState && typeof sceneState === "object"
       ? {
           sceneState: {
             storySceneId: sceneState.storySceneId ?? null,
-            dramatic: !!sceneState.dramatic
+            dramatic: !!sceneState.dramatic,
+            dcBoosts: Math.max(0, Math.trunc(Number(sceneState.dcBoosts) || 0)),
+            source: typeof sceneState.source === "string" && sceneState.source ? sceneState.source : null
           }
         }
       : {}),
@@ -172,12 +174,16 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   }
   if (
     payload.sceneState &&
-    payload.sceneState.dramatic !== undefined &&
-    typeof payload.sceneState.dramatic !== "boolean"
+    ((payload.sceneState.dramatic !== undefined && typeof payload.sceneState.dramatic !== "boolean") ||
+      (payload.sceneState.dcBoosts !== undefined &&
+        (!Number.isSafeInteger(payload.sceneState.dcBoosts) || payload.sceneState.dcBoosts < 0)) ||
+      (payload.sceneState.source !== undefined &&
+        payload.sceneState.source !== null &&
+        typeof payload.sceneState.source !== "string"))
   ) {
     throw new Refusal(loc`The exported mission's scene state is not valid.`);
   }
-  const name = String(payload.name ?? "").trim() || String(raw.name ?? "").trim() || loc`Imported mission`;
+  const name = String(raw.name ?? "").trim() || String(payload.name ?? "").trim() || loc`Imported mission`;
   const importedState = raw.state ?? missionState(raw);
   const normalized = completeMissionRecord({ ...raw, name, ...stateFields(importedState) });
   // Preserve exact mission state flags (planned / active / ended / filed) without disagreeing flags.
@@ -303,7 +309,10 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   }
   const sceneState = {
     storySceneId: restoredSceneId,
-    dramatic: Boolean(payload.sceneState?.dramatic)
+    dramatic: Boolean(payload.sceneState?.dramatic),
+    dcBoosts: Number.isSafeInteger(payload.sceneState?.dcBoosts) ? payload.sceneState.dcBoosts : 0,
+    source:
+      typeof payload.sceneState?.source === "string" && payload.sceneState.source ? payload.sceneState.source : null
   };
   return {
     journalId,
