@@ -185,7 +185,7 @@ function exportMissionFile(id, app) {
     inPlay = missionInPlay(),
     isLive = inPlay?.id === id,
     payload = buildMissionExport(journal, {
-      activeRecord: isLive ? inPlay.record : null,
+      activeRecord: missionRecordOf(journal),
       sceneState: isLive ? getSceneState() : null
     }),
     json = JSON.stringify(payload, null, 2),

@@ -334,3 +334,40 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   assert.match(refused.message, /already in play/i);
   assert.equal(server.settings.mission.missionId, "j-new");
 });
+
+test("buildMissionExport reads authoritative filed record from mission setting when not yet mirrored", () => {
+  const prevGame = globalThis.game;
+  const journal = {
+    id: "j-filed",
+    name: "Filed Op",
+    flags: {
+      spycraft2: {
+        mission: { ...defaultMissionRecord(), name: "Filed Op", state: "filed", filed: true, scenesPlayed: 1 }
+      }
+    },
+    pages: []
+  };
+  globalThis.game = {
+    journal: { get: id => (id === "j-filed" ? journal : null) },
+    settings: {
+      get: (ns, key) =>
+        ns === "spycraft2" && key === "mission"
+          ? {
+              ...defaultMissionRecord(),
+              missionId: "j-filed",
+              name: "Filed Op",
+              state: "filed",
+              filed: true,
+              scenesPlayed: 5
+            }
+          : null
+    }
+  };
+  try {
+    const exported = buildMissionExport(journal);
+    assert.equal(exported.record.state, "filed");
+    assert.equal(exported.record.scenesPlayed, 5);
+  } finally {
+    globalThis.game = prevGame;
+  }
+});

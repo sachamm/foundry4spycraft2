@@ -174,7 +174,7 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   ) {
     throw new Refusal(loc`The exported mission's scene state is not valid.`);
   }
-  const name = String(payload.name ?? raw.name ?? "").trim() || loc`Imported mission`;
+  const name = String(payload.name ?? "").trim() || String(raw.name ?? "").trim() || loc`Imported mission`;
   const importedState = raw.state ?? missionState(raw);
   const normalized = completeMissionRecord({ ...raw, name, ...stateFields(importedState) });
   // Preserve exact mission state flags (planned / active / ended / filed) without disagreeing flags.

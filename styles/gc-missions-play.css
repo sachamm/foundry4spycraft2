@@ -244,6 +244,9 @@
 }
 /* Open rolls (kept from the old console): a closed summary while a roll is open, its Narrate done rolls beside the
    summary over the end of its bar (style guide 6.9), as the guide's Close. */
+.gc-shell .gc-open-rolls {
+  container-type: inline-size;
+}
 .gc-shell .gc-open-rolls-frame {
   position: relative;
 }
@@ -273,6 +276,20 @@
 }
 .gc-shell.gc-narrow .gc-open-rolls-narrow-close {
   display: flex;
+}
+@container (max-width: 459px) {
+  .gc-shell .gc-open-rolls details.gc-section > summary {
+    padding-inline-end: 168px;
+  }
+  .gc-shell .gc-open-rolls-actions button {
+    padding: 1px 6px;
+  }
+  .gc-shell .gc-open-rolls-actions:has([data-action="narrateDoneRolls"]) .gc-open-rolls-close-all-banner {
+    display: none;
+  }
+  .gc-shell .gc-open-rolls-narrow-close {
+    display: flex;
+  }
 }
 .gc-shell .gc-open-rolls-actions {
   position: absolute;

@@ -88,7 +88,7 @@ export function clockLabel(time = now()) {
 /** The date and clock time as separate clickable parts for the GC Console top bar. */
 export function clockParts(time = now()) {
   const epoch = clockEpoch(),
-    calendar = game.time?.calendar;
+    calendar = globalThis.game?.time?.calendar;
   if (epoch === null || !calendar || typeof calendar.timeToComponents !== "function") {
     const e = elapsedClock(time);
     return {
@@ -99,9 +99,9 @@ export function clockParts(time = now()) {
   const c = calendar.timeToComponents(time + epoch),
     month = calendar.months?.values?.[c.month],
     weekday = calendar.days?.values?.[c.dayOfWeek],
-    name = entry => (entry?.name ? game.i18n.localize(entry.name) : "");
+    name = entry => (entry?.name ? (globalThis.game?.i18n?.localize?.(entry.name) ?? entry.name) : "");
   return {
-    date: loc`${name(weekday)} ${c.dayOfMonth + 1} ${name(month)} ${c.year}`,
+    date: [name(weekday), c.dayOfMonth + 1, name(month), c.year].filter(Boolean).join(" "),
     time: `${pad(c.hour)}:${pad(c.minute)}${showSeconds() ? `:${pad(c.second)}` : ""}`
   };
 }

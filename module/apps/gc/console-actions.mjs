@@ -27,6 +27,7 @@ import { pressActorCard } from "../keybindings.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { advanceClock, advanceClockDialog, openGameClock, setClockDateDialog } from "../game-clock.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
+import { spendOrderApplying, spendOrderOpen } from "../../rules/action-dice.mjs";
 import { betterLuckSettlement } from "../../rules/better-luck.mjs";
 import { criticalAsked, narrateReady, openRolls, reopenAsked, secretBoostRequests } from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
@@ -95,49 +96,61 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
 }
 let narrating = false;
 
-/** Close (resolve and clear) one open roll from the GC Console without silently dropping pending player requests. */
-export async function closeOpenRoll(messageId, messages = game.messages ?? [], { quiet = false } = {}) {
+const hasPendingRollRequest = check =>
+  secretBoostRequests(check).length > 0 || criticalAsked(check) || spendOrderOpen(check) || spendOrderApplying(check);
+
+/** Close (resolve and clear) one open roll, returning `"closed"`, `"pending"`, `"failed"`, or `"noop"`. */
+async function closeOpenRollStatus(messageId, messages = game.messages ?? [], { quiet = false } = {}) {
   const message = messages.get?.(messageId) ?? [...messages].find(entry => entry.id === messageId);
-  if (!message) return false;
+  if (!message) return "noop";
   const check = message.flags?.spycraft2;
-  if (!check || check.superseded) return false;
-  if (reopenAsked(check)) {
-    await message.update(deletionEntry("flags.spycraft2", "reopenRequest"));
-    return true;
-  }
-  if (check.resolved) return false;
-  if (secretBoostRequests(check).length > 0 || criticalAsked(check)) {
+  if (!check || check.superseded) return "noop";
+  const reopen = reopenAsked(check);
+  if (!reopen && check.resolved && check.narrated) return "noop";
+  if (!reopen && hasPendingRollRequest(check)) {
     if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
-    return false;
+    return "pending";
   }
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
-  if (narrateReady(check, actor)) {
-    return Boolean(await actor.finishCheck(message, { narrate: true }));
+  if (!reopen && narrateReady(check, actor)) {
+    return (await actor.finishCheck(message, { narrate: true })) ? "closed" : "failed";
   }
   const runClose = async () => {
     const fresh = message.flags?.spycraft2;
-    if (!fresh || fresh.resolved || fresh.superseded) return false;
-    if (secretBoostRequests(fresh).length > 0 || criticalAsked(fresh)) {
+    if (!fresh || fresh.superseded) return "noop";
+    if (reopenAsked(fresh)) {
+      await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.reopenRequest")]));
+      return "closed";
+    }
+    if (fresh.resolved && fresh.narrated) return "noop";
+    if (hasPendingRollRequest(fresh)) {
       if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
-      return false;
+      return "pending";
     }
-    const luck =
-      !fresh.betterLuckRefunded && actor?.settleBetterLuck
-        ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
-        : null;
-    if (luck) {
-      await actor.settleBetterLuck(luck, message);
-      await message.update({ "flags.spycraft2.betterLuckRefunded": true });
+    if (!fresh.resolved) {
+      const luck =
+        !fresh.betterLuckRefunded && actor?.settleBetterLuck
+          ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
+          : null;
+      if (luck) {
+        await actor.settleBetterLuck(luck, message);
+        await message.update({ "flags.spycraft2.betterLuckRefunded": true });
+      }
+      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
     }
-    if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
     await message.update({
       "flags.spycraft2.resolved": true,
       "flags.spycraft2.narrated": true,
       "flags.spycraft2.closedBy": "gc"
     });
-    return true;
+    return "closed";
   };
   return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();
+}
+
+/** Close (resolve and clear) one open roll from the GC Console without silently dropping pending player requests. */
+export async function closeOpenRoll(messageId, messages = game.messages ?? [], options = {}) {
+  return (await closeOpenRollStatus(messageId, messages, options)) === "closed";
 }
 
 /** Close every open roll listed in the GC Console in one step, skipping any with pending player requests. */
@@ -145,13 +158,15 @@ export async function closeAllOpenRolls(messages = game.messages ?? []) {
   if (narrating) return 0;
   narrating = true;
   let closed = 0,
-    skipped = 0,
+    pending = 0,
     failed = 0;
   try {
     for (const row of openRolls(messages, { limit: Infinity })) {
       try {
-        if (await closeOpenRoll(row.id, messages, { quiet: true })) closed++;
-        else skipped++;
+        const status = await closeOpenRollStatus(row.id, messages, { quiet: true });
+        if (status === "closed") closed++;
+        else if (status === "pending") pending++;
+        else if (status === "failed") failed++;
       } catch (error) {
         console.error(error);
         failed++;
@@ -161,12 +176,12 @@ export async function closeAllOpenRolls(messages = game.messages ?? []) {
     narrating = false;
   }
   if (closed) ui.notifications?.info?.(countNoun(closed, loc`Closed 1 open roll.`, loc`Closed ${closed} open rolls.`));
-  if (skipped)
+  if (pending)
     ui.notifications?.warn?.(
       countNoun(
-        skipped,
+        pending,
         loc`1 open roll still has a pending request; open its card to decide it.`,
-        loc`${skipped} open rolls still have pending requests; open their cards to decide them.`
+        loc`${pending} open rolls still have pending requests; open their cards to decide them.`
       )
     );
   if (failed)
