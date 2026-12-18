@@ -265,7 +265,7 @@ async function mergeOne(flag, keepId, extraId) {
     !after.missions.some(mission => mission.record?.mapsFolderId === extraId);
   return empty && loose() ? deleteFolder(extraId) : false;
 }
-/** Only one client merges: the active GM's, while the feature is on. */
+/** Only one client merges: the active GM's. */
 const mergerHere = () => Boolean(game.user?.isGM) && (game.users?.activeGM ?? null) === game.user;
 const mergeIfNeeded = () => {
   if (mergerHere() && duplicateMapsFolders(mapsWorld()).length > 0)
