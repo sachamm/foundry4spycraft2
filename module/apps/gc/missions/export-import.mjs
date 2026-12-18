@@ -10,12 +10,20 @@
 import { loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { missionRecordOf } from "./access.mjs";
-import { MISSION_STATES, completeMissionRecord, missionState } from "./record.mjs";
+import {
+  MISSION_STATES,
+  completeMissionRecord,
+  defaultStoryScene,
+  missionRecordProblems,
+  missionState,
+  stateFields
+} from "./record.mjs";
 import { suggestCode } from "./console/campaign/new-mission.mjs";
 
 export const MISSION_EXPORT_FORMAT = "spycraft2.mission";
 export const MISSION_EXPORT_VERSION = 1;
 const SUMMARY_PAGE_TYPE = "spycraft2.missionSummary";
+const ALLOWED_PAGE_TYPES = new Set(["text", "image", "pdf", "video"]);
 
 const clone = value =>
   typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
@@ -75,20 +83,21 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
       throw new Refusal(loc`That file is not valid JSON.`);
     }
   }
-  if (!payload || typeof payload !== "object" || payload.format !== MISSION_EXPORT_FORMAT) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.format !== MISSION_EXPORT_FORMAT) {
     throw new Refusal(loc`That file is not an exported Spycraft 2.0 mission.`);
   }
-  if (!payload.record || typeof payload.record !== "object") {
+  if (payload.version !== MISSION_EXPORT_VERSION) {
+    throw new Refusal(loc`That exported mission uses an unsupported file version.`);
+  }
+  if (!payload.record || typeof payload.record !== "object" || Array.isArray(payload.record)) {
     throw new Refusal(loc`The exported mission file is missing its mission data.`);
   }
   const raw = clone(payload.record);
   const name = String(payload.name ?? raw.name ?? "").trim() || loc`Imported mission`;
   const importedState = MISSION_STATES.includes(raw.state) ? raw.state : missionState(raw);
-  const normalized = completeMissionRecord({ ...raw, name, state: importedState });
-  // Preserve full mission state (planned / active / ended / filed) and runtime state fields.
-  normalized.state = importedState;
-  normalized.active = importedState === "active";
-  normalized.ended = importedState === "ended" || importedState === "filed";
+  const normalized = completeMissionRecord({ ...raw, name, ...stateFields(importedState) });
+  // Preserve exact mission state flags (planned / active / ended / filed) without disagreeing flags.
+  Object.assign(normalized, stateFields(importedState));
   // Assign a non-colliding code and order in the target world.
   const usedCodes = new Set(missions.map(m => String(m?.code ?? "").toUpperCase()).filter(Boolean));
   let code = String(normalized.code ?? "")
@@ -110,25 +119,38 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   // Remap page ids so they never collide, updating story scene notesPageId references accordingly.
   const idMap = new Map();
   const pages = (Array.isArray(payload.pages) ? payload.pages : [])
-    .filter(page => page && typeof page === "object" && page.type !== SUMMARY_PAGE_TYPE)
+    .filter(page => page && typeof page === "object" && !Array.isArray(page) && page.type !== SUMMARY_PAGE_TYPE)
     .map(page => {
+      const type = String(page.type ?? "text");
+      if (!ALLOWED_PAGE_TYPES.has(type)) {
+        throw new Refusal(loc`The exported mission contains an unsupported page type: ${type}.`);
+      }
       const oldId = page._id ?? page.id;
       const freshId = newId();
       if (oldId) idMap.set(oldId, freshId);
       return {
         _id: freshId,
         name: String(page.name ?? loc`Page`),
-        type: String(page.type ?? "text"),
-        ...(page.text ? { text: clone(page.text) } : {}),
-        ...(page.src ? { src: page.src } : {}),
-        ...(page.flags ? { flags: clone(page.flags) } : {}),
+        type,
+        ...(page.text && typeof page.text === "object" ? { text: clone(page.text) } : {}),
+        ...(typeof page.src === "string" ? { src: page.src } : {}),
+        ...(page.flags && typeof page.flags === "object" ? { flags: clone(page.flags) } : {}),
         ownership: { default: noneOwnership }
       };
     });
-  for (const scene of Object.values(normalized.storyScenes ?? {})) {
-    if (scene?.notesPageId && idMap.has(scene.notesPageId)) {
-      scene.notesPageId = idMap.get(scene.notesPageId);
+  if (normalized.storyScenes && typeof normalized.storyScenes === "object" && !Array.isArray(normalized.storyScenes)) {
+    for (const [sceneId, scene] of Object.entries(normalized.storyScenes)) {
+      if (!scene || typeof scene !== "object" || Array.isArray(scene)) continue;
+      const completed = { ...defaultStoryScene(scene.kind), ...scene };
+      if (completed.notesPageId) {
+        completed.notesPageId = idMap.has(completed.notesPageId) ? idMap.get(completed.notesPageId) : null;
+      }
+      normalized.storyScenes[sceneId] = completed;
     }
+  }
+  const problems = missionRecordProblems(normalized);
+  if (problems.length) {
+    throw new Refusal(loc`The exported mission data is not valid: ${problems[0]}.`);
   }
   return {
     name,

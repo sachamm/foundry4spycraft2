@@ -29,7 +29,7 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
           caliber: 3,
           storyScenes: {
             intel: { id: "intel", kind: "intel", title: "Intel Phase", notesPageId: "p-brief" },
-            s1: { id: "s1", kind: "standard", title: "Docks", played: true, notesPageId: "p-docks" }
+            s1: { id: "s1", kind: "standard", title: "Docks", played: { order: 1, at: 1000 }, notesPageId: "p-docks" }
           },
           objectives: [{ key: "o1", name: "Steal ledger", grade: 3, done: true }],
           infractions: [{ id: "inf1", reason: "Spotted by guard" }]
@@ -76,8 +76,48 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
   assert.equal(imported.record.storyScenes.s1.notesPageId, "fresh-2");
 });
 
-test("prepareMissionImport refuses invalid JSON or wrong format", () => {
+test("prepareMissionImport preserves filed state flags and clears dangling notesPageId", () => {
+  const filed = prepareMissionImport(
+    {
+      format: MISSION_EXPORT_FORMAT,
+      version: MISSION_EXPORT_VERSION,
+      name: "Filed Op",
+      record: {
+        schema: 7,
+        name: "Filed Op",
+        state: "filed",
+        storyScenes: { s1: { id: "s1", kind: "standard", title: "Pier", notesPageId: "missing-page" } }
+      },
+      pages: []
+    },
+    { missions: [], newId: () => "id1", noneOwnership: 0 }
+  );
+  assert.equal(filed.record.state, "filed");
+  assert.equal(filed.record.active, false);
+  assert.equal(filed.record.ended, false);
+  assert.equal(filed.record.storyScenes.s1.notesPageId, null);
+});
+
+test("prepareMissionImport refuses invalid JSON, wrong version, array record, or invalid page type", () => {
   assert.throws(() => prepareMissionImport("{not json"), /not valid JSON/i);
   assert.throws(() => prepareMissionImport({ format: "other" }), /not an exported Spycraft/i);
-  assert.throws(() => prepareMissionImport({ format: MISSION_EXPORT_FORMAT }), /missing its mission data/i);
+  assert.throws(
+    () => prepareMissionImport({ format: MISSION_EXPORT_FORMAT, version: 99, record: {} }),
+    /unsupported file version/i
+  );
+  assert.throws(() => prepareMissionImport({ format: MISSION_EXPORT_FORMAT, version: 1 }), /missing its mission data/i);
+  assert.throws(
+    () => prepareMissionImport({ format: MISSION_EXPORT_FORMAT, version: 1, record: [] }),
+    /missing its mission data/i
+  );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Bad Page" },
+        pages: [{ name: "X", type: "bogus" }]
+      }),
+    /unsupported page type/i
+  );
 });

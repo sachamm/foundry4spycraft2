@@ -10,7 +10,13 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
-import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordOf } from "../../access.mjs";
+import {
+  DELETED_MISSIONS_FLAG,
+  MISSION_FLAG,
+  MISSIONS_ROOT_FLAG,
+  missionInPlay,
+  missionRecordOf
+} from "../../access.mjs";
 import { duplicatePlan } from "../../copies.mjs";
 import { prepareMissionImport } from "../../export-import.mjs";
 import { missionState } from "../../record.mjs";
@@ -201,9 +207,18 @@ export async function importMission(payload, world) {
     newId,
     noneOwnership: NONE()
   });
+  const isLive = prepared.record.state === "active" || prepared.record.state === "ended";
+  if (isLive) {
+    const current = missionInPlay();
+    if (current) {
+      throw new Refusal(
+        loc`Another mission (${current.record?.name ?? loc`in play`}) is already in play. End and file it before importing an active or ended mission.`
+      );
+    }
+  }
   const folder = await ensureMissionsFolder();
   const Journal = foundry.documents.JournalEntry.implementation;
-  return Journal.create(
+  const journal = await Journal.create(
     {
       name: prepared.name,
       folder: folder.id,
@@ -213,4 +228,8 @@ export async function importMission(payload, world) {
     },
     { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
   );
+  if (journal && isLive) {
+    await game.settings.set(SYSTEM, "mission", { ...prepared.record, missionId: journal.id });
+  }
+  return journal;
 }

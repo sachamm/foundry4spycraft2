@@ -26,7 +26,8 @@ import { pressActorCard } from "../keybindings.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { advanceClock, advanceClockDialog, openGameClock, setClockDateDialog } from "../game-clock.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
-import { narrateReady, openRolls } from "../../rules/narration.mjs";
+import { narrateReady, openRolls, reopenAsked } from "../../rules/narration.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
 
 /** What an Undo note calls a turn-action step. */
@@ -97,7 +98,12 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
   const message = messages.get?.(messageId) ?? [...messages].find(entry => entry.id === messageId);
   if (!message) return false;
   const check = message.flags?.spycraft2;
-  if (!check || check.resolved || check.superseded) return false;
+  if (!check || check.superseded) return false;
+  if (reopenAsked(check)) {
+    await message.update(deletionEntry("flags.spycraft2", "reopenRequest"));
+    return true;
+  }
+  if (check.resolved) return false;
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
   if (narrateReady(check, actor)) {
     try {

@@ -7,6 +7,7 @@
  * presses Next story scene, and four keys, unbound by default, open the console on a view.
  */
 import { locKey } from "../../../../i18n.mjs";
+import { advanceClock } from "../../../game-clock.mjs";
 import { consoleAction } from "./registry.mjs";
 
 /** The console the GC is using: its own window when open, else the sidebar tab. */
@@ -81,9 +82,8 @@ const bindings = () => [
     locKey`Advances the game clock by 1 combat round (6 seconds).`,
     [{ key: "KeyR", modifiers: ["Alt"] }],
     () => {
-      const app = consoleInUse();
       if (!globalThis.game?.user?.isGM) return false;
-      app?.element?.querySelector?.('[data-action="shellClockStep"][data-seconds="6"]')?.click?.();
+      advanceClock(6);
       return true;
     }
   ],
