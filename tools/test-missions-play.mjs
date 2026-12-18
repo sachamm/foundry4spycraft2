@@ -285,6 +285,12 @@ test("during a fight the story scene panel gives way; a map offer takes the Map 
   const fight = draw(panel, { inFight: true });
   assert.doesNotMatch(fight, /gc-play-panel|data-action="nextStoryScene"|data-action="beginSession"/);
   assert.match(fight, /data-action="requestCheck"/);
+  const endedFight = draw(playPanel(mission({ state: "ended", active: false, ended: true }), world()), {
+    inFight: true
+  });
+  assert.doesNotMatch(endedFight, /gc-play-panel|data-action="beginSession"/);
+  const noneFight = draw(playPanel(null, { primary: null }), { inFight: true });
+  assert.doesNotMatch(noneFight, /gc-play-panel|data-action="beginSession"/);
   const offer = draw(panel, { mapOffer: { storySceneId: "a3", text: "This map is Cellar (3)" } });
   assert.match(offer, /role="status"><span class="gc-play-text" data-tooltip="This map is Cellar \(3\)">/);
   assert.match(offer, /data-action="goToMapStoryScene" data-id="a3"/);
@@ -322,9 +328,9 @@ test("Combat template exposes doubleInitiative only during dramatic scenes (befo
     }
   });
   const startedDramatic = env.render(combatTemplate, base(true, true), { root: base(true, true) });
-  assert.match(startedDramatic, /data-action="doubleInitiative"/);
+  assert.equal(startedDramatic.match(/data-action="doubleInitiative"/g)?.length, 1);
   const preStartDramatic = env.render(combatTemplate, base(false, true), { root: base(false, true) });
-  assert.match(preStartDramatic, /data-action="doubleInitiative"/);
+  assert.equal(preStartDramatic.match(/data-action="doubleInitiative"/g)?.length, 1);
   const startedStandard = env.render(combatTemplate, base(true, false), { root: base(true, false) });
   assert.doesNotMatch(startedStandard, /data-action="doubleInitiative"/);
   const preStartStandard = env.render(combatTemplate, base(false, false), { root: base(false, false) });

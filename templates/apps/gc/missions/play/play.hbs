@@ -7,7 +7,7 @@
 {{#if inFight}}{{else if none}}
 <p class="gc-play-line gc-play-none"><span>{{none}}</span>
   <button type="button" data-action="shellView" data-view="campaign">{{t.goToCampaign}}</button></p>
-{{else}}
+{{else}}{{!-- !inFight && !none --}}
 <section class="gc-play-panel" aria-label="{{t.panel}}"{{#if readOnly}} data-read-only="true"{{/if}}>
   <p class="gc-play-line gc-play-title"><b class="gc-play-text" data-tooltip="{{title}}">{{title}}</b>{{#if hasNotes}}
     <button type="button" class="sc2-action" data-action="storySceneNotes">{{t.notes}}</button>{{/if}}</p>
