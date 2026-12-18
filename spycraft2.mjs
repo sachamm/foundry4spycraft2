@@ -73,7 +73,12 @@ import {
 } from "./module/services/periods.mjs";
 import { registerStrategyQuery } from "./module/apps/conflict-choice.mjs";
 import { registerCrashQuery } from "./module/apps/gc/conflicts.mjs";
-import { nativeResourceLocks, periodResourceActors, registerLockRecovery } from "./module/services/transactions.mjs";
+import {
+  clearOwnLeftLocks,
+  nativeResourceLocks,
+  periodResourceActors,
+  registerLockRecovery
+} from "./module/services/transactions.mjs";
 import {
   manageGCDice,
   gcDiceStatus,
@@ -514,6 +519,8 @@ Hooks.once("i18nInit", () => {
   nameSystemStatuses();
 });
 Hooks.once("ready", () => {
+  // Locks this GC's previous session left mid-transaction (a reload during Start, say) would refuse the next action.
+  clearOwnLeftLocks().catch(error => console.warn("Spycraft 2.0 | Clearing left resource locks failed", error));
   for (const actor of readyRefreshActors({
     actors: periodResourceActors(),
     combats: game.combats ?? [],

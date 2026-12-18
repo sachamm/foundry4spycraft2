@@ -340,6 +340,36 @@ function clearAbandonedLock(actor, scope) {
   );
   return run;
 }
+/**
+ * At load: start each lock's quiet time now, and remove the locks this same user took in its previous session, which
+ * a reload or a closed window cut off mid-transaction. Foundry admits one connection per user, so a lock under this
+ * user's id that this client does not hold has no one working under it. Only the client that clears locks
+ * (`lockClearer`, the active GC) removes them; a player's own are left to the usual quiet time. Resolves to the
+ * number removed.
+ */
+export async function clearOwnLeftLocks(world = globalThis.game) {
+  const me = world?.user;
+  if (!me?.id) return 0;
+  let removed = 0;
+  for (const actor of world.actors ?? [])
+    for (const scope of [RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID]) {
+      const item = actor.items?.get?.(scope);
+      if (!isResourceLock(item)) continue;
+      noteLock(item);
+      const lock = item.flags.spycraft2.resourceLock;
+      if (lock.userId !== me.id || holdsHere(actor, scope, lock.token) || lockClearer(actor, world)?.id !== me.id)
+        continue;
+      try {
+        const current = (await readActor(actor)).items.get(scope);
+        if (lockMark(current?.flags?.spycraft2?.resourceLock) !== lockMark(lock)) continue;
+        await actor.deleteEmbeddedDocuments("Item", [scope], { render: false, [LOCK_WRITE]: true });
+        removed++;
+      } catch (error) {
+        console.warn(`Spycraft 2.0 | Could not remove a resource lock left on ${actor.name}`, error);
+      }
+    }
+  return removed;
+}
 async function requestLockClear(actor, scope) {
   const clearer = lockClearer(actor);
   if (!clearer) return false;

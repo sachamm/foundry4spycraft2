@@ -26,7 +26,8 @@ import {
   LOCK_BEAT_MS,
   LOCK_WRITE,
   installLockFence,
-  lockClock
+  lockClock,
+  clearOwnLeftLocks
 } from "../module/services/transactions.mjs";
 const records = new Map(),
   warnings = [];
@@ -549,6 +550,38 @@ test("cleanup never deletes a replacement lock belonging to a different transact
     records.get(actor.uuid).items = [lock("replacement")];
   });
   assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "replacement");
+});
+test("at load the GC removes the locks its own previous session left, and no other user's", async () => {
+  reset();
+  const mine = new NativeActor("m"),
+    theirs = new NativeActor("t"),
+    working = new NativeActor("w");
+  const leave = (target, userId, token) => {
+    const item = { ...lock(token), flags: { spycraft2: { resourceLock: { token, userId, started: Date.now() } } } };
+    records.get(target.uuid).items.push(copy(item));
+    target.updateSource(records.get(target.uuid));
+  };
+  leave(mine, "owner", "before-reload");
+  leave(theirs, "player", "player-token");
+  const me = { id: "owner", isGM: true, active: true, isSelf: true };
+  const world = {
+    user: me,
+    users: {
+      activeGM: me,
+      get: id => (id === "owner" ? me : { id, active: true }),
+      [Symbol.iterator]: function* () {}
+    },
+    actors: [mine, theirs, working]
+  };
+  await runNativeResourceTransaction([working], async () => {
+    // A lock this client holds right now stays.
+    assert.equal(await clearOwnLeftLocks(world), 1);
+  });
+  assert.equal(records.get(mine.uuid).items.length, 0, "the lock left before the reload is gone");
+  assert.equal(records.get(theirs.uuid).items.length, 1, "another user's lock waits for its quiet time");
+  // Without being the client that clears locks, nothing is removed.
+  leave(mine, "owner", "again");
+  assert.equal(await clearOwnLeftLocks({ ...world, users: { ...world.users, activeGM: { id: "other" } } }), 0);
 });
 test("recovery requires the GC and cannot clear a transaction still running in this client", async () => {
   reset();
