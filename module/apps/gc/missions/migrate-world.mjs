@@ -119,6 +119,9 @@ export async function migrateMissions() {
   };
   let plan;
   try {
+    // The former `missionsNext` switch is stored as on for good: Glass Wake macros imported before the switch-over
+    // read it and run the old setup when it is off (see state.mjs, where it stays registered for them alone).
+    if (game.settings.get(SYSTEM, "missionsNext") !== true) await setChecked("missionsNext", true);
     const settings = Object.fromEntries(READS.map(key => [key, structuredClone(game.settings.get(SYSTEM, key) ?? {})]));
     plan = missionsMigrationPlan(settings, journalIndex(), {
       newId: () => foundry.utils.randomID(),
