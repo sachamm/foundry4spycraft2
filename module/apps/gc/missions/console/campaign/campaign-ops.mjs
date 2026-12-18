@@ -137,10 +137,22 @@ const adoptImportedMission = {
             others.map(other => other.record.code)
           )
         : record?.code;
-    const importedRecord = code && code !== record?.code ? { ...record, code } : record;
-    return { pending: { importedRecord, importedSceneState: sceneState ?? null } };
+    const missionPeriod = globalThis.foundry?.utils?.randomID?.() ?? `imp-${journalId}-${Date.now()}`;
+    const importedRecord = { ...record, ...(code ? { code } : {}), periodKey: missionPeriod };
+    return { pending: { importedRecord, importedSceneState: sceneState ?? null, missionPeriod } };
   },
   steps: [
+    {
+      id: "period",
+      idempotent: true,
+      async run(state, tools) {
+        const missionPeriod = state.setting?.pending?.missionPeriod;
+        if (!missionPeriod) return;
+        const before = tools.world.getSetting("usagePeriods") ?? {};
+        if (before.mission === missionPeriod) return;
+        await tools.world.setSetting("usagePeriods", { ...before, mission: missionPeriod });
+      }
+    },
     {
       id: "adopt",
       done: state => state.setting?.missionId === state.journalId,

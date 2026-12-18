@@ -298,6 +298,7 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   const server = makeServer({
     mission: { ...filed, missionId: "j-old", rev: 3, pending: null },
     settings: {
+      usagePeriods: { mission: "old-period", scene: "initial" },
       sceneState: { scene: "initial", dramatic: true, dcBoosts: 2, dcBoostsByCheck: { oldCheck: 2 } }
     },
     journals: {
@@ -322,6 +323,9 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   assert.equal(server.settings.mission.missionId, "j-new");
   assert.equal(server.settings.mission.state, "active");
   assert.equal(server.settings.mission.scenesPlayed, 2);
+  assert.ok(server.settings.mission.periodKey);
+  assert.notEqual(server.settings.mission.periodKey, "old-period");
+  assert.equal(server.settings.usagePeriods.mission, server.settings.mission.periodKey);
   assert.equal(server.settings.sceneState.storySceneId, "s1");
   assert.equal(server.settings.sceneState.dramatic, true);
   assert.equal(server.settings.sceneState.dcBoosts, 0);

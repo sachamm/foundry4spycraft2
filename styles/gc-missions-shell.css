@@ -296,7 +296,8 @@
   display: flex;
   flex-direction: column;
 }
-.gc-shell.gc-narrow .gc-section-frame > details > summary {
+.gc-shell.gc-narrow .gc-section-frame > details > summary,
+.gc-shell.gc-narrow .gc-campaign-frame-missions:has(.gc-campaign-start) > details > summary {
   padding-inline-end: 8px;
 }
 .gc-shell.gc-narrow .gc-section-banner-actions {
@@ -315,7 +316,8 @@
     display: flex;
     flex-direction: column;
   }
-  .gc-shell .gc-section-frame > details > summary {
+  .gc-shell .gc-section-frame > details > summary,
+  .gc-shell .gc-campaign-frame-missions:has(.gc-campaign-start) > details > summary {
     padding-inline-end: 8px;
   }
   .gc-shell .gc-section-banner-actions {
