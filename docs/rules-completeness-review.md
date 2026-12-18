@@ -107,7 +107,7 @@ pipeline-order regression passes without changing the expected order.
 
 An 8/10 assessment does not establish complete class/feat automation. The older
 option inventory still contains substantial manual and partial coverage. The
-existing [backlog](backlog.md) remains the source of future work: B-180 covers
+historical [completed backlog archive](archive/backlog-completed-2026-12-03.md) records the later work: B-180 covers
 campaign-quality effects; B-182 laser behavior; B-186 grapple details; B-187
 durable trigger guards; B-189 special NPC effects; B-190 cover; B-191 broader
 unimplemented mechanics; B-193 source-to-data auditing. The Foibles row and the

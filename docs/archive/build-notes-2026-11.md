@@ -1,7 +1,8 @@
 # Build notes, November 2026
 
 This was `docs/remaining-work.md`, the working to-do list of 17 and 18 November 2026. Everything in it that was
-still not done on 2026-11-24 is now in [../backlog.md](../backlog.md) (rows citing `RW-` and a line number of this
+still not done on 2026-11-24 moved to the backlog and has since been completed and archived in
+[backlog-completed-2026-12-03.md](backlog-completed-2026-12-03.md) (rows citing `RW-` and a line number of this
 file as it then was). It is kept, unmaintained, for what else it records: data corrections and house rules, the roll
 pipeline design, why the document lock stays the default, the typed-record and localisation notes, how the main loop
 is joined, clock and timer storage, and what was checked live and when. "Not done", "left to the table" and "still to
