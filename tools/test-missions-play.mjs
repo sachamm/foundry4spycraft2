@@ -36,7 +36,6 @@ const T = Object.fromEntries(
     "addHappened",
     "addHappenedKind",
     "addNpc",
-    "adjustPool",
     "ask",
     "askHint",
     "beginSession",
@@ -54,9 +53,7 @@ const T = Object.fromEntries(
     "countHint",
     "countedHelp",
     "countedIn",
-    "dice",
     "directed",
-    "doubleInitiative",
     "dramaticOff",
     "dramaticOn",
     "endMission",
@@ -79,7 +76,6 @@ const T = Object.fromEntries(
     "resume",
     "securityDevice",
     "spend",
-    "spendDice",
     "startConflict",
     "t",
     "title",
@@ -208,9 +204,15 @@ test("Ended: read-only, Go to Wrap-up filled, Resume beside it", () => {
   const html = draw(panel);
   assert.match(html, /class="gc-primary" data-action="goToWrapup"/);
   assert.match(html, /data-action="resumeMission"/);
+  assert.match(html, /data-action="beginSession"/);
+  assert.doesNotMatch(html, /class="gc-primary" data-action="beginSession"/);
   assert.doesNotMatch(html, /data-action="nextStoryScene"/);
   assert.doesNotMatch(html, /data-action="countHere"/);
   assert.match(html, /role="radio" aria-checked="true"\s+data-value="open" data-tooltip="[^"]+" disabled/);
+  // Even if beginSessionMain were true on an ended mission, Begin session still renders as secondary.
+  const endedNewDay = draw(panel, { beginSessionMain: true });
+  assert.equal(endedNewDay.match(/data-action="beginSession"/g)?.length, 1);
+  assert.doesNotMatch(endedNewDay, /class="gc-primary" data-action="beginSession"/);
 });
 
 test("nothing in play, and Begin session's place", () => {
@@ -219,8 +221,14 @@ test("nothing in play, and Begin session's place", () => {
   let html = draw(none);
   assert.match(html, /No mission in play\. Sessions, checks and fights still work\./);
   assert.match(html, /data-action="shellView" data-view="campaign"/);
-  assert.equal(html.match(/data-action="beginSession"/g)?.length, 1, "beside the dice summary only");
-  // A new session day: Begin session is the filled button in the main row, and not beside the dice.
+  assert.equal(html.match(/data-action="beginSession"/g)?.length, 1, "secondary Begin session stays available");
+  assert.doesNotMatch(html, /class="gc-primary" data-action="beginSession"/);
+  assert.doesNotMatch(html, /data-section="dice"/);
+  assert.match(html, /gc-play-frame-conflicts[\s\S]*data-action="dramaticOn"[\s\S]*data-action="startConflict"/);
+  const dramatic = draw(none, { dramatic: true });
+  assert.match(dramatic, /gc-play-frame-conflicts[\s\S]*data-action="dramaticOff"[\s\S]*data-action="startConflict"/);
+  assert.doesNotMatch(dramatic, /data-action="dramaticOn"/);
+  // A new session day: Begin session is the filled button in the main row.
   html = draw(playPanel(null, { primary: { action: "beginSession" } }));
   assert.equal(html.match(/data-action="beginSession"/g)?.length, 1);
   assert.match(html, /class="gc-primary" data-action="beginSession"/);
@@ -277,6 +285,12 @@ test("during a fight the story scene panel gives way; a map offer takes the Map 
   const fight = draw(panel, { inFight: true });
   assert.doesNotMatch(fight, /gc-play-panel|data-action="nextStoryScene"|data-action="beginSession"/);
   assert.match(fight, /data-action="requestCheck"/);
+  const endedFight = draw(playPanel(mission({ state: "ended", active: false, ended: true }), world()), {
+    inFight: true
+  });
+  assert.doesNotMatch(endedFight, /gc-play-panel|data-action="beginSession"/);
+  const noneFight = draw(playPanel(null, { primary: null }), { inFight: true });
+  assert.doesNotMatch(noneFight, /gc-play-panel|data-action="beginSession"/);
   const offer = draw(panel, { mapOffer: { storySceneId: "a3", text: "This map is Cellar (3)" } });
   assert.match(offer, /role="status"><span class="gc-play-text" data-tooltip="This map is Cellar \(3\)">/);
   assert.match(offer, /data-action="goToMapStoryScene" data-id="a3"/);
@@ -292,4 +306,33 @@ test("Open rolls opened for one batch starts closed again once every roll is nar
   // ...so the next roll shows the closed summary.
   assert.deepEqual(openRollsFold(1, false), { open: false, reset: false });
   assert.deepEqual(openRollsFold(0, false), { open: false, reset: false });
+});
+
+test("Combat template exposes doubleInitiative only during dramatic scenes (before and during a fight)", () => {
+  const combatTemplate = "systems/spycraft2/templates/apps/gc-console-combat.hbs";
+  const base = (started, dramatic) => ({
+    hiddenSections: {},
+    sections: { combat: { open: true, state: "" } },
+    scene: { dramatic },
+    tips: { doubleInitiative: "Double opponents' Initiative" },
+    shortcuts: {},
+    dice: { current: true, value: 4 },
+    combat: {
+      started,
+      round: started ? 1 : 0,
+      scene: "Docks",
+      acting: { id: "c1", name: "Guard", halfActions: "2", health: "OK", weapons: [], conditionTags: [], outcomes: [] },
+      combatants: [],
+      mobs: [],
+      readied: []
+    }
+  });
+  const startedDramatic = env.render(combatTemplate, base(true, true), { root: base(true, true) });
+  assert.equal(startedDramatic.match(/data-action="doubleInitiative"/g)?.length, 1);
+  const preStartDramatic = env.render(combatTemplate, base(false, true), { root: base(false, true) });
+  assert.equal(preStartDramatic.match(/data-action="doubleInitiative"/g)?.length, 1);
+  const startedStandard = env.render(combatTemplate, base(true, false), { root: base(true, false) });
+  assert.doesNotMatch(startedStandard, /data-action="doubleInitiative"/);
+  const preStartStandard = env.render(combatTemplate, base(false, false), { root: base(false, false) });
+  assert.doesNotMatch(preStartStandard, /data-action="doubleInitiative"/);
 });
