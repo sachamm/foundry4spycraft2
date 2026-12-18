@@ -36,7 +36,6 @@ const T = Object.fromEntries(
     "addHappened",
     "addHappenedKind",
     "addNpc",
-    "adjustPool",
     "ask",
     "askHint",
     "beginSession",
@@ -54,9 +53,7 @@ const T = Object.fromEntries(
     "countHint",
     "countedHelp",
     "countedIn",
-    "dice",
     "directed",
-    "doubleInitiative",
     "dramaticOff",
     "dramaticOn",
     "endMission",
@@ -79,7 +76,6 @@ const T = Object.fromEntries(
     "resume",
     "securityDevice",
     "spend",
-    "spendDice",
     "startConflict",
     "t",
     "title",
@@ -219,8 +215,17 @@ test("nothing in play, and Begin session's place", () => {
   let html = draw(none);
   assert.match(html, /No mission in play\. Sessions, checks and fights still work\./);
   assert.match(html, /data-action="shellView" data-view="campaign"/);
-  assert.equal(html.match(/data-action="beginSession"/g)?.length, 1, "beside the dice summary only");
-  // A new session day: Begin session is the filled button in the main row, and not beside the dice.
+  assert.equal(
+    html.match(/data-action="beginSession"/g)?.length ?? 0,
+    0,
+    "no Begin session button unless new session day"
+  );
+  assert.doesNotMatch(html, /data-section="dice"/);
+  assert.match(html, /gc-play-frame-conflicts[\s\S]*data-action="dramaticOn"[\s\S]*data-action="startConflict"/);
+  const dramatic = draw(none, { dramatic: true });
+  assert.match(dramatic, /gc-play-frame-conflicts[\s\S]*data-action="dramaticOff"[\s\S]*data-action="startConflict"/);
+  assert.doesNotMatch(dramatic, /data-action="dramaticOn"/);
+  // A new session day: Begin session is the filled button in the main row.
   html = draw(playPanel(null, { primary: { action: "beginSession" } }));
   assert.equal(html.match(/data-action="beginSession"/g)?.length, 1);
   assert.match(html, /class="gc-primary" data-action="beginSession"/);

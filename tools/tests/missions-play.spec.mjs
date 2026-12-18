@@ -39,10 +39,8 @@ const T = {
   add: "Add",
   addHappened: "Add what happened here",
   addHappenedKind: "Kind of row to add",
-  dice: "GC action dice",
-  spendDice: "Spend dice…",
-  adjustPool: "Adjust pool",
-  dramaticOn: "Scripted dramatic scene",
+  dramaticOn: "Make this scene dramatic…",
+  dramaticOff: "Return to a standard scene",
   conflicts: "Dramatic Conflicts",
   startConflict: "Start",
   ending: "Ending:",
@@ -69,7 +67,6 @@ function playHtml(record, world, extra = {}) {
     stakeHtml: panel.stake ? rowsHtml(panel.stake.rows, !!panel.readOnly) : "",
     t: T,
     combatHtml: COMBAT,
-    diceNote: "7",
     conflicts: [],
     conflictsNote: "none",
     clock: { now: "14 Oct 1962, 21:40", steps: [] },
@@ -125,6 +122,20 @@ test("Play at 480px: panel lines are 36px, the At stake heading 28px, and nothin
   await expect(page.locator(".gc-primary")).toHaveCount(1);
   await expect(page.locator(".gc-primary")).toHaveText("Next story scene: Cellar (3)");
   expect((await box(page.locator(".gc-primary"))).height).toBe(36);
+  await expect(page.locator('details[data-section="dice"]')).toHaveCount(0);
+  const conflictsBar = await box(page.locator('.gc-play-frame-conflicts details[data-section="conflicts"] > summary'));
+  const conflictsNote = await box(page.locator(".gc-play-frame-conflicts summary .gc-note"));
+  const dramaticBtn = await box(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="dramaticOn"]')
+  );
+  const startBtn = await box(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="startConflict"]')
+  );
+  expect(conflictsNote.right).toBeLessThanOrEqual(dramaticBtn.left + 0.5);
+  expect(dramaticBtn.right).toBeLessThanOrEqual(startBtn.left + 0.5);
+  expect(startBtn.right).toBeLessThanOrEqual(conflictsBar.right + 0.5);
+  expect(dramaticBtn.top).toBeGreaterThanOrEqual(conflictsBar.top - 0.5);
+  expect(dramaticBtn.bottom).toBeLessThanOrEqual(conflictsBar.bottom + 0.5);
   await shot(page, "480");
 });
 
@@ -172,6 +183,13 @@ test("Play in the 300px sidebar tab: a row's choice sits under its name and stil
     expect(group.right).toBeLessThanOrEqual(line.right + 0.5);
     expect(group.left).toBeGreaterThanOrEqual(line.left - 0.5);
   }
+  await expect(page.locator('details[data-section="dice"]')).toHaveCount(0);
+  await expect(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="dramaticOn"]')
+  ).toBeVisible();
+  await expect(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="startConflict"]')
+  ).toBeVisible();
   await shot(page, "300");
 });
 

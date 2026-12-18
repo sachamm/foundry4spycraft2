@@ -74,21 +74,7 @@
 {{#unless inFight}}{{#if none}}{{#if beginSessionMain}}
 <p class="controls gc-play-main"><button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button></p>{{/if}}{{/if}}{{/unless}}
 {{{combatHtml}}}{{{openRollsHtml}}}
-<div class="gc-section-frame">
-<details class="gc-section" data-section="dice"{{#if open.dice}} open{{/if}}>
-  <summary><span class="gc-section-title">{{t.dice}}</span><span class="gc-note">{{diceNote}}</span></summary>
-  <p class="controls">
-    <button type="button" data-action="spendDice"{{#if spendKeys}} aria-keyshortcuts="{{spendKeys}}"{{/if}}>{{t.spendDice}}</button>
-    <button type="button" data-action="gcDice">{{t.adjustPool}}</button>{{#unless inFight}}{{#unless beginSessionMain}}
-    <button type="button" data-action="beginSession">{{t.beginSession}}</button>{{/unless}}{{/unless}}{{#if dramatic}}
-    <button type="button" data-action="doubleInitiative">{{t.doubleInitiative}}</button>{{/if}}</p>
-</details>
-<div class="controls gc-section-banner-actions" role="group" aria-label="{{t.dice}}">
-  {{#if dramatic}}<button type="button" data-action="dramaticOff">{{t.dramaticOff}}</button>{{else}}<button
-    type="button" data-action="dramaticOn">{{t.dramaticOn}}</button>{{/if}}
-</div>
-</div>
-<div class="gc-section-frame">
+<div class="gc-section-frame gc-play-frame-conflicts">
 <details class="gc-section" data-section="conflicts"{{#if open.conflicts}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.conflicts}}</span><span class="gc-note">{{conflictsNote}}</span></summary>
   {{#if conflicts.length}}<ul class="gc-rows">{{#each conflicts}}<li class="gc-row"><span class="gc-row-text">{{line}}</span>{{#if canAdvance}}
@@ -99,6 +85,8 @@
   </ul>{{/if}}
 </details>
 <div class="controls gc-section-banner-actions" role="group" aria-label="{{t.conflicts}}">
+  {{#if dramatic}}<button type="button" data-action="dramaticOff">{{t.dramaticOff}}</button>{{else}}<button
+    type="button" data-action="dramaticOn">{{t.dramaticOn}}</button>{{/if}}
   <button type="button" data-action="startConflict">{{t.startConflict}}</button>
 </div>
 </div>
