@@ -297,32 +297,6 @@
   vertical-align: middle;
 }
 
-/* What is true right now, before any section is opened. */
-.gc-console-body .gc-now {
-  display: grid;
-  gap: 2px;
-  margin: 0.5rem 0;
-}
-/* Caption, value and note on one line; a long mission name wraps under its caption instead of growing a tile. */
-.gc-console-body .gc-now .sc2-field {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  min-height: 0;
-  column-gap: 6px;
-  align-items: baseline;
-  padding: 1px 8px;
-}
-.gc-console-body .gc-now .sc2-caption {
-  flex: 0 0 auto;
-  min-width: 7.5em;
-  white-space: nowrap;
-}
-.gc-console-body .gc-now .sc2-value {
-  font-size: var(--sc2-text-m);
-  overflow-wrap: anywhere;
-}
 /* Section headings are bars, as on the sheets. */
 .gc-console-body details.gc-section > summary :is(.muted, .tag.muted) {
   opacity: 1;
@@ -385,62 +359,25 @@
   font-size: var(--sc2-text-s);
 }
 
-/* Prep, Play and Wrap-up: one console, three views. A search looks through every section whatever the view. */
-.gc-console-body .gc-views {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) 32px;
-  gap: 4px;
-  margin: 0.4rem 0;
-}
-.gc-console-body .gc-views button {
-  width: 100%;
-  min-height: var(--sc2-control);
-  white-space: nowrap;
-}
-.gc-console-body .gc-views button:hover:not([aria-pressed="true"]) {
-  border-color: var(--sc2-action);
-  color: var(--sc2-ink-strong);
-}
-/* The chosen view is told by weight and an underline as well as its fill, which alone is too close to the page. */
-.gc-console-body .gc-views button[aria-pressed="true"] {
-  color: var(--sc2-on-bar);
-  background: var(--sc2-bar);
-  font-weight: 700;
-  box-shadow: inset 0 -3px 0 var(--sc2-action);
-}
 .gc-console-body details.gc-section[data-view-hidden="true"]:not([data-tool-search-active="true"]) {
   display: none;
 }
-/* The note follows its value on the same line: "Cold Open · active". */
-.gc-console-body .gc-now .gc-note {
-  font-size: var(--sc2-text-s);
-}
-.gc-console-body .gc-now .gc-note::before {
-  content: "· ";
-}
-/* The first-session steps, the wrap-up steps and the acting combatant are raised panels above the sections. */
-.gc-console-body :is(.gc-checklist, .gc-wrap, .gc-acting) {
+/* The first-session steps and the acting combatant are raised panels above the sections. */
+.gc-console-body :is(.gc-checklist, .gc-acting) {
   margin: 0.4rem 0;
   padding: 6px 8px;
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule, color-mix(in srgb, currentColor 30%, transparent));
   border-radius: var(--sc2-radius);
 }
-.gc-console-body :is(.gc-checklist, .gc-wrap, .gc-acting) h3 {
+.gc-console-body :is(.gc-checklist, .gc-acting) h3 {
   margin: 0 0 0.3em;
   font: 700 var(--sc2-text-m) / 1.3 var(--font-primary, sans-serif);
 }
-.gc-console-body :is(.gc-checklist, .gc-wrap) ol {
+.gc-console-body .gc-checklist ol {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.gc-console-body .gc-wrap li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 2px 0;
 }
 .gc-console-body .gc-checklist li {
   display: grid;
@@ -451,16 +388,14 @@
 .gc-console-body .gc-checklist li button {
   grid-column: 2;
   justify-self: start;
+  width: auto;
+  flex: 0 0 auto;
 }
 .gc-console-body .gc-checklist li[data-done="true"] {
   color: var(--sc2-ink-muted);
 }
 .gc-console-body .gc-checklist li[aria-current="step"] {
   font-weight: 700;
-}
-.gc-console-body :is(.gc-checklist, .gc-wrap) li button {
-  width: auto;
-  flex: 0 0 auto;
 }
 /* A combat row is one button: it shows the token and opens the sheet. */
 .gc-console-body ul.gc-combat-rows {
@@ -618,11 +553,6 @@
 .gc-console-body button.gc-danger:hover {
   background: var(--sc2-danger-tint);
 }
-.gc-console-body .gc-views .gc-window-link {
-  min-width: 0;
-  padding: 0;
-}
-
 /* A dialog's refusal stays inside the dialog, beside the button, and what was typed is kept. */
 .sc2-dialog-refusal {
   margin: 6px 0 0;
@@ -747,22 +677,6 @@
   border: 1px solid currentColor;
   border-radius: 3px;
   text-decoration: none;
-}
-/* At sidebar width the session time moves into the dice value's tooltip (still read out), so the strip keeps to one
-   line per row; each Wrap-up fact sits under its button, all three alike. */
-@container (max-width: 360px) {
-  .gc-console-body .gc-now .gc-session-note {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .gc-console-body .gc-wrap li {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }
 /* With damage waiting the card button leads; the mob attack then takes a full row so Delay and Ready pair up. */
 .gc-console-body details.gc-section .controls .gc-apply-first ~ [data-action="mobAttack"] {

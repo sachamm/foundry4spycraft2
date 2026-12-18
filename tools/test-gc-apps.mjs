@@ -192,9 +192,9 @@ const spend = await import("../module/apps/gc/spend.mjs");
 const combat = await import("../module/apps/gc/combat.mjs");
 const conflicts = await import("../module/apps/gc/conflicts.mjs");
 const tables = await import("../module/apps/gc/tables.mjs");
-const { consoleContext, consoleSections, GCConsole, registerGCConsoleTab, openGCConsole, liveLine } =
+const { consoleContext, consoleSections, registerGCConsoleTab, openGCConsole, liveLine } =
   await import("../module/apps/gc/console.mjs");
-const { narrateDoneRolls } = await import("../module/apps/gc/console-actions.mjs");
+const { CONSOLE_ACTIONS, narrateDoneRolls } = await import("../module/apps/gc/console-actions.mjs");
 const { initializeGCDice, gcDiceStatus } = await import("../module/services/gc-dice.mjs");
 const { missionSettlementDefaults } = await import("../module/apps/gc/mission-defaults.mjs");
 
@@ -2803,11 +2803,7 @@ test("an acting button drawn for one combatant does nothing once the turn has mo
     const warned = [];
     const keep = ui.notifications.warn;
     ui.notifications.warn = message => warned.push(message);
-    await GCConsole.DEFAULT_OPTIONS.actions.actingDelay.call(
-      { render: () => null },
-      { detail: 1 },
-      { dataset: { combatant: "c1" } }
-    );
+    await CONSOLE_ACTIONS.actingDelay({ detail: 1 }, { dataset: { combatant: "c1" } }, { render: () => null });
     ui.notifications.warn = keep;
     assert.deepEqual(warned, ["The turn has moved to Colonel Dragan; nothing was done."]);
   } finally {
@@ -3295,7 +3291,7 @@ test("GC console registers a GM-only sidebar tab and opens the shared sidebar in
     calls.splice(2);
     delete ui.gc.renderPopout;
     game.user.isGM = false;
-    assert.equal(GCConsole.prototype._canRender({}), false);
+    assert.equal(MissionsConsole.prototype._canRender({}), false);
     await openGCConsole();
     assert.equal(calls.length, 2, "player requests cannot open the console");
   } finally {
@@ -3678,49 +3674,6 @@ test("objectives typed as lines read a leading grade and a closing ! for critica
   await state.updateMission(m => ({ objectives: m.objectives.slice(0, before) }));
 });
 
-test("an objective half typed in the inline field survives a console redraw", async () => {
-  const { captureConsoleState, restoreConsoleState } = await import("../module/apps/gc/console.mjs");
-  const keep = globalThis.document;
-  globalThis.document = { activeElement: null };
-  try {
-    const root = field => ({
-      querySelector: selector => (selector === "input[name='quickObjective']" ? field : null),
-      querySelectorAll: () => [],
-      contains: () => false,
-      scrollHeight: 0,
-      clientHeight: 0
-    });
-    const kept = captureConsoleState(root({ value: "3 Tap the line" }));
-    assert.equal(kept.draft, "3 Tap the line");
-    const fresh = { value: "" };
-    restoreConsoleState(root(fresh), kept);
-    assert.equal(fresh.value, "3 Tap the line");
-  } finally {
-    globalThis.document = keep;
-  }
-});
-
-test("the inline objective gives its words back when the save fails", async () => {
-  const field = { value: "2 Tap the line", focus() {} };
-  const target = { closest: () => ({ querySelector: () => field }) };
-  const context = { element: { querySelector: () => field }, render() {} };
-  const warned = [];
-  const warn = ui.notifications.warn;
-  ui.notifications.warn = message => warned.push(message);
-  const settings = game.settings.set;
-  game.settings.set = async () => {
-    throw new Error("Setting refused");
-  };
-  try {
-    await GCConsole.DEFAULT_OPTIONS.actions.quickObjective.call(context, { detail: 0 }, target);
-  } finally {
-    game.settings.set = settings;
-    ui.notifications.warn = warn;
-  }
-  assert.equal(field.value, "2 Tap the line");
-  assert.deepEqual(warned, ["Setting refused"]);
-});
-
 test("a pool set up for another Caliber, and untouched since, offers one button that brings it in step", async () => {
   const before = game.settings.get("spycraft2", "gcActionDice"),
     m = state.getMission();
@@ -3741,20 +3694,24 @@ test("a pool set up for another Caliber, and untouched since, offers one button 
   await game.settings.set("spycraft2", "gcActionDice", before);
 });
 
-test("the console's live line says who is still to roll Initiative, then whose turn it is", () => {
-  const live = { className: "", textContent: "", setAttribute() {} };
-  const self = {
-    isPopout: true,
-    element: { querySelector: () => live, append() {} }
-  };
-  const say = combat => (GCConsole.prototype._announceTurn.call(self, { combat }), live.textContent);
+test("the console's live line says who is still to roll Initiative, then whose turn it is, and the requests", () => {
+  const turns = [
+    { name: "Ana", initiative: null },
+    { name: "Guard", initiative: undefined },
+    { name: "Down", initiative: null, isDefeated: true },
+    { name: "Ben", initiative: 14 }
+  ];
+  assert.equal(liveLine({ started: false, turns }), "Still to roll Initiative: Ana, Guard.");
+  assert.equal(liveLine({ started: false, turns: [turns[3]] }), "Every combatant has an Initiative Count.");
+  // An encounter with nobody in it yet says nothing about Initiative.
+  assert.equal(liveLine({ started: false, turns: [] }), "");
+  assert.equal(liveLine({ started: true, round: 1, combatant: { name: "Ana" }, turns }), "Round 1: Ana's turn.");
+  assert.equal(liveLine(null), "");
+  assert.equal(liveLine(null, 1), "1 player request waiting.");
   assert.equal(
-    say({ started: false, unrolled: 2, unrolledNames: "Ana, Guard" }),
-    "Still to roll Initiative: Ana, Guard."
+    liveLine({ started: true, round: 2, combatant: { name: "Ben" }, turns }, 3),
+    "Round 2: Ben's turn. 3 player requests waiting."
   );
-  assert.equal(say({ started: false, unrolled: 0, unrolledNames: "" }), "Every combatant has an Initiative Count.");
-  assert.equal(say({ started: true, round: 1, acting: { name: "Ana" } }), "Round 1: Ana's turn.");
-  assert.equal(say(null), "");
 });
 
 test("a search that finds nothing names the view that holds the tool (B-244)", async () => {
@@ -3943,26 +3900,6 @@ test("a console tool that needs only its own press can go to the hotbar and be r
     ui.notifications.warn = keepWarn;
     ui.gc = keepGC;
   }
-});
-
-test("the new console's live line says who is still to roll Initiative, then whose turn it is, and the requests", () => {
-  const turns = [
-    { name: "Ana", initiative: null },
-    { name: "Guard", initiative: undefined },
-    { name: "Down", initiative: null, isDefeated: true },
-    { name: "Ben", initiative: 14 }
-  ];
-  assert.equal(liveLine({ started: false, turns }), "Still to roll Initiative: Ana, Guard.");
-  assert.equal(liveLine({ started: false, turns: [turns[3]] }), "Every combatant has an Initiative Count.");
-  // An encounter with nobody in it yet says nothing about Initiative.
-  assert.equal(liveLine({ started: false, turns: [] }), "");
-  assert.equal(liveLine({ started: true, round: 1, combatant: { name: "Ana" }, turns }), "Round 1: Ana's turn.");
-  assert.equal(liveLine(null), "");
-  assert.equal(liveLine(null, 1), "1 player request waiting.");
-  assert.equal(
-    liveLine({ started: true, round: 2, combatant: { name: "Ben" }, turns }, 3),
-    "Round 2: Ben's turn. 3 player requests waiting."
-  );
 });
 
 test("a Joint Action puts its members on the leader's Count for one round only (p.358)", async () => {
@@ -4690,18 +4627,6 @@ test("the Console names an attack waiting on the target player's Defense as the 
   } finally {
     game.messages = previous;
   }
-});
-
-test("the Console's focus keeper skips disabled checklist copies and keeps the pressed copy's place (B-506)", async () => {
-  const { checklistCopy } = await import("../module/apps/gc/console.mjs");
-  const copy = (inList, disabled = false) => ({ disabled, closest: () => (inList ? {} : null) });
-  const plain = copy(false),
-    off = copy(true, true),
-    first = copy(true),
-    second = copy(true);
-  assert.equal(checklistCopy([plain, off, first, second], 3), second, "the pressed copy, still there");
-  assert.equal(checklistCopy([plain, off, first], 1), first, "a disabled copy is passed over");
-  assert.equal(checklistCopy([plain, off], 0), null, "no usable copy in the list");
 });
 
 test("an antagonist row recorded from a placed copy follows its new name, with the type after it (XG6-02)", async () => {

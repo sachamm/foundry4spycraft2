@@ -76,11 +76,9 @@ test("Item sheet calculation breakdown tooltips cover Gear break state, Repair, 
   assert.ok(tips.armorTraining.some(([label, value]) => label === "Mastery Defense" && value === 1));
 });
 
-test("GC Console and Item templates expose keyboard-focusable breakdown tooltips without raw title attributes", () => {
+test("the Combat section and Item templates expose keyboard-focusable breakdown tooltips without raw title attributes", () => {
   const files = [
-    "../templates/apps/gc-console.hbs",
     "../templates/apps/gc-console-combat.hbs",
-    "../templates/apps/gc-console-session.hbs",
     "../templates/item/item-gear.hbs",
     "../templates/item/item-armor.hbs",
     "../templates/item/item-weapon.hbs"
@@ -90,13 +88,6 @@ test("GC Console and Item templates expose keyboard-focusable breakdown tooltips
     const stripped = html.replace(/\{\{[^}]*\}\}/g, "");
     assert.doesNotMatch(stripped, /\btitle="/, `${rel} must use data-tooltip rather than raw title`);
   }
-  const gc = readFileSync(new URL("../templates/apps/gc-console.hbs", import.meta.url), "utf8");
-  assert.match(gc, /tabindex="0" \{\{sc2tip calcTips\.threatLevel\}\}/);
-  assert.match(gc, /tabindex="0" \{\{sc2tip calcTips\.xp\}\}/);
-  assert.match(gc, /tabindex="0" \{\{sc2tip calcTips\.standing\}\}/);
-  assert.match(gc, /tabindex="0" \{\{sc2tip calcTips\.bonusDice\}\}/);
-  assert.match(gc, /tabindex="0" \{\{sc2tip calcTips\.xpPerScene\}\}/);
-
   const gear = readFileSync(new URL("../templates/item/item-gear.hbs", import.meta.url), "utf8");
   assert.match(gear, /tabindex="0" \{\{sc2tip tips\.breakState\}\}/);
   assert.match(gear, /tabindex="0" \{\{sc2tip tips\.repair\}\}/);
