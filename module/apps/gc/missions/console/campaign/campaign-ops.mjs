@@ -113,11 +113,44 @@ export function placeNewMission(current, { journalId } = {}) {
   return Object.keys(record).length ? { journals: { [journalId]: { record } }, result: record } : { result: {} };
 }
 
+/**
+ * Adopt a newly created imported active/ended mission journal through the authoritative lead-GC queue.
+ * Mirrors any outgoing Filed mission automatically via `tools.adopt` and refuses if another mission is already in play.
+ */
+const adoptImportedMission = {
+  writes: ["mission", "sceneState"],
+  apply(current, { journalId, record, sceneState } = {}) {
+    const inPlayState = current.setting?.missionId ? missionState(current.inPlayRecord) : "none";
+    if (inPlayState === "active" || inPlayState === "ended") {
+      throw new Refusal(
+        loc`Another mission (${current.inPlayRecord?.name ?? loc`in play`}) is already in play. End and file it before importing an active or ended mission.`
+      );
+    }
+    const journal = target(current, journalId);
+    if (!journal?.record) throw new Refusal(loc`That mission's journal is gone.`);
+    return { pending: { importedRecord: record, importedSceneState: sceneState ?? null } };
+  },
+  steps: [
+    {
+      id: "adopt",
+      done: state => state.setting.missionId === state.journalId,
+      async run(state, tools) {
+        const { importedRecord, importedSceneState } = state.pending ?? {};
+        if (!importedRecord) await tools.abandon(loc`The imported mission data is missing.`);
+        await tools.adopt(state.journalId, importedRecord, {
+          then: importedSceneState ? [{ setting: "sceneState", patch: importedSceneState }] : []
+        });
+      }
+    }
+  ]
+};
+
 export const CAMPAIGN_OPS = Object.freeze({
   ...DETAILS_OPS,
   ...PLAYED_ORDER_OPS,
   reorderMissions: { writes: ["journal"], apply: reorderMissions },
   deleteMission: { writes: ["journal"], apply: deleteMission },
   restoreMission: { writes: ["journal"], apply: restoreMission },
-  placeNewMission: { writes: ["journal"], apply: placeNewMission }
+  placeNewMission: { writes: ["journal"], apply: placeNewMission },
+  adoptImportedMission
 });

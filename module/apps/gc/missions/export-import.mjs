@@ -90,14 +90,27 @@ export function buildMissionExport(journal, { activeRecord = null, sceneState = 
   };
 }
 
-/** Rewrite internal JournalEntry.<sourceJournalId>.JournalEntryPage.<oldId> UUIDs to the imported journal/pages. */
+/**
+ * Rewrite internal journal & page UUIDs (absolute page UUIDs, relative `.JournalEntryPage.<id>` links,
+ * and self-links `JournalEntry.<sourceJournalId>`) to the imported journal and remapped page IDs.
+ */
 function rewriteInternalUuids(text, sourceJournalId, targetJournalId, idMap) {
-  if (typeof text !== "string" || !sourceJournalId || !targetJournalId || !idMap.size) return text;
+  if (typeof text !== "string" || !targetJournalId) return text;
   let out = text;
   for (const [oldId, freshId] of idMap) {
-    out = out.replaceAll(
-      `JournalEntry.${sourceJournalId}.JournalEntryPage.${oldId}`,
-      `JournalEntry.${targetJournalId}.JournalEntryPage.${freshId}`
+    if (sourceJournalId) {
+      out = out.replaceAll(
+        `JournalEntry.${sourceJournalId}.JournalEntryPage.${oldId}`,
+        `JournalEntry.${targetJournalId}.JournalEntryPage.${freshId}`
+      );
+    }
+    out = out.replaceAll(`.JournalEntryPage.${oldId}`, `.JournalEntryPage.${freshId}`);
+  }
+  if (sourceJournalId) {
+    const escaped = sourceJournalId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(
+      new RegExp(`JournalEntry\\.${escaped}(?!\\.JournalEntryPage\\.)`, "g"),
+      `JournalEntry.${targetJournalId}`
     );
   }
   return out;
@@ -129,8 +142,20 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   }
   const raw = clone(payload.record);
   for (const key of ENVELOPE_KEYS) delete raw[key];
+  if (raw.state !== undefined && !MISSION_STATES.includes(raw.state)) {
+    throw new Refusal(loc`The exported mission has an unknown state: ${String(raw.state)}.`);
+  }
+  if (
+    payload.sceneState &&
+    typeof payload.sceneState === "object" &&
+    !Array.isArray(payload.sceneState) &&
+    payload.sceneState.dramatic !== undefined &&
+    typeof payload.sceneState.dramatic !== "boolean"
+  ) {
+    throw new Refusal(loc`The exported mission's scene state is not valid.`);
+  }
   const name = String(payload.name ?? raw.name ?? "").trim() || loc`Imported mission`;
-  const importedState = MISSION_STATES.includes(raw.state) ? raw.state : missionState(raw);
+  const importedState = raw.state ?? missionState(raw);
   const normalized = completeMissionRecord({ ...raw, name, ...stateFields(importedState) });
   // Preserve exact mission state flags (planned / active / ended / filed) without disagreeing flags.
   Object.assign(normalized, stateFields(importedState));
@@ -185,6 +210,9 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
     const text = page.text && typeof page.text === "object" ? clone(page.text) : null;
     if (text && typeof text.content === "string") {
       text.content = rewriteInternalUuids(text.content, sourceJournalId, journalId, idMap);
+    }
+    if (text && typeof text.markdown === "string") {
+      text.markdown = rewriteInternalUuids(text.markdown, sourceJournalId, journalId, idMap);
     }
     return {
       _id: freshId,

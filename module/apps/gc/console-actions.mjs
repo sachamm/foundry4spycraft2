@@ -117,14 +117,16 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
       !fresh.betterLuckRefunded && actor?.settleBetterLuck
         ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
         : null;
+    if (luck) {
+      await actor.settleBetterLuck(luck, message);
+      await message.update({ "flags.spycraft2.betterLuckRefunded": true });
+    }
+    if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
     await message.update({
       "flags.spycraft2.resolved": true,
       "flags.spycraft2.narrated": true,
-      "flags.spycraft2.closedBy": "gc",
-      ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {})
+      "flags.spycraft2.closedBy": "gc"
     });
-    if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
-    if (luck) await actor.settleBetterLuck(luck, message);
     return true;
   };
   return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();

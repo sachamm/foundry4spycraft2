@@ -180,6 +180,65 @@ test("prepareMissionImport refuses invalid JSON, wrong version, array record, or
       }),
     /duplicate page IDs/i
   );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Unknown State", state: "archived" }
+      }),
+    /unknown state/i
+  );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Bad Dramatic" },
+        sceneState: { storySceneId: null, dramatic: "false" }
+      }),
+    /scene state is not valid/i
+  );
+});
+
+test("export/import rewrites markdown, relative page links, and journal self-links", () => {
+  const journal = {
+    id: "j9",
+    name: "Links Op",
+    flags: {
+      spycraft2: {
+        mission: {
+          schema: 7,
+          name: "Links Op",
+          state: "planned",
+          storyScenes: { s1: { id: "s1", kind: "standard", title: "Scene 1", notesPageId: "p1" } }
+        }
+      }
+    },
+    pages: [
+      {
+        _id: "p1",
+        name: "Briefing",
+        type: "text",
+        text: {
+          content: "<p>@UUID[.JournalEntryPage.p2] and @UUID[JournalEntry.j9]</p>",
+          markdown: "See @UUID[.JournalEntryPage.p2] and @UUID[JournalEntry.j9]",
+          format: 2
+        }
+      },
+      { _id: "p2", name: "Handout", type: "text", text: { content: "<p>Info</p>", format: 1 } }
+    ]
+  };
+  let seq = 0;
+  const imported = prepareMissionImport(buildMissionExport(journal), {
+    missions: [],
+    newId: () => `id-${++seq}`,
+    noneOwnership: 0
+  });
+  assert.match(imported.pages[0].text.content, /@UUID\[\.JournalEntryPage\.id-3\]/);
+  assert.match(imported.pages[0].text.content, /@UUID\[JournalEntry\.id-1\]/);
+  assert.match(imported.pages[0].text.markdown, /@UUID\[\.JournalEntryPage\.id-3\]/);
+  assert.match(imported.pages[0].text.markdown, /@UUID\[JournalEntry\.id-1\]/);
 });
 
 test("export/import preserves page metadata and explicit null storySceneId", () => {
