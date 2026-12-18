@@ -1,6 +1,6 @@
 # UI style guide
 
-This guide sets how the Spycraft 2.0 system looks, reads and behaves in Foundry VTT v14. It covers sheets, dialogs, chat cards, the combat tracker, the GC Console, the NPC builder, the compendium browser and settings. It applies to **new work and to existing features**: [backlog.md](backlog.md) lists where the current tree still diverges, with a suggested fix for each.
+This guide sets how the Spycraft 2.0 system looks, reads and behaves in Foundry VTT v14. It covers sheets, dialogs, chat cards, the combat tracker, the GC Console, the NPC builder, the compendium browser and settings. It applies to **new work and to existing features**; any newly found divergences are tracked in [GitHub issues](https://github.com/sachamm/foundry4spycraft2/issues).
 
 It was written from five table perspectives (a rules expert, an expert GC, a novice GC, a seasoned player and a novice player) and from the live reviews of November 2026. Rule numbers and page references are to the printed rulebook. Nothing from the rulebook is quoted here; see [AGENTS.md](../AGENTS.md).
 
@@ -31,7 +31,7 @@ The system grew feature by feature, and each made sensible local choices. The re
 - **New features** follow the guide from the first PR. A reviewer may block a PR that adds a new divergence.
 - **Existing features** are brought in line in two ways:
   - when a PR touches a template, stylesheet or string, it fixes the divergences in the lines it touches (no sweeping rewrites hidden inside feature PRs);
-  - the open divergences are in [backlog.md](backlog.md) and are worked through as their own PRs, P0 first. The first pass (PR 63) closed 82 of the audit's 120 items; 10.14 lists what it added and where each pattern now lives, so later work reuses it.
+  - any remaining or newly found divergences are tracked in [GitHub issues](https://github.com/sachamm/foundry4spycraft2/issues) and worked through as their own PRs. The first pass (PR 63) closed 82 of the audit's 120 items; 10.14 lists what it added and where each pattern now lives, so later work reuses it.
 - When the guide and the rulebook disagree, the rulebook wins and the guide is wrong. Open a PR against this file.
 - When the guide and a GC's ruling disagree at the table, the GC wins. The system must make that ruling possible (section 8).
 
@@ -40,7 +40,7 @@ The system grew feature by feature, and each made sensible local choices. The re
 Propose a change as a PR that edits this file and nothing else, or that edits this file together with the code that motivates it. State:
 
 - the rule being added, changed or dropped;
-- the surfaces it affects and whether existing features then diverge (add them to [backlog.md](backlog.md));
+- the surfaces it affects and whether existing features then diverge (file a GitHub issue for them);
 - for vocabulary, the exact term and its banned variants, so the lint in section 11 can be updated.
 
 Keep rule changes small. A guide that changes every week is not a guide.
@@ -278,7 +278,7 @@ Dark `danger` on `raised` is just under target; nudge the dark `--sc2-danger` sl
 | `--sc2-value-size` | 22px | Tile values                                                 |
 | (card total)       | 28px | The one large number on a chat card                         |
 
-- **13px is the minimum for any text that carries information.** 12px is allowed only for decorative labels whose words are not needed to play (the dossier band label). Some rules at 12px remain (see [backlog.md](backlog.md)); the console's section titles and tags are no longer among them.
+- **13px is the minimum for any text that carries information.** 12px is allowed only for decorative labels whose words are not needed to play (the dossier band label). Stylesheet lints enforce the 13px floor across all non-token stylesheets.
 - Faces: `--font-primary` (Foundry's Signika) for text; `--sc2-num` (system monospace) for values, dice and stamps; `--sc2-bar-font` only for the dossier band.
 - Prefer token sizes to `em` sizes. Do not add a new pixel size without adding a token.
 - No letter-spaced upper case for buttons or headings. Dialog footer buttons and GC Console section titles used to be exceptions and are now sentence case.
@@ -704,7 +704,7 @@ Heading levels do not skip: window title (h1, Foundry), section bars h2, sub-sec
 
 ## 10. Audit of existing features
 
-The audit of 2026-11-23 listed 120 places where the system diverged from this guide. PR 63 fixed 82 of them. The 38 still open moved to [backlog.md](backlog.md) on 2026-11-24, where each keeps its old id with an `SG-` prefix (`G2` is `SG-G2`), beside the findings of the later reviews. **New divergences go in the backlog, not here.**
+The audit of 2026-11-23 listed 120 places where the system diverged from this guide. PR 63 fixed 82 of them; the remaining 38 were worked through under `SG-` IDs and are now closed and archived in [backlog-completed-2026-12-03.md](archive/backlog-completed-2026-12-03.md). **New divergences go in [GitHub issues](https://github.com/sachamm/foundry4spycraft2/issues), not here.**
 
 What stays in this section is what a contributor needs while working: what already complies (10.11), claims that were checked and dropped (10.12), decisions already made (10.13) and the shared pieces to reuse (10.14).
 

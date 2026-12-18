@@ -1,7 +1,7 @@
 # Completed backlog history
 
 This archive holds completed or withdrawn work and its verification evidence. Current
-unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
+unfinished work lives in [GitHub issues](https://github.com/sachamm/foundry4spycraft2/issues). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
 ## Backlog closeout, 2026-12-17

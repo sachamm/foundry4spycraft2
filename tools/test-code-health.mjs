@@ -1,5 +1,5 @@
 /**
- * Code-health ratchets (docs/backlog.md, code council rows). A count here may fall but never rise; when it falls,
+ * Code-health ratchets (code council rows, archived in docs/archive/backlog-completed-2026-12-03.md). A count here may fall but never rise; when it falls,
  * lower it in the same change.
  */
 import test from "node:test";

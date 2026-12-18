@@ -6,11 +6,10 @@ for the current integration owner, dependencies and handoffs.
 
 ## Find and claim an issue before editing
 
-1. Read [.github/BACKLOG_ISSUES.md](BACKLOG_ISSUES.md) and the machine-readable
-   [issue mapping](backlog-issues.json). Search open and closed GitHub issues for
-   the same remaining outcome. Reuse the matching issue; create one only when
-   no existing issue covers the authorized scope. Preserve original backlog IDs
-   and source links. A broad tracking issue is not closed by one smaller slice.
+1. Search open and closed GitHub issues for the same remaining outcome. Reuse
+   the matching issue; create one only when no existing issue covers the
+   authorized scope. Preserve any historical backlog IDs and source links when
+   referenced. A broad tracking issue is not closed by one smaller slice.
 2. Read the issue, comments, linked PRs and current ownership. If another chat
    owns the work, leave its claim/status intact and arrange an explicit handoff
    or separately scoped subissue. Continue independent authorized work where
@@ -91,10 +90,9 @@ stops editing before the incoming owner accepts. If no successor has accepted,
 make that explicit rather than silently leaving an abandoned active claim.
 Do not change another owner's status without the agreed handoff.
 
-GitHub issues are the current execution-status tracker. Original TODO/backlog
-files retain scope and historical evidence. Update their linked entry/index when
-an issue is resolved, preserving original IDs, immutable references and completed
-subwork. Do not create a second work/status list in code comments or another doc.
+GitHub issues are the single tracker for open work and execution status.
+Historical completion evidence lives in `docs/archive/`. Do not create a second
+work/status list in code comments or documentation.
 
 ## Review, integrate and close deliberately
 
