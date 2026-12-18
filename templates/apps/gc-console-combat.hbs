@@ -117,7 +117,8 @@
         <button type="button" data-action="groupInitiative" data-tooltip="{{@root.combat.initiativeTip}}" data-single="true">{{localize "SPYCRAFT.Console.OneRollForAllNPCsCount" count=@root.combat.npcWaiting}}</button>{{/if}}
         <button type="button" data-action="surprise">{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound2"}}</button>
         <button type="button" data-action="fluidEvent">{{localize "SPYCRAFT.Template.AppsGcConsole.FluidInitiativeEvent"}}</button>
-        <button type="button" data-action="jointAction" data-tooltip="{{localize 'SPYCRAFT.Console.JointActionHint'}}">{{localize "SPYCRAFT.Console.JointAction"}}</button></p>
+        <button type="button" data-action="jointAction" data-tooltip="{{localize 'SPYCRAFT.Console.JointActionHint'}}">{{localize "SPYCRAFT.Console.JointAction"}}</button>{{#if @root.scene.dramatic}}
+        <button type="button" data-action="doubleInitiative" data-tooltip="{{@root.tips.doubleInitiative}}">{{localize "SPYCRAFT.Template.AppsGcConsole.DoubleOpponentsInitiative"}}</button>{{/if}}</p>
     </details>
     {{/if}}
     {{else}}

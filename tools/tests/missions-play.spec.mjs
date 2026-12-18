@@ -137,6 +137,22 @@ test("Play at 480px: panel lines are 36px, the At stake heading 28px, and nothin
   expect(dramaticBtn.top).toBeGreaterThanOrEqual(conflictsBar.top - 0.5);
   expect(dramaticBtn.bottom).toBeLessThanOrEqual(conflictsBar.bottom + 0.5);
   await shot(page, "480");
+  // Dramatic state: Return to a standard scene + Start also fit cleanly in the Dramatic Conflicts banner at 480px.
+  await openView(page, playHtml(mission(), docks(), { dramatic: true }));
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  const dramaticBar = await box(page.locator('.gc-play-frame-conflicts details[data-section="conflicts"] > summary'));
+  const dramaticNote = await box(page.locator(".gc-play-frame-conflicts summary .gc-note"));
+  const dramaticOffBtn = await box(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="dramaticOff"]')
+  );
+  const dramaticStartBtn = await box(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="startConflict"]')
+  );
+  expect(dramaticNote.right).toBeLessThanOrEqual(dramaticOffBtn.left + 0.5);
+  expect(dramaticOffBtn.right).toBeLessThanOrEqual(dramaticStartBtn.left + 0.5);
+  expect(dramaticStartBtn.right).toBeLessThanOrEqual(dramaticBar.right + 0.5);
+  expect(dramaticOffBtn.top).toBeGreaterThanOrEqual(dramaticBar.top - 0.5);
+  expect(dramaticOffBtn.bottom).toBeLessThanOrEqual(dramaticBar.bottom + 0.5);
 });
 
 test("a long story scene, map and row name are cut; their buttons and choices stay whole", async ({ page }) => {
@@ -184,13 +200,29 @@ test("Play in the 300px sidebar tab: a row's choice sits under its name and stil
     expect(group.left).toBeGreaterThanOrEqual(line.left - 0.5);
   }
   await expect(page.locator('details[data-section="dice"]')).toHaveCount(0);
-  await expect(
+  const narrowFrame = await box(page.locator(".gc-play-frame-conflicts"));
+  const narrowDramaticOn = await box(
     page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="dramaticOn"]')
-  ).toBeVisible();
-  await expect(
+  );
+  const narrowStart = await box(
     page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="startConflict"]')
-  ).toBeVisible();
+  );
+  expect(narrowDramaticOn.left).toBeGreaterThanOrEqual(narrowFrame.left - 0.5);
+  expect(narrowDramaticOn.right).toBeLessThanOrEqual(narrowStart.left + 0.5);
+  expect(narrowStart.right).toBeLessThanOrEqual(narrowFrame.right + 0.5);
   await shot(page, "300");
+  await openView(page, playHtml(mission(), docks(), { dramatic: true }), { width: 300, narrow: true });
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  const narrowDramaticFrame = await box(page.locator(".gc-play-frame-conflicts"));
+  const narrowDramaticOff = await box(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="dramaticOff"]')
+  );
+  const narrowDramaticStart = await box(
+    page.locator('.gc-play-frame-conflicts .gc-section-banner-actions [data-action="startConflict"]')
+  );
+  expect(narrowDramaticOff.left).toBeGreaterThanOrEqual(narrowDramaticFrame.left - 0.5);
+  expect(narrowDramaticOff.right).toBeLessThanOrEqual(narrowDramaticStart.left + 0.5);
+  expect(narrowDramaticStart.right).toBeLessThanOrEqual(narrowDramaticFrame.right + 0.5);
 });
 
 test("open rolls kept from the old console: a closed summary after Combat, its action beside it, at 300px", async ({

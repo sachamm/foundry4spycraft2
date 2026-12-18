@@ -215,11 +215,8 @@ test("nothing in play, and Begin session's place", () => {
   let html = draw(none);
   assert.match(html, /No mission in play\. Sessions, checks and fights still work\./);
   assert.match(html, /data-action="shellView" data-view="campaign"/);
-  assert.equal(
-    html.match(/data-action="beginSession"/g)?.length ?? 0,
-    0,
-    "no Begin session button unless new session day"
-  );
+  assert.equal(html.match(/data-action="beginSession"/g)?.length, 1, "secondary Begin session stays available");
+  assert.doesNotMatch(html, /class="gc-primary" data-action="beginSession"/);
   assert.doesNotMatch(html, /data-section="dice"/);
   assert.match(html, /gc-play-frame-conflicts[\s\S]*data-action="dramaticOn"[\s\S]*data-action="startConflict"/);
   const dramatic = draw(none, { dramatic: true });
