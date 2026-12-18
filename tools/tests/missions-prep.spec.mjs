@@ -315,10 +315,11 @@ for (const [screen, height] of [
     for (const note of await readiness.locator("li").all()) expect(await fits(note)).toBe(true);
     // The story-scene list with its quick-add row ends where the plan says it does, give or take a note (6.3).
     const notes = await readiness.locator("li").count(),
-      add = await box(view(page).locator(".gc-prep-add"));
+      add = await box(view(page).locator(".gc-prep-add")),
+      widgets = await box(page.locator(".gc-top-widgets"));
     expect(add.height).toBe(36);
     expect(add.bottom - (await box(page.locator(".gc-console-body"))).top).toBeLessThanOrEqual(
-      606 + (notes - 2) * 36 + 8
+      606 + (notes - 2) * 36 + 8 + widgets.height + 4
     );
     expect(await fits(page.locator(".gc-console-body"))).toBe(true);
     // One filled button: the first Planned mission's Start, which names it.
@@ -585,25 +586,27 @@ test("quick-add: a title typed while the lead GC is slow to answer stays, and a 
 
 test("a row's menu makes it dramatic, moves it to the top and removes it; Undo puts it back", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } });
-  const menu = key => view(page).locator(`[data-row-menu][data-key="${key}"]`);
+  const menu = key => view(page).locator(`[data-row-menu][data-key="${key}"]`),
+    popup = page.locator('.gc-row-menu-list[role="menu"]'),
+    choices = popup.locator('[role="menuitem"]');
   await menu("c").focus();
   await page.keyboard.press("Enter");
   await expect(menu("c")).toHaveAttribute("aria-expanded", "true");
-  await expect(menu("c")).toBeFocused();
-  const choices = view(page).locator(".gc-prep-row-menu button");
+  await expect(popup).toBeVisible();
+  await expect(choices.first()).toBeFocused();
   await expect(choices).toHaveText(["Open", "Make dramatic", "Move to top", "Remove"]);
   for (const choice of await choices.all()) expect(await fits(choice)).toBe(true);
   await choices.nth(1).click();
   await expect(rows(page).nth(3).locator('[data-tag="dramatic"]')).toHaveText("dramatic");
-  await expect(view(page).locator(".gc-prep-row-menu")).toHaveCount(0);
+  await expect(popup).toHaveCount(0);
   await menu("c").click();
-  await view(page).locator('[data-action="sceneMoveTop"]').click();
+  await popup.locator('[data-menu-id="moveTop"]').click();
   await expect(rows(page).nth(1)).toContainText("1Train to Linz");
   await expect(rows(page).nth(2)).toContainText("2Embassy reception");
   // The first numbered row has no "Move to top"; a dramatic one offers "Make standard".
   await menu("c").click();
-  await expect(view(page).locator(".gc-prep-row-menu button")).toHaveText(["Open", "Make standard", "Remove"]);
-  await view(page).locator('[data-action="sceneRemove"]').click();
+  await expect(choices).toHaveText(["Open", "Make standard", "Remove"]);
+  await popup.locator('[data-menu-id="remove"]').click();
   await expect(rows(page)).toHaveCount(4);
   const removed = view(page).locator(".gc-prep-removed");
   await expect(removed).toContainText("Removed Train to Linz.");
@@ -649,9 +652,9 @@ test("Alt+Up and Alt+Down move a story scene among the numbered ones; the Intel 
   await page.keyboard.press("Alt+ArrowDown");
   await expect(rows(page).nth(2)).toContainText("2Train to Linz");
   expect(await ops(page)).toEqual(["moveStoryScene", "moveStoryScene", "moveStoryScene"]);
-  // The list is one Tab stop; Enter on a row opens it, Shift+F10 its menu.
+  // The list is one Tab stop; Enter on a row opens it, Shift+F10 its floating menu.
   await page.keyboard.press("Shift+F10");
-  await expect(view(page).locator(".gc-prep-row-menu button")).toHaveText([
+  await expect(page.locator('.gc-row-menu-list[role="menu"] [role="menuitem"]')).toHaveText([
     "Open",
     "Make dramatic",
     "Move to top",

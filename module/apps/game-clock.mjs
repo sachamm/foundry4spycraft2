@@ -85,6 +85,27 @@ export function clockLabel(time = now()) {
   return calendar.format(time + epoch, CLOCK_FORMATTER);
 }
 
+/** The date and clock time as separate clickable parts for the GC Console top bar. */
+export function clockParts(time = now()) {
+  const epoch = clockEpoch(),
+    calendar = game.time?.calendar;
+  if (epoch === null || !calendar || typeof calendar.timeToComponents !== "function") {
+    const e = elapsedClock(time);
+    return {
+      date: loc`Day ${e.day}`,
+      time: showSeconds() ? e.clock : `${pad(e.hour)}:${pad(e.minute)}`
+    };
+  }
+  const c = calendar.timeToComponents(time + epoch),
+    month = calendar.months?.values?.[c.month],
+    weekday = calendar.days?.values?.[c.dayOfWeek],
+    name = entry => (entry?.name ? game.i18n.localize(entry.name) : "");
+  return {
+    date: loc`${name(weekday)} ${c.dayOfMonth + 1} ${name(month)} ${c.year}`,
+    time: `${pad(c.hour)}:${pad(c.minute)}${showSeconds() ? `:${pad(c.second)}` : ""}`
+  };
+}
+
 const CLOCK_FORMATTER = "spycraft2Clock";
 /** Seconds only matter while combat rounds are moving the clock in 6-second steps. */
 const showSeconds = () => globalThis.game?.combat?.started === true;

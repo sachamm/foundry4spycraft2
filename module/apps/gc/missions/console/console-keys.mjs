@@ -67,6 +67,32 @@ const bindings = () => [
     locKey`Opens the GC Console on its Wrap-up view.`,
     [],
     () => (openView("wrapup"), true)
+  ],
+  [
+    "gcRequestCheck",
+    locKey`GC Console: Ask for a check`,
+    locKey`Opens the Ask for a check dialog from anywhere.`,
+    [{ key: "KeyK", modifiers: ["Alt"] }],
+    () => pressConsoleAction("requestCheck")
+  ],
+  [
+    "gcAdvanceRound",
+    locKey`GC Console: Advance clock 1 round`,
+    locKey`Advances the game clock by 1 combat round (6 seconds).`,
+    [{ key: "KeyR", modifiers: ["Alt"] }],
+    () => {
+      const app = consoleInUse();
+      if (!globalThis.game?.user?.isGM) return false;
+      app?.element?.querySelector?.('[data-action="shellClockStep"][data-seconds="6"]')?.click?.();
+      return true;
+    }
+  ],
+  [
+    "gcCloseOpenRolls",
+    locKey`GC Console: Close all open rolls`,
+    locKey`Closes and clears all open rolls in the GC Console.`,
+    [{ key: "KeyO", modifiers: ["Alt", "Shift"] }],
+    () => pressConsoleAction("closeAllOpenRolls")
   ]
 ];
 

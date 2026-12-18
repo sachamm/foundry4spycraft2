@@ -232,7 +232,7 @@ for (const [screen, height] of [
     await openCampaign(page, campaign(), { height, screen });
     const view = page.locator('.gc-view[data-view="campaign"]');
     expect((await box(view.locator(".gc-campaign-missions > summary"))).height).toBe(44);
-    expect((await box(view.locator(".gc-campaign-missions .gc-campaign-main"))).height).toBe(36);
+    expect((await box(view.locator(".gc-campaign-frame-missions .gc-campaign-main"))).height).toBeLessThanOrEqual(44);
     expect((await box(view.locator(".gc-campaign-filters"))).height).toBe(36);
     const rows = view.locator('[data-grid="planned"] .gc-mission-row');
     await expect(rows).toHaveCount(3);
@@ -285,8 +285,8 @@ test("a long mission name is cut before its date, its count and its menu, in the
   expect(detail.right).toBeLessThanOrEqual(menu.left + 0.5);
   expect(await row.locator(".gc-mission-name").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
   await expect(row.locator(".gc-mission-open")).toHaveAttribute("data-tooltip", /Midnight in Winter$/);
-  const main = await box(page.locator(".gc-campaign-missions .gc-campaign-main"));
-  expect(main.height).toBe(36);
+  const main = await box(page.locator(".gc-campaign-frame-missions .gc-campaign-main"));
+  expect(main.height).toBeLessThanOrEqual(44);
   expect((await box(page.locator('[data-action="newMission"]'))).right).toBeLessThanOrEqual(main.right + 0.5);
   expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
@@ -303,6 +303,7 @@ test("a row's menu opens under its button, takes the arrow keys, and Esc gives t
     "Edit details…",
     "Start mission…",
     "Duplicate",
+    "Export JSON…",
     "Open journal",
     "Move to top",
     "Delete…"

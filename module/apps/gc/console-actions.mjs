@@ -92,6 +92,54 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
 }
 let narrating = false;
 
+/** Close (resolve and clear) one open roll from the GC Console without blocking on confirmation dialogs. */
+export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
+  const message = messages.get?.(messageId) ?? [...messages].find(entry => entry.id === messageId);
+  if (!message) return false;
+  const check = message.flags?.spycraft2;
+  if (!check || check.resolved || check.superseded) return false;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  if (narrateReady(check, actor)) {
+    try {
+      if (await actor.finishCheck(message, { narrate: true })) return true;
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  await message.update({
+    "flags.spycraft2.resolved": true,
+    "flags.spycraft2.narrated": true,
+    "flags.spycraft2.closedBy": "gc"
+  });
+  return true;
+}
+
+/** Close every open roll listed in the GC Console in one step. */
+export async function closeAllOpenRolls(messages = game.messages ?? []) {
+  if (narrating) return 0;
+  narrating = true;
+  let closed = 0,
+    failed = 0;
+  try {
+    for (const row of openRolls(messages, { limit: Infinity })) {
+      try {
+        if (await closeOpenRoll(row.id, messages)) closed++;
+      } catch (error) {
+        console.error(error);
+        failed++;
+      }
+    }
+  } finally {
+    narrating = false;
+  }
+  if (closed) ui.notifications?.info?.(countNoun(closed, loc`Closed 1 open roll.`, loc`Closed ${closed} open rolls.`));
+  if (failed)
+    ui.notifications?.warn?.(
+      countNoun(failed, loc`1 open roll could not be closed.`, loc`${failed} open rolls could not be closed.`)
+    );
+  return closed;
+}
+
 /**
  * Bring an open roll's card into view. The chat log only holds its newest cards, so an older one opens in its own
  * window instead of doing nothing.
@@ -148,6 +196,8 @@ export const CONSOLE_ACTIONS = {
   showOpenRoll: (event, target) => showOpenRoll(target.dataset.messageId),
   // Every roll its player has marked done, and that asks nothing more, is narrated at once.
   narrateDoneRolls: () => narrateDoneRolls(),
+  closeOpenRoll: (event, target) => closeOpenRoll(target.dataset.messageId),
+  closeAllOpenRolls: () => closeAllOpenRolls(),
   nextTurn: () => {
     if (!game.combat?.started) return game.combat?.startCombat();
     return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn({ spycraft2Checked: true }) : null;

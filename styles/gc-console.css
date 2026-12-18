@@ -513,6 +513,40 @@
   background: var(--sc2-action-tint);
   border-color: var(--sc2-action);
 }
+/* Top combat controls (Begin/End combat, Add selected, Combat references, Surprise round) stay compact and legible. */
+.gc-console-body details.gc-section .controls.gc-combat-top-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gc-console-body details.gc-section .controls.gc-combat-top-tools > button {
+  width: auto;
+  flex: 1 1 auto;
+  justify-content: center;
+  text-align: center;
+}
+/* At wide window sizes, keep combat readable: Acting combatant and Initiative order sit in two structured columns,
+   and pre-fight lists cap their width instead of stretching names and counts apart. */
+@container (min-width: 680px) {
+  .gc-console-body .gc-combat-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .gc-console-body .gc-combat-grid .gc-acting {
+    margin-top: 0;
+  }
+  .gc-console-body .gc-combat-order {
+    max-width: 640px;
+  }
+  .gc-console-body .gc-turn-bar {
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+  .gc-console-body .gc-turn-bar button.gc-primary {
+    grid-column: auto;
+  }
+}
 /* Mission rows: the text, then its buttons on their own line, with Remove set apart. */
 .gc-console-body ul.gc-rows {
   padding: 0;

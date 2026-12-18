@@ -244,6 +244,7 @@ test("a row's menu follows its state", () => {
     "details",
     "start",
     "duplicate",
+    "export",
     "journal",
     "maps",
     "top",
@@ -254,6 +255,7 @@ test("a row's menu follows its state", () => {
     "details",
     "start",
     "duplicate",
+    "export",
     "journal",
     "delete"
   ]);
@@ -261,12 +263,27 @@ test("a row's menu follows its state", () => {
     "open",
     "details",
     "duplicate",
+    "export",
     "journal",
     "undoFile",
     "delete"
   ]);
-  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
-  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "filed", isSetting: true }), [
+    "open",
+    "details",
+    "duplicate",
+    "export",
+    "journal",
+    "delete"
+  ]);
+  assert.deepEqual(ids({ state: "active", isSetting: true }), [
+    "open",
+    "details",
+    "duplicate",
+    "export",
+    "journal",
+    "delete"
+  ]);
   assert.equal(deleteRefusal({ name: "Paper Moon", state: "planned" }), "");
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "filed", isSetting: true }), /still holds its Undo file/);
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "active", isSetting: true }), /is in play/);

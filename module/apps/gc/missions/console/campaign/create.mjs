@@ -12,6 +12,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordOf } from "../../access.mjs";
 import { duplicatePlan } from "../../copies.mjs";
+import { prepareMissionImport } from "../../export-import.mjs";
 import { missionState } from "../../record.mjs";
 import { newMissionRecord, newMissionRefusal, notesHTML, tidyMissionForm } from "./new-mission.mjs";
 import { deletedMissionsFolder, missionsRootFolder } from "./world.mjs";
@@ -186,4 +187,30 @@ export async function createMission(given, world, { maps = null } = {}) {
       ui.notifications?.warn(loc`${form.name} was made, but its maps folder was not. Pick one in Mission details.`);
   }
   return journal;
+}
+
+/**
+ * Import a mission from an exported JSON string or object, preserving its mission state and pages.
+ * @param {string|object} payload
+ * @param {object} world  `campaignWorld()`
+ * @returns {Promise<JournalEntry>}
+ */
+export async function importMission(payload, world) {
+  const prepared = prepareMissionImport(payload, {
+    missions: world?.missions ?? [],
+    newId,
+    noneOwnership: NONE()
+  });
+  const folder = await ensureMissionsFolder();
+  const Journal = foundry.documents.JournalEntry.implementation;
+  return Journal.create(
+    {
+      name: prepared.name,
+      folder: folder.id,
+      ownership: { default: NONE() },
+      flags: { [SYSTEM]: { [MISSION_FLAG]: prepared.record } },
+      pages: prepared.pages
+    },
+    { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
+  );
 }

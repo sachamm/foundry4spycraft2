@@ -1,5 +1,9 @@
-{{!-- Play, between fights (plan 6.6): the story scene panel, the main buttons, then today's Play tools. Every string
-     is prepared in play.mjs; the shell gives the tab panel and decides the one filled button. --}}
+{{!-- Play, between fights (plan 6.6): quick play actions, story scene panel, main buttons, then today's Play tools. --}}
+<p class="controls gc-play-checks">
+  <button type="button" data-action="requestCheck" data-tooltip="{{t.askHint}}" aria-keyshortcuts="Alt+K">{{t.ask}}</button>
+  <button type="button" data-action="directedCheck">{{t.directed}}</button>
+  <button type="button" data-action="addNpcToScene">{{t.addNpc}}</button>
+  <button type="button" data-action="recordInfraction" data-tooltip="{{t.recordInfractionHint}}">{{t.recordInfraction}}</button></p>
 {{#if inFight}}{{else if none}}
 <p class="gc-play-line gc-play-none"><span>{{none}}</span>
   <button type="button" data-action="shellView" data-view="campaign">{{t.goToCampaign}}</button></p>
@@ -69,35 +73,40 @@
 {{/if}}
 {{#unless inFight}}{{#if none}}{{#if beginSessionMain}}
 <p class="controls gc-play-main"><button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button></p>{{/if}}{{/if}}{{/unless}}
-<p class="controls gc-play-checks">
-  <button type="button" data-action="requestCheck" data-tooltip="{{t.askHint}}">{{t.ask}}</button>
-  <button type="button" data-action="directedCheck">{{t.directed}}</button>
-  <button type="button" data-action="addNpcToScene">{{t.addNpc}}</button></p>
 {{{combatHtml}}}{{{openRollsHtml}}}
+<div class="gc-section-frame">
 <details class="gc-section" data-section="dice"{{#if open.dice}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.dice}}</span><span class="gc-note">{{diceNote}}</span></summary>
   <p class="controls">
     <button type="button" data-action="spendDice"{{#if spendKeys}} aria-keyshortcuts="{{spendKeys}}"{{/if}}>{{t.spendDice}}</button>
     <button type="button" data-action="gcDice">{{t.adjustPool}}</button>{{#unless inFight}}{{#unless beginSessionMain}}
     <button type="button" data-action="beginSession">{{t.beginSession}}</button>{{/unless}}{{/unless}}{{#if dramatic}}
-    <button type="button" data-action="dramaticOff">{{t.dramaticOff}}</button>
-    <button type="button" data-action="doubleInitiative">{{t.doubleInitiative}}</button>{{else}}
-    <button type="button" data-action="dramaticOn">{{t.dramaticOn}}</button>{{/if}}</p>
+    <button type="button" data-action="doubleInitiative">{{t.doubleInitiative}}</button>{{/if}}</p>
 </details>
+<div class="controls gc-section-banner-actions" role="group" aria-label="{{t.dice}}">
+  {{#if dramatic}}<button type="button" data-action="dramaticOff">{{t.dramaticOff}}</button>{{else}}<button
+    type="button" data-action="dramaticOn">{{t.dramaticOn}}</button>{{/if}}
+</div>
+</div>
+<div class="gc-section-frame">
 <details class="gc-section" data-section="conflicts"{{#if open.conflicts}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.conflicts}}</span><span class="gc-note">{{conflictsNote}}</span></summary>
-  <p class="controls"><button type="button" data-action="startConflict">{{t.startConflict}}</button></p>
   {{#if conflicts.length}}<ul class="gc-rows">{{#each conflicts}}<li class="gc-row"><span class="gc-row-text">{{line}}</span>{{#if canAdvance}}
     <button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}" aria-label="{{advanceLabel}}">{{@root.t.nextStep}}</button>{{/if}}
-    <button type="button" class="sc2-action" data-action="manageConflict" data-id="{{id}}" aria-label="{{manageLabel}}">{{@root.t.manage}}</button></li>{{/each}}</ul>{{/if}}
+    <button type="button" class="sc2-action" data-action="manageConflict" data-id="{{id}}" aria-label="{{manageLabel}}">{{@root.t.manage}}</button></li>{{/each}}</ul>{{else}}
+  <ul class="gc-ghost-list" aria-hidden="true">
+    <li class="gc-ghost-row"><span class="gc-ghost-name">Chase · Rooftop pursuit</span><span class="gc-ghost-detail">Round 1 · Active</span></li>
+  </ul>{{/if}}
 </details>
+<div class="controls gc-section-banner-actions" role="group" aria-label="{{t.conflicts}}">
+  <button type="button" data-action="startConflict">{{t.startConflict}}</button>
+</div>
+</div>
 <details class="gc-section" data-section="clock"{{#if open.clock}} open{{/if}}>
-  <summary><span class="gc-section-title">{{clockTitle}}</span><span class="gc-note">{{clock.now}}</span></summary>{{#if quickstart}}
-  <p class="gc-play-line"><span class="gc-play-text">{{quickstart.line}}</span>
-    <a class="button" href="{{quickstart.href}}" target="_blank" rel="noopener">{{quickstart.button}}</a></p>{{/if}}
-  <p class="controls gc-clock-steps">{{#each clock.steps}}<button type="button" data-action="clockStep" data-seconds="{{seconds}}">{{label}}</button>{{/each}}
-    <button type="button" data-action="clockAdvance">{{clock.advance}}</button><button type="button" data-action="clockDate">{{clock.setDate}}</button>
-    <button type="button" data-action="clockOpen">{{clock.open}}</button></p>
+  <summary><span class="gc-section-title">{{clockTitle}}</span></summary>{{#if quickstart}}
+  <p class="gc-play-line gc-play-quickstart"><span class="gc-play-text">{{quickstart.line}}</span>
+    <a class="button" href="{{quickstart.href}}" target="_blank" rel="noopener">{{quickstart.button}}</a>
+    <button type="button" class="sc2-action" data-action="dismissQuickstart" data-tooltip="{{t.dismissQuickstartHint}}">{{t.dismiss}}</button></p>{{/if}}
   <p class="controls">
     <button type="button" data-action="securityDevice">{{t.securityDevice}}</button>
     <button type="button" data-action="hazards">{{t.hazards}}</button>

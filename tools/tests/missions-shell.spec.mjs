@@ -259,13 +259,14 @@ for (const [screen, height] of [
     await openShell(page, playing(), { height, screen });
     const body = await box(page.locator(".gc-console-body")),
       strip = await box(page.locator(".gc-strip")),
+      widgets = await box(page.locator(".gc-top-widgets")),
       tabs = await box(page.locator(".gc-tabs-row")),
       view = await box(page.locator(".gc-view"));
     expect(strip.height).toBe(46);
     expect(tabs.height).toBe(36);
-    // 6px of body padding, then strip + 4 + tabs + 4.
+    // 6px of body padding, then strip + 4 + top widgets + 4 + tabs + 4.
     expect(strip.top - body.top).toBe(6);
-    expect(view.top - strip.top).toBe(90);
+    expect(Math.round(view.top - strip.top)).toBe(Math.round(strip.height + 4 + widgets.height + 4 + tabs.height + 4));
     // The body fills the window under its 36px title bar: 716px at 752, with 12px of padding (704 usable).
     expect(body.height).toBe(height - 36);
     expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

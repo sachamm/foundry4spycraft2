@@ -19,6 +19,11 @@
 import { loc } from "../../../../i18n.mjs";
 import { refuse } from "../../../../error-notices.mjs";
 import { readSetting } from "../../../../settings.mjs";
+import { adjustGCDice, gcDiceStatus, manageGCDice } from "../../../../services/gc-dice.mjs";
+import { characterName } from "../../../../rules/token-numbers.mjs";
+import { advanceClock, clockParts, openGameClock, setClockDateDialog } from "../../../game-clock.mjs";
+import { spendGCDice } from "../../spend.mjs";
+import { getMission, teamActors } from "../../state.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
@@ -111,6 +116,31 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       },
       consoleWindow() {
         return game.spycraft2?.gc?.open?.({ window: true });
+      },
+      async shellDiceStep(event, target) {
+        const delta = Math.trunc(Number(target.dataset.delta) || 0);
+        if (!delta) return null;
+        try {
+          return await adjustGCDice(delta, delta > 0 ? loc`GC added 1 die` : loc`GC removed 1 die`);
+        } catch (error) {
+          return refuse(error.message);
+        }
+      },
+      shellDiceManage() {
+        const m = getMission();
+        return manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
+      },
+      shellSpendDice() {
+        return spendGCDice();
+      },
+      shellClockStep(event, target) {
+        return advanceClock(Number(target.dataset.seconds));
+      },
+      shellClockDate() {
+        return setClockDateDialog();
+      },
+      shellClockOpen() {
+        return openGameClock();
       }
     }
   };
@@ -183,7 +213,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       panels.push({ panel, ...(await this.#draw(panel, shell)) });
     }
     this._drawn = { view, data: drawn?.data ?? null, ok: !!drawn?.ok, panels };
-    const strip = shell.strip;
+    const strip = shell.strip,
+      dice = gcDiceStatus(),
+      agents = [...(globalThis.game?.actors ?? [])]
+        .filter(
+          actor => actor.type === "agent" && !actor.isToken && actor.system?.companionOf?.feat !== "Personal Lieutenant"
+        )
+        .map(actor => ({ id: actor.id, name: characterName(actor) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      clock = clockParts();
     return {
       ...(await super._prepareContext(options)),
       uid: this.id,
@@ -194,6 +232,24 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         missionId: shell.record?.missionId ?? "",
         missionLabel: strip.inPlay ? loc`${strip.mission}: open in Prep` : "",
         storySceneLabel: strip.storyScene ? loc`${strip.storyScene.title}${strip.storyScene.suffix}: go to Play` : ""
+      },
+      topWidgets: {
+        dice: {
+          current: !!dice.current,
+          value: dice.value ?? 0,
+          canSub: !!dice.current && (dice.value ?? 0) > 0,
+          canAdd: !!dice.current,
+          canSpend: !!dice.current && (dice.value ?? 0) > 0,
+          noSessionHint: loc`Begin a session before changing GC action dice`
+        },
+        agents,
+        clock,
+        clockSteps: [
+          { label: "R>", seconds: 6, tip: loc`Advance 1 round (6 seconds)` },
+          { label: "M>", seconds: 60, tip: loc`Advance 1 minute` },
+          { label: "H>", seconds: 3600, tip: loc`Advance 1 hour` },
+          { label: "D>", seconds: 86400, tip: loc`Advance 1 day` }
+        ]
       },
       tabs: SHELL_VIEWS.map(id => ({ id, label: title(id), selected: id === shell.view })),
       viewTitle: title(shell.view),
@@ -212,7 +268,19 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         findCloseHint: loc`Closes the search and shows the whole view again (Esc)`,
         findResults: loc`Found elsewhere`,
         window: loc`Open the console in its own window`,
-        windowHint: loc`Opens the GC Console as a window, so the chat log stays in the sidebar`
+        windowHint: loc`Opens the GC Console as a window, so the chat log stays in the sidebar`,
+        gcDiceLabel: loc`GC dice`,
+        subDieHint: loc`Remove 1 GC action die`,
+        addDieHint: loc`Add 1 GC action die`,
+        manageDiceHint: loc`Manage or set up GC action dice`,
+        spendDice: loc`Spend`,
+        spendDiceHint: loc`Spend GC action dice (Alt+D)`,
+        awardPlaceholder: loc`Award die…`,
+        awardHint: loc`Choose an agent to award 1 action die immediately (also adds 1 GC die)`,
+        editDateHint: loc`Click to set the game date and time`,
+        editTimeHint: loc`Click to set the game clock time`,
+        timers: loc`Timers`,
+        timersHint: loc`Open the game clock and timers window`
       }
     };
   }
@@ -232,6 +300,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     globalThis.game?.tooltip?.deactivate?.();
     this.#wireKeys(root);
     this.#wireFind(root);
+    this.#wireTopWidgets(root);
     const panel = root.querySelector(".gc-view");
     const drawn = this._drawn ?? {};
     // A block that could not be drawn has no markup of its own to wire.
@@ -443,6 +512,30 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     back?.focus?.({ preventScroll: true });
   }
 
+  /** Wire the instant Award die dropdown in the top widgets bar (awards 1 die immediately, no dialog). */
+  #wireTopWidgets(root) {
+    const select = root.querySelector('select[name="shellAwardDie"]');
+    if (!select || select.dataset.sc2Wired) return;
+    select.dataset.sc2Wired = "true";
+    select.addEventListener("change", async () => {
+      const actorId = select.value;
+      select.value = "";
+      if (!actorId) return;
+      const actor = globalThis.game?.actors?.get?.(actorId);
+      if (!actor?.awardActionDice) return refuse(loc`That agent is no longer available.`);
+      try {
+        const awarded = await actor.awardActionDice({ count: 1, reason: loc`GC award` });
+        if (awarded) {
+          const text = loc`Awarded 1 action die to ${characterName(actor)}.`;
+          globalThis.ui?.notifications?.info?.(text);
+          this.announce(text);
+        }
+      } catch (error) {
+        refuse(error.message);
+      }
+    });
+  }
+
   #wireFind(root) {
     const box = root.querySelector(".gc-find"),
       input = box?.querySelector("input");
@@ -641,6 +734,17 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     clearTimeout(this._positionTimer);
     this.#rememberPlacement();
     return super.close(options);
+  }
+
+  /** Enforce a readable minimum window size on the pop-out console. */
+  setPosition(position = {}) {
+    if (this.isPopout && position) {
+      const next = { ...position };
+      if (Number.isFinite(next.width)) next.width = Math.max(380, next.width);
+      if (Number.isFinite(next.height)) next.height = Math.max(440, next.height);
+      return super.setPosition(next);
+    }
+    return super.setPosition(position);
   }
 
   /** The window's place is kept as it moves, so a reload or a crash does not lose it. */

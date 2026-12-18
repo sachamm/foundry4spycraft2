@@ -28,8 +28,9 @@ import { registerMissionOp } from "../../ops.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { openStoryScene, refreshStorySceneEditors } from "./editor.mjs";
+import { openRowMenu } from "../campaign/row-menu.mjs";
 import { PLAN_OPS, plannedIds } from "./plan.mjs";
-import { prepMissionId, prepModel } from "./prep-view.mjs";
+import { prepMissionId, prepModel, storySceneRows } from "./prep-view.mjs";
 import { ROW_OPS, quickRowArgs } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
 import { wireValueButtons } from "../value-button.mjs";
@@ -212,10 +213,25 @@ const VIEW = {
       memory(app).menu = null;
       return prepHooks.editor?.({ app, missionId, sceneId: target.dataset.key, at: target.dataset.at || null });
     },
-    /** The row's menu opens under the row and closes on a second press. */
-    storySceneMenu(event, target, app) {
-      const kept = memory(app);
-      kept.menu = kept.menu === target.dataset.key ? null : target.dataset.key;
+    /** The row's menu floats from its button (shared with Campaign's row menus). */
+    async storySceneMenu(event, target, app) {
+      const id = target.dataset.key,
+        found = prepWorld(app.missionId);
+      const row = found?.record ? storySceneRows(found.record).find(entry => entry.id === id) : null;
+      if (!row) return;
+      const items = [{ id: "open", label: loc`Open` }];
+      if (row.canMakeDramatic) items.push({ id: "dramatic", label: loc`Make dramatic` });
+      if (row.canMakeStandard) items.push({ id: "standard", label: loc`Make standard` });
+      if (row.canMoveTop) items.push({ id: "moveTop", label: loc`Move to top` });
+      if (row.canRemove) items.push({ id: "remove", label: loc`Remove`, danger: true });
+      const choice = await openRowMenu(target, items, { label: row.menuLabel });
+      if (!choice) return;
+      if (choice === "open") return VIEW.actions.openStoryScene(event, target, app);
+      if (choice === "dramatic" || choice === "standard") {
+        return runPlanOp("updateStoryScene", { journalId: app.missionId, id, changes: { kind: choice } });
+      }
+      if (choice === "moveTop") return runPlanOp("moveStoryScene", { journalId: app.missionId, id, to: 0 });
+      if (choice === "remove") return VIEW.actions.sceneRemove(event, target, app);
     },
     async sceneKind(event, target, app) {
       memory(app).menu = null;

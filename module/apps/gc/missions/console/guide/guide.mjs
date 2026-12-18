@@ -170,6 +170,10 @@ export function registerMissionGuide() {
         await keepChoice({ closed: false });
         folds.clear();
         app.focusAfter?.(".gc-guide summary");
+      },
+      async dismissQuickstart(event, target, app) {
+        await keepChoice({ quickstartDismissed: true });
+        app.announce?.(loc`First session quickstart dismissed.`);
       }
     },
     onRender

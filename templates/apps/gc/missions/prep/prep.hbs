@@ -60,15 +60,7 @@
           class="gc-prep-title">{{title}}</span>{{#each tags}}<span class="tag" data-tag="{{id}}">{{text}}</span>{{/each}}{{#each facts}}<span
           class="gc-prep-fact{{#if lacking}} gc-prep-lacking{{/if}}">{{text}}</span>{{/each}}</button></div>
         <div role="gridcell"><button type="button" class="sc2-action" data-row-menu data-action="storySceneMenu" data-key="{{id}}"
-          aria-label="{{menuLabel}}" aria-expanded="{{#if menuOpen}}true{{else}}false{{/if}}">⋮</button></div>
-        {{#if menuOpen}}<div role="gridcell" class="controls gc-prep-row-menu">
-          <button type="button" data-action="openStoryScene" data-key="{{id}}" data-from="menu">{{@root.t.open}}</button>
-          {{#if canMakeDramatic}}<button type="button" data-action="sceneKind" data-key="{{id}}" data-kind="dramatic">{{@root.t.makeDramatic}}</button>{{/if}}
-          {{#if canMakeStandard}}<button type="button" data-action="sceneKind" data-key="{{id}}" data-kind="standard">{{@root.t.makeStandard}}</button>{{/if}}
-          {{#if canMoveTop}}<button type="button" data-action="sceneMoveTop" data-key="{{id}}">{{@root.t.moveTop}}</button>{{/if}}
-          {{#if canRemove}}<button type="button" class="gc-danger" data-action="sceneRemove" data-key="{{id}}">{{@root.t.remove}}</button>{{else}}<span
-            class="gc-note">{{@root.t.played}}</span>{{/if}}
-        </div>{{/if}}
+          aria-haspopup="menu" aria-label="{{menuLabel}}" data-tooltip="{{menuLabel}}">⋮</button></div>
       </div>{{/each}}
     </div>{{/if}}
     <p class="gc-quick-add gc-prep-add"><input type="text" name="prepNewStoryScene" maxlength="80" data-guide-target="quickAdd"

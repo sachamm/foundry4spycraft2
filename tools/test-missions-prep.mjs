@@ -880,14 +880,11 @@ test("Prep's other states: a banner, a held Readiness, an open row menu, a remov
     removed: { text: "Removed Train to Linz." },
     world: { unlistedMaps: [{ id: "m9", name: "Old mill" }] }
   });
-  context.scenes.rows[2].menuOpen = true;
   const html = render(context);
-  assert.equal(count(html, /gc-prep-row-menu/g), 1);
-  assert.match(html, /data-action="sceneKind" data-key="b" data-kind="standard"/);
-  assert.match(html, /data-action="sceneRemove" data-key="b"/);
+  assert.equal(count(html, /gc-prep-row-menu/g), 0);
   assert.match(
     html,
-    /data-action="storySceneMenu" data-key="b"\s+aria-label="More for 2\. The cipher room" aria-expanded="true"/
+    /data-action="storySceneMenu" data-key="b"\s+aria-haspopup="menu" aria-label="More for 2\. The cipher room"/
   );
   assert.match(
     html,

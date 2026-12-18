@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MISSION_EXPORT_FORMAT,
+  MISSION_EXPORT_VERSION,
+  buildMissionExport,
+  missionExportFilename,
+  prepareMissionImport
+} from "../module/apps/gc/missions/export-import.mjs";
+
+test("missionExportFilename produces clean slugged filenames", () => {
+  assert.equal(missionExportFilename("Cold Lantern"), "cold-lantern-mission.json");
+  assert.equal(missionExportFilename("  Op: #42 / Glass Wake! "), "op-42-glass-wake-mission.json");
+  assert.equal(missionExportFilename(""), "mission-mission.json");
+});
+
+test("buildMissionExport and prepareMissionImport round-trip full mission state and pages", () => {
+  const journal = {
+    id: "j1",
+    name: "Cold Lantern",
+    flags: {
+      spycraft2: {
+        mission: {
+          schema: 2,
+          name: "Cold Lantern",
+          code: "CL",
+          order: 1,
+          state: "planned",
+          caliber: 3,
+          storyScenes: {
+            intel: { id: "intel", kind: "intel", title: "Intel Phase", notesPageId: "p-brief" },
+            s1: { id: "s1", kind: "standard", title: "Docks", played: true, notesPageId: "p-docks" }
+          },
+          objectives: [{ key: "o1", name: "Steal ledger", grade: 3, done: true }],
+          infractions: [{ id: "inf1", reason: "Spotted by guard" }]
+        }
+      }
+    },
+    pages: [
+      { _id: "p-summary", name: "Summary", type: "spycraft2.missionSummary" },
+      { _id: "p-brief", name: "Briefing", type: "text", text: { content: "<p>Meet at midnight.</p>", format: 1 } },
+      { _id: "p-docks", name: "Docks notes", type: "text", text: { content: "<p>Foggy pier.</p>", format: 1 } }
+    ]
+  };
+  const liveActive = {
+    ...journal.flags.spycraft2.mission,
+    state: "active",
+    active: true,
+    scenesPlayed: 2
+  };
+  const exported = buildMissionExport(journal, { activeRecord: liveActive });
+  assert.equal(exported.format, MISSION_EXPORT_FORMAT);
+  assert.equal(exported.version, MISSION_EXPORT_VERSION);
+  assert.equal(exported.record.state, "active");
+  assert.equal(exported.record.scenesPlayed, 2);
+  assert.equal(exported.pages.length, 2);
+  assert.ok(!exported.pages.some(p => p.type === "spycraft2.missionSummary"));
+
+  let seq = 0;
+  const imported = prepareMissionImport(JSON.stringify(exported), {
+    missions: [{ code: "CL", order: 4 }],
+    newId: () => `fresh-${++seq}`,
+    noneOwnership: 0
+  });
+  assert.equal(imported.name, "Cold Lantern");
+  assert.equal(imported.record.state, "active");
+  assert.equal(imported.record.active, true);
+  assert.equal(imported.record.ended, false);
+  assert.equal(imported.record.scenesPlayed, 2);
+  assert.equal(imported.record.infractions.length, 1);
+  assert.notEqual(imported.record.code, "CL");
+  assert.equal(imported.record.order, 5);
+  assert.equal(imported.pages.length, 2);
+  assert.equal(imported.pages[0]._id, "fresh-1");
+  assert.equal(imported.record.storyScenes.intel.notesPageId, "fresh-1");
+  assert.equal(imported.record.storyScenes.s1.notesPageId, "fresh-2");
+});
+
+test("prepareMissionImport refuses invalid JSON or wrong format", () => {
+  assert.throws(() => prepareMissionImport("{not json"), /not valid JSON/i);
+  assert.throws(() => prepareMissionImport({ format: "other" }), /not an exported Spycraft/i);
+  assert.throws(() => prepareMissionImport({ format: MISSION_EXPORT_FORMAT }), /missing its mission data/i);
+});

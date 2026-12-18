@@ -146,7 +146,11 @@ export function missionMenu(row, { reorder = false, first = false, canUndoFile =
     { id: "details", label: loc`Edit details…` }
   ];
   if (row.state === "planned") items.push({ id: "start", label: loc`Start mission…` });
-  items.push({ id: "duplicate", label: loc`Duplicate` }, { id: "journal", label: loc`Open journal` });
+  items.push(
+    { id: "duplicate", label: loc`Duplicate` },
+    { id: "export", label: loc`Export JSON…` },
+    { id: "journal", label: loc`Open journal` }
+  );
   if (row.hasMapsFolder) items.push({ id: "maps", label: loc`Open maps folder` });
   if (row.state === "planned" && reorder && !first) items.push({ id: "top", label: loc`Move to top` });
   if (row.state === "filed" && row.isSetting && canUndoFile) items.push({ id: "undoFile", label: loc`Undo file` });
