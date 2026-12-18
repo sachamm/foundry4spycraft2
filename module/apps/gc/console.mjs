@@ -1,6 +1,4 @@
-import { requestSkillCheck } from "./request-check.mjs";
 import { signed } from "./ui.mjs";
-import { startDirectedCheck } from "../directed-checks.mjs";
 import { readSetting } from "../../settings.mjs";
 import { gcConsoleTips } from "../../rules/surface-tips.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -8,7 +6,7 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { installToolSearch } from "../tool-search.mjs";
 import { installResolutionGuide } from "../resolution-guide.mjs";
 /** The GC Console: sidebar tools for the mission record, scene and action dice, combat, Dramatic Conflicts and reference tables. */
-import { gcDiceStatus, initializeGCDice, manageGCDice } from "../../services/gc-dice.mjs";
+import { gcDiceStatus, initializeGCDice } from "../../services/gc-dice.mjs";
 import { antagonistReward, threatLevel, threatBonusActionDice, missionStanding } from "../../rules/gc/mission.mjs";
 import { campaignQuality } from "../../rules/gc/campaign.mjs";
 import { campaignRuleLines } from "../../rules/campaign-rules.mjs";
@@ -30,16 +28,13 @@ import { todayWrite } from "./missions/today-writes.mjs";
 import { teamTriumph } from "./mission-defaults.mjs";
 import * as mission from "./mission.mjs";
 import * as spend from "./spend.mjs";
-import * as combat from "./combat.mjs";
-import { weaponErrorState } from "../../rules/weapon-use.mjs";
-import { clearWeaponError } from "../ammunition-use.mjs";
 import * as conflicts from "./conflicts.mjs";
 import * as organizations from "./organizations.mjs";
-import * as tables from "./tables.mjs";
 import { addNpcToScene } from "./add-npc.mjs";
 import * as turn from "./console-turn.mjs";
-import { missionsNextEnabled } from "./missions/gate.mjs";
 import { MissionsConsole } from "./missions/console/shell.mjs";
+import { registerConsoleFact } from "./missions/console/registry.mjs";
+import { CONSOLE_ACTIONS, GC_TOOL_DRAG, hotbarTool } from "./console-actions.mjs";
 import {
   VIEWS,
   VIEW_SECTIONS,
@@ -56,25 +51,15 @@ import {
   qualityHandling,
   searchOtherViews
 } from "./console-view.mjs";
-import { npcDamageSaveWithUndo } from "./npc-play.mjs";
-import { withUndo } from "../undo.mjs";
-import { openGlossary, termMeans } from "../glossary.mjs";
-import { pressActorCard, shortcutLabel } from "../keybindings.mjs";
+import { termMeans } from "../glossary.mjs";
+import { shortcutLabel } from "../keybindings.mjs";
 import { combatantName } from "../token-labels.mjs";
-import {
-  advanceClock,
-  advanceClockDialog,
-  clockLabel,
-  clockSteps,
-  openGameClock,
-  setClockDateDialog
-} from "../game-clock.mjs";
+import { clockLabel, clockSteps } from "../game-clock.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
-import { narratedCard, narrateReady, openRolls } from "../../rules/narration.mjs";
-import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { narratedCard, openRolls } from "../../rules/narration.mjs";
 
 let lastCardFeedback = null;
 const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
@@ -134,32 +119,6 @@ const guard = work => {
   };
 };
 
-/** What an Undo note calls a turn-action step. */
-const stepLabel = (kind, name) =>
-  kind === "half"
-    ? loc`Half action spent: ${name}`
-    : kind === "full"
-      ? loc`Full action spent: ${name}`
-      : loc`Actions given back: ${name}`;
-
-/**
- * The combatant an acting-block button was drawn for, while it is still the one acting. When the turn has moved on
- * (another GC, a player's Delay, a shortcut), nothing is done and the GC is told: returns false.
- */
-function actingCombatant(target) {
-  const wanted = target?.dataset?.combatant,
-    now = combat.actingCombatantFor(game.combat);
-  if (!now) {
-    ui.notifications.warn(loc`No combatant is acting now; nothing was done.`);
-    return false;
-  }
-  if (wanted && now.id !== wanted) {
-    ui.notifications.warn(loc`The turn has moved to ${combatantName(now)}; nothing was done.`);
-    return false;
-  }
-  return now;
-}
-
 /** A combatant the NPC Initiative buttons roll for: an NPC no player owns, still in the fight, with no Count yet. */
 const npcWithoutCount = c =>
   !Number.isFinite(c.initiative) && c.actor?.type === "npc" && !c.hasPlayerOwner && !c.isDefeated;
@@ -187,39 +146,6 @@ const QUALITY_HANDLING = {
   partly: () => loc`partly by hand`,
   hand: () => loc`by hand`
 };
-
-export const GC_TOOL_DRAG = "spycraft2.gcTool";
-/** Whether a console button works from its action alone: one that names a combatant, a row, a view or a field does not. */
-export function hotbarTool(button) {
-  const data = Object.keys(button?.dataset ?? {}).filter(
-    key => !["action", "tooltip", "tooltipDirection"].includes(key)
-  );
-  // A button that reads a field beside it (the quick Add) has nothing to read from the hotbar.
-  if (button?.closest?.(".gc-quick-add")) return false;
-  return (
-    !!button?.dataset?.action &&
-    data.every(key => /^sc2|^search/.test(key)) &&
-    !button.disabled &&
-    button.getAttribute?.("aria-disabled") !== "true"
-  );
-}
-
-/**
- * Run one of the console's tools by its action name, as a hotbar macro does: `game.spycraft2.gc.run("spendDice")`.
- * Only tools that need no row or combatant can run this way.
- */
-export async function runConsoleTool(action) {
-  if (!game.user?.isGM) return refuse(loc`The GC Console is for the Game Control.`);
-  const handler = GCConsole.DEFAULT_OPTIONS.actions[action];
-  if (typeof handler !== "function") return refuse(loc`The GC Console has no tool called ${action}.`);
-  const target = globalThis.document?.createElement?.("button") ?? {
-    dataset: {},
-    setAttribute() {},
-    removeAttribute() {}
-  };
-  target.dataset.action = action;
-  return handler.call(ui.gc, { detail: 1 }, target);
-}
 
 export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
   static tabName = "gc";
@@ -287,15 +213,6 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         if (!added) giveBack();
       }),
       addAntagonist: guard(() => mission.addAntagonist()),
-      addNpcToScene: guard(() => addNpcToScene()),
-      requestCheck: guard(() => requestSkillCheck()),
-      directedCheck: guard(() => startDirectedCheck()),
-      // The turn controls also live here, so running NPC turns does not mean flipping to the Combat tab.
-      previousTurn: guard(() => combat.stepBackTurn(game.combat)),
-      nextTurn: guard(() => {
-        if (!game.combat?.started) return game.combat?.startCombat();
-        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn({ spycraft2Checked: true }) : null;
-      }),
       consoleWindow: guard(() => openGCConsole({ window: true })),
       addComplication: guard(() => mission.addComplication()),
       editObjective: guard((event, target) => mission.editObjective(target.dataset.key)),
@@ -312,10 +229,6 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       seasonQualities: guard(() => mission.editSeasonQualities()),
       caliberIncrease: guard(() => spend.recordCaliberIncrease(getMission().caliber + 1)),
       sceneAdvance: guard(() => mission.correctSceneCount()),
-      gcDice: guard(() => {
-        const m = getMission();
-        return manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
-      }),
       beginSession: guard(async () => {
         if (!(await mission.beginSession())) return;
         const dice = gcDiceStatus();
@@ -344,154 +257,14 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         });
         ui.notifications.info(loc`GC action dice reset to ${pool.value} for Caliber ${m.caliber}.`);
       }),
-      spendDice: guard(() => spend.spendGCDice()),
-      actingSpendDice: guard((event, target) => {
-        const acting = actingCombatant(target);
-        if (acting === false) return null;
-        return spend.spendGCDice({ preferActor: acting?.actor ?? null });
-      }),
-      dramaticOn: guard(async () => {
-        if (await spend.startDramaticScene(game.combat))
-          ui.notifications.info(loc`This scene is now dramatic. The details are in chat.`);
-      }),
-      dramaticOff: guard(async () => {
-        if (await spend.setDramaticScene(false)) ui.notifications.info(loc`This scene is back to standard.`);
-      }),
-      doubleInitiative: guard(() => spend.doubleOpponentInitiative()),
-      fluidEvent: guard(() => combat.fluidEventDialog()),
-      jointAction: guard(() => combat.jointActionDialog()),
-      groupInitiative: guard((event, target) =>
-        combat.rollGroupInitiative(game.combat, { single: target.dataset.single === "true" })
-      ),
-      surprise: guard(() => combat.surpriseRoundDialog()),
-      fightAddSelected: guard(() => combat.addSelectedToFight()),
       openControls: guard(() => {
         const Controls = foundry.applications?.sidebar?.apps?.ControlsConfig;
         return Controls
           ? new Controls().render({ force: true })
           : refuse(loc`Open Configure Controls from Game Settings.`);
       }),
-      fightEnd: guard(() => combat.endFight(undefined, { waitingDamage: turn.waitingDamageInFight })),
-      combatReference: guard(() => combat.combatReferenceDialog()),
-      // A readied action goes off on somebody else's turn, so its button sits with the order, not the acting block.
-      triggerReadied: guard(async function (event, target) {
-        const readied = game.combat?.combatants?.get(target.dataset.id);
-        if (!readied?.flags?.spycraft2?.readied) return null;
-        const result = await withUndo([readied.actor], loc`Readied action triggered: ${combatantName(readied)}`, () =>
-          combat.triggerReadied(readied)
-        );
-        // The readied character acts now: the map, the Console and (for the GC's own characters) the sheet turn to it.
-        if (result) {
-          if (this) this._focusRow = readied.id;
-        }
-        return result;
-      }),
-      openCombatant: guard((event, target) =>
-        turn.openCombatant(game.combat, target.dataset.id, { sheet: target.dataset.sheet === "true" || event.shiftKey })
-      ),
-      // Each acting button carries the combatant it was drawn for; a turn that has moved since is not acted on.
-      actingAttack: guard((event, target) => {
-        const acting = actingCombatant(target);
-        return acting && turn.attackWith(acting.actor, target.dataset.id, event, acting);
-      }),
-      // A weapon's jam or drop is cleared from the console: the recovery's action is spent from the turn first.
-      actingClearError: guard(async (event, target) => {
-        const acting = actingCombatant(target);
-        const item = acting?.actor?.items?.get?.(target.dataset.id);
-        const state = weaponErrorState(item?.system);
-        if (!item || !state?.recovery) return null;
-        // Checked before anything is spent, so a recovery the turn cannot pay for leaves the turn and weapon as they were.
-        const out = turn.recoveryUnaffordable(
-          state.cost,
-          combat.triggeredReadied(acting) ? 1 : combat.halfActionsLeft(acting),
-          state.recovery
-        );
-        if (out) return refuse(out);
-        if (!state.cost) return clearWeaponError(item);
-        // The action and the weapon change are one step, undone together.
-        return withUndo([acting.actor, item], loc`${state.recovery}: ${item.name}`, async () => {
-          // Another client may have changed the weapon while the action was spent: a different state is not cleared.
-          if (weaponErrorState(item.system)?.label !== state.label)
-            return refuse(loc`The weapon's state changed. Review its row and try again.`);
-          if (!(await combat.spendTurnAction(acting, state.cost))) return null;
-          if (weaponErrorState(item.system)?.label !== state.label)
-            return refuse(loc`The weapon's state changed. Review its row and try again.`);
-          await item.update({ "system.errorState": "", "system.errorStateByRoll": "" });
-          return state;
-        });
-      }),
-      actingSpend: guard(async (event, target) => {
-        const acting = actingCombatant(target);
-        if (!acting) return null;
-        const kind = target.dataset.kind;
-        const result = await withUndo([acting.actor], stepLabel(kind, combatantName(acting)), () =>
-          combat.spendTurnAction(acting, kind)
-        );
-        if (result && target.dataset.kind === "reset")
-          ui.notifications.info(loc`${combatantName(acting)} has this turn's actions back.`);
-        return result;
-      }),
-      actingDamageSave: guard((event, target) => {
-        const acting = actingCombatant(target);
-        return acting && npcDamageSaveWithUndo(acting.actor);
-      }),
-      actingClearCondition: guard((event, target) => {
-        const acting = actingCombatant(target),
-          id = target.dataset.condition,
-          actor = acting?.actor;
-        if (!actor || !id || !actor.statuses?.has(id)) return null;
-        const name = target.dataset.name || id;
-        return withUndo([actor], loc`Remove ${name}: ${combatantName(acting)}`, () =>
-          setConditionStatus(actor, id, false, { label: name })
-        );
-      }),
-      actingDelay: guard((event, target) => {
-        const acting = actingCombatant(target);
-        return (
-          acting &&
-          withUndo([acting.actor], loc`Delay: ${combatantName(acting)}`, () => combat.delayCombatant(acting), {
-            combatTurn: { combat: acting.parent?.id, combatant: acting.id, round: acting.parent?.round }
-          })
-        );
-      }),
-      actingReady: guard((event, target) => {
-        const acting = actingCombatant(target);
-        return (
-          acting &&
-          withUndo([acting.actor], loc`Ready an action: ${combatantName(acting)}`, () => combat.readyCombatant(acting))
-        );
-      }),
-      actingOutcome: guard((event, target) => {
-        const acting = actingCombatant(target);
-        return acting && turn.actingOutcome(acting.actor, target.dataset.step);
-      }),
-      cardNextStep: guard((event, target) => {
-        const acting = actingCombatant(target);
-        if (!acting) return null;
-        // The button names a damage card waiting to be applied: that card is pressed, even when a later card of the
-        // same turn (a burst's next hit) is the newest.
-        const waiting = turn.pendingDamageCard?.(acting)?.card;
-        if (waiting) {
-          const button = [...document.querySelectorAll(`[data-message-id="${CSS.escape(waiting.id)}"]`)]
-            .flatMap(node => [...node.querySelectorAll("button.sc2-primary-action[data-roll-control]")])
-            .find(candidate => !candidate.disabled);
-          if (button) {
-            button.closest("[data-message-id]")?.scrollIntoView?.({ block: "nearest" });
-            button.click();
-            return true;
-          }
-        }
-        return pressActorCard(acting, "button.sc2-primary-action[data-roll-control]");
-      }),
-      mobAttack: guard((event, target) => turn.mobAttackDialog(game.combat, target.dataset.key)),
-      // An open roll's card is brought into view in the chat log.
-      showOpenRoll: guard((event, target) => showOpenRoll(target.dataset.messageId)),
-      // Every roll its player has marked done, and that asks nothing more, is narrated at once.
-      narrateDoneRolls: guard(() => narrateDoneRolls()),
-      openGlossary: guard(() => openGlossary()),
       openSystemSettings: guard(() => game.settings.sheet?.render?.(true)),
       consoleView: guard((event, target) => rememberView(target.dataset.view, viewState())),
-      startConflict: guard(() => conflicts.startConflictDialog()),
       addOrganization: guard(() => organizations.editOrganization()),
       editOrganization: guard((event, target) => organizations.editOrganization(target.dataset.id)),
       organizationCard: guard((event, target) => organizations.organizationCard(target.dataset.id)),
@@ -500,17 +273,15 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       unlinkOrganizationNpc: guard((event, target) =>
         organizations.unlinkOrganizationNpc(target.dataset.id, target.dataset.uuid)
       ),
-      advanceConflict: guard((event, target) => conflicts.advanceConflict(target.dataset.id)),
-      manageConflict: guard((event, target) => conflicts.manageConflict(target.dataset.id)),
-      clockStep: guard((event, target) => advanceClock(Number(target.dataset.seconds))),
-      clockAdvance: guard(() => advanceClockDialog()),
-      clockDate: guard(() => setClockDateDialog()),
-      clockOpen: guard(() => openGameClock()),
-      securityDevice: guard(() => tables.securityDeviceDialog()),
-      hazards: guard(() => tables.hazardLookupDialog()),
-      events: guard(() => tables.eventReferenceDialog()),
-      possessions: guard(() => tables.randomPossessionsDialog()),
-      npcKnowledge: guard(() => tables.npcKnowledgeDialog())
+      // The tools the new console keeps (console-actions.mjs), run here through the same guard.
+      ...Object.fromEntries(
+        Object.entries(CONSOLE_ACTIONS).map(([name, handler]) => [
+          name,
+          guard(function (event, target) {
+            return handler(event, target, this);
+          })
+        ])
+      )
     }
   };
 
@@ -1325,62 +1096,29 @@ function refreshSoon() {
 const inFight = actor =>
   !!actor && [...(game.combat?.combatants ?? [])].some(combatant => combatant.actor?.uuid === actor.uuid);
 
-/** Narrate every open roll whose player has marked it done and that asks nothing more of the GC. */
-export async function narrateDoneRolls(messages = game.messages ?? []) {
-  // A second press while the first is still writing would narrate the same cards twice.
-  if (narrating) return 0;
-  narrating = true;
-  let narrated = 0,
-    failed = 0;
-  try {
-    for (const row of openRolls(messages, { limit: Infinity }).filter(entry => entry.ready)) {
-      const message = messages.get?.(row.id) ?? [...messages].find(entry => entry.id === row.id);
-      // An earlier narration takes a moment; a player may have taken back the mark or asked for a spend meanwhile.
-      const actor = globalThis.fromUuidSync?.(message?.flags?.spycraft2?.actorUuid);
-      if (!narrateReady(message?.flags?.spycraft2, actor)) continue;
-      try {
-        if (await actor.finishCheck(message, { narrate: true })) narrated++;
-        else failed++;
-      } catch (error) {
-        console.error(error);
-        failed++;
-      }
-    }
-  } finally {
-    narrating = false;
-  }
-  if (narrated) ui.notifications?.info?.(countNoun(narrated, loc`Narrated 1 roll.`, loc`Narrated ${narrated} rolls.`));
-  if (failed)
-    ui.notifications?.warn?.(
-      countNoun(
-        failed,
-        loc`1 roll could not be narrated; open its card.`,
-        loc`${failed} rolls could not be narrated; open their cards.`
-      )
-    );
-  return narrated;
-}
-let narrating = false;
 const OPEN_ROLL_ROWS = 12;
 
 /**
- * Bring an open roll's card into view. The chat log only holds its newest cards, so an older one opens in its own
- * window instead of doing nothing.
+ * What the console says to a screen reader, once each time it changes (the shell's fact `liveLine`): whose turn it is,
+ * or before the fight begins who still has to roll Initiative, and the player requests waiting.
  */
-export async function showOpenRoll(messageId) {
-  const message = game.messages?.get?.(messageId);
-  if (!message) return false;
-  const sidebar = globalThis.ui?.sidebar;
-  if (sidebar?.expanded === false) sidebar.toggleExpanded?.(true);
-  sidebar?.changeTab?.("chat", "primary");
-  const card = globalThis.document?.querySelector?.(`#chat [data-message-id="${CSS.escape(message.id)}"]`);
-  // A chat search hides the log, so a card that is there but not shown opens in its own window too.
-  if (card && card.checkVisibility?.() !== false && card.offsetParent !== null) {
-    card.scrollIntoView?.({ block: "nearest" });
-    return true;
-  }
-  await new foundry.applications.sidebar.apps.ChatPopout({ message }).render({ force: true });
-  return true;
+export function liveLine(fight = game.combat, requests = 0) {
+  const waiting =
+    fight && !fight.started ? fight.turns.filter(c => !Number.isFinite(c.initiative) && !c.isDefeated) : [];
+  const turnLine = !fight
+    ? ""
+    : fight.started
+      ? fight.combatant
+        ? loc`Round ${fight.round}: ${combatantName(fight.combatant)}'s turn.`
+        : ""
+      : waiting.length
+        ? loc`Still to roll Initiative: ${waiting.map(c => c.name).join(", ")}.`
+        : fight.turns?.length
+          ? loc`Every combatant has an Initiative Count.`
+          : "";
+  const asking =
+    requests === 1 ? loc`1 player request waiting.` : requests ? loc`${requests} player requests waiting.` : "";
+  return [turnLine, asking].filter(Boolean).join(" ");
 }
 
 /** Register before Foundry constructs its sidebar applications. */
@@ -1464,8 +1202,10 @@ export function registerGCConsoleTab() {
     clearTimeout(app._positionTimer);
     rememberPlacement(app);
   });
-  // The redesigned console takes the tab and the Alt+G window only while the hidden missionsNext switch is on.
-  CONFIG.ui.gc = missionsNextEnabled() ? MissionsConsole : GCConsole;
+  // The redesigned console (missions/console/shell.mjs) is the sidebar tab and the Alt+G window; the old window
+  // class above is no longer reached and goes in the next step of the switch-over (#491).
+  CONFIG.ui.gc = MissionsConsole;
+  registerConsoleFact("liveLine", () => liveLine(game.combat, game.user?.isGM ? pendingRequests() : 0));
   const Sidebar = CONFIG.ui.sidebar;
   const tabs = Object.entries(Sidebar.TABS).filter(([name]) => name !== "gc");
   // Beside the tracker it works with, so Chat keeps its usual place at the front.

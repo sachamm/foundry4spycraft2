@@ -26,7 +26,7 @@
  *
  * `registerConsoleFact(name, read)`: a fact the one filled button depends on that another workstream owns. Names
  * read by the shell: `guide` (`{ shown, nextStep }`), `anyStarted`, `standingUnpaid`, `missions`
- * (`[{ id, name, state, order }]`).
+ * (`[{ id, name, state, order }]`), `liveLine` (the line said to a screen reader when it changes; `console.mjs`).
  */
 
 export const SHELL_VIEWS = ["campaign", "prep", "play", "wrapup"];

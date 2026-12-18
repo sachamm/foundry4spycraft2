@@ -8,12 +8,15 @@
  * shell only runs while `spycraft2.missionsNext` is on.
  *
  * The tools under the panel (checks, the Combat section, GC dice, Dramatic Conflicts, the clock and the reference
- * tables) are today's: their handlers and the Combat section's template come from the old console unchanged, so a
- * fight runs exactly as it does today (6.8).
+ * tables) are the ones the console kept from before the switch-over: their handlers are `console-actions.mjs`, and the
+ * Combat section's template and figures are the old console's, so a fight runs as it did (6.8).
  */
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
-import { GCConsole, consoleContext } from "../../../console.mjs";
+import { consoleContext } from "../../../console.mjs";
+import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
+import { addNpcToScene } from "../../../add-npc.mjs";
+import { installResolutionGuide } from "../../../../resolution-guide.mjs";
 import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar } from "../../../console-view.mjs";
 import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
@@ -37,7 +40,7 @@ import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { HAPPENED_HINTS } from "./play-view.mjs";
-import { allAtStake, playPanel } from "./play-view.mjs";
+import { allAtStake, openRollsFold, playPanel } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -48,63 +51,40 @@ const loadTemplates = paths => (foundry.applications.handlebars?.loadTemplates ?
 const QUICKSTART = "https://github.com/sachamm/foundry4spycraft2/blob/main/docs/gc-quickstart.md";
 const word = key => game.i18n.localize(key);
 
-/** Today's console tools the Play view and a fight keep, by their action names (handlers in `../../../console.mjs`). */
-const TODAY = [
-  "requestCheck",
-  "directedCheck",
-  "addNpcToScene",
-  "spendDice",
-  "gcDice",
-  "dramaticOn",
-  "dramaticOff",
-  "doubleInitiative",
-  "startConflict",
-  "advanceConflict",
-  "manageConflict",
-  "clockStep",
-  "clockAdvance",
-  "clockDate",
-  "clockOpen",
-  "securityDevice",
-  "hazards",
-  "events",
-  "possessions",
-  "npcKnowledge",
-  "combatReference",
-  "openGlossary",
-  "showOpenRoll",
-  "narrateDoneRolls",
-  // The Combat section and a running fight.
-  "nextTurn",
-  "previousTurn",
-  "groupInitiative",
-  "surprise",
-  "fightAddSelected",
-  "fightEnd",
-  "fluidEvent",
-  "jointAction",
-  "mobAttack",
-  "openCombatant",
-  "triggerReadied",
-  "cardNextStep",
-  "actingAttack",
-  "actingClearCondition",
-  "actingClearError",
-  "actingDamageSave",
-  "actingDelay",
-  "actingOutcome",
-  "actingReady",
-  "actingSpend",
-  "actingSpendDice"
-];
-function todaysActions() {
-  const known = GCConsole.DEFAULT_OPTIONS.actions ?? {};
-  return Object.fromEntries(
-    TODAY.filter(name => typeof known[name] === "function").map(name => [
-      name,
-      (event, target, app) => known[name].call(app, event, target)
-    ])
-  );
+/**
+ * An NPC dragged from the Actors directory or a compendium onto Play or the fight opens Add NPC to scene with that NPC
+ * chosen, which also lists it on the mission; nothing happens unasked. Wired once per drawn element.
+ */
+function wireNpcDrop(element) {
+  if (!element || element.dataset.sc2NpcDrop) return;
+  element.dataset.sc2NpcDrop = "true";
+  element.addEventListener("dragover", event => {
+    if ([...(event.dataTransfer?.types ?? [])].includes("text/plain")) event.preventDefault();
+  });
+  element.addEventListener("drop", async event => {
+    let data;
+    try {
+      data = JSON.parse(event.dataTransfer?.getData("text/plain") || "null");
+    } catch {
+      return;
+    }
+    if (data?.type !== "Actor" || !data.uuid) return;
+    event.preventDefault();
+    const actor = await fromUuid(data.uuid);
+    if (actor?.type !== "npc") return refuse(loc`Only an NPC can be dropped on the GC Console.`);
+    try {
+      await addNpcToScene({ uuid: actor.uuid });
+    } catch (error) {
+      refuse(error.message);
+    }
+  });
+}
+
+/** A row lit on the map stays lit until the pointer leaves it; a redraw takes the row away first. */
+let hovered = null;
+function clearHover() {
+  if (hovered) hoverCombatant(game.combat, hovered, false);
+  hovered = null;
 }
 
 /** The story scene being played, with the record it belongs to. */
@@ -275,6 +255,24 @@ async function combatSection(today) {
   });
 }
 
+/**
+ * The rolls the GC has not narrated yet, as one closed summary with the count, drawn only while a roll is open (plan
+ * 6.6 leaves Play 8px spare between fights, so never an open list). Its Narrate done rolls sits beside the summary.
+ */
+async function openRollsSection(today) {
+  const rolls = today.openRolls;
+  const fold = openRollsFold(rolls?.total ?? 0, openSections().openRolls);
+  if (fold.reset) setSection("openRolls", false);
+  if (!rolls?.total) return "";
+  return renderTemplate(`${TEMPLATES}/open-rolls.hbs`, {
+    title: loc`Open rolls`,
+    rows: rolls.rows,
+    total: rolls.total,
+    ready: rolls.ready,
+    open: fold.open
+  });
+}
+
 async function prepare(shell) {
   const { record, sceneState, scene } = playing(shell);
   const today = consoleContext();
@@ -307,6 +305,8 @@ async function prepare(shell) {
     t: labels(),
     // A fight's own block is the shell's panel; between fights the Combat section sits here, as today.
     combatHtml: shell.fight ? "" : await combatSection(today),
+    // Rolls not narrated yet (kept from the old console): after Combat here, after the turn order in a fight.
+    openRollsHtml: shell.fight ? "" : await openRollsSection(today),
     diceNote: today.dice?.current ? String(today.dice.value) : loc`no session yet`,
     spendKeys: today.shortcuts?.spendDice ?? "",
     dramatic: !!today.scene?.dramatic,
@@ -331,11 +331,11 @@ async function prepare(shell) {
 }
 
 /**
- * Which of Play's own sections (GC dice, conflicts, clock) the GC left open: kept per client in today's console
+ * Which of Play's own sections (GC dice, conflicts, clock, open rolls) the GC left open: kept per client in today's console
  * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
  */
 const SECTIONS_SETTING = "gcConsoleSections";
-const PLAY_SECTIONS = ["dice", "conflicts", "clock"];
+const PLAY_SECTIONS = ["dice", "conflicts", "clock", "openRolls"];
 function storedSections() {
   try {
     return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};
@@ -348,6 +348,14 @@ function openSections() {
   return Object.fromEntries(PLAY_SECTIONS.map(key => [key, stored[`play:${key}`]?.open === true]));
 }
 function watchSections(element) {
+  // A section action opens its section, then acts (plan 5.1): what Narrate done rolls leaves stays in view.
+  for (const button of element.querySelectorAll?.(".gc-open-rolls-actions button") ?? [])
+    button.addEventListener("click", () => {
+      const details = button.closest(".gc-open-rolls")?.querySelector("details");
+      if (details) details.open = true;
+      // Stored at once: the toggle event comes a task later, and the action's redraw may come first.
+      setSection("openRolls", true);
+    });
   for (const details of element.querySelectorAll?.("details.gc-section[data-section]") ?? []) {
     const key = details.dataset.section;
     if (!PLAY_SECTIONS.includes(key)) continue;
@@ -355,12 +363,15 @@ function watchSections(element) {
     const drawn = details.open;
     details.addEventListener("toggle", () => {
       if (details.open === drawn && openSections()[key] === drawn) return;
-      game.settings.set("spycraft2", SECTIONS_SETTING, {
-        ...storedSections(),
-        [`play:${key}`]: { open: details.open }
-      });
+      setSection(key, details.open);
     });
   }
+}
+function setSection(key, open) {
+  if (storedSections()[`play:${key}`]?.open === open) return;
+  Promise.resolve(
+    game.settings.set("spycraft2", SECTIONS_SETTING, { ...storedSections(), [`play:${key}`]: { open } })
+  ).catch(error => console.error("spycraft2 | could not keep a Play section's fold", error));
 }
 
 /** The map most lately made active for the players, until the GC answers its line or another story scene begins. */
@@ -681,11 +692,10 @@ registerConsoleView("play", {
   template: `${TEMPLATES}/play.hbs`,
   prepare,
   actions: {
-    ...todaysActions(),
-    // Today's "Scripted dramatic scene", then the planned dramatic story scene being played is marked as run.
+    ...CONSOLE_ACTIONS,
+    // The kept "Scripted dramatic scene", then the planned dramatic story scene being played is marked as run.
     dramaticOn: async (event, target, app) => {
-      const known = GCConsole.DEFAULT_OPTIONS.actions?.dramaticOn;
-      await known?.call(app, event, target);
+      await CONSOLE_ACTIONS.dramaticOn(event, target, app);
       return noteScriptedDramatic();
     },
     // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
@@ -766,9 +776,16 @@ registerConsoleView("play", {
   onRender(element) {
     if (!element) return;
     watchSections(element);
-    // Today's buttons between fights get the same tips and explanations as in the fight panel.
+    // The kept buttons between fights get the same tips and explanations as in the fight panel.
     applyConsoleButtonTips(element);
     explainUnavailableControls(element);
+    wireHotbarTools(element);
+    wireNpcDrop(element);
+    // What the system does for you and what is left to the GC: closed, at the end of Game clock and Reference.
+    installResolutionGuide(element.querySelector?.('details.gc-section[data-section="clock"]'), "gc", {
+      collapsed: true,
+      append: true
+    });
     const input = element.querySelector?.('input[name="storySceneNote"]');
     // A read-only line (the mission ended) shows the saved note, never a draft that was not saved.
     if (input && !input.disabled && noteDrafts.has(fieldKey(input)))
@@ -819,17 +836,28 @@ registerConsoleView("play", {
 registerConsolePanel("fight", {
   template: `${TEMPLATES}/fight.hbs`,
   when: shell => !!shell.fight,
-  prepare: async () => ({ combatHtml: await combatSection(consoleContext()) }),
+  prepare: async () => {
+    const today = consoleContext();
+    return { combatHtml: await combatSection({ ...today, openRollsHtml: await openRollsSection(today) }) };
+  },
   onRender(element) {
     if (!element) return;
     applyConsoleButtonTips(element);
     pinConsoleTurnBar(element);
     explainUnavailableControls(element);
+    wireHotbarTools(element);
+    wireNpcDrop(element);
+    watchSections(element);
+    // The row under the pointer was replaced by this redraw: its token is not left lit on the map.
+    clearHover();
     // Combat rows follow the tracker: a double press opens the sheet, and the pointer over a row lights its token.
     for (const row of element.querySelectorAll('.gc-combat-rows [data-action="openCombatant"]')) {
       row.addEventListener("dblclick", () => openCombatant(game.combat, row.dataset.id, { sheet: true }));
-      row.addEventListener("pointerenter", () => hoverCombatant(game.combat, row.dataset.id, true));
-      row.addEventListener("pointerleave", () => hoverCombatant(game.combat, row.dataset.id, false));
+      row.addEventListener("pointerenter", () => {
+        hovered = row.dataset.id;
+        hoverCombatant(game.combat, row.dataset.id, true);
+      });
+      row.addEventListener("pointerleave", clearHover);
     }
   }
 });

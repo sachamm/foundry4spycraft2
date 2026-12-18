@@ -60,7 +60,7 @@ const rowsHtml = (rows, readOnly = false) =>
   hbs.render(`${TEMPLATES}/stake-rows.hbs`, { rows, readOnly, countHere: "Count here" });
 const COMBAT = `<details class="gc-section" data-section="combat"><summary><span class="gc-section-title">Combat</span><span class="gc-note">none</span></summary></details>`;
 
-function playHtml(record, world) {
+function playHtml(record, world, extra = {}) {
   const panel = playPanel(record, world);
   const context = {
     ...panel,
@@ -74,7 +74,8 @@ function playHtml(record, world) {
     conflictsNote: "none",
     clock: { now: "14 Oct 1962, 21:40", steps: [] },
     clockTitle: "Game clock and Reference",
-    open: {}
+    open: {},
+    ...extra
   };
   return hbs.render(`${TEMPLATES}/play.hbs`, context, { root: context });
 }
@@ -172,6 +173,51 @@ test("Play in the 300px sidebar tab: a row's choice sits under its name and stil
     expect(group.left).toBeGreaterThanOrEqual(line.left - 0.5);
   }
   await shot(page, "300");
+});
+
+test("open rolls kept from the old console: a closed summary after Combat, its action beside it, at 300px", async ({
+  page
+}) => {
+  const rolls = {
+    title: "Open rolls",
+    total: 3,
+    ready: 1,
+    rows: [
+      { id: "m1", name: "Kestrel", what: "Bluff check with a long focus name that has to wrap", happy: true },
+      { id: "m2", name: "Ada", what: "Notice check", blind: true, waiting: true },
+      { id: "m3", name: "Tinker", what: "Attack", critical: true }
+    ]
+  };
+  const openRollsHtml = hbs.render(`${TEMPLATES}/open-rolls.hbs`, rolls, { root: rolls });
+  await openView(page, playHtml(mission(), docks(), { openRollsHtml }), { width: 300, narrow: true });
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  // Closed: one 44px bar that names the count; no row takes room in Play's main column (plan 6.6).
+  const summary = page.locator(".gc-open-rolls summary");
+  await expect(summary).toHaveText("Open rolls (3)");
+  await expect(page.locator(".gc-open-rolls details")).not.toHaveAttribute("open", /.*/);
+  await expect(page.locator('.gc-open-rolls [data-action="showOpenRoll"]')).toHaveCount(3);
+  await expect(page.locator('.gc-open-rolls [data-action="showOpenRoll"]').first()).toBeHidden();
+  const bar = await box(summary);
+  expect(bar.height).toBeLessThanOrEqual(45);
+  // After Combat, as the lead section after it.
+  const combat = await box(page.locator('details[data-section="combat"]'));
+  expect(bar.top).toBeGreaterThanOrEqual(combat.bottom - 0.5);
+  // Narrate done rolls sits beside the summary, over the end of its bar, and outside it (style guide 6.9).
+  const narrate = page.locator('.gc-open-rolls-actions [data-action="narrateDoneRolls"]');
+  await expect(narrate).toBeVisible();
+  await expect(page.locator(".gc-open-rolls summary [data-action]")).toHaveCount(0);
+  const action = await box(narrate);
+  expect(action.top).toBeGreaterThanOrEqual(bar.top - 0.5);
+  expect(action.bottom).toBeLessThanOrEqual(bar.bottom + 0.5);
+  expect(action.right).toBeLessThanOrEqual(bar.right + 0.5);
+  const title = await box(page.locator(".gc-open-rolls summary .gc-section-title"));
+  expect(title.right).toBeLessThanOrEqual(action.left + 0.5);
+  await shot(page, "open-rolls-closed");
+  // Opened, each name is a button to its card and the rows fit the tab.
+  await summary.click();
+  await expect(page.locator('.gc-open-rolls [data-action="showOpenRoll"]').first()).toBeVisible();
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+  await shot(page, "open-rolls");
 });
 
 test("Ended and nothing in play", async ({ page }) => {

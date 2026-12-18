@@ -209,6 +209,14 @@ test("the strip names the mission, its state, the story scene and the played cou
 test("the strip's second line: the round in a fight, no Requests at 0, the last session on a new session day", () => {
   const facts = input => statusStrip(input).facts.map(fact => `${fact.label} ${fact.value}`);
   assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, round: 3 }), ["GC dice 5", "Round 3"]);
+  // Open rolls: like Requests, hidden at 0; the fact opens the Open rolls summary.
+  assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, requests: 2, openRolls: 3 }), [
+    "GC dice 5",
+    "Requests 2",
+    "Open rolls 3"
+  ]);
+  assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, openRolls: 0 }), ["GC dice 5"]);
+  assert.equal(statusStrip({ openRolls: 1 }).facts.at(-1).action, "shellOpenRolls");
   assert.deepEqual(facts({ record: coldLantern(), session: { newDay: true, daysAgo: 6 } }), [
     "Last session 6 days ago"
   ]);

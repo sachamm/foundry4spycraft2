@@ -100,6 +100,7 @@ export const stateChip = state => stateChips()[state] ?? "";
  * @param {number} input.gcDice  the GC's action dice
  * @param {number|null} input.round  the round of a running fight
  * @param {number} input.requests  player requests waiting
+ * @param {number} input.openRolls  roll cards the GC has not narrated yet
  * @param {{newDay: boolean, daysAgo: number|null}} input.session  from `sessionAge`
  */
 export function statusStrip({
@@ -111,6 +112,7 @@ export function statusStrip({
   gcDice = 0,
   round = null,
   requests = 0,
+  openRolls = 0,
   session = { newDay: false, daysAgo: null }
 } = {}) {
   const playing = inPlay(record),
@@ -126,6 +128,15 @@ export function statusStrip({
   else facts.push({ id: "dice", label: loc`GC dice`, value: String(gcDice ?? 0) });
   if (Number.isFinite(round) && round !== null) facts.push({ id: "round", label: loc`Round`, value: String(round) });
   if (requests > 0) facts.push({ id: "requests", label: loc`Requests`, value: String(requests), warn: true });
+  // One click opens the Open rolls summary (in Play, or after the turn order in a fight).
+  if (openRolls > 0)
+    facts.push({
+      id: "openRolls",
+      label: loc`Open rolls`,
+      value: String(openRolls),
+      action: "shellOpenRolls",
+      hint: loc`Show the rolls not narrated yet`
+    });
   if (!playing) {
     const empty = !missions
       ? loc`No missions yet`

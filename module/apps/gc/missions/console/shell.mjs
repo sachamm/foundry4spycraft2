@@ -9,9 +9,11 @@
  *
  * What a view gets and gives is in registry.mjs. For views, the application offers:
  * - `showView(view, { missionId })`  switch view (and open a mission in Prep);
+ * - `showOpenRolls()`  open the Open rolls summary (the strip's count);
  * - `announce(text)`  say a line politely to screen readers (a reorder, a state choice);
  * - `focusAfter(selector)`  where the keyboard goes after the next redraw;
- * - `runAction(handler, event, target)`  what every registered action runs through.
+ * - `runAction(handler, event, target, { detached })`  what every registered action runs through; `detached` for a
+ *   tool run by name with no control on screen (a hotbar macro).
  * Lists and state choices get their keys from keys.mjs.
  */
 import { loc } from "../../../../i18n.mjs";
@@ -20,7 +22,7 @@ import { readSetting } from "../../../../settings.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
-import { consoleAction, consolePanels, consoleView } from "./registry.mjs";
+import { consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
 import { loadValueButtonPartial } from "./value-button.mjs";
 import { flushWrites } from "./writes.mjs";
@@ -100,6 +102,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       },
       shellFind() {
         return this.toggleFind();
+      },
+      shellOpenRolls() {
+        return this.showOpenRolls();
       },
       shellFindGo(event, target) {
         return this.#goToFound(target);
@@ -237,6 +242,17 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     wireConsoleKeys(root, this, this.#rows);
     this.#applyFind(root);
     this.#restoreFocus(root);
+    this.#sayLiveLine();
+  }
+
+  /** The fight's turn and the player requests waiting are said once each time they change (fact `liveLine`). */
+  #sayLiveLine() {
+    // With the console both in the sidebar and in its own window, only the window speaks.
+    if (!this.isPopout && this.popout?.rendered) return;
+    const line = this.#guard({ id: "liveLine" }, () => consoleFact("liveLine", ""), "") ?? "";
+    if (line === this._liveLine) return;
+    this._liveLine = line;
+    if (line) this.announce(line);
   }
 
   /**
@@ -302,13 +318,30 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     return this;
   }
 
+  /**
+   * The strip's Open rolls count: opens the Open rolls summary in one click. In a fight it is in the fight's block,
+   * above every view; between fights it is in Play, which is shown first. Its open state is kept like Play's other
+   * sections, so the redraws that follow leave it open.
+   */
+  async showOpenRolls() {
+    const selector = '.gc-open-rolls details[data-section="openRolls"]';
+    if (!this.element?.querySelector(selector)) await this.showView("play");
+    const details = this.element?.querySelector(selector);
+    if (!details) return null;
+    // During a fight the list sits inside Combat: every fold around it opens too, or its summary cannot take focus.
+    for (let fold = details; fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+    details.querySelector("summary")?.focus();
+    details.scrollIntoView?.({ block: "nearest" });
+    return this;
+  }
+
   /** An action is running, in this window or the other: a state choice waits for it (keys.mjs). */
   get busy() {
     return MissionsConsole.#busy;
   }
 
   /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */
-  async runAction(handler, event, target) {
+  async runAction(handler, event, target, { detached = false } = {}) {
     // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
     if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
     if (MissionsConsole.#busy) return false;
@@ -323,7 +356,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       await flushWrites();
       // A waiting save redraws the console: the action is handed the control as it is drawn now.
       let stands = true;
-      if (target && !target.isConnected && selector) {
+      // A tool run by name (a hotbar macro: `detached`) has no drawn control to stand for, so it always runs.
+      if (!detached && target && !target.isConnected && selector) {
         const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
         // The redraw took the control away, or switched it off: what was pressed no longer stands.
         stands = !!drawn && !drawn.disabled && drawn.getAttribute("aria-disabled") !== "true";

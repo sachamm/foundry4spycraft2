@@ -92,7 +92,8 @@ import {
   currentCampaignEffects,
   missionXP
 } from "./module/apps/gc/state.mjs";
-import { openGCConsole, registerGCConsoleTab, runConsoleTool } from "./module/apps/gc/console.mjs";
+import { openGCConsole, registerGCConsoleTab } from "./module/apps/gc/console.mjs";
+import { runConsoleTool } from "./module/apps/gc/console-actions.mjs";
 import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
 import { installDramaticInitiative } from "./module/apps/gc/spend.mjs";
 import { installLateInitiative } from "./module/apps/gc/late-initiative.mjs";

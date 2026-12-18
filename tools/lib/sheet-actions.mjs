@@ -1,6 +1,8 @@
 /**
  * The action names an application registers, read from its source: the keys of every `actions: { … }` object,
- * including names passed to helpers spread into it (`...actorMethods("a", "b")`, `...actorWorkflows({ c, d: fn })`).
+ * including names passed to helpers spread into it (`...actorMethods("a", "b")`, `...actorWorkflows({ c, d: fn })`),
+ * of a module's `const …_ACTIONS = { … }` that a view spreads into its own (the console's kept tools), and of the
+ * object passed to the console's `registerConsoleActions(owner, { … })`.
  */
 import * as espree from "espree";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -33,13 +35,27 @@ export function registeredActions(...dirs) {
   const names = new Set();
   for (const file of dirs.flatMap(sources)) {
     const source = readFileSync(file, "utf8");
-    if (!source.includes("actions")) continue;
+    if (!/actions|_ACTIONS/i.test(source)) continue;
     const ast = espree.parse(source, { ecmaVersion: "latest", sourceType: "module" });
     (function visit(node) {
       if (!node || typeof node.type !== "string") return;
       if (node.type === "Property" && !node.computed && keyName(node.key) === "actions") {
         if (node.value.type === "ObjectExpression") namesIn(node.value, names);
       }
+      if (
+        node.type === "VariableDeclarator" &&
+        node.id.type === "Identifier" &&
+        /_ACTIONS$/.test(node.id.name) &&
+        node.init?.type === "ObjectExpression"
+      )
+        namesIn(node.init, names);
+      if (
+        node.type === "CallExpression" &&
+        node.callee.type === "Identifier" &&
+        node.callee.name === "registerConsoleActions" &&
+        node.arguments[1]?.type === "ObjectExpression"
+      )
+        namesIn(node.arguments[1], names);
       for (const key of Object.keys(node)) {
         const value = node[key];
         if (Array.isArray(value)) value.forEach(visit);

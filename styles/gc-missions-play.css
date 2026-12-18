@@ -231,3 +231,37 @@
   min-width: 0;
   height: 28px;
 }
+/* Open rolls (kept from the old console): a closed summary while a roll is open, its Narrate done rolls beside the
+   summary over the end of its bar (style guide 6.9), as the guide's Close. */
+.gc-shell .gc-open-rolls-frame {
+  position: relative;
+}
+.gc-shell .gc-open-rolls details.gc-section > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-inline-end: 168px;
+}
+.gc-shell .gc-open-rolls-actions {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 8px;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+.gc-shell .gc-open-rolls-actions button {
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  margin: 0;
+  padding: 1px 8px;
+  font-size: var(--sc2-text-s);
+  white-space: nowrap;
+  color: var(--sc2-on-bar);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--sc2-on-bar) 45%, transparent);
+}
+.gc-shell .gc-open-rolls-actions button:hover {
+  color: var(--sc2-bar);
+  background: var(--sc2-on-bar);
+  border-color: var(--sc2-on-bar);
+}

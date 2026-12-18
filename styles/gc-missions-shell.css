@@ -117,6 +117,13 @@
   font-size: inherit;
   line-height: inherit;
 }
+/* A fact that opens its block (Open rolls) is a link in the line; the caption keeps its space before the value. */
+.gc-console-body.gc-shell button.gc-strip-fact {
+  flex: 0 0 auto;
+  gap: 0.5ch;
+  font-size: inherit;
+  font-weight: inherit;
+}
 .gc-shell .gc-strip-tools {
   display: flex;
   gap: 4px;

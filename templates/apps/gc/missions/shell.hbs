@@ -10,9 +10,10 @@
       class="gc-strip-number">{{strip.storyScene.suffix}}</span></button>{{/if}}{{#if strip.dramatic}}<span class="sc2-chip gc-state-chip"
       data-state="dramatic">{{t.dramatic}}</span>{{/if}}{{#if strip.played}}<span class="gc-strip-played">· {{strip.played}}</span>{{/if}}{{else}}<span
       class="gc-strip-empty">{{strip.empty}}</span>{{/if}}</p>
-    <p class="gc-strip-line gc-strip-facts">{{#each strip.facts}}<span class="gc-strip-fact" data-fact="{{id}}"><span class="sc2-caption">{{label}}</span> <b
-      class="sc2-value{{#if warn}} gc-tag-warn{{/if}}">{{value}}</b></span>{{/each}}{{#if narrow}}<span class="gc-strip-tools"><button type="button" class="gc-find-toggle"
-      data-action="shellFind" aria-expanded="{{search.open}}" aria-controls="{{uid}}-find" aria-keyshortcuts="Control+F"
+    <p class="gc-strip-line gc-strip-facts">{{#each strip.facts}}{{#if action}}<button type="button" class="gc-strip-fact gc-strip-link" data-fact="{{id}}" data-action="{{action}}"
+      data-tooltip="{{hint}}"><span class="sc2-caption">{{label}}</span> <b class="sc2-value">{{value}}</b></button>{{else}}<span class="gc-strip-fact"
+      data-fact="{{id}}"><span class="sc2-caption">{{label}}</span> <b class="sc2-value{{#if warn}} gc-tag-warn{{/if}}">{{value}}</b></span>{{/if}}{{/each}}{{#if narrow}}<span
+      class="gc-strip-tools"><button type="button" class="gc-find-toggle" data-action="shellFind" aria-expanded="{{search.open}}" aria-controls="{{uid}}-find" aria-keyshortcuts="Control+F"
       data-tooltip="{{t.findHint}}">{{t.findButton}}</button><button type="button" class="gc-window-link" data-action="consoleWindow" data-tooltip="{{t.windowHint}}"
       aria-label="{{t.window}}"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button></span>{{/if}}</p>
   </div>
