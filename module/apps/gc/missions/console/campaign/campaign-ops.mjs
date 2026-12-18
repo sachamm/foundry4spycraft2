@@ -145,14 +145,26 @@ const adoptImportedMission = {
       id: "adopt",
       done: state => state.setting?.missionId === state.journalId,
       async run(state, tools) {
-        const { importedRecord, importedSceneState } = state.setting?.pending ?? {};
+        const { importedRecord } = state.setting?.pending ?? {};
         if (!importedRecord) return tools.abandon(loc`The imported mission data is missing.`);
-        await tools.adopt(state.journalId, importedRecord, {
-          then: importedSceneState ? [{ setting: "sceneState", patch: importedSceneState }] : []
-        });
+        await tools.adopt(state.journalId, importedRecord);
       }
     },
-    { id: "then", idempotent: true, run: (state, tools) => tools.doThen() }
+    {
+      id: "sceneState",
+      idempotent: true,
+      async run(state, tools) {
+        const imported = state.setting?.pending?.importedSceneState;
+        const scene = String(tools.world.getSetting("usagePeriods")?.scene ?? "initial");
+        await tools.world.setSetting("sceneState", {
+          scene,
+          dramatic: imported?.dramatic === true,
+          source: null,
+          dcBoosts: 0,
+          storySceneId: imported?.storySceneId ?? null
+        });
+      }
+    }
   ]
 };
 

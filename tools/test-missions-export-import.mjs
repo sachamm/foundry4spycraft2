@@ -297,6 +297,9 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   const plannedJournal = { ...importedRecord, ...stateFields("planned") };
   const server = makeServer({
     mission: { ...filed, missionId: "j-old", rev: 3, pending: null },
+    settings: {
+      sceneState: { scene: "initial", dramatic: true, dcBoosts: 2, dcBoostsByCheck: { oldCheck: 2 } }
+    },
     journals: {
       "j-old": { name: "Old Op", record: { ...filed, name: "Stale Copy" } },
       "j-new": { name: "Imported Live", record: plannedJournal },
@@ -321,6 +324,8 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   assert.equal(server.settings.mission.scenesPlayed, 2);
   assert.equal(server.settings.sceneState.storySceneId, "s1");
   assert.equal(server.settings.sceneState.dramatic, true);
+  assert.equal(server.settings.sceneState.dcBoosts, 0);
+  assert.equal(server.settings.sceneState.dcBoostsByCheck, undefined);
   // Outgoing Filed mission was mirrored to its journal before adoption.
   assert.equal(server.journals.get("j-old").record.name, "Old Op");
 
