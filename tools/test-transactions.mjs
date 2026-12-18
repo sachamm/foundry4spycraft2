@@ -582,6 +582,24 @@ test("at load the GC removes the locks its own previous session left, and no oth
   // Without being the client that clears locks, nothing is removed.
   leave(mine, "owner", "again");
   assert.equal(await clearOwnLeftLocks({ ...world, users: { ...world.users, activeGM: { id: "other" } } }), 0);
+  // An unlinked token's actor is not in the world's actors; its left lock goes too.
+  const tokenUuid = "Scene.s.Token.u.Actor.u",
+    token = new NativeActor("u", 1, { uuid: tokenUuid, isToken: true });
+  leave(token, "owner", "token-before-reload");
+  class Scene {
+    static database = {
+      get: async () => [
+        {
+          tokens: new Map([
+            ["u", { actor: new NativeActor("u", 1, { source: records.get(tokenUuid), uuid: tokenUuid }) }]
+          ])
+        }
+      ]
+    };
+  }
+  token.token = { id: "u", parent: Object.assign(new Scene(), { id: "s", documentName: "Scene" }) };
+  assert.equal(await clearOwnLeftLocks({ ...world, actors: [], scenes: [{ tokens: [{ actor: token }] }] }), 1);
+  assert.equal(records.get(token.uuid).items.length, 0, "the token actor's left lock is gone");
 });
 test("recovery requires the GC and cannot clear a transaction still running in this client", async () => {
   reset();

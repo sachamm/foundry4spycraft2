@@ -39,9 +39,15 @@ export function owedMissions() {
     .map(journal => ({ journal, record: missionRecordOf(journal) }))
     .filter(
       ({ journal, record }) =>
-        record && missionState(record) === "filed" && (record.periodKey != null || journal.id === held)
+        record &&
+        missionState(record) === "filed" &&
+        (record.periodKey != null || (held != null && journal.id === held))
     )
-    .sort((a, b) => (b.record.playedOrder ?? 0) - (a.record.playedOrder ?? 0) || (a.journal.id < b.journal.id ? -1 : 1))
+    .sort(
+      (a, b) =>
+        (b.record.playedOrder ?? 0) - (a.record.playedOrder ?? 0) ||
+        (a.journal.id < b.journal.id ? -1 : a.journal.id > b.journal.id ? 1 : 0)
+    )
     .map(({ journal, record }) => ({ id: journal.id, name: journal.name, agents: standingOf(record).owed }))
     .filter(mission => mission.agents.length);
 }

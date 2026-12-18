@@ -342,7 +342,7 @@ function clearAbandonedLock(actor, scope) {
 }
 /**
  * At load: start each lock's quiet time now, and remove the locks this same user took in its previous session, which
- * a reload or a closed window cut off mid-transaction. Foundry admits one connection per user, so a lock under this
+ * a reload or a closed window cut off mid-transaction, on world actors and unlinked tokens' actors. Foundry admits one connection per user, so a lock under this
  * user's id that this client does not hold has no one working under it. Only the client that clears locks
  * (`lockClearer`, the active GC) removes them; a player's own are left to the usual quiet time. Resolves to the
  * number removed.
@@ -351,7 +351,11 @@ export async function clearOwnLeftLocks(world = globalThis.game) {
   const me = world?.user;
   if (!me?.id) return 0;
   let removed = 0;
-  for (const actor of world.actors ?? [])
+  // World actors and unlinked tokens' actors, as a period change locks them (periodResourceActors).
+  const actors = [...(world.actors ?? [])];
+  for (const scene of world.scenes ?? [])
+    for (const token of scene.tokens ?? []) if (token.actor?.isToken) actors.push(token.actor);
+  for (const actor of new Map(actors.map(actor => [actor.uuid, actor])).values())
     for (const scope of [RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID]) {
       const item = actor.items?.get?.(scope);
       if (!isResourceLock(item)) continue;

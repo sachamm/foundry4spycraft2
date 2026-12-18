@@ -167,7 +167,14 @@ test("an active mission becomes a journal that mirrors the setting, which keeps 
 
 test("the story scene in play is stamped with the scene period running, so it is read after the migration", () => {
   // A world whose scene state names no period (or an older one) and whose scene period never started.
-  for (const sceneState of [undefined, {}, { scene: null }, { scene: "3", dramatic: true, dcBoosts: 2 }]) {
+  for (const sceneState of [
+    undefined,
+    {},
+    { scene: null },
+    { scene: "3", dramatic: true, dcBoosts: 2 },
+    { scene: null, storySceneId: "d" },
+    { scene: "3", storySceneId: "old" }
+  ]) {
     const plan = missionsMigrationPlan(
       { mission: runningMission(), campaign: { qualities: [] }, sceneState },
       { folders: [], entries: [] },
@@ -185,6 +192,7 @@ test("the mission in play settles under the mission period running, so its repor
   assert.equal(mirror(plan).periodKey, "m7");
   assert.equal(plan.settings.mission.periodKey, "m7");
   assert.equal(missionsMigrationPlan(settings, {}, { newId: ids() }).settings.mission.periodKey, null);
+  assert.equal(missionsMigrationPlan(settings, {}, { newId: ids(), missionPeriod: 0 }).settings.mission.periodKey, "0");
 });
 
 test("mission XP is the same before and after, running and as planned", () => {

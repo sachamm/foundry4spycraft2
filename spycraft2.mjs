@@ -518,9 +518,10 @@ Hooks.once("i18nInit", () => {
   localizeConfig(CONFIG.SPYCRAFT);
   nameSystemStatuses();
 });
-Hooks.once("ready", () => {
-  // Locks this GC's previous session left mid-transaction (a reload during Start, say) would refuse the next action.
-  clearOwnLeftLocks().catch(error => console.warn("Spycraft 2.0 | Clearing left resource locks failed", error));
+Hooks.once("ready", async () => {
+  // Locks this GC's previous session left mid-transaction (a reload during Start, say) would refuse the next action,
+  // so they go before the actors are refreshed.
+  await clearOwnLeftLocks().catch(error => console.warn("Spycraft 2.0 | Clearing left resource locks failed", error));
   for (const actor of readyRefreshActors({
     actors: periodResourceActors(),
     combats: game.combats ?? [],

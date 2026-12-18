@@ -246,7 +246,7 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
           : null,
         qualitiesAtEnd: mission.active ? null : [...(campaign.qualities ?? [])],
         // The mission usage period running is this mission's: its settlements and its report card's buttons go by it.
-        periodKey: options.missionPeriod ? String(options.missionPeriod) : null
+        periodKey: options.missionPeriod != null && options.missionPeriod !== "" ? String(options.missionPeriod) : null
       }),
       record = { ...(made ? missionFlag(made) : fresh()), playedOrder: highest + 1 };
     if (made && missionFlag(made)?.playedOrder !== record.playedOrder)
@@ -279,11 +279,12 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
   // The story scene being played, also when an earlier run wrote the mission and stopped before the scene state.
   const settled = plan.settings.mission ?? stored,
     migrated = entries.find(entry => entry.id === settled.missionId && sourceFlag(entry)?.kind === "setting");
-  if (settled.state === "active" && (plan.settings.mission || migrated) && !settings.sceneState?.storySceneId) {
+  // Stamped with the scene usage period running: a scene state of another period is read as none (state.mjs), so a
+  // story scene stored under another period, or none, is no story scene and is set again.
+  const scene = String(options.sceneEpoch ?? "initial"),
+    kept = settings.sceneState?.scene === scene ? settings.sceneState : {};
+  if (settled.state === "active" && (plan.settings.mission || migrated) && !kept.storySceneId) {
     const playing = Object.entries(settled.storyScenes ?? {}).find(([, scene]) => scene?.extra)?.[0];
-    // Stamped with the scene usage period running: a scene state of another period is read as none (state.mjs).
-    const scene = String(options.sceneEpoch ?? "initial"),
-      kept = settings.sceneState?.scene === scene ? settings.sceneState : {};
     if (playing) plan.settings.sceneState = { ...kept, scene, storySceneId: playing };
   }
 

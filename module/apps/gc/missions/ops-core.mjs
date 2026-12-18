@@ -161,7 +161,6 @@ export function dottedKeys(value, at = "") {
   ]);
 }
 
-/** A top-level patch: keys replace, a key set to undefined is removed. */
 /**
  * The scene state in force: the stored one when it belongs to the scene usage period running, else a fresh one for
  * it (as `getSceneState` in state.mjs reads it). A dialog's digest and the lead's operation must read the same.
@@ -171,6 +170,7 @@ export function currentSceneState(stored, usagePeriods) {
   return stored && typeof stored === "object" && stored.scene === scene ? { ...stored } : { scene };
 }
 
+/** A top-level patch: keys replace, a key set to undefined is removed. */
 export function patched(base, patch) {
   const next = { ...(base ?? {}) };
   for (const [key, value] of Object.entries(patch ?? {})) {
