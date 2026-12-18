@@ -228,6 +228,13 @@
   border: 1px solid var(--sc2-rule);
   border-radius: var(--sc2-radius);
 }
+.gc-shell .gc-guide details.gc-section {
+  background: transparent;
+  border: 0;
+}
+.gc-shell .gc-guide details.gc-section[open] > :not(summary) {
+  padding-inline: 0;
+}
 .gc-shell details.gc-section[open] > :not(summary) {
   padding-inline: 8px;
 }
