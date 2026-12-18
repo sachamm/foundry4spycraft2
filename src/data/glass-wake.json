@@ -362,6 +362,7 @@
   "mission": {
     "version": 1,
     "name": "Operation Glass Wake — Session 1",
+    "code": "GW",
     "active": false,
     "ended": false,
     "caliber": 2,

@@ -140,7 +140,7 @@ The console works the figures out by the rules, and you can change any of them. 
 
 **Marking a mission filed, or Planned again.** Mission details' **State** changes a mission that is not in play between Planned and Filed: to record a mission played before you used the console, or to plan a filed one again. It changes nothing on the agents: no XP, standing, healing or rolls, so settle anything earned by hand on their sheets. Making a mission Planned again clears its results (story scenes played, rows marked, XP figures) and keeps its plan; it asks first, and is refused while an agent still has to settle it. The mission in play only changes state through Start, End, Resume, File and Undo file.
 
-**Treat as a filed mission…**, in the Journal directory's menu of an ordinary journal entry, turns that entry into a filed mission placed last in the played order, keeping its pages as its written record. Date it and move it with **Played order and dates…** in Campaign.
+**Treat as a filed mission…**, in the Journal directory's menu of an ordinary journal entry, turns that entry into a filed mission, keeping its pages as its written record. It goes among the older records: after the last one dated no later than it or, undated, after the last undated one made before it; in a world with no older records it is played first. The question says where it lands. Date it and move it with **Played order and dates…** in Campaign.
 
 Per-agent XP, standing, healing and dice keep their usual GC controls on the agent's sheet and in the settle prompt.
 
