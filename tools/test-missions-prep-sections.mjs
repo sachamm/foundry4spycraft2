@@ -366,9 +366,10 @@ test("More mission tools offers another workstream's tool only once it is regist
     sections({ has, guide: { canShow: true }, world: { planned: true } }).more.tools.map(tool => tool.action),
     ["raiseCaliber", "showGuide"]
   );
+  // Record exposure infraction moved to the persistent top pane, so it is no longer duplicated in More mission tools.
   assert.deepEqual(
     sections({ has, guide: { canShow: false }, world: { inSetting: true } }).more.tools.map(tool => tool.action),
-    ["recordExposure"]
+    []
   );
   assert.deepEqual(sections({ guide: { canShow: true }, world: { planned: true, inSetting: true } }).more.tools, []);
   assert.equal(sections({ has, guide: { canShow: true } }).more.tools[0].key, "pm");

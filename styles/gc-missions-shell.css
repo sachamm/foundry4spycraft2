@@ -276,14 +276,14 @@
     flex: 1 0 auto;
   }
 }
-@container (min-width: 350px) and (max-width: 429px) {
+@container (350px <= width < 430px) {
   .gc-shell .gc-top-widgets .gc-top-actions {
     display: grid;
     grid-template-columns: auto minmax(max-content, 1fr);
     gap: var(--sc2-space-1);
   }
 }
-@container (max-width: 349px) {
+@container (width < 350px) {
   .gc-shell .gc-top-widgets .gc-top-actions {
     display: flex;
     flex-wrap: wrap;
