@@ -50,19 +50,27 @@ export function buildMissionExport(journal, { activeRecord = null, sceneState = 
   const record = clone(rawRecord);
   record.state = missionState(record);
   for (const key of ENVELOPE_KEYS) delete record[key];
-  const pages = [...(journal?.pages ?? [])]
-    .filter(page => page && page.type !== MISSION_PAGE_TYPE)
-    .map(page => {
-      const obj = typeof page.toObject === "function" ? page.toObject() : clone(page);
-      return {
-        _id: obj._id ?? obj.id,
-        name: obj.name ?? loc`Page`,
-        type: obj.type ?? "text",
-        text: obj.text ? clone(obj.text) : undefined,
-        src: obj.src ?? undefined,
-        flags: obj.flags ? clone(obj.flags) : undefined
-      };
+  const pages = [];
+  for (const page of [...(journal?.pages ?? [])]) {
+    if (!page || page.type === MISSION_PAGE_TYPE) continue;
+    const obj = typeof page.toObject === "function" ? page.toObject() : clone(page);
+    const type = String(obj.type ?? "text");
+    if (!ALLOWED_PAGE_TYPES.has(type)) {
+      throw new Refusal(loc`This mission contains a page type that cannot be exported: ${type}.`);
+    }
+    pages.push({
+      _id: obj._id ?? obj.id,
+      name: obj.name ?? loc`Page`,
+      type,
+      ...(Number.isFinite(obj.sort) ? { sort: obj.sort } : {}),
+      ...(obj.title && typeof obj.title === "object" ? { title: clone(obj.title) } : {}),
+      ...(obj.text && typeof obj.text === "object" ? { text: clone(obj.text) } : {}),
+      ...(obj.image && typeof obj.image === "object" ? { image: clone(obj.image) } : {}),
+      ...(obj.video && typeof obj.video === "object" ? { video: clone(obj.video) } : {}),
+      ...(typeof obj.src === "string" ? { src: obj.src } : {}),
+      ...(obj.flags && typeof obj.flags === "object" ? { flags: clone(obj.flags) } : {})
     });
+  }
   return {
     format: MISSION_EXPORT_FORMAT,
     version: MISSION_EXPORT_VERSION,
@@ -116,6 +124,9 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   if (!payload.record || typeof payload.record !== "object" || Array.isArray(payload.record)) {
     throw new Refusal(loc`The exported mission file is missing its mission data.`);
   }
+  if (payload.pages !== undefined && !Array.isArray(payload.pages)) {
+    throw new Refusal(loc`The exported mission's pages list is not valid.`);
+  }
   const raw = clone(payload.record);
   for (const key of ENVELOPE_KEYS) delete raw[key];
   const name = String(payload.name ?? raw.name ?? "").trim() || loc`Imported mission`;
@@ -145,23 +156,32 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   const journalId = newId();
   const sourceJournalId = typeof payload.sourceJournalId === "string" ? payload.sourceJournalId : null;
 
-  // Remap page ids so they never collide, updating story scene notesPageId, handouts, and page text UUIDs.
+  // Validate and remap page ids so they never collide, updating notesPageId, handouts, and page text UUIDs.
   const idMap = new Map();
-  const rawPages = (Array.isArray(payload.pages) ? payload.pages : []).filter(
-    page => page && typeof page === "object" && !Array.isArray(page) && page.type !== MISSION_PAGE_TYPE
-  );
-  for (const page of rawPages) {
-    const oldId = page._id ?? page.id;
-    const freshId = newId();
-    if (oldId) idMap.set(oldId, freshId);
-  }
-  const pages = rawPages.map(page => {
+  const rawPages = [];
+  for (const page of payload.pages ?? []) {
+    if (!page || typeof page !== "object" || Array.isArray(page)) {
+      throw new Refusal(loc`The exported mission contains an invalid page entry.`);
+    }
+    if (page.type === MISSION_PAGE_TYPE) continue;
     const type = String(page.type ?? "text");
     if (!ALLOWED_PAGE_TYPES.has(type)) {
       throw new Refusal(loc`The exported mission contains an unsupported page type: ${type}.`);
     }
     const oldId = page._id ?? page.id;
-    const freshId = oldId ? idMap.get(oldId) : newId();
+    if (oldId !== undefined && oldId !== null) {
+      const key = String(oldId);
+      if (idMap.has(key)) {
+        throw new Refusal(loc`The exported mission contains duplicate page IDs.`);
+      }
+      idMap.set(key, newId());
+    }
+    rawPages.push(page);
+  }
+  const pages = rawPages.map(page => {
+    const type = String(page.type ?? "text");
+    const oldId = page._id ?? page.id;
+    const freshId = oldId !== undefined && oldId !== null ? idMap.get(String(oldId)) : newId();
     const text = page.text && typeof page.text === "object" ? clone(page.text) : null;
     if (text && typeof text.content === "string") {
       text.content = rewriteInternalUuids(text.content, sourceJournalId, journalId, idMap);
@@ -170,9 +190,21 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
       _id: freshId,
       name: String(page.name ?? loc`Page`),
       type,
+      ...(Number.isFinite(page.sort) ? { sort: page.sort } : {}),
+      ...(page.title && typeof page.title === "object" && !Array.isArray(page.title)
+        ? { title: clone(page.title) }
+        : {}),
       ...(text ? { text } : {}),
+      ...(page.image && typeof page.image === "object" && !Array.isArray(page.image)
+        ? { image: clone(page.image) }
+        : {}),
+      ...(page.video && typeof page.video === "object" && !Array.isArray(page.video)
+        ? { video: clone(page.video) }
+        : {}),
       ...(typeof page.src === "string" ? { src: page.src } : {}),
-      ...(page.flags && typeof page.flags === "object" ? { flags: clone(page.flags) } : {}),
+      ...(page.flags && typeof page.flags === "object" && !Array.isArray(page.flags)
+        ? { flags: clone(page.flags) }
+        : {}),
       ownership: { default: noneOwnership }
     };
   });
@@ -196,11 +228,18 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
     throw new Refusal(loc`The exported mission data is not valid: ${problems[0]}.`);
   }
   const sceneIds = Object.keys(normalized.storyScenes ?? {});
-  const rawSceneId =
-    payload.sceneState && typeof payload.sceneState === "object" && typeof payload.sceneState.storySceneId === "string"
-      ? payload.sceneState.storySceneId
-      : null;
-  const restoredSceneId = rawSceneId && sceneIds.includes(rawSceneId) ? rawSceneId : (sceneIds[0] ?? null);
+  const hasExplicitScene =
+    payload.sceneState &&
+    typeof payload.sceneState === "object" &&
+    !Array.isArray(payload.sceneState) &&
+    Object.hasOwn(payload.sceneState, "storySceneId");
+  let restoredSceneId;
+  if (hasExplicitScene) {
+    const rawSceneId = payload.sceneState.storySceneId;
+    restoredSceneId = typeof rawSceneId === "string" && sceneIds.includes(rawSceneId) ? rawSceneId : null;
+  } else {
+    restoredSceneId = sceneIds[0] ?? null;
+  }
   const sceneState = {
     storySceneId: restoredSceneId,
     dramatic: Boolean(payload.sceneState?.dramatic)

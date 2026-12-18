@@ -10,6 +10,7 @@ import { consoleAction } from "./missions/console/registry.mjs";
 import { startDirectedCheck } from "../directed-checks.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { manageGCDice } from "../../services/gc-dice.mjs";
+import { queueCardResources } from "../../services/transactions.mjs";
 import { getMission, teamActors } from "./state.mjs";
 import * as spend from "./spend.mjs";
 import * as combat from "./combat.mjs";
@@ -107,24 +108,26 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
   if (check.resolved) return false;
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
   if (narrateReady(check, actor)) {
-    try {
-      if (await actor.finishCheck(message, { narrate: true })) return true;
-    } catch (error) {
-      console.error(error);
-    }
+    return Boolean(await actor.finishCheck(message, { narrate: true }));
   }
-  const luck = actor?.settleBetterLuck
-    ? betterLuckSettlement(actor.system, check, { periods: actor.usagePeriods })
-    : null;
-  await message.update({
-    "flags.spycraft2.resolved": true,
-    "flags.spycraft2.narrated": true,
-    "flags.spycraft2.closedBy": "gc",
-    ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {})
-  });
-  if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
-  if (luck) await actor.settleBetterLuck(luck, message);
-  return true;
+  const runClose = async () => {
+    const fresh = message.flags?.spycraft2;
+    if (!fresh || fresh.resolved || fresh.superseded) return false;
+    const luck =
+      !fresh.betterLuckRefunded && actor?.settleBetterLuck
+        ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
+        : null;
+    await message.update({
+      "flags.spycraft2.resolved": true,
+      "flags.spycraft2.narrated": true,
+      "flags.spycraft2.closedBy": "gc",
+      ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {})
+    });
+    if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
+    if (luck) await actor.settleBetterLuck(luck, message);
+    return true;
+  };
+  return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();
 }
 
 /** Close every open roll listed in the GC Console in one step. */

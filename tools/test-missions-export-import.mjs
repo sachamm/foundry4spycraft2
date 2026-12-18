@@ -147,4 +147,75 @@ test("prepareMissionImport refuses invalid JSON, wrong version, array record, or
       }),
     /unsupported page type/i
   );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Bad Pages" },
+        pages: "not-an-array"
+      }),
+    /pages list is not valid/i
+  );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Bad Entry" },
+        pages: [null]
+      }),
+    /invalid page entry/i
+  );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Dup IDs" },
+        pages: [
+          { _id: "p1", name: "A", type: "text" },
+          { _id: "p1", name: "B", type: "text" }
+        ]
+      }),
+    /duplicate page IDs/i
+  );
+});
+
+test("export/import preserves page metadata and explicit null storySceneId", () => {
+  const journal = {
+    id: "j2",
+    name: "Metadata Op",
+    flags: {
+      spycraft2: {
+        mission: {
+          schema: 7,
+          name: "Metadata Op",
+          state: "active",
+          active: true,
+          storyScenes: { s1: { id: "s1", kind: "standard", title: "Scene 1" } }
+        }
+      }
+    },
+    pages: [
+      {
+        _id: "img1",
+        name: "Map sketch",
+        type: "image",
+        sort: 200000,
+        src: "images/map.webp",
+        title: { show: false, level: 2 },
+        image: { caption: "North wing" }
+      }
+    ]
+  };
+  const exported = buildMissionExport(journal, {
+    activeRecord: journal.flags.spycraft2.mission,
+    sceneState: { storySceneId: null, dramatic: false }
+  });
+  const imported = prepareMissionImport(exported, { missions: [], newId: () => "n1", noneOwnership: 0 });
+  assert.equal(imported.sceneState.storySceneId, null);
+  assert.equal(imported.pages[0].sort, 200000);
+  assert.deepEqual(imported.pages[0].title, { show: false, level: 2 });
+  assert.deepEqual(imported.pages[0].image, { caption: "North wing" });
 });

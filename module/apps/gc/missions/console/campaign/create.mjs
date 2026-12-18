@@ -19,6 +19,7 @@ import {
 } from "../../access.mjs";
 import { duplicatePlan } from "../../copies.mjs";
 import { prepareMissionImport } from "../../export-import.mjs";
+import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { newMissionRecord, newMissionRefusal, notesHTML, tidyMissionForm } from "./new-mission.mjs";
 import { deletedMissionsFolder, missionsRootFolder } from "./world.mjs";
@@ -195,8 +196,11 @@ export async function createMission(given, world, { maps = null } = {}) {
   return journal;
 }
 
+let liveImportQueue = Promise.resolve();
+
 /**
  * Import a mission from an exported JSON string or object, preserving its mission state and pages.
+ * Live (`active`/`ended`) imports serialize against concurrent imports and roll back on partial write failure.
  * @param {string|object} payload
  * @param {object} world  `campaignWorld()`
  * @returns {Promise<JournalEntry>}
@@ -208,30 +212,55 @@ export async function importMission(payload, world) {
     noneOwnership: NONE()
   });
   const isLive = prepared.record.state === "active" || prepared.record.state === "ended";
-  if (isLive) {
-    const current = missionInPlay();
-    if (current) {
-      throw new Refusal(
-        loc`Another mission (${current.record?.name ?? loc`in play`}) is already in play. End and file it before importing an active or ended mission.`
-      );
+  const execute = async () => {
+    if (isLive) {
+      const current = missionInPlay();
+      if (current) {
+        throw new Refusal(
+          loc`Another mission (${current.record?.name ?? loc`in play`}) is already in play. End and file it before importing an active or ended mission.`
+        );
+      }
     }
-  }
-  const folder = await ensureMissionsFolder();
-  const Journal = foundry.documents.JournalEntry.implementation;
-  const journal = await Journal.create(
-    {
-      _id: prepared.journalId,
-      name: prepared.name,
-      folder: folder.id,
-      ownership: { default: NONE() },
-      flags: { [SYSTEM]: { [MISSION_FLAG]: prepared.record } },
-      pages: prepared.pages
-    },
-    { keepId: true, keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
-  );
-  if (journal && isLive) {
-    await game.settings.set(SYSTEM, "mission", { ...prepared.record, missionId: journal.id });
-    await game.settings.set(SYSTEM, "sceneState", prepared.sceneState);
-  }
-  return journal;
+    const folder = await ensureMissionsFolder();
+    const Journal = foundry.documents.JournalEntry.implementation;
+    const prevMission = isLive ? game.settings.get(SYSTEM, "mission") : undefined;
+    const prevSceneState = isLive ? game.settings.get(SYSTEM, "sceneState") : undefined;
+    if (isLive && prevMission?.missionId) {
+      const mirrored = await missionOp("mirror");
+      if (mirrored && mirrored.ok === false) {
+        throw new Refusal(
+          mirrored.message ?? loc`The previous mission could not be saved to its journal before importing.`
+        );
+      }
+    }
+    const journal = await Journal.create(
+      {
+        _id: prepared.journalId,
+        name: prepared.name,
+        folder: folder.id,
+        ownership: { default: NONE() },
+        flags: { [SYSTEM]: { [MISSION_FLAG]: prepared.record } },
+        pages: prepared.pages
+      },
+      { keepId: true, keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
+    );
+    if (journal && isLive) {
+      try {
+        await game.settings.set(SYSTEM, "mission", { ...prepared.record, missionId: journal.id });
+        await game.settings.set(SYSTEM, "sceneState", prepared.sceneState);
+      } catch (error) {
+        await Promise.allSettled([
+          game.settings.set(SYSTEM, "mission", prevMission),
+          game.settings.set(SYSTEM, "sceneState", prevSceneState),
+          journal.delete?.()
+        ]);
+        throw error;
+      }
+    }
+    return journal;
+  };
+  if (!isLive) return execute();
+  const next = liveImportQueue.then(execute);
+  liveImportQueue = next.catch(() => {});
+  return next;
 }
