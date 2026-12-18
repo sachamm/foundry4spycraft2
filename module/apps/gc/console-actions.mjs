@@ -30,7 +30,14 @@ import { countNoun, loc } from "../../i18n.mjs";
 import { spendOrderApplying, spendOrderOpen } from "../../rules/action-dice.mjs";
 import { betterLuckSettlement } from "../../rules/better-luck.mjs";
 import { bonusPoolForCheck } from "../../rules/bonus-pools.mjs";
-import { criticalAsked, narrateReady, openRolls, reopenAsked, secretBoostRequests } from "../../rules/narration.mjs";
+import {
+  criticalAsked,
+  errorDecisionOpen,
+  narrateReady,
+  openRolls,
+  reopenAsked,
+  secretBoostRequests
+} from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
 import { reconcileRoll } from "../../documents/actor/roll-spends.mjs";
@@ -99,7 +106,13 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
 let narrating = false;
 
 const hasPendingRollRequest = check =>
-  secretBoostRequests(check).length > 0 || criticalAsked(check) || spendOrderOpen(check) || spendOrderApplying(check);
+  secretBoostRequests(check).length > 0 ||
+  criticalAsked(check) ||
+  spendOrderOpen(check) ||
+  spendOrderApplying(check) ||
+  errorDecisionOpen(check) ||
+  Boolean(check?.npcDefensePending) ||
+  Boolean(check?.coverAwaiting && check?.coverInterception?.state !== "complete");
 
 /** Close (resolve and clear) one open roll, returning `"closed"`, `"pending"`, `"failed"`, or `"noop"`. */
 async function closeOpenRollStatus(
