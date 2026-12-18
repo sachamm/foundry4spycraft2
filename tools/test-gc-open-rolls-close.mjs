@@ -85,13 +85,18 @@ test("closeOpenRoll and closeAllOpenRolls guard pending requests, handle resolve
     assert.equal(resolvedUnnarrated.flags.spycraft2.narrated, true);
     assert.deepEqual(retired, []);
 
-    // 3. Reopen request clears reopenRequest.
+    // 3. Reopen request is preserved by closeAllOpenRolls, and cleared by explicit per-row closeOpenRoll.
     const reopenMsg = makeMessage("m-reopen", {
       resolved: true,
       narrated: true,
       postedKeys: ["checkKind", "actorUuid", "baseFlavor"],
       reopenRequest: { by: "u1", at: 1 }
     });
+    notices.info.length = 0;
+    notices.warn.length = 0;
+    assert.equal(await closeAllOpenRolls([reopenMsg]), 0);
+    assert.deepEqual(reopenMsg.flags.spycraft2.reopenRequest, { by: "u1", at: 1 });
+    assert.match(notices.warn[0], /1 open roll still has a pending request/i);
     assert.equal(await closeOpenRoll("m-reopen", [reopenMsg], { quiet: true }), true);
     assert.equal(reopenMsg.flags.spycraft2.reopenRequest, undefined);
 

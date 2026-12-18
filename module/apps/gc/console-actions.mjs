@@ -101,12 +101,17 @@ const hasPendingRollRequest = check =>
   secretBoostRequests(check).length > 0 || criticalAsked(check) || spendOrderOpen(check) || spendOrderApplying(check);
 
 /** Close (resolve and clear) one open roll, returning `"closed"`, `"pending"`, `"failed"`, or `"noop"`. */
-async function closeOpenRollStatus(messageId, messages = game.messages ?? [], { quiet = false } = {}) {
+async function closeOpenRollStatus(
+  messageId,
+  messages = game.messages ?? [],
+  { quiet = false, dismissReopen = true } = {}
+) {
   const message = messages.get?.(messageId) ?? [...messages].find(entry => entry.id === messageId);
   if (!message) return "noop";
   const check = message.flags?.spycraft2;
   if (!check || check.superseded) return "noop";
   const reopen = reopenAsked(check);
+  if (reopen && !dismissReopen) return "pending";
   if (!reopen && check.resolved && check.narrated) return "noop";
   if (!reopen && hasPendingRollRequest(check)) {
     if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
@@ -121,8 +126,9 @@ async function closeOpenRollStatus(messageId, messages = game.messages ?? [], { 
     const fresh = message.flags?.spycraft2;
     if (!fresh || fresh.superseded) return "noop";
     if (reopenAsked(fresh)) {
+      if (!dismissReopen) return "pending";
       await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.reopenRequest")]));
-      return "closed";
+      if (fresh.resolved && fresh.narrated) return "closed";
     }
     if (fresh.resolved && fresh.narrated) return "noop";
     if (hasPendingRollRequest(fresh)) {
@@ -165,7 +171,7 @@ export async function closeAllOpenRolls(messages = game.messages ?? []) {
   try {
     for (const row of openRolls(messages, { limit: Infinity })) {
       try {
-        const status = await closeOpenRollStatus(row.id, messages, { quiet: true });
+        const status = await closeOpenRollStatus(row.id, messages, { quiet: true, dismissReopen: false });
         if (status === "closed") closed++;
         else if (status === "pending") pending++;
         else if (status === "failed") failed++;
