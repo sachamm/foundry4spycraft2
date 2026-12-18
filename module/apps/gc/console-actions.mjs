@@ -28,7 +28,7 @@ import { combatantName } from "../token-labels.mjs";
 import { advanceClock, advanceClockDialog, openGameClock, setClockDateDialog } from "../game-clock.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { betterLuckSettlement } from "../../rules/better-luck.mjs";
-import { narrateReady, openRolls, reopenAsked } from "../../rules/narration.mjs";
+import { criticalAsked, narrateReady, openRolls, reopenAsked, secretBoostRequests } from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
 
@@ -95,8 +95,8 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
 }
 let narrating = false;
 
-/** Close (resolve and clear) one open roll from the GC Console without blocking on confirmation dialogs. */
-export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
+/** Close (resolve and clear) one open roll from the GC Console without silently dropping pending player requests. */
+export async function closeOpenRoll(messageId, messages = game.messages ?? [], { quiet = false } = {}) {
   const message = messages.get?.(messageId) ?? [...messages].find(entry => entry.id === messageId);
   if (!message) return false;
   const check = message.flags?.spycraft2;
@@ -106,6 +106,10 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
     return true;
   }
   if (check.resolved) return false;
+  if (secretBoostRequests(check).length > 0 || criticalAsked(check)) {
+    if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
+    return false;
+  }
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
   if (narrateReady(check, actor)) {
     return Boolean(await actor.finishCheck(message, { narrate: true }));
@@ -113,6 +117,10 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
   const runClose = async () => {
     const fresh = message.flags?.spycraft2;
     if (!fresh || fresh.resolved || fresh.superseded) return false;
+    if (secretBoostRequests(fresh).length > 0 || criticalAsked(fresh)) {
+      if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
+      return false;
+    }
     const luck =
       !fresh.betterLuckRefunded && actor?.settleBetterLuck
         ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
@@ -132,16 +140,18 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
   return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();
 }
 
-/** Close every open roll listed in the GC Console in one step. */
+/** Close every open roll listed in the GC Console in one step, skipping any with pending player requests. */
 export async function closeAllOpenRolls(messages = game.messages ?? []) {
   if (narrating) return 0;
   narrating = true;
   let closed = 0,
+    skipped = 0,
     failed = 0;
   try {
     for (const row of openRolls(messages, { limit: Infinity })) {
       try {
-        if (await closeOpenRoll(row.id, messages)) closed++;
+        if (await closeOpenRoll(row.id, messages, { quiet: true })) closed++;
+        else skipped++;
       } catch (error) {
         console.error(error);
         failed++;
@@ -151,6 +161,14 @@ export async function closeAllOpenRolls(messages = game.messages ?? []) {
     narrating = false;
   }
   if (closed) ui.notifications?.info?.(countNoun(closed, loc`Closed 1 open roll.`, loc`Closed ${closed} open rolls.`));
+  if (skipped)
+    ui.notifications?.warn?.(
+      countNoun(
+        skipped,
+        loc`1 open roll still has a pending request; open its card to decide it.`,
+        loc`${skipped} open rolls still have pending requests; open their cards to decide them.`
+      )
+    );
   if (failed)
     ui.notifications?.warn?.(
       countNoun(failed, loc`1 open roll could not be closed.`, loc`${failed} open rolls could not be closed.`)

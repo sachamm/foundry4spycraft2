@@ -19,7 +19,7 @@ import {
   missionState,
   stateFields
 } from "./record.mjs";
-import { MISSION_PAGE_TYPE } from "./summary-page/constants.mjs";
+import { MISSION_PAGE_ID, MISSION_PAGE_TYPE } from "./summary-page/constants.mjs";
 import { suggestCode } from "./console/campaign/new-mission.mjs";
 
 export const MISSION_EXPORT_FORMAT = "spycraft2.mission";
@@ -98,6 +98,14 @@ function rewriteInternalUuids(text, sourceJournalId, targetJournalId, idMap) {
   if (typeof text !== "string" || !targetJournalId) return text;
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let out = text;
+  if (sourceJournalId) {
+    // Remap links to the generated Mission summary page (not in idMap because summary pages are regenerated).
+    const summaryRe = new RegExp(
+      `(?<![A-Za-z0-9_.-])JournalEntry\\.${esc(sourceJournalId)}\\.JournalEntryPage\\.${esc(MISSION_PAGE_ID)}(?![A-Za-z0-9_-])`,
+      "g"
+    );
+    out = out.replace(summaryRe, `JournalEntry.${targetJournalId}.JournalEntryPage.${MISSION_PAGE_ID}`);
+  }
   if (idMap.size) {
     const idAlternation = [...idMap.keys()]
       .sort((a, b) => b.length - a.length)
@@ -105,16 +113,19 @@ function rewriteInternalUuids(text, sourceJournalId, targetJournalId, idMap) {
       .join("|");
     if (sourceJournalId) {
       const absRe = new RegExp(
-        `JournalEntry\\.${esc(sourceJournalId)}\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`,
+        `(?<![A-Za-z0-9_.-])JournalEntry\\.${esc(sourceJournalId)}\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`,
         "g"
       );
       out = out.replace(absRe, (_, oldId) => `JournalEntry.${targetJournalId}.JournalEntryPage.${idMap.get(oldId)}`);
     }
-    const relRe = new RegExp(`(?<![A-Za-z0-9_-])\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`, "g");
+    const relRe = new RegExp(`(?<![A-Za-z0-9_.-])\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`, "g");
     out = out.replace(relRe, (_, oldId) => `.JournalEntryPage.${idMap.get(oldId)}`);
   }
   if (sourceJournalId) {
-    const selfRe = new RegExp(`JournalEntry\\.${esc(sourceJournalId)}(?![A-Za-z0-9_-]|\\.JournalEntryPage\\.)`, "g");
+    const selfRe = new RegExp(
+      `(?<![A-Za-z0-9_.-])JournalEntry\\.${esc(sourceJournalId)}(?![A-Za-z0-9_-]|\\.JournalEntryPage\\.)`,
+      "g"
+    );
     out = out.replace(selfRe, `JournalEntry.${targetJournalId}`);
   }
   return out;

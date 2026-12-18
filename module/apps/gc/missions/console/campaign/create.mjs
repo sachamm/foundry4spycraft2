@@ -235,6 +235,10 @@ export async function importMission(payload, world) {
   );
   if (journal && isLive) {
     let adopted;
+    const isAdoptedOrPending = () => {
+      const current = game.settings.get(SYSTEM, "mission");
+      return current?.missionId === journal.id || current?.pending?.journalId === journal.id;
+    };
     try {
       const { missionOp } = await import("../../ops.mjs");
       adopted = await missionOp("adoptImportedMission", {
@@ -243,11 +247,13 @@ export async function importMission(payload, world) {
         sceneState: prepared.sceneState
       });
     } catch (error) {
-      await journal.delete?.().catch(() => null);
+      if (!isAdoptedOrPending()) await journal.delete?.().catch(() => null);
       throw error;
     }
     if (!adopted?.ok) {
-      await journal.delete?.().catch(() => null);
+      if (adopted?.status === "refused" && !isAdoptedOrPending()) {
+        await journal.delete?.().catch(() => null);
+      }
       throw new Refusal(adopted?.message ?? loc`The imported mission could not be put in play.`);
     }
   }

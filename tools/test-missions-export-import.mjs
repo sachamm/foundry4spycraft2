@@ -225,7 +225,8 @@ test("export/import rewrites markdown, relative page links, and journal self-lin
         name: "Briefing",
         type: "text",
         text: {
-          content: "<p>@UUID[.JournalEntryPage.p2] and @UUID[JournalEntry.j9]</p>",
+          content:
+            "<p>@UUID[.JournalEntryPage.p2], @UUID[JournalEntry.j9], @UUID[JournalEntry.j9.JournalEntryPage.sc2MissionSummry], and @UUID[Compendium.pkg.pack.JournalEntry.j9]</p>",
           markdown: "See @UUID[.JournalEntryPage.p2] and @UUID[JournalEntry.j9]",
           format: 2
         }
@@ -241,6 +242,8 @@ test("export/import rewrites markdown, relative page links, and journal self-lin
   });
   assert.match(imported.pages[0].text.content, /@UUID\[\.JournalEntryPage\.id-3\]/);
   assert.match(imported.pages[0].text.content, /@UUID\[JournalEntry\.id-1\]/);
+  assert.match(imported.pages[0].text.content, /@UUID\[JournalEntry\.id-1\.JournalEntryPage\.sc2MissionSummry\]/);
+  assert.match(imported.pages[0].text.content, /@UUID\[Compendium\.pkg\.pack\.JournalEntry\.j9\]/);
   assert.match(imported.pages[0].text.markdown, /@UUID\[\.JournalEntryPage\.id-3\]/);
   assert.match(imported.pages[0].text.markdown, /@UUID\[JournalEntry\.id-1\]/);
 });
