@@ -1,15 +1,14 @@
-{{!-- The Campaign view (docs/design/gc-console.md 6.1). Every string comes from campaign.mjs; rows and groups from campaign-view.mjs. --}}
+{{!-- The Campaign view (docs/design/gc-console.md 6.1). Banner buttons sit beside each summary (style guide 6.9). --}}
+<div class="gc-section-frame gc-campaign-frame-missions">
 <details class="gc-section gc-campaign-missions" data-section="missions" data-campaign-group="missions"{{#if open.missions}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.missions}}</span>{{#if t.inForce}}<span class="gc-note">{{t.inForce}}</span>{{/if}}</summary>
   {{#if list.empty}}
   <p class="gc-note gc-campaign-empty">{{t.empty}}</p>
-  <p class="controls"><button type="button" class="{{#if newFilled}}gc-primary{{/if}}" data-action="newMission"
-    data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button></p>
+  <ul class="gc-ghost-list" aria-hidden="true">
+    <li class="gc-ghost-row"><span class="sc2-chip gc-state-chip">Planned</span><span class="gc-ghost-name">Operation Glass Wake</span><span class="gc-ghost-detail">Caliber II · 3 story scenes</span></li>
+    <li class="gc-ghost-row"><span class="sc2-chip gc-state-chip">Filed</span><span class="gc-ghost-name">Cold Lantern</span><span class="gc-ghost-detail">1,450 XP · Settled</span></li>
+  </ul>
   {{else}}
-  <p class="controls gc-campaign-main">{{#if start}}<button type="button" class="gc-campaign-start{{#if start.filled}} gc-primary{{/if}}"
-    data-action="startMission" data-key="{{start.id}}" data-mission-id="{{start.id}}" data-tooltip="{{start.label}}"><span
-    class="gc-mission-name">{{start.label}}</span></button>{{/if}}<button type="button" class="{{#if newFilled}}gc-primary{{/if}}"
-    data-action="newMission" data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button></p>
   <p class="gc-campaign-filters">
     <select data-campaign-choice="season" aria-label="{{t.seasonFilter}}">{{#each list.seasonOptions}}<option value="{{value}}"
       {{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
@@ -51,10 +50,19 @@
   {{#if fold}}</details>{{/if}}
   {{/each}}
 </details>
+<div class="controls gc-section-banner-actions gc-campaign-main" role="group" aria-label="{{t.missions}}">
+  {{#if start}}<button type="button" class="gc-campaign-start{{#if start.filled}} gc-primary{{/if}}"
+    data-action="startMission" data-key="{{start.id}}" data-mission-id="{{start.id}}" data-tooltip="{{start.label}}"><span
+    class="gc-mission-name">{{start.label}}</span></button>{{/if}}
+  <button type="button" class="{{#if newFilled}}gc-primary{{/if}}" data-action="newMission"
+    data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button>
+  <button type="button" data-action="importMission" data-tooltip="{{t.importMissionHint}}">{{t.importMission}}</button>
+</div>
+</div>
+<div class="gc-section-frame">
 <details class="gc-section gc-campaign-seasons" data-section="seasons" data-campaign-group="seasons"{{#if open.seasons}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.seasons}}</span></summary>
-  <p class="controls gc-campaign-main"><button type="button" data-action="newSeason"
-    data-tooltip="{{t.newSeasonHint}}">{{t.newSeason}}</button></p>
+  {{#if seasonList.length}}
   <div role="grid" class="gc-mission-grid gc-season-grid" aria-label="{{t.seasonsGrid}}" data-grid="seasons">{{#each seasonList}}
     <div role="row" class="gc-mission-row" data-key="{{id}}" data-name="{{name}}">
       <div role="gridcell" class="gc-mission-main">{{#if inForce}}<span class="sc2-chip gc-state-chip"
@@ -66,7 +74,16 @@
         data-key="{{id}}" aria-haspopup="menu" aria-label="{{name}}: {{@root.t.menu}}" data-tooltip="{{@root.t.menu}}"><i
         class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button></div>
     </div>{{/each}}</div>
+  {{else}}
+  <ul class="gc-ghost-list" aria-hidden="true">
+    <li class="gc-ghost-row"><span class="sc2-chip gc-state-chip">In force</span><span class="gc-ghost-name">Season 1 · Cold War</span><span class="gc-ghost-detail">1962 · 0 missions</span></li>
+  </ul>
+  {{/if}}
 </details>
+<div class="controls gc-section-banner-actions" role="group" aria-label="{{t.seasons}}">
+  <button type="button" data-action="newSeason" data-tooltip="{{t.newSeasonHint}}">{{t.newSeason}}</button>
+</div>
+</div>
 <details class="gc-section gc-campaign-agents" data-section="agents" data-campaign-group="agents"{{#if open.agents}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.agents}}</span>{{#if t.nextTeam}}<span class="gc-note">{{t.nextTeam}}</span>{{/if}}</summary>
   {{#if agents.total}}<div role="grid" class="gc-mission-grid gc-agent-grid" aria-label="{{t.agentsGrid}}" data-grid="agents">{{#each agents.rows}}
@@ -79,10 +96,9 @@
         data-tooltip="{{@root.t.injuriesHint}}">{{injuries}}</span>{{/if}}</span></div>
     </div>{{/each}}</div>{{else}}<p class="gc-note">{{t.noAgents}}</p>{{/if}}
 </details>
+<div class="gc-section-frame">
 <details class="gc-section gc-campaign-organizations" data-section="organizations" data-campaign-group="organizations"{{#if open.organizations}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.organizations}}</span></summary>
-  <p class="controls gc-campaign-main"><button type="button" data-action="addOrganization"
-    data-tooltip="{{t.addOrganizationHint}}">{{t.addOrganization}}</button></p>
   {{#if organizations.length}}<p class="hint">{{t.dropNpcHint}}</p><ul class="gc-org-list">{{#each organizations}}
     <li data-organization="{{id}}"><b>{{name}}</b>{{#if agency}} ({{@root.t.theAgency}}){{/if}} · {{@root.t.ratings}} {{total}} ·
       <span class="{{#if bad}}gc-tag-warn{{else}}gc-note{{/if}}">{{status}}</span>
@@ -93,5 +109,14 @@
         aria-label="{{name}}: {{@root.t.postSummary}}" data-tooltip="{{@root.t.postSummaryHint}}">{{@root.t.postSummary}}</button><button type="button"
         class="sc2-action" data-action="editOrganization" data-key="{{id}}" aria-label="{{name}}: {{@root.t.edit}}">{{@root.t.edit}}</button><button
         type="button" class="sc2-action gc-danger" data-action="removeOrganization" data-key="{{id}}" aria-label="{{name}}: {{@root.t.remove}}">{{@root.t.remove}}</button></span></li>{{/each}}</ul>
-  {{else}}<p class="gc-note">{{t.noOrganizations}}</p>{{/if}}
+  {{else}}
+  <p class="gc-note">{{t.noOrganizations}}</p>
+  <ul class="gc-ghost-list" aria-hidden="true">
+    <li class="gc-ghost-row"><span class="gc-ghost-name">The Agency</span><span class="gc-ghost-detail">ratings 12 · Active</span></li>
+  </ul>
+  {{/if}}
 </details>
+<div class="controls gc-section-banner-actions" role="group" aria-label="{{t.organizations}}">
+  <button type="button" data-action="addOrganization" data-tooltip="{{t.addOrganizationHint}}">{{t.addOrganization}}</button>
+</div>
+</div>

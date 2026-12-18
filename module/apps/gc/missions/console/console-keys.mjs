@@ -7,6 +7,7 @@
  * presses Next story scene, and four keys, unbound by default, open the console on a view.
  */
 import { locKey } from "../../../../i18n.mjs";
+import { advanceClock } from "../../../game-clock.mjs";
 import { consoleAction } from "./registry.mjs";
 
 /** The console the GC is using: its own window when open, else the sidebar tab. */
@@ -67,6 +68,31 @@ const bindings = () => [
     locKey`Opens the GC Console on its Wrap-up view.`,
     [],
     () => (openView("wrapup"), true)
+  ],
+  [
+    "gcRequestCheck",
+    locKey`GC Console: Ask for a check`,
+    locKey`Opens the Ask for a check dialog from anywhere.`,
+    [{ key: "KeyK", modifiers: ["Alt"] }],
+    () => pressConsoleAction("requestCheck")
+  ],
+  [
+    "gcAdvanceRound",
+    locKey`GC Console: Advance clock 1 round`,
+    locKey`Advances the game clock by 1 combat round (6 seconds).`,
+    [{ key: "KeyR", modifiers: ["Alt"] }],
+    () => {
+      if (!globalThis.game?.user?.isGM) return false;
+      Promise.resolve(advanceClock(6)).catch(error => console.error("spycraft2 | advanceClock shortcut", error));
+      return true;
+    }
+  ],
+  [
+    "gcCloseOpenRolls",
+    locKey`GC Console: Close all open rolls`,
+    locKey`Closes and clears all open rolls in the GC Console.`,
+    [{ key: "KeyO", modifiers: ["Alt", "Shift"] }],
+    () => pressConsoleAction("closeAllOpenRolls")
   ]
 ];
 

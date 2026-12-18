@@ -17,6 +17,37 @@
       data-tooltip="{{t.findHint}}">{{t.findButton}}</button><button type="button" class="gc-window-link" data-action="consoleWindow" data-tooltip="{{t.windowHint}}"
       aria-label="{{t.window}}"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button></span>{{/if}}</p>
   </div>
+  {{#if topWidgets}}
+  <div class="gc-top-widgets">
+    <div class="gc-top-row gc-dice-widget" role="group" aria-label="{{t.gcDiceLabel}}">
+      <span class="sc2-caption gc-top-label">{{t.gcDiceLabel}}</span>
+      <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="-1"
+        {{#unless topWidgets.dice.canSub}}disabled data-tooltip="{{#if topWidgets.dice.current}}{{t.subDieHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}data-tooltip="{{t.subDieHint}}"{{/unless}}
+        aria-label="{{t.subDieHint}}">−</button>
+      <button type="button" class="sc2-action gc-dice-count" data-action="shellDiceManage"
+        data-tooltip="{{t.manageDiceHint}}" aria-label="{{t.gcDiceLabel}}: {{topWidgets.dice.value}}">{{topWidgets.dice.value}}</button>
+      <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="1"
+        {{#unless topWidgets.dice.canAdd}}disabled data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}data-tooltip="{{t.addDieHint}}"{{/unless}}
+        aria-label="{{t.addDieHint}}">+</button>
+      <button type="button" class="sc2-action gc-spend-btn" data-action="shellSpendDice"
+        {{#unless topWidgets.dice.canSpend}}disabled data-tooltip="{{#if topWidgets.dice.current}}{{t.spendDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}data-tooltip="{{t.spendDiceHint}}"{{/unless}}
+        aria-keyshortcuts="Alt+D">{{t.spendDice}}</button>
+      {{#if topWidgets.agents.length}}
+      <button type="button" class="sc2-action gc-award-btn" data-action="shellAwardDie" aria-haspopup="menu"
+        {{#unless topWidgets.dice.current}}disabled data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}data-tooltip="{{t.awardHint}}"{{/unless}}>{{t.awardPlaceholder}} ▾</button>
+      {{/if}}
+    </div>
+    <div class="gc-top-row gc-clock-widget" role="group" aria-label="{{t.timers}}">
+      <button type="button" class="gc-clock-edit gc-clock-date" data-action="shellClockDate"
+        data-tooltip="{{t.editDateHint}}">{{topWidgets.clock.date}}</button>
+      <button type="button" class="gc-clock-edit gc-clock-time" data-action="shellClockDate"
+        data-tooltip="{{t.editTimeHint}}">{{topWidgets.clock.time}}</button>
+      <span class="gc-clock-btns">{{#each topWidgets.clockSteps}}<button type="button" class="sc2-action gc-clock-step"
+        data-action="shellClockStep" data-seconds="{{seconds}}" data-tooltip="{{tip}}" aria-label="{{tip}}">{{label}}</button>{{/each}}<button
+        type="button" class="sc2-action gc-clock-timers" data-action="shellClockOpen" data-tooltip="{{t.timersHint}}">{{t.timers}}</button></span>
+    </div>
+  </div>
+  {{/if}}
   <div class="gc-tabs-row">
     <div class="gc-tabs" role="tablist" aria-label="{{t.views}}">{{#each tabs}}<button type="button" role="tab" id="{{@root.uid}}-tab-{{id}}" data-action="shellView"
       data-view="{{id}}" aria-selected="{{selected}}" aria-controls="{{@root.uid}}-panel" tabindex="{{#if selected}}0{{else}}-1{{/if}}">{{label}}</button>{{/each}}</div>{{#unless narrow}}

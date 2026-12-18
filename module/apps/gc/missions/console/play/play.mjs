@@ -215,6 +215,10 @@ const labels = () => ({
   askHint: word("SPYCRAFT.Console.RequestCheckHint"),
   directed: word("SPYCRAFT.Console.DirectedCheck"),
   addNpc: loc`Add NPC to map`,
+  recordInfraction: loc`Record exposure infraction`,
+  recordInfractionHint: loc`Records an exposure infraction against the current mission`,
+  dismiss: loc`Dismiss`,
+  dismissQuickstartHint: loc`Hide the first-session quickstart reminder`,
   dice: loc`GC action dice`,
   spendDice: loc`Spend dice…`,
   adjustPool: word("SPYCRAFT.Console.AdjustPool"),
@@ -264,10 +268,16 @@ async function openRollsSection(today) {
   if (!rolls?.total) return "";
   return renderTemplate(`${TEMPLATES}/open-rolls.hbs`, {
     title: loc`Open rolls`,
-    rows: rolls.rows,
+    rows: (rolls.rows ?? []).map(row => ({
+      ...row,
+      closeLabel: loc`Close ${row.name}: ${row.what}`
+    })),
     total: rolls.total,
     ready: rolls.ready,
-    open: fold.open
+    open: fold.open,
+    closeAll: loc`Close all`,
+    closeAllHint: loc`Closes and clears all open rolls listed here`,
+    closeRollHint: loc`Close and clear this open roll`
   });
 }
 
@@ -321,9 +331,7 @@ async function prepare(shell) {
     quickstart: consoleFact("guide", null)?.quickstart
       ? { line: loc`First session?`, button: loc`Open quickstart`, href: QUICKSTART }
       : null,
-    clockTitle: consoleFact("guide", null)?.quickstart
-      ? loc`Game clock, Reference and quickstart`
-      : loc`Game clock and Reference`,
+    clockTitle: loc`Reference`,
     open: openSections()
   };
 }
@@ -709,6 +717,10 @@ registerConsoleView("play", {
       return end ? end(event, target, app) : refuse(loc`End mission is not available in this console yet.`);
     },
     goToWrapup: (event, target, app) => app.showView("wrapup"),
+    recordInfraction: (event, target, app) => {
+      const action = consoleAction("recordExposure");
+      return action ? action(event, target, app) : refuse(loc`Record exposure infraction is not available yet.`);
+    },
     /** A state choice (the shell calls it with the row's group once the choice has settled). */
     setRowState: (event, group, app, choice = {}) =>
       setRowState({

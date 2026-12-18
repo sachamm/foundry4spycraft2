@@ -1,10 +1,21 @@
 /* The Play view of the new GC Console (plan v17, 6.6 and 6.7): the story scene panel, At stake with its state
    choices, the main buttons and the two dialogs. Heights are the plan's: 36px a panel line, 28px the At stake
    heading and each state segment. */
+.gc-shell .gc-view[data-view="play"] .gc-play-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--sc2-surface-sunk);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+}
 .gc-shell .gc-view[data-view="play"] .gc-play-panel {
-  padding: 6px 0 4px;
-  border-top: 1px solid var(--sc2-rule);
-  border-bottom: 1px solid var(--sc2-rule);
+  padding: 6px 10px 4px;
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule);
+  border-inline-start: 3px solid var(--sc2-action);
+  border-radius: var(--sc2-radius);
 }
 :is(.gc-shell, .gc-console-dialog) .gc-play-line,
 :is(.gc-shell, .gc-console-dialog) .gc-stake-row {
@@ -233,13 +244,52 @@
 }
 /* Open rolls (kept from the old console): a closed summary while a roll is open, its Narrate done rolls beside the
    summary over the end of its bar (style guide 6.9), as the guide's Close. */
+.gc-shell .gc-open-rolls {
+  container-type: inline-size;
+}
 .gc-shell .gc-open-rolls-frame {
   position: relative;
 }
 .gc-shell .gc-open-rolls details.gc-section > summary {
   box-sizing: border-box;
   min-height: 44px;
+  padding-inline-end: 240px;
+}
+.gc-shell .gc-open-rolls details.gc-section > summary .gc-section-title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell.gc-narrow .gc-open-rolls details.gc-section > summary {
   padding-inline-end: 168px;
+}
+.gc-shell.gc-narrow .gc-open-rolls-actions button {
+  padding: 1px 6px;
+}
+.gc-shell .gc-open-rolls-narrow-close {
+  display: none;
+}
+.gc-shell.gc-narrow .gc-open-rolls-actions:has([data-action="narrateDoneRolls"]) .gc-open-rolls-close-all-banner {
+  display: none;
+}
+.gc-shell.gc-narrow .gc-open-rolls-narrow-close {
+  display: flex;
+}
+@container (max-width: 459px) {
+  .gc-shell .gc-open-rolls details.gc-section > summary {
+    padding-inline-end: 168px;
+  }
+  .gc-shell .gc-open-rolls-actions button {
+    padding: 1px 6px;
+  }
+  .gc-shell .gc-open-rolls-actions:has([data-action="narrateDoneRolls"]) .gc-open-rolls-close-all-banner {
+    display: none;
+  }
+  .gc-shell .gc-open-rolls-narrow-close {
+    display: flex;
+  }
 }
 .gc-shell .gc-open-rolls-actions {
   position: absolute;
@@ -247,7 +297,17 @@
   inset-inline-end: 8px;
   display: flex;
   align-items: center;
+  gap: 4px;
   height: 44px;
+}
+.gc-console-body.gc-shell .gc-open-roll-close {
+  flex: 0 0 auto;
+  min-width: var(--sc2-control-compact);
+  min-height: var(--sc2-control-compact);
+  width: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0;
+  justify-content: center;
 }
 .gc-shell .gc-open-rolls-actions button {
   width: auto;

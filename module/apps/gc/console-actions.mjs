@@ -10,6 +10,7 @@ import { consoleAction } from "./missions/console/registry.mjs";
 import { startDirectedCheck } from "../directed-checks.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { manageGCDice } from "../../services/gc-dice.mjs";
+import { queueCardResources } from "../../services/transactions.mjs";
 import { getMission, teamActors } from "./state.mjs";
 import * as spend from "./spend.mjs";
 import * as combat from "./combat.mjs";
@@ -26,8 +27,20 @@ import { pressActorCard } from "../keybindings.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { advanceClock, advanceClockDialog, openGameClock, setClockDateDialog } from "../game-clock.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
-import { narrateReady, openRolls } from "../../rules/narration.mjs";
+import { spendOrderApplying, spendOrderOpen } from "../../rules/action-dice.mjs";
+import { betterLuckSettlement } from "../../rules/better-luck.mjs";
+import { bonusPoolForCheck } from "../../rules/bonus-pools.mjs";
+import {
+  criticalAsked,
+  errorDecisionOpen,
+  narrateReady,
+  openRolls,
+  reopenAsked,
+  secretBoostRequests
+} from "../../rules/narration.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { reconcileRoll } from "../../documents/actor/roll-spends.mjs";
 
 /** What an Undo note calls a turn-action step. */
 const stepLabel = (kind, name) =>
@@ -92,6 +105,123 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
 }
 let narrating = false;
 
+const hasPendingRollRequest = check =>
+  secretBoostRequests(check).length > 0 ||
+  criticalAsked(check) ||
+  spendOrderOpen(check) ||
+  spendOrderApplying(check) ||
+  errorDecisionOpen(check) ||
+  Boolean(check?.npcDefensePending) ||
+  Boolean(check?.coverAwaiting && check?.coverInterception?.state !== "complete");
+
+/** Close (resolve and clear) one open roll, returning `"closed"`, `"pending"`, `"failed"`, or `"noop"`. */
+async function closeOpenRollStatus(
+  messageId,
+  messages = game.messages ?? [],
+  { quiet = false, dismissReopen = true } = {}
+) {
+  const message = messages.get?.(messageId) ?? [...messages].find(entry => entry.id === messageId);
+  if (!message) return "noop";
+  const check = message.flags?.spycraft2;
+  if (!check || check.superseded) return "noop";
+  const reopen = reopenAsked(check);
+  if (reopen && !dismissReopen) return "pending";
+  if (!reopen && check.resolved && check.narrated) return "noop";
+  if (!reopen && hasPendingRollRequest(check)) {
+    if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
+    return "pending";
+  }
+  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  if (!reopen && actor?.finishCheck && narrateReady(check, actor, { marked: false })) {
+    return (await actor.finishCheck(message, { narrate: true, closedBy: "gc" })) ? "closed" : "failed";
+  }
+  const runClose = async () => {
+    await reconcileRoll(message);
+    const fresh = message.flags?.spycraft2;
+    if (!fresh || fresh.superseded) return "noop";
+    if (reopenAsked(fresh)) {
+      if (!dismissReopen) return "pending";
+      await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.reopenRequest")]));
+      if (fresh.resolved && fresh.narrated) return "closed";
+    }
+    if (fresh.resolved && fresh.narrated) return "noop";
+    if (hasPendingRollRequest(fresh)) {
+      if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
+      return "pending";
+    }
+    if (
+      fresh.requiredBonusPoolId &&
+      actor &&
+      bonusPoolForCheck(actor.system, fresh.requiredBonusPoolId, message, { periods: actor.usagePeriods }).available
+    ) {
+      if (!quiet) refuse(loc`Spend the required class bonus die before resolving this check.`);
+      return "pending";
+    }
+    const wasResolved = Boolean(fresh.resolved);
+    if (!wasResolved) {
+      const luck =
+        !fresh.betterLuckRefunded && actor?.settleBetterLuck
+          ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
+          : null;
+      if (luck) {
+        if (!quiet) refuse(loc`This roll has a Better Luck refund to settle; open its card to finish it.`);
+        return "pending";
+      }
+      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
+    }
+    await message.update({
+      "flags.spycraft2.resolved": true,
+      "flags.spycraft2.narrated": true,
+      "flags.spycraft2.closedBy": "gc"
+    });
+    return "closed";
+  };
+  return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();
+}
+
+/** Close (resolve and clear) one open roll from the GC Console without silently dropping pending player requests. */
+export async function closeOpenRoll(messageId, messages = game.messages ?? [], options = {}) {
+  return (await closeOpenRollStatus(messageId, messages, options)) === "closed";
+}
+
+/** Close every open roll listed in the GC Console in one step, skipping any with pending player requests. */
+export async function closeAllOpenRolls(messages = game.messages ?? []) {
+  if (narrating) return 0;
+  narrating = true;
+  let closed = 0,
+    pending = 0,
+    failed = 0;
+  try {
+    for (const row of openRolls(messages, { limit: Infinity })) {
+      try {
+        const status = await closeOpenRollStatus(row.id, messages, { quiet: true, dismissReopen: false });
+        if (status === "closed") closed++;
+        else if (status === "pending") pending++;
+        else if (status === "failed") failed++;
+      } catch (error) {
+        console.error(error);
+        failed++;
+      }
+    }
+  } finally {
+    narrating = false;
+  }
+  if (closed) ui.notifications?.info?.(countNoun(closed, loc`Closed 1 open roll.`, loc`Closed ${closed} open rolls.`));
+  if (pending)
+    ui.notifications?.warn?.(
+      countNoun(
+        pending,
+        loc`1 open roll still has a pending request; open its card to decide it.`,
+        loc`${pending} open rolls still have pending requests; open their cards to decide them.`
+      )
+    );
+  if (failed)
+    ui.notifications?.warn?.(
+      countNoun(failed, loc`1 open roll could not be closed.`, loc`${failed} open rolls could not be closed.`)
+    );
+  return closed;
+}
+
 /**
  * Bring an open roll's card into view. The chat log only holds its newest cards, so an older one opens in its own
  * window instead of doing nothing.
@@ -148,6 +278,8 @@ export const CONSOLE_ACTIONS = {
   showOpenRoll: (event, target) => showOpenRoll(target.dataset.messageId),
   // Every roll its player has marked done, and that asks nothing more, is narrated at once.
   narrateDoneRolls: () => narrateDoneRolls(),
+  closeOpenRoll: (event, target) => closeOpenRoll(target.dataset.messageId),
+  closeAllOpenRolls: () => closeAllOpenRolls(),
   nextTurn: () => {
     if (!game.combat?.started) return game.combat?.startCombat();
     return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn({ spycraft2Checked: true }) : null;

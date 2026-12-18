@@ -1,20 +1,24 @@
-{{!-- Rolls the GC has not narrated yet (kept from the old console), drawn only while one is open: a closed summary
-     with the count, after Combat in Play and after the turn order in a fight. Each name brings its card into view;
-     Narrate done rolls sits beside the summary, never inside it (style guide 6.9). --}}
+{{!-- Rolls the GC has not narrated yet, drawn only while one is open: a closed summary with the count,
+     Close all / Narrate done rolls beside the summary (style guide 6.9), and a per-row close button. --}}
 <section class="gc-open-rolls" aria-label="{{title}}" data-find-block>
   <div class="gc-open-rolls-frame">
     <details class="gc-section" data-section="openRolls"{{#if open}} open{{/if}}>
       <summary><span class="gc-section-title">{{title}} ({{total}})</span></summary>
+      {{#if ready}}<p class="controls gc-open-rolls-narrow-close"><button type="button" class="gc-danger" data-action="closeAllOpenRolls"
+        data-tooltip="{{closeAllHint}}" aria-keyshortcuts="Alt+Shift+O">{{closeAll}}</button></p>{{/if}}
       <ul class="gc-rows">{{#each rows}}
         <li class="gc-row"><button type="button" class="gc-row-text gc-open-roll" data-action="showOpenRoll" data-message-id="{{id}}"
           data-tooltip="{{localize 'SPYCRAFT.Console.ShowRollHint'}}">{{name}}: {{what}}</button><span class="gc-row-tags">{{#if blind}}<span
           class="gc-tag-muted">{{localize "SPYCRAFT.Console.RollSecret"}}</span>{{/if}}{{#if waiting}} <span
           class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollSpendWaiting"}}</span>{{/if}}{{#if critical}} <span
           class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollCriticalAsked"}}</span>{{/if}}{{#if reopen}} <span
-          class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollReopenAsked"}}</span>{{else}}{{#if happy}} <span>{{localize "SPYCRAFT.Console.RollDone"}}</span>{{/if}}{{/if}}</span></li>{{/each}}
+          class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollReopenAsked"}}</span>{{else}}{{#if happy}} <span>{{localize "SPYCRAFT.Console.RollDone"}}</span>{{/if}}{{/if}}</span><button
+          type="button" class="sc2-action gc-danger gc-open-roll-close" data-action="closeOpenRoll" data-message-id="{{id}}"
+          aria-label="{{closeLabel}}" data-tooltip="{{@root.closeRollHint}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></li>{{/each}}
       </ul>
     </details>
-    {{#if ready}}<div class="gc-open-rolls-actions"><button type="button" data-action="narrateDoneRolls"
-      data-tooltip="{{localize 'SPYCRAFT.Console.NarrateDoneHint'}}">{{localize "SPYCRAFT.Console.NarrateDone" count=ready}}</button></div>{{/if}}
+    <div class="gc-open-rolls-actions">{{#if ready}}<button type="button" data-action="narrateDoneRolls"
+      data-tooltip="{{localize 'SPYCRAFT.Console.NarrateDoneHint'}}">{{localize "SPYCRAFT.Console.NarrateDone" count=ready}}</button>{{/if}}<button
+      type="button" class="gc-danger gc-open-rolls-close-all-banner" data-action="closeAllOpenRolls" data-tooltip="{{closeAllHint}}" aria-keyshortcuts="Alt+Shift+O">{{closeAll}}</button></div>
   </div>
 </section>

@@ -500,11 +500,14 @@ test("the console's shortcuts: Alt+Shift+N and four unbound view keys, GC only",
       "consoleCampaign",
       "consolePrep",
       "consolePlay",
-      "consoleWrapup"
+      "consoleWrapup",
+      "gcRequestCheck",
+      "gcAdvanceRound",
+      "gcCloseOpenRolls"
     ]);
     assert.ok(made.every(binding => binding.scope === "spycraft2" && binding.restricted === true));
     assert.deepEqual(made[0].editable, [{ key: "KeyN", modifiers: ["Alt", "Shift"] }]);
-    assert.ok(made.slice(1).every(binding => binding.editable.length === 0));
+    assert.ok(made.slice(1, 5).every(binding => binding.editable.length === 0));
     assert.ok(made.every(binding => /^SPYCRAFT\.Text\./.test(binding.name) && /^SPYCRAFT\.Text\./.test(binding.hint)));
     // The key presses the registered action through the console in use, and does nothing for a player.
     resetConsoleRegistry();

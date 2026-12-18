@@ -214,7 +214,7 @@ export function guideState({
     nextStep,
     next: steps.find(step => step.next) ?? null,
     holdsReadiness: shown && !inPlay && nextStep >= 2 && nextStep <= 5,
-    quickstart: !every.some(mission => stateOf(mission) === "filed")
+    quickstart: !user?.quickstartDismissed && !every.some(mission => stateOf(mission) === "filed")
   };
 }
 

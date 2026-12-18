@@ -1,5 +1,10 @@
 /* The new GC Console's frame (plan v17, 5.1, 5.2 and 6.11): status strip, view tabs, Find and the view's panel.
    Heights are the plan's: strip 46, tab row 36, 4px under every block, so strip and tabs take 90px in every view. */
+.spycraft2.application.gc-missions.sidebar-popout:not(.minimized),
+.spycraft2.application.gc-missions:not(.sidebar-tab):not(.minimized):not(:has(.gc-narrow)) {
+  min-width: 380px;
+  min-height: 440px;
+}
 .spycraft2.gc-missions .window-content {
   padding: 0;
 }
@@ -22,9 +27,14 @@
 
 /* ---------- Status strip ---------- */
 .gc-shell .gc-strip {
+  box-sizing: border-box;
   display: grid;
-  grid-template-rows: 23px 23px;
+  grid-template-rows: 22px 22px;
   height: 46px;
+  padding: 0 6px;
+  background: var(--sc2-surface-sunk);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
   overflow: hidden;
 }
 .gc-shell .gc-strip-line {
@@ -130,6 +140,235 @@
   margin-left: auto;
 }
 
+/* ---------- Top widgets: GC action dice + instant Award dropdown, and Game clock + R>/M>/H>/D> ---------- */
+.gc-shell .gc-top-widgets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-1);
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+}
+.gc-shell .gc-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-width: 0;
+}
+.gc-shell .gc-top-label {
+  font-weight: 700;
+  color: var(--sc2-ink-muted);
+  white-space: nowrap;
+}
+.gc-console-body.gc-shell .gc-top-widgets button {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0 7px;
+  font-size: var(--sc2-text-s);
+  line-height: 1;
+  width: auto;
+  flex: 0 0 auto;
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-step-btn {
+  min-width: var(--sc2-control-compact);
+  padding: 0;
+  font-weight: 700;
+  justify-content: center;
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-dice-count {
+  min-width: 2.2em;
+  font-family: var(--sc2-num);
+  font-weight: 700;
+  justify-content: center;
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-clock-edit {
+  padding: 0 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--sc2-ink-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--sc2-rule-strong);
+  text-underline-offset: 2px;
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-clock-edit:is(:hover, :focus-visible) {
+  color: var(--sc2-action);
+  border-color: var(--sc2-action);
+  text-decoration-color: currentColor;
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-clock-time {
+  font-family: var(--sc2-num);
+  font-weight: 700;
+}
+.gc-shell .gc-top-widgets .gc-clock-btns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-clock-step {
+  font-family: var(--sc2-num);
+  font-weight: 700;
+  padding: 0 6px;
+}
+
+/* ---------- Section frames: banner actions beside summary (style guide 6.9) + subtle card distinction ---------- */
+.gc-shell details.gc-section {
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+}
+.gc-shell .gc-guide details.gc-section {
+  background: transparent;
+  border: 0;
+}
+.gc-shell .gc-guide details.gc-section[open] > :not(summary) {
+  padding-inline: 0;
+}
+.gc-shell details.gc-section[open] > :not(summary) {
+  padding-inline: 8px;
+}
+.gc-shell.gc-narrow details.gc-section[open] > :not(summary) {
+  padding-inline: 2px;
+}
+.gc-shell .gc-section-frame {
+  position: relative;
+}
+.gc-shell .gc-section-frame > details {
+  margin: 0;
+}
+.gc-shell .gc-section-frame > details > summary {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  white-space: nowrap;
+  overflow: hidden;
+  padding-inline-end: 15em;
+}
+.gc-shell .gc-section-frame > details > summary .gc-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-campaign-frame-missions > details > summary {
+  padding-inline-end: 14em;
+}
+.gc-shell .gc-campaign-frame-missions:has(.gc-campaign-start) > details > summary {
+  padding-inline-end: min(calc(65% + 12px), 26em);
+}
+.gc-shell .gc-section-banner-actions {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 65%;
+  height: 44px;
+  margin: 0;
+}
+.gc-console-body.gc-shell .gc-section-banner-actions .gc-campaign-start {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 14em;
+  overflow: hidden;
+}
+.gc-console-body.gc-shell .gc-section-banner-actions .gc-campaign-start .gc-mission-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-console-body.gc-shell .gc-section-banner-actions button {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0 8px;
+  font-size: var(--sc2-text-s);
+  line-height: 1;
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.gc-shell.gc-narrow .gc-section-frame {
+  display: flex;
+  flex-direction: column;
+}
+.gc-shell.gc-narrow .gc-section-frame > details > summary,
+.gc-shell.gc-narrow .gc-campaign-frame-missions:has(.gc-campaign-start) > details > summary {
+  padding-inline-end: 8px;
+}
+.gc-shell.gc-narrow .gc-section-banner-actions {
+  position: static;
+  order: -1;
+  max-width: none;
+  height: auto;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  background: var(--sc2-surface-sunk);
+  border: 1px solid var(--sc2-rule);
+  border-bottom: 0;
+}
+@container (max-width: 459px) {
+  .gc-shell .gc-section-frame {
+    display: flex;
+    flex-direction: column;
+  }
+  .gc-shell .gc-section-frame > details > summary,
+  .gc-shell .gc-campaign-frame-missions:has(.gc-campaign-start) > details > summary {
+    padding-inline-end: 8px;
+  }
+  .gc-shell .gc-section-banner-actions {
+    position: static;
+    order: -1;
+    max-width: none;
+    height: auto;
+    flex-wrap: wrap;
+    padding: 4px 6px;
+    background: var(--sc2-surface-sunk);
+    border: 1px solid var(--sc2-rule);
+    border-bottom: 0;
+  }
+}
+
+/* ---------- Ghost data placeholders for empty sections ---------- */
+.gc-shell .gc-ghost-list {
+  list-style: none;
+  margin: 4px 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+.gc-shell .gc-ghost-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px dashed var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+  opacity: 0.55;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.gc-shell .gc-ghost-name {
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-ghost-detail {
+  flex: none;
+  font-style: italic;
+}
+
 /* ---------- View tabs and Find ---------- */
 .gc-shell .gc-tabs-row {
   display: flex;
@@ -217,7 +456,7 @@
 /* ---------- Sidebar tab (300px): the same views, Find on the strip's second line, four tabs sharing 280px ---------- */
 .gc-shell.gc-narrow .gc-strip {
   grid-template-rows: 23px 28px;
-  height: 51px;
+  height: 53px;
 }
 /* At 300px the played count gives its place to the mission's name; the tooltip still has it. */
 .gc-shell.gc-narrow .gc-strip-played {

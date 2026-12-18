@@ -16,8 +16,10 @@ import { esc } from "../../../../../html.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
-import { isWorldMissionJournal, missionRecordOf } from "../../access.mjs";
+import { getSceneState } from "../../../state.mjs";
+import { isWorldMissionJournal, missionInPlay, missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies-world.mjs";
+import { buildMissionExport, missionExportFilename } from "../../export-import.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import { consoleAction, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
@@ -31,7 +33,7 @@ import {
   seasonRows,
   shownStartRow
 } from "./campaign-view.mjs";
-import { createMission, ensureDeletedFolder } from "./create.mjs";
+import { createMission, ensureDeletedFolder, importMission as importMissionDoc } from "./create.mjs";
 import { openMissionDetails } from "./mission-details-dialog.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
 import { lastTeam, newMissionCollides, placingWarning } from "./new-mission.mjs";
@@ -116,6 +118,8 @@ function prepare(shell) {
       inForce: inForce ? loc`season in force: ${inForce.name}` : "",
       newMission: loc`New mission…`,
       newMissionHint: loc`Plan a mission: its name, season, date, Caliber and team`,
+      importMission: loc`Import…`,
+      importMissionHint: loc`Import an exported mission JSON file (including its state)`,
       empty: loc`No missions yet. A mission holds one operation's plan: its story scenes, maps, objectives and NPCs.`,
       noMatch: loc`No missions match these filters.`,
       clearFilters: loc`Clear filters`,
@@ -173,6 +177,45 @@ async function openJournal(id) {
   const journal = journalOf(id),
     pageId = journalOpenPage(missionRecordOf(journal), [...journal.pages]);
   await journal.sheet.render(true, pageId ? { pageId } : {});
+}
+
+/** Download a mission's full record (including live mission state) and pages as JSON. */
+function exportMissionFile(id, app) {
+  const journal = journalOf(id),
+    inPlay = missionInPlay(),
+    isLive = inPlay?.id === id,
+    payload = buildMissionExport(journal, {
+      activeRecord: missionRecordOf(journal),
+      sceneState: isLive ? getSceneState() : null
+    }),
+    json = JSON.stringify(payload, null, 2),
+    filename = missionExportFilename(journal.name);
+  if (typeof foundry?.utils?.saveDataToFile === "function") {
+    foundry.utils.saveDataToFile(json, "application/json", filename);
+  } else {
+    const blob = new Blob([json], { type: "application/json" }),
+      url = URL.createObjectURL(blob),
+      link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const text = loc`Exported ${journal.name} to ${filename}.`;
+  globalThis.ui?.notifications?.info?.(text);
+  app?.announce?.(text);
+}
+
+/** Prompt for a JSON file and import a mission (with its saved mission state). */
+function pickMissionFile() {
+  return new Promise(resolve => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
+    input.addEventListener("cancel", () => resolve(null), { once: true });
+    input.click();
+  });
 }
 
 /** The maps workstream shows the folder, opened, in the Scenes directory. */
@@ -387,6 +430,22 @@ export function registerCampaignView() {
         }
         await app.showView("prep", { missionId: journal.id });
       },
+      async importMission(event, target, app) {
+        const file = await pickMissionFile();
+        if (!file) return;
+        const text = await file.text(),
+          journal = await importMissionDoc(text, campaignWorld({ prepMissionId: app.missionId }));
+        if (!journal) throw new Refusal(loc`The mission could not be imported.`);
+        if (missionInPlay()?.id !== journal.id && newMissionCollides(journal, campaignWorld().missions)) {
+          const placed = await run("placeNewMission", { journalId: journal.id }).catch(error => ({ error }));
+          const warning = placingWarning(journal.name, placed);
+          if (warning) globalThis.ui?.notifications?.warn(warning);
+        }
+        const notice = loc`Imported ${journal.name}.`;
+        globalThis.ui?.notifications?.info?.(notice);
+        app.announce(notice);
+        await app.showView("prep", { missionId: journal.id });
+      },
       openMission(event, target, app) {
         if (rowOf(target.dataset.key).row?.deleted)
           throw new Refusal(loc`That mission is in Deleted missions. Restore it to open it.`);
@@ -416,6 +475,7 @@ export function registerCampaignView() {
         if (choice === "start") return pass("startMission", { key: id, missionId: id });
         if (choice === "undoFile") return pass("undoFile", { key: id, missionId: id });
         if (choice === "duplicate") return duplicate(id, app);
+        if (choice === "export") return exportMissionFile(id, app);
         if (choice === "journal") return openJournal(id);
         if (choice === "maps") return openMapsFolder(id);
         if (choice === "top") return reorder(id, 0, app);
