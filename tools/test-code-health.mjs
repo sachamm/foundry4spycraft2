@@ -45,6 +45,7 @@ const SETTINGS = {
   mapMeasure: "module/apps/map.mjs",
   mission: "module/apps/gc/state.mjs",
   missionChoices: "module/apps/gc/missions/choices.mjs",
+  missionsNext: "module/apps/gc/state.mjs",
   missionsMigration: "module/apps/gc/missions/migrate-world.mjs",
   missionDrafts: "module/apps/gc/state.mjs",
   organizations: "module/apps/gc/state.mjs",

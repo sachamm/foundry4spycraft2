@@ -201,6 +201,14 @@ async function paperMoon(pierMaps = []) {
   return folderId;
 }
 
+test("the navigation bar's Scene menu gets no mission entry", () => {
+  reset();
+  journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
+  const others = [];
+  hooks.getSceneContextOptions.forEach(fn => fn({ navigation: true }, others));
+  assert.deepEqual(others, []);
+});
+
 test("a maps folder is made inside Missions, made first, and linked to the mission", async () => {
   reset();
   journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
