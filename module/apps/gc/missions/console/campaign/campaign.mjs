@@ -436,6 +436,11 @@ export function registerCampaignView() {
         const text = await file.text(),
           journal = await importMissionDoc(text, campaignWorld({ prepMissionId: app.missionId }));
         if (!journal) throw new Refusal(loc`The mission could not be imported.`);
+        if (missionInPlay()?.id !== journal.id && newMissionCollides(journal, campaignWorld().missions)) {
+          const placed = await run("placeNewMission", { journalId: journal.id }).catch(error => ({ error }));
+          const warning = placingWarning(journal.name, placed);
+          if (warning) globalThis.ui?.notifications?.warn(warning);
+        }
         const notice = loc`Imported ${journal.name}.`;
         globalThis.ui?.notifications?.info?.(notice);
         app.announce(notice);

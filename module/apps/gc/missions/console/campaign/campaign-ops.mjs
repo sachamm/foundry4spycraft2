@@ -129,7 +129,16 @@ const adoptImportedMission = {
     }
     const journal = target(current, journalId);
     if (!journal?.record) throw new Refusal(loc`That mission's journal is gone.`);
-    return { pending: { importedRecord: record, importedSceneState: sceneState ?? null } };
+    const others = (current.journals ?? []).filter(other => other.id !== journalId && other.record && !other.deleted);
+    const code =
+      record?.code && others.some(other => other.record.code === record.code)
+        ? uniqueCode(
+            record.code,
+            others.map(other => other.record.code)
+          )
+        : record?.code;
+    const importedRecord = code && code !== record?.code ? { ...record, code } : record;
+    return { pending: { importedRecord, importedSceneState: sceneState ?? null } };
   },
   steps: [
     {

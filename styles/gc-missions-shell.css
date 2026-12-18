@@ -183,13 +183,6 @@
   font-weight: 700;
   justify-content: center;
 }
-.gc-shell .gc-top-widgets .gc-award-select {
-  flex: 1 1 8em;
-  min-width: 7em;
-  height: var(--sc2-control-compact);
-  font-size: var(--sc2-text-s);
-  padding: 0 var(--sc2-space-1);
-}
 .gc-console-body.gc-shell .gc-top-widgets .gc-clock-edit {
   padding: 0 5px;
   background: transparent;
@@ -253,7 +246,7 @@
   min-height: 44px;
   white-space: nowrap;
   overflow: hidden;
-  padding-inline-end: 13em;
+  padding-inline-end: 15em;
 }
 .gc-shell .gc-section-frame > details > summary .gc-note {
   overflow: hidden;
@@ -261,7 +254,10 @@
   white-space: nowrap;
 }
 .gc-shell .gc-campaign-frame-missions > details > summary {
-  padding-inline-end: 19em;
+  padding-inline-end: 14em;
+}
+.gc-shell .gc-campaign-frame-missions:has(.gc-campaign-start) > details > summary {
+  padding-inline-end: min(calc(65% + 12px), 26em);
 }
 .gc-shell .gc-section-banner-actions {
   position: absolute;

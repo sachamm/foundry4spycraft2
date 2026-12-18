@@ -101,7 +101,9 @@ export function clockParts(time = now()) {
     weekday = calendar.days?.values?.[c.dayOfWeek],
     name = entry => (entry?.name ? (globalThis.game?.i18n?.localize?.(entry.name) ?? entry.name) : "");
   return {
-    date: [name(weekday), c.dayOfMonth + 1, name(month), c.year].filter(Boolean).join(" "),
+    date: [name(weekday), c.dayOfMonth + 1, name(month), c.year]
+      .filter(value => value !== "" && value !== null && value !== undefined)
+      .join(" "),
     time: `${pad(c.hour)}:${pad(c.minute)}${showSeconds() ? `:${pad(c.second)}` : ""}`
   };
 }
