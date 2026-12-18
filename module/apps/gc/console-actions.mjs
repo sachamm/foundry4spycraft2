@@ -119,7 +119,7 @@ async function closeOpenRollStatus(
     return "pending";
   }
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
-  if (!reopen && narrateReady(check, actor)) {
+  if (!reopen && actor?.finishCheck && narrateReady(check, actor)) {
     return (await actor.finishCheck(message, { narrate: true })) ? "closed" : "failed";
   }
   const runClose = async () => {

@@ -185,6 +185,12 @@ test("closeOpenRoll is recoverable on retireCheckBonusPool, settleBetterLuck, an
     assert.equal(msg.flags.spycraft2.resolved, true);
     assert.equal(msg.flags.spycraft2.narrated, true);
     assert.equal(refundCalls, 1);
+
+    // 5. Deleted/missing actor on a done roll falls through cleanly without throwing.
+    const orphanMsg = makeMessage("m-orphan", { actorUuid: "Actor.gone", happy: true });
+    assert.equal(await closeOpenRoll("m-orphan", [orphanMsg], { quiet: true }), true);
+    assert.equal(orphanMsg.flags.spycraft2.resolved, true);
+    assert.equal(orphanMsg.flags.spycraft2.narrated, true);
   } finally {
     globalThis.fromUuidSync = prevFromUuidSync;
   }

@@ -204,7 +204,7 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   normalized.code = code;
   const maxOrder = missions.reduce((max, m) => Math.max(max, Number((m?.record ?? m)?.order) || 0), 0);
   normalized.order = maxOrder + 1;
-  if (importedState === "filed") {
+  if (importedState === "filed" || importedState === "active" || importedState === "ended") {
     const usedPlayed = new Set(
       missions.map(m => Number((m?.record ?? m)?.playedOrder)).filter(n => Number.isSafeInteger(n) && n > 0)
     );
@@ -268,7 +268,7 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
     }
     return {
       _id: freshId,
-      name: String(page.name ?? loc`Page`),
+      name: String(page.name ?? "").trim() || loc`Page`,
       type,
       ...(Number.isFinite(page.sort) ? { sort: page.sort } : {}),
       ...(page.title && typeof page.title === "object" && !Array.isArray(page.title)

@@ -149,10 +149,20 @@ const adoptImportedMission = {
             others.map(other => other.record.code)
           )
         : record?.code;
+    const usedPlayed = new Set(
+      [current.inPlayRecord, ...others.map(other => other.record)]
+        .map(entry => Number(entry?.playedOrder))
+        .filter(n => Number.isSafeInteger(n) && n > 0)
+    );
+    const maxPlayed = usedPlayed.size ? Math.max(...usedPlayed) : 0;
+    const playedOrder =
+      Number.isSafeInteger(record?.playedOrder) && record.playedOrder > 0 && !usedPlayed.has(record.playedOrder)
+        ? record.playedOrder
+        : maxPlayed + 1;
     const genId = tag => globalThis.foundry?.utils?.randomID?.() ?? `${tag}-${journalId}-${Date.now()}`;
     const missionPeriod = genId("imp-m"),
       scenePeriod = genId("imp-s");
-    const importedRecord = { ...record, ...(code ? { code } : {}), periodKey: missionPeriod };
+    const importedRecord = { ...record, ...(code ? { code } : {}), playedOrder, periodKey: missionPeriod };
     return { pending: { importedRecord, importedSceneState: sceneState ?? null, missionPeriod, scenePeriod } };
   },
   steps: [
