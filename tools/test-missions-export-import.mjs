@@ -203,6 +203,16 @@ test("prepareMissionImport refuses invalid JSON, wrong version, array record, or
       }),
     /scene state is not valid/i
   );
+  assert.throws(
+    () =>
+      prepareMissionImport({
+        format: MISSION_EXPORT_FORMAT,
+        version: 1,
+        record: { name: "Bad Page Text" },
+        pages: [{ _id: "p1", name: "Briefing", type: "text", text: "Briefing" }]
+      }),
+    /malformed page data/i
+  );
 });
 
 test("export/import rewrites markdown, relative page links, and journal self-links", () => {
@@ -226,8 +236,8 @@ test("export/import rewrites markdown, relative page links, and journal self-lin
         type: "text",
         text: {
           content:
-            "<p>@UUID[.JournalEntryPage.p2], @UUID[JournalEntry.j9], @UUID[JournalEntry.j9.JournalEntryPage.sc2MissionSummry], and @UUID[Compendium.pkg.pack.JournalEntry.j9]</p>",
-          markdown: "See @UUID[.JournalEntryPage.p2] and @UUID[JournalEntry.j9]",
+            "<p>@UUID[.JournalEntryPage.p2], @UUID[.p2], @UUID[.p2#intro], @UUID[JournalEntry.j9], @UUID[JournalEntry.j9.JournalEntryPage.sc2MissionSummry], and @UUID[Compendium.pkg.pack.JournalEntry.j9]</p>",
+          markdown: "See @UUID[.JournalEntryPage.p2], @UUID[.p2#intro] and @UUID[JournalEntry.j9]",
           format: 2
         }
       },
@@ -241,10 +251,13 @@ test("export/import rewrites markdown, relative page links, and journal self-lin
     noneOwnership: 0
   });
   assert.match(imported.pages[0].text.content, /@UUID\[\.JournalEntryPage\.id-3\]/);
+  assert.match(imported.pages[0].text.content, /@UUID\[\.id-3\]/);
+  assert.match(imported.pages[0].text.content, /@UUID\[\.id-3#intro\]/);
   assert.match(imported.pages[0].text.content, /@UUID\[JournalEntry\.id-1\]/);
   assert.match(imported.pages[0].text.content, /@UUID\[JournalEntry\.id-1\.JournalEntryPage\.sc2MissionSummry\]/);
   assert.match(imported.pages[0].text.content, /@UUID\[Compendium\.pkg\.pack\.JournalEntry\.j9\]/);
   assert.match(imported.pages[0].text.markdown, /@UUID\[\.JournalEntryPage\.id-3\]/);
+  assert.match(imported.pages[0].text.markdown, /@UUID\[\.id-3#intro\]/);
   assert.match(imported.pages[0].text.markdown, /@UUID\[JournalEntry\.id-1\]/);
 });
 
@@ -326,6 +339,9 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   assert.ok(server.settings.mission.periodKey);
   assert.notEqual(server.settings.mission.periodKey, "old-period");
   assert.equal(server.settings.usagePeriods.mission, server.settings.mission.periodKey);
+  assert.ok(server.settings.usagePeriods.scene);
+  assert.notEqual(server.settings.usagePeriods.scene, "initial");
+  assert.equal(server.settings.sceneState.scene, server.settings.usagePeriods.scene);
   assert.equal(server.settings.sceneState.storySceneId, "s1");
   assert.equal(server.settings.sceneState.dramatic, true);
   assert.equal(server.settings.sceneState.dcBoosts, 0);

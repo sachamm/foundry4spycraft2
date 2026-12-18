@@ -135,22 +135,21 @@ async function closeOpenRollStatus(
       if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
       return "pending";
     }
-    if (!fresh.resolved) {
-      const luck =
-        !fresh.betterLuckRefunded && actor?.settleBetterLuck
-          ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
-          : null;
-      if (luck) {
-        await actor.settleBetterLuck(luck, message);
-        await message.update({ "flags.spycraft2.betterLuckRefunded": true });
-      }
-      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
-    }
+    const wasResolved = Boolean(fresh.resolved);
+    const luck =
+      !wasResolved && !fresh.betterLuckRefunded && actor?.settleBetterLuck
+        ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
+        : null;
     await message.update({
       "flags.spycraft2.resolved": true,
       "flags.spycraft2.narrated": true,
-      "flags.spycraft2.closedBy": "gc"
+      "flags.spycraft2.closedBy": "gc",
+      ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {})
     });
+    if (!wasResolved) {
+      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
+      if (luck) await actor.settleBetterLuck(luck, message);
+    }
     return "closed";
   };
   return actor ? queueCardResources([actor], runClose, { messages: [message] }) : runClose();

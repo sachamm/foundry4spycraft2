@@ -120,6 +120,9 @@ function rewriteInternalUuids(text, sourceJournalId, targetJournalId, idMap) {
     }
     const relRe = new RegExp(`(?<![A-Za-z0-9_.-])\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`, "g");
     out = out.replace(relRe, (_, oldId) => `.JournalEntryPage.${idMap.get(oldId)}`);
+    // Foundry shorthand sibling-page links inside @UUID[.pageId] or @UUID[.pageId#heading].
+    const shortRe = new RegExp(`(@UUID\\[)\\.(${idAlternation})(?=[#\\]|}])`, "g");
+    out = out.replace(shortRe, (_, prefix, oldId) => `${prefix}.${idMap.get(oldId)}`);
   }
   if (sourceJournalId) {
     const selfRe = new RegExp(
@@ -223,12 +226,21 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
     }
     rawPages.push(page);
   }
+  const isPlainObj = value => value !== null && typeof value === "object" && !Array.isArray(value);
   const pages = rawPages.map(page => {
     const type = String(page.type ?? "text");
+    for (const field of ["title", "text", "image", "video", "flags"]) {
+      if (page[field] !== undefined && page[field] !== null && !isPlainObj(page[field])) {
+        throw new Refusal(loc`The exported mission contains malformed page data (${field}).`);
+      }
+    }
+    if (page.src !== undefined && page.src !== null && typeof page.src !== "string") {
+      throw new Refusal(loc`The exported mission contains malformed page data (src).`);
+    }
     const oldId = page._id ?? page.id;
     const key = oldId !== undefined && oldId !== null ? String(oldId).trim() : "";
     const freshId = key ? idMap.get(key) : newId();
-    const text = page.text && typeof page.text === "object" && !Array.isArray(page.text) ? clone(page.text) : null;
+    const text = isPlainObj(page.text) ? clone(page.text) : null;
     if (text && typeof text.content === "string") {
       text.content = rewriteInternalUuids(text.content, sourceJournalId, journalId, idMap);
     }

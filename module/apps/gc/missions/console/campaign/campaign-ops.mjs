@@ -137,20 +137,26 @@ const adoptImportedMission = {
             others.map(other => other.record.code)
           )
         : record?.code;
-    const missionPeriod = globalThis.foundry?.utils?.randomID?.() ?? `imp-${journalId}-${Date.now()}`;
+    const genId = tag => globalThis.foundry?.utils?.randomID?.() ?? `${tag}-${journalId}-${Date.now()}`;
+    const missionPeriod = genId("imp-m"),
+      scenePeriod = genId("imp-s");
     const importedRecord = { ...record, ...(code ? { code } : {}), periodKey: missionPeriod };
-    return { pending: { importedRecord, importedSceneState: sceneState ?? null, missionPeriod } };
+    return { pending: { importedRecord, importedSceneState: sceneState ?? null, missionPeriod, scenePeriod } };
   },
   steps: [
     {
       id: "period",
       idempotent: true,
       async run(state, tools) {
-        const missionPeriod = state.setting?.pending?.missionPeriod;
-        if (!missionPeriod) return;
+        const { missionPeriod, scenePeriod } = state.setting?.pending ?? {};
+        if (!missionPeriod || !scenePeriod) return;
         const before = tools.world.getSetting("usagePeriods") ?? {};
-        if (before.mission === missionPeriod) return;
-        await tools.world.setSetting("usagePeriods", { ...before, mission: missionPeriod });
+        if (before.mission === missionPeriod && before.scene === scenePeriod) return;
+        const next = { ...before, mission: missionPeriod, scene: scenePeriod };
+        if (Number.isSafeInteger(before.sceneSequence) && before.sceneSequence >= 0) {
+          next.sceneSequence = before.sceneSequence + 1;
+        }
+        await tools.world.setSetting("usagePeriods", next);
       }
     },
     {
@@ -167,7 +173,8 @@ const adoptImportedMission = {
       idempotent: true,
       async run(state, tools) {
         const imported = state.setting?.pending?.importedSceneState;
-        const scene = String(tools.world.getSetting("usagePeriods")?.scene ?? "initial");
+        const scene =
+          state.setting?.pending?.scenePeriod ?? String(tools.world.getSetting("usagePeriods")?.scene ?? "initial");
         await tools.world.setSetting("sceneState", {
           scene,
           dramatic: imported?.dramatic === true,
