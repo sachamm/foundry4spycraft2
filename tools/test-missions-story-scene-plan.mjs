@@ -42,7 +42,7 @@ import {
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
 import { begun, mission } from "./lib/missions-story-fixture.mjs";
 
-const playing = { storySceneId: "a2", dramatic: false };
+const playing = { scene: "initial", storySceneId: "a2", dramatic: false };
 const apply = (record, patch) => completeMissionRecord({ ...record, ...patch });
 const set = (record, kind, key, state, sceneState = playing) =>
   apply(record, rowStateChanges(record, { kind, key, state }, sceneState));
@@ -78,10 +78,12 @@ function world(record = mission()) {
   );
   effects.set("storyScenePeriod", async (args, tools) => {
     ran.push(["period", args.before]);
+    await tools.world.setSetting("usagePeriods", { scene: "p2" });
     await tools.world.setSetting("sceneState", { ...args.sceneState, scene: "p2" });
   });
   effects.set("storySceneRevert", async (args, tools) => {
     ran.push(["revert", args.period]);
+    await tools.world.setSetting("usagePeriods", { scene: args.sceneState?.scene ?? "initial" });
     await tools.world.setSetting("sceneState", args.sceneState);
   });
   effects.set("storySceneMap", async args => void ran.push(["map", args.sceneId]));

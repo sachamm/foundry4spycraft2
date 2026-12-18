@@ -13,7 +13,7 @@ import { missionCounts } from "../module/apps/gc/missions/counts.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
 import { mission } from "./lib/missions-story-fixture.mjs";
 
-const playing = { storySceneId: "a2", dramatic: false };
+const playing = { scene: "initial", storySceneId: "a2", dramatic: false };
 const shown = record => ({ sceneId: "a2", run: missionRun(record), play: record.storyScenes.a2.played.play ?? "" });
 const add = (record, args, sceneState = playing) => {
   const { record: patch, result } = addHappenedChanges({ record, sceneState }, { ...shown(record), ...args });

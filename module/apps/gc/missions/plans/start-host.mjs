@@ -85,13 +85,28 @@ function briefingOf(record, journalId) {
   return { pageId: page.id, hasText: Boolean(words.trim()) };
 }
 
+/**
+ * The order Start lists agents in: the team's own order, then the others by name and id. `game.actors` is not in
+ * the same order on every client (after an adventure import, for one), and the Start preview's digest follows the
+ * order of its lines, so a second GC's Start must list them as the lead does.
+ */
+export const byTeamThenName = team => (a, b) => {
+  const place = agent => {
+    const at = team.indexOf(agent.id);
+    return at === -1 ? team.length : at;
+  };
+  const text = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  return place(a) - place(b) || text(String(a.name ?? ""), String(b.name ?? "")) || text(a.id, b.id);
+};
+
 /** What `startPlan` reads from this world beyond the mission settings (see `start.mjs`). */
 export function startWorld(record, journalId = null) {
   const team = record?.team ?? [],
     agents = [...(game.actors ?? [])]
       .filter(actor => actor.type === "agent" && !actor.system?.companionOf?.ownerUuid)
       .map(plainAgent)
-      .filter(agent => team.includes(agent.id) || agent.injuries.length);
+      .filter(agent => team.includes(agent.id) || agent.injuries.length)
+      .sort(byTeamThenName(team));
   const pool = gcDiceStatus(),
     clock = clockDate();
   return {

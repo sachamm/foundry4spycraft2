@@ -247,10 +247,9 @@ function missionJournal(data, mission, { folder, mapsFolderId, stats }) {
     })
   );
   const plan = Object.fromEntries(
-    ["name", "caliber", "threatAdjust", "threatOverride", "team", "objectives", "antagonists", "notes"].map(key => [
-      key,
-      structuredClone(mission[key])
-    ])
+    ["name", "code", "caliber", "threatAdjust", "threatOverride", "team", "objectives", "antagonists", "notes"].map(
+      key => [key, structuredClone(mission[key])]
+    )
   );
   const record = { ...defaultMissionRecord(), ...plan, mapsFolderId, keepFolder: true, storyScenes };
   return {

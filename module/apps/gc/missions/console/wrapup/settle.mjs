@@ -32,10 +32,22 @@ export function teamLedgers(record) {
 export const standingOf = record => settlementStanding(record, teamLedgers(record), runningPeriod());
 
 export function owedMissions() {
+  // The filed mission the setting still holds settles under the period running when it has none of its own (an
+  // older or migrated record): Start stamps that period on it, and the list must read the same before and after.
+  const held = game.settings.get("spycraft2", "mission")?.missionId ?? null;
   return missionJournals()
     .map(journal => ({ journal, record: missionRecordOf(journal) }))
-    .filter(({ record }) => record && missionState(record) === "filed" && record.periodKey != null)
-    .sort((a, b) => (b.record.playedOrder ?? 0) - (a.record.playedOrder ?? 0))
+    .filter(
+      ({ journal, record }) =>
+        record &&
+        missionState(record) === "filed" &&
+        (record.periodKey != null || (held != null && journal.id === held))
+    )
+    .sort(
+      (a, b) =>
+        (b.record.playedOrder ?? 0) - (a.record.playedOrder ?? 0) ||
+        (a.journal.id < b.journal.id ? -1 : a.journal.id > b.journal.id ? 1 : 0)
+    )
     .map(({ journal, record }) => ({ id: journal.id, name: journal.name, agents: standingOf(record).owed }))
     .filter(mission => mission.agents.length);
 }

@@ -161,6 +161,15 @@ export function dottedKeys(value, at = "") {
   ]);
 }
 
+/**
+ * The scene state in force: the stored one when it belongs to the scene usage period running, else a fresh one for
+ * it (as `getSceneState` in state.mjs reads it). A dialog's digest and the lead's operation must read the same.
+ */
+export function currentSceneState(stored, usagePeriods) {
+  const scene = String(usagePeriods?.scene ?? "initial");
+  return stored && typeof stored === "object" && stored.scene === scene ? { ...stored } : { scene };
+}
+
 /** A top-level patch: keys replace, a key set to undefined is removed. */
 export function patched(base, patch) {
   const next = { ...(base ?? {}) };
@@ -265,7 +274,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       name: journal?.name ?? record?.name ?? "",
       inPlayRecord: setting.record,
       setting: { missionId: setting.missionId, rev: setting.rev, pending: setting.pending },
-      sceneState: world.getSetting("sceneState") ?? {},
+      sceneState: currentSceneState(world.getSetting("sceneState"), world.getSetting("usagePeriods")),
       campaign: world.getSetting("campaign") ?? {},
       seasons: world.getSetting("seasons") ?? {},
       journals: world.journals(),
@@ -413,7 +422,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   async function patchSetting(key, patch, remove = []) {
     if (!PATCHED_SETTINGS.includes(key)) throw new TypeError(`A mission operation may not write the "${key}" setting.`);
     const before = world.getSetting(key) ?? {};
-    const next = patched(patched(before, patch), Object.fromEntries(remove.map(gone => [gone, undefined])));
+    // A scene state left from an earlier scene is not patched into this one: the patch starts the scene in force.
+    const base = key === "sceneState" ? currentSceneState(before, world.getSetting("usagePeriods")) : before;
+    const next = patched(patched(base, patch), Object.fromEntries(remove.map(gone => [gone, undefined])));
     if (!same(before, next)) await world.setSetting(key, next);
   }
 

@@ -62,7 +62,7 @@ There is no pausing. An Ended mission can be resumed (Resume mission) until it i
 
 Each mission is a journal entry in the **Missions** journal folder, which the console makes the first time it is needed. The journal holds the mission's pages:
 
-- **Mission summary**, always first. It shows the plan (and, once the mission is filed, the outcome) to GCs and cannot be edited: change the mission in the console. It has one button, which opens the console on that mission. Players never see it. If you delete it, it is put back; to remove a mission, use Delete… on its Campaign row.
+- **Mission summary**, first (last in a mission filed by an older version, whose own page is its record). It shows the plan (and, once the mission is filed, the outcome) to GCs and cannot be edited: change the mission in the console. It has one button, which opens the console on that mission. Players never see it. If you delete it, it is put back; to remove a mission, use Delete… on its Campaign row.
 - **Briefing**, the Intel Phase's page, hidden from players until you show it.
 - A notes page for each story scene and a **GC notes** page, each made the first time you open it.
 - **After-action notes**, an empty page added when the mission is filed, for your own account of what happened.
@@ -72,6 +72,8 @@ Add any other pages you like. A page you add starts hidden from players.
 **Showing pages to players.** Use **Show to players** on the Briefing or on a handout, from the Intel Phase's editor in Prep or its rows in Play. Foundry's own ownership controls on a page work too, for everyone or for one player. The journal entry's own ownership follows its pages and cannot be set by hand: it is listed in a player's Journal sidebar only while that player has been shown at least one page.
 
 **Linking and embedding the summary.** Drag the Mission summary page into the text of any journal page to make a link; the link is labelled with the mission's name and code. Change `@UUID` to `@Embed` in that text to show a three-line card instead: state, team, Caliber, Threat Level and the base XP. Both are for GCs; a player who follows one sees only "This page is for the GC."
+
+**Printing the summary.** Open the Mission summary, choose Detach in its journal window's title-bar menu (⋮), and use the browser's Print in that window. The printout is the summary alone, black on white, without the button.
 
 ### Campaign view
 
@@ -140,7 +142,7 @@ The console works the figures out by the rules, and you can change any of them. 
 
 **Marking a mission filed, or Planned again.** Mission details' **State** changes a mission that is not in play between Planned and Filed: to record a mission played before you used the console, or to plan a filed one again. It changes nothing on the agents: no XP, standing, healing or rolls, so settle anything earned by hand on their sheets. Making a mission Planned again clears its results (story scenes played, rows marked, XP figures) and keeps its plan; it asks first, and is refused while an agent still has to settle it. The mission in play only changes state through Start, End, Resume, File and Undo file.
 
-**Treat as a filed mission…**, in the Journal directory's menu of an ordinary journal entry, turns that entry into a filed mission placed last in the played order, keeping its pages as its written record. Date it and move it with **Played order and dates…** in Campaign.
+**Treat as a filed mission…**, in the Journal directory's menu of an ordinary journal entry, turns that entry into a filed mission, keeping its pages as its written record. It goes among the older records: after the last one dated no later than it or, undated, after the last undated one made before it; in a world with no older records it is played first. The question says where it lands. Date it and move it with **Played order and dates…** in Campaign.
 
 Per-agent XP, standing, healing and dice keep their usual GC controls on the agent's sheet and in the settle prompt.
 
