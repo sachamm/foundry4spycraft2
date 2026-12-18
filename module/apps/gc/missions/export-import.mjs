@@ -96,22 +96,26 @@ export function buildMissionExport(journal, { activeRecord = null, sceneState = 
  */
 function rewriteInternalUuids(text, sourceJournalId, targetJournalId, idMap) {
   if (typeof text !== "string" || !targetJournalId) return text;
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let out = text;
-  for (const [oldId, freshId] of idMap) {
+  if (idMap.size) {
+    const idAlternation = [...idMap.keys()]
+      .sort((a, b) => b.length - a.length)
+      .map(esc)
+      .join("|");
     if (sourceJournalId) {
-      out = out.replaceAll(
-        `JournalEntry.${sourceJournalId}.JournalEntryPage.${oldId}`,
-        `JournalEntry.${targetJournalId}.JournalEntryPage.${freshId}`
+      const absRe = new RegExp(
+        `JournalEntry\\.${esc(sourceJournalId)}\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`,
+        "g"
       );
+      out = out.replace(absRe, (_, oldId) => `JournalEntry.${targetJournalId}.JournalEntryPage.${idMap.get(oldId)}`);
     }
-    out = out.replaceAll(`.JournalEntryPage.${oldId}`, `.JournalEntryPage.${freshId}`);
+    const relRe = new RegExp(`(?<![A-Za-z0-9_-])\\.JournalEntryPage\\.(${idAlternation})(?![A-Za-z0-9_-])`, "g");
+    out = out.replace(relRe, (_, oldId) => `.JournalEntryPage.${idMap.get(oldId)}`);
   }
   if (sourceJournalId) {
-    const escaped = sourceJournalId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(
-      new RegExp(`JournalEntry\\.${escaped}(?!\\.JournalEntryPage\\.)`, "g"),
-      `JournalEntry.${targetJournalId}`
-    );
+    const selfRe = new RegExp(`JournalEntry\\.${esc(sourceJournalId)}(?![A-Za-z0-9_-]|\\.JournalEntryPage\\.)`, "g");
+    out = out.replace(selfRe, `JournalEntry.${targetJournalId}`);
   }
   return out;
 }
@@ -146,9 +150,14 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
     throw new Refusal(loc`The exported mission has an unknown state: ${String(raw.state)}.`);
   }
   if (
+    payload.sceneState !== undefined &&
+    payload.sceneState !== null &&
+    (typeof payload.sceneState !== "object" || Array.isArray(payload.sceneState))
+  ) {
+    throw new Refusal(loc`The exported mission's scene state is not valid.`);
+  }
+  if (
     payload.sceneState &&
-    typeof payload.sceneState === "object" &&
-    !Array.isArray(payload.sceneState) &&
     payload.sceneState.dramatic !== undefined &&
     typeof payload.sceneState.dramatic !== "boolean"
   ) {
@@ -194,8 +203,8 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
       throw new Refusal(loc`The exported mission contains an unsupported page type: ${type}.`);
     }
     const oldId = page._id ?? page.id;
-    if (oldId !== undefined && oldId !== null) {
-      const key = String(oldId);
+    const key = oldId !== undefined && oldId !== null ? String(oldId).trim() : "";
+    if (key) {
       if (idMap.has(key)) {
         throw new Refusal(loc`The exported mission contains duplicate page IDs.`);
       }
@@ -206,8 +215,9 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   const pages = rawPages.map(page => {
     const type = String(page.type ?? "text");
     const oldId = page._id ?? page.id;
-    const freshId = oldId !== undefined && oldId !== null ? idMap.get(String(oldId)) : newId();
-    const text = page.text && typeof page.text === "object" ? clone(page.text) : null;
+    const key = oldId !== undefined && oldId !== null ? String(oldId).trim() : "";
+    const freshId = key ? idMap.get(key) : newId();
+    const text = page.text && typeof page.text === "object" && !Array.isArray(page.text) ? clone(page.text) : null;
     if (text && typeof text.content === "string") {
       text.content = rewriteInternalUuids(text.content, sourceJournalId, journalId, idMap);
     }

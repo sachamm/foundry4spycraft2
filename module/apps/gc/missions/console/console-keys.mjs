@@ -83,7 +83,7 @@ const bindings = () => [
     [{ key: "KeyR", modifiers: ["Alt"] }],
     () => {
       if (!globalThis.game?.user?.isGM) return false;
-      advanceClock(6);
+      Promise.resolve(advanceClock(6)).catch(error => console.error("spycraft2 | advanceClock shortcut", error));
       return true;
     }
   ],

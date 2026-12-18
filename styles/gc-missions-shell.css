@@ -1,7 +1,7 @@
 /* The new GC Console's frame (plan v17, 5.1, 5.2 and 6.11): status strip, view tabs, Find and the view's panel.
    Heights are the plan's: strip 46, tab row 36, 4px under every block, so strip and tabs take 90px in every view. */
-.spycraft2.application.gc-missions.sidebar-popout,
-.spycraft2.application.gc-missions:not(.sidebar-tab):not(:has(.gc-narrow)) {
+.spycraft2.application.gc-missions.sidebar-popout:not(.minimized),
+.spycraft2.application.gc-missions:not(.sidebar-tab):not(.minimized):not(:has(.gc-narrow)) {
   min-width: 380px;
   min-height: 440px;
 }

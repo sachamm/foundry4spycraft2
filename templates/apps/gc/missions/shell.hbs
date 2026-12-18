@@ -33,11 +33,8 @@
         {{#unless topWidgets.dice.canSpend}}disabled data-tooltip="{{#if topWidgets.dice.current}}{{t.spendDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}data-tooltip="{{t.spendDiceHint}}"{{/unless}}
         aria-keyshortcuts="Alt+D">{{t.spendDice}}</button>
       {{#if topWidgets.agents.length}}
-      <select name="shellAwardDie" class="gc-award-select" aria-label="{{t.awardPlaceholder}}"
-        data-tooltip="{{t.awardHint}}"{{#unless topWidgets.dice.current}} disabled{{/unless}}>
-        <option value="">{{t.awardPlaceholder}}</option>
-        {{#each topWidgets.agents}}<option value="{{id}}">{{name}}</option>{{/each}}
-      </select>
+      <button type="button" class="sc2-action gc-award-btn" data-action="shellAwardDie" aria-haspopup="menu"
+        {{#unless topWidgets.dice.current}}disabled data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}data-tooltip="{{t.awardHint}}"{{/unless}}>{{t.awardPlaceholder}} ▾</button>
       {{/if}}
     </div>
     <div class="gc-top-row gc-clock-widget" role="group" aria-label="{{t.timers}}">

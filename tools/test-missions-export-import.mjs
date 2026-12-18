@@ -7,6 +7,10 @@ import {
   missionExportFilename,
   prepareMissionImport
 } from "../module/apps/gc/missions/export-import.mjs";
+import { CAMPAIGN_OPS } from "../module/apps/gc/missions/console/campaign/campaign-ops.mjs";
+import { registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
+import { defaultMissionRecord, stateFields } from "../module/apps/gc/missions/record.mjs";
+import { makeServer } from "./lib/missions-ops-world.mjs";
 
 test("missionExportFilename produces clean slugged filenames", () => {
   assert.equal(missionExportFilename("Cold Lantern"), "cold-lantern-mission.json");
@@ -277,4 +281,53 @@ test("export/import preserves page metadata and explicit null storySceneId", () 
   assert.equal(imported.pages[0].sort, 200000);
   assert.deepEqual(imported.pages[0].title, { show: false, level: 2 });
   assert.deepEqual(imported.pages[0].image, { caption: "North wing" });
+});
+
+test("adoptImportedMission adopts via ops-core, executes sceneState write, and refuses when another mission is in play", async () => {
+  const filed = { ...defaultMissionRecord(), name: "Old Op", ...stateFields("filed") };
+  const importedRecord = {
+    ...defaultMissionRecord(),
+    name: "Imported Live",
+    ...stateFields("active"),
+    scenesPlayed: 2
+  };
+  const plannedJournal = { ...importedRecord, ...stateFields("planned") };
+  const server = makeServer({
+    mission: { ...filed, missionId: "j-old", rev: 3, pending: null },
+    journals: {
+      "j-old": { name: "Old Op", record: { ...filed, name: "Stale Copy" } },
+      "j-new": { name: "Imported Live", record: plannedJournal },
+      "j-third": { name: "Third", record: plannedJournal }
+    },
+    users: ["ana", "ben"]
+  });
+  const ops = new Map();
+  registerMissionOp("adoptImportedMission", CAMPAIGN_OPS.adoptImportedMission, { into: ops });
+  const registries = { ops, effects: new Map() };
+  const ana = server.client("ana", { registries }).ops;
+  const ben = server.client("ben", { registries }).ops;
+
+  const ok = await ana.missionOp("adoptImportedMission", {
+    journalId: "j-new",
+    record: importedRecord,
+    sceneState: { storySceneId: "s1", dramatic: true }
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(server.settings.mission.missionId, "j-new");
+  assert.equal(server.settings.mission.state, "active");
+  assert.equal(server.settings.mission.scenesPlayed, 2);
+  assert.equal(server.settings.sceneState.storySceneId, "s1");
+  assert.equal(server.settings.sceneState.dramatic, true);
+  // Outgoing Filed mission was mirrored to its journal before adoption.
+  assert.equal(server.journals.get("j-old").record.name, "Old Op");
+
+  // Second live import from another GC while active must be refused.
+  const refused = await ben.missionOp("adoptImportedMission", {
+    journalId: "j-third",
+    record: importedRecord,
+    sceneState: { storySceneId: null, dramatic: false }
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /already in play/i);
+  assert.equal(server.settings.mission.missionId, "j-new");
 });

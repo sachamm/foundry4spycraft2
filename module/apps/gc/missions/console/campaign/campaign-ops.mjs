@@ -119,6 +119,7 @@ export function placeNewMission(current, { journalId } = {}) {
  */
 const adoptImportedMission = {
   writes: ["mission", "sceneState"],
+  adopts: true,
   apply(current, { journalId, record, sceneState } = {}) {
     const inPlayState = current.setting?.missionId ? missionState(current.inPlayRecord) : "none";
     if (inPlayState === "active" || inPlayState === "ended") {
@@ -133,15 +134,16 @@ const adoptImportedMission = {
   steps: [
     {
       id: "adopt",
-      done: state => state.setting.missionId === state.journalId,
+      done: state => state.setting?.missionId === state.journalId,
       async run(state, tools) {
-        const { importedRecord, importedSceneState } = state.pending ?? {};
-        if (!importedRecord) await tools.abandon(loc`The imported mission data is missing.`);
+        const { importedRecord, importedSceneState } = state.setting?.pending ?? {};
+        if (!importedRecord) return tools.abandon(loc`The imported mission data is missing.`);
         await tools.adopt(state.journalId, importedRecord, {
           then: importedSceneState ? [{ setting: "sceneState", patch: importedSceneState }] : []
         });
       }
-    }
+    },
+    { id: "then", idempotent: true, run: (state, tools) => tools.doThen() }
   ]
 };
 

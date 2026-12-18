@@ -216,9 +216,10 @@ const VIEW = {
     /** The row's menu floats from its button (shared with Campaign's row menus). */
     async storySceneMenu(event, target, app) {
       const id = target.dataset.key,
-        found = prepWorld(app.missionId);
+        found = prepWorld(app.missionId),
+        journalId = found?.world?.id ?? app.missionId;
       const row = found?.record ? storySceneRows(found.record).find(entry => entry.id === id) : null;
-      if (!row) return;
+      if (!row || !journalId) return;
       const items = [{ id: "open", label: loc`Open` }];
       if (row.canMakeDramatic) items.push({ id: "dramatic", label: loc`Make dramatic` });
       if (row.canMakeStandard) items.push({ id: "standard", label: loc`Make standard` });
@@ -228,9 +229,9 @@ const VIEW = {
       if (!choice) return;
       if (choice === "open") return VIEW.actions.openStoryScene(event, target, app);
       if (choice === "dramatic" || choice === "standard") {
-        return runPlanOp("updateStoryScene", { journalId: app.missionId, id, changes: { kind: choice } });
+        return runPlanOp("updateStoryScene", { journalId, id, changes: { kind: choice } });
       }
-      if (choice === "moveTop") return runPlanOp("moveStoryScene", { journalId: app.missionId, id, to: 0 });
+      if (choice === "moveTop") return runPlanOp("moveStoryScene", { journalId, id, to: 0 });
       if (choice === "remove") return VIEW.actions.sceneRemove(event, target, app);
     },
     async sceneKind(event, target, app) {

@@ -234,12 +234,18 @@ export async function importMission(payload, world) {
     { keepId: true, keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
   );
   if (journal && isLive) {
-    const { missionOp } = await import("../../ops.mjs");
-    const adopted = await missionOp("adoptImportedMission", {
-      journalId: journal.id,
-      record: prepared.record,
-      sceneState: prepared.sceneState
-    });
+    let adopted;
+    try {
+      const { missionOp } = await import("../../ops.mjs");
+      adopted = await missionOp("adoptImportedMission", {
+        journalId: journal.id,
+        record: prepared.record,
+        sceneState: prepared.sceneState
+      });
+    } catch (error) {
+      await journal.delete?.().catch(() => null);
+      throw error;
+    }
     if (!adopted?.ok) {
       await journal.delete?.().catch(() => null);
       throw new Refusal(adopted?.message ?? loc`The imported mission could not be put in play.`);

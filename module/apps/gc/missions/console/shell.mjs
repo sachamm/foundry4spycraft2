@@ -30,6 +30,7 @@ import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
 import { consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
 import { loadValueButtonPartial } from "./value-button.mjs";
+import { openRowMenu } from "./campaign/row-menu.mjs";
 import { flushWrites } from "./writes.mjs";
 
 // The console's dialogs follow one rule; views open theirs through these.
@@ -132,6 +133,31 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       },
       shellSpendDice() {
         return spendGCDice();
+      },
+      async shellAwardDie(event, target) {
+        const agents = [...(globalThis.game?.actors ?? [])]
+          .filter(
+            actor =>
+              actor.type === "agent" && !actor.isToken && actor.system?.companionOf?.feat !== "Personal Lieutenant"
+          )
+          .map(actor => ({ id: actor.id, label: characterName(actor) }))
+          .sort((a, b) => a.label.localeCompare(b.label));
+        if (!agents.length) return null;
+        const actorId = await openRowMenu(target, agents, { label: loc`Award action die` });
+        if (!actorId) return null;
+        const actor = globalThis.game?.actors?.get?.(actorId);
+        if (!actor?.awardActionDice) return refuse(loc`That agent is no longer available.`);
+        try {
+          const awarded = await actor.awardActionDice({ count: 1, reason: loc`GC award` });
+          if (awarded) {
+            const text = loc`Awarded 1 action die to ${characterName(actor)}.`;
+            globalThis.ui?.notifications?.info?.(text);
+            this.announce(text);
+          }
+          return awarded;
+        } catch (error) {
+          return refuse(error.message);
+        }
       },
       shellClockStep(event, target) {
         return advanceClock(Number(target.dataset.seconds));
@@ -300,7 +326,6 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     globalThis.game?.tooltip?.deactivate?.();
     this.#wireKeys(root);
     this.#wireFind(root);
-    this.#wireTopWidgets(root);
     const panel = root.querySelector(".gc-view");
     const drawn = this._drawn ?? {};
     // A block that could not be drawn has no markup of its own to wire.
@@ -512,30 +537,6 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     back?.focus?.({ preventScroll: true });
   }
 
-  /** Wire the instant Award die dropdown in the top widgets bar (awards 1 die immediately, no dialog). */
-  #wireTopWidgets(root) {
-    const select = root.querySelector('select[name="shellAwardDie"]');
-    if (!select || select.dataset.sc2Wired) return;
-    select.dataset.sc2Wired = "true";
-    select.addEventListener("change", async () => {
-      const actorId = select.value;
-      select.value = "";
-      if (!actorId) return;
-      const actor = globalThis.game?.actors?.get?.(actorId);
-      if (!actor?.awardActionDice) return refuse(loc`That agent is no longer available.`);
-      try {
-        const awarded = await actor.awardActionDice({ count: 1, reason: loc`GC award` });
-        if (awarded) {
-          const text = loc`Awarded 1 action die to ${characterName(actor)}.`;
-          globalThis.ui?.notifications?.info?.(text);
-          this.announce(text);
-        }
-      } catch (error) {
-        refuse(error.message);
-      }
-    });
-  }
-
   #wireFind(root) {
     const box = root.querySelector(".gc-find"),
       input = box?.querySelector("input");
@@ -736,12 +737,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     return super.close(options);
   }
 
-  /** Enforce a readable minimum window size on the pop-out console. */
+  /** Enforce a readable minimum window size on the pop-out console (without breaking minimization). */
   setPosition(position = {}) {
     if (this.isPopout && position) {
       const next = { ...position };
       if (Number.isFinite(next.width)) next.width = Math.max(380, next.width);
-      if (Number.isFinite(next.height)) next.height = Math.max(440, next.height);
+      if (!this.minimized && Number.isFinite(next.height)) next.height = Math.max(440, next.height);
       return super.setPosition(next);
     }
     return super.setPosition(position);
