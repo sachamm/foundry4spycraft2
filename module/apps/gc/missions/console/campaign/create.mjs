@@ -220,16 +220,18 @@ export async function importMission(payload, world) {
   const Journal = foundry.documents.JournalEntry.implementation;
   const journal = await Journal.create(
     {
+      _id: prepared.journalId,
       name: prepared.name,
       folder: folder.id,
       ownership: { default: NONE() },
       flags: { [SYSTEM]: { [MISSION_FLAG]: prepared.record } },
       pages: prepared.pages
     },
-    { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
+    { keepId: true, keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } }
   );
   if (journal && isLive) {
     await game.settings.set(SYSTEM, "mission", { ...prepared.record, missionId: journal.id });
+    await game.settings.set(SYSTEM, "sceneState", prepared.sceneState);
   }
   return journal;
 }

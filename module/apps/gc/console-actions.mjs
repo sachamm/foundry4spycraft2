@@ -26,6 +26,7 @@ import { pressActorCard } from "../keybindings.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { advanceClock, advanceClockDialog, openGameClock, setClockDateDialog } from "../game-clock.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
+import { betterLuckSettlement } from "../../rules/better-luck.mjs";
 import { narrateReady, openRolls, reopenAsked } from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
@@ -112,11 +113,17 @@ export async function closeOpenRoll(messageId, messages = game.messages ?? []) {
       console.error(error);
     }
   }
+  const luck = actor?.settleBetterLuck
+    ? betterLuckSettlement(actor.system, check, { periods: actor.usagePeriods })
+    : null;
   await message.update({
     "flags.spycraft2.resolved": true,
     "flags.spycraft2.narrated": true,
-    "flags.spycraft2.closedBy": "gc"
+    "flags.spycraft2.closedBy": "gc",
+    ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {})
   });
+  if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
+  if (luck) await actor.settleBetterLuck(luck, message);
   return true;
 }
 

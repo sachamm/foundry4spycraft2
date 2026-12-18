@@ -28,7 +28,13 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
           state: "planned",
           caliber: 3,
           storyScenes: {
-            intel: { id: "intel", kind: "intel", title: "Intel Phase", notesPageId: "p-brief" },
+            intel: {
+              id: "intel",
+              kind: "intel",
+              title: "Intel Phase",
+              notesPageId: "p-brief",
+              handouts: ["JournalEntry.j1.JournalEntryPage.p-docks"]
+            },
             s1: { id: "s1", kind: "standard", title: "Docks", played: { order: 1, at: 1000 }, notesPageId: "p-docks" }
           },
           objectives: [{ key: "o1", name: "Steal ledger", grade: 3, done: true }],
@@ -37,8 +43,13 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
       }
     },
     pages: [
-      { _id: "p-summary", name: "Summary", type: "spycraft2.missionSummary" },
-      { _id: "p-brief", name: "Briefing", type: "text", text: { content: "<p>Meet at midnight.</p>", format: 1 } },
+      { _id: "sc2MissionSummry", name: "Mission summary", type: "mission" },
+      {
+        _id: "p-brief",
+        name: "Briefing",
+        type: "text",
+        text: { content: "<p>See @UUID[JournalEntry.j1.JournalEntryPage.p-docks].</p>", format: 1 }
+      },
       { _id: "p-docks", name: "Docks notes", type: "text", text: { content: "<p>Foggy pier.</p>", format: 1 } }
     ]
   };
@@ -46,34 +57,50 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
     ...journal.flags.spycraft2.mission,
     state: "active",
     active: true,
-    scenesPlayed: 2
+    scenesPlayed: 2,
+    pending: { id: "op1", op: "test" },
+    rev: 9
   };
-  const exported = buildMissionExport(journal, { activeRecord: liveActive });
+  const exported = buildMissionExport(journal, {
+    activeRecord: liveActive,
+    sceneState: { storySceneId: "s1", dramatic: true }
+  });
   assert.equal(exported.format, MISSION_EXPORT_FORMAT);
   assert.equal(exported.version, MISSION_EXPORT_VERSION);
+  assert.equal(exported.sourceJournalId, "j1");
   assert.equal(exported.record.state, "active");
   assert.equal(exported.record.scenesPlayed, 2);
+  assert.equal(exported.record.pending, undefined);
+  assert.equal(exported.record.rev, undefined);
+  assert.deepEqual(exported.sceneState, { storySceneId: "s1", dramatic: true });
   assert.equal(exported.pages.length, 2);
-  assert.ok(!exported.pages.some(p => p.type === "spycraft2.missionSummary"));
+  assert.ok(!exported.pages.some(p => p.type === "mission"));
 
   let seq = 0;
   const imported = prepareMissionImport(JSON.stringify(exported), {
-    missions: [{ code: "CL", order: 4 }],
+    missions: [{ id: "existing", name: "Existing", record: { code: "CL", order: 4 } }],
     newId: () => `fresh-${++seq}`,
     noneOwnership: 0
   });
+  assert.equal(imported.journalId, "fresh-1");
   assert.equal(imported.name, "Cold Lantern");
   assert.equal(imported.record.state, "active");
   assert.equal(imported.record.active, true);
   assert.equal(imported.record.ended, false);
+  assert.equal(imported.record.pending, undefined);
+  assert.equal(imported.record.rev, undefined);
   assert.equal(imported.record.scenesPlayed, 2);
   assert.equal(imported.record.infractions.length, 1);
   assert.notEqual(imported.record.code, "CL");
   assert.equal(imported.record.order, 5);
+  assert.deepEqual(imported.sceneState, { storySceneId: "s1", dramatic: true });
   assert.equal(imported.pages.length, 2);
-  assert.equal(imported.pages[0]._id, "fresh-1");
-  assert.equal(imported.record.storyScenes.intel.notesPageId, "fresh-1");
-  assert.equal(imported.record.storyScenes.s1.notesPageId, "fresh-2");
+  assert.equal(imported.pages[0]._id, "fresh-2");
+  assert.equal(imported.pages[1]._id, "fresh-3");
+  assert.equal(imported.record.storyScenes.intel.notesPageId, "fresh-2");
+  assert.equal(imported.record.storyScenes.s1.notesPageId, "fresh-3");
+  assert.deepEqual(imported.record.storyScenes.intel.handouts, ["JournalEntry.fresh-1.JournalEntryPage.fresh-3"]);
+  assert.match(imported.pages[0].text.content, /JournalEntry\.fresh-1\.JournalEntryPage\.fresh-3/);
 });
 
 test("prepareMissionImport preserves filed state flags and clears dangling notesPageId", () => {

@@ -16,6 +16,7 @@ import { esc } from "../../../../../html.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
+import { getSceneState } from "../../../state.mjs";
 import { isWorldMissionJournal, missionInPlay, missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies-world.mjs";
 import { buildMissionExport, missionExportFilename } from "../../export-import.mjs";
@@ -182,7 +183,11 @@ async function openJournal(id) {
 function exportMissionFile(id, app) {
   const journal = journalOf(id),
     inPlay = missionInPlay(),
-    payload = buildMissionExport(journal, { activeRecord: inPlay?.id === id ? inPlay.record : null }),
+    isLive = inPlay?.id === id,
+    payload = buildMissionExport(journal, {
+      activeRecord: isLive ? inPlay.record : null,
+      sceneState: isLive ? getSceneState() : null
+    }),
     json = JSON.stringify(payload, null, 2),
     filename = missionExportFilename(journal.name);
   if (typeof foundry?.utils?.saveDataToFile === "function") {
