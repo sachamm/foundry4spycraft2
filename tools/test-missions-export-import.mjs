@@ -62,7 +62,7 @@ test("buildMissionExport and prepareMissionImport round-trip full mission state 
     state: "active",
     active: true,
     scenesPlayed: 2,
-    pending: { id: "op1", op: "test" },
+    pending: null,
     rev: 9
   };
   const exported = buildMissionExport(journal, {
@@ -422,4 +422,24 @@ test("export/import preserves authoritative record name and transferable scene m
   assert.equal(imported.record.name, "Authoritative Record Name");
   assert.equal(imported.sceneState.dcBoosts, 3);
   assert.equal(imported.sceneState.source, "dramatic");
+});
+
+test("buildMissionExport refuses while a mission operation is still pending", () => {
+  const journal = {
+    id: "j-pend",
+    name: "Pending Op",
+    flags: { spycraft2: { mission: { ...defaultMissionRecord(), name: "Pending Op" } } },
+    pages: []
+  };
+  assert.throws(
+    () =>
+      buildMissionExport(journal, {
+        activeRecord: {
+          ...defaultMissionRecord(),
+          name: "Pending Op",
+          pending: { op: "adoptImportedMission", step: 1 }
+        }
+      }),
+    /still finishing/i
+  );
 });

@@ -47,6 +47,9 @@ export function missionExportFilename(name) {
 export function buildMissionExport(journal, { activeRecord = null, sceneState = null } = {}) {
   const rawRecord = activeRecord ?? missionRecordOf(journal);
   if (!rawRecord) throw new Refusal(loc`That journal does not hold a mission.`);
+  if (rawRecord.pending) {
+    throw new Refusal(loc`A mission operation is still finishing. Try exporting again in a moment.`);
+  }
   const record = clone(rawRecord);
   record.state = missionState(record);
   for (const key of ENVELOPE_KEYS) delete record[key];

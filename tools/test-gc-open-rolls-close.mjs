@@ -121,12 +121,10 @@ test("closeOpenRoll and closeAllOpenRolls guard pending requests, handle resolve
   }
 });
 
-test("closeOpenRoll is recoverable on retireCheckBonusPool, settleBetterLuck, and final card-write failures without duplicate refunds", async () => {
+test("closeOpenRoll delegates unmarked Better Luck rolls to finishCheck, keeps fallback Better Luck rolls pending, and retries retireCheckBonusPool safely", async () => {
   const prevFromUuidSync = globalThis.fromUuidSync;
   let failRetire = true,
-    failSettle = true,
-    failFinalWrite = true,
-    refundCalls = 0;
+    finishCalls = 0;
   const actor = {
     uuid: "Actor.a2",
     system: {
@@ -140,53 +138,47 @@ test("closeOpenRoll is recoverable on retireCheckBonusPool, settleBetterLuck, an
         throw new Error("retire failed");
       }
     },
-    async settleBetterLuck() {
-      if (failSettle) {
-        failSettle = false;
-        throw new Error("settle failed");
-      }
-      refundCalls++;
+    async settleBetterLuck() {},
+    async finishCheck(message) {
+      finishCalls++;
+      await message.update({ "flags.spycraft2.resolved": true, "flags.spycraft2.narrated": true });
+      return message;
     }
-  };
-  const msg = makeMessage("m-retry", {
-    actorUuid: "Actor.a2",
-    boostSpent: 1,
-    betterLuckRefunds: [{ source: "action", dice: 1, rolls: [1] }]
-  });
-  const baseUpdate = msg.update.bind(msg);
-  msg.update = async patch => {
-    if (patch["flags.spycraft2.resolved"] === true && failFinalWrite) {
-      failFinalWrite = false;
-      throw new Error("final write failed");
-    }
-    return baseUpdate(patch);
   };
   globalThis.fromUuidSync = uuid => (uuid === "Actor.a2" ? actor : null);
   try {
-    // 1. retireCheckBonusPool throws -> roll remains open and unresolved.
-    await assert.rejects(() => closeOpenRoll("m-retry", [msg], { quiet: true }), /retire failed/);
-    assert.equal(msg.flags.spycraft2.resolved, undefined);
-    assert.equal(refundCalls, 0);
+    // 1. Unmarked skill check with Better Luck delegates to canonical actor.finishCheck().
+    const skillMsg = makeMessage("m-skill-luck", {
+      actorUuid: "Actor.a2",
+      boostSpent: 1,
+      betterLuckRefunds: [{ source: "action", dice: 1, rolls: [1] }]
+    });
+    assert.equal(await closeOpenRoll("m-skill-luck", [skillMsg], { quiet: true }), true);
+    assert.equal(finishCalls, 1);
+    assert.equal(skillMsg.flags.spycraft2.resolved, true);
 
-    // 2. settleBetterLuck throws -> betterLuckRefunded rolled back, roll remains open.
-    await assert.rejects(() => closeOpenRoll("m-retry", [msg], { quiet: true }), /settle failed/);
-    assert.equal(msg.flags.spycraft2.resolved, undefined);
-    assert.equal(msg.flags.spycraft2.betterLuckRefunded, false);
-    assert.equal(refundCalls, 0);
+    // 2. Attack with pending Better Luck refund cannot take fallback force-close and stays open.
+    const attackLuckMsg = makeMessage("m-atk-luck", {
+      checkKind: "attack",
+      actorUuid: "Actor.a2",
+      boostSpent: 1,
+      betterLuckRefunds: [{ source: "action", dice: 1, rolls: [1] }]
+    });
+    assert.equal(await closeOpenRoll("m-atk-luck", [attackLuckMsg], { quiet: true }), false);
+    assert.equal(attackLuckMsg.flags.spycraft2.resolved, undefined);
 
-    // 3. settleBetterLuck succeeds, final resolved write throws -> roll remains open with betterLuckRefunded: true.
-    await assert.rejects(() => closeOpenRoll("m-retry", [msg], { quiet: true }), /final write failed/);
-    assert.equal(msg.flags.spycraft2.resolved, undefined);
-    assert.equal(msg.flags.spycraft2.betterLuckRefunded, true);
-    assert.equal(refundCalls, 1);
+    // 3. retireCheckBonusPool failure leaves roll open so retry succeeds.
+    const attackMsg = makeMessage("m-atk-retry", {
+      checkKind: "attack",
+      actorUuid: "Actor.a2"
+    });
+    await assert.rejects(() => closeOpenRoll("m-atk-retry", [attackMsg], { quiet: true }), /retire failed/);
+    assert.equal(attackMsg.flags.spycraft2.resolved, undefined);
+    assert.equal(await closeOpenRoll("m-atk-retry", [attackMsg], { quiet: true }), true);
+    assert.equal(attackMsg.flags.spycraft2.resolved, true);
+    assert.equal(attackMsg.flags.spycraft2.narrated, true);
 
-    // 4. Final retry completes closure without calling settleBetterLuck a second time.
-    assert.equal(await closeOpenRoll("m-retry", [msg], { quiet: true }), true);
-    assert.equal(msg.flags.spycraft2.resolved, true);
-    assert.equal(msg.flags.spycraft2.narrated, true);
-    assert.equal(refundCalls, 1);
-
-    // 5. Deleted/missing actor on a done roll falls through cleanly without throwing.
+    // 4. Deleted/missing actor on a done roll falls through cleanly without throwing.
     const orphanMsg = makeMessage("m-orphan", { actorUuid: "Actor.gone", happy: true });
     assert.equal(await closeOpenRoll("m-orphan", [orphanMsg], { quiet: true }), true);
     assert.equal(orphanMsg.flags.spycraft2.resolved, true);

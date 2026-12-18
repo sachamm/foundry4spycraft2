@@ -132,8 +132,8 @@ async function closeOpenRollStatus(
     return "pending";
   }
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
-  if (!reopen && actor?.finishCheck && narrateReady(check, actor)) {
-    return (await actor.finishCheck(message, { narrate: true })) ? "closed" : "failed";
+  if (!reopen && actor?.finishCheck && narrateReady(check, actor, { marked: false })) {
+    return (await actor.finishCheck(message, { narrate: true, closedBy: "gc" })) ? "closed" : "failed";
   }
   const runClose = async () => {
     await reconcileRoll(message);
@@ -159,20 +159,15 @@ async function closeOpenRollStatus(
     }
     const wasResolved = Boolean(fresh.resolved);
     if (!wasResolved) {
-      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
       const luck =
         !fresh.betterLuckRefunded && actor?.settleBetterLuck
           ? betterLuckSettlement(actor.system, fresh, { periods: actor.usagePeriods })
           : null;
       if (luck) {
-        await message.update({ "flags.spycraft2.betterLuckRefunded": true });
-        try {
-          await actor.settleBetterLuck(luck, message);
-        } catch (error) {
-          await message.update({ "flags.spycraft2.betterLuckRefunded": false }).catch(() => {});
-          throw error;
-        }
+        if (!quiet) refuse(loc`This roll has a Better Luck refund to settle; open its card to finish it.`);
+        return "pending";
       }
+      if (actor?.retireCheckBonusPool) await actor.retireCheckBonusPool(message);
     }
     await message.update({
       "flags.spycraft2.resolved": true,
