@@ -1,12 +1,12 @@
-# Player Experience: the Foundry-first design (plan v3)
+# Player Experience: the Foundry-first design (plan v4)
 
-This is the consolidated design specification for the Spycraft 2.0 player experience in Foundry VTT v14 (tracking issue #531). It covers the full player journey from joining a world through character creation, mission readiness and gear, everyday play, combat and dramatic conflicts, multi-session return, downtime, XP settlement, and advancement.
+This is the consolidated design specification for the Spycraft 2.0 player experience in Foundry VTT v14 (tracking issue #531). It covers the full player journey from joining a world through character creation, mission readiness and gear, everyday play, combat and dramatic conflicts, multi-session return, downtime, XP settling, and advancement.
 
 It builds directly on:
 
 - [docs/ui-style-guide.md](../ui-style-guide.md) (visual, interaction, accessibility, and vocabulary standards);
 - [docs/design/gc-console.md](gc-console.md) (GC Console v18, including Sacha's three principles in §19);
-- Issue #531 Round 29 (Foundry-first audit), Sacha's post-Round-29 advisory rule-exception policy, and Wave 2's verified existing-sheet patterns (Rounds 30–37).
+- Issue #531 Round 29 (Foundry-first audit), Sacha's post-Round-29 advisory rule-exception policy, Wave 2's verified existing-sheet patterns (Rounds 30–37), and Round 38's six-seat council review against `main`.
 
 Reusable interaction findings and edge cases from the Wave 1 standalone prototypes (Rounds 1–28) have been scraped into this document; Wave 1 itself is retired and archived (see §11). Page numbers refer to the printed Spycraft 2.0 rulebook; all examples are original.
 
@@ -17,8 +17,8 @@ Reusable interaction findings and edge cases from the Wave 1 standalone prototyp
 1. **Foundry owns documents and surfaces; Spycraft owns rules.** Actors, Items, JournalEntries, Scenes, ChatMessages, Combat, Hotbar, and Permissions stay native Foundry. New Spycraft UI is added only where a rule requires it or a measured obstacle blocks invoking an existing action.
 2. **One agent sheet, Play and Edit modes.** Creation, editing, gear, play, and advancement all happen on `SpycraftAgentSheet`. No separate Campaign Home, Agent Builder app, Fast Play shell, parallel chat feed, or second combat board.
 3. **Discord for voice, Foundry for truth, no AI at the table.** Verbal narration never has to be transcribed to unlock a roll. Both prepared and improvised (narrated) missions use the same mission record and the same sheet.
-4. **Advisory rule exceptions with configurable GC logging.** For an authorized user (`actor.isOwner` or `game.user.isGM`), rule conflicts warn with a Before/After preview and allow deliberate `Proceed` rather than imposing a hard veto. Confirmed exceptions are logged by default, with per-category GC world settings to suppress future log entries without hiding warnings. Foundry permissions remain strictly enforced.
-5. **Fewest clicks, zero dead ends.** Common loops stay within 0–2 clicks from the open Play sheet. Interruptions (combat, disconnects, overlapping saves, stale skill filters, multi-agent ambiguity) always offer a clear path back without losing work or acting on the wrong character.
+4. **Advisory rule exceptions with configurable GC logging.** For an authorized user (`actor.isOwner` or `game.user.isGM`), rule conflicts warn with a Before → After preview and allow deliberate override rather than imposing a hard veto. Confirmed overrides are logged by default in an append-only keyed actor flag, with per-category GC world settings to suppress future log entries without hiding warnings. Foundry permissions remain strictly enforced.
+5. **Fewest clicks, zero dead ends.** Common loops stay within 0–2 clicks from the active tab. Interruptions (combat, disconnects, overlapping saves, stale skill filters, scrolled chat, multi-agent ambiguity) always offer a clear path back without losing work or acting on the wrong character.
 
 ---
 
@@ -26,47 +26,76 @@ Reusable interaction findings and edge cases from the Wave 1 standalone prototyp
 
 Ranked. When two conflict, the higher one wins (aligned with [ui-style-guide.md](../ui-style-guide.md) §2 and [gc-console.md](gc-console.md) §19):
 
-1. **The table can override the rules; Foundry still enforces permissions.** Rules compute defaults and warn on conflicts. An Owner or GC can deliberately proceed past a rule warning; an Observer or unassigned user can never mutate an actor or setting.
+1. **The table can override the rules; Foundry still enforces permissions.** Rules compute defaults and warn on conflicts. An Owner or GC can deliberately proceed past a rule warning; an `OBSERVER` or unassigned user can never mutate an actor or setting.
 2. **Narrated play works beside prepared play.** Starting a mission requires no map, briefing handout, or checklist. Prepared handouts, Caliber limits, and structured combat enhance play without gating it.
-3. **Fewest clicks on the core loop.** From an open Play sheet: starting play takes 0 clicks; rolling a visible skill takes 1 click; reading a shared briefing takes 1 click; opening Gear and packing suggested gear takes 2 clicks; settling XP from the report card takes 2 clicks.
-4. **Resolve on the map and in chat.** Keep sheets for reading state and initiating a character's actions; resolve targets on the canvas and boosts, defenses, rulings, and settlements on their chat cards.
-5. **Whose action, what it costs, where it went.** Every control and shortcut makes clear which actor acts, what resource or half-action it spends, and where the result appears. Nothing silently spends a scarce resource or substitutes a different actor.
-6. **Novice clarity, expert speed — one model.** Design the default path for a first-time Foundry and Spycraft player; give experienced players Shift-click, `skipRollDialogs`, hotbar macros, and keyboard shortcuts (`Alt+C`, `Alt+E`, `Alt+Enter`) to reach the same actions faster.
+3. **Fewest clicks on the core loop.** Concrete budgets:
+   - Start play with current kit (from open Play): **0 clicks**, 0 GC actions.
+   - Roll a visible skill (from Play): **1 click** (with `skipRollDialogs` or `Shift`-click) or **2 clicks** (default modifier dialog).
+   - Read a shared Briefing (from Play or Gear): **1 click**, 0 GC actions.
+   - Open Gear and pack suggested gear (from Play → Gear → inline-previewed `Pack suggested`): **2 clicks**, 0 GC actions.
+   - Pack a compatible saved loadout (from Gear → `Saved` disclosure → loadout): **2 clicks** (3 from Play), 0 GC actions.
+   - Use a pinned item (from Play): **1 click**, 0 GC actions.
+   - Request personal possession approval (from Gear): **1 click** (+1 non-blocking GC click when online; never blocks play).
+   - Settle XP from report card or sheet cue: **2 clicks** (1 player click + 1 GC confirmation).
+4. **Resolve on the map and in chat.** Keep sheets for reading state and initiating a character's actions; resolve targets on the canvas and boosts, defenses, rulings, and XP settling on their chat cards.
+5. **Whose action, what it costs, where it went.** Every control and shortcut makes clear which actor acts, what resource or half action it spends, and where the result appears. Nothing silently spends a scarce resource or substitutes a different actor.
+6. **Novice clarity, expert speed — one model.** Design the default path for a first-time Foundry and Spycraft player; give experienced players Shift-click, `skipRollDialogs`, hotbar macros, and keyboard shortcuts (`Alt+C`, `Alt+E`, `Alt+Enter`) to reach the same actions faster. Surface active `shortcutLabel(...)` (`module/apps/keybindings.mjs:816–826`) in tooltips on primary Play controls, card next-step buttons, and the first-join orientation card so shortcuts are learned organically.
 
 ---
 
-## 2. Foundry-first boundary & vocabulary
+## 2. Foundry-first boundary, layout invariants & vocabulary
 
-Use the glossary in [ui-style-guide.md](../ui-style-guide.md) §4 and [gc-console.md](gc-console.md) §2 (`mission`, `story scene`, `map`, `Intel Phase`, `season`, `filed`). Never say "scene" alone for a story scene or "campaign" for a season.
+Use the glossary in [ui-style-guide.md](../ui-style-guide.md) §4 and [gc-console.md](gc-console.md) §2 (`mission`, `story scene`, `map`, `Intel Phase`, `season`, `filed`, `Career Level`, lowercase `vitality`, Roman-numeral `Caliber II`, true arrows `16 → 25`, avoid `"settlement"` in user-facing copy).
+
+### 2.1 Non-scrolling Play rail & placement invariants (`ui-style-guide.md` §6.3, §9.2)
+
+The agent sheet rail (`.sheet-rail`) **must not scroll in Play mode at 1280×720**, and GC Console Play must stay within v18 §6.6's 696/704px height budget. Every new surface has a fixed slot:
+
+- **Folded setup cue (§4.1):** Bound to `@container (max-width: 720px)` (`styles/sheet-agent.css:502`), never viewport width; replaces/hides `.sc2-next-setup` when folded rather than duplicating it, stacked directly above `.creation-track`.
+- **Briefing link (§5.1):** One compact secondary button in `.gear-loadout` top bar on Gear, and in a single-row mission context strip (max 28–36px, hidden when unshared) at the top of `dashboard.hbs` — never in `.sheet-rail`.
+- **Round-start Boost Defense cue (§7.1):** Annotates the existing `boostDefense` control in `.action-dice` (relabeled **`Boost Defense`** to eliminate the duplicate `"Defense"` label at `agent-rail.hbs:76` vs `:102`) — 0px added when inactive.
+- **Dramatic conflict strip (§7.2):** One compact read-only strip in `dashboard.hbs` above `.quick-actions` when active (hidden otherwise).
+- **Season, `downtimeFrom` healing & Owner exception log (§8.1, §9.3):** Placed on the **Dossier** tab (Look-up tier, closed-by-default `<details>`), leaving only existing Burned/Liquidation stamps on the rail (`agent-rail.hbs:48–50`).
+- **Pending XP cue (§8.2):** One compact clickable chip inline in `.rail-id .summary` only when pending (same slot behavior as `levelUpReady`).
+- **GC exception log & pending possession queue (§5.3, §9.3):** Inside GC Console's existing `> Game clock and Reference` fold (0px added to Play) plus Foundry Settings.
+
+### 2.2 Boundary table
 
 | Journey stage | Native Foundry owns | Existing Spycraft on `main` | New / updated Spycraft work (#531) | Retired Wave 1 concept (archived) |
 | --- | --- | --- | --- | --- |
-| Join & ownership | Actors directory, User Configuration, Ownership levels | `character-ownership.mjs`, `keybindings.mjs` (`Alt+C`) | Temporary owned-agent chooser on multi-agent `Alt+C`; first-session orientation copy | Standalone Campaign Home, Resume launcher |
-| Creation & editing | Actor document, Compendium import, embedded Items | `SpycraftAgentSheet` (Play/Edit), `agent-ux.mjs` (`Next setup step`), `save-feedback.mjs` | Optional 16 starting plans on sheet; direct overrides + per-field `Restore`; interrupted-edit resume; field-specific save failure `Review`; advisory exception modal | Separate 11-step Agent Builder app, JSON profile handoff, separate manual editor dialog |
-| Briefing & Gear | `JournalEntry` + page permissions, owned `Item`s | `agent-gear.hbs`, `gear-acquisition.mjs`, `gear-approval.mjs`, GC v18 page ownership | Active mission Caliber & swap cue on Gear tab; permitted Briefing link; Charisma flex picks, `Pack suggested`, issued-only `Saved` loadouts, 1-step Gear undo, GPS grant term integrity, progressive Request dialog | Practice shop, second inventory store, required readiness checklist |
-| Play & Chat | `ChatMessage`, `Roll`, Hotbar, Keybindings | `dashboard.hbs`, `agent-rail.hbs`, `remembered-choices.mjs`, `request-check.mjs`, `hotbar.mjs` | `All skills` + `Restore previous filters`; clear separate-die cost/boost hint; fix skill macro names; `request-check.mjs` quick-roll + `Alt+Enter` + Rolled state; multi-agent card safety; owner undo on open boosts | Parallel chat feed, custom dice formula engine, separate Fast Play shell |
-| Combat & Conflicts | `Combat`, `CombatTracker`, Canvas tokens | `target-response.mjs`, `dashboard.hbs` half-actions, `conflicts.mjs`, `conflict-choice.mjs` | 12-second double-click End-turn guard; stale-dialog state stamping; sent vs pending Defense states; round-start Boost Defense cue; lightweight player conflict status banner + seduction safety note | Custom 3-zone Ballroom combat board, second turn order, open opposing conflict strategies |
-| Multi-session, Settlement & Advancement | World persistence, `JournalEntry` mission records | `game-clock.mjs`, `report-card.mjs`, `progression.mjs`, `advancement.mjs`, `downtimeFrom` | Sheet-level pending XP / between-mission cue; unified 3-route level-up handoff + resumable vitality banner; `levelUpReady` aligned with `advancementPlan` + off-window advisory exception; player downtime/season summary | Local award ledger, "Review as", second player calendar, single-slot injury/project tracker |
+| Join & ownership | Actors directory, User Configuration, Ownership levels | `character-ownership.mjs`, `keybindings.mjs` (`Alt+C`) | First-join auto-open / Chat orientation card; single-instance multi-agent `Alt+C` chooser; `OBSERVER` read-only banner | Standalone Campaign Home, Resume launcher |
+| Creation & editing | Actor document, Compendium import, embedded Items | `SpycraftAgentSheet` (Play/Edit), `agent-ux.mjs` (`Next setup step`), `save-feedback.mjs` | Optional 16 starting plans on sheet; direct overrides + per-field `Restore`; interrupted-edit resume; field-level `save-feedback.mjs` Review; batched §9 modal on `Done` | Separate 11-step Agent Builder app, JSON profile handoff, separate manual editor dialog |
+| Briefing & Gear | `JournalEntry` + page permissions, owned `Item`s | `agent-gear.hbs`, `gear-acquisition.mjs`, `gear-approval.mjs`, GC v18 page ownership | Active Caliber & swap header; permitted Briefing link (`journal.sheet.render` + live hooks); all 8 pick pools + Common Items + Reserves (`E/S/V/W` vs `G/T/V/R` CHA flex); `Finalize Intel Phase reserves`; `Pack suggested`, issued-only `Saved` loadouts, 1-step Gear undo, progressive `rollGearAcquisition`; non-blocking Possession approval + term revocation | Practice shop, second inventory store, required readiness checklist |
+| Play & Chat | `ChatMessage`, `Roll`, Hotbar, Keybindings | `dashboard.hbs`, `agent-rail.hbs`, `remembered-choices.mjs`, `request-check.mjs`, `hotbar.mjs` | Auto-focus Chat on roll; `All skills` + `Restore previous filters` + active-filter chip; `rollKnowledge` quick-roll parity; skill macro naming fix; `request-check.mjs` notification/Play line/derived `Rolled` state; multi-agent `Alt+Enter` chooser; owner undo on open boosts & separate dice via `voidCardSpend` | Parallel chat feed, custom dice formula engine, separate Fast Play shell |
+| Combat & Conflicts | `Combat`, `CombatTracker`, Canvas tokens | `target-response.mjs`, `dashboard.hbs` half-actions, `conflicts.mjs`, `conflict-choice.mjs` | Shared 12s double-click End-turn guard; stale-dialog state stamping; visible half-action cost badges; `Boost Defense` relabel & round-start cue; sent vs pending Defense + Damage handoff; `combat.rollInitiative([combatant.id])`; token targeting tip + pan-to-token; whitelisted Play dramatic conflict strip + non-chase `actorUuid` | Custom 3-zone Ballroom combat board, second turn order, open opposing conflict strategies |
+| Multi-session, Settling & Advancement | World persistence, `JournalEntry` mission records | `game-clock.mjs`, `report-card.mjs`, `progression.mjs`, `advancement.mjs`, `downtimeFrom` | Sheet-level pending XP chip + `"Requested — waiting for GC…"` state; `settleLate({ resettle })` differential corrections; `Continue as <Class>` primary Level-up; unified 3-route level-up handoff + 4-part resumable vitality banner; aligned `levelUpReady` + off-window §9 exception; Dossier downtime/season summary | Local award ledger, "Review as", second player calendar, single-slot injury/project tracker |
 
 ---
 
 ## 3. Joining the table & actor ownership
 
-### 3.1 Entry paths
+### 3.1 First-join landing & entry paths
 
-- **Assigned or sole owned agent:** Open from the Actors directory or press `Alt+C` (`mySheet` in `module/apps/keybindings.mjs`). Opens directly on the sheet (Play mode for ready/prebuilt agents, Edit mode for level-0 or unfinished builds). No Campaign Home, role picker, or readiness gate.
-- **No owned agent:** Reuse `actorDirectoryHelp` (`module/apps/character-ownership.mjs`). If the user has `ACTOR_CREATE`, show how to create an Agent; otherwise prompt them to ask the GC to assign one via `New agent for a player` or ownership settings. An `OBSERVER` sheet is read-only and never treated as ownership.
-- **Multiple owned agents without `user.character`:** Today `myCharacter()` (`module/apps/keybindings.mjs:1065–1076`) returns `null` and shows a dead-end User Configuration notice. Replace that dead end with a temporary, keyboard-accessible **Choose agent** dialog listing only actors where `actor.isOwner` (name + portrait).
-  - Selecting an agent rechecks `actor.isOwner` at activation and opens that sheet for the current action only.
-  - Never silently overwrite `game.user.character` (persistent assignment stays in Foundry's User Configuration).
-  - Canceling (`Escape` / Cancel) closes the dialog and restores focus.
+Foundry opens new players on the **Chat** sidebar tab, not **Actors**, so directory-only help is invisible on first join.
+
+- **On player `ready` (opt-out client setting):**
+  - If the player has an assigned `game.user.character` or a sole owned agent, auto-open its sheet (Play mode for ready/prebuilt agents, Edit mode for level-0 or unfinished builds).
+  - If the player owns 2+ agents with no `game.user.character`, open the single-instance **Choose agent** dialog below.
+  - If the player owns 0 agents, post one local/whispered orientation card in Chat explaining how to open **Actors** (and create an Agent if `ACTOR_CREATE` is granted) or wait for the GC, plus noting that double-clicking a sheet header minimizes it to view the map.
+- **When the GC grants ownership (`announceNewOwnership`, `character-ownership.mjs:184–191`):** Auto-open the newly owned sheet for the connected player (or post a clickable whispered link if auto-open is opted out) rather than relying solely on a 5-second toast.
+- **Multi-agent `Alt+C` chooser (`module/apps/keybindings.mjs:1065–1114`):** Replace the dead-end User Configuration toast when a player owns 2+ agents without `user.character` with a single-instance, keyboard-accessible **Choose agent** dialog listing only `actor.isOwner` agents (name + portrait).
+  - If the chooser is already open, focus it instead of stacking duplicates.
+  - Pre-focus the acting combatant (if owned) or single canvas-controlled owned token so `Alt+C` → `Enter` opens it in two keystrokes.
+  - On selection, recheck `actor.isOwner`, call `openMySheet`'s `bringToFront()` + actionable-control focus handoff, and never overwrite `game.user.character`.
+  - `Escape` / Cancel closes the dialog and restores focus.
+- **Observer vs Owner clarity (`character-ownership.mjs:19, 204–208`):** Because `characterDefaultOwnership` defaults to `OBSERVER`, teammates' agents appear in Actors. Show a clear, non-intrusive read-only banner at the top of `OBSERVER` sheets (`Viewing <Agent> (read-only — owned by another player)`) and tag owned agents (`Your agent`) in the Actors directory so newcomers never mistake a teammate's read-only sheet for a broken sheet.
 
 ### 3.2 First-session briefing copy
 
-In adventure/starter player journals (e.g., Operation Glass Wake), place three short orientation lines ahead of optional advice:
+Place three short orientation lines in starter player journals (e.g., Operation Glass Wake) and in the first-join whispered Chat orientation card:
 
-1. Open **Actors** and choose your agent (or ask the GC to assign one).
-2. Describe what you try; when asked for a check, open **Play**, pick a skill or **All skills**, and read the result in chat.
+1. Open **Actors** and choose your agent (or ask the GC to assign one). Double-click a sheet header to collapse it and view the map.
+2. Describe what you try; when asked for a check, open **Play**, pick a skill or **All skills**, and read the result in **Chat**.
 3. Returning after a disconnect? Check **Play** for any waiting **Check Defense** prompt.
 
 ---
@@ -75,107 +104,113 @@ In adventure/starter player journals (e.g., Operation Glass Wake), place three s
 
 All creation and editing stay on `SpycraftAgentSheet` in Edit mode (`module/sheets/actor-sheet.mjs`, `module/sheets/agent-ux.mjs`).
 
-### 4.1 Zero-gate entry and optional starting plans
+### 4.1 Zero-gate entry, mode clarity & optional starting plans
 
-- **Direct entry:** A player may start with a prebuilt/compendium agent (`module/sample-agents.mjs`), a blank agent, or a partially completed build. **Save & play** is always available even when setup choices remain incomplete.
-- **Optional 16 starting plans (across 12 base classes):** Offered inside Edit mode as a starting template picker, not a separate wizard.
-  - Applying a plan populates class, origin, attributes, skills, training, and feats using the system's existing calculation engine.
-  - **Identity preservation:** Borrowing a plan preserves `name`, `codename`, bio, contacts, subplots, physical details, portrait, current action dice, XP, level, kit, wealth, reputation, net worth, and affiliation.
-  - Prompt for confirmation only when the draft already has non-identity edits or a previously applied plan.
-  - Ensure level-1 Intelligence edits dynamically recalculate the level-1 skill point budget (clear cached `startingIntelligenceModifier` / `progression[0].intelligenceModifier` during level-1 recomputation) and deduplicate `_id` when cloning repeatable feats with distinct choices.
-- **Setup guide (`Next setup step`):** Keep `buildSetupGuide` and `buildCreationTrack` (`module/sheets/agent-ux.mjs`).
-  - Jumping to a skill field clears `.skill-search`, unchecks `.trained-filter`, opens enclosing `<details>`, focuses, scrolls to center, and selects input text.
+- **Mode clarity & auto-save:** Display a concise mode cue in Edit (`Play: roll & track · Edit: change build & overrides, saved automatically`) and keep the existing **`Done`** / **`Open Play`** toggle (`agent-rail.hbs:8, 35`) — never introduce a duplicate `"Save & play"` label. Leaving Edit mode works even when setup choices remain incomplete.
+- **Optional 16 starting plans (across 12 base classes):**
+  - On a blank/level-0 agent, surface **"Start from a template (16 plans)"** open by default at the top of Edit mode (Main/Attributes) and as the first optional shortcut in `setupGuide`, ahead of manual point-buy. Once the agent has a class, keep it in a closed-by-default `<details>`.
+  - Applying a plan populates class, origin, attributes, skills, training, and feats using the system's existing calculation engine while preserving `name`, `codename`, bio, contacts, subplots, physical details, portrait, current action dice, XP, level, kit, wealth, reputation, net worth, and affiliation.
+  - Prompt for confirmation (with a concise overwrite-vs-kept preview) only when the draft already has non-identity edits or a prior plan.
+  - **Level-1 INT & repeatable feats:** Scope clearing cached `startingIntelligenceModifier` / `progression[0].intelligenceModifier` strictly to `level === 1` (`progression.mjs:526, 565`) so Career Level 2+ history is never mutated. Deduplicate `_id` when cloning repeatable feats with distinct choices.
+- **Setup guide (`Next setup step`):** Keep `buildSetupGuide` and `buildCreationTrack` (`module/sheets/agent-ux.mjs`), adding `orderedClassChoices` (`actor-sheet.mjs:2139`) and pending `I Can Swim` deferred skill points (`progression.mjs:465`).
+  - Jumping to a skill field snapshots prior skill filters (if any), clears `.skill-search`, unchecks `.trained-filter`, opens enclosing `<details>`, focuses, scrolls to center, and selects input text.
   - Show Base → Final labels on derived values and support feat prerequisites, slot checks, and editable follow-up choices (e.g., Talented).
-  - On narrow viewports (`<= 850px`), surface the setup cue and remaining count above the main body so it is visible without scrolling past the rail.
-  - Experienced players can ignore or skip setup steps at any time.
+  - At `@container (max-width: 720px)`, display the compact setup cue above `.creation-track` and hide the rail's duplicate `.sc2-next-setup`.
 
 ### 4.2 Direct edits, overrides & per-field restore
 
-- Every calculated value on the sheet can be overridden directly by an authorized user (`Owner` or `GC`) alongside its calculated base.
-- Each overridden field exposes a per-field **Restore** action that returns only that field to its calculated value without wiping other deliberate overrides.
-- Out-of-rule edits (e.g., attribute outside 8–18, over point-buy budget, over level-1 skill ranks, manual override of derived combat/defense/save totals, negative vitality/wounds/standing) trigger the **advisory exception warning** (§9) rather than blocking the save.
+- Every calculated value on the sheet can be overridden directly by an authorized user (`Owner` or `GC`) alongside its calculated base, with a per-field **Restore** button that resets only that field without wiping other deliberate overrides.
+- **No modal fatigue on auto-save:** While in Edit mode, `creation` and `override` rule conflicts show inline warnings immediately as fields auto-save, and batch all unresolved exceptions into **one** §9 review modal when clicking **`Done`** (Edit → Play) — never per-keystroke or per-blur.
 
 ### 4.3 Interruption & save recovery
 
-- **Combat interrupts Edit mode:** Existing combat auto-switch (`actor-sheet.mjs:1692–1701`) opens Play once per combat. Remember the interrupted Edit tab/field in sheet instance state (not durable storage). When the player returns to Edit mode, offer a quiet **Resume \<Section\>** link (e.g., `Resume Skills`), revalidating actor, section, and field before focusing. Never steal focus during a turn.
-- **Overlapping save failures (`module/sheets/save-feedback.mjs`):** Replace the generic `"Not saved — edit again to retry"` badge with `"Some changes didn't save · Review"`.
-  - Track failed submissions by actor, revision, and affected field keys.
-  - A later successful save of a *different* field must not clear an earlier unresolved failure; a newer saved value on the *same* field supersedes it.
-  - **Review** lists only known unresolved fields (with attempted vs current values when both are safe to show) and links to the field or section. No automatic replay and no durable browser-storage drafts.
+- **Combat interrupts Edit mode:** Existing combat auto-switch (`actor-sheet.mjs:1692–1701`) opens Play once per combat without stealing focus. Remember the interrupted Edit section/field in sheet instance state. On returning to Edit mode, render a quiet `<button type="button" class="sc2-quiet-action">` (`Resume <Section>`, e.g., `Resume Skills`) at the top of Edit. Clear it on click, manual edit elsewhere, or sheet close; if the target field was deleted during combat, focus the section heading or clear cleanly.
+- **Overlapping save failures (`module/sheets/save-feedback.mjs`):**
+  - Separate the `role="status"` (`aria-live="polite"`) text (`Some changes didn't save`) from a real `<button type="button">` (`Review`) inside `.window-header`.
+  - Because `ApplicationV2` `submitOnChange` submits the entire form, track dirty field keys per revision via `input`/`change` listeners and diff submitted values against `actor._source` so only genuinely failed field keys are recorded. A later successful save of a *different* field never clears an earlier unresolved failure; a newer saved value on the *same* field supersedes it.
+  - **`Review`** opens a non-blocking sheet popover/dialog listing known unresolved fields (`attempted → saved`), supports cross-tab jump (switch tab, open `<details>`, focus field, close Review), offers **`Keep saved value` / `Dismiss`** to clear the badge without dummy edits, and restores focus on `Escape`/Close. Closing the sheet with unresolved failures warns once or clears the transient state cleanly.
 
 ---
 
 ## 5. Mission readiness, briefing & gear
 
-Grounded in [gc-console.md](gc-console.md) §4.1, §4.9, §6.6, §6.7, §19.2 and Wave 2's verified Gear slice (`docs/design/onboarding/mission-gear.md`, archived under `archive/531-wave2-prototypes`; see §11).
+Grounded in [gc-console.md](gc-console.md) §4.1, §4.9, §6.6, §6.7, §19.2, `module/rules/gear-acquisition.mjs`, and Wave 2's verified Gear slice (`docs/design/onboarding/mission-gear.md`, archived under `archive/531-wave2-prototypes`; see §11).
 
 ### 5.1 Briefing & mission context
 
-- **One mission, narrated or prepared:** The GC's active mission record is authoritative. Neither a map, a briefing handout, nor a player acknowledgment is required to start playing.
-- **Permitted Briefing shortcut:** When the active mission journal has at least one page where the current user holds `OBSERVER` (or higher) permission via `JournalEntryPage#testUserPermission`, surface a 1-click **Briefing** link on the Play/Gear header to open that page.
-  - Recheck page-level permission on render and on activation; invalidate on page, mission, ownership, or user changes.
-  - When unshared or narrated-only, hide the button and never leak a private title, hidden count, or `Mission summary` content.
-- **Active Caliber visibility on the Gear tab:** Today `templates/actor/agent-gear.hbs` only shows `CurrentMissionCaliber` inside a collapsed planning fold after `allocateMissionReserves` runs. Surface the active mission's name, current **Caliber**, and any **"Caliber rose — gear swap allowed"** status directly at the top of the Gear tab whenever a mission is active.
+- **One mission, narrated or prepared:** The GC's active mission record is authoritative. No map, briefing handout, or player acknowledgment is required to play.
+- **Permitted Briefing shortcut:** When the active mission journal has at least one non-`mission` page (`page.type !== "mission"`, strictly excluding GC-only `Mission summary`) where the current user holds `OBSERVER`+ via `JournalEntryPage#testUserPermission`, surface a 1-click **Briefing** secondary button in `.gear-loadout` top bar on Gear and in a single-row mission context strip (max 28–36px, hidden when unshared) at the top of `dashboard.hbs`.
+  - **Page precedence & Foundry v14 open call:** Prefer the Intel Phase's permitted `Briefing` page, else the first permitted non-`mission` page in `sort` order. Open via `journal.sheet.render(true, { pageId: page.id })` with the journal's native page list open so all shared handouts are 1 click away.
+  - **Live revocation:** Register and clean up `updateJournalEntry`, `updateJournalEntryPage`, `deleteJournalEntry`, `deleteJournalEntryPage`, and mission-setting hooks on `SpycraftAgentSheet` so permission revocation hides the button immediately without leaking private titles or counts.
+- **Active Caliber & swap cue on Gear (`templates/actor/agent-gear.hbs`):**
+  - When touching `agent-gear.hbs`, fix the `<summary><h3>` accessibility violation (`agent-gear.hbs:5`, `ui-style-guide.md §6.9`) to plain-text `<summary>` + visually-hidden heading, and enforce at most 1 primary action per region (remove `.sc2-primary-action` from every weapon row).
+  - At the top of Gear whenever a mission is active, show the mission name, Roman-numeral **Caliber** (`Caliber II`), a 1-line plain cue (`Caliber II: mission gear up to Caliber II is available; issued gear uses picks and returns at mission end; personal possessions cost 0 picks`), and any **`Caliber rose — gear swap allowed`** badge driven by an explicit scene-scoped flag (`caliberRoseInScene`, cleared on `Next story scene` / `End mission`).
 
-### 5.2 Gear allowances, Charisma flex & loadouts
+### 5.2 All 8 pick pools, Charisma flex, Reserves & loadouts
 
-- **Click targets (from open Play sheet):**
-  - Play with current kit: **0 clicks**, 0 GC actions.
-  - Open Gear → **Pack suggested**: **2 clicks**, 0 GC actions.
-  - Gear → **Saved** → pack a compatible loadout: **2 clicks**, 0 GC actions.
-  - Play → use a pinned item: **1 click**, 0 GC actions.
-  - Request personal GPS: **1 click** (+1 optional GC decision; never blocks play).
-- **Unified actor item list:** Mission-issued items, personal possessions, and pinned Play shortcuts all live on the actor's native `items` collection — no second inventory store.
-- **Pick pools & Charisma flex:** Display the five pick pools (`CHA`, `E`, `G`, `T`, `R`). Personal items cost 0 picks; issued items spend their pick even if over Caliber. `CHA` flexes to cover deficits in `E` (freelance affiliation) or `G`/`T`/`R` (faction affiliation) in deterministic pool order so reordering items never creates spurious warnings.
-- **Pack suggested:** Greedily selects catalog items `<= mission Caliber` not already carried that do not worsen any pool's remaining deficit, previewing exact pick costs before packing.
-- **Saved loadouts:**
-  - **Save loadout** stores **issued items only** (case-insensitive unique names).
-  - **Pack loadout** merges only missing items and preserves any already-carried edited or personal versions (`Kept as edited`).
-  - **Return issued** removes only non-personal issued items, leaving personal gear and notes intact.
-- **1-step Gear undo:** Retain a single-level descriptive undo action (e.g., `Undo packing 3 items`) across tab switches until the next gear mutation; undoing restores the previous issued list while preserving pin toggles made afterward.
-- **Progressive Request dialog (`module/apps/gear-acquisition.mjs`):** Hide Political feat, Source, Origin resource, and Agency Site fields in `rollGearAcquisition` unless the agent actually possesses those features, keeping the standard Request check concise.
+- **Unified actor item list:** Mission-issued items, personal possessions, and pinned Play shortcuts all live on the actor's native `items` collection.
+- **All 8 pick pools + Common Items + Reserves (`module/rules/gear-acquisition.mjs:18, 184`):**
+  - Display all **8 pick pools** spelled out alongside abbreviations — **W**eapons, **S**ecurity, **V**ehicles, **E**lectronics, **G**adgets, **T**actical, **R**econ, and **CHA**risma — plus remaining **Common Items** (`system.commonItems`) and **Reserve capacity** (Wisdom modifier, +2 with Intruder's `Procure`).
+  - **Spycraft 2.0 Charisma flex rules:** Personal possessions cost 0 picks; issued items spend their pick even if over Caliber. `CHA` flexes into **`E, S, V, W`** for `freelance` affiliation and **`G, T, V, R`** for `faction` affiliation in deterministic pool order. Show flex explicitly in text (e.g., `E 2/1 (1 from CHA)`, negative-CHA `chaPickOwed`) and over-budget states using `ui-style-guide.md §5.6` (`danger` border + `⚠` icon + `over by N` + `aria-describedby`, never color alone). Reserved `CHA` picks must be assigned to an allowed category during Intel Phase (`reserveInitialization`, `gear-acquisition.mjs:191`).
+- **Intel Phase → Field Play Reserves handoff:** Surface a compact **Reserves & Field Requests** summary on Gear showing remaining unassigned reserve picks/Common Items, pending deliveries ready to claim, available `Personal Stash` / `Privileged` / `Rescuer` free picks, and a **`Finalize Intel Phase reserves`** button (`allocateMissionReserves`) so field Requests never hit a dead-end refusal. Note Burned (p.440, except `Personal Stash` at home) and Personal Lieutenant restrictions (`gear-acquisition.mjs:166, 250`), routing deliberate overrides via §9.
+- **`Pack suggested` & `Saved` loadouts:**
+  - Place **`Pack suggested`** in the open top `.gear-loadout` bar (primary only when no issued gear is packed yet, else secondary) with an **inline pick-cost summary** beside it so 1 click packs immediately (2 clicks from Play) and 1-step Undo protects against mistakes.
+  - Keep **`Saved` loadouts** (issued items only, case-insensitive unique names, merging missing items while preserving edited/personal versions as `Kept as edited`, plus an optional "Reuse last mission's Common Items" action) and **`Return issued`** (showing item counts, e.g., `Return 4 issued items (2 personal kept)`) inside a closed-by-default `<details>` disclosure.
+- **Over-Caliber / over-budget row visibility:** Surface visible `Caliber` / `Pick` tags and `Over Caliber` / `Over budget` badges with 1-click `Remove` / `Return` directly on offending weapon, armor, and gear rows (`agent-gear.hbs:52–54`) without expanding `<details>`.
+- **1-step Gear undo:** Render as an inline `role="status"` bar at the top of Gear (`Undo packing 3 items`), kept in sheet instance state (cleared on sheet close). Invalidate cleanly on any external/co-owner `createItem`/`updateItem`/`deleteItem`, Caliber change, or `Start mission` boundary. Clicking Undo restores the prior issued list while preserving pin toggles made afterward and returns focus to the Gear action bar.
+- **Progressive `rollGearAcquisition` (`gear-acquisition.mjs:233–348`):** Hide all conditional inputs and notes (`Political feats`, `Sources`, `Origin resources`, `Agency Sites`, `requestAbility` when empty, `hourAvailable`, `homeTurf`, `useProcure`, `Privileged`/`Rescuer` notes) unless the actor actually possesses those features.
 
-### 5.3 Caliber drops & Personal GPS approval
+### 5.3 Caliber drops & Personal Possession approval
 
-- **Lowering Caliber or pick allowances:** When the GC lowers mission Caliber (or an owner lowers sheet pick allowances) below carried gear, check **all affected roster actors**, warn with each actor's affected items and pick impact, and **keep carried items intact** on `Proceed` (never silently strip items).
-- **Personal GPS grant workflow (`module/apps/gear-approval.mjs`):**
-  - States: `none` → `pending` (player `Request` / `Withdraw`) → `approved` or `denied` (GC `Approve` / `Decline` / `Reopen decision` with confirmation). Also respects existing `ownerApprovals` delegation when enabled.
-  - When `approved` and the agent already carries an issued GPS, offer **Make personal** with an exact pick-refund preview (e.g., `refund 1 Electronics pick (0 → 1 left)`), converting the item in place.
-  - **Grant term integrity:** A GC grant is bound to the approved item's terms (name, cost, Caliber, pick). Manually editing those terms clears the `GC approved` badge so approval never transfers silently to altered terms.
+- **Lowering mission Caliber or pick allowances:** Check **all affected roster actors**. Trigger the multi-actor §9 warning modal **only when at least one team actor carries an issued item above the new Caliber** (0 extra clicks when no conflict exists, preserving v18 §19.3's 2-click budget). Log one entry per affected actor's `exceptionLog` and **keep carried items intact** on `Proceed`.
+- **Personal Possession approval (`module/apps/gear-approval.mjs`, generalized across `gcGrant` and `possessionSource` items — e.g., Personal GPS):**
+  - States: `none` → `pending` (player `Request` / `Withdraw` while pending) → `approved` or `denied` (GC `Approve` / `Decline`; **`Reopen decision`** is GC-only with confirmation). Respects `ownerApprovals` delegation when enabled.
+  - **Non-blocking GC decision & offline persistence:** Online requests post a non-blocking GC chat card (`askInChat` pattern, 1-click `Approve` / `Decline` — replacing `gear-approval.mjs:218`'s interrupting modal) and persist on `actor.flags.spycraft2.gearApprovalRequest` so offline-submitted requests appear in an aggregated pending-approvals indicator inside GC Console's `> Game clock and Reference` fold on GC reconnect.
+  - **In-place conversion:** When `approved` and the agent already carries that item as issued gear, offer **Make personal** with an exact pick-refund preview (e.g., `Make personal · refund 1 Electronics pick (0 → 1 left)`).
+  - **Grant term integrity (`module/approvals.mjs:119`):** Bind approval to the item's terms (name, cost, Caliber, pick). Update `approvals.mjs` so an actor `Owner` is permitted to **revoke** (`true → false`) `system.possessionApproved` when approved terms are edited (stamping `approvalAudit` with `approved: false`), while still forbidding `false → true` without `canApprove`.
 
 ---
 
-## 6. Everyday play, Fast Play & chat
+## 6. Everyday play, Chat & shortcuts
 
-Everything in Play runs on `templates/actor/play/dashboard.hbs`, `templates/actor/agent-rail.hbs`, and native Foundry `ChatMessage` cards — no separate Fast Play shell or duplicate chat log.
+Everything in Play runs on `templates/actor/play/dashboard.hbs`, `templates/actor/agent-rail.hbs`, and native Foundry `ChatMessage` cards.
 
-### 6.1 Skills, filters & 1-click rolling
+### 6.1 Skills, Chat visibility, filters & quick-roll parity
 
-- **Trained and pinned skills + `All skills`:** Keep the Play tab's trained/pinned skill list and add an **All skills** button beside the heading (visible with zero, one, or many entries).
-  - Clicking **All skills** switches to the Skills tab, snapshots prior `{ search, trainedOnly }` filters, clears both so untrained/unpinned skills are immediately visible, and focuses **Find a skill**.
-  - Offer a 1-click **Restore previous filters** control when prior filters were displaced; ordinary visits to the Skills tab preserve filters as today (`agent-ux.mjs:645–673`).
-  - Neither navigating nor searching ever rolls a die. Pinning a skill preserves list scroll position and returns focus to the pin toggle.
-- **1-click rolls & `skipRollDialogs`:** Honor the existing `skipRollDialogs` client setting (`module/apps/remembered-choices.mjs:119–134`) and `Shift`-click inversion across skills, saves, attributes, and weapons. Add a subtle, non-intrusive hint on roll dialogs so players discover `Shift`-click and the quick-roll preference.
-- **Remembered choices disclosure:** Keep `"N choices carried over from your last roll. [Reset]"` (`remembered-choices.mjs:93–110`) and allow expanding the count into readable choice names and values. `Reset` never rolls.
-- **Skill hotbar macros (`module/apps/hotbar.mjs`):** Fix skill macro creation (`hotbar.mjs:36, 68`) to name new macros `"<Actor>: <Skill>"` (matching weapon macros at `hotbar.mjs:94`) instead of `link.textContent.trim()` (which currently bakes live modifiers and error ranges into the macro name). Leave existing user macros intact.
+- **Auto-focus Chat on roll:** When a player posts a roll from their sheet (and Chat is not popped out), expand the right sidebar if collapsed and switch the primary tab to **Chat** (matching `showPressed` in `keybindings.mjs:337–340`, with an opt-out client setting) so players immediately see their roll and Boost button even after opening their sheet from **Actors**.
+- **Trained and pinned skills + `All skills`:** Wrap the Play skill heading `<h3>` and a secondary/quiet **`All skills`** button in a flex header (matching `.combat-tool-head`; no duplicate button in the empty state).
+  - Clicking **`All skills`** opens Skills, snapshots `{ search, trainedOnly }`, clears both, focuses **Find a skill**, and shows **`Restore previous filters`** inside `.skill-filters` (persisting while typing, clearing on click or tab leave).
+  - Whenever a manual search or `Trained only` filter is active on Skills, display a prominent inline filter chip (`Showing 2 of 24 skills · Clear filters`) so newcomers never think skills vanished.
+  - Pinning a skill (`pinPlaySkill`) restores focus by `data-skill` selector and preserves `.skills-table-wrap` scrollTop. Add plain-language tooltips/cues for `Threat`, `Error`, and `Cap` on Play and Skills.
+- **Quick-roll parity & dialog hygiene:**
+  - Extend `skipRollDialogs` / remembered-choices parity to `rollKnowledge` (`skill-rolls.mjs:928`) alongside skills, saves, attributes, and weapons.
+  - Document Shift-click's safe fallbacks: skills force `method: "roll"` and reopen once if gear status is missing (`skill-rolls.mjs:239, 339`); weapon attacks honor `quickAttackHasTarget` / `quickTargetChanged` (`remembered-choices.mjs:46, 139–179`), opening the dialog with a short reason when target count ≠ 1 or target changed.
+  - Apply progressive disclosure to standard roll dialogs (hiding inapplicable conditional feats/rules), include a subtle `Shift`-click / `skipRollDialogs` cue, and put the remembered-choices breakdown (`"N choices carried over… [Reset]"`) in a closed-by-default `<details>`.
+  - Re-clicking a roll or check-request button while an identical dialog for that actor is already open brings the existing dialog to front instead of spawning a duplicate.
+- **Hotbar macros (`module/apps/hotbar.mjs`):** Name new skill macros `"<Actor>: <Skill>"` (matching weapon macros at `hotbar.mjs:94`, keeping drag-to-macro scope to skills + weapons and preserving existing macros on re-drag). In `rollFromMacro`, distinguish deleted/off-scene UUIDs (`"That character or item is no longer available on this scene."`) from ownership refusal (`!actor.isOwner`).
 
-### 6.2 Action dice: boosts, separate rolls & open-card undo
+### 6.2 Action dice: boosts, separate rolls & reconciled open-card undo
 
-- **Rail clarity (`templates/actor/agent-rail.hbs`):** Keep `Roll a separate die` under `More` on the rail, labeled with its actual cost (`Costs 1 action die`, or alternative pool/extra cost from the same eligibility rules) and the inline cue: `To improve a result, spend the die on its chat card.`
-  - Never add a second boost path on the sheet.
-  - When no eligible pool can pay, show the reason (and if an authorized user chooses to force a spend below 0, route through §9's advisory exception modal).
-- **Chat card boost lifecycle:**
-  - Open check cards stay actionable across subsequent rolls until closed by a GC ruling, a story-scene change, or a new session (`Begin session`).
-  - Secret and Passive checks hide totals and suppress Boost on the player's card.
-  - **Reconciled spend-undo policy (`module/documents/actor/roll-spends.mjs`):** Today `voidCardSpend` is strictly GM-only (`roll-spends.mjs:128`) even though owners can freely edit their action die count on the rail (`actor-sheet.mjs:1494`). Reconcile this by allowing an **actor owner** to undo their own action-die boost on an **open check** (same story scene, same session, before a GC ruling or finalization), recording an exception/audit note if `dice` logging is enabled (§9). Undoing a boost on the owner's own check card (`message.isAuthor`) updates the card directly; undoing a boost spent on another user's card routes through GC relay (`askGC`) because Foundry v14 restricts `ChatMessage` updates to authors and GMs. Once closed (GC ruling, story-scene change, or prior session), voiding remains GC-only.
+- **Rail clarity (`templates/actor/agent-rail.hbs`):** Keep `Roll a separate die` under `More` on the rail with actual total cost (including Shaken surcharge) and inline cue `To improve a result, spend the die on its chat card.`, plus a compact **`Jump to last open roll`** link whenever the actor has an open boostable roll in the current story scene/session.
+  - Keep `Roll a separate die` **enabled** for owners/GCs at 0 dice with cue `"0 left — warns before spending"` (routing through §9's advisory modal); disable with a reason only for non-eligible/read-only states.
+- **Chat-card boosts & blind checks:**
+  - Open check cards stay actionable across subsequent rolls until closed by a GC ruling, a story-scene change, or `Begin session`.
+  - Chat-card **Boost** buttons display actual total die cost whenever Shaken or another surcharge increases the spend above 1 die.
+  - Secret and Passive (`blindroll`) checks hide totals and suppress both Boost and non-GM pre-roll class abilities (`Bright Idea`, `I Know What I'm Doing`, `10-Second Solution`, `skill-rolls.mjs:531, 537, 949`).
+- **Reconciled owner undo (`module/documents/actor/roll-spends.mjs:96–210`):**
+  - Stamp `storySceneId` on roll cards and spends. Allow an **actor owner** to undo their own action-die boost — or an accidental standalone `actionDie` roll — while the check/roll is still **open**: passing all existing `canVoidSpend(check, entry, rows) && !usedElsewhere(message)` guards (`attackResolution`, `damageApplicationStarted`, `betterLuckRefunded`, `opposed.outcome`, `criticalActivation`, `surchargeGroups`, `needsRollReview`), same `actor.usagePeriods.session`, and same `storySceneId`.
+  - Route through `voidCardSpend`'s full atomic group/grant rollback path and log to `exceptionLog` if `dice` logging is enabled (§9).
+  - **Foundry v14 `ChatMessage` author & multi-actor boundary:** Direct local undo requires `message.isAuthor` AND `actor.isOwner` for every actor in `group` + `check.actorUuid`. Otherwise, route via a **silent** `askGC` handler (no Allow-card spam; validated GC-side against `canVoidSpend` + `actor.testUserPermission(user, "OWNER")`). If `!gcAvailable()`, refuse atomically *before* refunding dice with a clear message (`"Undo on another user's roll waits for a connected GC."`). Once closed (GC ruling, story-scene change, or prior session), voiding remains GC-only.
 
 ### 6.3 GC check requests & multi-agent shortcut safety
 
 - **Check request cards (`module/apps/gc/request-check.mjs`):**
-  - Link each answer button to both `requestId` and `actorId` (never match by skill name alone).
-  - Honor `skipDialog(event)` (Shift-click / `skipRollDialogs`) on the request button.
-  - Mark the button with a `Rolled` state once answered by that actor, and integrate pending owned check requests with `Alt+Enter` (`keybindings.mjs`).
-- **Multi-owned-agent shortcut guard (`module/apps/keybindings.mjs`):** When `Alt+Enter` or a card shortcut has actionable cards for **more than one** owned actor (ambiguous target), focus and announce the proposed actor and action for confirmation rather than firing blindly. Revalidate message, actor, token, and permissions on confirm; a deleted or changed candidate never silently substitutes another.
+  - Key answer buttons on `requestId` + `actorUuid` (supporting synthetic token actors).
+  - Notify owning players (`ui.notifications.info` + `noteAnnouncedCard`), surface unanswered recent requests on the Play dashboard (and a compact **Play-tab badge/dot** whenever a waiting Defense, check request, or conflict choice needs action while viewing Skills/Gear), honor `skipDialog(event)`, and integrate with `Alt+Enter`.
+  - **Foundry v14 `Rolled` state (0 GC clicks, 0 relay, offline-safe):** Because the GC is `message.author` on request cards, players never mutate the request message. Instead, the player's resulting skill roll `ChatMessage` stamps `flags.spycraft2.checkRequestId` and `actorUuid`; `renderCheckRequest` + `createChatMessage` derive a non-interactive status line (`✓ Rolled by <Agent> — GC reads the result against the DC`) read-only from `game.messages`.
+- **Multi-owned-agent `Alt+Enter` (`module/apps/keybindings.mjs:525, 574`):**
+  - Enumerate **all** owned `agent` actors (fixing `myCharacter()`'s blind spot for pending stress/subdual/damage saves, and surfacing those saves on each agent's Play dashboard).
+  - When 2+ owned agents have actionable cards or pending saves, open a lightweight keyboard-accessible **Choose action** confirmation dialog (listing competing owned actors + pending actions; `Enter` confirms selected, `Escape` cancels and restores focus). Revalidate message, actor, token, and permissions on confirm; never silently substitute a removed candidate.
 
 ---
 
@@ -185,65 +220,79 @@ Everything in Play runs on `templates/actor/play/dashboard.hbs`, `templates/acto
 
 Keep Foundry's native `Combat` / `CombatTracker`, canvas tokens, `templates/actor/play/dashboard.hbs`, and `module/apps/target-response.mjs`.
 
-- **Half-action budget & accidental End-turn guard:** Keep the `2` half-action pips and own-turn action gating. If a player clicks **End turn** (`Alt+E`) while unused half actions remain, require a second click within **12 seconds** (relabeled `"Give up N & end turn"`) instead of popping a modal or ending the turn accidentally.
-- **Stale-dialog state stamping:** Combat confirmation dialogs capture a turn-state stamp (`[combatId, round, turn, halfActionsLeft, actorId]`). If the combat state changes before confirmation (e.g., GC advances turn or spends an action), refuse the stale submit cleanly with an explanation instead of double-spending.
+- **Combatant resolution order:** Standardize across sheet and keybindings: `this.token?.combatant` → active `game.combat.combatant` (if matching) → matching combatant in `game.combat` → fallback across `game.combats`.
+- **Turn clarity & half-action recovery:** Group/de-emphasize niche tactical checks (`Check Numerical Advantage`) below core turn actions. Add a `2 half actions per turn` cue on the round tracker, visible half-action cost badges (`1 half`, `2 half`, `0 half`) on Play turn buttons, and a tooltip (`Click a spent pip to restore it`) on spent pips plus an inline cancel/undo for accidental `Total Defense` before turn end.
+- **Shared 12-second End-turn guard:** Keyed by `[combatId, combatantId, round, turn, halfActionsLeft]` across both the sheet button and `Alt+E` (bypassing when `triggeredReadied` or `actorUnableToAct`). With remaining half actions, the first press relabels to `"Give up 1 half action & end turn"` / `"Give up {n} half actions & end turn"` (announcing arming and 12s expiry via `role="status"`, no animated countdown; showing a notification prompt for off-sheet `Alt+E`).
+- **Stale-dialog state stamping:** Combat confirmation dialogs capture `[combatId, combatantId, round, turn, halfActionsLeft, actorUuid]` and verify `game.combats.get(combatId)?.started === true` on submit. On mismatch, hold the dialog open inline (`holdUntilValid`, `ui-style-guide.md §7.4`) with an explanation + `Close`.
 - **Total Defense & Boost Defense:**
-  - Total Defense consumes 2 half actions, optionally includes a 1-half move, and grants `+4` Defense until the start of the actor's next turn (noting expiration on next turn start).
-  - Surface a brief round-start cue when `defenseBoostState` (`agent-ux.mjs:459–477`) is still open before the first combatant acts, so players do not miss the p.62 timing window.
-- **Defense prompts (`module/apps/target-response.mjs`):**
-  - Distinguish **Pending** (`Check Defense`) from **Sent** (`Defense sent`) on both Play's `waitingDefenses` list and the attack card.
-  - Off-turn Defense checks cost 0 half actions and 0 dice, reflect active Total Defense, and can be safely re-sent after a reconnect without duplicating log entries.
-  - When a player is connected and owns the target, keep the existing handoff (`playerAnswerPending`) so GC `Alt+Enter` does not resolve over them.
-- **Narrated vs tracked initiative:** A narrated initiative check posts a normal roll card without mutating the Combat tracker. Tracked initiative must target the specific combatant/token (never blindly invoking `Actor.rollInitiative` across multiple tokens of a base actor).
-- **Combat end independence:** Ending combat posts a summary card, expires temporary combat defense, closes unresolved combat prompts, preserves spent action dice, and leaves the active mission, story scene, and map untouched.
+  - Label Total Defense as `+4 dodge bonus to Defense` (`agent-ux.mjs:440`), consuming 2 half actions (optionally with a 1-half move) until the start of the actor's next turn.
+  - Relabel `agent-rail.hbs:102` from `"Defense"` to **`Boost Defense`** (eliminating collision with the Defense stat button at line 76). When `defenseBoostState` (`agent-ux.mjs:459–477`) is open before turn 0 advances, annotate it with cost (`1 action die`, or more if Shaken), effect (`add die roll to Defense for the round`), and window (`before anyone acts this round`).
+- **Defense → Damage handoff (`module/apps/target-response.mjs`):**
+  - Use non-color cues: `Pending: Check Defense (0 half actions, 0 dice)` vs `✓ Defense sent — waiting for attack resolution` (+ quiet `Send again` for reconnects without duplicating log entries).
+  - Keep the existing `playerAnswerPending` handoff so GC `Alt+Enter` does not resolve over a connected player, and cover the subsequent damage-card handoff (`Apply damage` button, plus waiting indicator on Play if disconnected before applying).
+- **Canvas targeting & initiative (`actor-sheet.mjs:3215`):**
+  - On untargeted attacks in a tracked fight, show a 1-line Foundry tip in the dialog (`Tip: hover a token on the map and press T to target it, or roll untargeted`) without blocking narrated play. Add a **"Find my token"** pan affordance on the Play header portrait when a token exists on the viewed scene.
+  - Replace `this.actor.rollInitiative({ createCombatants: true })` with `combat.rollInitiative([combatant.id])` on the resolved combatant (explicitly disambiguating if a base actor has multiple tokens in combat; handling missing `COMBATANT_CREATE` permission cleanly; posting a narrated roll without mutating the tracker when no active combat runs on the actor's scene).
+- **Combat end independence:** Ending combat posts a summary card, expires temporary defense, closes unresolved combat prompts, preserves spent dice, and leaves the active mission, story scene, and map untouched.
 
 ### 7.2 Dramatic conflicts
 
 Reuse `module/apps/gc/conflicts.mjs` and `module/apps/conflict-choice.mjs`.
 
-- **Privacy boundary:** Keep GC/opponent Strategies, Advantages, and table rulings private — never expose opposing selections on the player sheet.
-- **Player status visibility:** While a dramatic conflict is active for an owned agent, show a compact read-only conflict strip on Play (or linked chat status card) displaying conflict type, current round, visible Lead, and a direct button to reopen the player's own pending Strategy choice (`conflict-choice.mjs`) if dismissed or missed.
-- **Consent guardrail:** When a dramatic conflict's type is `seduction`, include a brief, clear table-safety note (`Consenting adults only; dice never decide consent`).
+- **All conflict types linked:** Extend `conflictSetup` (`conflicts.mjs`) with optional participant actor pickers for **all** conflict types (not just `chase`) so `actorUuid` is available for non-chase conflicts, with a clean fallback when a conflict runs unlinked by name only.
+- **Single Play surface & strict privacy whitelist:** While a dramatic conflict is active for an owned agent, render one compact read-only strip in `dashboard.hbs` above `.quick-actions` (re-rendered on the conflict state update hook; hidden otherwise).
+  - **Whitelisted fields only:** `type`, `name`, `round`, `lead`, `step`, `winner`, and side names. Explicitly forbid reading or rendering `predator.strategy`/`prey.strategy` during `step === "strategies"`, `instinct`, or GC-whispered `outsideActions`.
+  - Include a 1-line novice cue explaining `Lead` and simultaneous hidden Strategy selection, and when `type === "seduction"`, display the safety guardrail (`Consenting adults only; dice never decide consent`).
+- **Strategy query lifecycle:** Keep `conflict-choice.mjs` (`player.query(STRATEGY_QUERY)`) live while open. If the player dismissed the prompt while `step === "strategies"` is still open for their side, the Play strip's button sends a re-request to the GC (`askGC`) to re-open the prompt. Once submitted, the strip updates to `Strategy sent` (removing the button) and returns focus to Play.
 
 ---
 
-## 8. Multi-session return, downtime, settlement & advancement
+## 8. Multi-session return, downtime, XP settling & advancement
 
 ### 8.1 Session vs mission boundaries
 
-- **Reopening changes nothing:** Closing and rejoining Foundry mid-turn, mid-boost, or mid-conflict preserves all actor, chat, and combat state intact.
-- **Begin session (GC):** Owns action-die refresh (checked by default, optional preserve) and marks prior-session roll cards as closed to player boost/undo. Leaves active mission, story scene, map, pending requests, combat turn, and injury clocks intact.
-- **Start mission (GC):** Owns mission-boundary downtime recovery (`downtimeFrom`: `1 + elapsed full months` for assigned agents, `elapsed full months` for off-team agents, using UTC month-end clamping) and clears issued gear while preserving personal possessions and notes.
-- **Player downtime & season visibility:** Surface active Season / historical year (`yearInForce()`), current `downtimeFrom` healing status, and Liquidation/Burned state in the existing dossier/rail so players have campaign context without adding a second calendar app. Players continue using `game-clock.mjs` for personal/character timers and native Journal/sheet fields for downtime notes.
+- **Reopening changes nothing:** Closing and rejoining Foundry mid-turn, mid-boost, or mid-conflict preserves all state intact.
+- **Begin session (GC):** Owns action-die refresh (checked by default, optional preserve) and closes prior-session roll cards to player boost/undo. Leaves active mission, story scene, map, pending requests, combat turn, and injury clocks untouched.
+- **Start mission (GC):** Owns liquidation rolls, mission-boundary downtime recovery (`downtimeFrom`: `1 + elapsed full months` for assigned agents, `elapsed full months` for off-team agents, UTC month-end clamping), Threat Level dice bonus, and `periodKey` (`gc-console.md` §4.2, §6.5). **Does not clear issued gear** (`Return issued` stays an explicit Gear-tab action).
+- **Dossier downtime & season summary:** Surface active Season / `yearInForce()` and `downtimeFrom` healing status on the **Dossier** tab (Look-up tier), keeping Burned/Liquidation stamps on the rail. Players use `game-clock.mjs` for timers and native Journal/sheet fields for notes.
 
-### 8.2 XP settlement & corrections
+### 8.2 XP settling & differential corrections
 
-- **Authoritative settlement (`report-card.mjs`, #488):** Keep `module/apps/gc/missions/console/wrapup/report-card.mjs` as the settlement path (`[Settle <Agent>'s XP]` → `askGC("missionSettle", ...)`). The player view never independently pays out a mission report.
-- **Sheet-level pending XP cue:** Because chat cards scroll away between sessions, show a compact status line near XP on the agent sheet whenever the actor has a confirmed or pending unsettled mission report (matching the actor's mission period; never showing a reopened or ambiguous record as confirmed, and never inferring debt from a low total). Link directly to the report card or settle action; if no GC is online, explain that settlement waits for the GC (or uses delegated approval if enabled).
-- **Differential GC award corrections:** When the GC revises an award, update the pending amount if unsettled, or apply only the delta (`next - old`) if already settled — preserving any levels already taken and noting if XP is now below the current level's threshold without stripping levels. Mixed-affiliation teams track standing in each agent's own currency (`netWorth` vs `reputation`).
+- **Always GC-authorized (`report-card.mjs`, `approvals.mjs:16`):** Mission XP settling is always GC-authorized (`askGC("missionSettle", ...)`). `ownerApprovals` does **not** delegate mission XP settling. When no GC is connected, display `"Settling XP waits for the GC"`.
+- **Chat-independent sheet cue & pending state:**
+  - Render a compact clickable chip inline in `.rail-id .summary` whenever the actor has a pending unsettled mission report where `cardCurrent()` is true and `!record.settleWaived?.[actor.id]` ("Won't settle" agents and Resumed/Planned missions are excluded; never show a reopened or ambiguous record as confirmed, and never infer debt from a low total).
+  - Clicking `[Settle <Agent>'s XP]` on the report card **or** the sheet chip invokes the same shared `askGC("missionSettle", ...)` helper using `periodKey` (independent of chat scroll/flush), and switches both controls to a disabled **`Requested — waiting for GC…`** state (with timeout/reset on decline or GC disconnect) until `updateActor` confirms — immediately refreshing into the `Level up` CTA when `xp >= xpNext` between missions.
+- **Differential GC corrections (`settle.mjs:62–99`):** Revising a mission award (`baseXpOverride` or row overrides) updates the pending preview for unsettled agents and surfaces a 1-click **`Resettle`** delta (`next - old`) via `settleLate(journalId, actorId, { resettle })` for already-settled agents — never mutating settled actors silently, leaving `settleWaived` untouched, preserving already-taken levels, and noting if XP falls below the current level's threshold. Mixed-affiliation teams track standing in each agent's own currency (`netWorth` vs `reputation`).
 
 ### 8.3 Unified, resumable advancement
 
-- **Align `levelUpReady` with `advancementPlan`:** Today `actor-sheet.mjs:2163–2164` shows the primary `Level up` button whenever `xp >= xpNext` even during an Active mission, causing a surprise refusal after opening the Class browser.
-  - When `advancementPlan` says timing waits for between missions, show a quiet indicator explaining why instead of a primary button.
-  - If an authorized user deliberately initiates advancement outside normal timing (e.g., mid-mission, during active combat, missing snapshot, or below XP threshold), route through the **advisory exception warning** (§9) rather than a dead-end refusal.
-- **One post-success handoff for all 3 entry routes:** Rail `Level up` (Class browser), `Add level in class` (`agent-classes.hbs:75`), and dragging a class item onto the sheet (`_onDropItem:3068`) must share one post-success route: switch to Edit mode and open the setup checklist for newly earned skill points, feats, interests, and vitality.
-- **Resumable vitality & draft state (`progression.mjs:425–444`):** Because `addClassLevel` writes the new Career Level before prompting for vitality, an interruption leaves the level saved with vitality pending.
-  - Rebuild a resumable banner from saved progression on sheet open: `Career Level N saved · vitality still needed for level N [Resume advancement]`.
-  - `Resume advancement` opens only the pending vitality control and rechecks saved state on activation so a stale button or second co-owner can **never** roll vitality twice or add a second level.
-  - Cancellation *before* the level is saved shows no success; committed gains become the editor's new calculated defaults while preserving deliberate manual skill overrides.
-  - While in active combat, keep the primary `Level up` rail cue suppressed so it does not compete with turn controls; if an authorized user still initiates advancement from Edit mode during combat, route it through the `level` advisory warning (§9).
+- **Accurate `advancement.mjs` / `progression.mjs` rules:**
+  - Align `levelUpReady` (`actor-sheet.mjs:2163–2164`) with `advancementPlan(...)`: between-mission timing, between-mission 1–2 level cap (`effects.betweenMissionLevels`), Career Level 20 cap, Expert class entry (`level >= 5`, prerequisites, 10-level max), `Drained` GC-only restriction, and `I Can Swim` deferred skill deadline (`progression.mjs:465`). Surface `purchaseFeatChoice` (`progression.mjs:372`, respecting `missionXPReview.needsReview`) in the between-mission advancement area.
+  - When `advancementPlan` says timing waits for between missions, show a quiet indicator explaining why instead of a primary button. While in active combat, suppress the primary rail cue so it does not compete with turn controls.
+  - If an authorized user deliberately initiates advancement outside normal timing (mid-mission, active combat from Edit, missing snapshot, or below XP threshold), route through the `level` **advisory exception modal** (§9) rather than a dead-end refusal.
+- **Novice-friendly entry & one post-success handoff:**
+  - Clicking `Level up` on an existing agent offers **`Continue as <Current Class> (Level N+1)`** as the primary 1-click choice alongside **`Browse classes (multiclass)`**.
+  - All 3 entry routes (Rail `Level up`, `Add level in class` at `agent-classes.hbs:75`, and class drag-drop at `_onDropItem:3068`) share one post-success handoff: switch to Edit mode and focus the first open setup step / pending vitality control (covering skill points, feats, interests, `orderedClassChoices`, and deferred `I Can Swim` skill points).
+- **Resumable vitality (`progression.mjs:436–440, 520, 608`):**
+  - Rebuild `Career Level N saved · vitality still needed for level N [Resume advancement]` on sheet open **only when all 4 guards hold**: `!entry.vitality && !entry.vitalityHistoryId && cls?.system.vitalityDie && campaignVitalityDie(...) === null` (respecting campaign fixed vitality dice and `retainedVitality` on remove/re-add).
+  - `Resume advancement` opens only the pending vitality control and rechecks saved state on activation so a stale button or co-owner can never roll vitality twice. `Escape`/Cancel preserves the banner and returns focus to `Resume advancement`. Committed gains become the editor's new calculated defaults while preserving deliberate manual skill overrides.
 
 ---
 
 ## 9. Advisory rule exceptions & configurable GC logging
 
-Unifies Wave 2's verified exception contract (`docs/design/onboarding/exceptions.mjs`, archived under `archive/531-wave2-prototypes`; see §11) with Foundry's permission model and existing `module/approvals.mjs` (`flags.spycraft2.approvalAudit`).
+Unifies Wave 2's verified exception contract (`docs/design/onboarding/exceptions.mjs`, archived under `archive/531-wave2-prototypes`; see §11) with Foundry v14's permission model and `module/approvals.mjs`.
 
-### 9.1 Authority invariant
+### 9.1 Authority, trigger timing & modal anatomy
 
 - **Permissions always win:** Only `actor.isOwner` or `game.user.isGM` may edit an actor or proceed past a rule warning. `OBSERVER` and unassigned users remain strictly read-only.
-- **Warnings always show:** For authorized users, rule conflicts never hard-block; they present a warning dialog with `Cancel` (keeps draft intact) and `Proceed` (rechecks permission and actor identity, commits, and logs unmuted categories).
+- **Trigger timing (zero modal fatigue):**
+  - Edit-mode `creation` and `override` conflicts warn inline while editing and batch into **one** review modal when clicking **`Done`** (Edit → Play) — never per-keystroke or per-blur.
+  - Discrete commits (`gear` Caliber drop, `level` off-window advance, Play-mode `dice`/`xp` edits, 0-dice separate roll) trigger the modal on that action's commit.
+- **Modal anatomy (`ui-style-guide.md §7.4, §9.1`):** 560px width with sticky footer. Lists each triggered item as `Field: Before → After` (true arrows), a 1-sentence standard-rule explanation, and plain log status (`Noted in the GC's rule-override log` or `Not logged`).
+  - Actions: **`Cancel (keep standard rule)`** (recommended default) vs **`Proceed (table override)`**.
+  - Initial focus lands on the scrollable review region (`role="region"`, `tabindex="0"`). Plain `Enter` while focused on the review region must **not** submit `Proceed`.
+  - `Cancel` / `Escape` reverts unconfirmed immediate-commit DOM values (or keeps the Edit draft intact without re-firing on blur) and returns focus to the triggering control. `Proceed` rechecks permission and actor identity before committing and logging unmuted categories.
 
 ### 9.2 Exception categories & GC world settings
 
@@ -251,44 +300,46 @@ Register per-category GC-only world settings (all **enabled by default**):
 
 | Setting key (category) | Covers |
 | --- | --- |
-| `dice` (Action dice) | Manual edits to current dice, max dice, or die size; boosting below 0 dice; owner undo of an open card boost. *Invariant:* changing max dice never refills or removes current dice. |
-| `xp` (Experience points) | Direct manual XP edits outside mission settlement. |
-| `level` (Career Level) | Manual level edits or advancement outside normal `advancementPlan` timing (active mission, below XP threshold, non-sequential jump, missing snapshot). |
+| `dice` (Action dice) | Manual edits to current dice, max dice, or die size; spending below 0 dice; owner undo of an open boost or standalone action die. *Invariant:* changing max dice never refills or removes current dice. |
+| `xp` (Experience points) | Direct manual XP edits outside GC mission settling. |
+| `level` (Career Level) | Manual level edits or advancement outside `advancementPlan` timing (active mission, active combat, below XP threshold, non-sequential jump, missing snapshot). |
 | `creation` (Character creation) | Out-of-catalog class/talent/specialty; base attributes outside 8–18 or over point-buy budget; level-1 skill ranks out of bounds or over budget. (Deduplicated against last applied state.) |
 | `override` (Manual overrides) | Overriding calculated Defense, speed, saves, combat/attack/skill totals, or setting vitality/wounds/standing out of bounds. |
-| `gear` (Mission gear & possessions) | Pick-pool deficit increase, over-Caliber mission item, lowering mission Caliber or sheet pick allowances below carried gear, or manual edits to gear terms. |
+| `gear` (Mission gear & possessions) | Pick-pool deficit increase, over-Caliber mission item, lowering mission Caliber or sheet pick allowances below carried gear, Burned/Lieutenant gear override, or manual edits to gear terms. |
 
-- **Suppression scope:** Disabling logging for a category suppresses **future log entries only**. Past log entries remain intact, and the warning dialog **always** continues to appear (displaying whether each triggered item `"Will appear in exception log"` or `"Excluded from exception log"`).
+- **Suppression scope:** Disabling logging for a category suppresses **future log entries only**. Past log entries remain intact, and the warning modal **always** continues to appear.
 
 ### 9.3 Exception log storage, tamper protection & visibility
 
-- **Storage & Owner write path:** Store append-only entries on the actor's own flag (`flags.spycraft2.exceptionLog`, mirroring `flags.spycraft2.approvalAudit` in `module/approvals.mjs:63–142`) with shape `{ actorId, actorName, userId, userName, role: "GC" | "Owner", at, category, label, before, after, reason }`. Writing in the same `actor.update` lets an authorized `Owner` record confirmed exceptions even when no GC is connected (non-GM users cannot write `scope: "world"` settings in Foundry v14).
-- **Tamper protection:** Mirror `module/approvals.mjs:122–130` in `preUpdateActor` so non-GM owners can only append new entries via the exception commit path and cannot edit or delete existing log entries.
-- **Visibility & surfaces:** GCs inspect an aggregated cross-actor exception log (newest-first, disambiguating same-name actors by stable `actorId`, filterable by `"Current agent only"` strictly on `actorId`) from the GC Console / settings log view. An actor's `Owner` may view (read-only) their own actor's exception history inside a closed-by-default Look-up disclosure on the sheet; `OBSERVER` and unassigned users see no exception log.
-- **Keyboard review focus:** Initial warning modal focus lands on the scrollable review region (`role="region"`, `tabindex="0"`) so keyboard and screen-reader users inspect all items before pressing `Proceed` or `Cancel`.
+- **Keyed-map storage & offline-GC Owner writes:** Store append-only entries as a **keyed object map** on `flags.spycraft2.exceptionLog.<entryId>` (never an array, so Foundry's `mergeObject` merges concurrent appends safely), with shape `{ actorId, actorName, userId, userName, role: "GC" | "Owner", at, category, label, before, after, reason }`. Writing in the same `actor.update` lets an authorized `Owner` record confirmed overrides even when no GC is connected (non-GM users cannot write `scope: "world"` settings in Foundry v14).
+- **Tamper protection:** In `SpycraftActor#_preUpdate`, allow non-GM owners to add *only new* `<entryId>` keys under `flags.spycraft2.exceptionLog`, reject edits/deletions of existing keys plus `-=exceptionLog`/`-=spycraft2`/`-=flags`, and stamp `userId`, `userName`, `role`, and `at` inside `_preUpdate` from the active `user`. Guard `_preCreate` against forged entries on import/duplicate. (Note: as with `approvalAudit`, Foundry v14 `_preUpdate` is a client-hook guard, not server-side enforcement.)
+- **Visibility & surfaces:**
+  - **GC:** Aggregated cross-actor view (world `game.actors` + active scene tokens, newest-first, disambiguating same-name actors by `actorId`, filterable by `"Current agent only"` strictly on `actorId`, with GC-only prune/export) opened from GC Console's `> Game clock and Reference` fold (0px added to Play) and Foundry Settings, with a quiet unread-exception count/badge.
+  - **Owner:** Read-only view of their own actor's history inside a closed-by-default `<details>` on the **Dossier** tab.
+  - **Observer / Unassigned:** No access to exception logs.
 
 ---
 
 ## 10. Implementation workstreams & acceptance checks
 
-Each slice can be tracked as its own focused PR against `main` without blocking the others:
+Each slice can be tracked as its own focused PR against `main`:
 
 | Workstream | Scope & primary `main` files |
 | --- | --- |
-| **P1 · Advisory exceptions & logging** | Unified 6-category warning/Proceed modal, GC world settings, actor-ID-filtered log (`module/approvals.mjs`, `module/settings.mjs`, `module/sheets/actor-sheet.mjs`). |
-| **P2 · Join, setup & recovery** | Multi-agent `Alt+C` chooser (`keybindings.mjs`), 16 starting plans + identity preservation + per-field `Restore` (`agent-ux.mjs`, `actor-sheet.mjs`), interrupted-edit resume, field-level `save-feedback.mjs` Review. |
-| **P3 · Mission readiness & Gear** | Active mission Caliber/swap header & permitted Briefing link (`agent-gear.hbs`), Charisma flex picks, `Pack suggested`, issued-only `Saved` loadouts, 1-step Gear undo, progressive `gear-acquisition.mjs`, GPS grant term integrity & pick-refund conversion (`gear-approval.mjs`). |
-| **P4 · Play, Chat & Shortcuts** | `All skills` + `Restore previous filters` (`dashboard.hbs`, `agent-ux.mjs`), rail separate-die cost/boost hint (`agent-rail.hbs`), skill macro naming fix (`hotbar.mjs`), `request-check.mjs` quick-roll/`Alt+Enter`/Rolled state, multi-agent `Alt+Enter` confirmation (`keybindings.mjs`), owner undo on open boosts (`roll-spends.mjs`). |
-| **P5 · Combat & Conflicts** | 12s double-click End-turn guard, stale-dialog state stamping, sent vs pending Defense states (`target-response.mjs`), round-start Boost Defense cue, player dramatic conflict status strip & seduction safety note (`conflicts.mjs`, `conflict-choice.mjs`). |
-| **P6 · Settlement, Downtime & Advancement** | Sheet-level pending XP cue (`report-card.mjs`, `agent-classes.hbs`), aligned `levelUpReady` + off-window advisory exception (`advancement.mjs`, `actor-sheet.mjs`), unified 3-route level-up handoff & resumable vitality banner (`progression.mjs`), player downtime/season summary. |
+| **P1 · Advisory exceptions & logging** | Unified 6-category modal (batched on Edit `Done`, immediate on discrete commits), GC world settings, keyed-map `flags.spycraft2.exceptionLog` + `_preUpdate`/`_preCreate` guards, GC Console fold badge + Dossier read-only view (`module/approvals.mjs`, `module/documents/actor.mjs`, `module/settings.mjs`, `module/sheets/actor-sheet.mjs`). |
+| **P2 · Join, setup & recovery** | First-join auto-open / Chat orientation card (`character-ownership.mjs`), single-instance multi-agent `Alt+C` chooser (`keybindings.mjs`), `OBSERVER` read-only banner, 16 starting plans + `@container (max-width: 720px)` setup cue + per-field `Restore` (`agent-ux.mjs`, `actor-sheet.mjs`), interrupted-edit resume, field-level `save-feedback.mjs` Review. |
+| **P3 · Mission readiness & Gear** | Active Caliber/`caliberRoseInScene` header, permitted Briefing link (`journal.sheet.render` + live hooks), `<summary><h3>` fix, all 8 pick pools + `E/S/V/W` vs `G/T/V/R` CHA flex + Reserves handoff, inline-previewed `Pack suggested`, `Saved` loadouts, 1-step Gear undo, progressive `gear-acquisition.mjs`, non-blocking Possession approval + `approvals.mjs` revocation (`agent-gear.hbs`, `gear-acquisition.mjs`, `gear-approval.mjs`, `approvals.mjs`). |
+| **P4 · Play, Chat & Shortcuts** | Auto-focus Chat on roll, `All skills` + `Restore previous filters` + active-filter chip, `rollKnowledge` quick-roll parity, skill macro naming + missing-UUID fix (`hotbar.mjs`), `request-check.mjs` notification/Play line/derived `Rolled` state, multi-agent `Alt+Enter` chooser (`keybindings.mjs`), owner undo on open boosts & separate dice via `voidCardSpend` + silent `askGC` (`roll-spends.mjs`). |
+| **P5 · Combat & Conflicts** | Standardized combatant scoping, half-action cost badges + pip recovery, shared 12s End-turn guard, stale-dialog state stamping, `Boost Defense` relabel & round-start cue, sent vs pending Defense + Damage handoff (`target-response.mjs`), `combat.rollInitiative([combatant.id])`, targeting tip + pan-to-token, non-chase `actorUuid` + whitelisted Play conflict strip + Strategy re-request (`conflicts.mjs`, `conflict-choice.mjs`). |
+| **P6 · Settling, Downtime & Advancement** | Sheet-level pending XP chip + `"Requested — waiting for GC…"` state (`report-card.mjs`), `settleLate({ resettle })` differential corrections, `Continue as <Class>` primary Level-up, aligned `levelUpReady` + off-window §9 exception (`advancement.mjs`), unified 3-route level-up handoff + 4-part resumable vitality banner (`progression.mjs`), Dossier downtime/season summary. |
 
 ### Live Foundry acceptance gates (required before closing #531)
 
-All #531 council scores to date (Rounds 1–37) were simulated reviews of single-tab offline HTML rehearsals. Implementation PRs must verify in **live Foundry v14** across separate GC and Player clients:
+All #531 council scores to date were simulated reviews. Implementation PRs must verify in **live Foundry v14** across separate GC and Player clients:
 
-1. **Permissions & privacy:** Owner vs Observer vs Unassigned actor access; Journal page permission revocation hiding Briefing immediately; private GC conflict Strategies never reaching player clients.
-2. **Click budgets & keyboard/mobile:** Verify 0/1/2-click core paths, keyboard-only navigation (`Tab`, `Escape`, `Alt+C`, `Alt+E`, `Alt+Enter`), visible focus, light and dark themes, and `1280×720` / `1366×768` + narrow sheet widths without horizontal overflow.
-3. **Concurrency & reconnect:** Overlapping saves, multi-agent hotbar/chat interleaving, reconnect with pending Defense/GPS requests, and co-owner stale `Resume advancement` protection.
+1. **Permissions & privacy:** Owner vs Observer vs Unassigned actor access; live Journal page revocation hiding Briefing immediately; `Mission summary` and private GC conflict Strategies never reaching player clients; `exceptionLog` tamper guard.
+2. **Click budgets, layout & keyboard:** Verify 0/1/2-click paths, non-scrolling Play rail at `1280×720`, GC Console Play height budget, keyboard-only navigation (`Tab`, `Escape`, `Alt+C`, `Alt+E`, `Alt+Enter`), visible focus, light and dark themes, and `@container (max-width: 720px)` narrow sheets without horizontal overflow.
+3. **Concurrency, offline GC & reconnect:** Overlapping `submitOnChange` saves, multi-agent hotbar/chat/save interleaving, offline-GC Possession requests & cross-card undo refusals, reconnect with pending Defense/XP requests, and co-owner stale `Resume advancement` protection.
 4. **No regressions:** `npm test`, `npm run lint`, `npm run format:check`, and `npm run check:copy` pass cleanly.
 
 ---
@@ -301,6 +352,6 @@ The Wave 1 standalone offline prototypes (Rounds 1–28 on local branch `codex/p
   - `docs/design/player-experience/` (`0953d946`) — first-skill standalone trial
   - `docs/design/agent-builder/` (`56fdccec`) — standalone 11-step builder app
   - `docs/design/mission-readiness/` (`5b23c814`..`50155a75`) — standalone Campaign Home, Fast Play, Ballroom combat board, parallel chat, and local award ledger
-- **Superseded Wave 2 offline rehearsals:** `docs/design/onboarding/` (`697ec473`, `b25afd9e`, tagged `archive/531-wave2-prototypes` at `b25afd9e`) — its verified contracts for Creation, Exceptions, Logging, and Mission Readiness & Gear are fully captured in §§4, 5, and 9 above.
-- **What was scraped into this spec:** Zero-gate Play, identity-preserving plan templates, `All skills` + `Restore previous filters`, 12-second End-turn guard, stale-dialog state stamping, sent vs pending Defense states, Discord-voice + Foundry-truth click budgets, differential GC award corrections, UTC month-end downtime recovery math, resumable vitality advancement, and Wave 2's 6-category advisory exception + configurable logging + Gear/loadout/GPS contracts.
+- **Superseded Wave 2 offline rehearsals:** `docs/design/onboarding/` (`697ec473`, `b25afd9e`, tagged `archive/531-wave2-prototypes` at `b25afd9e`) — its verified contracts for Creation, Exceptions, Logging, and Mission Readiness & Gear are folded into §§4, 5, and 9 above.
+- **What was scraped into this spec:** Zero-gate Play, identity-preserving plan templates, `All skills` + `Restore previous filters`, 12-second End-turn guard, stale-dialog state stamping, sent vs pending Defense states, Discord-voice + Foundry-truth click budgets, differential GC award corrections, UTC month-end downtime recovery math, resumable vitality advancement, and Wave 2's 6-category advisory exception + configurable logging + Gear/loadout/possession contracts.
 - **What was retired:** Campaign Home, JSON profile handoff, standalone Agent Builder, parallel chat feed, custom dice engine, 3-zone Ballroom combat board, separate Fast Play shell, practice supply shop, open opposing conflict strategies, local award ledger, and second player calendar.
