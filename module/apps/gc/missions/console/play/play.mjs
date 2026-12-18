@@ -14,7 +14,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { consoleContext } from "../../../console.mjs";
 import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
-import { addNpcToScene } from "../../../add-npc.mjs";
+import { wireNpcDrop } from "../../../add-npc.mjs";
 import { installResolutionGuide } from "../../../../resolution-guide.mjs";
 import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar } from "../../../console-view.mjs";
 import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
@@ -48,35 +48,6 @@ const renderTemplate = (path, data) =>
 const loadTemplates = paths => (foundry.applications.handlebars?.loadTemplates ?? globalThis.loadTemplates)(paths);
 const QUICKSTART = "https://github.com/sachamm/foundry4spycraft2/blob/main/docs/gc-quickstart.md";
 const word = key => game.i18n.localize(key);
-
-/**
- * An NPC dragged from the Actors directory or a compendium onto Play or the fight opens Add NPC to scene with that NPC
- * chosen, which also lists it on the mission; nothing happens unasked. Wired once per drawn element.
- */
-function wireNpcDrop(element) {
-  if (!element || element.dataset.sc2NpcDrop) return;
-  element.dataset.sc2NpcDrop = "true";
-  element.addEventListener("dragover", event => {
-    if ([...(event.dataTransfer?.types ?? [])].includes("text/plain")) event.preventDefault();
-  });
-  element.addEventListener("drop", async event => {
-    let data;
-    try {
-      data = JSON.parse(event.dataTransfer?.getData("text/plain") || "null");
-    } catch {
-      return;
-    }
-    if (data?.type !== "Actor" || !data.uuid) return;
-    event.preventDefault();
-    const actor = await fromUuid(data.uuid);
-    if (actor?.type !== "npc") return refuse(loc`Only an NPC can be dropped on the GC Console.`);
-    try {
-      await addNpcToScene({ uuid: actor.uuid });
-    } catch (error) {
-      refuse(error.message);
-    }
-  });
-}
 
 /** A row lit on the map stays lit until the pointer leaves it; a redraw takes the row away first. */
 let hovered = null;
@@ -211,12 +182,6 @@ const labels = () => ({
   goToWrapup: loc`Go to Wrap-up`,
   resume: loc`Resume mission`,
   beginSession: loc`Begin session…`,
-  ask: loc`Ask for a check`,
-  askHint: word("SPYCRAFT.Console.RequestCheckHint"),
-  directed: word("SPYCRAFT.Console.DirectedCheck"),
-  addNpc: loc`Add NPC to map`,
-  recordInfraction: loc`Record exposure infraction`,
-  recordInfractionHint: loc`Records an exposure infraction against the current mission`,
   dismiss: loc`Dismiss`,
   dismissQuickstartHint: loc`Hide the first-session quickstart reminder`,
   dramaticOn: word("SPYCRAFT.Template.AppsGcConsole.ScriptedDramaticSceneNoCost"),

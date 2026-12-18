@@ -284,7 +284,7 @@ test("during a fight the story scene panel gives way; a map offer takes the Map 
   const panel = playPanel(mission(), world());
   const fight = draw(panel, { inFight: true });
   assert.doesNotMatch(fight, /gc-play-panel|data-action="nextStoryScene"|data-action="beginSession"/);
-  assert.match(fight, /data-action="requestCheck"/);
+  assert.doesNotMatch(fight, /gc-play-checks|data-action="requestCheck"/);
   const endedFight = draw(playPanel(mission({ state: "ended", active: false, ended: true }), world()), {
     inFight: true
   });

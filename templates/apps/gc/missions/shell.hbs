@@ -18,33 +18,73 @@
       aria-label="{{t.window}}"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button></span>{{/if}}</p>
   </div>
   {{#if topWidgets}}
-  <div class="gc-top-widgets">
+  <div class="gc-top-widgets" role="region" aria-label="{{t.topWidgetsLabel}}">
     <div class="gc-top-row gc-dice-widget" role="group" aria-label="{{t.gcDiceLabel}}">
-      <span class="sc2-caption gc-top-label">{{t.gcDiceLabel}}</span>
-      <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="-1"
-        {{#unless topWidgets.dice.canSub}}disabled data-tooltip="{{#if topWidgets.dice.current}}{{t.subDieHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}data-tooltip="{{t.subDieHint}}"{{/unless}}
-        aria-label="{{t.subDieHint}}">−</button>
-      <button type="button" class="sc2-action gc-dice-count" data-action="shellDiceManage"
-        data-tooltip="{{t.manageDiceHint}}" aria-label="{{t.gcDiceLabel}}: {{topWidgets.dice.value}}">{{topWidgets.dice.value}}</button>
-      <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="1"
-        {{#unless topWidgets.dice.canAdd}}disabled data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}data-tooltip="{{t.addDieHint}}"{{/unless}}
-        aria-label="{{t.addDieHint}}">+</button>
-      <button type="button" class="sc2-action gc-spend-btn" data-action="shellSpendDice"
-        {{#unless topWidgets.dice.canSpend}}disabled data-tooltip="{{#if topWidgets.dice.current}}{{t.spendDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}data-tooltip="{{t.spendDiceHint}}"{{/unless}}
-        aria-keyshortcuts="Alt+D">{{t.spendDice}}</button>
-      {{#if topWidgets.agents.length}}
-      <button type="button" class="sc2-action gc-award-btn" data-action="shellAwardDie" aria-haspopup="menu"
-        {{#unless topWidgets.dice.current}}disabled data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}data-tooltip="{{t.awardHint}}"{{/unless}}>{{t.awardPlaceholder}} ▾</button>
-      {{/if}}
+      <span class="gc-top-label-group">
+        <span class="sc2-caption gc-top-label">{{t.gcDiceLabel}}</span>
+        <span class="gc-help" tabindex="0" role="note"
+          aria-label="{{t.gcDiceGlossary}}" data-tooltip="{{t.gcDiceGlossary}}">?</span>
+      </span>
+      <span class="gc-dice-stepper">
+        <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="-1"
+          data-search-terms="gc dice pool remove"
+          {{#unless topWidgets.dice.canSub}}disabled
+          data-tooltip="{{#if topWidgets.dice.current}}{{topWidgets.dice.noDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}
+          data-tooltip="{{t.subDieHint}}"{{/unless}}
+          aria-label="{{t.subDieHint}}">−</button>
+        <button type="button" class="sc2-action gc-dice-count" data-action="shellDiceManage"
+          data-search-terms="gc dice pool manage adjust"
+          data-tooltip="{{t.manageDiceHint}}"
+          aria-label="{{t.gcDiceLabel}}: {{topWidgets.dice.value}}">{{topWidgets.dice.value}}</button>
+        <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="1"
+          data-search-terms="gc dice pool add"
+          {{#unless topWidgets.dice.canAdd}}disabled
+          data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}
+          data-tooltip="{{t.addDieHint}}"{{/unless}}
+          aria-label="{{t.addDieHint}}">+</button>
+      </span>
+      <span class="gc-dice-actions">
+        <button type="button" class="sc2-action gc-spend-btn" data-action="shellSpendDice"
+          data-search-terms="spend gc dice"
+          {{#unless topWidgets.dice.canSpend}}disabled
+          data-tooltip="{{#if topWidgets.dice.current}}{{topWidgets.dice.noDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}
+          data-tooltip="{{t.spendDiceHint}}"{{/unless}}
+          aria-keyshortcuts="Alt+D">{{t.spendDice}}</button>
+        {{#if topWidgets.agents.length}}
+        <button type="button" class="sc2-action gc-award-btn" data-action="shellAwardDie"
+          aria-haspopup="menu" aria-expanded="false" data-search-terms="award action die agent player"
+          {{#unless topWidgets.dice.current}}disabled
+          data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}
+          data-tooltip="{{t.awardHint}}"{{/unless}}>{{t.awardLabel}} ▾</button>
+        {{/if}}
+      </span>
     </div>
-    <div class="gc-top-row gc-clock-widget" role="group" aria-label="{{t.timers}}">
-      <button type="button" class="gc-clock-edit gc-clock-date" data-action="shellClockDate"
-        data-tooltip="{{t.editDateHint}}">{{topWidgets.clock.date}}</button>
-      <button type="button" class="gc-clock-edit gc-clock-time" data-action="shellClockDate"
-        data-tooltip="{{t.editTimeHint}}">{{topWidgets.clock.time}}</button>
-      <span class="gc-clock-btns">{{#each topWidgets.clockSteps}}<button type="button" class="sc2-action gc-clock-step"
-        data-action="shellClockStep" data-seconds="{{seconds}}" data-tooltip="{{tip}}" aria-label="{{tip}}">{{label}}</button>{{/each}}<button
-        type="button" class="sc2-action gc-clock-timers" data-action="shellClockOpen" data-tooltip="{{t.timersHint}}">{{t.timers}}</button></span>
+    <div class="gc-top-row gc-clock-widget" role="group" aria-label="{{t.clockGroupLabel}}">
+      <button type="button" class="gc-clock-edit" data-action="shellClockDate" data-focus-key="clock-date"
+        data-search-terms="clock date time calendar year" data-tooltip="{{t.editDateHint}}">
+        <span class="gc-clock-date">{{topWidgets.clock.date}}</span>
+        <span class="gc-clock-time">{{topWidgets.clock.time}}</span>
+      </button>
+      <span class="gc-clock-btns">{{#each topWidgets.clockSteps}}<button type="button"
+        class="sc2-action gc-clock-step" data-action="shellClockStep" data-seconds="{{seconds}}"
+        data-search-terms="advance clock" data-tooltip="{{tip}}" aria-label="{{tip}}"
+        {{#if keys}}aria-keyshortcuts="{{keys}}"{{/if}}>{{label}}</button>{{/each}}<button
+        type="button" class="sc2-action gc-clock-timers" data-action="shellClockOpen"
+        data-search-terms="timers clock" data-tooltip="{{t.timersHint}}">{{t.timers}}</button></span>
+    </div>
+    <div class="gc-top-row gc-top-actions" role="group" aria-label="{{t.quickActionsLabel}}">
+      <button type="button" class="sc2-action" data-action="requestCheck"
+        data-search-terms="ask check skill roll players request"
+        data-tooltip="{{t.askHint}}" aria-keyshortcuts="Alt+K">{{t.ask}}</button>
+      <button type="button" class="sc2-action" data-action="directedCheck"
+        data-search-terms="directed check tutor coach skill"
+        data-tooltip="{{t.directedHint}}">{{t.directed}}</button>
+      <button type="button" class="sc2-action" data-action="addNpcToScene" data-focus-key="top-add-npc"
+        data-search-terms="npc add enemy place token map"
+        data-tooltip="{{t.addNpcHint}}">{{t.addNpc}}</button>
+      <button type="button" class="sc2-action" data-action="recordInfraction"
+        data-search-terms="exposure infraction reputation net worth penalty"
+        data-tooltip="{{t.recordInfractionHint}}">{{t.recordInfraction}}</button>
     </div>
   </div>
   {{/if}}

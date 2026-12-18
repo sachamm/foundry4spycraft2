@@ -201,31 +201,30 @@ test("the strip names the mission, its state, the story scene and the played cou
   assert.equal(strip.tooltip, "Cold Lantern ACTIVE · Docks at night (2) · DRAMATIC · 1 of 4 played");
   assert.deepEqual(
     strip.facts.map(fact => `${fact.label} ${fact.value}`),
-    ["GC dice 7", "Requests 1"]
+    ["Requests 1"]
   );
   assert.equal(strip.facts.at(-1).warn, true);
 });
 
 test("the strip's second line: the round in a fight, no Requests at 0, the last session on a new session day", () => {
   const facts = input => statusStrip(input).facts.map(fact => `${fact.label} ${fact.value}`);
-  assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, round: 3 }), ["GC dice 5", "Round 3"]);
+  assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, round: 3 }), ["Round 3"]);
   // Open rolls: like Requests, hidden at 0; the fact opens the Open rolls summary.
   assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, requests: 2, openRolls: 3 }), [
-    "GC dice 5",
     "Requests 2",
     "Open rolls 3"
   ]);
-  assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, openRolls: 0 }), ["GC dice 5"]);
+  assert.deepEqual(facts({ record: coldLantern(), gcDice: 5, openRolls: 0 }), []);
   assert.equal(statusStrip({ openRolls: 1 }).facts.at(-1).action, "shellOpenRolls");
   assert.deepEqual(facts({ record: coldLantern(), session: { newDay: true, daysAgo: 6 } }), [
     "Last session 6 days ago"
   ]);
   assert.deepEqual(facts({ record: coldLantern(), session: { newDay: true, daysAgo: 1 } }), ["Last session 1 day ago"]);
-  // No session ever, or an Ended mission: the dice line stays.
-  assert.deepEqual(facts({ record: coldLantern(), session: { newDay: true, daysAgo: null } }), ["GC dice 0"]);
+  // No session ever, or an Ended mission: no Last session fact; GC dice lives in the top-pane stepper.
+  assert.deepEqual(facts({ record: coldLantern(), session: { newDay: true, daysAgo: null } }), []);
   assert.deepEqual(
     facts({ record: coldLantern({ state: "ended" }), gcDice: 2, session: { newDay: true, daysAgo: 3 } }),
-    ["GC dice 2"]
+    []
   );
 });
 
@@ -472,6 +471,62 @@ test("the frame's text comes from the source, so no language file changes while 
     readFileSync(new URL("../templates/apps/gc/missions/shell.hbs", import.meta.url), "utf8"),
     /localize/
   );
+});
+
+test("the top pane renders the GC dice stepper, merged clock button, glossary help and 4 moved table actions", () => {
+  const html = render({
+    topWidgets: {
+      dice: {
+        current: true,
+        value: 0,
+        canSub: false,
+        canAdd: true,
+        canSpend: false,
+        noSessionHint: "Begin a session before changing GC action dice",
+        noDiceHint: "No GC action dice left"
+      },
+      agents: [{ id: "a1", name: "Latch" }],
+      clock: { date: "Mon 1 Oct 1962", time: "14:30" },
+      clockSteps: [{ label: "R>", seconds: 6, tip: "Advance 1 round (6 seconds; Alt+R)", keys: "Alt+R" }]
+    },
+    t: {
+      findButton: "Find",
+      dramatic: "DRAMATIC",
+      topWidgetsLabel: "Table controls",
+      gcDiceLabel: "GC dice",
+      gcDiceGlossary: "GC action dice: The GC's own pool of action dice for NPCs.",
+      subDieHint: "Remove 1 GC action die",
+      addDieHint: "Add 1 GC action die",
+      manageDiceHint: "Manage or set up GC action dice",
+      spendDice: "Spend",
+      spendDiceHint: "Spend GC action dice (Alt+D)",
+      awardLabel: "Award die",
+      awardHint: "Choose an agent",
+      clockGroupLabel: "Game clock and timers",
+      editDateHint: "Set the game date and time",
+      timers: "Timers",
+      timersHint: "Open timers",
+      quickActionsLabel: "Quick table actions",
+      ask: "Ask for a check",
+      askHint: "Ask players",
+      directed: "Directed check",
+      directedHint: "Start a directed check",
+      addNpc: "Add NPC to map",
+      addNpcHint: "Place NPC",
+      recordInfraction: "Record exposure infraction",
+      recordInfractionHint: "Record exposure"
+    }
+  });
+  assert.match(html, /role="region" aria-label="Table controls"/);
+  assert.match(html, /class="gc-help" tabindex="0" role="note"/);
+  assert.match(html, /data-action="shellDiceStep" data-delta="-1"[\s\S]*?No GC action dice left/);
+  assert.match(html, /data-action="shellAwardDie"[\s\S]*?aria-expanded="false"[\s\S]*?>Award die ▾</);
+  assert.equal((html.match(/data-action="shellClockDate"/g) ?? []).length, 1);
+  assert.match(html, /data-action="shellClockStep" data-seconds="6"[\s\S]*?aria-keyshortcuts="Alt\+R"/);
+  assert.match(html, /class="gc-top-row gc-top-actions" role="group" aria-label="Quick table actions"/);
+  for (const action of ["requestCheck", "directedCheck", "addNpcToScene", "recordInfraction"])
+    assert.match(html, new RegExp(`data-action="${action}"`));
+  assert.match(html, /data-action="addNpcToScene" data-focus-key="top-add-npc"/);
 });
 
 test("a reorder stops at the ends, and a letter jumps to the next row by name, wrapping round", () => {

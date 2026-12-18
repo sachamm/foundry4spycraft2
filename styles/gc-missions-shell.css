@@ -140,7 +140,7 @@
   margin-left: auto;
 }
 
-/* ---------- Top widgets: GC action dice + instant Award dropdown, and Game clock + R>/M>/H>/D> ---------- */
+/* ---------- Top widgets: Zone 1 Trackers (GC action dice + Game clock) | Zone 2 Quick table actions ---------- */
 .gc-shell .gc-top-widgets {
   display: flex;
   flex-direction: column;
@@ -150,6 +150,10 @@
   border: 1px solid var(--sc2-rule-strong);
   border-radius: var(--sc2-radius);
 }
+.gc-shell .gc-top-widgets.gc-drop-target {
+  border-color: var(--sc2-action);
+  background: var(--sc2-action-tint);
+}
 .gc-shell .gc-top-row {
   display: flex;
   flex-wrap: wrap;
@@ -157,19 +161,43 @@
   gap: var(--sc2-space-1);
   min-width: 0;
 }
+.gc-shell .gc-top-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  flex: 0 0 auto;
+}
 .gc-shell .gc-top-label {
   font-weight: 700;
   color: var(--sc2-ink-muted);
   white-space: nowrap;
 }
-.gc-console-body.gc-shell .gc-top-widgets button {
-  min-height: var(--sc2-control-compact);
-  height: var(--sc2-control-compact);
-  padding: 0 7px;
+.gc-shell .gc-top-widgets .gc-help {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
   font-size: var(--sc2-text-s);
   line-height: 1;
+  color: var(--sc2-ink-muted);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: 50%;
+  cursor: help;
+  flex: none;
+}
+.gc-console-body.gc-shell .gc-top-widgets button {
+  min-height: var(--sc2-control-compact);
+  height: auto;
+  padding: var(--sc2-space-hair) var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  line-height: 1.2;
   width: auto;
   flex: 0 0 auto;
+}
+.gc-shell .gc-dice-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-hair);
 }
 .gc-console-body.gc-shell .gc-top-widgets .gc-step-btn {
   min-width: var(--sc2-control-compact);
@@ -178,17 +206,25 @@
   justify-content: center;
 }
 .gc-console-body.gc-shell .gc-top-widgets .gc-dice-count {
-  min-width: 2.2em;
+  min-width: 2.3em;
   font-family: var(--sc2-num);
   font-weight: 700;
+  color: var(--sc2-ink-strong);
   justify-content: center;
 }
+.gc-shell .gc-dice-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin-inline-start: auto;
+}
 .gc-console-body.gc-shell .gc-top-widgets .gc-clock-edit {
-  padding: 0 5px;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   background: transparent;
   border: 1px solid transparent;
   color: var(--sc2-ink-strong);
   font-weight: 600;
+  gap: var(--sc2-space-1);
   text-decoration: underline;
   text-decoration-color: var(--sc2-rule-strong);
   text-underline-offset: 2px;
@@ -196,9 +232,10 @@
 .gc-console-body.gc-shell .gc-top-widgets .gc-clock-edit:is(:hover, :focus-visible) {
   color: var(--sc2-action);
   border-color: var(--sc2-action);
+  background: var(--sc2-action-tint);
   text-decoration-color: currentColor;
 }
-.gc-console-body.gc-shell .gc-top-widgets .gc-clock-time {
+.gc-shell .gc-clock-time {
   font-family: var(--sc2-num);
   font-weight: 700;
 }
@@ -206,13 +243,84 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px;
+  gap: var(--sc2-space-hair);
   margin-inline-start: auto;
 }
 .gc-console-body.gc-shell .gc-top-widgets .gc-clock-step {
   font-family: var(--sc2-num);
   font-weight: 700;
-  padding: 0 6px;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+  min-width: var(--sc2-control-compact);
+}
+.gc-shell .gc-top-widgets .gc-top-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sc2-space-1);
+  padding-top: var(--sc2-space-1);
+  border-top: 1px solid var(--sc2-rule);
+}
+.gc-console-body.gc-shell .gc-top-widgets .gc-top-actions button {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  padding: var(--sc2-space-hair) var(--sc2-space-2);
+}
+@container (min-width: 600px) {
+  .gc-shell .gc-top-widgets .gc-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sc2-space-1);
+  }
+  .gc-console-body.gc-shell .gc-top-widgets .gc-top-actions button {
+    width: auto;
+    flex: 1 0 auto;
+  }
+}
+@container (350px <= width < 430px) {
+  .gc-shell .gc-top-widgets .gc-top-actions {
+    display: grid;
+    grid-template-columns: auto minmax(max-content, 1fr);
+    gap: var(--sc2-space-1);
+  }
+}
+@container (width < 350px) {
+  .gc-shell .gc-top-widgets .gc-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sc2-space-1);
+  }
+  .gc-console-body.gc-shell .gc-top-widgets .gc-top-actions button {
+    width: auto;
+    flex: 0 0 auto;
+  }
+}
+@container (max-width: 350px) {
+  .gc-shell .gc-dice-actions {
+    margin-inline-start: 0;
+  }
+}
+@container (max-width: 382px) {
+  .gc-shell .gc-top-widgets .gc-clock-btns {
+    margin-inline-start: 0;
+  }
+}
+@media (forced-colors: active) {
+  .gc-shell .sc2-search-hit {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .gc-console-body.gc-shell .gc-top-widgets .gc-clock-edit:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 3px;
+  }
+}
+@media (prefers-contrast: more) {
+  .gc-shell .gc-top-widgets {
+    border-width: 2px;
+  }
+  .gc-shell .gc-top-widgets .gc-top-actions {
+    border-top-color: var(--sc2-rule-strong);
+  }
 }
 
 /* ---------- Section frames: banner actions beside summary (style guide 6.9) + subtle card distinction ---------- */

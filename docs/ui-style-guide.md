@@ -558,7 +558,8 @@ A PR that pushes one of these over budget explains why.
 ### 7.7 GC Console and tools
 
 - **Four views** in one tablist (6.3) under the status strip: **Campaign** (all missions, seasons, agents, organizations), **Prep** (one mission's plan), **Play** (the story scene being played, fights, checks, GC dice) and **Wrap-up** (the closing steps). The console opens in Campaign with nothing in play, in Play while a mission is Active and in Wrap-up once it has Ended, and then keeps the GC's own choice. Views are registered with `registerConsoleView` (`module/apps/gc/missions/console/registry.mjs`); each owns one module folder, one template folder and one CSS file.
-- **Status strip**, two lines, 46px. Line 1: the mission in play, its state chip, the story scene being played in its short form (4.2), a `DRAMATIC` chip, and the played count; the mission's title truncates first and the tooltip has the full text. Line 2: GC dice, the Round during a fight, Requests (hidden at 0). With nothing in play it names the next planned mission. The mission's name opens Prep and the story scene opens Play.
+- **Status strip**, two lines, 46px. Line 1: the mission in play, its state chip, the story scene being played in its short form (4.2), a `DRAMATIC` chip, and the played count; the mission's title truncates first and the tooltip has the full text. Line 2: Last session (on a new session day), the Round during a fight, Requests (hidden at 0), and Open rolls (clickable, hidden at 0). With nothing in play it names the next planned mission. The mission's name opens Prep and the story scene opens Play.
+- **Persistent top pane** (`.gc-top-widgets`), directly under the status strip in every view, with two visual zones: Zone 1 holds the **GC dice** stepper (with glossary `?`, Spend, and Award die ▾) and the **Game clock** (merged Date + Time button, `R>`/`M>`/`H>`/`D>` steppers, Timers); Zone 2, separated by a single hairline, holds the four quick table actions (**Ask for a check**, **Directed check**, **Add NPC to map**, **Record exposure infraction**). All buttons are secondary (never `.gc-primary`) and adapt cleanly from 300px sidebar width up to wide pop-out windows without truncating labels.
 - **The console never says "scene" alone**: a rules scene is a story scene and a Foundry Scene is a map (4.2).
 - **At most one primary per view and state**, chosen by `primaryAction()` in `module/apps/gc/missions/console/shell-view.mjs`: Next turn in a fight; before one, Roll NPC Initiative while an NPC has no Count, else Begin combat (a disabled button is never the primary); New mission… in an empty Campaign; the first planned mission's Start; Begin session… on a new session day, else Next story scene, in Play; and each open Wrap-up step in turn. A view has **no** primary when no step is clearly next: a mission in play seen from Campaign or Prep, a Planned mission that is not next, or while the first mission guide's next step is a planning step. The guide never adds a primary. Section "Add" buttons are secondary and name their object.
 - **Section actions** follow 6.9: beside the summary, never inside it.
@@ -571,7 +572,7 @@ A PR that pushes one of these over budget explains why.
 - **Spacing**: every top-level block of the console body has `margin: 0 0 4px`; a raised panel keeps `padding: 6px 8px` and a 1px border; rows inside a block stack with no gap. Block heights: strip 46, tab row 36, section summary 44, a row or button row 36 (`--sc2-control`), a panel heading 28. `npm run test:layout` measures each view at 480×752 and 480×800.
 - **Sidebar tab** (300px): the same views; rows put their facts on a second line, and Find moves to the strip's second line.
 - Alt+G opens the console as a window by default, so the chat log stays in the sidebar (client setting "GC Console in its own window"); the sidebar tab sits after Combat.
-- Rare tools (Recalculate Threat Level, exposure infractions, Show the first mission guide) sit under "More mission tools".
+- Rare tools (Recalculate Threat Level, Show the first mission guide) sit under "More mission tools"; **Record exposure infraction** sits in the persistent top pane.
 - Facts are label and value pairs in a `.gc-facts` grid of `.sc2-field` tiles (Caliber, Threat Level, base XP, per story scene). A value with several parts is one string with placeholders.
 - Row buttons are verbs in sentence case with no dash before them: "Count here", "Remove". Each row button's accessible name includes the row ("Remove Steal the ledger"). Remove is `.gc-danger`, set apart, shown in Prep only, and leaves an Undo line or note.
 - Section titles are 13px sentence case, set by one rule.
@@ -680,6 +681,8 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 | Press the primary button on the acting combatant's newest card, else the newest card | Alt+Enter | All |
 | GC boost on the newest open NPC card (second press confirms) | Alt+B     | GC  |
 | Spend GC action dice (acting NPC chosen)    | Alt+D     | GC  |
+| Ask for a check (from anywhere)             | Alt+K     | GC  |
+| Advance the game clock 1 round (6 seconds)  | Alt+R     | GC  |
 | Mob attack for the acting NPC's group | Alt+M | GC |
 | Attack with the acting NPC's first or second weapon | Alt+1, Alt+2 | GC |
 

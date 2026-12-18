@@ -22,6 +22,8 @@ import { readSetting } from "../../../../settings.mjs";
 import { adjustGCDice, gcDiceStatus, manageGCDice } from "../../../../services/gc-dice.mjs";
 import { characterName } from "../../../../rules/token-numbers.mjs";
 import { advanceClock, clockParts, openGameClock, setClockDateDialog } from "../../../game-clock.mjs";
+import { wireNpcDrop } from "../../add-npc.mjs";
+import { wireHotbarTools } from "../../hotbar-drag.mjs";
 import { spendGCDice } from "../../spend.mjs";
 import { getMission, teamActors } from "../../state.mjs";
 import { placementMoved } from "../../console-view.mjs";
@@ -46,6 +48,7 @@ const FIND_BLOCKS = "details.gc-section, [data-find-block]";
 const FOCUSABLE =
   'summary, a[href], :is(button, input, select, textarea, [tabindex]):not([disabled], [aria-disabled="true"])';
 const FIND_CONTROLS = "button, a[href], input, select, textarea, [data-search-terms]";
+const TOP_HOTBAR_ACTIONS = new Set(["requestCheck", "directedCheck", "addNpcToScene"]);
 
 const renderTemplate = (path, data) =>
   (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
@@ -143,14 +146,20 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
           .map(actor => ({ id: actor.id, label: characterName(actor) }))
           .sort((a, b) => a.label.localeCompare(b.label));
         if (!agents.length) return null;
-        const actorId = await openRowMenu(target, agents, { label: loc`Award action die` });
+        target?.setAttribute?.("aria-expanded", "true");
+        let actorId;
+        try {
+          actorId = await openRowMenu(target, agents, { label: loc`Award action die` });
+        } finally {
+          target?.setAttribute?.("aria-expanded", "false");
+        }
         if (!actorId) return null;
         const actor = globalThis.game?.actors?.get?.(actorId);
         if (!actor?.awardActionDice) return refuse(loc`That agent is no longer available.`);
         try {
           const awarded = await actor.awardActionDice({ count: 1, reason: loc`GC award` });
           if (awarded) {
-            const text = loc`Awarded 1 action die to ${characterName(actor)}.`;
+            const text = loc`Awarded 1 action die to ${characterName(actor)} (+1 GC die).`;
             globalThis.ui?.notifications?.info?.(text);
             this.announce(text);
           }
@@ -266,15 +275,16 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
           canSub: !!dice.current && (dice.value ?? 0) > 0,
           canAdd: !!dice.current,
           canSpend: !!dice.current && (dice.value ?? 0) > 0,
-          noSessionHint: loc`Begin a session before changing GC action dice`
+          noSessionHint: loc`Begin a session before changing GC action dice`,
+          noDiceHint: loc`No GC action dice left`
         },
         agents,
         clock,
         clockSteps: [
-          { label: "R>", seconds: 6, tip: loc`Advance 1 round (6 seconds)` },
-          { label: "M>", seconds: 60, tip: loc`Advance 1 minute` },
-          { label: "H>", seconds: 3600, tip: loc`Advance 1 hour` },
-          { label: "D>", seconds: 86400, tip: loc`Advance 1 day` }
+          { label: "R>", seconds: 6, tip: loc`Advance 1 round (6 seconds; Alt+R)`, keys: "Alt+R" },
+          { label: "M>", seconds: 60, tip: loc`Advance 1 minute`, keys: "" },
+          { label: "H>", seconds: 3600, tip: loc`Advance 1 hour`, keys: "" },
+          { label: "D>", seconds: 86400, tip: loc`Advance 1 day`, keys: "" }
         ]
       },
       tabs: SHELL_VIEWS.map(id => ({ id, label: title(id), selected: id === shell.view })),
@@ -295,18 +305,29 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         findResults: loc`Found elsewhere`,
         window: loc`Open the console in its own window`,
         windowHint: loc`Opens the GC Console as a window, so the chat log stays in the sidebar`,
+        topWidgetsLabel: loc`Table controls`,
         gcDiceLabel: loc`GC dice`,
+        gcDiceGlossary: loc`GC action dice: The GC's own pool of action dice for NPCs.`,
         subDieHint: loc`Remove 1 GC action die`,
         addDieHint: loc`Add 1 GC action die`,
         manageDiceHint: loc`Manage or set up GC action dice`,
         spendDice: loc`Spend`,
         spendDiceHint: loc`Spend GC action dice (Alt+D)`,
-        awardPlaceholder: loc`Award die…`,
+        awardLabel: loc`Award die`,
         awardHint: loc`Choose an agent to award 1 action die immediately (also adds 1 GC die)`,
-        editDateHint: loc`Click to set the game date and time`,
-        editTimeHint: loc`Click to set the game clock time`,
+        clockGroupLabel: loc`Game clock and timers`,
+        editDateHint: loc`Set the game date and time`,
         timers: loc`Timers`,
-        timersHint: loc`Open the game clock and timers window`
+        timersHint: loc`Open the game clock and timers window`,
+        quickActionsLabel: loc`Quick table actions`,
+        ask: loc`Ask for a check`,
+        askHint: loc`Ask selected players to make a skill, attribute or save check (Alt+K)`,
+        directed: loc`Directed check`,
+        directedHint: loc`Start a directed check where one character guides another`,
+        addNpc: loc`Add NPC to map`,
+        addNpcHint: loc`Places numbered copies of an NPC on the map, or drop an NPC actor here`,
+        recordInfraction: loc`Record exposure infraction`,
+        recordInfractionHint: loc`Adds exposure to the agents who were seen or caught; each row has an Undo`
       }
     };
   }
@@ -326,6 +347,11 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     globalThis.game?.tooltip?.deactivate?.();
     this.#wireKeys(root);
     this.#wireFind(root);
+    const topWidgets = root.querySelector(".gc-top-widgets");
+    if (topWidgets) {
+      wireHotbarTools(topWidgets, TOP_HOTBAR_ACTIONS);
+      wireNpcDrop(topWidgets);
+    }
     const panel = root.querySelector(".gc-view");
     const drawn = this._drawn ?? {};
     // A block that could not be drawn has no markup of its own to wire.
@@ -554,7 +580,11 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       const shown = element => !element.closest("[hidden], [data-find-hidden]"),
         reach = element =>
           element.matches(FOCUSABLE) ? element : [...element.querySelectorAll(FOCUSABLE)].find(shown),
-        hits = [...root.querySelectorAll(".gc-view .sc2-search-hit, .gc-panels .sc2-search-hit")].filter(shown),
+        hits = [
+          ...root.querySelectorAll(
+            ".gc-top-widgets .sc2-search-hit, .gc-view .sc2-search-hit, .gc-panels .sc2-search-hit"
+          )
+        ].filter(shown),
         blocks = this.#find.query.trim()
           ? [...root.querySelectorAll(":is(.gc-view, .gc-panels) :is(" + FIND_BLOCKS + ")")].filter(shown)
           : [];
@@ -618,9 +648,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     }
     // A block that holds a matching block is not counted beside it.
     let shown = found.filter(block => !found.some(other => other !== block && block.contains(other))).length;
-    // A control that stands alone (outside any section) is found too: it is marked, counted and reached by Enter.
+    // A control that stands alone (outside any section, including the persistent top pane) is found too.
     if (query)
-      for (const control of root.querySelectorAll(`:is(.gc-view, .gc-panels) :is(${FIND_CONTROLS})`)) {
+      for (const control of root.querySelectorAll(`:is(.gc-top-widgets, .gc-view, .gc-panels) :is(${FIND_CONTROLS})`)) {
         if (control.closest(FIND_BLOCKS) || !findMatches(wordsOf(control), query)) continue;
         control.classList.add("sc2-search-hit");
         shown++;

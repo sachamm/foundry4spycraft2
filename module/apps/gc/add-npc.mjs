@@ -529,3 +529,39 @@ async function importKeepingSidebarTab(run) {
     if (before && sidebar?.tabGroups?.primary !== before) sidebar.changeTab?.(before, "primary");
   }
 }
+
+/**
+ * An NPC dragged from the Actors directory or a compendium onto the GC Console opens Add NPC to map with that NPC
+ * chosen, which also lists it on the mission; nothing happens unasked. Wired once per drawn element.
+ */
+export function wireNpcDrop(element) {
+  if (!element || element.dataset.sc2NpcDrop) return;
+  element.dataset.sc2NpcDrop = "true";
+  const clear = () => element.classList.remove("gc-drop-target");
+  element.addEventListener("dragover", event => {
+    if (![...(event.dataTransfer?.types ?? [])].includes("text/plain")) return;
+    event.preventDefault();
+    element.classList.add("gc-drop-target");
+  });
+  element.addEventListener("dragleave", event => {
+    if (!event.relatedTarget || !element.contains(event.relatedTarget)) clear();
+  });
+  element.addEventListener("drop", async event => {
+    clear();
+    let data;
+    try {
+      data = JSON.parse(event.dataTransfer?.getData("text/plain") || "null");
+    } catch {
+      return;
+    }
+    if (data?.type !== "Actor" || !data.uuid) return;
+    event.preventDefault();
+    const actor = await fromUuid(data.uuid);
+    if (actor?.type !== "npc") return refuse(loc`Only an NPC can be dropped on the GC Console.`);
+    try {
+      await addNpcToScene({ uuid: actor.uuid });
+    } catch (error) {
+      refuse(error.message);
+    }
+  });
+}

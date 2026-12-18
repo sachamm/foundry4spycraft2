@@ -93,10 +93,7 @@ function complicationRows(record, lookup = {}) {
 }
 
 /** The rare tools Prep offers when their owner has registered them: `[action, label, hint]`. */
-const TOOLS = () => [
-  ["recordExposure", loc`Record an exposure infraction…`, loc`Against the mission in play`, "inSetting"],
-  ["raiseCaliber", loc`Raise the Caliber…`, "", "planned"]
-];
+const TOOLS = () => [["raiseCaliber", loc`Raise the Caliber…`, "", "planned"]];
 
 /**
  * @param {object} input
