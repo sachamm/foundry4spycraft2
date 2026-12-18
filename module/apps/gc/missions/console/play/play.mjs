@@ -184,12 +184,8 @@ const labels = () => ({
   beginSession: loc`Begin session…`,
   dismiss: loc`Dismiss`,
   dismissQuickstartHint: loc`Hide the first-session quickstart reminder`,
-  dice: loc`GC action dice`,
-  spendDice: loc`Spend dice…`,
-  adjustPool: word("SPYCRAFT.Console.AdjustPool"),
   dramaticOn: word("SPYCRAFT.Template.AppsGcConsole.ScriptedDramaticSceneNoCost"),
   dramaticOff: word("SPYCRAFT.Template.AppsGcConsole.ReturnToAStandardScene"),
-  doubleInitiative: word("SPYCRAFT.Template.AppsGcConsole.DoubleOpponentsInitiative"),
   conflicts: word("SPYCRAFT.Template.AppsGcConsole.DramaticConflicts"),
   startConflict: word("SPYCRAFT.Template.AppsGcConsole.Start"),
   nextStep: word("SPYCRAFT.Template.AppsGcConsole.NextStep"),
@@ -280,7 +276,6 @@ async function prepare(shell) {
     combatHtml: shell.fight ? "" : await combatSection(today),
     // Rolls not narrated yet (kept from the old console): after Combat here, after the turn order in a fight.
     openRollsHtml: shell.fight ? "" : await openRollsSection(today),
-    diceNote: today.dice?.current ? String(today.dice.value) : loc`no session yet`,
     dramatic: !!today.scene?.dramatic,
     conflicts: (today.conflicts ?? []).map(row => ({
       id: row.id,
@@ -301,11 +296,11 @@ async function prepare(shell) {
 }
 
 /**
- * Which of Play's own sections (GC dice, conflicts, clock, open rolls) the GC left open: kept per client in today's console
+ * Which of Play's own sections (conflicts, clock, open rolls) the GC left open: kept per client in today's console
  * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
  */
 const SECTIONS_SETTING = "gcConsoleSections";
-const PLAY_SECTIONS = ["dice", "conflicts", "clock", "openRolls"];
+const PLAY_SECTIONS = ["conflicts", "clock", "openRolls"];
 function storedSections() {
   try {
     return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};
