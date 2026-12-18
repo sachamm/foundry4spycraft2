@@ -260,7 +260,7 @@
   padding-inline-end: min(calc(65% + 12px), 26em);
 }
 .gc-shell .gc-play-frame-conflicts > details > summary {
-  padding-inline-end: min(calc(65% + 12px), 19em);
+  padding-inline-end: min(calc(65% + 12px), 21em);
 }
 .gc-shell .gc-section-banner-actions {
   position: absolute;

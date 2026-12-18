@@ -83,7 +83,8 @@
       <button type="button" class="gc-danger" data-action="fightEnd" data-tooltip="{{localize 'SPYCRAFT.Console.EndFightHint'}}">{{localize "SPYCRAFT.Console.EndFight"}}</button>
       <button type="button" data-action="fightAddSelected" data-tooltip="{{localize 'SPYCRAFT.Console.AddSelectedHint'}}">{{localize "SPYCRAFT.Console.AddSelected"}}</button>
       <button type="button" data-action="combatReference">{{localize "SPYCRAFT.Template.AppsGcConsole.CombatReferences"}}</button>
-      <button type="button" data-action="surprise">{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound2"}}</button>
+      <button type="button" data-action="surprise">{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound2"}}</button>{{#if @root.scene.dramatic}}
+      <button type="button" data-action="doubleInitiative" data-tooltip="{{@root.tips.doubleInitiative}}">{{localize "SPYCRAFT.Template.AppsGcConsole.DoubleOpponentsInitiative"}}</button>{{/if}}
     </p>
     {{#if @root.combat.npcWaiting}}<p class="controls gc-initiative-first">
       <button type="button" class="{{#if (eq @root.primary "groupInitiative")}}gc-primary{{/if}}" data-action="groupInitiative" data-tooltip="{{@root.combat.initiativeTip}}"

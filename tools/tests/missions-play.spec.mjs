@@ -137,8 +137,11 @@ test("Play at 480px: panel lines are 36px, the At stake heading 28px, and nothin
   expect(dramaticBtn.top).toBeGreaterThanOrEqual(conflictsBar.top - 0.5);
   expect(dramaticBtn.bottom).toBeLessThanOrEqual(conflictsBar.bottom + 0.5);
   await shot(page, "480");
-  // Dramatic state: Return to a standard scene + Start also fit cleanly in the Dramatic Conflicts banner at 480px.
-  await openView(page, playHtml(mission(), docks(), { dramatic: true }));
+  // Dramatic state with a long note: Return to a standard scene + Start fit cleanly and the note truncates without overlap.
+  await openView(
+    page,
+    playHtml(mission(), docks(), { dramatic: true, conflictsNote: "3 running · Rooftop pursuit, Vault infiltration" })
+  );
   expect(await fits(page.locator(".gc-console-body"))).toBe(true);
   const dramaticBar = await box(page.locator('.gc-play-frame-conflicts details[data-section="conflicts"] > summary'));
   const dramaticNote = await box(page.locator(".gc-play-frame-conflicts summary .gc-note"));

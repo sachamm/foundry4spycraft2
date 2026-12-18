@@ -204,9 +204,15 @@ test("Ended: read-only, Go to Wrap-up filled, Resume beside it", () => {
   const html = draw(panel);
   assert.match(html, /class="gc-primary" data-action="goToWrapup"/);
   assert.match(html, /data-action="resumeMission"/);
+  assert.match(html, /data-action="beginSession"/);
+  assert.doesNotMatch(html, /class="gc-primary" data-action="beginSession"/);
   assert.doesNotMatch(html, /data-action="nextStoryScene"/);
   assert.doesNotMatch(html, /data-action="countHere"/);
   assert.match(html, /role="radio" aria-checked="true"\s+data-value="open" data-tooltip="[^"]+" disabled/);
+  // Even if beginSessionMain were true on an ended mission, Begin session still renders as secondary.
+  const endedNewDay = draw(panel, { beginSessionMain: true });
+  assert.equal(endedNewDay.match(/data-action="beginSession"/g)?.length, 1);
+  assert.doesNotMatch(endedNewDay, /class="gc-primary" data-action="beginSession"/);
 });
 
 test("nothing in play, and Begin session's place", () => {
@@ -294,4 +300,33 @@ test("Open rolls opened for one batch starts closed again once every roll is nar
   // ...so the next roll shows the closed summary.
   assert.deepEqual(openRollsFold(1, false), { open: false, reset: false });
   assert.deepEqual(openRollsFold(0, false), { open: false, reset: false });
+});
+
+test("Combat template exposes doubleInitiative only during dramatic scenes (before and during a fight)", () => {
+  const combatTemplate = "systems/spycraft2/templates/apps/gc-console-combat.hbs";
+  const base = (started, dramatic) => ({
+    hiddenSections: {},
+    sections: { combat: { open: true, state: "" } },
+    scene: { dramatic },
+    tips: { doubleInitiative: "Double opponents' Initiative" },
+    shortcuts: {},
+    dice: { current: true, value: 4 },
+    combat: {
+      started,
+      round: started ? 1 : 0,
+      scene: "Docks",
+      acting: { id: "c1", name: "Guard", halfActions: "2", health: "OK", weapons: [], conditionTags: [], outcomes: [] },
+      combatants: [],
+      mobs: [],
+      readied: []
+    }
+  });
+  const startedDramatic = env.render(combatTemplate, base(true, true), { root: base(true, true) });
+  assert.match(startedDramatic, /data-action="doubleInitiative"/);
+  const preStartDramatic = env.render(combatTemplate, base(false, true), { root: base(false, true) });
+  assert.match(preStartDramatic, /data-action="doubleInitiative"/);
+  const startedStandard = env.render(combatTemplate, base(true, false), { root: base(true, false) });
+  assert.doesNotMatch(startedStandard, /data-action="doubleInitiative"/);
+  const preStartStandard = env.render(combatTemplate, base(false, false), { root: base(false, false) });
+  assert.doesNotMatch(preStartStandard, /data-action="doubleInitiative"/);
 });
