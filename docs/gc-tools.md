@@ -62,7 +62,7 @@ There is no pausing. An Ended mission can be resumed (Resume mission) until it i
 
 Each mission is a journal entry in the **Missions** journal folder, which the console makes the first time it is needed. The journal holds the mission's pages:
 
-- **Mission summary**, always first. It shows the plan (and, once the mission is filed, the outcome) to GCs and cannot be edited: change the mission in the console. It has one button, which opens the console on that mission. Players never see it. If you delete it, it is put back; to remove a mission, use Delete… on its Campaign row.
+- **Mission summary**, first (last in a mission filed by an older version, whose own page is its record). It shows the plan (and, once the mission is filed, the outcome) to GCs and cannot be edited: change the mission in the console. It has one button, which opens the console on that mission. Players never see it. If you delete it, it is put back; to remove a mission, use Delete… on its Campaign row.
 - **Briefing**, the Intel Phase's page, hidden from players until you show it.
 - A notes page for each story scene and a **GC notes** page, each made the first time you open it.
 - **After-action notes**, an empty page added when the mission is filed, for your own account of what happened.
@@ -72,6 +72,8 @@ Add any other pages you like. A page you add starts hidden from players.
 **Showing pages to players.** Use **Show to players** on the Briefing or on a handout, from the Intel Phase's editor in Prep or its rows in Play. Foundry's own ownership controls on a page work too, for everyone or for one player. The journal entry's own ownership follows its pages and cannot be set by hand: it is listed in a player's Journal sidebar only while that player has been shown at least one page.
 
 **Linking and embedding the summary.** Drag the Mission summary page into the text of any journal page to make a link; the link is labelled with the mission's name and code. Change `@UUID` to `@Embed` in that text to show a three-line card instead: state, team, Caliber, Threat Level and the base XP. Both are for GCs; a player who follows one sees only "This page is for the GC."
+
+**Printing the summary.** Open the Mission summary, Detach its journal window (the icon in its title bar) and use the browser's Print in that window. The printout is the summary alone, black on white, without the button.
 
 ### Campaign view
 

@@ -174,4 +174,26 @@
   .spycraft2.sc2-mission-page :is(h2, h3) {
     break-after: avoid;
   }
+  /* A detached window showing the summary prints the page alone: no window bar, contents list or title field. */
+  .journal-sheet:has(.sc2-mission-page) :is(.window-header, .journal-sidebar, .journal-header) {
+    display: none;
+  }
+  body:has(.journal-sheet .sc2-mission-page),
+  .journal-sheet:has(.sc2-mission-page),
+  .journal-sheet:has(.sc2-mission-page) :is(.window-content, .journal-entry-content) {
+    color-scheme: light;
+    background: Canvas;
+    box-shadow: none;
+  }
+  /* A long summary runs on over the sheets instead of being cut at the window's height. Core places and sizes the
+   * window with inline styles, which only an important declaration outweighs. */
+  .journal-sheet:has(.sc2-mission-page),
+  .journal-sheet:has(.sc2-mission-page) :is(.window-content, .journal-entry-content, .journal-entry-pages) {
+    /* stylelint-disable declaration-no-important */
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    /* stylelint-enable declaration-no-important */
+  }
 }
