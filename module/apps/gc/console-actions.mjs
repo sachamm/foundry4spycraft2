@@ -32,6 +32,7 @@ import { betterLuckSettlement } from "../../rules/better-luck.mjs";
 import { criticalAsked, narrateReady, openRolls, reopenAsked, secretBoostRequests } from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { reconcileRoll } from "../../documents/actor/roll-spends.mjs";
 
 /** What an Undo note calls a turn-action step. */
 const stepLabel = (kind, name) =>
@@ -116,6 +117,7 @@ async function closeOpenRollStatus(messageId, messages = game.messages ?? [], { 
     return (await actor.finishCheck(message, { narrate: true })) ? "closed" : "failed";
   }
   const runClose = async () => {
+    await reconcileRoll(message);
     const fresh = message.flags?.spycraft2;
     if (!fresh || fresh.superseded) return "noop";
     if (reopenAsked(fresh)) {
