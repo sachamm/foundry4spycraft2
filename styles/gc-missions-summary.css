@@ -142,10 +142,11 @@
   margin-bottom: 0;
 }
 
-/* Printing from a detached journal window: black on white, no button. The system colours of the light scheme are
- * the paper's own, so no colour is written here. */
+/* Printing from a detached journal window: black on white, no button. The dark theme sets the tokens with a heavy
+ * selector (tokens.css), so these carry `:not(#sc2-print)` only to weigh more; no element has that id. Fields,
+ * chips and core's content links draw their own boxes, so they are set to paper here too. */
 @media print {
-  .spycraft2.sc2-mission-page {
+  body .spycraft2.sc2-mission-page:not(#sc2-print) {
     color-scheme: light;
     --sc2-ink: CanvasText;
     --sc2-ink-strong: CanvasText;
@@ -153,10 +154,19 @@
     --sc2-action: CanvasText;
     --sc2-warn: CanvasText;
     --sc2-rule: GrayText;
+    --sc2-rule-strong: GrayText;
     --sc2-surface-raised: Canvas;
     --sc2-action-tint: transparent;
     color: CanvasText;
     background: Canvas;
+  }
+  body .spycraft2.sc2-mission-page:not(#sc2-print) :is(.sc2-field, .sc2-chip, a.content-link) {
+    color: CanvasText;
+    background: Canvas;
+    border-color: GrayText;
+  }
+  body .spycraft2.sc2-mission-page:not(#sc2-print) a.content-link i {
+    color: CanvasText;
   }
   .spycraft2.sc2-mission-page :is(button, .term) {
     display: none;
