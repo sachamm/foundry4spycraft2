@@ -339,6 +339,7 @@ test("adoptImportedMission adopts via ops-core, executes sceneState write, and r
   assert.ok(server.settings.mission.periodKey);
   assert.notEqual(server.settings.mission.periodKey, "old-period");
   assert.equal(server.settings.usagePeriods.mission, server.settings.mission.periodKey);
+  assert.equal(server.settings.usagePeriods.missionCareerLevels.mission, server.settings.mission.periodKey);
   assert.ok(server.settings.usagePeriods.scene);
   assert.notEqual(server.settings.usagePeriods.scene, "initial");
   assert.equal(server.settings.sceneState.scene, server.settings.usagePeriods.scene);

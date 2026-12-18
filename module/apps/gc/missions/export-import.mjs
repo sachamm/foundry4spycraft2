@@ -204,6 +204,19 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   normalized.code = code;
   const maxOrder = missions.reduce((max, m) => Math.max(max, Number((m?.record ?? m)?.order) || 0), 0);
   normalized.order = maxOrder + 1;
+  if (importedState === "filed") {
+    const usedPlayed = new Set(
+      missions.map(m => Number((m?.record ?? m)?.playedOrder)).filter(n => Number.isSafeInteger(n) && n > 0)
+    );
+    const maxPlayed = usedPlayed.size ? Math.max(...usedPlayed) : 0;
+    if (
+      !Number.isSafeInteger(normalized.playedOrder) ||
+      normalized.playedOrder <= 0 ||
+      usedPlayed.has(normalized.playedOrder)
+    ) {
+      normalized.playedOrder = maxPlayed + 1;
+    }
+  }
   // Clear world-specific links that cannot refer to the source world's folder.
   normalized.mapsFolderId = null;
 

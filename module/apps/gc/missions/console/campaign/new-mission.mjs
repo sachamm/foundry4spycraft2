@@ -300,7 +300,11 @@ export function newMissionCollides(journal, missions = []) {
       id !== journal.id &&
       !deleted &&
       ((mine.code && record.code === mine.code) ||
-        (missionState(record) === "planned" && missionState(mine) === "planned" && record.order === mine.order))
+        (missionState(record) === "planned" && missionState(mine) === "planned" && record.order === mine.order) ||
+        (missionState(record) === "filed" &&
+          missionState(mine) === "filed" &&
+          Number.isSafeInteger(mine.playedOrder) &&
+          record.playedOrder === mine.playedOrder))
   );
 }
 

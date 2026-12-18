@@ -22,6 +22,7 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
+import { missionLevelSnapshot } from "../../../../../rules/advancement.mjs";
 import { lastOrder, uniqueCode } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
 import { plannedOrderAfterMove } from "./campaign-view.mjs";
@@ -110,6 +111,17 @@ export function placeNewMission(current, { journalId } = {}) {
   const planned = others.filter(other => missionState(other.record) === "planned");
   if (missionState(journal.record) === "planned" && planned.some(other => other.record.order === journal.record.order))
     record.order = lastOrder(planned.map(other => other.record));
+  const filed = others.filter(other => missionState(other.record) === "filed");
+  if (
+    missionState(journal.record) === "filed" &&
+    filed.some(other => other.record.playedOrder === journal.record.playedOrder)
+  ) {
+    const maxPlayed = Math.max(
+      0,
+      ...filed.map(other => Math.max(0, Math.trunc(Number(other.record?.playedOrder) || 0)))
+    );
+    record.playedOrder = maxPlayed + 1;
+  }
   return Object.keys(record).length ? { journals: { [journalId]: { record } }, result: record } : { result: {} };
 }
 
@@ -151,8 +163,19 @@ const adoptImportedMission = {
         const { missionPeriod, scenePeriod } = state.setting?.pending ?? {};
         if (!missionPeriod || !scenePeriod) return;
         const before = tools.world.getSetting("usagePeriods") ?? {};
-        if (before.mission === missionPeriod && before.scene === scenePeriod) return;
-        const next = { ...before, mission: missionPeriod, scene: scenePeriod };
+        if (
+          before.mission === missionPeriod &&
+          before.scene === scenePeriod &&
+          before.missionCareerLevels?.mission === missionPeriod
+        )
+          return;
+        const actors = [...(globalThis.game?.actors ?? [])];
+        const next = {
+          ...before,
+          mission: missionPeriod,
+          scene: scenePeriod,
+          missionCareerLevels: missionLevelSnapshot(actors, missionPeriod)
+        };
         if (Number.isSafeInteger(before.sceneSequence) && before.sceneSequence >= 0) {
           next.sceneSequence = before.sceneSequence + 1;
         }
