@@ -1,7 +1,7 @@
 /**
  * Missions and maps, bound to Foundry (docs/design/gc-console.md 4.4): the maps folder of a mission, linking a map
  * to a story scene, and the folder moves File makes. The rules are in `maps-core.mjs`; the Scenes directory's
- * badges and menus are in `maps-directory.mjs`. Nothing here runs unless `spycraft2.missionsNext` is on.
+ * badges and menus are in `maps-directory.mjs`.
  *
  * Readers (any GC client):
  *   mapsWorld()                      the snapshot every rule in maps-core.mjs reads
@@ -30,7 +30,6 @@ import { Refusal } from "../../../error-notices.mjs";
 import { systemDialog } from "../../dialog-theme.mjs";
 import { esc } from "../../../html.mjs";
 import { getSceneState } from "../state.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "./access.mjs";
 import { missionState } from "./record.mjs";
 import { missionOp, registerMissionEffect, registerMissionOp } from "./ops.mjs";
@@ -267,8 +266,7 @@ async function mergeOne(flag, keepId, extraId) {
   return empty && loose() ? deleteFolder(extraId) : false;
 }
 /** Only one client merges: the active GM's, while the feature is on. */
-const mergerHere = () =>
-  missionsNextEnabled() && Boolean(game.user?.isGM) && (game.users?.activeGM ?? null) === game.user;
+const mergerHere = () => Boolean(game.user?.isGM) && (game.users?.activeGM ?? null) === game.user;
 const mergeIfNeeded = () => {
   if (mergerHere() && duplicateMapsFolders(mapsWorld()).length > 0)
     mergeDuplicateMapsFolders().catch(error => console.error(loc`Field Agent's Handbook | Maps folder`, error));
@@ -409,7 +407,7 @@ async function offerFolderRename(journal) {
   namesBefore.delete(journal.id);
   const offer = mapsFolderRename(mapsWorld(), journal.id, before, journal.name);
   if (!offer) return;
-  const allowed = () => missionsNextEnabled() && Boolean(game.user?.isGM);
+  const allowed = () => Boolean(game.user?.isGM);
   const yes = await systemDialog.confirm({
     window: { title: loc`Rename the maps folder` },
     content: `<p>${esc(loc`${offer.to} keeps its maps in the Scene folder "${offer.from}". Rename the folder to "${offer.to}" too?`)}</p>`,
@@ -424,18 +422,18 @@ async function offerFolderRename(journal) {
     await game.folders?.get(offer.folderId)?.update({ name: offer.to });
 }
 
-/** The rename offer and the merge of doubled flagged folders. Called once in `init`; the hooks return at once while the switch is off. */
+/** The rename offer and the merge of doubled flagged folders. Called once in `init`. */
 export function registerMissionMaps() {
   Hooks.once("ready", mergeIfNeeded);
   Hooks.on("createFolder", folder => {
     if (folder?.type === "Scene") mergeIfNeeded();
   });
   Hooks.on("preUpdateJournalEntry", (journal, change) => {
-    if (!missionsNextEnabled() || !game.user?.isGM || !("name" in (change ?? {}))) return;
+    if (!game.user?.isGM || !("name" in (change ?? {}))) return;
     if (missionRecordOf(journal)?.mapsFolderId) namesBefore.set(journal.id, journal.name);
   });
   Hooks.on("updateJournalEntry", (journal, change, _options, userId) => {
-    if (!missionsNextEnabled() || userId !== game.user?.id || !("name" in (change ?? {}))) return;
+    if (userId !== game.user?.id || !("name" in (change ?? {}))) return;
     if (namesBefore.has(journal.id))
       offerFolderRename(journal).catch(error => console.error(loc`Field Agent's Handbook | Maps folder`, error));
   });

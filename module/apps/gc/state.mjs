@@ -92,6 +92,9 @@ export function registerGCSettings() {
     hidden({ scene: null, dramatic: false, source: null, dcBoosts: 0 }, refreshConsole)
   );
   game.settings.register(SYSTEM, "conflicts", hidden({}, refreshConsole));
+  // Kept only for Glass Wake macros imported before the switch-over (#491): their serialized command reads this
+  // former switch and runs the old setup when it is missing or off. The system never reads it; it stays true.
+  game.settings.register(SYSTEM, "missionsNext", { scope: "world", config: false, type: Boolean, default: true });
   // The Agency and the other enduring organizations (pp.389–395), by id. Their Tools cap affiliated NPCs' gear, so a
   // change recomputes the NPCs too.
   game.settings.register(SYSTEM, "organizations", hidden({}, refreshOrganizations));
@@ -207,7 +210,7 @@ export const qualitiesInForce = () =>
 export const currentCampaignEffects = () => campaignEffects(qualitiesInForce());
 // The rules read the qualities in force through this source (module/rules/campaign-rules.mjs).
 setCampaignRulesSource(() => currentCampaignEffects().effects);
-setMissionCountsSource(engineCounts); // GC Console plan 4.3: story-scene counts, dark until missionsNext is on
+setMissionCountsSource(engineCounts); // GC Console plan 4.3: story-scene counts
 // Gear Restrictions scripted into the mission under way take picks from every agent (Table 7.8, p.437).
 setGearRestrictionSource(() => missionGearRestrictions(getMission(), GC_DATA.tables.gearRestrictions));
 setOrganizationToolsSource(() =>

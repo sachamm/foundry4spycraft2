@@ -185,7 +185,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   const rows = [],
     warnings = [];
   const add = (group, label, xp, extra = {}) => rows.push({ group, label, xp, ...extra });
-  // GC Console plan 4.3: story-scene counts come from the plan and the played record. Dark until the switch-over.
+  // GC Console plan 4.3: story-scene counts come from the plan and the played record.
   if (countsSource) mission = countsSource(mission, { planned });
 
   for (const objective of mission.objectives ?? []) {

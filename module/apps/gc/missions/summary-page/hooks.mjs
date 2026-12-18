@@ -1,6 +1,6 @@
 /**
  * When the Mission summary's repair runs (design 4.9), and the one notice of its own: a deleted summary is put
- * back. All for world journals only, and all return at once while the missions code is switched off.
+ * back. All for world journals only.
  *
  * The lead GC writes; the user who acted is told, on their own client. A summary whose ownership changed is set
  * back by the ownership hooks (ownership-hooks.mjs), which also say so.
@@ -10,7 +10,6 @@
 import { loc } from "../../../../i18n.mjs";
 import { isLeadGM } from "../../../../writers.mjs";
 import { missionRecordOf } from "../access.mjs";
-import { missionsNextEnabled } from "../gate.mjs";
 import { MISSION_PAGE_ID, MISSION_PAGE_TYPE } from "./constants.mjs";
 import { ensureMissionPage, ensureMissionPages, plainSummaryJournal } from "./ensure.mjs";
 import { inWorldJournal } from "./model.mjs";
@@ -18,7 +17,7 @@ import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
 import { missionTitle } from "./view.mjs";
 
 export function summaryPageHooks({
-  enabled = missionsNextEnabled,
+  enabled = () => true,
   isLead = isLeadGM,
   ensure = ensureMissionPage,
   isWorld = inWorldJournal,
@@ -88,7 +87,7 @@ const report = error => console.error("spycraft2 | Mission summary: repair faile
 /**
  * After each full repair of the missions (a crash, a change of lead: design 4.2) every mission journal's summary is
  * checked too. The write path runs its listeners on the lead once its queue is free, and `ensureMissionPages`
- * returns at once anywhere else or while the switch is off. `on` is the write path's `onMissionsReconciled`, handed
+ * returns at once anywhere else. `on` is the write path's `onMissionsReconciled`, handed
  * in because its module needs Foundry to load. Returns the function that takes the listener off.
  */
 export function registerSummaryReconcile(on, { ensure = ensureMissionPages } = {}) {

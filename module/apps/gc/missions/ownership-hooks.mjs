@@ -12,11 +12,10 @@
  *
  * `ownershipHooks(deps)` returns the handlers by hook name, so Node tests can call them; `registerOwnershipHooks`
  * hands them to Foundry. Both default to:
- *   enabled()         the missionsNext gate; every handler returns at once while it is false
+ *   enabled()         always true since the switch-over (#491); every handler returns at once while it is false
  *   isMission(entry)  the journal is a world journal that holds a mission record
  */
 import { isWorldMissionJournal } from "./access.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { isLeadGM } from "../../../writers.mjs";
 import {
   ensureOwnership,
@@ -31,7 +30,7 @@ const INHERIT = -1;
 const NONE = 0;
 
 export function ownershipHooks({
-  enabled = missionsNextEnabled,
+  enabled = () => true,
   isMission = isWorldMissionJournal,
   isLead = isLeadGM,
   ensure

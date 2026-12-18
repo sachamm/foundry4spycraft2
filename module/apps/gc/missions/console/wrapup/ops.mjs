@@ -1,8 +1,7 @@
 /**
  * Wrap-up's named operations and effects, bound to the world (GC Console plan 4.2, 6.9, 6.10): `end`, `resume`,
  * `file`, `undoFile`, `wontSettle` and `undoWontSettle`, built from the pure plans in `../../plans/`, and the
- * converging effects their `then` lists name. Importing this file registers them; nothing runs while the hidden
- * `missionsNext` setting is off, because `missionOp` answers "off".
+ * converging effects their `then` lists name. Importing this file registers them.
  *
  * Effects (each safe to run twice):
  *   afterActionPage { journalId }        one empty, GC-only text page, last, found by its page flag (4.9)

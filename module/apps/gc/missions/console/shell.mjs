@@ -4,8 +4,8 @@
 
 /**
  * The new GC Console's frame (workstream I, plan v17 sections 5.1, 5.2, 6.11, 8, 9): status strip, the four views as
- * a tablist, Find, and the tab panel a registered view draws into. It takes the old console's place as `ui.gc`
- * (sidebar tab and Alt+G window) only while `spycraft2.missionsNext` is on; the switch is in `../../console.mjs`.
+ * a tablist, Find, and the tab panel a registered view draws into. It is `ui.gc` (sidebar tab and Alt+G window),
+ * set in `../../console.mjs`.
  *
  * What a view gets and gives is in registry.mjs. For views, the application offers:
  * - `showView(view, { missionId })`  switch view (and open a mission in Prep);

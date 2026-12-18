@@ -1,7 +1,6 @@
 /**
  * The Start mission and Begin session dialogs of the new GC Console (plan v17, 6.5; 5.1's Start exception). Reached
- * only through the console's `startMission` and `beginSession` actions, which exist only while the missions switch
- * is on.
+ * only through the console's `startMission` and `beginSession` actions.
  *
  *  - `openStartMission(journalId, app)`: the complete preview; nothing is written until its Start button.
  *  - `openBeginSession(app)`.
@@ -24,7 +23,6 @@ import { setClockDateDialog } from "../../../../game-clock.mjs";
 import { applySessionDiceAdjustments } from "../../../mission.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "../../access.mjs";
 import { teamActors } from "../../../state.mjs";
-import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { owedSettlementHandlers, startPreview } from "../../plans/start-host.mjs";
 import { beginSessionPlan, gcDiceTotal, presentOf } from "../../plans/start-session.mjs";
@@ -59,7 +57,6 @@ async function holdDialog(journalId, model, app) {
 }
 
 export async function openStartMission(journalId, app = globalThis.ui?.gc) {
-  if (!missionsNextEnabled()) return null;
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC starts a mission.`);
   let choices = {},
     targetId = journalId;
@@ -214,7 +211,6 @@ function sessionMission() {
 }
 
 export async function openBeginSession(app = globalThis.ui?.gc) {
-  if (!missionsNextEnabled()) return null;
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC begins a session.`);
   const held = missionInPlay(),
     record = held && missionState(held.record) === "active" ? held.record : null,

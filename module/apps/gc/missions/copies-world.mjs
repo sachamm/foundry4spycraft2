@@ -3,8 +3,7 @@
  * import hooks, the named operations `copyLinks`, `placeReturned` and `duplicate`, and the console's Duplicate.
  * The rules are the pure functions of `copies.mjs`; this file binds them to Foundry and the mission write path.
  *
- * - `registerMissionCopyHooks()`: called once from `spycraft2.mjs`. Every hook returns at once while
- *   `spycraft2.missionsNext` is off.
+ * - `registerMissionCopyHooks()`: called once from `spycraft2.mjs`.
  * - `duplicateMission(journal, { mode, seasonId, lastTeam, applyHere })` for the Campaign view.
  *
  * A journal on its way in is reset before it exists (`preCreateJournalEntry`, on the client that makes it): that
@@ -12,7 +11,6 @@
  * from page text, which is no part of the record.
  */
 import { loc } from "../../../i18n.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { missionState } from "./record.mjs";
 import { missionOp, registerMissionEffect, registerMissionOp } from "./ops.mjs";
 import { ensureOptions } from "./ownership.mjs";
@@ -87,7 +85,6 @@ function told(done) {
 }
 
 function onPreCreateJournalEntry(doc, _data, options) {
-  if (!missionsNextEnabled()) return;
   const entry = doc.toObject(),
     incoming = incomingMission({ ...entry, pack: doc.pack }, options, { missions: worldMissions(), newId });
   if (incoming.kind !== "returned" && incoming.kind !== "copy") return;
@@ -119,7 +116,7 @@ function onPreCreateJournalEntry(doc, _data, options) {
 
 /** Whether this client, as lead, has anything to do for a journal just created. */
 const leadHandles = (journal, options) =>
-  missionsNextEnabled() && isLead() && !journal.pack && !options?.spycraft2?.keepRecord && Boolean(recordIn(journal));
+  isLead() && !journal.pack && !options?.spycraft2?.keepRecord && Boolean(recordIn(journal));
 
 /** The lead finishes what the create hook could not: links that need the copy's id, and room in played order. */
 async function onCreateJournalEntry(journal, options, waiting = new Set()) {
@@ -167,7 +164,6 @@ function inPlayLinks() {
 }
 
 function onPreImportAdventure(adventure, formData, toCreate, toUpdate) {
-  if (!missionsNextEnabled()) return;
   const flagged = flag => [...(game.folders ?? [])].find(folder => folder.flags?.spycraft2?.[flag])?.id ?? null;
   const plan = adventureImportPlan(
     { toCreate, toUpdate },
@@ -201,7 +197,7 @@ function onPreImportAdventure(adventure, formData, toCreate, toUpdate) {
     );
 }
 
-/** Register the copy and import hooks. They stay silent while `spycraft2.missionsNext` is off. */
+/** Register the copy and import hooks. */
 export function registerMissionCopyHooks() {
   Hooks.on("preCreateJournalEntry", onPreCreateJournalEntry);
   // One at a time: journals created in one call each read the played order the one before left.
@@ -250,7 +246,6 @@ registerMissionEffect(COPY_JOURNAL_EFFECT, async ({ sourceId, id, record, legacy
  * journal, or null with the reason shown when no copy was made.
  */
 export async function duplicateMission(journal, { mode = "asIs", seasonId, lastTeam, applyHere = false } = {}) {
-  if (!missionsNextEnabled()) return null;
   const id = newId(),
     done = await missionOp(
       "duplicate",

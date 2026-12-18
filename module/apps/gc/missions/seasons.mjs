@@ -23,7 +23,6 @@ import { countNoun, loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { campaignQuality, qualityClash } from "../../../rules/gc/campaign.mjs";
 import { readSetting } from "../../../settings.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 
 /** The Historical season quality (p.407). */
 export const HISTORICAL = "historical";
@@ -324,7 +323,7 @@ export const SEASON_OPS = {
 
 const SYSTEM = "spycraft2";
 
-/** Register the hidden `seasons` world setting. `onChange` runs only while the new missions code is switched on. */
+/** Register the hidden `seasons` world setting; `onChange` runs on every change. */
 export function registerSeasonsSetting(onChange = null) {
   game.settings.register(SYSTEM, "seasons", {
     scope: "world",
@@ -332,7 +331,7 @@ export function registerSeasonsSetting(onChange = null) {
     type: Object,
     default: {},
     onChange: () => {
-      if (missionsNextEnabled()) onChange?.();
+      onChange?.();
     }
   });
 }

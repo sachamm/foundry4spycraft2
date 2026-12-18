@@ -124,7 +124,7 @@ function onRender(panels, context, app) {
   });
 }
 
-/** Register the guide with the console. Called once in `init`; the console itself exists only behind the gate. */
+/** Register the guide with the console. Called once in `init`. */
 export function registerMissionGuide() {
   // The shell may hand a fact the console it is drawing (`{ missionId }`); without it the main console is read.
   registerConsoleFact("guide", shell => guideFact(readGuide(null, shell?.missionId)));

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 /* Maps bound to Foundry (module/apps/gc/missions/maps.mjs, maps-directory.mjs), against a stand-in for the globals. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
 const hooks = {};
-const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
+const settings = { mission: {}, sceneState: {}, campaign: {}, seasons: {}, usagePeriods: {} };
 const collection = () => {
   const map = new Map();
   return Object.assign(map, { [Symbol.iterator]: () => map.values() });
@@ -170,12 +170,11 @@ const recordOf = id => journals.get(id).flags.spycraft2.mission;
 const planned = (name, more = {}) => ({ ...completeMissionRecord({ name }), ...more });
 const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
 
-/** Every test starts from an empty world with the switch on, so each one can run alone. */
+/** Every test starts from an empty world, so each one can run alone. */
 function reset() {
   for (const store of [journals, folders, scenes]) store.clear();
   folders._expanded = {};
   Object.assign(settings, {
-    missionsNext: true,
     mission: {},
     sceneState: {},
     campaign: {},
@@ -202,24 +201,12 @@ async function paperMoon(pierMaps = []) {
   return folderId;
 }
 
-test("with the switch off the hooks do nothing and the menus offer nothing", () => {
+test("the navigation bar's Scene menu gets no mission entry", () => {
   reset();
-  settings.missionsNext = false;
   journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
-  const entries = [];
-  hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
-  assert.equal(entries.length, 4);
-  const target = Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: "docks" } }) });
-  assert.deepEqual(
-    entries.map(entry => Boolean(entry.condition(target))),
-    [false, false, false, false]
-  );
-  const actorEntries = [];
-  hooks.getActorContextOptions.forEach(fn => fn(new ActorDirectory(), actorEntries));
-  assert.equal(Boolean(actorEntries[0].condition(target)), false);
   const others = [];
   hooks.getSceneContextOptions.forEach(fn => fn({ navigation: true }, others));
-  assert.deepEqual(others, [], "the navigation bar's Scene menu gets no entry");
+  assert.deepEqual(others, []);
 });
 
 test("a maps folder is made inside Missions, made first, and linked to the mission", async () => {
@@ -718,7 +705,6 @@ test("making a folder while File's maps effect runs in an operation finishes bot
 });
 
 test("a story scene saved in an earlier scene usage period is not the one being played", () => {
-  settings.missionsNext = true;
   settings.sceneState = { scene: "old", storySceneId: "a" };
   settings.usagePeriods = { scene: "new" };
   assert.equal(maps.mapsWorld().storySceneId, null);
@@ -811,8 +797,8 @@ test("a merge stops when the extra folder loses its flag meanwhile", async () =>
   assert.deepEqual([folders.has(extra.id), scenes.get("unflagged").folderId], [true, extra.id]);
 });
 
-test("a merge stops when another GC becomes the active GM or the feature is switched off meanwhile", async () => {
-  for (const change of [() => (game.users.activeGM = { id: "bea" }), () => (settings.missionsNext = false)]) {
+test("a merge stops when another GC becomes the active GM meanwhile", async () => {
+  for (const change of [() => (game.users.activeGM = { id: "bea" })]) {
     await paperMoon();
     const root = flaggedFolder(MAPS_ROOT_FLAG);
     const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
@@ -830,7 +816,6 @@ test("a merge stops when another GC becomes the active GM or the feature is swit
     } finally {
       foundry.documents.Folder.implementation.updateDocuments = updateFolders;
       game.users.activeGM = game.user;
-      settings.missionsNext = true;
     }
     assert.deepEqual([folders.has(extra.id), scenes.get("held").folderId], [true, extra.id]);
   }
@@ -872,15 +857,4 @@ test("File's effect fails when a module strips the flag from a folder it makes",
   assert.equal(folders.get(sfFolder).parentId, flaggedFolder(MAPS_ROOT_FLAG).id);
   assert.equal(await maps.fileMaps({ journalId: "sf" }), true);
   assert.equal(folders.get(sfFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
-});
-
-test("a rename answered after the feature is switched off changes nothing", async () => {
-  await paperMoon();
-  const folder = folders.get(recordOf("pm").mapsFolderId);
-  whileAsking = () => (settings.missionsNext = false);
-  await journals.get("pm").update({ name: "Paper Sun" });
-  await new Promise(resolve => setImmediate(resolve));
-  settings.missionsNext = true;
-  assert.equal(confirms.length, 1);
-  assert.equal(folder.name, "Paper Moon");
 });

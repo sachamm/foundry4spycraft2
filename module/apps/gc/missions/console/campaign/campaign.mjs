@@ -5,7 +5,7 @@
 /**
  * The Campaign view of the new GC Console (docs/design/gc-console.md 6.1, 6.2): registers the view with the shell,
  * draws the missions and seasons from campaign-view.mjs, and wires New mission, the row menu, Duplicate, Delete…,
- * Restore and the planned order. Reached only while `spycraft2.missionsNext` is on (the shell is).
+ * Restore and the planned order.
  *
  * Actions other views may press (I.md): `newMission`; `openMission` and `missionMenu` with `data-key="<journal id>"`
  * (`data-from="prep"` leaves out "Open in Prep" and adds "Edit details…"); `editDetails` with `data-key` and an
@@ -18,7 +18,6 @@ import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
 import { isWorldMissionJournal, missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies-world.mjs";
-import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import { consoleAction, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
@@ -322,7 +321,7 @@ const find = () => [
  */
 let redrawTimer = null;
 function redrawCampaignSoon() {
-  if (redrawTimer || !game.user?.isGM || !missionsNextEnabled()) return;
+  if (redrawTimer || !game.user?.isGM) return;
   redrawTimer = setTimeout(function redraw() {
     const open = [...new Set([globalThis.ui?.gc, globalThis.ui?.gc?.popout])].filter(
       app => app?.rendered && app.element?.querySelector?.(".gc-campaign-missions")

@@ -31,7 +31,6 @@ import { installFallingTimeHooks } from "./module/apps/falling-time.mjs";
 import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/apps/shaken-initiative.mjs";
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
-import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
@@ -307,7 +306,6 @@ Hooks.once("init", () => {
     }
   });
   registerGCSettings();
-  registerMissionsGate();
   registerMissionChoices();
   registerMissionsMigration();
   registerMissionOps();

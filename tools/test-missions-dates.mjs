@@ -314,8 +314,8 @@ test("refreshForYear acts only when the year changed", t => {
 
 /* The Foundry layer, against a stand-in world. */
 
-function standInWorld(t, { missionsNext = true, settings = {}, clock = 1970 } = {}) {
-  const stored = { missionsNext, clock: { epoch: 0 }, usagePeriods: { scene: "p1" }, ...settings },
+function standInWorld(t, { settings = {}, clock = 1970 } = {}) {
+  const stored = { clock: { epoch: 0 }, usagePeriods: { scene: "p1" }, ...settings },
     hooks = {},
     registered = {};
   globalThis.Hooks = {
@@ -352,7 +352,6 @@ function standInWorld(t, { missionsNext = true, settings = {}, clock = 1970 } = 
   });
   return { stored, hooks, registered, fire: event => Promise.all((hooks[event] ?? []).map(fn => fn())) };
 }
-const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 test("the clock's date reads as a plain date", t => {
   standInWorld(t, { clock: 1964 });
@@ -364,21 +363,7 @@ test("the clock's date reads as a plain date", t => {
   assert.equal(clockDate(), null);
 });
 
-test("with the missions switch off, the campaign year stays the clock's and nothing is written", async t => {
-  const world = standInWorld(t, {
-    missionsNext: false,
-    settings: { mission: { state: "active", date: d(1962, 10) }, campaign: { qualities: [] }, seasons: {} }
-  });
-  installMissionYear();
-  assert.equal(world.registered.seasons.config, false);
-  assert.equal(campaignYear(), 1970);
-  await world.fire("ready");
-  await settle();
-  assert.deepEqual(world.stored.seasons, {});
-  assert.deepEqual(world.stored.campaign, { qualities: [] });
-});
-
-test("with the switch on, the campaign year is the year in force and follows the settings", async t => {
+test("the campaign year is the year in force and follows the settings", async t => {
   const resets = [];
   const world = standInWorld(t, {
     settings: {

@@ -59,7 +59,6 @@ import { gcAsk, gcOptions as options, gcSay as say } from "./ui.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
 import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
-import { missionsNextEnabled } from "./missions/gate.mjs";
 import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
@@ -1447,9 +1446,8 @@ export function installFluidInitiativeHooks() {
     const actors = [...combatants].map(combatant => game.actors?.get?.(combatant.actorId));
     // The hand-off reads each combatant's own actor (an unlinked token's synthetic one has its own uuid and row).
     const ownActors = [...combatants].map(combatant => combatant.actor ?? game.actors?.get?.(combatant.actorId));
-    // GC Console plan 4.3: with the new missions the row is Faced in the story scene being played. Dark until the switch-over.
-    if (!(missionsNextEnabled() && fightHandoff.faced))
-      return Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
+    // GC Console plan 4.3: the row is Faced in the story scene being played.
+    if (!fightHandoff.faced) return Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
     // 0 from the hand-off: nothing recorded, no mission in play, or a refused write. Marked met as before (a no-op
     // in the first two cases), and the GC is told, so no XP is lost.
     // The mission run the fight was in: when another starts meanwhile, nothing falls back onto it.
@@ -2269,7 +2267,7 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
   if (!ok) return null;
   const unrecorded = unrecordedOpposition(fight);
   // The story scene the fight was in, read before the offer below: another GC may begin the next one meanwhile.
-  const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null,
+  const foughtIn = fightHandoff.scene?.() ?? null,
     foughtInRun = missionEpoch(),
     foughtRun = fightHandoff.run?.() ?? undefined,
     foughtPlay = foughtIn ? fightHandoff.play?.(foughtIn) : undefined;
@@ -2317,8 +2315,7 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     // again after the next fight.
     if (Array.isArray(chosen) && !stale)
       for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
-    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the
-    // switch-over. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
+    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
     // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
     const viaScene = !!foughtIn && !!fightHandoff.added;
     // Those recorded are handed off even when a later one fails, so none of them loses its Faced mark.
@@ -2337,7 +2334,7 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
         loc`These could not be added to mission XP: ${failed.map(actor => characterName(actor)).join(", ")}. Add them under Antagonists.`
       );
     // Without a story scene they were recorded as met already: no hand-off, which could reach another mission.
-    if (count && viaScene && missionsNextEnabled() && sameFight()) {
+    if (count && viaScene && sameFight()) {
       const marked = await Promise.resolve(fightHandoff.added?.(recorded, foughtIn, foughtRun, foughtPlay)).catch(
         () => 0
       );

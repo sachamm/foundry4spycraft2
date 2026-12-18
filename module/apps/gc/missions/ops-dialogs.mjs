@@ -10,8 +10,7 @@
  *   a stray mission               [File it…] [Make it Planned]                      on the lead GC's console
  *
  * `missionOpDialogs(deps)` holds the rules and is tested in Node with a stand-in dialog; `registerMissionOpDialogs()`
- * binds it to Foundry and plugs it into `ops.mjs`. Nothing opens unless `spycraft2.missionsNext` is on, since
- * nothing in the write path runs then.
+ * binds it to Foundry and plugs it into `ops.mjs`.
  *
  * For other workstreams: `openMissionRepair()` opens the failing-step dialog again (a Repair button);
  * `setStrayFiler(fn)` gives the stray dialog its "File it…" button, `fn(journalId)` opening the filing dialog.
@@ -19,7 +18,6 @@
 import { loc } from "../../../i18n.mjs";
 import { esc } from "../../../html.mjs";
 import { consoleDialog } from "./console/dialog.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { isWorldMissionJournal, missionInPlay, missionRecordOf } from "./access.mjs";
 import { missionState } from "./record.mjs";
 import { missionOp, missionOpFailure, reconcileMissions, setMissionOpPresenter } from "./ops.mjs";
@@ -259,7 +257,7 @@ export function registerMissionOpDialogs() {
   });
   // A step that stopped on another console (a GC who chose Apply here) reaches the lead as a change of the setting.
   const settingChanged = setting => {
-    if (setting?.key !== "spycraft2.mission" || !missionsNextEnabled() || !game.user?.isGM) return;
+    if (setting?.key !== "spycraft2.mission" || !game.user?.isGM) return;
     if (game.users?.activeGM?.id === game.user.id && missionOpFailure()) quietly(dialogs.failedStep());
   };
   Hooks.on("createSetting", settingChanged);

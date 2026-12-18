@@ -12,18 +12,7 @@ import { missionReadiness, storySceneXP } from "../module/apps/gc/missions/readi
 
 setMissionCountsSource(engineCounts);
 
-/** Runs with the hidden setting on, as after the switch-over. */
-function gated(run) {
-  const before = globalThis.game;
-  globalThis.game = { settings: { get: (scope, key) => scope === "spycraft2" && key === "missionsNext" } };
-  try {
-    return run();
-  } finally {
-    if (before === undefined) delete globalThis.game;
-    else globalThis.game = before;
-  }
-}
-const xp = (record, options) => gated(() => missionBaseXP(record, {}, options));
+const xp = (record, options) => missionBaseXP(record, {}, options);
 const row = (result, text) => result.rows.find(entry => entry.label.includes(text));
 
 const scene = (sort, extra = {}) => ({ sort, title: `S${sort}`, kind: "standard", played: null, ...extra });
@@ -67,18 +56,6 @@ const withScenes = (base, changes) => ({
   storyScenes: Object.fromEntries(
     Object.entries(base.storyScenes).map(([id, entry]) => [id, { ...entry, ...(changes[id] ?? {}) }])
   )
-});
-
-test("the engine ignores story scenes while the hidden setting is off", () => {
-  const plan = withScenes(
-    record({ objectives: [{ id: "obj", name: "A", grade: 2, critical: true, complete: true }] }),
-    {
-      s1: { objectives: ["obj"], played: played(1, { obj: "done" }) },
-      s2: { objectives: ["obj"], played: played(2, { obj: "done" }) }
-    }
-  );
-  assert.equal(row(missionBaseXP(plan), "A").xp, 50);
-  assert.equal(row(xp(plan), "A").xp, 100);
 });
 
 test("a placed complication pays full where counted or overcome and half where bypassed (p.435)", () => {

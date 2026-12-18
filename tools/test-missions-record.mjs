@@ -2,12 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/** The mission record, its readers and the switch (docs/design/gc-console.md, 3, 4.1 and 11.1). */
+/** The mission record and its readers (docs/design/gc-console.md, 3, 4.1 and 11.1). */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { installFoundry } from "./lib/fake-foundry.mjs";
 import { defaultMission } from "../module/rules/gc/mission.mjs";
-import { missionsNextEnabled, registerMissionsGate } from "../module/apps/gc/missions/gate.mjs";
 import {
   ENVELOPE_KEYS,
   MISSION_SCHEMA,
@@ -49,24 +48,6 @@ const world = ({ mission, journals = [], folders = [] } = {}) => {
   globalThis.game.folders = collection(folders);
   return installed;
 };
-
-test("the switch reads the hidden setting, which is on unless a world stored it off (switch-over, #491)", () => {
-  assert.equal(missionsNextEnabled(), false, "no game at all");
-  const installed = installFoundry();
-  try {
-    assert.equal(missionsNextEnabled(), false, "setting not registered yet");
-    registerMissionsGate();
-    assert.deepEqual(
-      { ...installed.registered.missionsNext },
-      { scope: "world", config: false, type: Boolean, default: true }
-    );
-    assert.equal(missionsNextEnabled(), true);
-    installed.settings.missionsNext = false;
-    assert.equal(missionsNextEnabled(), false);
-  } finally {
-    installed.restore();
-  }
-});
 
 test("every key of the record is classed plan or result, today's keys included", () => {
   const record = defaultMissionRecord();

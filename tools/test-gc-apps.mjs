@@ -79,7 +79,9 @@ const actors = new Map();
 globalThis.foundry = {
   utils: {
     escapeHTML: text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
-    randomID: () => `id${++idCounter}`
+    randomID: () => `id${++idCounter}`,
+    deepClone: value => (value === undefined ? undefined : structuredClone(value)),
+    getProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object)
   },
   applications: {
     sidebar: {
@@ -161,7 +163,15 @@ globalThis.Hooks = { on() {}, once() {} };
 globalThis.fromUuid = async uuid => [...actors.values()].find(actor => actor.uuid === uuid) ?? null;
 globalThis.game = {
   user: { isGM: true, id: "gm" },
-  users: { activeGM: { id: "gm" } },
+  users: { activeGM: { id: "gm" }, get: id => (id === "gm" ? { id, isGM: true, active: true } : undefined) },
+  // The mission write path (today's writers are named operations) reads these.
+  time: {
+    get serverTime() {
+      return Date.now();
+    }
+  },
+  journal: (journals => Object.assign(journals, { [Symbol.iterator]: () => journals.values() }))(new Map()),
+  folders: [],
   ready: false,
   spycraft2: { gc: {} },
   i18n: { localize: text => text },
@@ -187,6 +197,8 @@ for (const key of ["usagePeriods", "usagePeriodReview", "gcActionDice"])
 const state = await import("../module/apps/gc/state.mjs");
 state.registerGCSettings();
 const mission = await import("../module/apps/gc/mission.mjs");
+// Today's writers are named operations, run on this lead GC's client as in a world (spycraft2.mjs loads them).
+await import("../module/apps/gc/missions/today-writes-ops.mjs");
 const npc = await import("../module/apps/gc/npc-play.mjs");
 const spend = await import("../module/apps/gc/spend.mjs");
 const combat = await import("../module/apps/gc/combat.mjs");
@@ -248,6 +260,21 @@ actors.set("guard", guard);
 actors.set("boss", boss);
 const lastMessage = () => messages.at(-1)?.content ?? "";
 
+/** The mission in play's journal: the write path mirrors the record to its flag. */
+const missionJournal = {
+  id: "gcAppsMission",
+  name: "Cold Open",
+  folder: null,
+  flags: { spycraft2: { mission: {} } },
+  async update(change) {
+    for (const [key, value] of Object.entries(change))
+      if (key === "name") this.name = value;
+      else if (key.endsWith("mission")) this.flags.spycraft2.mission = structuredClone(value);
+    return this;
+  }
+};
+game.journal.set(missionJournal.id, missionJournal);
+
 test("mission record: a fixed Threat Level and the record's rows feed the XP defaults", async () => {
   assert.equal(state.missionThreatLevel(), null);
   assert.deepEqual(missionSettlementDefaults(), { baseXP: 0, threatLevel: null, triumph: false });
@@ -267,7 +294,11 @@ test("mission record: a fixed Threat Level and the record's rows feed the XP def
     threatBase: 4,
     teamLevels: [5, 5, 5, 5],
     threatAdjustApplied: 2,
-    objectives: [{ id: "obj1", name: "Steal the ledger", grade: 3, critical: true, complete: false, scenes: 1 }]
+    objectives: [{ id: "obj1", name: "Steal the ledger", grade: 3, critical: true, complete: false, scenes: 1 }],
+    // The mission in play is a journal's (the write path's envelope).
+    missionId: missionJournal.id,
+    rev: 1,
+    pending: null
   });
   assert.equal(state.missionThreatLevel(), 6);
   await mission.recordAntagonist(guard);

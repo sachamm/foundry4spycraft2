@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 /* The write path bound to Foundry (module/apps/gc/missions/ops.mjs), against a small stand-in for the globals. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
 const hooks = {};
-const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {} };
+const settings = { mission: {}, sceneState: {}, campaign: {} };
 const updates = [];
 const prevented = new Set();
 function journalDoc(id, name, record) {
@@ -71,20 +71,12 @@ const { missionOp, mirrorMission, reconcileMissions, registerMissionOps, OP_QUER
 const { completeMissionRecord } = await import("../module/apps/gc/missions/record.mjs");
 registerMissionOps();
 
-test("with the switch off nothing runs: no operation, no repair, and the hooks return at once", async () => {
+test("the write path answers queries between GCs", () => {
   assert.equal(typeof CONFIG.queries[OP_QUERY], "function");
   assert.equal(typeof CONFIG.queries[OP_RESULT_QUERY], "function");
-  assert.deepEqual(await missionOp("rename", { name: "x" }), { ok: false, status: "off", message: "" });
-  assert.deepEqual(await reconcileMissions(), { status: "off" });
-  assert.equal(await mirrorMission(), false);
-  assert.deepEqual(CONFIG.queries[OP_QUERY]({ id: "q", name: "rename" }, { user: { id: "ana" } }), { status: "off" });
-  hooks["spycraft2.ready"].forEach(fn => fn());
-  hooks.userConnected.forEach(fn => fn());
-  assert.deepEqual(updates, []);
 });
 
 test("rename on the mission in play writes the setting and the journal's name; the mirror replaces the flag whole", async () => {
-  settings.missionsNext = true;
   const record = { ...completeMissionRecord({ name: "Cold Lantern", active: true }), storyScenes: {} };
   settings.mission = { ...record, missionId: "cold", rev: 2, pending: null };
   journals.set("cold", journalDoc("cold", "Cold Lantern", { ...record, mirrorOf: 2, gone: "a key the setting lost" }));

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { buildPacks, ROOT } from "./lib/pack-docs.mjs";
 import { buildGlassWake } from "./lib/glass-wake.mjs";
-import { configureGlassWakeMission, openGlassWakeMission } from "./lib/glass-wake-setup.mjs";
+import { openGlassWakeMission } from "./lib/glass-wake-setup.mjs";
 import { checkedMissionRecord, missionState } from "../module/apps/gc/missions/record.mjs";
 import { defaultMission } from "../module/rules/gc/mission.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
@@ -14,11 +14,6 @@ const built = buildPacks(),
   adventure = built.packs["glass-wake"].docs[0],
   data = JSON.parse(readFileSync(new URL("../src/data/glass-wake.json", import.meta.url))),
   stats = adventure._stats;
-const setup = {
-  mission: data.mission,
-  emptyMission: defaultMission(),
-  participants: adventure.actors.map(a => ({ id: a._id, key: a.flags.spycraft2.glassWake, type: a.type }))
-};
 
 test("Glass Wake has portable document links, private GM notes and fully linked staged encounters", () => {
   assert.equal(adventure._id, "76167ee4038d3ebd");
@@ -145,8 +140,9 @@ test("Glass Wake follows catalog changes without mutating the source actors or s
   assert.equal(watch.system.npcProfile.grades.attack, guard.system.npcProfile.grades.attack);
   assert.equal(watch.items[0].system.description, "Updated catalog equipment");
   assert.deepEqual(packs, before);
-  // The embedded mission plan is priced from the updated NPC, rather than the saved scenario's old XP.
-  assert.match(changed.macros[0].command, /"xp":50/);
+  // The mission journal's record is priced from the updated NPC, rather than the saved scenario's old XP.
+  const record = changed.journal.find(entry => entry.flags.spycraft2.glassWake === "mission").flags.spycraft2.mission;
+  assert.ok(record.antagonists.some(row => row.xp === 50));
 });
 
 test("Glass Wake rejects missing actor, scene and mission bindings during the build", () => {
@@ -170,7 +166,7 @@ test("Glass Wake rejects missing actor, scene and mission bindings during the bu
   }
 });
 
-function context({ current = defaultMission(), confirm = true, gm = true, next = false, journals = [] } = {}) {
+function context({ current = defaultMission(), confirm = true, gm = true, journals = [] } = {}) {
   const calls = { writes: [], warnings: [], dialogs: 0, opens: 0, views: [] };
   let record = structuredClone(current);
   globalThis.game = {
@@ -180,7 +176,6 @@ function context({ current = defaultMission(), confirm = true, gm = true, next =
     settings: {
       get: (scope, key) => {
         assert.equal(scope, "spycraft2");
-        if (key === "missionsNext") return next;
         assert.equal(key, "mission");
         return structuredClone(record);
       },
@@ -225,78 +220,6 @@ function context({ current = defaultMission(), confirm = true, gm = true, next =
   return calls;
 }
 
-test("the serialized GM macro creates only an inactive mission after confirmation and refuses a second setup", async () => {
-  const calls = context();
-  const execute = new (Object.getPrototypeOf(async function () {}).constructor)(adventure.macros[0].command);
-  await execute();
-  assert.equal(calls.writes.length, 1);
-  assert.equal(calls.writes[0].active, false);
-  assert.equal(calls.writes[0].caliber, 2);
-  assert.deepEqual(calls.writes[0].team, setup.mission.team);
-  assert.equal(calls.opens, 1);
-  await execute();
-  assert.equal(calls.writes.length, 1);
-  assert.equal(calls.dialogs, 1);
-  assert.match(calls.warnings.at(-1), /will not replace/);
-});
-
-test("setup preserves named, active, unnamed edited and unknown future mission state", async () => {
-  for (const patch of [
-    { name: "Campaign" },
-    { active: true },
-    { notes: "Unfinished prep" },
-    { team: ["another"] },
-    { caliber: 3 },
-    { futureField: true }
-  ]) {
-    const calls = context({ current: { ...defaultMission(), ...patch } });
-    await configureGlassWakeMission(setup);
-    assert.deepEqual(calls.writes, []);
-    assert.equal(calls.dialogs, 0);
-  }
-});
-
-test("setup cancellation, player invocation and partial imports do not write or change resources", async () => {
-  let calls = context({ confirm: false });
-  await configureGlassWakeMission(setup);
-  assert.deepEqual(calls.writes, []);
-  calls = context({ gm: false });
-  await configureGlassWakeMission(setup);
-  assert.equal(calls.dialogs, 0);
-  assert.deepEqual(calls.writes, []);
-  for (const remove of [
-    a => game.actors.delete(a.id),
-    a => {
-      game.actors.get(a.id).flags.spycraft2.glassWake = "another";
-    }
-  ]) {
-    calls = context();
-    remove(setup.participants[0]);
-    await configureGlassWakeMission(setup);
-    assert.equal(calls.dialogs, 0);
-    assert.deepEqual(calls.writes, []);
-  }
-});
-
-test("setup rechecks the mission and imported actors after the confirmation dialog", async () => {
-  for (const confirm of [
-    ({ change }) => {
-      change({ ...defaultMission(), notes: "Another GM edited this" });
-      return true;
-    },
-    () => {
-      game.actors.clear();
-      return true;
-    }
-  ]) {
-    const calls = context({ confirm });
-    await configureGlassWakeMission(setup);
-    assert.deepEqual(calls.writes, []);
-    assert.equal(calls.opens, 0);
-    assert.match(calls.warnings[0], /changed/);
-  }
-});
-
 test("the adventure brings the mission as a Planned mission journal, its story scenes on the three maps", () => {
   const journal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission"),
     record = journal.flags.spycraft2.mission;
@@ -325,12 +248,12 @@ test("the adventure brings the mission as a Planned mission journal, its story s
   assert.equal(adventure.macros[0].name, "Open Glass Wake in Prep");
 });
 
-test("the macro opens Prep on the imported mission once the new console is on", async () => {
+test("the macro opens Prep on the imported mission", async () => {
   const execute = new (Object.getPrototypeOf(async function () {}).constructor)(adventure.macros[0].command);
   // The journal as the adventure builds it, so the macro reads the record's real fields.
   const built = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
   const mission = { id: built._id, flags: structuredClone(built.flags) };
-  let calls = context({ next: true, journals: [mission] });
+  let calls = context({ journals: [mission] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
   assert.deepEqual(calls.writes, []);
@@ -340,19 +263,19 @@ test("the macro opens Prep on the imported mission once the new console is on", 
       flags: { spycraft2: { glassWake: "mission", mission: { state: "filed" } } }
     },
     planned = { id: "new", flags: { spycraft2: { glassWake: "mission", mission: { state: "planned" } } } };
-  calls = context({ next: true, journals: [filed, planned] });
+  calls = context({ journals: [filed, planned] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: "new" }]);
   // With no Planned copy left, the adventure's own journal is opened.
-  calls = context({ next: true, journals: [filed] });
+  calls = context({ journals: [filed] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
-  calls = context({ next: true });
+  calls = context();
   await execute();
   assert.equal(calls.opens, 0);
   assert.match(calls.warnings[0], /Import/);
-  calls = context({ next: true, gm: false, journals: [mission] });
-  await openGlassWakeMission({ missionJournalId: mission.id }, () => assert.fail("no setup for a player"));
+  calls = context({ gm: false, journals: [mission] });
+  await openGlassWakeMission({ missionJournalId: mission.id });
   assert.equal(calls.opens, 0);
 });
 

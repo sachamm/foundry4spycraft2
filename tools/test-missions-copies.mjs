@@ -652,8 +652,8 @@ function fakeDoc(data, world) {
   return doc;
 }
 
-function hookWorld({ enabled = true, journals = [] } = {}) {
-  const world = installFoundry({ user: { isGM: true }, settings: { missionsNext: enabled, mission: {} } });
+function hookWorld({ journals = [] } = {}) {
+  const world = installFoundry({ user: { isGM: true }, settings: { mission: {} } });
   Object.assign(world, { sourceUpdates: [], updates: [], pageUpdates: [], created: [] });
   const docs = journals.map(data => fakeDoc(data, world));
   globalThis.game.journal = Object.assign(docs, {
@@ -682,25 +682,6 @@ function hookWorld({ enabled = true, journals = [] } = {}) {
 const settle = async () => {
   for (let i = 0; i < 60; i += 1) await new Promise(resolve => setImmediate(resolve));
 };
-
-test("the hooks do nothing while missionsNext is off", async () => {
-  const world = hookWorld({ enabled: false });
-  try {
-    const data = journal(filedRecord()),
-      doc = fakeDoc(data, world),
-      lists = { toCreate: {}, toUpdate: { JournalEntry: [journal(filedRecord())] } };
-    Hooks.callAll("preCreateJournalEntry", doc, data, {}, "user1");
-    Hooks.callAll("createJournalEntry", doc, {}, "user1");
-    Hooks.callAll("preImportAdventure", {}, {}, lists.toCreate, lists.toUpdate);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(world.sourceUpdates, []);
-    assert.deepEqual([world.updates, world.pageUpdates, world.created], [[], [], []]);
-    assert.equal(lists.toUpdate.JournalEntry.length, 1);
-    assert.equal(data.flags.spycraft2.mission.state, "filed");
-  } finally {
-    world.restore();
-  }
-});
 
 test("the create hooks reset a Foundry Duplicate and the lead rewrites its links", async () => {
   const source = journal(filedRecord()),
@@ -1021,10 +1002,6 @@ test("duplicateMission makes one create call, moves the planned missions below a
     assert.equal(await duplicateMission(lost), null);
     assert.equal(world.created.length, 1);
     assert.deepEqual(world.notices.at(-1), { level: "warn", message: "That mission's journal is gone." });
-
-    world.settings.missionsNext = false;
-    assert.equal(await duplicateMission(globalThis.game.journal[0]), null);
-    assert.equal(world.created.length, 1);
   } finally {
     world.restore();
   }

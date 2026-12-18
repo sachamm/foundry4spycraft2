@@ -4,11 +4,9 @@
 
 /**
  * The new console's shortcuts (plan v17 section 9), GC only and rebindable under Configure Controls: Alt+Shift+N
- * presses Next story scene, and four keys, unbound by default, open the console on a view. Registered only while
- * `spycraft2.missionsNext` is on, so today's Configure Controls is unchanged.
+ * presses Next story scene, and four keys, unbound by default, open the console on a view.
  */
 import { locKey } from "../../../../i18n.mjs";
-import { missionsNextEnabled } from "../gate.mjs";
 import { consoleAction } from "./registry.mjs";
 
 /** The console the GC is using: its own window when open, else the sidebar tab. */
@@ -74,7 +72,6 @@ const bindings = () => [
 
 /** Called once in `init`, after the hidden switch is registered. */
 export function registerConsoleKeybindings() {
-  if (!missionsNextEnabled()) return [];
   const ids = [];
   for (const [id, name, hint, editable, onDown] of bindings()) {
     game.keybindings.register("spycraft2", id, { name, hint, editable, restricted: true, onDown });

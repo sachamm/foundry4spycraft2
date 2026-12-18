@@ -19,14 +19,13 @@
  *  - `startDateChanges(record, season, clock, choice)`: what Start writes for that row and the GC's choice.
  *  - `clockDate()`, `currentYearInForce()`: the same, read from this world.
  *  - `refreshForYear()`: recompute what follows the year in force, only when that year changed.
- *  - `installMissionYear()`: the `seasons` setting, the year source and the hooks, all behind the missions switch.
+ *  - `installMissionYear()`: the `seasons` setting, the year source and the hooks.
  */
 import { countNoun, loc } from "../../../i18n.mjs";
 import { campaignYear, setCampaignYearSource } from "../../../rules/period-money.mjs";
 import { readSetting } from "../../../settings.mjs";
 import { clockEpoch, clockYear } from "../../game-clock.mjs";
 import { getSceneState } from "../state.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
 import { missionState } from "./record.mjs";
 import { getSeasons, registerSeasonsSetting, seasonById, seasonFixedYear, seasonIsFlashback } from "./seasons.mjs";
 
@@ -470,9 +469,8 @@ const YEAR_SETTINGS = new Set(
 );
 
 /**
- * Register the `seasons` setting and, while the new missions code is switched on, make the year in force the
- * campaign year the rules read and refresh what follows it when it changes. With the switch off the campaign year
- * stays the clock's, as before. Call once during `init`, after the game clock and the missions switch.
+ * Register the `seasons` setting, make the year in force the campaign year the rules read and refresh what follows it
+ * when it changes. Call once during `init`, after the game clock.
  */
 export function installMissionYear() {
   const redraw = () => globalThis.game?.spycraft2?.gc?.console?.render?.(false);
@@ -480,9 +478,8 @@ export function installMissionYear() {
   // A fresh install starts from no year, so its first reading only notes the year.
   forgetYear();
   cachedYear = undefined;
-  setCampaignYearSource(() => (missionsNextEnabled() ? currentYearInForce() : clockYear()));
+  setCampaignYearSource(() => currentYearInForce());
   const changed = () => {
-    if (!missionsNextEnabled()) return;
     cachedYear = undefined;
     refreshForYear();
   };
