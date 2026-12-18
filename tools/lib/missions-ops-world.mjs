@@ -46,7 +46,6 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
     client(userId, extra = {}) {
       const world = {
         userId,
-        enabled: () => true,
         isGM: () => server.users.get(userId)?.isGM === true,
         leadId: () => server.leadId,
         userActive: id => server.users.get(id)?.active === true,

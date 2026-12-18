@@ -51,7 +51,7 @@
  * refused | changed (a shown line changed; `digest` holds the fresh one) | busy | moved | noAnswer | leadLeft |
  * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | lost (the lead no longer
  * knows the operation: check before sending it again) | takenOver (begun here, finished by another lead after a
- * stale lease; never sent again) | off.
+ * stale lease; never sent again).
  * A `{ journal }` write whose journal was deleted meanwhile is passed over with a `missingJournal` notice, and when
  * it carried a record, an `{ emptySetting }` after it is not run: the setting keeps what may be the only copy.
  * A done result may carry `repaired: true` with `result: null`: a write failed outside a step and the operation was
@@ -196,7 +196,7 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
 
 /**
  * The write path over one client's view of the world. `world` supplies (ops.mjs has the real one):
- *   userId, enabled(), isGM(), leadId(), userActive(id), userIsGM(id), serverTime(), migrating()
+ *   userId, isGM(), leadId(), userActive(id), userIsGM(id), serverTime(), migrating()
  *   getSetting(key), setSetting(key, value)                 plain values; "mission" includes the envelope
  *   journal(id), journals()                                 { id, name, folderId, record, deleted } or null
  *   updateJournals([{ id, record?, name?, folderId? }], { guard? })
@@ -329,7 +329,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     mirrorTimer = world.setTimer(() => {
       mirrorTimer = null;
       enqueue(async () => {
-        if (world.enabled() && isLead() && !readSetting().pending) await mirrorNow();
+        if (isLead() && !readSetting().pending) await mirrorNow();
         mirrorFailures = 0;
       }).catch(error => {
         world.notify("error", { error });
@@ -823,12 +823,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
    * A choice made for another failure is refused with `changed`, which carries the current `{ run, step }`.
    */
   function reconcileMissions(options = {}) {
-    if (!world.enabled()) return Promise.resolve({ status: "off" });
     if (!isLead() || world.migrating()) return Promise.resolve({ status: "notLead" });
     if (options.skip && !options.failure)
       throw new TypeError("A skip choice must name the failure it answers: { failure: { run, step } }.");
     return enqueue(async () => {
-      if (!world.enabled()) return { status: "off" };
       if (!isLead()) return { status: "notLead" };
       running = { name: "reconcile", step: null, journalId: null };
       try {
@@ -994,8 +992,6 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
 
   function runQueued(name, args, opts) {
     return enqueue(async () => {
-      // Switched off while this waited its turn.
-      if (!world.enabled()) return { ok: false, status: "off", message: "" };
       running = { name, step: null, journalId: args?.journalId ?? null };
       begunRun = null;
       try {
@@ -1120,7 +1116,6 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
    * called when the lead queued the operation ({ status: "queued" } or { status: "busy", op, step }).
    */
   async function missionOp(name, args = {}, opts = {}) {
-    if (!world.enabled()) return refusal("off", "");
     if (!ops.has(name)) throw new TypeError(`Unknown mission operation "${name}".`);
     if (!world.isGM()) return refusal("refused", loc`Only the GC can do this.`);
     // The same error on every console, before anything is sent.
@@ -1134,7 +1129,6 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
 
   /** CONFIG.queries["spycraft2.missionOp"] on every GC client: acknowledge at once, send the result later. */
   function handleQuery(request, context) {
-    if (!world.enabled()) return { status: "off" };
     return { ...answerQuery(request ?? {}, context ?? {}), boot };
   }
   function answerQuery(request = {}, { user } = {}) {
@@ -1210,7 +1204,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   }
   /** The `mission` setting changed on this client: the lead keeps the journal at most 2 s behind. */
   function settingChanged() {
-    if (!world.enabled() || !isLead()) return;
+    if (!isLead()) return;
     const setting = readSetting();
     // Finished elsewhere, or stopped there on a failed step to wait for the GC's choice: nothing is left for the
     // timer to look at, and a retry nobody asked for would change the failure the GC is choosing about.
@@ -1239,10 +1233,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     usersChanged,
     settingChanged,
     /** Mirror now, on the lead (the `mirror` operation and tests). */
-    mirror: () =>
-      world.enabled()
-        ? enqueue(() => (isLead() && !readSetting().pending ? mirrorNow() : false))
-        : Promise.resolve(false),
+    mirror: () => enqueue(() => (isLead() && !readSetting().pending ? mirrorNow() : false)),
     /** What this client's queue is doing: { name, step, journalId } or null. */
     status: () => (running ? { ...running } : null),
     /**

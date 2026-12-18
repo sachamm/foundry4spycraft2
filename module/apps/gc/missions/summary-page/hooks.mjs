@@ -17,7 +17,6 @@ import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
 import { missionTitle } from "./view.mjs";
 
 export function summaryPageHooks({
-  enabled = () => true,
   isLead = isLeadGM,
   ensure = ensureMissionPage,
   isWorld = inWorldJournal,
@@ -35,7 +34,7 @@ export function summaryPageHooks({
   return {
     /** A new journal, or an imported one: its summary rode in with it, or is missing. */
     createJournalEntry(journal, options) {
-      if (enabled() !== true || ours(options) || !isWorld(journal)) return;
+      if (ours(options) || !isWorld(journal)) return;
       if (needsRepair(journal)) repair(journal);
     },
 
@@ -44,7 +43,7 @@ export function summaryPageHooks({
      * flags every few seconds, so the cheap pure check runs first and the lead writes only when it finds work.
      */
     updateJournalEntry(journal, changes, options) {
-      if (enabled() !== true || ours(options) || !isWorld(journal)) return;
+      if (ours(options) || !isWorld(journal)) return;
       // Any change under `flags` counts: a whole namespace can go as "-=spycraft2".
       const touched = "pages" in (changes ?? {}) || Boolean(changes?.flags);
       if (touched && needsRepair(journal)) repair(journal);
@@ -52,20 +51,20 @@ export function summaryPageHooks({
 
     /** A `mission` page that got past the refusals (an older client, the API with its hooks skipped). */
     createJournalEntryPage(page, options) {
-      if (enabled() !== true || ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
+      if (ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
       if (isWorld(page.parent)) repair(page.parent);
     },
 
     /** A summary renamed in its Edit window, or a page dragged above it in the list of pages. */
     updateJournalEntryPage(page, changes, options) {
-      if (enabled() !== true || ours(options) || !isWorld(page?.parent)) return;
+      if (ours(options) || !isWorld(page?.parent)) return;
       const touched = ["name", "sort", "type"].some(key => key in (changes ?? {}));
       if (touched && needsRepair(page.parent)) repair(page.parent);
     },
 
     /** Deleting the summary is allowed, and loses nothing: the lead puts it back. */
     deleteJournalEntryPage(page, options, userId) {
-      if (enabled() !== true || ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
+      if (ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
       const journal = page.parent,
         record = isWorld(journal) ? recordOf(journal) : null;
       // A stray second summary deleted by hand: the one under the fixed id is still there, so nothing comes back.

@@ -70,7 +70,7 @@ const bindings = () => [
   ]
 ];
 
-/** Called once in `init`, after the hidden switch is registered. */
+/** Called once in `init`. */
 export function registerConsoleKeybindings() {
   const ids = [];
   for (const [id, name, hint, editable, onDown] of bindings()) {

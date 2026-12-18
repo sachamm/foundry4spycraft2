@@ -263,7 +263,6 @@ test("a link dragged into text is labelled with the mission", async () => {
 function hooks(extra = {}) {
   const calls = { ensure: [], notices: [] };
   const handlers = summaryPageHooks({
-    enabled: () => true,
     isLead: () => true,
     isWorld: journal => journal?.world !== false,
     recordOf: journal => journal?.record ?? null,
@@ -281,15 +280,6 @@ function hooks(extra = {}) {
 }
 const mission = (extra = {}) => ({ id: "j1", name: "Paper Moon", record: { code: "PM" }, pages: [], ...extra });
 const summaryPage = journal => ({ type: MISSION_PAGE_TYPE, parent: journal });
-
-test("every hook returns at once while the missions code is switched off", () => {
-  const { handlers, calls } = hooks({ enabled: () => false });
-  handlers.createJournalEntry(mission());
-  handlers.updateJournalEntry(mission(), { pages: [] }, {});
-  handlers.createJournalEntryPage(summaryPage(mission()), {});
-  handlers.deleteJournalEntryPage(summaryPage(mission()), {}, "ana");
-  assert.deepEqual(calls, { ensure: [], notices: [] });
-});
 
 test("a deleted summary comes back with the name and place it had", () => {
   const { handlers, calls } = hooks();

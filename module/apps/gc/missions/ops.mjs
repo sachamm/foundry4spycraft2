@@ -135,7 +135,6 @@ const world = {
   get userId() {
     return game.user?.id ?? null;
   },
-  enabled: () => true,
   isGM: () => game.user?.isGM === true,
   leadId: () => game.users?.activeGM?.id ?? null,
   userActive: id => game.users?.get(id)?.active === true,

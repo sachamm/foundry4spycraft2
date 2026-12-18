@@ -985,12 +985,6 @@ test("a sender stops waiting when the lead answers nothing, has left, or no long
   gone.server.users.get("ana").active = false;
   await gone.server.advance(RESULT_POLL_MS + 10);
   assert.equal((await left).status, "leadLeft");
-
-  const off = table({ users: ["ana", "ben"] });
-  off.ana.ops.handleQuery = request => (request.poll ? { status: "off" } : { status: "queued" });
-  const stopped = off.ben.ops.missionOp("addObjective", { title: "x" });
-  await off.server.advance(RESULT_POLL_MS + 10);
-  assert.equal((await stopped).status, "off");
 });
 
 test("a player coming or going runs no repair; after Skip this agent the next agent gets its retry", async () => {
@@ -1490,14 +1484,6 @@ test("skipping a failed step that has no part to set aside runs it again: the st
   assert.deepEqual([again.status, again.step], ["failed", "record"]);
   assert.equal(server.settings.mission.missionId, "cold");
   assert.deepEqual(server.flags, {});
-});
-
-test("with the switch turned off, a mirror already on its timer writes nothing", async () => {
-  const { server, ana } = table();
-  await ana.ops.missionOp("addObjective", { title: "Tail the courier" });
-  ana.world.enabled = () => false;
-  await server.advance(MIRROR_DELAY_MS);
-  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
 });
 
 test("a journal deleted after it took the record, before the setting is emptied, leaves the record in the setting", async () => {
