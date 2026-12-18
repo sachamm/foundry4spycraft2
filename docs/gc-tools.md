@@ -73,7 +73,7 @@ Add any other pages you like. A page you add starts hidden from players.
 
 **Linking and embedding the summary.** Drag the Mission summary page into the text of any journal page to make a link; the link is labelled with the mission's name and code. Change `@UUID` to `@Embed` in that text to show a three-line card instead: state, team, Caliber, Threat Level and the base XP. Both are for GCs; a player who follows one sees only "This page is for the GC."
 
-**Printing the summary.** Open the Mission summary, Detach its journal window (the icon in its title bar) and use the browser's Print in that window. The printout is the summary alone, black on white, without the button.
+**Printing the summary.** Open the Mission summary, choose Detach in its journal window's title-bar menu (⋮), and use the browser's Print in that window. The printout is the summary alone, black on white, without the button.
 
 ### Campaign view
 
