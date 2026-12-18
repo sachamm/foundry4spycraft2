@@ -125,6 +125,11 @@ test("Play at 480px: panel lines are 36px, the At stake heading 28px, and nothin
   await expect(page.locator(".gc-primary")).toHaveCount(1);
   await expect(page.locator(".gc-primary")).toHaveText("Next story scene: Cellar (3)");
   expect((await box(page.locator(".gc-primary"))).height).toBe(36);
+  // The 4 quick table-action buttons moved to the persistent top pane (not copied in Play).
+  await expect(page.locator(".gc-play-checks")).toHaveCount(0);
+  await expect(page.locator('[data-action="requestCheck"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="directedCheck"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="recordInfraction"]')).toHaveCount(0);
   await shot(page, "480");
 });
 

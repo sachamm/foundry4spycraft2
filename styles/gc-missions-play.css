@@ -1,15 +1,6 @@
 /* The Play view of the new GC Console (plan v17, 6.6 and 6.7): the story scene panel, At stake with its state
    choices, the main buttons and the two dialogs. Heights are the plan's: 36px a panel line, 28px the At stake
    heading and each state segment. */
-.gc-shell .gc-view[data-view="play"] .gc-play-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px 8px;
-  background: var(--sc2-surface-sunk);
-  border: 1px solid var(--sc2-rule);
-  border-radius: var(--sc2-radius);
-}
 .gc-shell .gc-view[data-view="play"] .gc-play-panel {
   padding: 6px 10px 4px;
   background: var(--sc2-surface-raised);

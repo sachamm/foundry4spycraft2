@@ -276,7 +276,7 @@ test("during a fight the story scene panel gives way; a map offer takes the Map 
   const panel = playPanel(mission(), world());
   const fight = draw(panel, { inFight: true });
   assert.doesNotMatch(fight, /gc-play-panel|data-action="nextStoryScene"|data-action="beginSession"/);
-  assert.match(fight, /data-action="requestCheck"/);
+  assert.doesNotMatch(fight, /gc-play-checks|data-action="requestCheck"/);
   const offer = draw(panel, { mapOffer: { storySceneId: "a3", text: "This map is Cellar (3)" } });
   assert.match(offer, /role="status"><span class="gc-play-text" data-tooltip="This map is Cellar \(3\)">/);
   assert.match(offer, /data-action="goToMapStoryScene" data-id="a3"/);

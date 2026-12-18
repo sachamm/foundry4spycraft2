@@ -216,7 +216,7 @@ The panel at the top of Play is the story scene being played:
 - **Add what happened here**, for something the plan did not have: pick Objective, NPC or Complication and type `3 Saved the defector` or `Kray 300`. Enter adds the row, lists it in this story scene and marks it done, faced or overcome.
 - During the **Intel Phase** the panel shows the Briefing and handouts with Show to players, and reminds you that mission gear is picked now.
 
-Below the panel: **Next story scene** with **Choose…**, **Ask for a check**, **Directed check** and **Add NPC to map**; then Combat, GC action dice, Dramatic Conflicts, and Game clock and Reference.
+The persistent top pane sits above the four views in every state, holding **GC dice** (stepper, Spend, Award die), the **Game clock** (Date/Time, `R>`/`M>`/`H>`/`D>`, Timers), and the four quick table actions (**Ask for a check**, **Directed check**, **Add NPC to map** — also accepting dropped NPC actors — and **Record exposure infraction**). Below the story scene panel in Play: **Next story scene** with **Choose…**, then Combat, GC action dice, Dramatic Conflicts, and Game clock and Reference.
 
 **Next story scene** (Alt+Shift+N) acts at once with its usual choices: what the panel shows as counted, the next planned story scene (or a new extra one, "Extra story scene 1", when none is left), dramatic as planned, its map activated, the clock unmoved. One Undo note in chat takes it back. **Choose…** beside it, the map menu's Go to … here… and Play's map offer open the dialog instead:
 
@@ -333,6 +333,8 @@ These shortcuts are listed under Configure Controls, where each can be changed o
 | Alt+Enter | Press the main button on the acting combatant's newest card during a fight (when they have none, a second press within 3 s takes your own newest card), else on the newest card | All |
 | Alt+B     | GC boost on the card under the pointer, else your newest NPC card; press twice (the first press marks the card) | GC  |
 | Alt+D     | Spend GC action dice, with the acting NPC chosen   | GC  |
+| Alt+K     | Ask for a check (from anywhere)                    | GC  |
+| Alt+R     | Advance the game clock 1 round (6 seconds)         | GC  |
 | Alt+M | Mob attack for the acting NPC's group | GC |
 | Alt+1, Alt+2 | Attack with the acting NPC's first or second weapon | GC |
 

@@ -1,9 +1,4 @@
-{{!-- Play, between fights (plan 6.6): quick play actions, story scene panel, main buttons, then today's Play tools. --}}
-<p class="controls gc-play-checks">
-  <button type="button" data-action="requestCheck" data-tooltip="{{t.askHint}}" aria-keyshortcuts="Alt+K">{{t.ask}}</button>
-  <button type="button" data-action="directedCheck">{{t.directed}}</button>
-  <button type="button" data-action="addNpcToScene">{{t.addNpc}}</button>
-  <button type="button" data-action="recordInfraction" data-tooltip="{{t.recordInfractionHint}}">{{t.recordInfraction}}</button></p>
+{{!-- Play, between fights (plan 6.6): story scene panel, main buttons, then today's Play tools. --}}
 {{#if inFight}}{{else if none}}
 <p class="gc-play-line gc-play-none"><span>{{none}}</span>
   <button type="button" data-action="shellView" data-view="campaign">{{t.goToCampaign}}</button></p>
@@ -78,7 +73,7 @@
 <details class="gc-section" data-section="dice"{{#if open.dice}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.dice}}</span><span class="gc-note">{{diceNote}}</span></summary>
   <p class="controls">
-    <button type="button" data-action="spendDice"{{#if spendKeys}} aria-keyshortcuts="{{spendKeys}}"{{/if}}>{{t.spendDice}}</button>
+    <button type="button" data-action="spendDice">{{t.spendDice}}</button>
     <button type="button" data-action="gcDice">{{t.adjustPool}}</button>{{#unless inFight}}{{#unless beginSessionMain}}
     <button type="button" data-action="beginSession">{{t.beginSession}}</button>{{/unless}}{{/unless}}{{#if dramatic}}
     <button type="button" data-action="doubleInitiative">{{t.doubleInitiative}}</button>{{/if}}</p>

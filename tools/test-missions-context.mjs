@@ -86,7 +86,7 @@ test("a mission in play: Prep opens on it, the dice and requests are on the stri
   assert.equal(shell.session.newDay, false);
   assert.deepEqual(
     shell.strip.facts.map(fact => [fact.id, fact.value]),
-    [["dice", "5"]]
+    []
   );
   // The next session day, the pool shown is last session's: the strip says how long ago that was.
   const later = shellContext({ now: start + 50 * HOUR });

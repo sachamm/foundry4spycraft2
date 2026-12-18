@@ -19,6 +19,7 @@ import { clearWeaponError } from "../ammunition-use.mjs";
 import * as conflicts from "./conflicts.mjs";
 import * as tables from "./tables.mjs";
 import { addNpcToScene } from "./add-npc.mjs";
+import { GC_TOOL_DRAG, hotbarTool as isHotbarTool, wireHotbarTools as wireAllowedHotbarTools } from "./hotbar-drag.mjs";
 import * as turn from "./console-turn.mjs";
 import { npcDamageSaveWithUndo } from "./npc-play.mjs";
 import { withUndo } from "../undo.mjs";
@@ -408,37 +409,16 @@ export const CONSOLE_ACTIONS = {
   }
 };
 
-export const GC_TOOL_DRAG = "spycraft2.gcTool";
+export { GC_TOOL_DRAG };
 
 /**
  * Whether a console button works from its action alone, so it can go on the hotbar: one of `CONSOLE_ACTIONS` that names
  * no combatant, row or field.
  */
-export function hotbarTool(button) {
-  const action = button?.dataset?.action,
-    data = Object.keys(button?.dataset ?? {}).filter(key => !["action", "tooltip", "tooltipDirection"].includes(key));
-  return (
-    !!action &&
-    Object.hasOwn(CONSOLE_ACTIONS, action) &&
-    data.every(key => /^sc2|^search|^focusKey$/.test(key)) &&
-    !button.disabled &&
-    button.getAttribute?.("aria-disabled") !== "true"
-  );
-}
+export const hotbarTool = button => isHotbarTool(button, CONSOLE_ACTIONS);
 
 /** A console tool that needs nothing but its own press can be dragged to the hotbar, where it becomes a macro. */
-export function wireHotbarTools(root) {
-  for (const tool of root?.querySelectorAll?.("button[data-action]") ?? []) {
-    if (!hotbarTool(tool) || tool.draggable) continue;
-    tool.draggable = true;
-    tool.addEventListener("dragstart", event => {
-      event.dataTransfer?.setData(
-        "text/plain",
-        JSON.stringify({ type: GC_TOOL_DRAG, action: tool.dataset.action, name: tool.textContent.trim() })
-      );
-    });
-  }
-}
+export const wireHotbarTools = root => wireAllowedHotbarTools(root, CONSOLE_ACTIONS);
 
 /**
  * Run one of the console's tools by its action name, as a hotbar macro does: `game.spycraft2.gc.run("spendDice")`.

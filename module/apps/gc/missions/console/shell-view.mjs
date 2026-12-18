@@ -118,14 +118,14 @@ export function statusStrip({
   const playing = inPlay(record),
     state = settingState(record);
   const facts = [];
-  // On a new session day the pool is last session's: the line says how long ago that was instead.
+  // On a new session day the pool is last session's: the line says how long ago that was.
+  // GC dice itself lives in the interactive top-pane stepper right below the strip (not duplicated here).
   if (playing && state === "active" && session.newDay && session.daysAgo)
     facts.push({
       id: "session",
       label: loc`Last session`,
       value: session.daysAgo === 1 ? loc`1 day ago` : loc`${session.daysAgo} days ago`
     });
-  else facts.push({ id: "dice", label: loc`GC dice`, value: String(gcDice ?? 0) });
   if (Number.isFinite(round) && round !== null) facts.push({ id: "round", label: loc`Round`, value: String(round) });
   if (requests > 0) facts.push({ id: "requests", label: loc`Requests`, value: String(requests), warn: true });
   // One click opens the Open rolls summary (in Play, or after the turn order in a fight).

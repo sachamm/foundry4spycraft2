@@ -19,7 +19,7 @@ const SHELL = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 /** Two views stand in for the ones other workstreams build: sections with tools, a filled button, a list. */
 const VIEWS = {
   "fixture/play.hbs": `<p class="controls"><button type="button" class="{{#if (eq shell.primary.action 'nextStoryScene')}}gc-primary{{/if}}"
-    data-action="nextStoryScene">Next story scene</button><button type="button" data-action="refuseMe">Ask for a check</button></p>
+    data-action="nextStoryScene">Next story scene</button><button type="button" data-action="refuseMe">Standalone refusal test</button></p>
   <details class="gc-section" data-section="dice"><summary><span class="gc-section-title">GC action dice</span></summary>
     <p class="controls"><button type="button" data-action="spendDice" data-search-terms="buy boost">Spend dice</button></p></details>
   <details class="gc-section" data-section="clock" open><summary><span class="gc-section-title">Game clock</span></summary>
@@ -273,7 +273,7 @@ for (const [screen, height] of [
     await expect(page.locator(".gc-strip-now")).toHaveText(
       "Cold LanternACTIVEDocks at night (2)DRAMATIC· 1 of 4 played"
     );
-    await expect(page.locator(".gc-strip-facts")).toHaveText("GC dice 7Requests 1");
+    await expect(page.locator(".gc-strip-facts")).toHaveText("Requests 1");
     await expect(page.locator(".gc-tabs-row .gc-find-toggle")).toBeVisible();
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/window-${height}.png` });
   });
@@ -815,7 +815,7 @@ test("Find reaches a button that stands outside any section", async ({ page }) =
   await openShell(page, playing());
   await page.locator('[data-action="clockAdvance"]').focus();
   await page.keyboard.press("Control+f");
-  await page.keyboard.type("ask for");
+  await page.keyboard.type("standalone refusal");
   const ask = page.locator('[data-action="refuseMe"]');
   await expect(ask).toHaveClass(/sc2-search-hit/);
   await expect(page.locator(".gc-find-status")).toHaveText("1 match");
@@ -1173,4 +1173,50 @@ test("a hidden field in a row never holds the list's Tab stop", async ({ page })
   await expect(grid.locator('input[type="hidden"]').first()).toBeAttached();
   expect(await grid.locator('[tabindex="0"]').evaluateAll(all => all.map(el => el.type))).not.toContain("hidden");
   await expect(grid.locator('[tabindex="0"]')).toHaveCount(1);
+});
+
+for (const [width, popout] of [
+  [300, false],
+  [380, true],
+  [415, true],
+  [446, true],
+  [480, true],
+  [616, true],
+  [640, true]
+])
+  test(`top pane fits cleanly at ${width}px with zero shell or button overflow`, async ({ page }) => {
+    await openShell(page, playing(), { popout, width, height: 752 });
+    const widgets = page.locator(".gc-top-widgets");
+    await expect(widgets).toBeVisible();
+    for (const action of ["requestCheck", "directedCheck", "addNpcToScene", "recordInfraction"])
+      await expect(widgets.locator(`[data-action="${action}"]`)).toHaveCount(1);
+    expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const clipped = await widgets
+      .locator("button")
+      .evaluateAll(buttons =>
+        buttons
+          .filter(btn => btn.scrollWidth > btn.clientWidth + 0.5)
+          .map(btn => `${btn.dataset.action}:${btn.scrollWidth}>${btn.clientWidth}`)
+      );
+    expect(clipped).toEqual([]);
+  });
+
+test("Find reaches and focuses the 4 moved table actions in the top pane", async ({ page }) => {
+  await openShell(page, playing());
+  await page.locator('[role="tab"][aria-selected="true"]').focus();
+  await page.keyboard.press("Control+f");
+  const input = page.locator(".gc-find input");
+  for (const [query, action] of [
+    ["ask for", "requestCheck"],
+    ["directed", "directedCheck"],
+    ["npc", "addNpcToScene"],
+    ["exposure", "recordInfraction"]
+  ]) {
+    await input.fill(query);
+    const btn = page.locator(`.gc-top-widgets [data-action="${action}"]`);
+    await expect(btn).toHaveClass(/sc2-search-hit/);
+    await input.press("Enter");
+    await expect(btn).toBeFocused();
+    await input.focus();
+  }
 });
