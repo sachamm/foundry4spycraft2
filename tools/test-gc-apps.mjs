@@ -248,38 +248,31 @@ actors.set("guard", guard);
 actors.set("boss", boss);
 const lastMessage = () => messages.at(-1)?.content ?? "";
 
-test("mission record: Threat Level is fixed at mission start and feeds the XP defaults", async () => {
+test("mission record: a fixed Threat Level and the record's rows feed the XP defaults", async () => {
   assert.equal(state.missionThreatLevel(), null);
   assert.deepEqual(missionSettlementDefaults(), { baseXP: 0, threatLevel: null, triumph: false });
-  answer({
+  // The record as the console's Start leaves it (Start's own tests are in test-missions-*): Caliber III, Threat Level
+  // 4 raised by 2, four agents of level 5, one critical objective.
+  await state.setMission({
+    ...state.getMission(),
     name: "Cold Open",
     caliber: 3,
     threatAdjust: 2,
-    threatOverride: "",
     dramaticScenes: 1,
     timeLimit: true,
-    bundleCommonItems: 0,
-    scenesPlayed: 0,
-    notes: "",
-    "team-a1": true,
-    "team-a2": true,
-    "team-a3": true,
-    "team-a4": true
+    team: ["a1", "a2", "a3", "a4"],
+    active: true,
+    startedAt: Date.now(),
+    threatLevel: 6,
+    threatBase: 4,
+    teamLevels: [5, 5, 5, 5],
+    threatAdjustApplied: 2,
+    objectives: [{ id: "obj1", name: "Steal the ledger", grade: 3, critical: true, complete: false, scenes: 1 }]
   });
-  await mission.editMission();
-  const tl = await mission.startMission();
-  assert.deepEqual([tl.base, tl.value, tl.bonusDice], [4, 6, 0]);
   assert.equal(state.missionThreatLevel(), 6);
-  assert.match(lastMessage(), /Threat Level <b>6<\/b>/);
-  answer({ sample: "", name: "Steal the ledger", grade: 3, critical: true });
-  await mission.addObjective();
-  answer(
-    { uuid: "Actor.guard", name: "", xp: 0, type: "", full: false, scenes: 1 },
-    { uuid: "Actor.boss", name: "", xp: 0, type: "", full: false, scenes: 1 }
-  );
-  await mission.addAntagonist();
-  await mission.addAntagonist();
-  let m = state.getMission();
+  await mission.recordAntagonist(guard);
+  await mission.recordAntagonist(boss);
+  const m = state.getMission();
   assert.deepEqual(
     m.antagonists.map(a => [a.name, a.xp, a.type]),
     [
@@ -289,29 +282,13 @@ test("mission record: Threat Level is fixed at mission start and feeds the XP de
   );
   assert.equal(state.missionXP().total, 50, "only the time limit so far");
   assert.equal(state.missionXP({ planned: true }).total, 50 + 75 + 37 + 200);
-  await mission.changeEntry("objectives", m.objectives[0].id, "complete");
-  await mission.changeEntry("antagonists", m.antagonists[1].id, "encountered");
+  await state.setMission({
+    ...m,
+    objectives: m.objectives.map(row => ({ ...row, complete: true })),
+    antagonists: m.antagonists.map((row, index) => (index === 1 ? { ...row, encountered: true } : row))
+  });
   assert.equal(state.missionXP().total, 50 + 75 + 200);
   assert.deepEqual(missionSettlementDefaults(), { baseXP: 325, threatLevel: 6, triumph: false });
-  await mission.missionReport();
-  assert.match(lastMessage(), /\(325 \+ 25\) × 5 = <b>1750<\/b>/);
-});
-
-test("complications: security device XP by Power Rating, scripted quality, removal", async () => {
-  answer({ kind: "security", security: "acid-jet", pr: 4, deviceXP: "", count: 1 });
-  await mission.addComplication();
-  assert.equal(state.getMission().security[0].xp, 40);
-  answer({ kind: "quality", quality: "gritty", count: 1 });
-  await mission.addComplication();
-  assert.equal(state.missionXP().total, 325 + 40 + 100);
-  answer({ kind: "quality", quality: "gritty", count: 1 });
-  await mission.addComplication();
-  assert.match(warnings.at(-1), /already in force/);
-  await mission.changeEntry("security", state.getMission().security[0].key, "ignored");
-  assert.equal(state.missionXP().total, 325 + 20 + 100);
-  await mission.changeEntry("qualities", "gritty", "remove");
-  await mission.changeEntry("security", state.getMission().security[0].key, "remove");
-  assert.equal(state.missionXP().total, 325);
 });
 
 test("exposure infractions reduce standing at once; standing award pays the Caliber reward", async () => {
@@ -328,7 +305,6 @@ test("exposure infractions reduce standing at once; standing award pays the Cali
   await mission.recordInfraction();
   assert.equal(actors.get("a1").system.reputation, -2);
   assert.match(lastMessage(), /Negative standing/);
-  // A row can be taken off again, and the agent gets back what it cost.
   const rows = state.getMission().infractions;
   assert.ok(
     rows.every(row => row.id),
@@ -338,13 +314,6 @@ test("exposure infractions reduce standing at once; standing award pays the Cali
     messages.findLast(message => message.flags?.spycraft2?.undo?.addedInfractions),
     "an Undo note"
   );
-  await mission.removeInfraction(rows.at(-1).id);
-  assert.equal(actors.get("a1").system.reputation, 0);
-  assert.equal(state.getMission().infractions.length, rows.length - 1);
-  assert.equal(await mission.removeInfraction("gone"), false);
-  answer({ actor: "a1", infraction: "adhere-to-honor-code|1", currency: "reputation", preventing: true, honor: false });
-  await mission.recordInfraction();
-  assert.equal(actors.get("a1").system.reputation, -2);
   answer({ currency: "reputation" });
   assert.equal(await mission.awardStanding(), 12, "Caliber III is 10, +2 for a Threat Level raised by 2");
   assert.equal(actors.get("a2").system.reputation, 14);
@@ -443,21 +412,21 @@ test("Hybrid standing pays each affiliation's currency and conflicting Faction s
   }
 });
 
-test("End mission asks first, keeps the record for settlement, and Resume reopens it unchanged", async () => {
-  dialogAnswers.push(null);
-  assert.equal(await mission.endMission(), null);
-  assert.equal(state.getMission().active, true, "cancelled");
-  dialogAnswers.push({ countFinalScene: false });
-  assert.equal(await mission.endMission(), true);
-  let m = state.getMission();
-  assert.deepEqual([m.active, m.ended], [false, true]);
-  assert.match(lastMessage(), /ended/);
+test("an ended mission keeps its settlement figures; a new run starts from a cleared record", async () => {
+  // Ended as the console's End leaves it (End's own tests are in test-missions-*): the figures are kept with it.
+  const running = state.getMission();
+  await state.setMission({
+    ...running,
+    active: false,
+    ended: true,
+    settlementFigures: { baseXP: 325, threatLevel: 6, triumph: false }
+  });
   assert.deepEqual(
     missionSettlementDefaults(),
     { baseXP: 325, threatLevel: 6, triumph: false },
     "settlement still has the totals"
   );
-  // The figures are kept with the ended mission: a season quality added later does not move them.
+  // A season quality added later does not move them.
   const season = game.settings.get("spycraft2", "campaign");
   await game.settings.set("spycraft2", "campaign", {
     ...season,
@@ -469,51 +438,26 @@ test("End mission asks first, keeps the record for settlement, and Resume reopen
   assert.notEqual(missionSettlementDefaults().baseXP, 325, "without the kept figures the quality would count");
   await state.updateMission({ settlementFigures: kept });
   await game.settings.set("spycraft2", "campaign", season);
-  assert.equal(consoleContext().mission.ended, true);
-  await mission.resumeMission();
-  m = state.getMission();
-  assert.deepEqual([m.active, m.ended, m.infractions.length], [true, false, 2]);
-  assert.equal(m.objectives[0].complete, true);
-  assert.equal(await mission.resumeMission(), null, "already active");
-});
-
-test("a change made while End mission is asking is kept; a record ended by an older version reads as ended", async () => {
-  const id = state.getMission().objectives[0].id;
-  await mission.changeEntry("objectives", id, "complete");
-  assert.equal(state.getMission().objectives[0].complete, false);
-  dialogAnswers.push(async () => {
-    await mission.changeEntry("objectives", id, "complete");
-    return { countFinalScene: false };
-  });
-  await mission.endMission();
-  assert.equal(state.getMission().objectives[0].complete, true, "ticked while the question was open");
+  // A record ended by an older version (no ended mark) reads as ended: inactive with a fixed Threat Level.
   const stored = { ...state.getMission() };
   delete stored.ended;
   await game.settings.set("spycraft2", "mission", stored);
-  assert.equal(state.getMission().ended, true, "inactive with a fixed Threat Level");
-  await mission.resumeMission();
-});
-
-test("starting an ended mission again asks, then clears the last run's results", async () => {
-  const scenes = state.getMission().scenesPlayed ?? 0;
-  dialogAnswers.push({ countFinalScene: true });
-  await mission.endMission();
-  assert.equal(state.getMission().scenesPlayed, scenes + 1, "the scene being played is counted");
-  confirmAnswers.push(false);
-  assert.equal(await mission.startMission(), null);
-  assert.equal(state.getMission().objectives[0].complete, true, "cancelled: nothing cleared");
-  // Asked about the exposure losses: kept.
-  const reputation = actors.get("a1").system.reputation;
-  confirmAnswers.push(true, false);
-  await mission.startMission();
-  assert.equal(actors.get("a1").system.reputation, reputation, "the losses stay when the GC keeps them");
+  assert.equal(state.getMission().ended, true);
+  // The next run, as Start leaves it: the last run's infractions, scenes and payout cleared; the rest kept.
+  await state.setMission({
+    ...state.getMission(),
+    active: true,
+    ended: false,
+    settlementFigures: null,
+    infractions: [],
+    scenesPlayed: 0,
+    standingPaid: {}
+  });
   const m = state.getMission();
-  assert.deepEqual([m.active, m.ended, m.infractions.length, m.scenesPlayed], [true, false, 0, 0]);
-  assert.equal(m.objectives[0].complete, false);
-  assert.equal(m.antagonists[1].encountered, false);
-  assert.deepEqual(m.standingPaid, {});
-  await mission.changeEntry("objectives", m.objectives[0].id, "complete");
-  await mission.changeEntry("antagonists", m.antagonists[1].id, "encountered");
+  assert.deepEqual(
+    [m.active, m.ended, m.objectives[0].complete, m.antagonists[1].encountered],
+    [true, false, true, true]
+  );
 });
 
 test("dice that could not be taken at 0 are not handed back when the change goes", async () => {
@@ -1071,11 +1015,6 @@ test("GC action dice: die type, cost, dramatic scene, promotion and healing", as
     assert.match(warnings.at(-1), /later mission has begun/);
     await game.settings.set("spycraft2", "usagePeriods", periods);
   }
-  await mission.changeEntry("antagonists", promotedRow().id, "scenesUp");
-  assert.equal(promotedRow().scenes, 2);
-  await mission.changeEntry("antagonists", promotedRow().id, "scenesDown");
-  await mission.changeEntry("antagonists", promotedRow().id, "scenesDown");
-  assert.equal(promotedRow().scenes, 1, "never below one scene");
   await guard.update({ "system.promotion": null });
   await npc.npcDamageSave(guard, { damage: 9, kind: "lethal" }).catch(() => {});
   await spend.spendGCDice({ id: "dramaticScene" });
@@ -2605,50 +2544,6 @@ test("showing an open roll that the chat log no longer holds opens it in its own
   }
 });
 
-test("removing a mission row leaves an Undo note that puts it back in its place", async () => {
-  const before = state.getMission().objectives;
-  assert.ok(before.length, "the test world has objectives");
-  const extra = { id: "obj-extra", name: "Photograph the plans", grade: 2, complete: false, critical: false };
-  await state.updateMission(m => ({ objectives: [extra, ...m.objectives] }));
-  await mission.changeEntry("objectives", "obj-extra", "remove", { notify: true });
-  assert.ok(!state.getMission().objectives.some(entry => entry.id === "obj-extra"));
-  const note = messages.findLast(message => message.flags?.spycraft2?.undo?.missionRow);
-  assert.equal(note.flags.spycraft2.undo.label, "Removed from the mission: Photograph the plans");
-  const { applyUndo } = await import("../module/apps/undo.mjs");
-  await applyUndo({ id: "row-undo", flags: structuredClone(note.flags), update: async () => null });
-  assert.equal(state.getMission().objectives[0].id, "obj-extra", "back where it was");
-  await state.updateMission(m => ({ objectives: m.objectives.filter(entry => entry.id !== "obj-extra") }));
-  assert.deepEqual(state.getMission().objectives, before);
-});
-
-test("planning the next mission files the ended one in a journal entry and keeps the team and Caliber", async () => {
-  const kept = structuredClone(state.getMission());
-  const made = [];
-  const previous = { Folder: CONFIG.Folder, JournalEntry: CONFIG.JournalEntry, folders: game.folders };
-  CONFIG.Folder = { documentClass: { create: async data => (made.push(["folder", data]), { id: "f1", ...data }) } };
-  CONFIG.JournalEntry = { documentClass: { create: async data => (made.push(["journal", data]), data) } };
-  game.folders = [];
-  try {
-    await state.setMission({ ...kept, active: true, ended: false });
-    assert.equal(await mission.planNextMission(), false, "an active mission is ended first");
-    await state.setMission({ ...kept, active: false, ended: true, name: "Cold <Open>" });
-    const entry = await mission.planNextMission();
-    assert.equal(entry.name, "Cold <Open>");
-    assert.equal(entry.folder, "f1");
-    assert.match(entry.pages[0].text.content, /Cold &lt;Open&gt;|Objectives/);
-    assert.doesNotMatch(entry.pages[0].text.content, /<Open>/, "names are escaped");
-    const fresh = state.getMission();
-    assert.equal(fresh.name, "");
-    assert.deepEqual(fresh.team, kept.team);
-    assert.equal(fresh.caliber, kept.caliber);
-    assert.deepEqual(fresh.objectives, []);
-  } finally {
-    Object.assign(CONFIG, { Folder: previous.Folder, JournalEntry: previous.JournalEntry });
-    game.folders = previous.folders;
-    await state.setMission(kept);
-  }
-});
-
 test("the console starts a fight with the selected tokens and adds late arrivals once", async () => {
   const { addSelectedToFight } = await import("../module/apps/gc/combat.mjs");
   const previous = { canvas: globalThis.canvas, Combat: CONFIG.Combat, combats: game.combats };
@@ -2689,18 +2584,6 @@ test("the console starts a fight with the selected tokens and adds late arrivals
     globalThis.canvas = previous.canvas;
     CONFIG.Combat = previous.Combat;
     game.combats = previous.combats;
-  }
-});
-
-test("season qualities save what is ticked and keep the campaign's others out", async () => {
-  const kept = structuredClone(state.getCampaign());
-  try {
-    const id = (await import("../module/rules/gc-tables.mjs")).GC_DATA.campaignQualities[0].id;
-    answer({ [`q-${id}`]: true, qualitySearch: "" });
-    await mission.editSeasonQualities();
-    assert.deepEqual(state.getCampaign().qualities, [id]);
-  } finally {
-    await state.setCampaign(kept);
   }
 });
 
@@ -3373,57 +3256,6 @@ test("an agent's Triumph since the mission began ticks the settlement's Triumph 
   }
 });
 
-test("End mission can record exposure for a critical objective left undone (pp.435–436)", async () => {
-  const saved = state.getMission(),
-    before = actors.get("a1").system.reputation;
-  await state.setMission({
-    ...saved,
-    active: true,
-    ended: false,
-    objectives: [{ id: "c1", name: "Recover the ledger", grade: 2, critical: true, complete: false, scenes: 1 }],
-    infractions: []
-  });
-  try {
-    dialogAnswers.push({ countFinalScene: false, recordCritical: true });
-    assert.equal(await mission.endMission(), true);
-    assert.equal(actors.get("a1").system.reputation, before - 2, "Grade II costs 2 Reputation");
-    assert.equal(state.getMission().infractions.length, state.teamActors().length);
-    // Resume and End again: the objective already charged is not charged a second time.
-    await mission.resumeMission();
-    dialogAnswers.push({ countFinalScene: false, recordCritical: true });
-    assert.equal(await mission.endMission(), true);
-    assert.equal(actors.get("a1").system.reputation, before - 2, "charged once per mission");
-    assert.equal(state.getMission().infractions.length, state.teamActors().length);
-    // Undo gives the standing back and takes off only the rows it added, so End can charge them again.
-    await state.updateMission(m => ({ infractions: [...m.infractions, { id: "other", actor: "a2", penalty: -1 }] }));
-    const note = messages.findLast(message => message.flags?.spycraft2?.undo?.addedInfractions);
-    const { applyUndo } = await import("../module/apps/undo.mjs");
-    await applyUndo({ id: "exposure-undo", flags: structuredClone(note.flags), update: async () => null });
-    assert.equal(actors.get("a1").system.reputation, before);
-    assert.deepEqual(
-      state.getMission().infractions.map(entry => entry.id),
-      ["other"]
-    );
-    await mission.resumeMission();
-    dialogAnswers.push({ countFinalScene: false, recordCritical: true });
-    await mission.endMission();
-    assert.equal(actors.get("a1").system.reputation, before - 2, "charged again after Undo");
-    // An objective ticked complete while the End dialog is open is not charged.
-    for (const actor of state.teamActors()) await actor.update({ "system.reputation": before });
-    await state.setMission({ ...state.getMission(), active: true, ended: false, infractions: [] });
-    dialogAnswers.push(async () => {
-      await state.updateMission(m => ({ objectives: m.objectives.map(o => ({ ...o, complete: true })) }));
-      return { countFinalScene: false, recordCritical: true };
-    });
-    await mission.endMission();
-    assert.equal(actors.get("a1").system.reputation, before, "completed while the dialog was open");
-    assert.deepEqual(state.getMission().infractions, []);
-  } finally {
-    for (const actor of state.teamActors()) await actor.update({ "system.reputation": before });
-    await state.setMission(saved);
-  }
-});
-
 test("a mission Caliber increase reaches the team's reserves, with an Undo, and reminds them of the swap (p.398)", async () => {
   const saved = state.getMission(),
     a1 = actors.get("a1"),
@@ -3453,42 +3285,6 @@ test("a mission Caliber increase reaches the team's reserves, with an Undo, and 
     await state.setMission(saved);
     a1.system = before.a1;
     a2.system = before.a2;
-  }
-});
-
-test("a mission's start rolls liquidation for each targeted agent and keeps the count, with an Undo (p.440)", async () => {
-  const a3 = actors.get("a3"),
-    a4 = actors.get("a4"),
-    before = { a3: a3.system.reputation, a4: a4.system.reputation, flags3: a3.flags, flags4: a4.flags };
-  try {
-    a3.system.reputation = -25;
-    a3.flags = { spycraft2: { liquidationMissions: 1 } };
-    a4.flags = { spycraft2: { liquidationMissions: 2 } };
-    const start = messages.length;
-    dice(6);
-    const results = await mission.rollLiquidations([a3, a4]);
-    assert.deepEqual(results, [{ actor: "a3", missions: 2, total: 6, target: 6, marked: true }]);
-    assert.equal(a3.flags.spycraft2.liquidationMissions, 2);
-    assert.equal(a4.flags.spycraft2.liquidationMissions, 0, "no longer targeted: the run of missions ends");
-    const posted = messages.slice(start);
-    assert.ok(posted.some(m => /Marked for Death: a3 is the target/.test(m.content)));
-    assert.ok(posted.some(m => m.flags?.spycraft2?.undo));
-    const events = state.getMission().scriptedEvents;
-    assert.deepEqual(
-      events.map(({ id, actor, source }) => ({ id, actor, source })),
-      [{ id: "marked-for-death", actor: "a3", source: "liquidation" }],
-      "the event joins the mission record"
-    );
-    dice(6);
-    await mission.rollLiquidations([a3]);
-    assert.equal(state.getMission().scriptedEvents.length, 1, "a second roll replaces the agent's earlier event");
-    assert.deepEqual(await mission.rollLiquidations([a4]), [], "nothing to roll or clear");
-  } finally {
-    await state.updateMission({ scriptedEvents: [] });
-    a3.system.reputation = before.a3;
-    a4.system.reputation = before.a4;
-    a3.flags = before.flags3;
-    a4.flags = before.flags4;
   }
 });
 
@@ -3545,14 +3341,6 @@ test("round-3 council: an NPC card's critical is priced like an agent's, a free 
 });
 
 // Last: it begins a session, which later tests do not expect.
-test("Begin session sets the GC pool from the player characters present, not the whole team", async () => {
-  const { gcDiceStatus } = await import("../module/services/gc-dice.mjs");
-  answer({ present: 1 });
-  assert.equal(await mission.beginSession(), true);
-  assert.equal(gcDiceStatus().playersPresent, 1);
-  assert.equal(gcDiceStatus().value, 1 + 2 * state.getMission().caliber);
-});
-
 test("Previous turn passes over a defeated combatant", async () => {
   const { stepBackTurn } = await import("../module/apps/gc/combat.mjs");
   const calls = [];
@@ -3591,42 +3379,6 @@ test("an NPC dropped on an organization row is linked once and can be unlinked",
   await state.saveOrganization(id, null);
 });
 
-test("Edit on a mission row replaces that row in place and keeps its marks", async () => {
-  const objective = { id: "objEdit", name: "Old", grade: 1, critical: false, complete: true, scenes: 1 };
-  const row = {
-    id: "antEdit",
-    uuid: null,
-    typeKey: null,
-    name: "Thug",
-    xp: 10,
-    type: "standard",
-    full: false,
-    scenes: 1,
-    encountered: true
-  };
-  await state.updateMission(m => ({ objectives: [...m.objectives, objective], antagonists: [...m.antagonists, row] }));
-  answer({ sample: "", name: "Steal the plans", grade: 3, critical: true });
-  await mission.editObjective("objEdit");
-  const saved = state.getMission().objectives.find(entry => entry.id === "objEdit");
-  assert.deepEqual([saved.name, saved.grade, saved.critical, saved.complete], ["Steal the plans", 3, true, true]);
-  answer({ uuid: "", name: "Enforcer", xp: 40, type: "special", full: false, scenes: 1 });
-  await mission.editAntagonist("antEdit");
-  const edited = state.getMission().antagonists.find(entry => entry.id === "antEdit");
-  assert.deepEqual([edited.name, edited.xp, edited.type, edited.encountered], ["Enforcer", 40, "special", true]);
-  assert.equal(state.getMission().antagonists.filter(entry => entry.id === "antEdit").length, 1);
-  // A row recorded from a compendium NPC keeps its link through a name-only edit.
-  const linked = { ...row, id: "antPack", uuid: "Compendium.x.npcs.Actor.p1", typeKey: "Compendium.x.npcs.Actor.p1" };
-  await state.updateMission(m => ({ antagonists: [...m.antagonists, linked] }));
-  answer({ uuid: "", name: "Renamed", xp: 10, type: "", full: false, scenes: 1 });
-  await mission.editAntagonist("antPack");
-  const kept = state.getMission().antagonists.find(entry => entry.id === "antPack");
-  assert.deepEqual([kept.name, kept.uuid, kept.typeKey], ["Renamed", linked.uuid, linked.typeKey]);
-  await state.updateMission(m => ({
-    objectives: m.objectives.filter(entry => entry.id !== "objEdit"),
-    antagonists: m.antagonists.filter(entry => !["antEdit", "antPack"].includes(entry.id))
-  }));
-});
-
 test("campaign qualities say whether the system applies them, and effect keys read as words", async () => {
   const { qualityHandling, effectLabel } = await import("../module/apps/gc/console-view.mjs");
   assert.equal(qualityHandling({ effects: { gearCaliberShift: 1, wealthBonus: 4 } }), "auto");
@@ -3648,30 +3400,6 @@ test("the fluid event dialog finds an event's refusal before closing", async () 
   };
   assert.notEqual(fluidEventRefusal(pressed, "press", {}), "");
   assert.equal(fluidEventRefusal({ ...pressed, flags: {} }, "press", {}), "");
-});
-
-test("objectives typed as lines read a leading grade and a closing ! for critical", async () => {
-  assert.deepEqual(
-    mission.parseObjectiveLines("3 Steal the plans !\n- Photograph the courier\n\n5: Free the asset\n9 lives"),
-    [
-      { name: "Steal the plans", grade: 3, critical: true },
-      { name: "Photograph the courier", grade: 1, critical: false },
-      { name: "Free the asset", grade: 5, critical: false },
-      { name: "9 lives", grade: 1, critical: false }
-    ]
-  );
-  const before = state.getMission().objectives.length;
-  assert.equal(await mission.addObjectiveLines("2 Tap the line\n4 Burn the files !"), 2);
-  const added = state.getMission().objectives.slice(before);
-  assert.deepEqual(
-    added.map(entry => [entry.name, entry.grade, entry.critical, entry.complete]),
-    [
-      ["Tap the line", 2, false, false],
-      ["Burn the files", 4, true, false]
-    ]
-  );
-  assert.equal(await mission.addObjectiveLines("   \n"), 0);
-  await state.updateMission(m => ({ objectives: m.objectives.slice(0, before) }));
 });
 
 test("a pool set up for another Caliber, and untouched since, offers one button that brings it in step", async () => {
@@ -4597,18 +4325,6 @@ test("End combat finds this fight's damage cards that nobody applied", async () 
     game.messages = previous.messages;
     globalThis.fromUuidSync = previous.fromUuidSync;
   }
-});
-
-test("long objective samples are cut at a word for the list, keeping the whole text as the detail", async () => {
-  const { wordCut } = await import("../module/apps/gc/mission.mjs");
-  assert.equal(wordCut("Short sample"), "Short sample");
-  const long =
-    "Plain check at DC 15 + Threat Level, or opposed check against a bonus above half the team's best but not beyond it";
-  const cut = wordCut(long);
-  assert.ok(cut.length <= 60, cut);
-  assert.ok(cut.endsWith("…"));
-  assert.ok(long.startsWith(cut.slice(0, -1)), "cut at a word boundary of the original");
-  assert.equal(long[cut.length - 1], " ", "the cut falls on a space, not mid-word");
 });
 
 test("the Console names an attack waiting on the target player's Defense as the card does", async () => {

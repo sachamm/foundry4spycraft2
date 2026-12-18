@@ -912,7 +912,11 @@ export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
       const mission = globalThis.game.spycraft2?.gc?.mission?.get?.();
       const targetObj = mission?.objectives?.find(o => !o.complete) ?? mission?.objectives?.[0];
       if (!targetObj) throw new Error("No mission objectives seeded for b2/combat-gc");
-      await globalThis.game.spycraft2.gc.mission.changeEntry("objectives", targetObj.id, "complete");
+      // The same mission setting write the old console's objective tick made (its dialogs are gone, #491).
+      await globalThis.game.settings.set("spycraft2", "mission", {
+        ...mission,
+        objectives: mission.objectives.map(o => (o.id === targetObj.id ? { ...o, complete: !o.complete } : o))
+      });
       return { ticked: true, objectiveId: targetObj.id };
     });
     toggledObjId = objectiveResult.objectiveId;

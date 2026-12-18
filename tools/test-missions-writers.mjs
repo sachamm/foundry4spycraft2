@@ -22,9 +22,9 @@ import path from "node:path";
  */
 const WRITERS = {
   // Today's writers (the plan's writer inventory). Those that stay in use after the switch-over are named
-  // operations (missions/today-writes-core.mjs); what is left goes with today's console at the switch-over.
-  "module/apps/gc/mission.mjs": 31,
-  "module/apps/gc/state.mjs": 5,
+  // operations (missions/today-writes-core.mjs); the old console's mission dialogs went at the switch-over (#491).
+  "module/apps/gc/mission.mjs": 2,
+  "module/apps/gc/state.mjs": 4,
   "tools/lib/glass-wake-setup.mjs": 1
 };
 /**
