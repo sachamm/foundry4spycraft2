@@ -4,6 +4,20 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Backlog closeout, 2026-12-17
+
+All remaining rows from the 2026-11-28 review and the 2026-12-10 council were completed and their GitHub issues closed:
+
+| ID | Item | Notes |
+| --- | --- | --- |
+| B-044 | GC dialog titles and select labels ([#230](https://github.com/sachamm/foundry4spycraft2/issues/230)) | The checks that can be automated are now lints (B-215): banned terms and developer words fail the build, and long strings cannot grow in number. All GC dialog titles follow the verb / subject-colon pattern (page and table references moved into purpose lines), and verbose GC `<select>` options across `module/apps/gc/` now use short names with `data-detail` rendered under the select via `wireSelectDetails` (`module/apps/dialog-theme.mjs`). Code scope merged in PRs #290, #314 and #315; live on-screen Foundry read-through of the GC dialogs stays an optional manual check. |
+| B-186 | Advanced Grapple map assistance ([#234](https://github.com/sachamm/foundry4spycraft2/issues/234)) | Core Grapple and joining are complete. A mixed-Size group takes the limit the GC sets (1 to 7 helpers), as Sacha ruled on 2026-12-09 (PR #317); each Size row still allows only its own limit. Grapple forced movement happens on the scene (PR #328, #462, #469): a card button lights the legal squares and the user drags the token there or clicks one (a throw is a click). Opening win steps into the opponent's square, Move takes a 5-ft. step or (all pinned) a Standard Move with opponents following, Throw lands the opponent in an unoccupied adjacent square, and Escape moves the freed participant up to Speed; walls, occupied squares, scene edges and Speed are checked, and a player's move of a token they do not own goes to the GC. The settlement dialog supports a full-action join without a roll, Grapple Second Opponent offers the move before the new check, and after the last hold ends the GC confirms Initiative order for visible participants leaving for open adjacent squares. Verified in disposable Foundry 14.371; the GC still adjudicates membership, hidden participants and unusual footprints. |
+| B-200 | No code throws Refusal ([#237](https://github.com/sachamm/foundry4spycraft2/issues/237)) | The 56 catch blocks that showed every error as a rule refusal now use `refuseOrThrow` / `refuseStepOrThrow` (`module/error-notices.mjs`), rethrowing faults to the error notice and console. All 1,707 rule refusals across 247 files in `module/rules/` throw `Refusal` (keeping 4 API-contract/system-fault plain `Error` constructions in `action-budget.mjs`, `map.mjs` and `condition-status.mjs`); in December 2026 (PRs #423 to #430) every user-facing refusal written as `throw Error(loc…)` in the rest of `module/` moved to `Refusal` too, while 130 pinned fault messages and the remaining 270 plain `Error(` constructions across `module/` and `spycraft2.mjs` are ratcheted in `tools/test-code-health.mjs`. Any future step to stop `isRefusal` counting plain `Error` will be tracked as a separate issue. |
+
+### 2026-12-10 council ([#365](https://github.com/sachamm/foundry4spycraft2/issues/365))
+
+Ten rounds with five seats (UI/UX expert, expert GC, novice GC, expert player, novice player) on live servers, fixed in PRs #366 to #376 under [#365](https://github.com/sachamm/foundry4spycraft2/issues/365). Round means: 9.0, 9.2, 9.3, 9.2, 9.3, 9.2, 9.2, 9.3, 9.3, 9.3. Round 10 by seat: 9.0, 9.5, 9.3, 9.4, 9.3. Each seat's round 10 report is in `reviews/council-10-2026-12-10/round-N/`. Row B-494 (three owner rulings) was built after Sacha's 2026-12-10 rulings, and B-496 to B-503 landed in December 2026 PRs referencing #365 (XG3-07 was dropped because an attack's error needs a miss, p.329). Nothing from this council remains open.
+
 ## Backlog closeout, 2026-12-05
 
 At Sacha's request to wrap up, completed implementation through PR 222 was merged.
