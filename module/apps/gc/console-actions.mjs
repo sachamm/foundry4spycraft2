@@ -29,6 +29,7 @@ import { advanceClock, advanceClockDialog, openGameClock, setClockDateDialog } f
 import { countNoun, loc } from "../../i18n.mjs";
 import { spendOrderApplying, spendOrderOpen } from "../../rules/action-dice.mjs";
 import { betterLuckSettlement } from "../../rules/better-luck.mjs";
+import { bonusPoolForCheck } from "../../rules/bonus-pools.mjs";
 import { criticalAsked, narrateReady, openRolls, reopenAsked, secretBoostRequests } from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
@@ -133,6 +134,14 @@ async function closeOpenRollStatus(
     if (fresh.resolved && fresh.narrated) return "noop";
     if (hasPendingRollRequest(fresh)) {
       if (!quiet) refuse(loc`This roll has a pending spend or critical request; open its card to decide it first.`);
+      return "pending";
+    }
+    if (
+      fresh.requiredBonusPoolId &&
+      actor &&
+      bonusPoolForCheck(actor.system, fresh.requiredBonusPoolId, message, { periods: actor.usagePeriods }).available
+    ) {
+      if (!quiet) refuse(loc`Spend the required class bonus die before resolving this check.`);
       return "pending";
     }
     const wasResolved = Boolean(fresh.resolved);
