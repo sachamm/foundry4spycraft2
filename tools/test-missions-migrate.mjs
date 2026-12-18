@@ -179,6 +179,14 @@ test("the story scene in play is stamped with the scene period running, so it is
   }
 });
 
+test("the mission in play settles under the mission period running, so its report card can settle it", () => {
+  const settings = { mission: runningMission(), campaign: { qualities: [] } };
+  const plan = missionsMigrationPlan(settings, {}, { newId: ids(), missionPeriod: "m7" });
+  assert.equal(mirror(plan).periodKey, "m7");
+  assert.equal(plan.settings.mission.periodKey, "m7");
+  assert.equal(missionsMigrationPlan(settings, {}, { newId: ids() }).settings.mission.periodKey, null);
+});
+
 test("mission XP is the same before and after, running and as planned", () => {
   for (const stored of [runningMission(), runningMission({ dramaticScenes: 0, timeLimit: true })]) {
     const plan = missionsMigrationPlan({ mission: stored, campaign: { qualities: [] } }, {}, { newId: ids() });

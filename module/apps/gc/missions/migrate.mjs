@@ -11,10 +11,11 @@
  *   journalIndex  { folders: [{ id, name, type, folder, flags }],
  *                   entries: [{ id, name, folder, flags, createdTime, ownership, pages }] }
  *                 `folder` is the parent folder's id; `createdTime` is the entry's `_stats.createdTime`.
- *   options       { newId, clockDate, sceneEpoch, ownershipRepairs }
+ *   options       { newId, clockDate, sceneEpoch, missionPeriod, ownershipRepairs }
  *                 newId()             a new 16-character document id (Foundry's randomID when wired)
  *                 clockDate           { year, month, day } the game clock shows, or null while it has no date
  *                 sceneEpoch          the scene usage period running (`usagePeriods.scene`; "initial" with none)
+ *                 missionPeriod       the mission usage period running (`usagePeriods.mission`), or null
  *                 ownershipRepairs    the ownership rule for one entry (step 7); optional. Wire it as
  *                                     entry => ownershipRepairs(entry, { players: playerIds(), inherit: "entry" })
  *                                     from ../ownership.mjs: with one argument that rule makes inheriting pages
@@ -243,7 +244,9 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
         date: clock
           ? { year: clock.year ?? null, month: clock.month ?? null, day: clock.day ?? null, hour: null }
           : null,
-        qualitiesAtEnd: mission.active ? null : [...(campaign.qualities ?? [])]
+        qualitiesAtEnd: mission.active ? null : [...(campaign.qualities ?? [])],
+        // The mission usage period running is this mission's: its settlements and its report card's buttons go by it.
+        periodKey: options.missionPeriod ? String(options.missionPeriod) : null
       }),
       record = { ...(made ? missionFlag(made) : fresh()), playedOrder: highest + 1 };
     if (made && missionFlag(made)?.playedOrder !== record.playedOrder)

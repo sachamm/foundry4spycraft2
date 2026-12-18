@@ -127,6 +127,7 @@ export async function migrateMissions() {
       newId: () => foundry.utils.randomID(),
       clockDate: clockDate(),
       sceneEpoch: String(game.settings.get(SYSTEM, "usagePeriods")?.scene ?? "initial"),
+      missionPeriod: game.settings.get(SYSTEM, "usagePeriods")?.mission ?? null,
       ownershipRepairs: entry => ownershipRepairs(entry, { players: playerIds(), inherit: "entry" })
     });
     if (plan.nothing) {
