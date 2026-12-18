@@ -9,6 +9,7 @@ import {
 } from "../module/apps/gc/missions/migrate.mjs";
 import { defaultMission, missionBaseXP, missionPlan } from "../module/rules/gc/mission.mjs";
 import { missionCatalog } from "../module/rules/gc/mission-catalog.mjs";
+import { currentSceneState } from "../module/apps/gc/missions/ops-core.mjs";
 import {
   ENVELOPE_KEYS,
   MISSION_SCHEMA,
@@ -122,7 +123,8 @@ test("an active mission becomes a journal that mirrors the setting, which keeps 
   const index = { folders: [recordsFolder], entries: [filedEntry("f1", "Cold Lantern", 10)] };
   const plan = missionsMigrationPlan(settings, index, {
     newId: ids(),
-    clockDate: { year: 1962, month: 10, day: 4 }
+    clockDate: { year: 1962, month: 10, day: 4 },
+    sceneEpoch: "7"
   });
 
   assert.equal(plan.journals.create.length, 1);
@@ -161,6 +163,20 @@ test("an active mission becomes a journal that mirrors the setting, which keeps 
   );
   assert.deepEqual(plan.settings.sceneState, { ...settings.sceneState, storySceneId: scenes[1][0] });
   assert.deepEqual(plan.counts, { inPlay: 1, planned: 0, drafts: 0, filed: 1 });
+});
+
+test("the story scene in play is stamped with the scene period running, so it is read after the migration", () => {
+  // A world whose scene state names no period (or an older one) and whose scene period never started.
+  for (const sceneState of [undefined, {}, { scene: null }, { scene: "3", dramatic: true, dcBoosts: 2 }]) {
+    const plan = missionsMigrationPlan(
+      { mission: runningMission(), campaign: { qualities: [] }, sceneState },
+      { folders: [], entries: [] },
+      { newId: ids() }
+    );
+    const playing = Object.entries(mirror(plan).storyScenes).find(([, scene]) => scene.extra)[0];
+    assert.deepEqual(plan.settings.sceneState, { scene: "initial", storySceneId: playing });
+    assert.deepEqual(currentSceneState(plan.settings.sceneState, undefined), plan.settings.sceneState);
+  }
 });
 
 test("mission XP is the same before and after, running and as planned", () => {

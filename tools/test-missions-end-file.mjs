@@ -434,7 +434,7 @@ function table({ mission = coldLantern(), journals = {} } = {}) {
     mission: { ...mission, missionId: "cold", rev: 1 },
     journals: { cold: { name: "Cold Lantern", record: mission }, ...journals }
   });
-  server.settings.sceneState = { storySceneId: "d" };
+  server.settings.sceneState = { scene: "initial", storySceneId: "d" };
   server.settings.seasons = world().seasons;
   server.settings.campaign = world().campaign;
   server.flags[`Actor.kestrel:${DOWNTIME_PATH}`] = day(1962, 3, 10);
@@ -467,6 +467,17 @@ const state = server => ({
   mission: server.settings.mission,
   journal: server.journals.get("cold").record,
   flags: server.flags
+});
+
+test("a scene state of another scene period is no story scene for End's lead, as for its dialog", async () => {
+  const { server, ana } = table();
+  // As a migration before the fix left it: the story scene saved without the scene period running.
+  server.settings.sceneState = { scene: null, storySceneId: "d" };
+  const done = await ana.ops.missionOp("end", endArgs(), {
+    digest: endPlan(coldLantern(), world({ storySceneId: null }), {}).digest
+  });
+  assert.equal(done.status, "done", done.message);
+  assert.equal(server.settings.mission.state, "ended");
 });
 
 test("the end operation needs the dialog's digest, ends the mission and moves the anchors by compare-and-set", async () => {
