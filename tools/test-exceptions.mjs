@@ -1004,3 +1004,166 @@ test("multi-branch gearApprovalRequests, explicit baseline delete with ==value, 
     globalThis.foundry = prevFoundry;
   }
 });
+
+test("unlinked-token double-pass guard, getter-backed fields, gear nested operators, actorLink guard, and owner empty text", () => {
+  const owner1 = { id: "u1", name: "Alice", isGM: false };
+  const owner2 = { id: "u2", name: "Bob", isGM: false };
+  globalThis.game = { settings: makeSettings(), user: owner1 };
+  const key = encodeFieldKey("system.actionDice.value");
+
+  // 1. Chained delta -> actor passes on the same (changed, options) for Play flush, cross-author editBatch, and flushBaselineKeys.
+  const makeSynth = () => {
+    const delta = {
+      flags: {
+        spycraft2: {
+          pendingExceptionBaseline: {
+            [key]: {
+              fieldPath: "system.actionDice.value",
+              baselineValue: 3,
+              category: "dice",
+              userId: "u1",
+              userName: "Alice",
+              role: "Owner",
+              at: 10
+            }
+          }
+        }
+      }
+    };
+    const synth = makeActor({
+      id: "a1",
+      uuid: "Scene.s1.Token.t1.Actor.a1",
+      isToken: true,
+      token: { delta },
+      system: { actionDice: { value: 5 } }
+    });
+    delta.syntheticActor = synth;
+    return { delta, synth };
+  };
+
+  // 1a. Non-GM Play flush does not throw on pass 2 and writes exactly 1 flushed log entry.
+  {
+    const { delta, synth } = makeSynth();
+    const changed = { "system.actionDice.value": 4 };
+    const opts = {};
+    guardProtectedFlagsUpdate(delta, changed, opts, owner1, { scope: "delta", resolvedActor: synth });
+    guardProtectedFlagsUpdate(synth, changed, opts, owner1, { scope: "actor", resolvedActor: synth });
+    const logKeys = Object.keys(changed).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+    assert.equal(logKeys.length, 1);
+    assert.equal(changed[logKeys[0]].before, 3);
+    assert.equal(changed[logKeys[0]].after, 5);
+  }
+
+  // 1b. Non-GM cross-author editBatch flushes prior author once and preserves prior userId.
+  {
+    const { delta, synth } = makeSynth();
+    const changed = { "system.actionDice.value": 6 };
+    const opts = { spycraft2: { editBatch: true } };
+    guardProtectedFlagsUpdate(delta, changed, opts, owner2, { scope: "delta", resolvedActor: synth });
+    guardProtectedFlagsUpdate(synth, changed, opts, owner2, { scope: "actor", resolvedActor: synth });
+    const logKeys = Object.keys(changed).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+    assert.equal(logKeys.length, 1);
+    assert.equal(changed[logKeys[0]].userId, "u1");
+    assert.equal(changed[logKeys[0]].userName, "Alice");
+  }
+
+  // 1c. Explicit flushBaselineKeys flushes once across both passes.
+  {
+    const { delta, synth } = makeSynth();
+    const changed = { [`flags.spycraft2.pendingExceptionBaseline.-=${key}`]: null };
+    const opts = { spycraft2: { flushBaselineKeys: [key] } };
+    guardProtectedFlagsUpdate(delta, changed, opts, owner1, { scope: "delta", resolvedActor: synth });
+    guardProtectedFlagsUpdate(synth, changed, opts, owner1, { scope: "actor", resolvedActor: synth });
+    const logKeys = Object.keys(changed).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+    assert.equal(logKeys.length, 1);
+  }
+
+  // 2. Prototype getter on actor.system is read by baseline stamping and actorPendingBaselines.
+  const protoSystem = Object.create(
+    Object.defineProperty({}, "derivedPool", {
+      get() {
+        return this._raw * 2;
+      },
+      enumerable: true
+    })
+  );
+  protoSystem._raw = 4;
+  const getterKey = encodeFieldKey("system.derivedPool");
+  const getterActor = makeActor({
+    system: protoSystem,
+    flags: {
+      pendingExceptionBaseline: {
+        [getterKey]: {
+          fieldPath: "system.derivedPool",
+          baselineValue: 6,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  const pending = actorPendingBaselines(getterActor);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].current, 8);
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        getterActor,
+        { [`flags.spycraft2.pendingExceptionBaseline.-=${getterKey}`]: null },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+
+  // 3. Non-GM gearApprovalRequests rejects nested -=status and nested dotted ==status.
+  const emptyActor = makeActor();
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        { "flags.spycraft2.gearApprovalRequests.i1": { status: "pending", "-=status": null } },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        { "flags.spycraft2.gearApprovalRequests.i1": { status: "pending", "sub.==status": "denied" } },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+
+  // 4. Non-GM token.update({ actorLink: true }) blocked when delta holds protected records.
+  const tokenDoc = {
+    delta: { flags: { spycraft2: { exceptionLog: { e1: { category: "dice" } } } } },
+    actor: emptyActor
+  };
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(tokenDoc, { actorLink: true }, {}, owner1, {
+        scope: "token",
+        resolvedActor: emptyActor
+      }),
+    Refusal
+  );
+
+  // 5. Non-GM Owner empty state uses "No rule overrides yet." even if unconfirmed rows are passed.
+  const ownerEmptyHtml = renderExceptionLogHtml({
+    confirmed: [],
+    unconfirmed: [{ actorUuid: "Actor.a1", actorName: "Agent", category: "dice", baselineValue: 3, current: 5 }],
+    currentActorUuid: "Actor.a1",
+    filterCurrent: true,
+    isGM: false
+  });
+  assert.ok(ownerEmptyHtml.includes("No rule overrides yet."));
+  assert.ok(!ownerEmptyHtml.includes("No confirmed overrides yet."));
+});

@@ -9,6 +9,7 @@
 import {
   EXCEPTION_CATEGORIES,
   EXCEPTION_LAST_SEEN_SETTING,
+  actorExceptionLog,
   collectAllExceptionEntries,
   isExceptionLoggingEnabled
 } from "../exceptions.mjs";
@@ -183,7 +184,7 @@ export function renderExceptionLogHtml({
         <ul class="sc2-exception-list">${renderLogRows(filteredConfirmed, nameOf)}</ul>
       </section>`
     : `<p class="sc2-exception-empty">${esc(
-        filteredUnconfirmed.length ? loc`No confirmed overrides yet.` : loc`No rule overrides yet.`
+        isGM && filteredUnconfirmed.length ? loc`No confirmed overrides yet.` : loc`No rule overrides yet.`
       )}</p>`;
 
   return `<div class="sc2-exception-log">
@@ -206,16 +207,17 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
   const isGM = !!user?.isGM;
   let targetUuid = actorUuid;
 
+  let targetActor = null;
   if (!isGM) {
-    const actor = targetUuid ? await globalThis.fromUuid?.(targetUuid) : null;
-    if (!actor?.isOwner) throw new Refusal(loc`Only the GC or an owned agent's player can view this log.`);
-    targetUuid = actor.uuid;
+    targetActor = targetUuid ? await globalThis.fromUuid?.(targetUuid) : null;
+    if (!targetActor?.isOwner) throw new Refusal(loc`Only the GC or an owned agent's player can view this log.`);
+    targetUuid = targetActor.uuid;
   }
 
   let filterCurrent = Boolean(!isGM && targetUuid);
-  const { confirmed, unconfirmed } = collectAllExceptionEntries({
-    actorUuid: isGM ? null : targetUuid
-  });
+  const { confirmed, unconfirmed } = isGM
+    ? collectAllExceptionEntries({ actorUuid: null })
+    : { confirmed: actorExceptionLog(targetActor), unconfirmed: [] };
 
   if (isGM) {
     const maxAt = Math.max(Date.now(), ...confirmed.map(r => Number(r.at) || 0));

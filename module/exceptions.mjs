@@ -160,6 +160,21 @@ export function randomEntryId() {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const BLOCKED_PROPS = new Set(["__proto__", "constructor", "prototype"]);
+const getDocumentPath = (doc, path) => {
+  if (!doc || !path) return undefined;
+  const parts = String(path).split(".");
+  if (parts.some(p => BLOCKED_PROPS.has(p))) return undefined;
+  const getProp = globalThis.foundry?.utils?.getProperty;
+  if (typeof getProp === "function") return getProp(doc, path);
+  let current = doc;
+  for (const seg of parts) {
+    if (current == null || typeof current !== "object" || !(seg in current)) return undefined;
+    current = current[seg];
+  }
+  return current;
+};
+
 const getAtPath = (object, path) => {
   if (!object || !path) return undefined;
   const parts = String(path).split(".");
@@ -324,9 +339,9 @@ function inspectNestedValue(value) {
       return;
     }
     for (const [k, v] of Object.entries(obj)) {
-      if (k.startsWith("==") || isForcedReplacement(v)) hasReplacement = true;
-      const clean = k.startsWith("==") || k.startsWith("-=") ? k.slice(2) : k;
-      const leaf = clean.split(".").at(-1);
+      const segs = k.split(".");
+      if (segs.some(s => s.startsWith("==")) || isForcedReplacement(v)) hasReplacement = true;
+      const leaf = cleanSeg(segs.at(-1));
       if (leaf === "status" && (v === "denied" || (isForcedReplacement(v) && v.value === "denied"))) {
         setsDenied = true;
       }
@@ -412,6 +427,20 @@ const setDeletion = (target, path) => {
   const [k, v] = deletionEntry(path);
   target[k] = v;
 };
+
+function setMapDeletion(changed, mapPath, key) {
+  const nestedMap = getAtPath(changed, mapPath);
+  if (isPlainObject(nestedMap)) {
+    delete nestedMap[key];
+    const [dk, dv] = deletionEntry(key);
+    nestedMap[dk] = dv;
+  } else {
+    setDeletion(changed, `${mapPath}.${key}`);
+  }
+}
+
+/** Track `(options, resolvedActor)` pairs already guarded in the current update operation (avoids ActorDelta + Actor double-run). */
+const guardedUpdateOps = new WeakMap();
 
 /**
  * Strip protected flags on document creation (§9.3).
@@ -501,6 +530,9 @@ export function guardProtectedFlagsUpdate(
   { scope = "actor", resolvedActor = targetDoc, isFieldRuleValid = null } = {}
 ) {
   if (!changed || typeof changed !== "object") return changed;
+  const opKey = options && typeof options === "object" ? options : null;
+  const actorKey = resolvedActor && typeof resolvedActor === "object" ? resolvedActor : targetDoc;
+  if (opKey && actorKey && guardedUpdateOps.get(opKey)?.has(actorKey)) return changed;
   const isGM = !!user?.isGM;
   const rootPrefix = scope === "token" ? "delta.flags.spycraft2" : "flags.spycraft2";
   const flagsParent = scope === "token" ? "delta.flags" : "flags";
@@ -527,6 +559,12 @@ export function guardProtectedFlagsUpdate(
     }
     if (scope === "token" && hasOperator(changed, "", "delta")) {
       throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
+    }
+    if (scope === "token" && hasAnyProtected) {
+      const linkHit = findSubmittedField(changed, "actorLink");
+      if (linkHit.found && (linkHit.value === true || linkHit.usedOperator)) {
+        throw new Refusal(loc`Unlinked tokens with rule-override records cannot be linked by a player.`);
+      }
     }
     if (hasOperator(changed, deltaParent, "flags") || hasOperator(changed, flagsParent, "spycraft2")) {
       throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
@@ -555,7 +593,7 @@ export function guardProtectedFlagsUpdate(
       for (const { rawKey, subKey, value } of entries) {
         const deleting = !subKey && isDeletionKey(rawKey, value);
         const nested = inspectNestedValue(value);
-        if (isReplacementKey(rawKey, value) || nested.hasReplacement) {
+        if (isReplacementKey(rawKey, value) || nested.hasReplacement || (!deleting && hasNestedOperator(value))) {
           throw new Refusal(loc`Possession request records cannot be replaced in bulk.`);
         }
         if (prev?.status === "denied" || (!deleting && (value?.status === "denied" || nested.setsDenied))) {
@@ -648,7 +686,7 @@ export function guardProtectedFlagsUpdate(
             if (!fieldPath || typeof fieldPath !== "string") {
               throw new Refusal(loc`Pending rule-override baselines require a field path.`);
             }
-            const preVal = getAtPath(resolvedActor, fieldPath);
+            const preVal = getDocumentPath(resolvedActor, fieldPath);
             writeStampedEntry(changed, basePath, key, {
               ...value,
               fieldPath,
@@ -659,7 +697,7 @@ export function guardProtectedFlagsUpdate(
               at: Date.now()
             });
           } else if (isEditBatch && user?.id && user.id !== prev.userId) {
-            const preVal = getAtPath(resolvedActor, prev.fieldPath);
+            const preVal = getDocumentPath(resolvedActor, prev.fieldPath);
             if (isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)) {
               appendFlushed(prev, preVal);
             }
@@ -679,7 +717,7 @@ export function guardProtectedFlagsUpdate(
           }
         } else if (prev) {
           // Non-GM clearing an existing pending baseline entry: resolve tracked field with findSubmittedField.
-          const preVal = getAtPath(resolvedActor, prev.fieldPath);
+          const preVal = getDocumentPath(resolvedActor, prev.fieldPath);
           const hit = findSubmittedField(changed, `${fieldPrefix}${prev.fieldPath}`);
           if (hit.found && (hit.usedOperator || hit.conflict)) {
             throw new Refusal(loc`Tracked rule-override fields cannot be replaced with update operators.`);
@@ -705,6 +743,7 @@ export function guardProtectedFlagsUpdate(
             throw new Refusal(loc`Unconfirmed rule overrides must be confirmed or reverted before clearing.`);
           }
           if (
+            !matchedLogKey &&
             options?.spycraft2?.flushBaselineKeys?.includes?.(key) &&
             isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)
           ) {
@@ -726,13 +765,13 @@ export function guardProtectedFlagsUpdate(
       throw new Refusal(loc`Tracked rule-override fields cannot be replaced with update operators.`);
     }
     const submittedVal = hit.value;
-    const preVal = getAtPath(resolvedActor, entry.fieldPath);
+    const preVal = getDocumentPath(resolvedActor, entry.fieldPath);
 
     if (isEditBatch) {
       if (user?.id === entry.userId) {
         // Same-author Edit save: clear immediately if returned to baselineValue; otherwise preserve baseline.
         if (submittedVal === entry.baselineValue) {
-          setDeletion(changed, `${basePath}.${key}`);
+          setMapDeletion(changed, basePath, key);
         }
       } else {
         // Cross-author Edit save: flush prior author's active conflict and re-baseline for new author.
@@ -757,24 +796,32 @@ export function guardProtectedFlagsUpdate(
         if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
           appendFlushed(entry, preVal);
         }
-        setDeletion(changed, `${basePath}.${key}`);
+        setMapDeletion(changed, basePath, key);
       } else if (isAbsoluteReset || submittedVal === entry.baselineValue) {
-        setDeletion(changed, `${basePath}.${key}`);
+        setMapDeletion(changed, basePath, key);
       } else {
         if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
           appendFlushed(entry, preVal);
         }
-        setDeletion(changed, `${basePath}.${key}`);
+        setMapDeletion(changed, basePath, key);
       }
     } else {
       // Non-editBatch Play action by non-GM Owner: flush active prior Edit conflict (even if landing on baselineValue).
       if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
         appendFlushed(entry, preVal);
       }
-      setDeletion(changed, `${basePath}.${key}`);
+      setMapDeletion(changed, basePath, key);
     }
   }
 
+  if (opKey && actorKey) {
+    let seen = guardedUpdateOps.get(opKey);
+    if (!seen) {
+      seen = new WeakSet();
+      guardedUpdateOps.set(opKey, seen);
+    }
+    seen.add(actorKey);
+  }
   return changed;
 }
 
@@ -829,7 +876,7 @@ export function actorPendingBaselines(actor, { isFieldRuleValid = null } = {}) {
   const list = [];
   for (const [keyId, entry] of Object.entries(map)) {
     if (!entry?.fieldPath) continue;
-    const current = getAtPath(actor, entry.fieldPath);
+    const current = getDocumentPath(actor, entry.fieldPath);
     if (!isBaselineActiveConflict(entry, current, actor, isFieldRuleValid)) continue;
     list.push({
       keyId,
