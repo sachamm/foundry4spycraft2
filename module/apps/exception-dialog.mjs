@@ -105,7 +105,7 @@ export async function confirmRuleExceptions({ actor, items = [], mode = "discret
   return { decision: "proceed" };
 }
 
-/** Disambiguate same-name actors using their stable `actorUuid` suffix. */
+/** Disambiguate same-name actors using `.Token.<tId>` for synthetic tokens or actor ID suffix. */
 function buildActorLabels(entries) {
   const namesToUuids = new Map();
   for (const row of entries) {
@@ -117,11 +117,10 @@ function buildActorLabels(entries) {
     const name = row.actorName || loc`Unnamed agent`;
     const uuids = namesToUuids.get(name);
     if (!uuids || uuids.size <= 1) return name;
-    const shortId =
-      String(row.actorUuid || "")
-        .split(".")
-        .pop()
-        ?.slice(0, 6) || "";
+    const uuid = String(row.actorUuid || "");
+    const tokenMatch = /\.Token\.([^.]+)/.exec(uuid);
+    if (tokenMatch) return `${name} (token ${tokenMatch[1].slice(0, 6)})`;
+    const shortId = uuid.split(".").pop()?.slice(0, 6) || "";
     return shortId ? `${name} (${shortId})` : name;
   };
 }
@@ -211,14 +210,15 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
     targetUuid = actor.uuid;
   }
 
-  if (isGM) {
-    await globalThis.game?.settings?.set?.("spycraft2", EXCEPTION_LAST_SEEN_SETTING, Date.now());
-  }
-
   let filterCurrent = Boolean(!isGM && targetUuid);
   const { confirmed, unconfirmed } = collectAllExceptionEntries({
     actorUuid: isGM ? null : targetUuid
   });
+
+  if (isGM) {
+    const maxAt = Math.max(Date.now(), ...confirmed.map(r => Number(r.at) || 0));
+    await globalThis.game?.settings?.set?.("spycraft2", EXCEPTION_LAST_SEEN_SETTING, maxAt);
+  }
 
   const buttons = isGM
     ? [
@@ -263,20 +263,36 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
   });
 
   if (!isGM) return choice;
+  const scopedConfirmed = filterCurrent && targetUuid ? confirmed.filter(r => r.actorUuid === targetUuid) : confirmed;
+  const scopedUnconfirmed =
+    filterCurrent && targetUuid ? unconfirmed.filter(r => r.actorUuid === targetUuid) : unconfirmed;
+
   if (choice === "export") {
-    const payload = JSON.stringify({ exportedAt: new Date().toISOString(), confirmed, unconfirmed }, null, 2);
+    const payload = JSON.stringify(
+      { exportedAt: new Date().toISOString(), confirmed: scopedConfirmed, unconfirmed: scopedUnconfirmed },
+      null,
+      2
+    );
     const save = globalThis.foundry?.utils?.saveDataToFile ?? globalThis.saveDataToFile;
     if (typeof save === "function") save(payload, "application/json", "spycraft2-rule-override-log.json");
-  } else if (choice === "prune" && confirmed.length) {
+  } else if (choice === "prune" && scopedConfirmed.length) {
     const ok = await systemDialog.confirm({
       window: { title: loc`Clear confirmed rule-override log` },
-      content: `<p>${esc(loc`Remove all confirmed entries from the rule-override log? Unconfirmed Edit overrides remain intact.`)}</p>`
+      content: `<p>${esc(loc`Remove the shown confirmed entries from the rule-override log? Unconfirmed Edit overrides remain intact.`)}</p>`
     });
     if (ok) {
-      const uuids = new Set(confirmed.map(r => r.actorUuid).filter(Boolean));
-      for (const uuid of uuids) {
+      const byActor = new Map();
+      for (const row of scopedConfirmed) {
+        if (!row.actorUuid || !row.entryId) continue;
+        if (!byActor.has(row.actorUuid)) byActor.set(row.actorUuid, []);
+        byActor.get(row.actorUuid).push(row.entryId);
+      }
+      for (const [uuid, entryIds] of byActor.entries()) {
         const doc = await globalThis.fromUuid?.(uuid);
-        if (doc?.update) await doc.update(Object.fromEntries([deletionEntry("flags.spycraft2.exceptionLog")]));
+        if (doc?.update) {
+          const patch = Object.fromEntries(entryIds.map(id => deletionEntry(`flags.spycraft2.exceptionLog.${id}`)));
+          await doc.update(patch);
+        }
       }
     }
   }

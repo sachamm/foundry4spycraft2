@@ -317,7 +317,7 @@ Hooks.once("init", () => {
   registerExceptionSettings();
   Hooks.on("preCreateToken", (doc, data, options, userId) => {
     const user = game.users?.get?.(userId) ?? game.user;
-    if (stripProtectedFlagsOnCreate(data, options, user, { scope: "token" })) {
+    if (stripProtectedFlagsOnCreate(data, options, user, { scope: "token", doc })) {
       const patch = Object.fromEntries(PROTECTED_FLAG_KEYS.map(key => deletionEntry(`delta.flags.spycraft2.${key}`)));
       doc.updateSource(patch);
     }

@@ -629,3 +629,181 @@ test("nested payloads, ForcedDeletion/ForcedReplacement operators, primitive ove
     globalThis.foundry = prevFoundry;
   }
 });
+
+test("mixed dot-key creation strip, ancestor ==flags bypasses, colliding branches, nested ==status, and condB 1:1 after checks", () => {
+  class MockForcedReplacement {
+    constructor(value) {
+      this.value = value;
+    }
+    static create(value) {
+      return new MockForcedReplacement(value);
+    }
+  }
+  const prevFoundry = globalThis.foundry;
+  globalThis.foundry = { data: { operators: { ForcedReplacement: MockForcedReplacement } } };
+  try {
+    const settings = makeSettings({ ownerApprovals: true });
+    globalThis.game = { settings };
+    registerExceptionSettings(settings);
+    const owner = { id: "u1", name: "Alice", isGM: false };
+
+    // 1. Mixed dot-keys stripped on create + hydrated _source detection.
+    const mixedCreate = {
+      "flags.spycraft2": { exceptionLog: { e1: {} }, ok: 1 },
+      flags: { "spycraft2.pendingMissionReports": { m1: {} } }
+    };
+    assert.equal(stripProtectedFlagsOnCreate(mixedCreate, {}, owner), true);
+    assert.equal("exceptionLog" in mixedCreate["flags.spycraft2"], false);
+    assert.equal(mixedCreate["flags.spycraft2"].ok, 1);
+    assert.equal("spycraft2.pendingMissionReports" in mixedCreate.flags, false);
+
+    const hydratedDoc = { _source: { flags: { spycraft2: { exceptionLog: { e1: {} } } } } };
+    assert.equal(stripProtectedFlagsOnCreate({}, {}, owner, { doc: hydratedDoc }), true);
+
+    // 2. Ancestor ==flags / ForcedReplacement blocked even when actor has NO existing protected flags.
+    const emptyActor = makeActor({ flags: {} });
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          emptyActor,
+          { "==flags": { spycraft2: { pendingMissionReports: { m1: { status: "settled" } } } } },
+          {},
+          owner
+        ),
+      Refusal
+    );
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          emptyActor,
+          { "flags.==spycraft2": { exceptionLog: { e1: { role: "GC" } } } },
+          {},
+          owner
+        ),
+      Refusal
+    );
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(emptyActor, { flags: MockForcedReplacement.create({ spycraft2: {} }) }, {}, owner),
+      Refusal
+    );
+
+    // 3. Colliding flat + nested branches cannot shadow -=exceptionLog wipe.
+    const actorWithLog = makeActor({ flags: { exceptionLog: { e1: { category: "dice" } } } });
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          actorWithLog,
+          { "flags.spycraft2": {}, flags: { spycraft2: { "-=exceptionLog": null } } },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // 4. Colliding nested + dotted key inside spycraft2 cannot spoof role after stamping.
+    const mixedStamp = {
+      flags: { spycraft2: { exceptionLog: { e2: { category: "dice" } }, "exceptionLog.e2.role": "GC" } }
+    };
+    guardProtectedFlagsUpdate(actorWithLog, mixedStamp, {}, owner);
+    assert.equal("exceptionLog.e2.role" in mixedStamp.flags.spycraft2, false);
+    assert.equal(mixedStamp.flags.spycraft2.exceptionLog.e2.role, "Owner");
+
+    // 5. Nested ==status or ForcedReplacement("denied") on gearApprovalRequests blocked even with ownerApprovals.
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          emptyActor,
+          { "flags.spycraft2.gearApprovalRequests.i1.==status": "denied" },
+          {},
+          owner
+        ),
+      Refusal
+    );
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          emptyActor,
+          { "flags.spycraft2.gearApprovalRequests.i1.status": MockForcedReplacement.create("denied") },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // 6. condB rejects mismatched `after` and requires 1:1 matching across multiple baselines.
+    const k1 = encodeFieldKey("system.actionDice.value");
+    const k2 = encodeFieldKey("system.actionDice.max");
+    const twoBaseActor = makeActor({
+      system: { actionDice: { value: 99, max: 99 } },
+      flags: {
+        pendingExceptionBaseline: {
+          [k1]: {
+            fieldPath: "system.actionDice.value",
+            baselineValue: 3,
+            category: "dice",
+            userId: "u1",
+            role: "Owner",
+            at: 1
+          },
+          [k2]: {
+            fieldPath: "system.actionDice.max",
+            baselineValue: 3,
+            category: "dice",
+            userId: "u1",
+            role: "Owner",
+            at: 2
+          }
+        }
+      }
+    });
+    // Spoofed after: 3 (does not match postVal 99) -> rejected.
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          twoBaseActor,
+          {
+            [`flags.spycraft2.pendingExceptionBaseline.-=${k1}`]: null,
+            "flags.spycraft2.exceptionLog.e9": { category: "dice", before: 3, after: 3 }
+          },
+          {},
+          owner
+        ),
+      Refusal
+    );
+    // Single log entry cannot clear two distinct baselines -> rejected.
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          twoBaseActor,
+          {
+            [`flags.spycraft2.pendingExceptionBaseline.-=${k1}`]: null,
+            [`flags.spycraft2.pendingExceptionBaseline.-=${k2}`]: null,
+            "flags.spycraft2.exceptionLog.e10": { category: "dice", before: 3, after: 99 }
+          },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // 7. Token disambiguation in renderExceptionLogHtml distinguishes base actor from unlinked token.
+    const html = renderExceptionLogHtml({
+      confirmed: [
+        { entryId: "e1", actorUuid: "Actor.a1", actorName: "Agent Zero", category: "dice", at: 10 },
+        {
+          entryId: "e2",
+          actorUuid: "Scene.s1.Token.tok999.Actor.a1",
+          actorName: "Agent Zero",
+          category: "dice",
+          at: 20
+        }
+      ],
+      isGM: true
+    });
+    assert.match(html, /Agent Zero \(token tok999\)/);
+    assert.match(html, /Agent Zero \(a1\)/);
+  } finally {
+    globalThis.foundry = prevFoundry;
+  }
+});

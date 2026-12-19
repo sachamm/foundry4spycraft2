@@ -218,14 +218,56 @@ const isForcedReplacement = value => {
 };
 
 const hasOperator = (object, parentPath, key) => {
-  const base = parentPath ? `${parentPath}.` : "";
-  for (const op of [`-=${key}`, `==${key}`]) {
-    if (getAtPath(object, `${base}${op}`) !== undefined) return true;
-  }
-  const direct = getAtPath(object, `${base}${key}`);
-  if (direct !== undefined && !isPlainObject(direct)) return true;
-  return false;
+  if (!object || typeof object !== "object") return false;
+  const targetParts = [...(parentPath ? parentPath.split(".") : []), key];
+  const walk = (obj, prefixParts) => {
+    if (!obj || typeof obj !== "object") return false;
+    for (const [rawK, v] of Object.entries(obj)) {
+      const segs = rawK.split(".");
+      const nextParts = [...prefixParts, ...segs];
+      if (nextParts.length === targetParts.length) {
+        const prefixMatch = nextParts.slice(0, -1).every((p, idx) => p === targetParts[idx]);
+        const last = nextParts.at(-1);
+        const targetLast = targetParts.at(-1);
+        if (prefixMatch) {
+          if (last === `-=${targetLast}` || last === `==${targetLast}`) return true;
+          if (last === targetLast && v !== undefined && !isPlainObject(v)) return true;
+        }
+      }
+      if (nextParts.length <= targetParts.length && isPlainObject(v)) {
+        const ancestorMatch = nextParts.every((p, idx) => p === targetParts[idx]);
+        if (ancestorMatch && walk(v, nextParts)) return true;
+      }
+    }
+    return false;
+  };
+  return walk(object, []);
 };
+
+/** Recursively check whether a mutation value contains nested `==` / `ForcedReplacement` or a normalized `status === "denied"`. */
+function inspectNestedValue(value) {
+  let hasReplacement = isForcedReplacement(value);
+  let setsDenied = false;
+  const walk = obj => {
+    if (!obj || typeof obj !== "object") return;
+    if (isForcedReplacement(obj)) {
+      hasReplacement = true;
+      if (obj.value === "denied") setsDenied = true;
+      return;
+    }
+    for (const [k, v] of Object.entries(obj)) {
+      if (k.startsWith("==") || isForcedReplacement(v)) hasReplacement = true;
+      const clean = k.startsWith("==") || k.startsWith("-=") ? k.slice(2) : k;
+      const leaf = clean.split(".").at(-1);
+      if (leaf === "status" && (v === "denied" || (isForcedReplacement(v) && v.value === "denied"))) {
+        setsDenied = true;
+      }
+      if (v && typeof v === "object") walk(v);
+    }
+  };
+  walk(value);
+  return { hasReplacement, setsDenied };
+}
 
 /** Extract flat key-value mutations under a given dot-path prefix (e.g., `flags.spycraft2.exceptionLog`). */
 function collectMapMutations(changed, mapPath) {
@@ -264,20 +306,38 @@ function collectMapMutations(changed, mapPath) {
   return result;
 }
 
-/** Write a stamped value cleanly, removing any colliding flat dot-key or nested object path in `changed`. */
+/** Write a stamped value cleanly, recursively removing ALL colliding flat/nested/mixed keys for `${mapPath}.${key}` and its descendants. */
 function writeStampedEntry(changed, mapPath, key, value) {
-  const fullPath = `${mapPath}.${key}`;
-  for (const k of Object.keys(changed)) {
-    if (k === fullPath || k.startsWith(`${fullPath}.`)) delete changed[k];
-  }
+  const targetParts = [...mapPath.split("."), key];
+  const prune = (obj, prefixParts) => {
+    if (!isPlainObject(obj)) return;
+    for (const [rawK, v] of Object.entries(obj)) {
+      const nextParts = [...prefixParts, ...rawK.split(".")];
+      if (
+        nextParts.length >= targetParts.length &&
+        targetParts.every((p, idx) => {
+          const seg = nextParts[idx];
+          return seg === p || seg === `==${p}` || seg === `-=${p}`;
+        })
+      ) {
+        delete obj[rawK];
+        continue;
+      }
+      if (
+        nextParts.length < targetParts.length &&
+        nextParts.every((p, idx) => p === targetParts[idx]) &&
+        isPlainObject(v)
+      ) {
+        prune(v, nextParts);
+      }
+    }
+  };
+  prune(changed, []);
   const nestedMap = getAtPath(changed, mapPath);
   if (isPlainObject(nestedMap)) {
-    for (const k of Object.keys(nestedMap)) {
-      if (k === key || k.startsWith(`${key}.`)) delete nestedMap[k];
-    }
     nestedMap[key] = value;
   } else {
-    changed[fullPath] = value;
+    changed[`${mapPath}.${key}`] = value;
   }
 }
 
@@ -297,30 +357,39 @@ export function stripProtectedFlagsOnCreate(
   data,
   options = {},
   user = globalThis.game?.user,
-  { scope = "actor" } = {}
+  { scope = "actor", doc = null } = {}
 ) {
   if (!data || typeof data !== "object") return false;
   if (user?.isGM && (options?.keepId === true || options?.spycraft2?.internalRestore === true)) return false;
-  const rootPrefix = scope === "token" ? "delta.flags.spycraft2" : "flags.spycraft2";
+  const rootParts = scope === "token" ? ["delta", "flags", "spycraft2"] : ["flags", "spycraft2"];
   let stripped = false;
-  const container = scope === "token" ? data.delta?.flags?.spycraft2 : data.flags?.spycraft2;
-  if (container && typeof container === "object") {
-    for (const key of PROTECTED_FLAG_KEYS) {
-      for (const k of Object.keys(container)) {
-        if (k === key || k.startsWith(`${key}.`)) {
-          delete container[k];
+
+  const walk = (obj, prefixParts) => {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return;
+    for (const [rawK, v] of Object.entries(obj)) {
+      const segs = rawK.split(".");
+      const nextParts = [...prefixParts, ...segs];
+      if (nextParts.length > rootParts.length) {
+        const matchesRoot = rootParts.every((p, idx) => nextParts[idx] === p);
+        const targetKey = nextParts[rootParts.length];
+        const cleanKey = targetKey?.startsWith("-=") || targetKey?.startsWith("==") ? targetKey.slice(2) : targetKey;
+        if (matchesRoot && PROTECTED_FLAG_KEYS.includes(cleanKey)) {
+          delete obj[rawK];
           stripped = true;
+          continue;
         }
       }
-    }
-  }
-  for (const k of Object.keys(data)) {
-    for (const key of PROTECTED_FLAG_KEYS) {
-      const target = `${rootPrefix}.${key}`;
-      if (k === target || k.startsWith(`${target}.`)) {
-        delete data[k];
-        stripped = true;
+      if (nextParts.length <= rootParts.length && nextParts.every((p, idx) => p === rootParts[idx])) {
+        if (v && typeof v === "object") walk(v, nextParts);
       }
+    }
+  };
+  walk(data, []);
+
+  const sourceFlags = scope === "token" ? doc?._source?.delta?.flags?.spycraft2 : doc?._source?.flags?.spycraft2;
+  if (sourceFlags && typeof sourceFlags === "object") {
+    for (const key of PROTECTED_FLAG_KEYS) {
+      if (Object.hasOwn(sourceFlags, key)) stripped = true;
     }
   }
   return stripped;
@@ -387,18 +456,15 @@ export function guardProtectedFlagsUpdate(
     hasOperator(changed, deltaParent, "flags") ||
     (scope === "token" && hasOperator(changed, "", "delta"));
 
-  // 1. Whole-map and non-recursive tamper guards for non-GM users.
+  // 1. Whole-map, ancestor-operator, and non-recursive tamper guards for non-GM users (unconditional on ancestors).
   if (!isGM) {
     if (options?.recursive === false && (hasAnyProtected || touchesAnyProtected)) {
       throw new Refusal(loc`Protected rule-override records cannot be replaced in bulk.`);
     }
-    if (scope === "token" && hasAnyProtected && hasOperator(changed, "", "delta")) {
+    if (scope === "token" && hasOperator(changed, "", "delta")) {
       throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
     }
-    if (
-      hasAnyProtected &&
-      (hasOperator(changed, deltaParent, "flags") || hasOperator(changed, flagsParent, "spycraft2"))
-    ) {
+    if (hasOperator(changed, deltaParent, "flags") || hasOperator(changed, flagsParent, "spycraft2")) {
       throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
     }
     for (const mapKey of PROTECTED_FLAG_KEYS) {
@@ -424,10 +490,11 @@ export function guardProtectedFlagsUpdate(
       const key = baseKeyOf(rawKey);
       const prev = existingGearReqs[key];
       const deleting = isDeletionKey(rawKey, value);
-      if (isReplacementKey(rawKey, value)) {
+      const nested = inspectNestedValue(value);
+      if (isReplacementKey(rawKey, value) || nested.hasReplacement) {
         throw new Refusal(loc`Possession request records cannot be replaced in bulk.`);
       }
-      if (prev?.status === "denied" || (!deleting && value?.status === "denied")) {
+      if (prev?.status === "denied" || (!deleting && (value?.status === "denied" || nested.setsDenied))) {
         throw new Refusal(loc`Only the GC can reopen or set a declined possession decision.`);
       }
       if (!approver) {
@@ -493,6 +560,7 @@ export function guardProtectedFlagsUpdate(
   };
 
   // Validate explicit baseline mutations from non-GM callers.
+  const usedCondBKeys = new Set();
   for (const [rawKey, value] of baseMutations.entries()) {
     const key = baseKeyOf(rawKey);
     const prev = existingBaselines[key];
@@ -544,12 +612,13 @@ export function guardProtectedFlagsUpdate(
         const postVal = submittedVal !== undefined ? submittedVal : preVal;
         const explicitRevert = isEditBatch || isRevertToStandard;
         const condA = preVal === prev.baselineValue || (explicitRevert && postVal === prev.baselineValue);
-        const condB =
-          options?.spycraft2?.flushBaselineKeys?.includes?.(key) ||
-          [...appendedLogKeys].some(k => {
-            const rec = getAtPath(changed, `${logPath}.${k}`);
-            return rec && rec.category === prev.category && rec.before === prev.baselineValue;
-          });
+        const matchedLogKey = [...appendedLogKeys].find(k => {
+          if (usedCondBKeys.has(k)) return false;
+          const rec = getAtPath(changed, `${logPath}.${k}`);
+          return rec && rec.category === prev.category && rec.before === prev.baselineValue && rec.after === postVal;
+        });
+        const condB = Boolean(options?.spycraft2?.flushBaselineKeys?.includes?.(key) || matchedLogKey);
+        if (matchedLogKey) usedCondBKeys.add(matchedLogKey);
         const condC = !isExceptionLoggingEnabled(prev.category);
         const meta = EXCEPTION_CATEGORIES[prev.category];
         const condD =
