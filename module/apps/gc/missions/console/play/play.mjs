@@ -12,6 +12,8 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
+import { countUnreadExceptions } from "../../../../../exceptions.mjs";
+import { openExceptionLogDialog } from "../../../../exception-dialog.mjs";
 import { consoleContext } from "../../../console.mjs";
 import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
 import { wireNpcDrop } from "../../../add-npc.mjs";
@@ -196,7 +198,8 @@ const labels = () => ({
   possessions: word("SPYCRAFT.Template.AppsGcConsole.RandomPossessions"),
   npcKnowledge: word("SPYCRAFT.Template.AppsGcConsole.NpcKnowledge"),
   combatReference: loc`Combat reference`,
-  glossary: word("SPYCRAFT.Console.Glossary")
+  glossary: word("SPYCRAFT.Console.Glossary"),
+  exceptionLog: loc`Rule-override log`
 });
 
 /** At stake rows as HTML (the panel and the All at stake dialog draw them the same way). */
@@ -290,7 +293,10 @@ async function prepare(shell) {
     quickstart: consoleFact("guide", null)?.quickstart
       ? { line: loc`First session?`, button: loc`Open quickstart`, href: QUICKSTART }
       : null,
-    clockTitle: loc`Reference`,
+    clockTitle: (() => {
+      const unread = countUnreadExceptions();
+      return unread ? loc`Reference · ${unread} unread` : loc`Reference`;
+    })(),
     open: openSections()
   };
 }
@@ -715,6 +721,10 @@ registerConsoleView("play", {
     openMissionJournal: () => {
       const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
       return journal ? journal.sheet.render(true) : refuse(loc`The mission's journal is gone.`);
+    },
+    openExceptionLog: async (_event, _target, app) => {
+      await openExceptionLogDialog();
+      return app?.render?.();
     },
     openHandout: async (event, target) => {
       const page = await fromUuid(target.dataset.id);

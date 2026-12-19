@@ -15,6 +15,8 @@ import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs
 import { proficiencyTotals } from "../rules/training.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
+import { actorExceptionLog } from "../exceptions.mjs";
+import { openExceptionLogDialog } from "../apps/exception-dialog.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
@@ -704,6 +706,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     actions: {
       // Players without Foundry's file browser can still change the picture (module/apps/portrait-picker.mjs).
       editImage: editPortrait,
+      async openExceptionLog() {
+        try {
+          return await openExceptionLogDialog({ actorUuid: this.actor.uuid });
+        } catch (err) {
+          if (err instanceof Refusal) return refuse(err.message);
+          throw err;
+        }
+      },
       // Buttons that call the Actor method of the same name.
       ...actorMethods(
         "applyShaken",
@@ -2340,6 +2350,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.isGM = game.user.isGM;
     context.canApprove = canApprove(actor);
     context.approvalHistory = approvalHistory(actor);
+    context.canViewExceptionLog = Boolean(game.user?.isGM || actor.isOwner);
+    context.exceptionLogCount = context.canViewExceptionLog ? actorExceptionLog(actor).length : 0;
+    context.exceptionLogHeading = loc`Rule-override history`;
+    context.exceptionLogOpenLabel = loc`View rule-override log`;
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;

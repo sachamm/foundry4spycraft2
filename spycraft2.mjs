@@ -52,6 +52,14 @@ import "./module/apps/gc/missions/console/wrapup/view.mjs";
 import "./module/apps/gc/missions/today-writes-ops.mjs";
 import { migrateMissions, registerMissionsMigration } from "./module/apps/gc/missions/migrate-world.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
+import {
+  PROTECTED_FLAG_KEYS,
+  guardProtectedFlagsUpdate,
+  registerExceptionSettings,
+  stripProtectedFlagsOnCreate
+} from "./module/exceptions.mjs";
+import { deletionEntry } from "./module/rules/record-patch.mjs";
+import { Refusal, refuse } from "./module/error-notices.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
 import { registerMapSettings } from "./module/apps/map.mjs";
@@ -306,6 +314,41 @@ Hooks.once("init", () => {
     }
   });
   registerGCSettings();
+  registerExceptionSettings();
+  Hooks.on("preCreateToken", (doc, data, options, userId) => {
+    const user = game.users?.get?.(userId) ?? game.user;
+    if (stripProtectedFlagsOnCreate(data, options, user, { scope: "token", doc })) {
+      const patch = Object.fromEntries(PROTECTED_FLAG_KEYS.map(key => deletionEntry(`delta.flags.spycraft2.${key}`)));
+      doc.updateSource(patch);
+    }
+  });
+  Hooks.on("preUpdateToken", (doc, changed, options, userId) => {
+    const user = game.users?.get?.(userId) ?? game.user;
+    try {
+      guardProtectedFlagsUpdate(doc, changed, options, user, { scope: "token", resolvedActor: doc.actor });
+    } catch (err) {
+      if (err instanceof Refusal) {
+        refuse(err.message);
+        return false;
+      }
+      throw err;
+    }
+  });
+  Hooks.on("preUpdateActorDelta", (doc, changed, options, userId) => {
+    const user = game.users?.get?.(userId) ?? game.user;
+    try {
+      guardProtectedFlagsUpdate(doc, changed, options, user, {
+        scope: "delta",
+        resolvedActor: doc?.syntheticActor ?? doc?.parent?.actor ?? null
+      });
+    } catch (err) {
+      if (err instanceof Refusal) {
+        refuse(err.message);
+        return false;
+      }
+      throw err;
+    }
+  });
   registerMissionChoices();
   registerMissionsMigration();
   registerMissionOps();

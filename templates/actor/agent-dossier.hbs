@@ -2,4 +2,12 @@
   <h2 class="sc2-visually-hidden">{{localize "SPYCRAFT.Tab.Dossier"}}</h2>
   {{> "systems/spycraft2/templates/actor/agent-training.hbs"}}
   {{> "systems/spycraft2/templates/actor/agent-bio.hbs"}}
+  {{#if canViewExceptionLog}}
+  <details class="sc2-dossier-exceptions" data-key="dossierExceptions">
+    <summary>{{exceptionLogHeading}}{{#if exceptionLogCount}} ({{exceptionLogCount}}){{/if}}</summary>
+    <p class="controls">
+      <button type="button" class="sc2-action" data-action="openExceptionLog">{{exceptionLogOpenLabel}}</button>
+    </p>
+  </details>
+  {{/if}}
 </section>
