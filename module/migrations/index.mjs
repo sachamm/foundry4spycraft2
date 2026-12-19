@@ -26,7 +26,7 @@ import { rescueTokenCharacters } from "../apps/token-links.mjs";
  * safe to run on data that already has the new shape, because a failed run is retried on the next start.
  *
  * Schema version each release writes, so a world from any of them is brought forward by the migrations above it:
- * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8. Development → 10. Add the new release here when SCHEMA_VERSION changes
+ * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8, 0.11.0 → 10. Add the new release here when SCHEMA_VERSION changes
  * (tools/test-migrations.mjs checks the list).
  */
 
@@ -44,7 +44,8 @@ export const RELEASE_SCHEMAS = Object.freeze({
   "0.8.7": 7,
   "0.8.8": 8,
   "0.9.0": 8,
-  "0.10.0": 8
+  "0.10.0": 8,
+  "0.11.0": 10
 });
 
 /**
