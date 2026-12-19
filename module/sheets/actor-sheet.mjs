@@ -731,7 +731,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                 content: startingPlanConfirmHtml(preview)
               })
           });
-          if (res?.applied) this._interruptedEdit = null;
+          if (res?.applied) {
+            this._interruptedEdit = null;
+            this.dismissSaveFailures?.();
+          }
           return res;
         } catch (err) {
           if (err instanceof Refusal) return refuse(err.message);
@@ -744,7 +747,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const field = target?.dataset?.field;
         if (!field || !this.isEditable) return null;
         if (!/^system\.(misc\.[a-zA-Z0-9_]+|abilities\.(str|dex|con|int|wis|cha)\.misc)$/.test(field)) return null;
-        return this.actor.update({ [field]: 0 }, { spycraft2: { editBatch: true, revertToStandard: true } });
+        const result = await this.actor.update(
+          { [field]: 0 },
+          { spycraft2: { editBatch: true, revertToStandard: true } }
+        );
+        this.dismissSaveFailures?.(field);
+        return result;
       },
       resumeInterruptedEdit() {
         const saved = this._interruptedEdit;

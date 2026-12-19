@@ -208,7 +208,7 @@ test("first-join handlePlayerReady opens sole/assigned agent, opens chooser for 
   );
   assert.equal(chooserCalls, 1);
 
-  // Assigned user.character wins over 2+ owned agents.
+  // Assigned user.character wins over 2+ owned agents, and seeds announcedOwnershipIds so non-diffed updates don't re-announce.
   const assignedPlayer = { ...player, character: a2 };
   assert.equal(
     handlePlayerReady({
@@ -221,6 +221,14 @@ test("first-join handlePlayerReady opens sole/assigned agent, opens chooser for 
     "opened"
   );
   assert.deepEqual(opened, ["a1", "a2"]);
+  const prevGame = globalThis.game;
+  globalThis.game = { user: assignedPlayer };
+  try {
+    assert.equal(announceNewOwnership(a1, { ownership: { u1: OWNERSHIP.OWNER } }, {}, "gm1"), false);
+  } finally {
+    globalThis.game = prevGame;
+    resetOwnershipAnnouncements();
+  }
 });
 
 test("ownership handoff covers updateActor and createActor deduplicated per actor and tags owned directory rows", () => {
@@ -658,4 +666,21 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   await pA;
   assert.equal(oooSheet._unresolvedFailures.has("system.codename"), true);
   assert.equal(oooSheet._saveState, "error");
+
+  // Coerced/clamped successful save ("" -> 0) clears _dirtyFields so a subsequent unrelated failure doesn't falsely report it.
+  oooSheet.dismissSaveFailures();
+  oooSheet.document._source.system.codename = "0";
+  oooField.value = "";
+  oooField.dispatch("input");
+  const pCoerced = oooSheet._processSubmitData();
+  pendingSaves.shift().resolve();
+  await pCoerced;
+  assert.equal(oooSheet._dirtyFields.size, 0);
+  oooFieldB.value = "BadB";
+  oooFieldB.dispatch("input");
+  const pFailB = oooSheet._processSubmitData().catch(() => {});
+  pendingSaves.shift().reject(new Error("Field B rejected"));
+  await pFailB;
+  assert.equal(oooSheet._unresolvedFailures.has("name"), true);
+  assert.equal(oooSheet._unresolvedFailures.has("system.codename"), false);
 });

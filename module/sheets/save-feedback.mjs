@@ -118,6 +118,23 @@ export const SaveFeedback = Base =>
           this._savedRevision = this._editRevision ?? 0;
         }
       }
+      if (!this._pendingSaves && this.document && this._unresolvedFailures?.size && root?.querySelector) {
+        for (const [name, failure] of this._unresolvedFailures.entries()) {
+          const saved = readDocPath(this.document, name);
+          const escName = globalThis.CSS?.escape ? globalThis.CSS.escape(name) : name;
+          const control = root.querySelector(`[name="${escName}"]`);
+          const domVal = control ? readControlValue(control) : undefined;
+          if (valuesMatch(failure.attempted, saved) || (control && valuesMatch(domVal, saved))) {
+            this._unresolvedFailures.delete(name);
+          } else {
+            failure.saved = saved;
+          }
+        }
+        if (this._unresolvedFailures.size === 0 && this._saveState === "error") {
+          this._failedRevision = -1;
+          this._saveState = (this._dirtyFields?.size ?? 0) > 0 ? "dirty" : "saved";
+        }
+      }
       show(this);
       if (!this.isEditable || root.dataset.saveFeedback) return;
       root.dataset.saveFeedback = "true";
@@ -254,6 +271,7 @@ export const SaveFeedback = Base =>
       let choice;
       try {
         const { systemDialog } = await import("../apps/dialog-theme.mjs");
+        if (!this.element || !this._unresolvedFailures?.size) return null;
         choice = await systemDialog.wait({
           window: { title: loc`Unsaved changes` },
           position: { width: 480 },
@@ -317,10 +335,17 @@ export const SaveFeedback = Base =>
       try {
         const result = await super._processSubmitData(...args);
         this._savedRevision = Math.max(this._savedRevision ?? -1, revision);
-        // Only mark a dirty field as saved when no document exists or the document actually holds that value.
+        const submitObj = args[2]?.object ?? (args[2] && typeof args[2] === "object" ? args[2] : null);
+        // Mark a dirty field as saved when persisted in document, present in submitted formData, or sole in-flight save (handles coerced/clamped values).
         this._savedFieldRevisions ??= new Map();
         for (const entry of touched) {
-          const persisted = !this.document || valuesMatch(entry.attempted, readDocPath(this.document, entry.name));
+          const inSubmit = Boolean(submitObj && Object.hasOwn(submitObj, entry.name));
+          const soleSave = this._pendingSaves === 1 && !submitObj;
+          const persisted =
+            !this.document ||
+            inSubmit ||
+            soleSave ||
+            valuesMatch(entry.attempted, readDocPath(this.document, entry.name));
           if (!persisted) continue;
           this._savedFieldRevisions.set(
             entry.name,

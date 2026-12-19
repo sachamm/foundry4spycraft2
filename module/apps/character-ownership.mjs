@@ -228,6 +228,10 @@ export function handlePlayerReady({
 } = {}) {
   if (!user || user.isGM) return "gm";
   const owned = actors.filter(actor => actor?.type === "agent" && actor.isOwner === true);
+  for (const actor of owned) {
+    const key = actor.uuid ?? actor.id;
+    if (key) announcedOwnershipIds.add(key);
+  }
   if (!owned.length) {
     renderFirstJoinChatNotice({ user, doc });
     return "notice";
