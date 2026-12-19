@@ -184,14 +184,28 @@ const getAtPath = (object, path) => {
   return current;
 };
 
+const isPlainObject = value =>
+  Boolean(value) &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  !isForcedDeletion(value) &&
+  !isForcedReplacement(value);
+
 const hasOwnKeyOrPrefix = (object, prefix) => {
   if (!object || typeof object !== "object") return false;
-  if (getAtPath(object, prefix) !== undefined) return true;
   const dotPrefix = `${prefix}.`;
-  for (const key of Object.keys(object)) {
-    if (key === prefix || key.startsWith(dotPrefix)) return true;
-  }
-  return false;
+  const walk = (obj, currentPath) => {
+    if (!obj || typeof obj !== "object") return false;
+    for (const [k, v] of Object.entries(obj)) {
+      const full = currentPath ? `${currentPath}.${k}` : k;
+      if (full === prefix || full.startsWith(dotPrefix)) return true;
+      if (prefix.startsWith(`${full}.`) && v && typeof v === "object") {
+        if (walk(v, full)) return true;
+      }
+    }
+    return false;
+  };
+  return walk(object, "");
 };
 
 const isForcedDeletion = value => {
@@ -209,35 +223,62 @@ const hasOperator = (object, parentPath, key) => {
     if (getAtPath(object, `${base}${op}`) !== undefined) return true;
   }
   const direct = getAtPath(object, `${base}${key}`);
-  if (direct === null || isForcedDeletion(direct) || isForcedReplacement(direct)) return true;
+  if (direct !== undefined && !isPlainObject(direct)) return true;
   return false;
 };
 
 /** Extract flat key-value mutations under a given dot-path prefix (e.g., `flags.spycraft2.exceptionLog`). */
 function collectMapMutations(changed, mapPath) {
   const result = new Map();
+  const recordEntry = (rawKey, val) => {
+    const dotIdx = rawKey.indexOf(".");
+    if (dotIdx === -1) {
+      result.set(rawKey, val);
+      return;
+    }
+    const topKey = rawKey.slice(0, dotIdx);
+    const subKey = rawKey.slice(dotIdx + 1);
+    const existing = result.get(topKey);
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      existing[subKey] = val;
+    } else {
+      result.set(topKey, { [subKey]: val });
+    }
+  };
   const walk = (obj, currentPath) => {
     if (!obj || typeof obj !== "object") return;
     for (const [k, v] of Object.entries(obj)) {
       const full = currentPath ? `${currentPath}.${k}` : k;
       if (full === mapPath) {
-        if (v && typeof v === "object") {
-          for (const [entryKey, entryVal] of Object.entries(v)) result.set(entryKey, entryVal);
+        if (isPlainObject(v)) {
+          for (const [entryKey, entryVal] of Object.entries(v)) recordEntry(entryKey, entryVal);
         }
       } else if (full.startsWith(`${mapPath}.`)) {
-        const tail = full.slice(mapPath.length + 1);
-        const topKey = tail.split(".")[0];
-        if (!result.has(topKey)) result.set(topKey, tail.includes(".") ? { [tail.slice(topKey.length + 1)]: v } : v);
-        else if (tail.includes(".") && result.get(topKey) && typeof result.get(topKey) === "object") {
-          result.get(topKey)[tail.slice(topKey.length + 1)] = v;
-        }
-      } else if (mapPath.startsWith(`${full}.`) && v && typeof v === "object") {
+        recordEntry(full.slice(mapPath.length + 1), v);
+      } else if (mapPath.startsWith(`${full}.`) && isPlainObject(v)) {
         walk(v, full);
       }
     }
   };
   walk(changed, "");
   return result;
+}
+
+/** Write a stamped value cleanly, removing any colliding flat dot-key or nested object path in `changed`. */
+function writeStampedEntry(changed, mapPath, key, value) {
+  const fullPath = `${mapPath}.${key}`;
+  for (const k of Object.keys(changed)) {
+    if (k === fullPath || k.startsWith(`${fullPath}.`)) delete changed[k];
+  }
+  const nestedMap = getAtPath(changed, mapPath);
+  if (isPlainObject(nestedMap)) {
+    for (const k of Object.keys(nestedMap)) {
+      if (k === key || k.startsWith(`${key}.`)) delete nestedMap[k];
+    }
+    nestedMap[key] = value;
+  } else {
+    changed[fullPath] = value;
+  }
 }
 
 const isDeletionKey = (key, value) => key.startsWith("-=") || value === null || isForcedDeletion(value);
@@ -260,13 +301,26 @@ export function stripProtectedFlagsOnCreate(
 ) {
   if (!data || typeof data !== "object") return false;
   if (user?.isGM && (options?.keepId === true || options?.spycraft2?.internalRestore === true)) return false;
-  const container = scope === "token" ? data.delta?.flags?.spycraft2 : data.flags?.spycraft2;
-  if (!container || typeof container !== "object") return false;
+  const rootPrefix = scope === "token" ? "delta.flags.spycraft2" : "flags.spycraft2";
   let stripped = false;
-  for (const key of PROTECTED_FLAG_KEYS) {
-    if (Object.hasOwn(container, key)) {
-      delete container[key];
-      stripped = true;
+  const container = scope === "token" ? data.delta?.flags?.spycraft2 : data.flags?.spycraft2;
+  if (container && typeof container === "object") {
+    for (const key of PROTECTED_FLAG_KEYS) {
+      for (const k of Object.keys(container)) {
+        if (k === key || k.startsWith(`${key}.`)) {
+          delete container[k];
+          stripped = true;
+        }
+      }
+    }
+  }
+  for (const k of Object.keys(data)) {
+    for (const key of PROTECTED_FLAG_KEYS) {
+      const target = `${rootPrefix}.${key}`;
+      if (k === target || k.startsWith(`${target}.`)) {
+        delete data[k];
+        stripped = true;
+      }
     }
   }
   return stripped;
@@ -318,7 +372,12 @@ export function guardProtectedFlagsUpdate(
   const rootPrefix = scope === "token" ? "delta.flags.spycraft2" : "flags.spycraft2";
   const flagsParent = scope === "token" ? "delta.flags" : "flags";
   const deltaParent = scope === "token" ? "delta" : "";
-  const existing = deltaScopedFlags(resolvedActor);
+  const existing =
+    scope === "token"
+      ? (targetDoc?.delta?.flags?.spycraft2 ?? {})
+      : scope === "delta"
+        ? (targetDoc?.flags?.spycraft2 ?? {})
+        : deltaScopedFlags(resolvedActor);
 
   const hasAnyProtected = PROTECTED_FLAG_KEYS.some(k => existing[k] && Object.keys(existing[k]).length > 0);
   const touchesAnyProtected =
@@ -365,6 +424,9 @@ export function guardProtectedFlagsUpdate(
       const key = baseKeyOf(rawKey);
       const prev = existingGearReqs[key];
       const deleting = isDeletionKey(rawKey, value);
+      if (isReplacementKey(rawKey, value)) {
+        throw new Refusal(loc`Possession request records cannot be replaced in bulk.`);
+      }
       if (prev?.status === "denied" || (!deleting && value?.status === "denied")) {
         throw new Refusal(loc`Only the GC can reopen or set a declined possession decision.`);
       }
@@ -387,7 +449,7 @@ export function guardProtectedFlagsUpdate(
   const appendedLogKeys = new Set();
   for (const [rawKey, value] of logMutations.entries()) {
     const key = baseKeyOf(rawKey);
-    const deleting = isDeletionKey(rawKey) || value === null;
+    const deleting = isDeletionKey(rawKey, value);
     if (!isGM) {
       if (deleting || isReplacementKey(rawKey, value)) {
         throw new Refusal(loc`Rule-override log entries cannot be deleted or replaced.`);
@@ -395,11 +457,11 @@ export function guardProtectedFlagsUpdate(
       if (Object.hasOwn(existingLog, key)) {
         throw new Refusal(loc`Existing rule-override log entries cannot be modified.`);
       }
-      if (!value || typeof value !== "object") {
+      if (!isPlainObject(value)) {
         throw new Refusal(loc`Rule-override log entries must be structured records.`);
       }
       // Stamp verified actor and active user on fresh non-GM entries.
-      changed[`${logPath}.${key}`] = {
+      writeStampedEntry(changed, logPath, key, {
         ...value,
         actorUuid: resolvedActor?.uuid ?? resolvedActor?.id ?? "",
         actorName: resolvedActor?.name ?? "",
@@ -407,7 +469,7 @@ export function guardProtectedFlagsUpdate(
         userName: user?.name ?? "",
         role: "Owner",
         at: Date.now()
-      };
+      });
     }
     if (!deleting) appendedLogKeys.add(key);
   }
@@ -425,7 +487,7 @@ export function guardProtectedFlagsUpdate(
   const appendFlushed = (entry, preValue, reason) => {
     if (!isExceptionLoggingEnabled(entry.category)) return null;
     const entryId = randomEntryId();
-    changed[`${logPath}.${entryId}`] = makeFlushedEntry(entry, resolvedActor, preValue, reason);
+    writeStampedEntry(changed, logPath, entryId, makeFlushedEntry(entry, resolvedActor, preValue, reason));
     appendedLogKeys.add(entryId);
     return entryId;
   };
@@ -434,7 +496,7 @@ export function guardProtectedFlagsUpdate(
   for (const [rawKey, value] of baseMutations.entries()) {
     const key = baseKeyOf(rawKey);
     const prev = existingBaselines[key];
-    const deleting = isDeletionKey(rawKey) || value === null;
+    const deleting = isDeletionKey(rawKey, value);
 
     if (!isGM) {
       if (isReplacementKey(rawKey, value)) {
@@ -448,7 +510,7 @@ export function guardProtectedFlagsUpdate(
             throw new Refusal(loc`Pending rule-override baselines require a field path.`);
           }
           const preVal = getAtPath(resolvedActor, fieldPath);
-          changed[`${basePath}.${key}`] = {
+          writeStampedEntry(changed, basePath, key, {
             ...value,
             fieldPath,
             baselineValue: preVal,
@@ -456,14 +518,14 @@ export function guardProtectedFlagsUpdate(
             userName: user?.name ?? "",
             role: "Owner",
             at: Date.now()
-          };
+          });
         } else if (isEditBatch && user?.id && user.id !== prev.userId) {
           // Permitted atomic cross-author editBatch flush-and-rebaseline.
           const preVal = getAtPath(resolvedActor, prev.fieldPath);
           if (isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)) {
             appendFlushed(prev, preVal);
           }
-          changed[`${basePath}.${key}`] = {
+          writeStampedEntry(changed, basePath, key, {
             ...value,
             fieldPath: prev.fieldPath,
             baselineValue: preVal,
@@ -471,7 +533,7 @@ export function guardProtectedFlagsUpdate(
             userName: user.name ?? "",
             role: "Owner",
             at: Date.now()
-          };
+          });
         } else {
           throw new Refusal(loc`Existing pending rule-override baselines cannot be modified.`);
         }
@@ -485,7 +547,7 @@ export function guardProtectedFlagsUpdate(
         const condB =
           options?.spycraft2?.flushBaselineKeys?.includes?.(key) ||
           [...appendedLogKeys].some(k => {
-            const rec = changed[`${logPath}.${k}`];
+            const rec = getAtPath(changed, `${logPath}.${k}`);
             return rec && rec.category === prev.category && rec.before === prev.baselineValue;
           });
         const condC = !isExceptionLoggingEnabled(prev.category);
@@ -529,14 +591,14 @@ export function guardProtectedFlagsUpdate(
         if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
           appendFlushed(entry, preVal);
         }
-        changed[`${basePath}.${key}`] = {
+        writeStampedEntry(changed, basePath, key, {
           ...entry,
           baselineValue: preVal,
           userId: user?.id ?? "",
           userName: user?.name ?? "",
           role: isGM ? "GC" : "Owner",
           at: Date.now()
-        };
+        });
       }
       continue;
     }

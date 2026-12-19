@@ -1205,8 +1205,8 @@
   max-height: 320px;
   overflow-y: auto;
   padding: var(--sc2-space-2);
-  border: 1px solid var(--sc2-line);
-  border-radius: var(--sc2-radius-1);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
 }
 .sc2-exception-intro,
 .sc2-exception-empty {
@@ -1224,8 +1224,8 @@
 .sc2-exception-item,
 .sc2-exception-log-row {
   padding: var(--sc2-space-2);
-  border: 1px solid var(--sc2-line);
-  border-radius: var(--sc2-radius-1);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
 }
 .sc2-exception-head {
   display: flex;

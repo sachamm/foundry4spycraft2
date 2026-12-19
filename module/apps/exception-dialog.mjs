@@ -47,7 +47,7 @@ export function renderExceptionReviewHtml(items = []) {
     })
     .join("");
   const label = loc`Rule overrides to review`;
-  return `<div class="sc2-exception-review" role="region" tabindex="0" aria-label="${esc(label)}">
+  return `<div class="sc2-exception-review" role="region" tabindex="0" data-sc2-first aria-label="${esc(label)}">
     <p class="sc2-exception-intro">${esc(loc`Review these rule differences before continuing.`)}</p>
     <ul class="sc2-exception-list">${rows}</ul>
   </div>`;
@@ -67,7 +67,7 @@ export async function confirmRuleExceptions({ actor, items = [], mode = "discret
   const buttons =
     mode === "editBatch"
       ? [
-          { action: "back", label: loc`Back to Edit`, default: true },
+          { action: "cancel", label: loc`Back to Edit`, default: true },
           { action: "revert", label: loc`Revert to standard` },
           { action: "proceed", label: loc`Proceed (table override)` }
         ]
@@ -97,7 +97,8 @@ export async function confirmRuleExceptions({ actor, items = [], mode = "discret
   });
 
   if (choice !== "proceed") {
-    return { decision: choice === "revert" ? "revert" : choice === "back" ? "back" : "cancel" };
+    if (choice === "revert") return { decision: "revert" };
+    return { decision: mode === "editBatch" ? "back" : "cancel" };
   }
   // Re-verify authority and actor ownership before confirming.
   if (!globalThis.game?.user?.isGM && !actor?.isOwner) return { decision: "cancel" };

@@ -191,7 +191,7 @@ test("guardProtectedFlagsUpdate blocks whole-map wipes, non-recursive updates, a
   });
   assert.throws(
     () =>
-      guardProtectedFlagsUpdate({ actor: unlinked }, { "-=delta": null }, {}, owner, {
+      guardProtectedFlagsUpdate({ actor: unlinked, delta: unlinked.token.delta }, { "-=delta": null }, {}, owner, {
         scope: "token",
         resolvedActor: unlinked
       }),
@@ -488,4 +488,144 @@ test("collectAllExceptionEntries deduplicates across world actors and unlinked s
   });
   assert.match(logHtml, /Unconfirmed/);
   assert.match(logHtml, /Current agent only/);
+});
+
+test("nested payloads, ForcedDeletion/ForcedReplacement operators, primitive overwrites, and condition (d) work cleanly", () => {
+  class MockForcedDeletion {
+    static create() {
+      return new MockForcedDeletion();
+    }
+  }
+  class MockForcedReplacement {
+    constructor(val) {
+      this.value = val;
+    }
+    static create(val) {
+      return new MockForcedReplacement(val);
+    }
+  }
+  const prevFoundry = globalThis.foundry;
+  globalThis.foundry = {
+    data: { operators: { ForcedDeletion: MockForcedDeletion, ForcedReplacement: MockForcedReplacement } }
+  };
+  try {
+    const settings = makeSettings({ ownerApprovals: true });
+    globalThis.game = { settings };
+    registerExceptionSettings(settings);
+    const owner = { id: "u1", name: "Alice", isGM: false };
+    const key = encodeFieldKey("system.abilities.str.base");
+    const actor = makeActor({
+      system: { abilities: { str: { base: 19 } }, actionDice: { value: 4 } },
+      flags: {
+        exceptionLog: { e1: { actorUuid: "Actor.a1", category: "dice", at: 1 } },
+        pendingExceptionBaseline: {
+          [key]: {
+            fieldPath: "system.abilities.str.base",
+            baselineValue: 12,
+            category: "creation",
+            userId: "u1",
+            userName: "Alice",
+            role: "Owner",
+            at: 10
+          }
+        }
+      }
+    });
+
+    // Nested object stamping overwrites spoofed fields in place without leaving stale nested values.
+    const nested = {
+      flags: { spycraft2: { exceptionLog: { e2: { category: "dice", role: "GC", userId: "spoof" } } } }
+    };
+    guardProtectedFlagsUpdate(actor, nested, {}, owner);
+    assert.equal(nested.flags.spycraft2.exceptionLog.e2.role, "Owner");
+    assert.equal(nested.flags.spycraft2.exceptionLog.e2.userId, "u1");
+
+    // Dotted sub-key inside nested map cannot mutate existing immutable entry.
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          actor,
+          { flags: { spycraft2: { exceptionLog: { "e1.reason": "tampered" } } } },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // Primitive/array overwrites are blocked.
+    assert.throws(
+      () => guardProtectedFlagsUpdate(actor, { "flags.spycraft2.exceptionLog": false }, {}, owner),
+      Refusal
+    );
+    assert.throws(() => guardProtectedFlagsUpdate(actor, { "flags.spycraft2.exceptionLog": [] }, {}, owner), Refusal);
+    assert.throws(() => guardProtectedFlagsUpdate(actor, { flags: false }, {}, owner), Refusal);
+
+    // Mixed nested + dotted pendingMissionReports is caught for non-GM.
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          actor,
+          { flags: { spycraft2: { "pendingMissionReports.m1": { status: "settled" } } } },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // ForcedReplacement on gearApprovalRequests is blocked even with ownerApprovals.
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          actor,
+          { "flags.spycraft2.gearApprovalRequests.i1": MockForcedReplacement.create({ status: "denied" }) },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // ForcedDeletion from buildExceptionCommitPatch clears baseline cleanly for non-GM when logging entry in same update.
+    const commitPatch = buildExceptionCommitPatch(
+      actor,
+      [{ category: "creation", label: "Strength", before: 12, after: 19, reason: "Above 18" }],
+      { user: owner, clearBaselineKeys: [key] }
+    );
+    assert.ok(commitPatch[`flags.spycraft2.pendingExceptionBaseline.${key}`] instanceof MockForcedDeletion);
+    assert.doesNotThrow(() => guardProtectedFlagsUpdate(actor, commitPatch, {}, owner));
+
+    // Condition (d) allows clearing constraint-validated creation baseline when valid.
+    assert.doesNotThrow(() =>
+      guardProtectedFlagsUpdate(
+        actor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.${key}`]: MockForcedDeletion.create(),
+          "system.abilities.str.base": 14
+        },
+        {},
+        owner,
+        { isFieldRuleValid: (_a, _p, val) => val >= 8 && val <= 18 }
+      )
+    );
+
+    // Dot-key stripProtectedFlagsOnCreate strips flat dot-keys.
+    const flatCreate = {
+      "flags.spycraft2.exceptionLog.e1": { hacked: true },
+      "delta.flags.spycraft2.gearApprovalRequests": {}
+    };
+    assert.equal(stripProtectedFlagsOnCreate(flatCreate, {}, owner, { scope: "actor" }), true);
+    assert.equal("flags.spycraft2.exceptionLog.e1" in flatCreate, false);
+    assert.equal(stripProtectedFlagsOnCreate(flatCreate, {}, owner, { scope: "token" }), true);
+    assert.equal("delta.flags.spycraft2.gearApprovalRequests" in flatCreate, false);
+
+    // Linked token scope reads doc.delta.flags.spycraft2 (empty), not base actor's exceptionLog.
+    const linkedToken = { actorLink: true, actor, delta: { flags: { spycraft2: {} } } };
+    assert.doesNotThrow(() =>
+      guardProtectedFlagsUpdate(linkedToken, { x: 100 }, { recursive: false }, owner, {
+        scope: "token",
+        resolvedActor: actor
+      })
+    );
+  } finally {
+    globalThis.foundry = prevFoundry;
+  }
 });
