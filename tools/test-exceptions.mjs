@@ -21,7 +21,12 @@ import {
   registerExceptionSettings,
   stripProtectedFlagsOnCreate
 } from "../module/exceptions.mjs";
-import { renderExceptionLogHtml, renderExceptionReviewHtml } from "../module/apps/exception-dialog.mjs";
+import {
+  confirmRuleExceptions,
+  openExceptionLogDialog,
+  renderExceptionLogHtml,
+  renderExceptionReviewHtml
+} from "../module/apps/exception-dialog.mjs";
 import { Refusal } from "../module/error-notices.mjs";
 
 function makeSettings(overrides = {}) {
@@ -1142,21 +1147,72 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
     Refusal
   );
 
-  // 4. Non-GM token.update({ actorLink: true }) blocked when delta holds protected records.
+  // 4. Non-GM token.update({ actorLink: true | 1 | "true" }) blocked when delta holds protected records; false allowed.
   const tokenDoc = {
     delta: { flags: { spycraft2: { exceptionLog: { e1: { category: "dice" } } } } },
     actor: emptyActor
   };
+  for (const val of [true, 1, "true"]) {
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(tokenDoc, { actorLink: val }, {}, owner1, {
+          scope: "token",
+          resolvedActor: emptyActor
+        }),
+      Refusal
+    );
+  }
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(tokenDoc, { actorLink: false }, {}, owner1, {
+      scope: "token",
+      resolvedActor: emptyActor
+    })
+  );
+
+  // 5. Batch linked-token updates sharing `options` and reused `options` across actor updates are never skipped.
+  const baseActor = makeActor({ id: "base1", uuid: "Actor.base1" });
+  const linkedT1 = { id: "t1", actorLink: true, actor: baseActor, delta: {} };
+  const linkedT2 = { id: "t2", actorLink: true, actor: baseActor, delta: {} };
+  const sharedBatchOpts = {};
+  guardProtectedFlagsUpdate(linkedT1, { x: 100 }, sharedBatchOpts, owner1, {
+    scope: "token",
+    resolvedActor: baseActor
+  });
   assert.throws(
     () =>
-      guardProtectedFlagsUpdate(tokenDoc, { actorLink: true }, {}, owner1, {
-        scope: "token",
-        resolvedActor: emptyActor
-      }),
+      guardProtectedFlagsUpdate(
+        linkedT2,
+        { "delta.flags.spycraft2.pendingMissionReports.m1": true },
+        sharedBatchOpts,
+        owner1,
+        { scope: "token", resolvedActor: baseActor }
+      ),
+    Refusal
+  );
+  const sharedActorOpts = {};
+  guardProtectedFlagsUpdate(baseActor, { name: "A" }, sharedActorOpts, owner1);
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        baseActor,
+        { "flags.spycraft2.pendingMissionReports.m1": true },
+        sharedActorOpts,
+        owner1
+      ),
     Refusal
   );
 
-  // 5. Non-GM Owner empty state uses "No rule overrides yet." even if unconfirmed rows are passed.
+  // 6. stripProtectedFlagsOnCreate strips protected keys under ==-prefixed ancestors (==flags, ==spycraft2, ==delta).
+  const createData = { flags: { "==spycraft2": { exceptionLog: { e1: { role: "GC" } }, keep: 1 } } };
+  assert.equal(stripProtectedFlagsOnCreate(createData, {}, owner1), true);
+  assert.equal("exceptionLog" in createData.flags["==spycraft2"], false);
+  assert.equal(createData.flags["==spycraft2"].keep, 1);
+
+  const tokenCreate = { "==delta": { "==flags": { "==spycraft2": { pendingMissionReports: { m1: true } } } } };
+  assert.equal(stripProtectedFlagsOnCreate(tokenCreate, {}, owner1, { scope: "token" }), true);
+  assert.equal("pendingMissionReports" in tokenCreate["==delta"]["==flags"]["==spycraft2"], false);
+
+  // 7. Non-GM Owner empty state uses "No rule overrides yet." even if unconfirmed rows are passed.
   const ownerEmptyHtml = renderExceptionLogHtml({
     confirmed: [],
     unconfirmed: [{ actorUuid: "Actor.a1", actorName: "Agent", category: "dice", baselineValue: 3, current: 5 }],
@@ -1166,4 +1222,118 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
   });
   assert.ok(ownerEmptyHtml.includes("No rule overrides yet."));
   assert.ok(!ownerEmptyHtml.includes("No confirmed overrides yet."));
+});
+
+test("confirmRuleExceptions and openExceptionLogDialog enforce permissions, modes, last-seen cursor, and scoped actions", async () => {
+  const prevFoundry = globalThis.foundry;
+  const prevFromUuid = globalThis.fromUuid;
+  let nextWaitResult = "proceed";
+  let nextConfirmResult = true;
+  let savedFile = null;
+  globalThis.foundry = {
+    applications: {
+      api: {
+        DialogV2: {
+          wait: async () => nextWaitResult,
+          confirm: async () => nextConfirmResult
+        }
+      }
+    },
+    utils: {
+      saveDataToFile: (data, type, filename) => {
+        savedFile = { data: JSON.parse(data), type, filename };
+      }
+    }
+  };
+  try {
+    const owner = { id: "u1", name: "Alice", isGM: false };
+    const gm = { id: "gm1", name: "GC", isGM: true };
+    const settings = makeSettings();
+    const ownedActor = {
+      ...makeActor({
+        id: "a1",
+        uuid: "Actor.a1",
+        name: "Agent One",
+        flags: {
+          exceptionLog: { e1: { category: "dice", label: "Action dice", before: 3, after: 5, at: 9999999999999 } }
+        }
+      }),
+      documentName: "Actor",
+      isOwner: true,
+      updated: [],
+      async update(patch) {
+        this.updated.push(patch);
+      }
+    };
+    const otherActor = {
+      ...makeActor({ id: "a2", uuid: "Actor.a2", name: "Agent Two" }),
+      documentName: "Actor",
+      isOwner: false
+    };
+    const itemDoc = { documentName: "Item", uuid: "Item.i1", isOwner: true };
+
+    globalThis.fromUuid = async uuid => {
+      if (uuid === "Actor.a1") return ownedActor;
+      if (uuid === "Actor.a2") return otherActor;
+      if (uuid === "Item.i1") return itemDoc;
+      return null;
+    };
+
+    // Non-owner cannot confirm or view log; non-Actor UUID is also refused.
+    globalThis.game = { settings, user: owner, actors: [ownedActor, otherActor], scenes: [] };
+    assert.deepEqual(
+      await confirmRuleExceptions({
+        actor: otherActor,
+        items: [{ category: "dice", label: "Dice", before: 3, after: 5 }]
+      }),
+      { decision: "cancel" }
+    );
+    await assert.rejects(() => openExceptionLogDialog({ actorUuid: "Actor.a2" }), Refusal);
+    await assert.rejects(() => openExceptionLogDialog({ actorUuid: "Item.i1" }), Refusal);
+
+    // Owned actor discrete & editBatch confirm decisions.
+    nextWaitResult = "proceed";
+    assert.deepEqual(
+      await confirmRuleExceptions({
+        actor: ownedActor,
+        items: [{ category: "dice", label: "Dice", before: 3, after: 5 }]
+      }),
+      { decision: "proceed" }
+    );
+    nextWaitResult = "cancel";
+    assert.deepEqual(
+      await confirmRuleExceptions({
+        actor: ownedActor,
+        mode: "editBatch",
+        items: [{ category: "dice", label: "Dice", before: 3, after: 5 }]
+      }),
+      { decision: "back" }
+    );
+    nextWaitResult = "revert";
+    assert.deepEqual(
+      await confirmRuleExceptions({
+        actor: ownedActor,
+        mode: "editBatch",
+        items: [{ category: "dice", label: "Dice", before: 3, after: 5 }]
+      }),
+      { decision: "revert" }
+    );
+
+    // GM openExceptionLogDialog updates exceptionLogLastSeenAt (including future-skewed at), exports JSON, and prunes.
+    globalThis.game = { settings, user: gm, actors: [ownedActor, otherActor], scenes: [] };
+    nextWaitResult = "export";
+    await openExceptionLogDialog({ actorUuid: "Actor.a1" });
+    assert.equal(settings.get("spycraft2", EXCEPTION_LAST_SEEN_SETTING), 9999999999999);
+    assert.equal(savedFile.filename, "spycraft2-rule-override-log.json");
+    assert.equal(savedFile.data.confirmed.length, 1);
+
+    nextWaitResult = "prune";
+    nextConfirmResult = true;
+    await openExceptionLogDialog({ actorUuid: "Actor.a1" });
+    assert.equal(ownedActor.updated.length, 1);
+    assert.equal(Object.keys(ownedActor.updated[0])[0], "flags.spycraft2.exceptionLog.-=e1");
+  } finally {
+    globalThis.foundry = prevFoundry;
+    globalThis.fromUuid = prevFromUuid;
+  }
 });

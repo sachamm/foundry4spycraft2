@@ -210,7 +210,9 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
   let targetActor = null;
   if (!isGM) {
     targetActor = targetUuid ? await globalThis.fromUuid?.(targetUuid) : null;
-    if (!targetActor?.isOwner) throw new Refusal(loc`Only the GC or an owned agent's player can view this log.`);
+    if (targetActor?.documentName !== "Actor" || !targetActor?.isOwner) {
+      throw new Refusal(loc`Only the GC or an owned agent's player can view this log.`);
+    }
     targetUuid = targetActor.uuid;
   }
 
@@ -220,7 +222,11 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
     : { confirmed: actorExceptionLog(targetActor), unconfirmed: [] };
 
   if (isGM) {
-    const maxAt = Math.max(Date.now(), ...confirmed.map(r => Number(r.at) || 0));
+    let maxAt = Date.now();
+    for (const row of confirmed) {
+      const ts = Number(row.at) || 0;
+      if (ts > maxAt) maxAt = ts;
+    }
     await globalThis.game?.settings?.set?.("spycraft2", EXCEPTION_LAST_SEEN_SETTING, maxAt);
   }
 
@@ -262,6 +268,12 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
         const nextReview = frag.querySelector(".sc2-exception-review");
         const curReview = container.querySelector(".sc2-exception-review");
         if (nextReview && curReview) curReview.replaceWith(nextReview);
+        const pruneBtn = root.querySelector('button[data-action="prune"]');
+        if (pruneBtn) {
+          const visibleConfirmed =
+            filterCurrent && targetUuid ? confirmed.filter(r => r.actorUuid === targetUuid) : confirmed;
+          pruneBtn.disabled = visibleConfirmed.length === 0;
+        }
       });
     }
   });

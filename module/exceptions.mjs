@@ -463,16 +463,16 @@ export function stripProtectedFlagsOnCreate(
       const segs = rawK.split(".");
       const nextParts = [...prefixParts, ...segs];
       if (nextParts.length > rootParts.length) {
-        const matchesRoot = rootParts.every((p, idx) => nextParts[idx] === p);
+        const matchesRoot = rootParts.every((p, idx) => cleanSeg(nextParts[idx]) === p);
         const targetKey = nextParts[rootParts.length];
-        const cleanKey = targetKey?.startsWith("-=") || targetKey?.startsWith("==") ? targetKey.slice(2) : targetKey;
+        const cleanKey = cleanSeg(targetKey);
         if (matchesRoot && PROTECTED_FLAG_KEYS.includes(cleanKey)) {
           delete obj[rawK];
           stripped = true;
           continue;
         }
       }
-      if (nextParts.length <= rootParts.length && nextParts.every((p, idx) => p === rootParts[idx])) {
+      if (nextParts.length <= rootParts.length && nextParts.every((p, idx) => cleanSeg(p) === rootParts[idx])) {
         if (v && typeof v === "object") walk(v, nextParts);
       }
     }
@@ -531,8 +531,20 @@ export function guardProtectedFlagsUpdate(
 ) {
   if (!changed || typeof changed !== "object") return changed;
   const opKey = options && typeof options === "object" ? options : null;
-  const actorKey = resolvedActor && typeof resolvedActor === "object" ? resolvedActor : targetDoc;
-  if (opKey && actorKey && guardedUpdateOps.get(opKey)?.has(actorKey)) return changed;
+  const actorKey =
+    scope === "token" && targetDoc?.actorLink === true
+      ? targetDoc
+      : resolvedActor && typeof resolvedActor === "object"
+        ? resolvedActor
+        : targetDoc;
+  const prevGuard = opKey && actorKey ? guardedUpdateOps.get(opKey)?.get(actorKey) : null;
+  if (
+    prevGuard &&
+    prevGuard.scope !== scope &&
+    (prevGuard.changed === changed || (prevGuard.scope === "token" && prevGuard.changed?.delta === changed))
+  ) {
+    return changed;
+  }
   const isGM = !!user?.isGM;
   const rootPrefix = scope === "token" ? "delta.flags.spycraft2" : "flags.spycraft2";
   const flagsParent = scope === "token" ? "delta.flags" : "flags";
@@ -562,7 +574,12 @@ export function guardProtectedFlagsUpdate(
     }
     if (scope === "token" && hasAnyProtected) {
       const linkHit = findSubmittedField(changed, "actorLink");
-      if (linkHit.found && (linkHit.value === true || linkHit.usedOperator)) {
+      const isTruthyLink =
+        linkHit.usedOperator ||
+        (typeof linkHit.value === "string"
+          ? !["", "false", "0"].includes(linkHit.value.trim().toLowerCase())
+          : Boolean(linkHit.value));
+      if (linkHit.found && isTruthyLink) {
         throw new Refusal(loc`Unlinked tokens with rule-override records cannot be linked by a player.`);
       }
     }
@@ -817,10 +834,10 @@ export function guardProtectedFlagsUpdate(
   if (opKey && actorKey) {
     let seen = guardedUpdateOps.get(opKey);
     if (!seen) {
-      seen = new WeakSet();
+      seen = new WeakMap();
       guardedUpdateOps.set(opKey, seen);
     }
-    seen.add(actorKey);
+    seen.set(actorKey, { scope, changed });
   }
   return changed;
 }
