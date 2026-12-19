@@ -1499,6 +1499,35 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
       resolvedActor: emptyActor
     })
   );
+
+  // 18. Non-plain objects (Date/Set/RegExp) cannot bypass tamper guards or tracked-field ancestor checks, and Set/Date equality is value-based.
+  assert.throws(() => guardProtectedFlagsUpdate(emptyActor, { "flags.spycraft2": new Date() }, {}, owner1), Refusal);
+  assert.throws(
+    () => guardProtectedFlagsUpdate(emptyActor, { "flags.spycraft2.exceptionLog": new Date() }, {}, owner1),
+    Refusal
+  );
+  assert.throws(
+    () => guardProtectedFlagsUpdate(divergedActor, { "system.actionDice": new Date() }, {}, owner1),
+    Refusal
+  );
+  const kSet = encodeFieldKey("system.traits");
+  const setActor = makeActor({
+    system: { traits: new Set(["a", "b"]) },
+    flags: {
+      pendingExceptionBaseline: {
+        [kSet]: {
+          fieldPath: "system.traits",
+          baselineValue: new Set(["a"]),
+          category: "override",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  assert.equal(actorPendingBaselines(setActor).length, 1);
 });
 
 test("confirmRuleExceptions and openExceptionLogDialog enforce permissions, modes, last-seen cursor, and scoped actions", async () => {

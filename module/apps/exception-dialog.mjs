@@ -238,6 +238,7 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
       if (ts > maxAt) maxAt = ts;
     }
     await globalThis.game?.settings?.set?.("spycraft2", EXCEPTION_LAST_SEEN_SETTING, maxAt);
+    globalThis.game?.spycraft2?.gc?.console?.render?.(false);
   }
 
   const buttons = isGM
@@ -320,6 +321,7 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
           await doc.update(patch);
         }
       }
+      globalThis.game?.spycraft2?.gc?.console?.render?.(false);
     }
   }
   return choice;

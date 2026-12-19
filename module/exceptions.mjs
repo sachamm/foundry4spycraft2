@@ -199,12 +199,11 @@ const getAtPath = (object, path) => {
   return current;
 };
 
-const isPlainObject = value =>
-  Boolean(value) &&
-  typeof value === "object" &&
-  !Array.isArray(value) &&
-  !isForcedDeletion(value) &&
-  !isForcedReplacement(value);
+const isPlainObject = value => {
+  if (!value || typeof value !== "object") return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
 
 const hasOwnKeyOrPrefix = (object, prefix) => {
   if (!object || typeof object !== "object") return false;
@@ -390,11 +389,27 @@ function collectMapMutations(changed, mapPath) {
 function valuesEqual(a, b) {
   if (Object.is(a, b)) return true;
   if (a == null || b == null || typeof a !== "object" || typeof b !== "object") return false;
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    for (const item of a) if (!b.has(item)) return false;
+    return true;
+  }
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    for (const [k, v] of a.entries()) if (!b.has(k) || !valuesEqual(v, b.get(k))) return false;
+    return true;
+  }
+  if (a instanceof RegExp || b instanceof RegExp) {
+    return a instanceof RegExp && b instanceof RegExp && a.source === b.source && a.flags === b.flags;
+  }
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
     return a.every((v, i) => valuesEqual(v, b[i]));
   }
-  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
