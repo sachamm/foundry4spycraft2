@@ -1814,7 +1814,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
     const hasPlayerOwner = [...(globalThis.game?.users ?? [])].some(
-      u => u && !u.isGM && (actor.ownership?.[u.id] ?? 0) >= 3
+      u => u && !u.isGM && u.id !== globalThis.game?.user?.id && (actor.ownership?.[u.id] ?? 0) >= 3
     );
     Object.assign(context, {
       actor,

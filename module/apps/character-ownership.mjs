@@ -398,6 +398,13 @@ export function installCharacterOwnership() {
     user.update({ character: actor.id }).catch(error => console.debug(error));
   });
   Hooks.on("updateActor", announceNewOwnership);
+  Hooks.on("deleteActor", actor => {
+    const key = actor?.uuid ?? actor?.id;
+    if (!key) return;
+    announcedOwnershipIds.delete(key);
+    const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
+    findChatLog(globalThis.document)?.querySelector?.(`[data-sc2-owned-notice="${escKey}"]`)?.remove?.();
+  });
   Hooks.on("updateActor", (actor, changed) => {
     // A GC lowering ownership by hand is not second-guessed; only a new name can identify a new player.
     if (Object.hasOwn(changed, "name")) queueOwnershipReview([actor]);

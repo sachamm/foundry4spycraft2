@@ -9,6 +9,12 @@ const esc = value =>
 
 const formatFieldValue = value => (value === undefined || value === null || value === "" ? "—" : String(value));
 
+function valuesMatch(attempted, saved) {
+  if (Object.is(attempted, saved)) return true;
+  if (typeof attempted === "boolean") return Boolean(saved) === attempted;
+  return String(attempted ?? "") === String(saved ?? "");
+}
+
 function readDocPath(doc, path) {
   if (!doc || !path) return undefined;
   const source = doc._source ?? doc;
@@ -181,16 +187,22 @@ export const SaveFeedback = Base =>
     dismissSaveFailures(fieldName = null) {
       if (!this._unresolvedFailures) return;
       const names = fieldName ? [fieldName] : [...this._unresolvedFailures.keys()];
+      if (!fieldName) this._dirtyProse = false;
       const root = this.element;
       for (const name of names) {
         this._unresolvedFailures.delete(name);
         this._dirtyFields?.delete(name);
-        if (this.document && root?.querySelector) {
+        if (this.document && root?.querySelectorAll) {
           const escName = globalThis.CSS?.escape ? globalThis.CSS.escape(name) : name;
-          const control = root.querySelector(`[name="${escName}"]`);
-          if (control) {
-            const saved = readDocPath(this.document, name);
-            if (control.type === "checkbox") {
+          const controls = [...root.querySelectorAll(`[name="${escName}"]`)];
+          const saved = readDocPath(this.document, name);
+          for (const control of controls) {
+            if (control.tagName === "PROSE-MIRROR") this._dirtyProse = false;
+            if (control.type === "radio") {
+              const matched = String(control.value) === String(saved ?? "");
+              control.checked = matched;
+              control.defaultChecked = matched;
+            } else if (control.type === "checkbox") {
               control.checked = Boolean(saved);
               control.defaultChecked = Boolean(saved);
             } else {
@@ -305,9 +317,11 @@ export const SaveFeedback = Base =>
       try {
         const result = await super._processSubmitData(...args);
         this._savedRevision = Math.max(this._savedRevision ?? -1, revision);
-        // A later successful save clears a field's failure if it is a newer revision or the document holds the value.
+        // Only mark a dirty field as saved when no document exists or the document actually holds that value.
         this._savedFieldRevisions ??= new Map();
         for (const entry of touched) {
+          const persisted = !this.document || valuesMatch(entry.attempted, readDocPath(this.document, entry.name));
+          if (!persisted) continue;
           this._savedFieldRevisions.set(
             entry.name,
             Math.max(this._savedFieldRevisions.get(entry.name) ?? -1, entry.revision)
@@ -315,22 +329,13 @@ export const SaveFeedback = Base =>
           if (this._dirtyFields?.get(entry.name)?.revision <= revision) {
             this._dirtyFields.delete(entry.name);
           }
-          const existingFailure = this._unresolvedFailures?.get(entry.name);
-          if (!existingFailure) continue;
-          if (!this.document || entry.revision > (existingFailure.revision ?? -1)) {
-            this._unresolvedFailures.delete(entry.name);
-          } else {
-            const saved = readDocPath(this.document, entry.name);
-            if (Object.is(entry.attempted, saved) || String(entry.attempted ?? "") === String(saved ?? "")) {
-              this._unresolvedFailures.delete(entry.name);
-            }
-          }
+          this._unresolvedFailures?.delete(entry.name);
         }
         // Reconcile any remaining unresolved failures against the saved document (handles full-form retry submits).
         if (this.document && this._unresolvedFailures?.size) {
           for (const [name, failure] of this._unresolvedFailures.entries()) {
             const saved = readDocPath(this.document, name);
-            if (Object.is(failure.attempted, saved) || String(failure.attempted ?? "") === String(saved ?? "")) {
+            if (valuesMatch(failure.attempted, saved)) {
               this._unresolvedFailures.delete(name);
             } else {
               failure.saved = saved;
@@ -352,7 +357,7 @@ export const SaveFeedback = Base =>
             if ((this._savedFieldRevisions?.get(entry.name) ?? -1) >= entry.revision) continue;
             if ((this._unresolvedFailures.get(entry.name)?.revision ?? -1) > entry.revision) continue;
             const saved = readDocPath(this.document, entry.name);
-            if (!Object.is(entry.attempted, saved) && String(entry.attempted ?? "") !== String(saved ?? "")) {
+            if (!valuesMatch(entry.attempted, saved)) {
               this._unresolvedFailures.set(entry.name, {
                 name: entry.name,
                 label: entry.label,

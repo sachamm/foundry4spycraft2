@@ -538,6 +538,7 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   f2.value = "Renamed";
   f2.dispatch("input");
   nextFail = false;
+  sheet.document._source.name = "Renamed";
   await sheet._processSubmitData();
   assert.equal(sheet._unresolvedFailures.has("system.codename"), true);
   assert.equal(sheet._saveState, "error");
@@ -633,4 +634,28 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   oooSheet._saveState = "dirty";
   oooSheet._onRender();
   assert.equal(oooSheet._dirtyFields.size, 0);
+
+  // Overlapping Save 2 (Field B) resolving without persisting Field A must NOT poison _savedFieldRevisions for Field A.
+  const oooFieldB = doc.createElement("input");
+  oooFieldB.setAttribute("name", "name");
+  oooFieldB.value = "Agent";
+  oooFieldB.defaultValue = "Agent";
+  oooRoot.append(oooFieldB);
+  oooSheet.document._source.name = "Agent";
+  oooField.value = "UnpersistedA";
+  oooField.dispatch("input");
+  const pA = oooSheet._processSubmitData().catch(() => {});
+  const saveA = pendingSaves.shift();
+  oooFieldB.value = "PersistedB";
+  oooFieldB.dispatch("input");
+  const pB = oooSheet._processSubmitData();
+  const saveB = pendingSaves.shift();
+  // Save B persists ONLY name ("PersistedB"), NOT system.codename.
+  oooSheet.document._source.name = "PersistedB";
+  saveB.resolve();
+  await pB;
+  saveA.reject(new Error("Field A rejected"));
+  await pA;
+  assert.equal(oooSheet._unresolvedFailures.has("system.codename"), true);
+  assert.equal(oooSheet._saveState, "error");
 });
