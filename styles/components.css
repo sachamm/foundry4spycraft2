@@ -1324,7 +1324,7 @@
   margin-bottom: var(--sc2-space-2);
 }
 @container (max-width: 720px) {
-  .spycraft2.sheet.agent.edit-mode .sheet-rail .sc2-next-setup {
+  .spycraft2.sheet.agent.edit-mode:has(.sc2-compact-setup-cue) .sheet-rail .sc2-next-setup {
     display: none;
   }
   .spycraft2.sheet.agent.edit-mode .sc2-compact-setup-cue {
