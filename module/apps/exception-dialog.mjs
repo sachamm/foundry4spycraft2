@@ -182,7 +182,9 @@ export function renderExceptionLogHtml({
         <h4>${esc(loc`Confirmed overrides`)} (${filteredConfirmed.length})</h4>
         <ul class="sc2-exception-list">${renderLogRows(filteredConfirmed, nameOf)}</ul>
       </section>`
-    : `<p class="sc2-exception-empty">${esc(loc`No rule overrides yet.`)}</p>`;
+    : `<p class="sc2-exception-empty">${esc(
+        filteredUnconfirmed.length ? loc`No confirmed overrides yet.` : loc`No rule overrides yet.`
+      )}</p>`;
 
   return `<div class="sc2-exception-log">
     ${filterBar}

@@ -217,25 +217,34 @@ const isForcedReplacement = value => {
   return Boolean(Op && value instanceof Op);
 };
 
+const cleanSeg = seg => (seg.startsWith("-=") || seg.startsWith("==") ? seg.slice(2) : seg);
+
 const hasOperator = (object, parentPath, key) => {
   if (!object || typeof object !== "object") return false;
   const targetParts = [...(parentPath ? parentPath.split(".") : []), key];
+  const targetLast = targetParts.at(-1);
   const walk = (obj, prefixParts) => {
     if (!obj || typeof obj !== "object") return false;
     for (const [rawK, v] of Object.entries(obj)) {
       const segs = rawK.split(".");
       const nextParts = [...prefixParts, ...segs];
-      if (nextParts.length === targetParts.length) {
-        const prefixMatch = nextParts.slice(0, -1).every((p, idx) => p === targetParts[idx]);
-        const last = nextParts.at(-1);
-        const targetLast = targetParts.at(-1);
+      if (nextParts.length >= targetParts.length) {
+        const prefixMatch = targetParts.slice(0, -1).every((p, idx) => cleanSeg(nextParts[idx]) === p);
+        const atTarget = nextParts[targetParts.length - 1];
         if (prefixMatch) {
-          if (last === `-=${targetLast}` || last === `==${targetLast}`) return true;
-          if (last === targetLast && v !== undefined && !isPlainObject(v)) return true;
+          if (atTarget === `-=${targetLast}` || atTarget === `==${targetLast}`) return true;
+          if (
+            nextParts.length === targetParts.length &&
+            atTarget === targetLast &&
+            v !== undefined &&
+            !isPlainObject(v)
+          ) {
+            return true;
+          }
         }
       }
-      if (nextParts.length <= targetParts.length && isPlainObject(v)) {
-        const ancestorMatch = nextParts.every((p, idx) => p === targetParts[idx]);
+      if (nextParts.length < targetParts.length && isPlainObject(v)) {
+        const ancestorMatch = nextParts.every((p, idx) => cleanSeg(p) === targetParts[idx]);
         if (ancestorMatch && walk(v, nextParts)) return true;
       }
     }
@@ -243,6 +252,55 @@ const hasOperator = (object, parentPath, key) => {
   };
   return walk(object, []);
 };
+
+/** Recursively detect any `==`/`-=` key or `ForcedReplacement`/`ForcedDeletion` operator inside a value. */
+function hasNestedOperator(value) {
+  if (isForcedDeletion(value) || isForcedReplacement(value)) return true;
+  if (!value || typeof value !== "object") return false;
+  for (const [k, v] of Object.entries(value)) {
+    if (k.startsWith("==") || k.startsWith("-=")) return true;
+    if (hasNestedOperator(v)) return true;
+  }
+  return false;
+}
+
+/**
+ * Find whether `changed` mutates `targetPath`, even when `==`/`-=` or `ForcedReplacement`/`ForcedDeletion`
+ * appears on the target leaf or any ancestor segment.
+ */
+function findSubmittedField(changed, targetPath) {
+  const targetParts = String(targetPath).split(".");
+  let found = false;
+  let value = undefined;
+  let usedOperator = false;
+  const walk = (obj, prefixParts, sawOp) => {
+    if (!obj || typeof obj !== "object") return;
+    for (const [rawK, v] of Object.entries(obj)) {
+      const segs = rawK.split(".");
+      const nextParts = [...prefixParts, ...segs];
+      const segOp =
+        segs.some(s => s.startsWith("==") || s.startsWith("-=")) || isForcedDeletion(v) || isForcedReplacement(v);
+      const unwrapped = isForcedReplacement(v) ? v.value : v;
+      if (nextParts.length === targetParts.length && targetParts.every((p, i) => cleanSeg(nextParts[i]) === p)) {
+        found = true;
+        value = isForcedDeletion(v) ? undefined : unwrapped;
+        if (sawOp || segOp) usedOperator = true;
+        continue;
+      }
+      if (nextParts.length < targetParts.length && nextParts.every((p, i) => cleanSeg(p) === targetParts[i])) {
+        if (unwrapped && typeof unwrapped === "object") {
+          walk(unwrapped, nextParts, sawOp || segOp);
+        } else if (sawOp || segOp || unwrapped === null) {
+          found = true;
+          value = undefined;
+          usedOperator = true;
+        }
+      }
+    }
+  };
+  walk(changed, [], false);
+  return { found, value, usedOperator };
+}
 
 /** Recursively check whether a mutation value contains nested `==` / `ForcedReplacement` or a normalized `status === "denied"`. */
 function inspectNestedValue(value) {
@@ -524,7 +582,7 @@ export function guardProtectedFlagsUpdate(
       if (Object.hasOwn(existingLog, key)) {
         throw new Refusal(loc`Existing rule-override log entries cannot be modified.`);
       }
-      if (!isPlainObject(value)) {
+      if (!isPlainObject(value) || hasNestedOperator(value)) {
         throw new Refusal(loc`Rule-override log entries must be structured records.`);
       }
       // Stamp verified actor and active user on fresh non-GM entries.
@@ -571,9 +629,12 @@ export function guardProtectedFlagsUpdate(
         throw new Refusal(loc`Pending rule-override baselines cannot be replaced.`);
       }
       if (!deleting) {
+        if (!isPlainObject(value) || hasNestedOperator(value)) {
+          throw new Refusal(loc`Pending rule-override baselines must be plain records.`);
+        }
         if (!prev) {
           // New baseline entry: stamp verified author and pre-update baselineValue from resolvedActor.
-          const fieldPath = value?.fieldPath;
+          const fieldPath = value.fieldPath;
           if (!fieldPath || typeof fieldPath !== "string") {
             throw new Refusal(loc`Pending rule-override baselines require a field path.`);
           }
@@ -596,6 +657,8 @@ export function guardProtectedFlagsUpdate(
           writeStampedEntry(changed, basePath, key, {
             ...value,
             fieldPath: prev.fieldPath,
+            category: prev.category,
+            label: prev.label,
             baselineValue: preVal,
             userId: user.id,
             userName: user.name ?? "",
@@ -645,8 +708,12 @@ export function guardProtectedFlagsUpdate(
     if (!entry?.fieldPath) continue;
     // Skip if already explicitly deleted or replaced above.
     if (baseMutations.has(key) || baseMutations.has(`-=${key}`)) continue;
-    const submittedVal = getAtPath(changed, `${fieldPrefix}${entry.fieldPath}`);
-    if (submittedVal === undefined) continue;
+    const hit = findSubmittedField(changed, `${fieldPrefix}${entry.fieldPath}`);
+    if (!hit.found) continue;
+    if (!isGM && hit.usedOperator) {
+      throw new Refusal(loc`Tracked rule-override fields cannot be replaced with update operators.`);
+    }
+    const submittedVal = hit.value;
     const preVal = getAtPath(resolvedActor, entry.fieldPath);
 
     if (isEditBatch) {
@@ -735,7 +802,7 @@ export function actorExceptionLog(actor) {
   const map = deltaScopedFlags(actor).exceptionLog ?? {};
   return Object.entries(map)
     .filter(([, row]) => row && typeof row === "object")
-    .map(([entryId, row]) => ({ entryId, ...row, actorUuid: row.actorUuid || actor?.uuid || "" }))
+    .map(([entryId, row]) => ({ entryId, ...row, actorUuid: actor?.uuid || row.actorUuid || "" }))
     .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
 }
 

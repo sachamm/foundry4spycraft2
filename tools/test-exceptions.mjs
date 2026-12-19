@@ -807,3 +807,112 @@ test("mixed dot-key creation strip, ancestor ==flags bypasses, colliding branche
     globalThis.foundry = prevFoundry;
   }
 });
+
+test("dotted ancestor ==/-= operators, nested ==role spoofing, and operator-prefixed tracked fields are blocked", () => {
+  const settings = makeSettings();
+  globalThis.game = { settings };
+  registerExceptionSettings(settings);
+  const owner = { id: "u1", name: "Alice", isGM: false };
+  const emptyActor = makeActor({ flags: {} });
+
+  // 1. Dotted == / -= operator keys on ancestors or protected maps across actor and token scopes.
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        { "==flags.spycraft2": { exceptionLog: { e1: { role: "GC" } } } },
+        {},
+        owner
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        { "flags.==spycraft2.pendingMissionReports": { m1: { status: "settled" } } },
+        {},
+        owner
+      ),
+    Refusal
+  );
+  assert.throws(
+    () => guardProtectedFlagsUpdate(emptyActor, { "flags.spycraft2.==exceptionLog.e1": { role: "GC" } }, {}, owner),
+    Refusal
+  );
+  assert.throws(
+    () => guardProtectedFlagsUpdate(emptyActor, { "flags.spycraft2.-=exceptionLog.x": 1 }, {}, owner),
+    Refusal
+  );
+  assert.throws(() => guardProtectedFlagsUpdate(emptyActor, { "-=flags.x": 1 }, {}, owner), Refusal);
+  const unlinkedToken = { actor: emptyActor, delta: { flags: { spycraft2: {} } } };
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(unlinkedToken, { "-=delta.x": 1 }, {}, owner, {
+        scope: "token",
+        resolvedActor: emptyActor
+      }),
+    Refusal
+  );
+
+  // 2. Nested ==role / ==baselineValue inside stamped entries are rejected.
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        { "flags.spycraft2.exceptionLog.e2": { category: "dice", role: "x", "==role": "GC", "==userId": "gm" } },
+        {},
+        owner
+      ),
+    Refusal
+  );
+  const key = encodeFieldKey("system.actionDice.value");
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.${key}`]: {
+            fieldPath: "system.actionDice.value",
+            baselineValue: 0,
+            "==baselineValue": 999,
+            category: "dice"
+          }
+        },
+        {},
+        owner
+      ),
+    Refusal
+  );
+
+  // 3. Operator-prefixed mutation on a tracked field cannot silently bypass automatic flush.
+  const trackedActor = makeActor({
+    system: { actionDice: { value: 5 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [key]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  assert.throws(() => guardProtectedFlagsUpdate(trackedActor, { "system.actionDice.==value": 3 }, {}, owner), Refusal);
+  assert.throws(
+    () => guardProtectedFlagsUpdate(trackedActor, { "system.==actionDice": { value: 3 } }, {}, owner),
+    Refusal
+  );
+
+  // 4. actorExceptionLog prefers owning actor's current uuid over stale row.actorUuid.
+  const staleUuidActor = makeActor({
+    id: "a9",
+    uuid: "Actor.a9",
+    flags: { exceptionLog: { e1: { actorUuid: "Actor.old", category: "dice", at: 50 } } }
+  });
+  assert.equal(actorExceptionLog(staleUuidActor)[0].actorUuid, "Actor.a9");
+});
