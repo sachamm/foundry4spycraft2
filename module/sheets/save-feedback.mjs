@@ -142,17 +142,17 @@ export const SaveFeedback = Base =>
       return super._onClose?.(options);
     }
 
-    /** Jump to a failed field across tabs, opening enclosing `<details>` before focusing it. */
-    focusFailedField(fieldName) {
-      const root = this.element;
-      if (!root?.querySelector || !fieldName) return false;
+    /** Jump to a failed field across tabs/modes, opening enclosing `<details>` before focusing it. */
+    async focusFailedField(fieldName) {
+      if (!fieldName) return false;
       const selector = `[name="${globalThis.CSS?.escape ? globalThis.CSS.escape(fieldName) : fieldName}"]`;
-      const field = root.querySelector(selector);
-      if (!field) return false;
-      if (!this._editMode && field.closest?.(".edit-only")) {
+      let field = this.element?.querySelector?.(selector) ?? null;
+      if (this._editMode === false && (!field || field.closest?.(".edit-only"))) {
         this._editMode = true;
-        this.render?.();
+        await this.render?.();
+        field = this.element?.querySelector?.(selector) ?? null;
       }
+      if (!field) return false;
       const tabSection = field.closest?.("section.tab[data-tab]");
       const tabName = tabSection?.dataset?.tab;
       if (tabName && typeof this.changeTab === "function") {
@@ -195,7 +195,7 @@ export const SaveFeedback = Base =>
       }
       if (!this._pendingSaves && this._unresolvedFailures.size === 0) {
         this._failedRevision = -1;
-        this._saveState = "saved";
+        this._saveState = (this._dirtyFields?.size ?? 0) > 0 ? "dirty" : "saved";
       }
       show(this);
     }
@@ -204,10 +204,11 @@ export const SaveFeedback = Base =>
     async openSaveFailureReview() {
       const entries = [...(this._unresolvedFailures?.values?.() ?? [])];
       if (!entries.length) return null;
-      if (this._reviewDialog) {
-        this._reviewDialog.bringToFront?.();
+      if (this._reviewDialog || this._reviewDialogOpening) {
+        this._reviewDialog?.bringToFront?.();
         return null;
       }
+      this._reviewDialogOpening = true;
       const priorFocus = globalThis.document?.activeElement;
       const rows = entries
         .map(
@@ -250,7 +251,7 @@ export const SaveFeedback = Base =>
                 const name = btn.dataset.goField;
                 jumped = true;
                 await dialog?.close?.();
-                this.focusFailedField(name);
+                await this.focusFailedField(name);
               });
             });
             el?.querySelectorAll?.("[data-keep-field]").forEach(btn => {
@@ -265,6 +266,7 @@ export const SaveFeedback = Base =>
         });
       } finally {
         this._reviewDialog = null;
+        this._reviewDialogOpening = false;
       }
 
       if (choice === "dismiss") this.dismissSaveFailures();
@@ -305,6 +307,17 @@ export const SaveFeedback = Base =>
             const saved = readDocPath(this.document, entry.name);
             if (Object.is(entry.attempted, saved) || String(entry.attempted ?? "") === String(saved ?? "")) {
               this._unresolvedFailures.delete(entry.name);
+            }
+          }
+        }
+        // Reconcile any remaining unresolved failures against the saved document (handles full-form retry submits).
+        if (this.document && this._unresolvedFailures?.size) {
+          for (const [name, failure] of this._unresolvedFailures.entries()) {
+            const saved = readDocPath(this.document, name);
+            if (Object.is(failure.attempted, saved) || String(failure.attempted ?? "") === String(saved ?? "")) {
+              this._unresolvedFailures.delete(name);
+            } else {
+              failure.saved = saved;
             }
           }
         }

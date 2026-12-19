@@ -431,8 +431,8 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
   const patch1 = buildStartingPlanPatch(editedLevel1, templateDoc);
   assert.deepEqual(patch1.deleteItemIds, ["oldClass"]);
   assert.equal(patch1.updateData["system.startingIntelligenceModifier"], null);
-  assert.ok("system.proficiencies.-=rifle" in patch1.updateData);
-  assert.ok("system.focuses.-=athletics" in patch1.updateData);
+  assert.ok("-=rifle" in patch1.updateData["system.proficiencies"]);
+  assert.ok("-=athletics" in patch1.updateData["system.focuses"]);
 
   // TOCTOU: if actor advances to level 2 while confirmation dialog is open, applyStartingPlan re-validates and refuses.
   await assert.rejects(
@@ -509,4 +509,33 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   assert.equal(sheet._saveState, "saved");
   assert.equal(f1.value, "Old");
   assert.equal(root.querySelector(".sc2-save-review-btn"), null);
+
+  // Full-form retry save that succeeds reconciles a previously failed field automatically.
+  f1.value = "RetryVal";
+  f1.dispatch("input");
+  nextFail = true;
+  await assert.rejects(() => sheet._processSubmitData());
+  assert.equal(sheet._unresolvedFailures.has("system.codename"), true);
+  // Simulate full-form submit persisting f1 when another field triggers save.
+  sheet.document._source.system.codename = "RetryVal";
+  nextFail = false;
+  await sheet._processSubmitData();
+  assert.equal(sheet._unresolvedFailures.size, 0);
+  assert.equal(sheet._saveState, "saved");
+
+  // focusFailedField switches from Play to Edit mode, awaits render, and opens enclosing <details>.
+  const details = doc.createElement("details");
+  details.open = false;
+  const hiddenField = doc.createElement("input");
+  hiddenField.className = "edit-only";
+  hiddenField.setAttribute("name", "system.misc.defense");
+  details.append(hiddenField);
+  sheet._editMode = false;
+  sheet.render = async () => {
+    root.append(details);
+  };
+  assert.equal(await sheet.focusFailedField("system.misc.defense"), true);
+  assert.equal(sheet._editMode, true);
+  assert.equal(details.open, true);
+  assert.equal(hiddenField.focused, true);
 });

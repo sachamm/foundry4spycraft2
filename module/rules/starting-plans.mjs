@@ -101,7 +101,7 @@ export function buildStartingPlanPatch(actor, templateDoc) {
 
   const deleteItemIds = [...(actor.items ?? [])].filter(item => BUILD_ITEM_TYPES.has(item.type)).map(item => item.id);
 
-  const tplSys = templateDoc.system ?? {};
+  const tplSys = templateDoc.system?._source ?? templateDoc.system ?? {};
   const abilitiesPatch = {};
   for (const key of ABILITY_KEYS) {
     const base = Number(tplSys.abilities?.[key]?.base ?? DEFAULT_ABILITY_BASE);
@@ -121,23 +121,21 @@ export function buildStartingPlanPatch(actor, templateDoc) {
   const nextFocuses = plain(tplSys.focuses ?? {});
   const existingProfs = actor.system?._source?.proficiencies ?? actor.system?.proficiencies ?? {};
   const existingFocuses = actor.system?._source?.focuses ?? actor.system?.focuses ?? {};
-  const staleDeletions = {};
   for (const key of Object.keys(existingProfs)) {
     if (!Object.hasOwn(nextProfs, key)) {
-      const [dk, dv] = deletionEntry(`system.proficiencies.${key}`);
-      staleDeletions[dk] = dv;
+      const [dk, dv] = deletionEntry(key);
+      nextProfs[dk] = dv;
     }
   }
   for (const key of Object.keys(existingFocuses)) {
     if (!Object.hasOwn(nextFocuses, key)) {
-      const [dk, dv] = deletionEntry(`system.focuses.${key}`);
-      staleDeletions[dk] = dv;
+      const [dk, dv] = deletionEntry(key);
+      nextFocuses[dk] = dv;
     }
   }
 
   const updateData = {
     ...abilitiesPatch,
-    ...staleDeletions,
     "system.progression": [firstEntry],
     "system.proficiencies": nextProfs,
     "system.skillFortes": plain(tplSys.skillFortes ?? []),

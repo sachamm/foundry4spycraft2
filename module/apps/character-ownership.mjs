@@ -232,7 +232,7 @@ export function handlePlayerReady({
     openSheet(owned[0]);
     return "opened";
   }
-  openChooser({ actors });
+  Promise.resolve(openChooser({ actors })).catch(() => null);
   return "chooser";
 }
 
@@ -438,7 +438,7 @@ export function actorDirectoryHelp(html, user = game.user, actors = game.actors)
       const tag = doc.createElement("span");
       tag.className = "spycraft2 sc2-your-agent";
       tag.textContent = loc`Your agent`;
-      (row.querySelector?.(".entry-name, .document-name") ?? row).append(tag);
+      row.append(tag);
     }
   }
   // Drawn again on every directory render, so a line that no longer applies (a first agent now exists) goes away.

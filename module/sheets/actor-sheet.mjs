@@ -718,11 +718,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       async applyStartingPlan(_event, target) {
         const planId = target?.dataset?.planId;
-        if (!planId) return null;
-        const pack = globalThis.game?.packs?.get?.("spycraft2.sample-agents");
-        const doc = pack?.getDocument ? await pack.getDocument(planId) : null;
-        if (!doc) return refuse(loc`That starting plan is unavailable.`);
+        if (!planId || !this.isEditable || this._applyingStartingPlan) return null;
+        this._applyingStartingPlan = true;
         try {
+          const pack = globalThis.game?.packs?.get?.("spycraft2.sample-agents");
+          const doc = pack?.getDocument ? await pack.getDocument(planId) : null;
+          if (!doc) return refuse(loc`That starting plan is unavailable.`);
           const res = await applyStartingPlan(this.actor, doc, {
             confirm: preview =>
               systemDialog.confirm({
@@ -735,6 +736,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         } catch (err) {
           if (err instanceof Refusal) return refuse(err.message);
           throw err;
+        } finally {
+          this._applyingStartingPlan = false;
         }
       },
       async restoreFieldOverride(_event, target) {
