@@ -54,7 +54,12 @@ const messages = hasTrackedFailures => ({
 
 function show(sheet) {
   const root = sheet.element;
-  if (!root?.querySelector || !sheet.isEditable) return;
+  if (!root?.querySelector) return;
+  if (!sheet.isEditable) {
+    root.querySelector(".sc2-save-status")?.remove();
+    root.querySelector(".sc2-save-review-btn")?.remove();
+    return;
+  }
   const header = root.querySelector(".window-header");
   if (!header) return;
   let badge = root.querySelector(".sc2-save-status");
@@ -218,7 +223,7 @@ export const SaveFeedback = Base =>
           item => `<li class="sc2-save-failure-row">
             <div class="sc2-save-failure-head">
               <strong>${esc(item.label || item.name)}</strong>
-              <span class="sc2-save-failure-delta">${esc(formatFieldValue(item.attempted))} → ${esc(formatFieldValue(item.saved))}</span>
+              <span class="sc2-save-failure-delta">${esc(loc`Saved: ${formatFieldValue(item.saved)} · Unsaved: ${formatFieldValue(item.attempted)}`)}</span>
             </div>
             <div class="sc2-save-failure-actions">
               <button type="button" class="sc2-action" data-go-field="${esc(item.name)}">${esc(loc`Go to field`)}</button>
@@ -273,7 +278,10 @@ export const SaveFeedback = Base =>
       }
 
       if (choice === "dismiss") this.dismissSaveFailures();
-      if (!jumped) priorFocus?.focus?.();
+      if (!jumped) {
+        if (priorFocus && priorFocus.isConnected !== false) priorFocus.focus?.();
+        else this.element?.focus?.();
+      }
       return choice;
     }
 

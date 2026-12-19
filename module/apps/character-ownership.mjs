@@ -172,13 +172,23 @@ export function appliedMessage(proposal) {
   return loc`Every player can now see ${name}.`;
 }
 
+function findChatLog(doc) {
+  if (!doc?.querySelector) return null;
+  return (
+    (doc === globalThis.document ? globalThis.ui?.chat?.element?.querySelector?.("#chat-log, .chat-log") : null) ??
+    doc.querySelector("#chat .chat-log") ??
+    doc.querySelector("#chat-log") ??
+    doc.querySelector(".chat-log")
+  );
+}
+
 /**
  * Render one deduplicated, non-persisted local orientation notice in the Chat log for players joining with 0 agents
  * (docs/design/player-experience.md §3.1, §3.2).
  */
 export function renderFirstJoinChatNotice({ user = globalThis.game?.user, doc = globalThis.document } = {}) {
   if (!user || user.isGM || !doc?.querySelector) return false;
-  const chatLog = doc.querySelector("#chat-log, .chat-log");
+  const chatLog = findChatLog(doc);
   if (!chatLog) return false;
   if (chatLog.querySelector('[data-sc2-first-join="true"]')) return false;
   const item = doc.createElement("li");
@@ -252,9 +262,10 @@ function handoffNewlyOwnedAgent(
   if (autoOpen) {
     openSheet(actor);
   } else if (doc?.querySelector) {
-    const chatLog = doc.querySelector("#chat-log, .chat-log");
+    const chatLog = findChatLog(doc);
     const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
-    if (chatLog && !chatLog.querySelector(`[data-sc2-owned-notice="${escKey}"]`)) {
+    if (chatLog) {
+      chatLog.querySelector(`[data-sc2-owned-notice="${escKey}"]`)?.remove?.();
       const li = doc.createElement("li");
       li.className = "chat-message message flexcol spycraft2 sc2-first-join-notice";
       li.dataset.sc2OwnedNotice = key;
@@ -278,12 +289,22 @@ function handoffNewlyOwnedAgent(
 export function announceNewOwnership(actor, changed, _options, userId, extras = {}) {
   const user = globalThis.game?.user;
   if (!user || user.isGM || actor?.type !== "agent" || userId === user.id) return false;
-  const level = changed?.ownership?.[user.id];
-  if (level === undefined) return false;
-  if (level < OWNERSHIP.OWNER) {
-    announcedOwnershipIds.delete(actor.uuid ?? actor.id);
+  const ownPatch = changed?.ownership;
+  if (!ownPatch || typeof ownPatch !== "object") return false;
+  const level = ownPatch[user.id];
+  const revoked =
+    (level !== undefined && level < OWNERSHIP.OWNER) ||
+    Object.hasOwn(ownPatch, `-=${user.id}`) ||
+    actor.isOwner === false;
+  if (revoked) {
+    const key = actor.uuid ?? actor.id;
+    announcedOwnershipIds.delete(key);
+    const chatLog = findChatLog(extras.doc ?? globalThis.document);
+    const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
+    chatLog?.querySelector?.(`[data-sc2-owned-notice="${escKey}"]`)?.remove?.();
     return false;
   }
+  if (level === undefined || level < OWNERSHIP.OWNER) return false;
   return handoffNewlyOwnedAgent(actor, extras);
 }
 

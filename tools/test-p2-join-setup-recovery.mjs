@@ -92,6 +92,9 @@ function makeMiniDom() {
     matches(selector) {
       return selector.split(",").some(part => {
         const s = part.trim();
+        if (s === "#chat .chat-log") {
+          return this.className.split(/\s+/).includes("chat-log") && Boolean(this.closest("#chat"));
+        }
         if (s.startsWith(".")) return this.className.split(/\s+/).includes(s.slice(1));
         if (s.startsWith("#")) return this.attributes.get("id") === s.slice(1);
         if (s === '[data-sc2-first-join="true"]') return this.dataset.sc2FirstJoin === "true";
@@ -152,17 +155,26 @@ function makeMiniDom() {
 
 test("first-join handlePlayerReady opens sole/assigned agent, opens chooser for 2+, or renders deduplicated local chat notice", () => {
   const doc = makeMiniDom();
+  const notifWrap = doc.createElement("div");
+  notifWrap.setAttribute("id", "chat-notifications");
+  const notifLog = doc.createElement("ol");
+  notifLog.className = "chat-log";
+  notifWrap.append(notifLog);
+  const chatTab = doc.createElement("section");
+  chatTab.setAttribute("id", "chat");
   const chatLog = doc.createElement("ol");
-  chatLog.setAttribute("id", "chat-log");
-  doc.root.append(chatLog);
+  chatLog.className = "chat-log";
+  chatTab.append(chatLog);
+  doc.root.append(notifWrap, chatTab);
 
   const player = { id: "u1", name: "Alice", isGM: false, can: () => false };
   const a1 = { id: "a1", uuid: "Actor.a1", name: "Nadia", type: "agent", isOwner: true };
   const a2 = { id: "a2", uuid: "Actor.a2", name: "Tomas", type: "agent", isOwner: true };
   const other = { id: "a3", uuid: "Actor.a3", name: "Other", type: "agent", isOwner: false };
 
-  // 0 owned agents -> deduplicated local orientation notice (never duplicates on repeat).
+  // 0 owned agents -> deduplicated local orientation notice in #chat .chat-log (not #chat-notifications).
   assert.equal(handlePlayerReady({ user: player, actors: [other], autoOpen: true, doc }), "notice");
+  assert.equal(notifLog.children.length, 0);
   assert.equal(chatLog.children.length, 1);
   assert.equal(renderFirstJoinChatNotice({ user: player, doc }), false);
   assert.equal(chatLog.children.length, 1);
@@ -245,6 +257,17 @@ test("ownership handoff covers updateActor and createActor deduplicated per acto
     chatLog.setAttribute("id", "chat-log");
     chatDoc.root.append(chatLog);
     assert.equal(announceNewOwnership(actor, { ownership: { u1: OWNERSHIP.OBSERVER } }, {}, "gm1"), false);
+    assert.equal(
+      announceNewOwnership(actor, { ownership: { u1: OWNERSHIP.OWNER } }, {}, "gm1", {
+        autoOpen: false,
+        doc: chatDoc,
+        openSheet: a => opened.push(a.id)
+      }),
+      true
+    );
+    // Revoking via Foundry's "-=<userId>" deletion key also clears dedupe and removes the stale chat notice.
+    assert.equal(announceNewOwnership(actor, { ownership: { "-=u1": null } }, {}, "gm1", { doc: chatDoc }), false);
+    assert.equal(chatLog.children.length, 0);
     assert.equal(
       announceNewOwnership(actor, { ownership: { u1: OWNERSHIP.OWNER } }, {}, "gm1", {
         autoOpen: false,

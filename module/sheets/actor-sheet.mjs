@@ -1813,13 +1813,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
+    const hasPlayerOwner = [...(globalThis.game?.users ?? [])].some(
+      u => u && !u.isGM && (actor.ownership?.[u.id] ?? 0) >= 3
+    );
     Object.assign(context, {
       actor,
       // Prefix for element ids, so two open sheets never share one.
       appId: this.id,
       system: sys,
       observerReadOnly: !this.isEditable && !globalThis.game?.user?.isGM,
-      observerReadOnlyLabel: loc`Viewing ${actor.name} (read-only — owned by another player)`,
+      observerReadOnlyLabel:
+        !actor.pack && hasPlayerOwner
+          ? loc`Viewing ${actor.name} (read-only — owned by another player)`
+          : loc`Viewing ${actor.name} (read-only)`,
       editModeCue: loc`Play: roll & track · Edit: change build & overrides, saved automatically`,
       interruptedEdit: this._editMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
       showStartingPlans: showStartingPlans && startingPlans.length > 0,

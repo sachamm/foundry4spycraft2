@@ -1077,13 +1077,15 @@ export function pickPreferredAgent(
 ) {
   if (!owned.length) return null;
   const byUuid = new Map(owned.map(actor => [actor.uuid ?? actor.id, actor]));
+  const byId = new Map(owned.filter(actor => actor.id).map(actor => [actor.id, actor]));
+  const match = candidate =>
+    candidate ? (byUuid.get(candidate.uuid ?? candidate.id) ?? byId.get(candidate.id) ?? null) : null;
   if (combat?.started && combat.combatant?.actor) {
-    const acting = byUuid.get(combat.combatant.actor.uuid ?? combat.combatant.actor.id);
+    const acting = match(combat.combatant.actor);
     if (acting) return acting;
   }
   if (controlledTokens.length === 1) {
-    const tokenActor = controlledTokens[0]?.actor;
-    const controlled = tokenActor ? byUuid.get(tokenActor.uuid ?? tokenActor.id) : null;
+    const controlled = match(controlledTokens[0]?.actor);
     if (controlled) return controlled;
   }
   return owned[0];
@@ -1154,7 +1156,8 @@ export async function openAgentChooser({
   }
   if (activeAgentChooser || chooserOpening) {
     activeAgentChooser?.bringToFront?.();
-    activeAgentChooser?.element?.querySelector?.("[data-sc2-preferred], .sc2-agent-choice")?.focus?.();
+    const el = activeAgentChooser?.element;
+    (el?.querySelector?.("[data-sc2-preferred]") ?? el?.querySelector?.(".sc2-agent-choice"))?.focus?.();
     return null;
   }
   chooserOpening = true;
