@@ -248,12 +248,7 @@ const hasOperator = (object, parentPath, key) => {
         const atTarget = nextParts[targetParts.length - 1];
         if (prefixMatch) {
           if (atTarget === `-=${targetLast}` || atTarget === `==${targetLast}`) return true;
-          if (
-            nextParts.length === targetParts.length &&
-            atTarget === targetLast &&
-            v !== undefined &&
-            !isPlainObject(v)
-          ) {
+          if (nextParts.length === targetParts.length && atTarget === targetLast && !isPlainObject(v)) {
             return true;
           }
         }
@@ -301,7 +296,14 @@ function findSubmittedField(changed, targetPath) {
         found = true;
         matchCount += 1;
         value = isForcedDeletion(v) ? undefined : unwrapped;
-        if (sawOp || segOp) usedOperator = true;
+        if (sawOp || segOp || hasNestedOperator(unwrapped)) usedOperator = true;
+        continue;
+      }
+      if (nextParts.length > targetParts.length && targetParts.every((p, i) => cleanSeg(nextParts[i]) === p)) {
+        found = true;
+        matchCount += 1;
+        value = undefined;
+        usedOperator = true;
         continue;
       }
       if (nextParts.length < targetParts.length && nextParts.every((p, i) => cleanSeg(p) === targetParts[i])) {
@@ -399,12 +401,18 @@ function valuesEqual(a, b) {
   return keysA.every(k => Object.hasOwn(b, k) && valuesEqual(a[k], b[k]));
 }
 
-/** Materialize a nested map at `mapPath` when `changed` already carries a nested ancestor, keeping `changed` uniformly nested. */
+/** Materialize a nested map at `mapPath` when `changed` already carries a nested ancestor without dotted-key collisions. */
 function ensureNestedMap(changed, mapPath) {
   const existing = getAtPath(changed, mapPath);
   if (isPlainObject(existing)) return existing;
   const parts = mapPath.split(".");
   if (!isPlainObject(changed[parts[0]])) return null;
+  let probe = changed;
+  for (const seg of parts) {
+    if (Object.keys(probe).some(k => k.startsWith(`${seg}.`))) return null;
+    if (!isPlainObject(probe[seg])) break;
+    probe = probe[seg];
+  }
   let cur = changed;
   for (const seg of parts) {
     if (!isPlainObject(cur[seg])) cur[seg] = {};
@@ -632,7 +640,7 @@ export function guardProtectedFlagsUpdate(
   const existingGearReqs = existing.gearApprovalRequests ?? {};
   const gearMutations = collectMapMutations(changed, gearReqPath);
   if (!isGM && gearMutations.size > 0) {
-    const approver = canApprove(resolvedActor, user);
+    const approver = resolvedActor ? canApprove(resolvedActor, user) : false;
     for (const [key, entries] of gearMutations.entries()) {
       const prev = existingGearReqs[key];
       for (const { rawKey, subKey, value } of entries) {
@@ -767,7 +775,8 @@ export function guardProtectedFlagsUpdate(
             throw new Refusal(loc`Tracked rule-override fields cannot be replaced with update operators.`);
           }
           const postVal = hit.found ? hit.value : preVal;
-          const explicitRevert = isEditBatch || isRevertToStandard;
+          const sameAuthor = Boolean(user?.id && user.id === prev.userId);
+          const explicitRevert = (isEditBatch || isRevertToStandard) && sameAuthor;
           const condA =
             valuesEqual(postVal, prev.baselineValue) && (valuesEqual(preVal, prev.baselineValue) || explicitRevert);
           const matchedLogKey = [...appendedLogKeys].find(k => {

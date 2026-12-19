@@ -1381,6 +1381,61 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
   const arrEdit = { "system.focuses.stealth": ["shadow", "hide"] };
   guardProtectedFlagsUpdate(arrActor, arrEdit, { spycraft2: { editBatch: true } }, owner1);
   assert.ok(`flags.spycraft2.pendingExceptionBaseline.-=${kArr}` in arrEdit);
+
+  // 13. Descendant-key updates and nested operators on object-valued tracked fields are caught.
+  const kObj = encodeFieldKey("system.customTrack");
+  const objActor = makeActor({
+    system: { customTrack: { a: 1, b: 2 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [kObj]: {
+          fieldPath: "system.customTrack",
+          baselineValue: { a: 1, b: 2 },
+          category: "override",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        objActor,
+        { [`flags.spycraft2.pendingExceptionBaseline.-=${kObj}`]: null, "system.customTrack.a": 99 },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+  assert.throws(
+    () => guardProtectedFlagsUpdate(objActor, { "system.customTrack": { "==a": 99 } }, {}, owner1),
+    Refusal
+  );
+
+  // 14. Cross-author explicit baseline deletion with editBatch or revertToStandard cannot silently drop prior override.
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        divergedActor,
+        { [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null, "system.actionDice.value": 3 },
+        { spycraft2: { editBatch: true } },
+        owner2
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        divergedActor,
+        { [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null, "system.actionDice.value": 3 },
+        { spycraft2: { revertToStandard: true } },
+        owner2
+      ),
+    Refusal
+  );
 });
 
 test("confirmRuleExceptions and openExceptionLogDialog enforce permissions, modes, last-seen cursor, and scoped actions", async () => {
