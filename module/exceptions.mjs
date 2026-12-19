@@ -253,12 +253,12 @@ const hasOperator = (object, parentPath, key) => {
   return walk(object, []);
 };
 
-/** Recursively detect any `==`/`-=` key or `ForcedReplacement`/`ForcedDeletion` operator inside a value. */
+/** Recursively detect any `==`/`-=` key segment or `ForcedReplacement`/`ForcedDeletion` operator inside a value. */
 function hasNestedOperator(value) {
   if (isForcedDeletion(value) || isForcedReplacement(value)) return true;
   if (!value || typeof value !== "object") return false;
   for (const [k, v] of Object.entries(value)) {
-    if (k.startsWith("==") || k.startsWith("-=")) return true;
+    if (k.split(".").some(s => s.startsWith("==") || s.startsWith("-="))) return true;
     if (hasNestedOperator(v)) return true;
   }
   return false;
@@ -266,13 +266,14 @@ function hasNestedOperator(value) {
 
 /**
  * Find whether `changed` mutates `targetPath`, even when `==`/`-=` or `ForcedReplacement`/`ForcedDeletion`
- * appears on the target leaf or any ancestor segment.
+ * appears on the target leaf or any ancestor segment, or when an ancestor replacement omits the child.
  */
 function findSubmittedField(changed, targetPath) {
   const targetParts = String(targetPath).split(".");
   let found = false;
   let value = undefined;
   let usedOperator = false;
+  let matchCount = 0;
   const walk = (obj, prefixParts, sawOp) => {
     if (!obj || typeof obj !== "object") return;
     for (const [rawK, v] of Object.entries(obj)) {
@@ -283,23 +284,32 @@ function findSubmittedField(changed, targetPath) {
       const unwrapped = isForcedReplacement(v) ? v.value : v;
       if (nextParts.length === targetParts.length && targetParts.every((p, i) => cleanSeg(nextParts[i]) === p)) {
         found = true;
+        matchCount += 1;
         value = isForcedDeletion(v) ? undefined : unwrapped;
         if (sawOp || segOp) usedOperator = true;
         continue;
       }
       if (nextParts.length < targetParts.length && nextParts.every((p, i) => cleanSeg(p) === targetParts[i])) {
-        if (unwrapped && typeof unwrapped === "object") {
-          walk(unwrapped, nextParts, sawOp || segOp);
-        } else if (sawOp || segOp || unwrapped === null) {
+        if (isForcedDeletion(v) || !isPlainObject(unwrapped)) {
           found = true;
+          matchCount += 1;
           value = undefined;
           usedOperator = true;
+        } else {
+          const beforeCount = matchCount;
+          walk(unwrapped, nextParts, sawOp || segOp);
+          if ((sawOp || segOp) && matchCount === beforeCount) {
+            found = true;
+            matchCount += 1;
+            value = undefined;
+            usedOperator = true;
+          }
         }
       }
     }
   };
   walk(changed, [], false);
-  return { found, value, usedOperator };
+  return { found, value, usedOperator, conflict: matchCount > 1 };
 }
 
 /** Recursively check whether a mutation value contains nested `==` / `ForcedReplacement` or a normalized `status === "denied"`. */
@@ -327,23 +337,19 @@ function inspectNestedValue(value) {
   return { hasReplacement, setsDenied };
 }
 
-/** Extract flat key-value mutations under a given dot-path prefix (e.g., `flags.spycraft2.exceptionLog`). */
+/**
+ * Extract all mutations under a given dot-path prefix grouped by normalized entry key,
+ * preserving every branch without overwriting earlier mutations or mutating caller objects.
+ */
 function collectMapMutations(changed, mapPath) {
   const result = new Map();
-  const recordEntry = (rawKey, val) => {
+  const push = (rawKey, val) => {
     const dotIdx = rawKey.indexOf(".");
-    if (dotIdx === -1) {
-      result.set(rawKey, val);
-      return;
-    }
-    const topKey = rawKey.slice(0, dotIdx);
-    const subKey = rawKey.slice(dotIdx + 1);
-    const existing = result.get(topKey);
-    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
-      existing[subKey] = val;
-    } else {
-      result.set(topKey, { [subKey]: val });
-    }
+    const topRaw = dotIdx === -1 ? rawKey : rawKey.slice(0, dotIdx);
+    const subKey = dotIdx === -1 ? null : rawKey.slice(dotIdx + 1);
+    const normKey = baseKeyOf(topRaw);
+    if (!result.has(normKey)) result.set(normKey, []);
+    result.get(normKey).push({ rawKey: topRaw, subKey, value: subKey ? { [subKey]: val } : val });
   };
   const walk = (obj, currentPath) => {
     if (!obj || typeof obj !== "object") return;
@@ -351,10 +357,10 @@ function collectMapMutations(changed, mapPath) {
       const full = currentPath ? `${currentPath}.${k}` : k;
       if (full === mapPath) {
         if (isPlainObject(v)) {
-          for (const [entryKey, entryVal] of Object.entries(v)) recordEntry(entryKey, entryVal);
+          for (const [entryKey, entryVal] of Object.entries(v)) push(entryKey, entryVal);
         }
       } else if (full.startsWith(`${mapPath}.`)) {
-        recordEntry(full.slice(mapPath.length + 1), v);
+        push(full.slice(mapPath.length + 1), v);
       } else if (mapPath.startsWith(`${full}.`) && isPlainObject(v)) {
         walk(v, full);
       }
@@ -538,30 +544,31 @@ export function guardProtectedFlagsUpdate(
     throw new Refusal(loc`Only the GC can update pending mission report status.`);
   }
 
-  // 3. `gearApprovalRequests`: transition guards (§5.3).
+  // 3. `gearApprovalRequests`: transition guards (§5.3) — validate every collected mutation branch.
   const gearReqPath = `${rootPrefix}.gearApprovalRequests`;
   const existingGearReqs = existing.gearApprovalRequests ?? {};
   const gearMutations = collectMapMutations(changed, gearReqPath);
   if (!isGM && gearMutations.size > 0) {
     const approver = canApprove(resolvedActor, user);
-    for (const [rawKey, value] of gearMutations.entries()) {
-      const key = baseKeyOf(rawKey);
+    for (const [key, entries] of gearMutations.entries()) {
       const prev = existingGearReqs[key];
-      const deleting = isDeletionKey(rawKey, value);
-      const nested = inspectNestedValue(value);
-      if (isReplacementKey(rawKey, value) || nested.hasReplacement) {
-        throw new Refusal(loc`Possession request records cannot be replaced in bulk.`);
-      }
-      if (prev?.status === "denied" || (!deleting && (value?.status === "denied" || nested.setsDenied))) {
-        throw new Refusal(loc`Only the GC can reopen or set a declined possession decision.`);
-      }
-      if (!approver) {
-        if (deleting) {
-          if (prev?.status !== "pending") {
-            throw new Refusal(loc`Only pending possession requests can be withdrawn.`);
+      for (const { rawKey, subKey, value } of entries) {
+        const deleting = !subKey && isDeletionKey(rawKey, value);
+        const nested = inspectNestedValue(value);
+        if (isReplacementKey(rawKey, value) || nested.hasReplacement) {
+          throw new Refusal(loc`Possession request records cannot be replaced in bulk.`);
+        }
+        if (prev?.status === "denied" || (!deleting && (value?.status === "denied" || nested.setsDenied))) {
+          throw new Refusal(loc`Only the GC can reopen or set a declined possession decision.`);
+        }
+        if (!approver) {
+          if (deleting) {
+            if (prev?.status !== "pending") {
+              throw new Refusal(loc`Only pending possession requests can be withdrawn.`);
+            }
+          } else if (prev || value?.status !== "pending") {
+            throw new Refusal(loc`Only new pending possession requests can be submitted.`);
           }
-        } else if (prev || value?.status !== "pending") {
-          throw new Refusal(loc`Only new pending possession requests can be submitted.`);
         }
       }
     }
@@ -572,31 +579,33 @@ export function guardProtectedFlagsUpdate(
   const existingLog = existing.exceptionLog ?? {};
   const logMutations = collectMapMutations(changed, logPath);
   const appendedLogKeys = new Set();
-  for (const [rawKey, value] of logMutations.entries()) {
-    const key = baseKeyOf(rawKey);
-    const deleting = isDeletionKey(rawKey, value);
-    if (!isGM) {
-      if (deleting || isReplacementKey(rawKey, value)) {
-        throw new Refusal(loc`Rule-override log entries cannot be deleted or replaced.`);
+  for (const [key, entries] of logMutations.entries()) {
+    let anyAppended = false;
+    for (const { rawKey, subKey, value } of entries) {
+      const deleting = !subKey && isDeletionKey(rawKey, value);
+      if (!isGM) {
+        if (deleting || isReplacementKey(rawKey, value)) {
+          throw new Refusal(loc`Rule-override log entries cannot be deleted or replaced.`);
+        }
+        if (Object.hasOwn(existingLog, key)) {
+          throw new Refusal(loc`Existing rule-override log entries cannot be modified.`);
+        }
+        if (subKey || entries.length > 1 || !isPlainObject(value) || hasNestedOperator(value)) {
+          throw new Refusal(loc`Rule-override log entries must be structured records.`);
+        }
+        writeStampedEntry(changed, logPath, key, {
+          ...value,
+          actorUuid: resolvedActor?.uuid ?? resolvedActor?.id ?? "",
+          actorName: resolvedActor?.name ?? "",
+          userId: user?.id ?? "",
+          userName: user?.name ?? "",
+          role: "Owner",
+          at: Date.now()
+        });
       }
-      if (Object.hasOwn(existingLog, key)) {
-        throw new Refusal(loc`Existing rule-override log entries cannot be modified.`);
-      }
-      if (!isPlainObject(value) || hasNestedOperator(value)) {
-        throw new Refusal(loc`Rule-override log entries must be structured records.`);
-      }
-      // Stamp verified actor and active user on fresh non-GM entries.
-      writeStampedEntry(changed, logPath, key, {
-        ...value,
-        actorUuid: resolvedActor?.uuid ?? resolvedActor?.id ?? "",
-        actorName: resolvedActor?.name ?? "",
-        userId: user?.id ?? "",
-        userName: user?.name ?? "",
-        role: "Owner",
-        at: Date.now()
-      });
+      if (!deleting) anyAppended = true;
     }
-    if (!deleting) appendedLogKeys.add(key);
+    if (anyAppended) appendedLogKeys.add(key);
   }
 
   // 5. `pendingExceptionBaseline`: capture, cross-author handoff, GM/Play flush, and clear guards.
@@ -619,85 +628,88 @@ export function guardProtectedFlagsUpdate(
 
   // Validate explicit baseline mutations from non-GM callers.
   const usedCondBKeys = new Set();
-  for (const [rawKey, value] of baseMutations.entries()) {
-    const key = baseKeyOf(rawKey);
+  for (const [key, entries] of baseMutations.entries()) {
     const prev = existingBaselines[key];
-    const deleting = isDeletionKey(rawKey, value);
-
-    if (!isGM) {
-      if (isReplacementKey(rawKey, value)) {
-        throw new Refusal(loc`Pending rule-override baselines cannot be replaced.`);
-      }
-      if (!deleting) {
-        if (!isPlainObject(value) || hasNestedOperator(value)) {
-          throw new Refusal(loc`Pending rule-override baselines must be plain records.`);
+    if (!isGM && entries.length > 1) {
+      throw new Refusal(loc`Pending rule-override baselines cannot receive conflicting mutations.`);
+    }
+    for (const { rawKey, subKey, value } of entries) {
+      const deleting = !subKey && isDeletionKey(rawKey, value);
+      if (!isGM) {
+        if (isReplacementKey(rawKey, value)) {
+          throw new Refusal(loc`Pending rule-override baselines cannot be replaced.`);
         }
-        if (!prev) {
-          // New baseline entry: stamp verified author and pre-update baselineValue from resolvedActor.
-          const fieldPath = value.fieldPath;
-          if (!fieldPath || typeof fieldPath !== "string") {
-            throw new Refusal(loc`Pending rule-override baselines require a field path.`);
+        if (!deleting) {
+          if (subKey || !isPlainObject(value) || hasNestedOperator(value)) {
+            throw new Refusal(loc`Pending rule-override baselines must be plain records.`);
           }
-          const preVal = getAtPath(resolvedActor, fieldPath);
-          writeStampedEntry(changed, basePath, key, {
-            ...value,
-            fieldPath,
-            baselineValue: preVal,
-            userId: user?.id ?? "",
-            userName: user?.name ?? "",
-            role: "Owner",
-            at: Date.now()
-          });
-        } else if (isEditBatch && user?.id && user.id !== prev.userId) {
-          // Permitted atomic cross-author editBatch flush-and-rebaseline.
+          if (!prev) {
+            const fieldPath = value.fieldPath;
+            if (!fieldPath || typeof fieldPath !== "string") {
+              throw new Refusal(loc`Pending rule-override baselines require a field path.`);
+            }
+            const preVal = getAtPath(resolvedActor, fieldPath);
+            writeStampedEntry(changed, basePath, key, {
+              ...value,
+              fieldPath,
+              baselineValue: preVal,
+              userId: user?.id ?? "",
+              userName: user?.name ?? "",
+              role: "Owner",
+              at: Date.now()
+            });
+          } else if (isEditBatch && user?.id && user.id !== prev.userId) {
+            const preVal = getAtPath(resolvedActor, prev.fieldPath);
+            if (isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)) {
+              appendFlushed(prev, preVal);
+            }
+            writeStampedEntry(changed, basePath, key, {
+              ...value,
+              fieldPath: prev.fieldPath,
+              category: prev.category,
+              label: prev.label,
+              baselineValue: preVal,
+              userId: user.id,
+              userName: user.name ?? "",
+              role: "Owner",
+              at: Date.now()
+            });
+          } else {
+            throw new Refusal(loc`Existing pending rule-override baselines cannot be modified.`);
+          }
+        } else if (prev) {
+          // Non-GM clearing an existing pending baseline entry: resolve tracked field with findSubmittedField.
           const preVal = getAtPath(resolvedActor, prev.fieldPath);
-          if (isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)) {
+          const hit = findSubmittedField(changed, `${fieldPrefix}${prev.fieldPath}`);
+          if (hit.found && (hit.usedOperator || hit.conflict)) {
+            throw new Refusal(loc`Tracked rule-override fields cannot be replaced with update operators.`);
+          }
+          const postVal = hit.found ? hit.value : preVal;
+          const explicitRevert = isEditBatch || isRevertToStandard;
+          const condA = preVal === prev.baselineValue || (explicitRevert && postVal === prev.baselineValue);
+          const matchedLogKey = [...appendedLogKeys].find(k => {
+            if (usedCondBKeys.has(k)) return false;
+            const rec = getAtPath(changed, `${logPath}.${k}`);
+            return rec && rec.category === prev.category && rec.before === prev.baselineValue && rec.after === postVal;
+          });
+          const condB = Boolean(options?.spycraft2?.flushBaselineKeys?.includes?.(key) || matchedLogKey);
+          if (matchedLogKey) usedCondBKeys.add(matchedLogKey);
+          const condC = !isExceptionLoggingEnabled(prev.category);
+          const meta = EXCEPTION_CATEGORIES[prev.category];
+          const condD =
+            !meta?.manualDelta &&
+            typeof isFieldRuleValid === "function" &&
+            isFieldRuleValid(resolvedActor, prev.fieldPath, postVal, changed) === true;
+
+          if (!condA && !condB && !condC && !condD) {
+            throw new Refusal(loc`Unconfirmed rule overrides must be confirmed or reverted before clearing.`);
+          }
+          if (
+            options?.spycraft2?.flushBaselineKeys?.includes?.(key) &&
+            isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)
+          ) {
             appendFlushed(prev, preVal);
           }
-          writeStampedEntry(changed, basePath, key, {
-            ...value,
-            fieldPath: prev.fieldPath,
-            category: prev.category,
-            label: prev.label,
-            baselineValue: preVal,
-            userId: user.id,
-            userName: user.name ?? "",
-            role: "Owner",
-            at: Date.now()
-          });
-        } else {
-          throw new Refusal(loc`Existing pending rule-override baselines cannot be modified.`);
-        }
-      } else if (prev) {
-        // Non-GM clearing an existing pending baseline entry: verify (a)/(b)/(c)/(d).
-        const preVal = getAtPath(resolvedActor, prev.fieldPath);
-        const submittedVal = getAtPath(changed, `${fieldPrefix}${prev.fieldPath}`);
-        const postVal = submittedVal !== undefined ? submittedVal : preVal;
-        const explicitRevert = isEditBatch || isRevertToStandard;
-        const condA = preVal === prev.baselineValue || (explicitRevert && postVal === prev.baselineValue);
-        const matchedLogKey = [...appendedLogKeys].find(k => {
-          if (usedCondBKeys.has(k)) return false;
-          const rec = getAtPath(changed, `${logPath}.${k}`);
-          return rec && rec.category === prev.category && rec.before === prev.baselineValue && rec.after === postVal;
-        });
-        const condB = Boolean(options?.spycraft2?.flushBaselineKeys?.includes?.(key) || matchedLogKey);
-        if (matchedLogKey) usedCondBKeys.add(matchedLogKey);
-        const condC = !isExceptionLoggingEnabled(prev.category);
-        const meta = EXCEPTION_CATEGORIES[prev.category];
-        const condD =
-          !meta?.manualDelta &&
-          typeof isFieldRuleValid === "function" &&
-          isFieldRuleValid(resolvedActor, prev.fieldPath, postVal, changed) === true;
-
-        if (!condA && !condB && !condC && !condD) {
-          throw new Refusal(loc`Unconfirmed rule overrides must be confirmed or reverted before clearing.`);
-        }
-        // If flushing an active conflict, construct the flushed entry directly inside _preUpdate with verified author.
-        if (
-          options?.spycraft2?.flushBaselineKeys?.includes?.(key) &&
-          isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)
-        ) {
-          appendFlushed(prev, preVal);
         }
       }
     }
@@ -706,11 +718,11 @@ export function guardProtectedFlagsUpdate(
   // Automatic reconciliation when an update mutates a field that currently has a pending baseline entry.
   for (const [key, entry] of Object.entries(existingBaselines)) {
     if (!entry?.fieldPath) continue;
-    // Skip if already explicitly deleted or replaced above.
-    if (baseMutations.has(key) || baseMutations.has(`-=${key}`)) continue;
+    // Skip if already explicitly mutated above (baseMutations is keyed by normalized key).
+    if (baseMutations.has(key)) continue;
     const hit = findSubmittedField(changed, `${fieldPrefix}${entry.fieldPath}`);
     if (!hit.found) continue;
-    if (!isGM && hit.usedOperator) {
+    if (!isGM && (hit.usedOperator || hit.conflict)) {
       throw new Refusal(loc`Tracked rule-override fields cannot be replaced with update operators.`);
     }
     const submittedVal = hit.value;
@@ -802,7 +814,12 @@ export function actorExceptionLog(actor) {
   const map = deltaScopedFlags(actor).exceptionLog ?? {};
   return Object.entries(map)
     .filter(([, row]) => row && typeof row === "object")
-    .map(([entryId, row]) => ({ entryId, ...row, actorUuid: actor?.uuid || row.actorUuid || "" }))
+    .map(([entryId, row]) => ({
+      entryId,
+      ...row,
+      actorUuid: actor?.uuid || row.actorUuid || "",
+      actorName: row.actorName || actor?.name || ""
+    }))
     .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
 }
 

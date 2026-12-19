@@ -705,9 +705,7 @@ test("mixed dot-key creation strip, ancestor ==flags bypasses, colliding branche
     const mixedStamp = {
       flags: { spycraft2: { exceptionLog: { e2: { category: "dice" } }, "exceptionLog.e2.role": "GC" } }
     };
-    guardProtectedFlagsUpdate(actorWithLog, mixedStamp, {}, owner);
-    assert.equal("exceptionLog.e2.role" in mixedStamp.flags.spycraft2, false);
-    assert.equal(mixedStamp.flags.spycraft2.exceptionLog.e2.role, "Owner");
+    assert.throws(() => guardProtectedFlagsUpdate(actorWithLog, mixedStamp, {}, owner), Refusal);
 
     // 5. Nested ==status or ForcedReplacement("denied") on gearApprovalRequests blocked even with ownerApprovals.
     assert.throws(
@@ -915,4 +913,94 @@ test("dotted ancestor ==/-= operators, nested ==role spoofing, and operator-pref
     flags: { exceptionLog: { e1: { actorUuid: "Actor.old", category: "dice", at: 50 } } }
   });
   assert.equal(actorExceptionLog(staleUuidActor)[0].actorUuid, "Actor.a9");
+});
+
+test("multi-branch gearApprovalRequests, explicit baseline delete with ==value, and ancestor ForcedDeletion/replacement wipes are blocked", () => {
+  class MockForcedDeletion {
+    static create() {
+      return new MockForcedDeletion();
+    }
+  }
+  class MockForcedReplacement {
+    constructor(value) {
+      this.value = value;
+    }
+    static create(value) {
+      return new MockForcedReplacement(value);
+    }
+  }
+  const prevFoundry = globalThis.foundry;
+  globalThis.foundry = {
+    data: { operators: { ForcedDeletion: MockForcedDeletion, ForcedReplacement: MockForcedReplacement } }
+  };
+  try {
+    const settings = makeSettings({ ownerApprovals: true });
+    globalThis.game = { settings };
+    registerExceptionSettings(settings);
+    const owner = { id: "u1", name: "Alice", isGM: false };
+    const key = encodeFieldKey("system.actionDice.value");
+
+    // 1. Multi-branch gearApprovalRequests (flat status: "denied" + nested note) cannot bypass GM-only denied guard.
+    const emptyActor = makeActor({ flags: {} });
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          emptyActor,
+          {
+            "flags.spycraft2.gearApprovalRequests.item1.status": "denied",
+            "flags.spycraft2.gearApprovalRequests": { item1: { note: "x" } }
+          },
+          {},
+          owner
+        ),
+      Refusal
+    );
+
+    // 2. Explicit baseline deletion combined with sibling ==value override is rejected.
+    const trackedActor = makeActor({
+      system: { actionDice: { value: 5 } },
+      flags: {
+        pendingExceptionBaseline: {
+          [key]: {
+            fieldPath: "system.actionDice.value",
+            baselineValue: 3,
+            category: "dice",
+            userId: "u1",
+            userName: "Alice",
+            role: "Owner",
+            at: 10
+          }
+        }
+      }
+    });
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(
+          trackedActor,
+          {
+            [`flags.spycraft2.pendingExceptionBaseline.-=${key}`]: null,
+            "system.actionDice.value": 3,
+            "system.actionDice.==value": 99
+          },
+          { spycraft2: { editBatch: true } },
+          owner
+        ),
+      Refusal
+    );
+
+    // 3. Ancestor ForcedDeletion, ==actionDice: {}, ForcedReplacement({}), and primitive overwrite are all caught.
+    assert.throws(
+      () => guardProtectedFlagsUpdate(trackedActor, { "system.actionDice": MockForcedDeletion.create() }, {}, owner),
+      Refusal
+    );
+    assert.throws(() => guardProtectedFlagsUpdate(trackedActor, { "system.==actionDice": {} }, {}, owner), Refusal);
+    assert.throws(
+      () =>
+        guardProtectedFlagsUpdate(trackedActor, { "system.actionDice": MockForcedReplacement.create({}) }, {}, owner),
+      Refusal
+    );
+    assert.throws(() => guardProtectedFlagsUpdate(trackedActor, { "system.actionDice": 0 }, {}, owner), Refusal);
+  } finally {
+    globalThis.foundry = prevFoundry;
+  }
 });

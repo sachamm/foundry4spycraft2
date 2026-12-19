@@ -225,7 +225,7 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
   const buttons = isGM
     ? [
         { action: "export", label: loc`Export JSON` },
-        { action: "prune", label: loc`Clear confirmed log` },
+        ...(confirmed.length ? [{ action: "prune", label: loc`Clear confirmed log` }] : []),
         { action: "close", label: loc`Close`, default: true }
       ]
     : [{ action: "close", label: loc`Close`, default: true }];
