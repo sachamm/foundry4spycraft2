@@ -37,7 +37,10 @@ const formatVal = value => {
   return String(value);
 };
 
-const categoryLabel = category => EXCEPTION_CATEGORIES[category]?.label?.() ?? category ?? loc`Rule override`;
+const categoryLabel = category =>
+  (Object.hasOwn(EXCEPTION_CATEGORIES, category) ? EXCEPTION_CATEGORIES[category]?.label?.() : null) ??
+  category ??
+  loc`Rule override`;
 
 /** Build the review-list HTML for the advisory exception modal. */
 export function renderExceptionReviewHtml(items = []) {
@@ -99,7 +102,11 @@ export async function confirmRuleExceptions({ actor, items = [], mode = "discret
       if (!review) return;
       review.focus();
       review.addEventListener("keydown", event => {
-        if (event.key === "Enter" && event.target === review) {
+        if (
+          event.key === "Enter" &&
+          (event.target === review ||
+            (review.contains?.(event.target) && !event.target?.closest?.("button, a, input, select, textarea")))
+        ) {
           event.preventDefault();
           event.stopPropagation();
         }

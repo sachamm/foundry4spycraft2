@@ -12,60 +12,62 @@ import { loc, locKey } from "./i18n.mjs";
 import { deletionEntry } from "./rules/record-patch.mjs";
 import { readSetting } from "./settings.mjs";
 
-export const EXCEPTION_CATEGORIES = Object.freeze({
-  dice: Object.freeze({
-    key: "dice",
-    setting: "exceptionLogDice",
-    label: () => loc`Action dice`,
-    settingName: () => locKey`Log rule overrides: Action dice`,
-    settingHint: () =>
-      locKey`Record manual action-die edits, below-zero spends and open-card boost undos in the rule-override log.`,
-    manualDelta: true
-  }),
-  xp: Object.freeze({
-    key: "xp",
-    setting: "exceptionLogXp",
-    label: () => loc`Experience points`,
-    settingName: () => locKey`Log rule overrides: Experience points`,
-    settingHint: () => locKey`Record direct manual XP edits outside GC mission settling in the rule-override log.`,
-    manualDelta: true
-  }),
-  level: Object.freeze({
-    key: "level",
-    setting: "exceptionLogLevel",
-    label: () => loc`Career Level`,
-    settingName: () => locKey`Log rule overrides: Career Level`,
-    settingHint: () => locKey`Record manual Career Level edits and off-window advancement in the rule-override log.`,
-    manualDelta: true
-  }),
-  creation: Object.freeze({
-    key: "creation",
-    setting: "exceptionLogCreation",
-    label: () => loc`Character creation`,
-    settingName: () => locKey`Log rule overrides: Character creation`,
-    settingHint: () =>
-      locKey`Record out-of-catalog choices, point-buy or level-1 skill overrides in the rule-override log.`,
-    manualDelta: false
-  }),
-  override: Object.freeze({
-    key: "override",
-    setting: "exceptionLogOverride",
-    label: () => loc`Manual overrides`,
-    settingName: () => locKey`Log rule overrides: Manual overrides`,
-    settingHint: () =>
-      locKey`Record overrides to calculated totals and out-of-bounds health or standing values in the rule-override log.`,
-    manualDelta: false
-  }),
-  gear: Object.freeze({
-    key: "gear",
-    setting: "exceptionLogGear",
-    label: () => loc`Mission gear and possessions`,
-    settingName: () => locKey`Log rule overrides: Mission gear and possessions`,
-    settingHint: () =>
-      locKey`Record pick-pool deficits, over-Caliber items, Caliber drops and manual gear term edits in the rule-override log.`,
-    manualDelta: false
+export const EXCEPTION_CATEGORIES = Object.freeze(
+  Object.assign(Object.create(null), {
+    dice: Object.freeze({
+      key: "dice",
+      setting: "exceptionLogDice",
+      label: () => loc`Action dice`,
+      settingName: () => locKey`Log rule overrides: Action dice`,
+      settingHint: () =>
+        locKey`Record manual action-die edits, below-zero spends and open-card boost undos in the rule-override log.`,
+      manualDelta: true
+    }),
+    xp: Object.freeze({
+      key: "xp",
+      setting: "exceptionLogXp",
+      label: () => loc`Experience points`,
+      settingName: () => locKey`Log rule overrides: Experience points`,
+      settingHint: () => locKey`Record direct manual XP edits outside GC mission settling in the rule-override log.`,
+      manualDelta: true
+    }),
+    level: Object.freeze({
+      key: "level",
+      setting: "exceptionLogLevel",
+      label: () => loc`Career Level`,
+      settingName: () => locKey`Log rule overrides: Career Level`,
+      settingHint: () => locKey`Record manual Career Level edits and off-window advancement in the rule-override log.`,
+      manualDelta: true
+    }),
+    creation: Object.freeze({
+      key: "creation",
+      setting: "exceptionLogCreation",
+      label: () => loc`Character creation`,
+      settingName: () => locKey`Log rule overrides: Character creation`,
+      settingHint: () =>
+        locKey`Record out-of-catalog choices, point-buy or level-1 skill overrides in the rule-override log.`,
+      manualDelta: false
+    }),
+    override: Object.freeze({
+      key: "override",
+      setting: "exceptionLogOverride",
+      label: () => loc`Manual overrides`,
+      settingName: () => locKey`Log rule overrides: Manual overrides`,
+      settingHint: () =>
+        locKey`Record overrides to calculated totals and out-of-bounds health or standing values in the rule-override log.`,
+      manualDelta: false
+    }),
+    gear: Object.freeze({
+      key: "gear",
+      setting: "exceptionLogGear",
+      label: () => loc`Mission gear and possessions`,
+      settingName: () => locKey`Log rule overrides: Mission gear and possessions`,
+      settingHint: () =>
+        locKey`Record pick-pool deficits, over-Caliber items, Caliber drops and manual gear term edits in the rule-override log.`,
+      manualDelta: false
+    })
   })
-});
+);
 
 export const PROTECTED_FLAG_KEYS = Object.freeze([
   "exceptionLog",
@@ -136,7 +138,7 @@ export function registerExceptionSettings(settings = globalThis.game?.settings) 
 }
 
 export function isExceptionLoggingEnabled(category) {
-  const meta = EXCEPTION_CATEGORIES[category];
+  const meta = Object.hasOwn(EXCEPTION_CATEGORIES, category) ? EXCEPTION_CATEGORIES[category] : null;
   if (!meta) return true;
   return readSetting(meta.setting, true) !== false;
 }
@@ -261,6 +263,33 @@ const hasOperator = (object, parentPath, key) => {
   };
   return walk(object, []);
 };
+
+/** Detect sibling ancestor/descendant key collisions (e.g. `"a"` alongside `"a.b"`) at any object level. */
+function hasCollidingKeyPaths(obj) {
+  if (!isPlainObject(obj)) return false;
+  const entries = Object.entries(obj);
+  const paths = entries.map(([k]) => k.split(".").map(cleanSeg));
+  for (let i = 0; i < paths.length; i++) {
+    for (let j = i + 1; j < paths.length; j++) {
+      const a = paths[i];
+      const b = paths[j];
+      const minLen = Math.min(a.length, b.length);
+      let samePrefix = true;
+      for (let k = 0; k < minLen; k++) {
+        if (a[k] !== b[k]) {
+          samePrefix = false;
+          break;
+        }
+      }
+      if (samePrefix) return true;
+    }
+  }
+  for (const [, v] of entries) {
+    const unwrapped = isForcedReplacement(v) ? v.value : v;
+    if (isPlainObject(unwrapped) && hasCollidingKeyPaths(unwrapped)) return true;
+  }
+  return false;
+}
 
 /** Recursively detect any `==`/`-=` key segment or `ForcedReplacement`/`ForcedDeletion` operator inside a value. */
 function hasNestedOperator(value) {
@@ -524,7 +553,8 @@ export function stripProtectedFlagsOnCreate(
         }
       }
       if (nextParts.length <= rootParts.length && nextParts.every((p, idx) => cleanSeg(p) === rootParts[idx])) {
-        if (v && typeof v === "object") walk(v, nextParts);
+        const unwrapped = isForcedReplacement(v) ? v.value : v;
+        if (unwrapped && typeof unwrapped === "object") walk(unwrapped, nextParts);
       }
     }
   };
@@ -543,7 +573,7 @@ export function stripProtectedFlagsOnCreate(
 export function isBaselineActiveConflict(entry, preValue, resolvedActor, isFieldRuleValid, changed = null) {
   if (!entry) return false;
   if (valuesEqual(preValue, entry.baselineValue)) return false;
-  const meta = EXCEPTION_CATEGORIES[entry.category];
+  const meta = Object.hasOwn(EXCEPTION_CATEGORIES, entry.category) ? EXCEPTION_CATEGORIES[entry.category] : null;
   if (meta?.manualDelta) return true;
   if (typeof isFieldRuleValid === "function") {
     return isFieldRuleValid(resolvedActor, entry.fieldPath, preValue, changed) !== true;
@@ -624,8 +654,11 @@ export function guardProtectedFlagsUpdate(
     hasOwnKeyOrPrefix(changed, scope === "token" ? `delta.${root}` : root)
   );
 
-  // 1. Whole-map, ancestor-operator, and non-recursive tamper guards for non-GM users (unconditional on ancestors).
+  // 1. Whole-map, ancestor-operator, colliding-path, and non-recursive tamper guards for non-GM users.
   if (!isGM) {
+    if ((hasAnyProtected || touchesAnyProtected) && hasCollidingKeyPaths(changed)) {
+      throw new Refusal(loc`Conflicting nested and dotted update keys are not allowed.`);
+    }
     if (
       options?.recursive === false &&
       (touchesAnyProtected || (hasAnyProtected && touchesProtectedAncestor) || touchesTrackedRoot)
@@ -839,7 +872,7 @@ export function guardProtectedFlagsUpdate(
           const condB = Boolean(canFlushBaseline || matchedLogKey);
           if (matchedLogKey) usedCondBKeys.add(matchedLogKey);
           const condC = !isExceptionLoggingEnabled(prev.category);
-          const meta = EXCEPTION_CATEGORIES[prev.category];
+          const meta = Object.hasOwn(EXCEPTION_CATEGORIES, prev.category) ? EXCEPTION_CATEGORIES[prev.category] : null;
           const condD =
             !meta?.manualDelta &&
             typeof isFieldRuleValid === "function" &&

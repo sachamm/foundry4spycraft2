@@ -1528,6 +1528,56 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
     }
   });
   assert.equal(actorPendingBaselines(setActor).length, 1);
+
+  // 19. Colliding ancestor + dotted-descendant keys in changed are refused for non-GM condA/condB/Play-flush bypasses.
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        divergedActor,
+        {
+          "flags.spycraft2.exceptionLog": { e1: { category: "dice", before: 3, after: 5 } },
+          "flags.spycraft2": { [`pendingExceptionBaseline.-=${kA}`]: null }
+        },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        divergedActor,
+        {
+          "system.actionDice.value": 4,
+          "flags.spycraft2.exceptionLog": {},
+          flags: { other: 1 }
+        },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        divergedActor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null,
+          "system.actionDice.value": 3,
+          system: { other: 1 }
+        },
+        { spycraft2: { editBatch: true } },
+        owner1
+      ),
+    Refusal
+  );
+
+  // 20. Prototype property names (toString / constructor) are safely ignored by EXCEPTION_CATEGORIES lookups.
+  assert.equal(isExceptionLoggingEnabled("toString"), true);
+  assert.equal(isExceptionLoggingEnabled("constructor"), true);
+  assert.ok(
+    renderExceptionReviewHtml([{ category: "toString", label: "Test", before: 1, after: 2 }]).includes("toString")
+  );
 });
 
 test("confirmRuleExceptions and openExceptionLogDialog enforce permissions, modes, last-seen cursor, and scoped actions", async () => {
