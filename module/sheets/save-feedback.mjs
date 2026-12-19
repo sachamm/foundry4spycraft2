@@ -15,6 +15,19 @@ function valuesMatch(attempted, saved) {
   return String(attempted ?? "") === String(saved ?? "");
 }
 
+function hasSubmittedPath(obj, path) {
+  if (!obj || typeof obj !== "object" || !path) return false;
+  if (Object.hasOwn(obj, path)) return true;
+  const hasProp = globalThis.foundry?.utils?.hasProperty;
+  if (typeof hasProp === "function") return Boolean(hasProp(obj, path));
+  let cur = obj;
+  for (const seg of String(path).split(".")) {
+    if (cur == null || typeof cur !== "object" || !Object.hasOwn(cur, seg)) return false;
+    cur = cur[seg];
+  }
+  return true;
+}
+
 function readDocPath(doc, path) {
   if (!doc || !path) return undefined;
   const source = doc._source ?? doc;
@@ -118,13 +131,10 @@ export const SaveFeedback = Base =>
           this._savedRevision = this._editRevision ?? 0;
         }
       }
-      if (!this._pendingSaves && this.document && this._unresolvedFailures?.size && root?.querySelector) {
+      if (!this._pendingSaves && this.document && this._unresolvedFailures?.size) {
         for (const [name, failure] of this._unresolvedFailures.entries()) {
           const saved = readDocPath(this.document, name);
-          const escName = globalThis.CSS?.escape ? globalThis.CSS.escape(name) : name;
-          const control = root.querySelector(`[name="${escName}"]`);
-          const domVal = control ? readControlValue(control) : undefined;
-          if (valuesMatch(failure.attempted, saved) || (control && valuesMatch(domVal, saved))) {
+          if (valuesMatch(failure.attempted, saved)) {
             this._unresolvedFailures.delete(name);
           } else {
             failure.saved = saved;
@@ -339,7 +349,7 @@ export const SaveFeedback = Base =>
         // Mark a dirty field as saved when persisted in document, present in submitted formData, or sole in-flight save (handles coerced/clamped values).
         this._savedFieldRevisions ??= new Map();
         for (const entry of touched) {
-          const inSubmit = Boolean(submitObj && Object.hasOwn(submitObj, entry.name));
+          const inSubmit = hasSubmittedPath(submitObj, entry.name);
           const soleSave = this._pendingSaves === 1 && !submitObj;
           const persisted =
             !this.document ||

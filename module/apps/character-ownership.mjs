@@ -318,7 +318,12 @@ export function announceNewOwnership(actor, changed, _options, userId, extras = 
  */
 export function announceCreatedOwnership(actor, _options, userId, extras = {}) {
   const user = globalThis.game?.user;
-  if (!user || user.isGM || actor?.type !== "agent" || userId === user.id || actor.isOwner !== true) return false;
+  if (!user || user.isGM || actor?.type !== "agent" || actor.isOwner !== true) return false;
+  if (userId === user.id) {
+    const key = actor.uuid ?? actor.id;
+    if (key) announcedOwnershipIds.add(key);
+    return false;
+  }
   return handoffNewlyOwnedAgent(actor, extras);
 }
 

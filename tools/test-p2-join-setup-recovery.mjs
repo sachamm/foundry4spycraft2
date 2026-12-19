@@ -286,6 +286,14 @@ test("ownership handoff covers updateActor and createActor deduplicated per acto
     );
     assert.equal(chatLog.children.length, 1);
 
+    // Player-created agent seeds dedupe so a later GC updateActor with full ownership map does not spuriously re-announce.
+    const selfCreated = { id: "aSelf", uuid: "Actor.aSelf", name: "SelfMade", type: "agent", isOwner: true };
+    assert.equal(announceCreatedOwnership(selfCreated, {}, "u1"), false);
+    assert.equal(
+      announceNewOwnership(selfCreated, { ownership: { default: OWNERSHIP.OBSERVER, u1: OWNERSHIP.OWNER } }, {}, "gm1"),
+      false
+    );
+
     // Actors directory tags owned agents with "Your agent" idempotently.
     const doc = makeMiniDom();
     const dir = doc.createElement("section");
@@ -667,20 +675,27 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   assert.equal(oooSheet._unresolvedFailures.has("system.codename"), true);
   assert.equal(oooSheet._saveState, "error");
 
-  // Coerced/clamped successful save ("" -> 0) clears _dirtyFields so a subsequent unrelated failure doesn't falsely report it.
+  // Coerced/clamped successful save ("" -> 0) with Foundry's expanded nested submitData clears _dirtyFields.
   oooSheet.dismissSaveFailures();
   oooSheet.document._source.system.codename = "0";
   oooField.value = "";
   oooField.dispatch("input");
-  const pCoerced = oooSheet._processSubmitData();
+  const pCoerced = oooSheet._processSubmitData(null, null, { system: { codename: "0" } });
   pendingSaves.shift().resolve();
   await pCoerced;
   assert.equal(oooSheet._dirtyFields.size, 0);
   oooFieldB.value = "BadB";
   oooFieldB.dispatch("input");
-  const pFailB = oooSheet._processSubmitData().catch(() => {});
+  const pFailB = oooSheet._processSubmitData(null, null, { name: "BadB" }).catch(() => {});
   pendingSaves.shift().reject(new Error("Field B rejected"));
   await pFailB;
   assert.equal(oooSheet._unresolvedFailures.has("name"), true);
   assert.equal(oooSheet._unresolvedFailures.has("system.codename"), false);
+
+  // Re-rendering the sheet from saved data (resetting DOM input back to saved value) must NOT drop unresolved failures.
+  oooFieldB.value = oooSheet.document._source.name;
+  oooFieldB.defaultValue = oooSheet.document._source.name;
+  oooSheet._onRender();
+  assert.equal(oooSheet._unresolvedFailures.has("name"), true);
+  assert.equal(oooSheet._saveState, "error");
 });

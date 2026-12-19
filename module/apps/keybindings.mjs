@@ -1230,7 +1230,7 @@ export async function openAgentChooser({
     opener(chosenActor);
     return chosenActor;
   }
-  priorFocus?.focus?.();
+  if (priorFocus && priorFocus.isConnected !== false) priorFocus.focus?.();
   return null;
 }
 

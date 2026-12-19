@@ -777,9 +777,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           field.focus?.();
           field.scrollIntoView?.({ block: "center" });
         } else {
+          const escTab = globalThis.CSS?.escape ? globalThis.CSS.escape(saved.tab) : saved.tab;
           const pane =
-            root?.querySelector?.(`section.tab[data-tab="${saved.tab}"] h2, section.tab[data-tab="${saved.tab}"] h3`) ??
-            root?.querySelector?.(`section.tab[data-tab="${saved.tab}"]`);
+            root?.querySelector?.(`section.tab[data-tab="${escTab}"] h2, section.tab[data-tab="${escTab}"] h3`) ??
+            root?.querySelector?.(`section.tab[data-tab="${escTab}"]`);
           if (pane && !pane.hasAttribute("tabindex")) pane.setAttribute("tabindex", "-1");
           pane?.focus?.();
         }
