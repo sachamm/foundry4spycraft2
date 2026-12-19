@@ -2175,6 +2175,7 @@
    "OpenMyCharacterSheet_1d2jq29": "Open my character sheet",
    "OpenTheActingCharacterSSheet_10837hg": "Open the acting character's sheet",
    "OpenTheGCConsole_0mdn64t": "Open the GC Console",
+   "OpenYourAgentAutomaticallyOnJoin_1h7jd2n": "Open your agent automatically on join",
    "OpensSpendDiceWithTheActing_00bsjzr": "Opens Spend dice, with the acting NPC chosen when one is acting.",
    "OpensTheAskForACheck_1oqxrt9": "Opens the Ask for a check dialog from anywhere.",
    "OpensTheAttackForThatWeapon_1fw6wmu": "Opens the attack for that weapon of the combatant whose turn it is, as its button in the GC Console does.",
@@ -2216,7 +2217,8 @@
    "WhenAPlayerHitsOrTreats_1kkhm4y": "When a player hits or treats a character they don't own, the GC's screen applies it. Off: each waits for Allow. On: only raised damage or others' cards wait.",
    "WhenAppliedDamageCostsACombatant_0u1z8xn": "When applied damage costs a combatant wounds, the matching end-of-round Initiative change is logged for you.",
    "WhenOffPlayersStillSetTimers_0seh8gb": "When off, players still set timers and see the time each has left, but not the time of day.",
-   "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss."
+   "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.",
+   "WhenYouJoinAGameOr_0xd9nu4": "When you join a game or the GC assigns you an agent, open its sheet automatically."
   },
   "Drained": {
    "Settle": "GC: settle original recovery",

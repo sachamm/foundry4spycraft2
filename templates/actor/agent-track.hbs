@@ -1,4 +1,12 @@
 {{!-- The order a character is built in. Shown while editing; each step lands on the control that resolves it. --}}
+{{#if editMode}}{{#if editable}}<div class="sc2-edit-top-bar edit-only">
+  <p class="sc2-edit-mode-cue">{{editModeCue}}</p>
+  {{#if interruptedEdit}}<button type="button" class="sc2-quiet-action sc2-resume-edit" data-action="resumeInterruptedEdit">{{interruptedEdit.buttonLabel}}</button>{{/if}}
+</div>{{/if}}{{/if}}
+{{#if editMode}}{{#if editable}}{{#if setupGuide.next}}<div class="sc2-compact-setup-cue edit-only">
+  <span class="sc2-caption">{{playLabels.nextSetup}}</span>
+  {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}><span class="sc2-next-setup-text">{{text}}</span></button>{{/with}}
+</div>{{/if}}{{/if}}{{/if}}
 <nav class="creation-track" aria-label="{{localize 'SPYCRAFT.Track.Title'}}" {{#unless editMode}}hidden{{/unless}}>
   {{#if editMode}}<ol>
     {{#each track.steps}}<li class="track-step step-{{number}}{{#if count}} waiting{{/if}}{{#if start}} start{{/if}}{{#if error}} over{{/if}}{{#if done}} done{{/if}}" style="--sc2-step: var(--sc2-step-{{number}})">

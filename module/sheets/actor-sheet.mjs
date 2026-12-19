@@ -17,6 +17,7 @@ import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { actorExceptionLog } from "../exceptions.mjs";
 import { openExceptionLogDialog } from "../apps/exception-dialog.mjs";
+import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
@@ -686,6 +687,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
+    this._interruptedEdit = null;
     super._onClose(options);
     rememberSheetPlacement("agent", this.position, undefined, { minimized: this.minimized === true });
   }
@@ -713,6 +715,64 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           if (err instanceof Refusal) return refuse(err.message);
           throw err;
         }
+      },
+      async applyStartingPlan(_event, target) {
+        const planId = target?.dataset?.planId;
+        if (!planId) return null;
+        const pack = globalThis.game?.packs?.get?.("spycraft2.sample-agents");
+        const doc = pack?.getDocument ? await pack.getDocument(planId) : null;
+        if (!doc) return refuse(loc`That starting plan is unavailable.`);
+        try {
+          const res = await applyStartingPlan(this.actor, doc, {
+            confirm: preview =>
+              systemDialog.confirm({
+                window: { title: loc`Apply starting plan` },
+                content: startingPlanConfirmHtml(preview)
+              })
+          });
+          if (res?.applied) this._interruptedEdit = null;
+          return res;
+        } catch (err) {
+          if (err instanceof Refusal) return refuse(err.message);
+          throw err;
+        }
+      },
+      async restoreFieldOverride(_event, target) {
+        const field = target?.dataset?.field;
+        if (!field || !this.isEditable) return null;
+        if (!/^system\.(misc\.[a-zA-Z0-9_]+|abilities\.(str|dex|con|int|wis|cha)\.misc)$/.test(field)) return null;
+        return this.actor.update({ [field]: 0 }, { spycraft2: { editBatch: true, revertToStandard: true } });
+      },
+      resumeInterruptedEdit() {
+        const saved = this._interruptedEdit;
+        this._interruptedEdit = null;
+        if (!saved) return null;
+        if (saved.tab && typeof this.changeTab === "function") {
+          this.changeTab(saved.tab, "primary");
+        }
+        const root = this.element;
+        const field =
+          saved.fieldName && root?.querySelector
+            ? root.querySelector(
+                `[name="${globalThis.CSS?.escape ? globalThis.CSS.escape(saved.fieldName) : saved.fieldName}"]`
+              )
+            : null;
+        if (field) {
+          let details = field.closest?.("details");
+          while (details) {
+            details.open = true;
+            details = details.parentElement?.closest?.("details");
+          }
+          field.focus?.();
+          field.scrollIntoView?.({ block: "center" });
+        } else {
+          const pane =
+            root?.querySelector?.(`section.tab[data-tab="${saved.tab}"] h2, section.tab[data-tab="${saved.tab}"] h3`) ??
+            root?.querySelector?.(`section.tab[data-tab="${saved.tab}"]`);
+          pane?.focus?.();
+        }
+        root?.querySelector?.(".sc2-resume-edit")?.remove?.();
+        return true;
       },
       // Buttons that call the Actor method of the same name.
       ...actorMethods(
@@ -1700,17 +1760,43 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       listed ||
       fighting;
     // A sheet left in its setup view when the fight began turns to Play once for that fight: the turn controls are
-    // what its player needs now. Edit stays a press away.
+    // what its player needs now. Remember the interrupted Edit section/field so returning to Edit offers Resume.
     const fight = fighting ? participatingCombat.id : null;
     if (fight && this._playTurnedFor !== fight) {
       this._playTurnedFor = fight;
       if (this._editMode) {
+        const tab = this.tabGroups?.primary || "play";
+        const tabLabels = {
+          play: loc`Attributes`,
+          classes: loc`Classes`,
+          skills: loc`Skills`,
+          feats: loc`Feats`,
+          training: loc`Training`,
+          gear: loc`Gear`,
+          bio: loc`Dossier`
+        };
+        const active = this.element?.contains?.(globalThis.document?.activeElement)
+          ? globalThis.document.activeElement
+          : null;
+        const sectionLabel = tabLabels[tab] ?? loc`Edit`;
+        this._interruptedEdit = {
+          tab,
+          sectionLabel,
+          buttonLabel: loc`Resume ${sectionLabel}`,
+          fieldName: active?.getAttribute?.("name") ?? null
+        };
         this._editMode = false;
         if (this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
       }
     }
     // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
     this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0));
+    const showStartingPlans = this._editMode && this.isEditable && (sys.level ?? 0) <= 1;
+    let startingPlans = [];
+    if (showStartingPlans) {
+      SpycraftAgentSheet._startingPlansPromise ??= loadStartingPlans().catch(() => []);
+      startingPlans = await SpycraftAgentSheet._startingPlansPromise;
+    }
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
     Object.assign(context, {
@@ -1718,6 +1804,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       // Prefix for element ids, so two open sheets never share one.
       appId: this.id,
       system: sys,
+      observerReadOnly: !this.isEditable && !globalThis.game?.user?.isGM,
+      observerReadOnlyLabel: loc`Viewing ${actor.name} (read-only — owned by another player)`,
+      editModeCue: loc`Play: roll & track · Edit: change build & overrides, saved automatically`,
+      interruptedEdit: this._editMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
+      showStartingPlans: showStartingPlans && startingPlans.length > 0,
+      startingPlansOpen: (sys.level ?? 0) === 0,
+      startingPlans,
+      startingPlansHeading: loc`Start from a template (${startingPlans.length} plans)`,
+      startingPlansHint: loc`Fills class, origin, attributes, level-1 skills, training, and starting feats while keeping your identity, portrait, XP, and kit.`,
+      restoreLabel: loc`Restore`,
       shakenInitiativeReviews: actor.shakenInitiativeReviews,
       usagePeriodReview: game.spycraft2?.getUsagePeriodReview?.() ?? {},
       source: actor.system._source,
@@ -2775,6 +2871,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (this._setupWasReady === false && context.track?.ready)
       announce(loc`${characterName(this.actor)}: Ready to play.`);
     this._setupWasReady = context.track?.ready;
+    if (this.isEditable && this.element && !this.element.dataset.sc2ResumeClearBound) {
+      this.element.dataset.sc2ResumeClearBound = "true";
+      this.element.addEventListener("input", () => {
+        if (!this._interruptedEdit) return;
+        this._interruptedEdit = null;
+        this.element?.querySelector?.(".sc2-resume-edit")?.remove?.();
+      });
+    }
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();

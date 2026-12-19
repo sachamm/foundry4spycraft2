@@ -1255,3 +1255,139 @@
 .sc2-dossier-exceptions {
   margin-top: var(--sc2-space-3);
 }
+
+/* Workstream P2: join, ownership, chooser, starting plans, compact setup cue, and save-failure review. */
+.sc2-observer-banner {
+  margin: 0 0 var(--sc2-space-2);
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.sc2-your-agent {
+  display: inline-block;
+  margin-inline-start: var(--sc2-space-1);
+  padding: 0 var(--sc2-space-1);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.sc2-first-join-notice {
+  padding: var(--sc2-space-2);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+}
+.sc2-first-join-notice ol {
+  margin: var(--sc2-space-1) 0 0;
+  padding-inline-start: var(--sc2-space-4);
+}
+.sc2-agent-chooser-list {
+  list-style: none;
+  margin: var(--sc2-space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-1);
+}
+.sc2-agent-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  width: 100%;
+  text-align: start;
+}
+.sc2-agent-choice-img {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: var(--sc2-radius);
+}
+.sc2-edit-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc2-space-2);
+  margin-bottom: var(--sc2-space-1);
+}
+.sc2-edit-mode-cue {
+  margin: 0;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.sc2-compact-setup-cue {
+  display: none;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  margin-bottom: var(--sc2-space-2);
+}
+@container (max-width: 720px) {
+  .spycraft2.sheet.agent.edit-mode .sheet-rail .sc2-next-setup {
+    display: none;
+  }
+  .spycraft2.sheet.agent.edit-mode .sc2-compact-setup-cue {
+    display: flex;
+  }
+}
+.sc2-starting-plans {
+  margin-bottom: var(--sc2-space-3);
+  padding: var(--sc2-space-2);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+}
+.sc2-starting-plans-hint {
+  margin: var(--sc2-space-1) 0 var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.sc2-starting-plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: var(--sc2-space-2);
+}
+.sc2-starting-plan-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sc2-space-1);
+  text-align: start;
+  padding: var(--sc2-space-2);
+}
+.sc2-starting-plan-origin,
+.sc2-starting-plan-role {
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.sc2-misc-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+}
+.sc2-save-review-btn {
+  margin-inline-start: var(--sc2-space-1);
+}
+.sc2-save-failure-list {
+  list-style: none;
+  margin: var(--sc2-space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-2);
+}
+.sc2-save-failure-row {
+  padding: var(--sc2-space-2);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+}
+.sc2-save-failure-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sc2-space-2);
+}
+.sc2-save-failure-actions {
+  display: flex;
+  gap: var(--sc2-space-2);
+  margin-top: var(--sc2-space-1);
+}

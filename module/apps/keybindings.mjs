@@ -8,6 +8,7 @@ import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
 import { settleChatScroll } from "./chat-follow.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
@@ -1069,24 +1070,36 @@ export function myCharacter(user, actors = []) {
   return owned.length === 1 ? owned[0] : null;
 }
 
-function openMySheet() {
-  const actor = myCharacter(game.user, [...(game.actors ?? [])]);
-  const sheet = actor?.sheet;
-  if (!sheet) {
-    ui.notifications.info(loc`No character is assigned to you. Choose one in your User Configuration.`);
-    return true;
+/** Pick the preferred owned agent to pre-focus in the multi-agent chooser: acting combatant, single controlled token, else first. */
+export function pickPreferredAgent(
+  owned = [],
+  { combat = globalThis.game?.combat, controlledTokens = globalThis.canvas?.tokens?.controlled ?? [] } = {}
+) {
+  if (!owned.length) return null;
+  const byUuid = new Map(owned.map(actor => [actor.uuid ?? actor.id, actor]));
+  if (combat?.started && combat.combatant?.actor) {
+    const acting = byUuid.get(combat.combatant.actor.uuid ?? combat.combatant.actor.id);
+    if (acting) return acting;
   }
+  if (controlledTokens.length === 1) {
+    const tokenActor = controlledTokens[0]?.actor;
+    const controlled = tokenActor ? byUuid.get(tokenActor.uuid ?? tokenActor.id) : null;
+    if (controlled) return controlled;
+  }
+  return owned[0];
+}
+
+/** Open an agent's sheet, bring it to front, and move keyboard focus to its primary actionable control. */
+export function focusOpenedSheet(actor) {
+  const sheet = actor?.sheet;
+  if (!sheet) return false;
   if (sheet.rendered) sheet.bringToFront?.();
-  // Once drawn, the keyboard lands in the sheet: on End turn when it is this character's turn, else its first control.
   Promise.resolve(sheet.render(true))
     .then(() => {
       const root = sheet.element;
-      // Only a control that is drawn counts: End turn on a Play tab that is not open has no place on screen.
       const shown = selector =>
         [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
-      // In a fight: Initiative while it is not rolled; on this character's turn, its first action while any action
-      // is left, then End turn. While the agent is being built: the creation step to do, or Review warnings.
-      const combat = game.combat?.started ? game.combat : null;
+      const combat = globalThis.game?.combat?.started ? globalThis.game.combat : null;
       const mine = combat ? [...combat.combatants].find(row => row.actor?.uuid === actor.uuid) : null;
       const ownTurn = !!mine && combat.combatant?.id === mine.id;
       let fresh;
@@ -1098,7 +1111,6 @@ function openMySheet() {
       const target =
         (mine && !Number.isFinite(mine.initiative) ? shown('[data-action="rollInitiative"]') : null) ??
         (fresh ? shown('.quick-actions [data-action="rollAttack"]') : null) ??
-        // No attack to offer: the first action that can still be taken.
         (fresh ? shown(".quick-actions button:not([disabled]):not([data-action='endTurn'])") : null) ??
         shown('[data-action="endTurn"]:not([disabled])') ??
         shown('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
@@ -1110,6 +1122,122 @@ function openMySheet() {
       target?.scrollIntoView?.({ block: "nearest" });
     })
     .catch(() => null);
+  return true;
+}
+
+const escHtml = value =>
+  String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+let activeAgentChooser = null;
+
+/**
+ * Single-instance, keyboard-accessible chooser when a player owns 2+ agents without an assigned character
+ * (docs/design/player-experience.md §3.1). Never overwrites `game.user.character`.
+ */
+export async function openAgentChooser({
+  actors = [...(globalThis.game?.actors ?? [])],
+  combat = globalThis.game?.combat,
+  controlledTokens = globalThis.canvas?.tokens?.controlled ?? [],
+  opener = focusOpenedSheet
+} = {}) {
+  const owned = actors.filter(actor => actor?.type === "agent" && actor.isOwner === true);
+  if (!owned.length) return null;
+  if (owned.length === 1) {
+    opener(owned[0]);
+    return owned[0];
+  }
+  if (activeAgentChooser) {
+    activeAgentChooser.bringToFront?.();
+    activeAgentChooser.element?.querySelector?.("[data-sc2-preferred], .sc2-agent-choice")?.focus?.();
+    return null;
+  }
+
+  const priorFocus = globalThis.document?.activeElement;
+  const preferred = pickPreferredAgent(owned, { combat, controlledTokens });
+  const preferredId = preferred?.uuid ?? preferred?.id ?? "";
+  let chosenActor = null;
+
+  const rows = owned
+    .map(actor => {
+      const id = actor.uuid ?? actor.id ?? "";
+      const isPref = id === preferredId;
+      const portrait = actor.img
+        ? `<img class="sc2-agent-choice-img" src="${escHtml(actor.img)}" alt="" width="32" height="32" />`
+        : "";
+      return `<li>
+        <button type="button" class="sc2-agent-choice"${isPref ? ' data-sc2-preferred="true"' : ""} data-actor-key="${escHtml(id)}">
+          ${portrait}
+          <span class="sc2-agent-choice-name">${escHtml(actor.name)}</span>
+        </button>
+      </li>`;
+    })
+    .join("");
+
+  const content = `<div class="sc2-agent-chooser">
+    <p class="sc2-agent-chooser-hint">${escHtml(loc`Choose which agent sheet to open.`)}</p>
+    <ul class="sc2-agent-chooser-list">
+      ${rows}
+    </ul>
+  </div>`;
+
+  try {
+    await systemDialog.wait({
+      window: { title: loc`Choose agent` },
+      position: { width: 420 },
+      content,
+      rejectClose: false,
+      buttons: [{ action: "cancel", label: loc`Cancel` }],
+      render: (_event, dialog) => {
+        activeAgentChooser = dialog;
+        const root = dialog?.element;
+        const preferredBtn =
+          root?.querySelector?.("[data-sc2-preferred]") ?? root?.querySelector?.(".sc2-agent-choice");
+        preferredBtn?.focus?.();
+        root?.querySelectorAll?.(".sc2-agent-choice").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const key = btn.dataset.actorKey;
+            const live =
+              owned.find(a => (a.uuid ?? a.id) === key) ??
+              [...(globalThis.game?.actors ?? [])].find(a => (a.uuid ?? a.id) === key);
+            if (!live || live.isOwner !== true) {
+              globalThis.ui?.notifications?.warn?.(loc`You no longer own that agent.`);
+              dialog?.close?.();
+              return;
+            }
+            chosenActor = live;
+            dialog?.close?.();
+          });
+        });
+      }
+    });
+  } finally {
+    activeAgentChooser = null;
+  }
+
+  if (chosenActor && chosenActor.isOwner === true) {
+    opener(chosenActor);
+    return chosenActor;
+  }
+  priorFocus?.focus?.();
+  return null;
+}
+
+function openMySheet() {
+  const actors = [...(game.actors ?? [])];
+  const actor = myCharacter(game.user, actors);
+  if (actor?.sheet) return focusOpenedSheet(actor);
+  if (!game.user?.isGM) {
+    const owned = actors.filter(a => a.type === "agent" && a.isOwner === true);
+    if (owned.length >= 2) {
+      openAgentChooser({ actors }).catch(() => null);
+      return true;
+    }
+  }
+  ui.notifications.info(loc`No character is assigned to you. Choose one in your User Configuration.`);
   return true;
 }
 
