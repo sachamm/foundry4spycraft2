@@ -4,7 +4,7 @@
     <summary>{{startingPlansHeading}}</summary>
     <p class="sc2-starting-plans-hint">{{startingPlansHint}}</p>
     <div class="sc2-starting-plans-grid">
-      {{#each startingPlans}}<button type="button" class="sc2-starting-plan-card" data-action="applyStartingPlan" data-plan-id="{{id}}">
+      {{#each startingPlans}}<button type="button" class="sc2-action sc2-starting-plan-card" data-action="applyStartingPlan" data-plan-id="{{id}}">
         <strong>{{className}}</strong>
         <span class="sc2-starting-plan-origin">{{talentName}}{{#if specialtyName}} · {{specialtyName}}{{/if}}</span>
         {{#if role}}<span class="sc2-starting-plan-role">{{role}}</span>{{/if}}
@@ -59,7 +59,7 @@
       {{#each system.misc as |v k|}}
         <div class="sc2-misc-field">
           <label>{{lookup @root.miscLabels k}} <input type="number" name="system.misc.{{k}}" value="{{v}}" class="w-2" /></label>
-          {{#if v}}<button type="button" class="sc2-quiet-action sc2-restore-field" data-action="restoreFieldOverride" data-field="system.misc.{{k}}">{{@root.restoreLabel}}</button>{{/if}}
+          {{#if v}}<button type="button" class="sc2-quiet-action sc2-restore-field" data-action="restoreFieldOverride" data-field="system.misc.{{k}}" aria-label="{{@root.restoreLabel}} {{lookup @root.miscLabels k}}">{{@root.restoreLabel}}</button>{{/if}}
         </div>
       {{/each}}
     </div>

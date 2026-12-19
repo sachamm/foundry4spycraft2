@@ -769,6 +769,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const pane =
             root?.querySelector?.(`section.tab[data-tab="${saved.tab}"] h2, section.tab[data-tab="${saved.tab}"] h3`) ??
             root?.querySelector?.(`section.tab[data-tab="${saved.tab}"]`);
+          if (pane && !pane.hasAttribute("tabindex")) pane.setAttribute("tabindex", "-1");
           pane?.focus?.();
         }
         root?.querySelector?.(".sc2-resume-edit")?.remove?.();
@@ -1768,11 +1769,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const tab = this.tabGroups?.primary || "play";
         const tabLabels = {
           play: loc`Attributes`,
+          abilities: loc`Abilities`,
           classes: loc`Classes`,
           skills: loc`Skills`,
           feats: loc`Feats`,
           training: loc`Training`,
           gear: loc`Gear`,
+          dossier: loc`Dossier`,
           bio: loc`Dossier`
         };
         const active = this.element?.contains?.(globalThis.document?.activeElement)
@@ -1794,7 +1797,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const showStartingPlans = this._editMode && this.isEditable && (sys.level ?? 0) <= 1;
     let startingPlans = [];
     if (showStartingPlans) {
-      SpycraftAgentSheet._startingPlansPromise ??= loadStartingPlans().catch(() => []);
+      SpycraftAgentSheet._startingPlansPromise ??= loadStartingPlans()
+        .then(plans => {
+          if (!plans.length) SpycraftAgentSheet._startingPlansPromise = null;
+          return plans;
+        })
+        .catch(() => {
+          SpycraftAgentSheet._startingPlansPromise = null;
+          return [];
+        });
       startingPlans = await SpycraftAgentSheet._startingPlansPromise;
     }
     const cfg = CONFIG.SPYCRAFT;

@@ -3,7 +3,6 @@
   {{!-- Everything above the action dice scrolls by itself in Play, so the dice and Boost Defense stay in view
        without covering the saves. --}}
   <div class="rail-scroll">
-  {{#if observerReadOnly}}<p class="sc2-observer-banner" role="note">{{observerReadOnlyLabel}}</p>{{/if}}
   <div class="rail-id">
     <img class="portrait" src="{{actor.img}}" data-edit="img" data-action="editImage" alt="{{actor.name}}" />
     {{#if editable}}<button type="button" class="mode-toggle" data-sc2-display="both" data-action="toggleEditMode" aria-pressed="{{editMode}}" data-tooltip="{{#if editMode}}{{localize 'SPYCRAFT.Rail.DoneHint'}}{{else}}{{localize 'SPYCRAFT.Rail.EditHint'}}{{/if}}">{{#if editMode}}{{localize "SPYCRAFT.Rail.Done"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentHeader.EditCharacter"}}{{/if}}</button>{{/if}}

@@ -1133,6 +1133,7 @@ const escHtml = value =>
     .replaceAll('"', "&quot;");
 
 let activeAgentChooser = null;
+let chooserOpening = false;
 
 /**
  * Single-instance, keyboard-accessible chooser when a player owns 2+ agents without an assigned character
@@ -1150,11 +1151,12 @@ export async function openAgentChooser({
     opener(owned[0]);
     return owned[0];
   }
-  if (activeAgentChooser) {
-    activeAgentChooser.bringToFront?.();
-    activeAgentChooser.element?.querySelector?.("[data-sc2-preferred], .sc2-agent-choice")?.focus?.();
+  if (activeAgentChooser || chooserOpening) {
+    activeAgentChooser?.bringToFront?.();
+    activeAgentChooser?.element?.querySelector?.("[data-sc2-preferred], .sc2-agent-choice")?.focus?.();
     return null;
   }
+  chooserOpening = true;
 
   const priorFocus = globalThis.document?.activeElement;
   const preferred = pickPreferredAgent(owned, { combat, controlledTokens });
@@ -1169,7 +1171,7 @@ export async function openAgentChooser({
         ? `<img class="sc2-agent-choice-img" src="${escHtml(actor.img)}" alt="" width="32" height="32" />`
         : "";
       return `<li>
-        <button type="button" class="sc2-agent-choice"${isPref ? ' data-sc2-preferred="true"' : ""} data-actor-key="${escHtml(id)}">
+        <button type="button" class="sc2-action sc2-agent-choice"${isPref ? ' data-sc2-preferred="true"' : ""} data-actor-key="${escHtml(id)}">
           ${portrait}
           <span class="sc2-agent-choice-name">${escHtml(actor.name)}</span>
         </button>
@@ -1200,9 +1202,10 @@ export async function openAgentChooser({
         root?.querySelectorAll?.(".sc2-agent-choice").forEach(btn => {
           btn.addEventListener("click", () => {
             const key = btn.dataset.actorKey;
-            const live =
-              owned.find(a => (a.uuid ?? a.id) === key) ??
-              [...(globalThis.game?.actors ?? [])].find(a => (a.uuid ?? a.id) === key);
+            const liveActors = globalThis.game?.actors ? [...globalThis.game.actors] : null;
+            const live = liveActors
+              ? liveActors.find(a => (a.uuid ?? a.id) === key)
+              : owned.find(a => (a.uuid ?? a.id) === key);
             if (!live || live.isOwner !== true) {
               globalThis.ui?.notifications?.warn?.(loc`You no longer own that agent.`);
               dialog?.close?.();
@@ -1216,6 +1219,7 @@ export async function openAgentChooser({
     });
   } finally {
     activeAgentChooser = null;
+    chooserOpening = false;
   }
 
   if (chosenActor && chosenActor.isOwner === true) {

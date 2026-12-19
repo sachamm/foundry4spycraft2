@@ -1365,8 +1365,16 @@
   align-items: center;
   gap: var(--sc2-space-1);
 }
-.sc2-save-review-btn {
+.spycraft2 .window-header .sc2-save-review-btn {
+  width: auto;
+  min-height: var(--sc2-control-compact);
   margin-inline-start: var(--sc2-space-1);
+  padding: 0 var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-on-bar);
+  border: 1px solid var(--sc2-on-bar-muted);
+  border-radius: var(--sc2-radius);
+  background: transparent;
 }
 .sc2-save-failure-list {
   list-style: none;

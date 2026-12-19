@@ -12,10 +12,10 @@
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { classRole } from "./class-roles.mjs";
-import { deletionEntry } from "./record-patch.mjs";
 
 const BUILD_ITEM_TYPES = new Set(["class", "origin", "feat"]);
 const ABILITY_KEYS = ["str", "dex", "con", "int", "wis", "cha"];
+const DEFAULT_ABILITY_BASE = 8;
 
 const esc = value =>
   String(value ?? "")
@@ -60,11 +60,14 @@ export function hasBuildEdits(actor) {
   if (items.some(item => BUILD_ITEM_TYPES.has(item.type))) return true;
   if (actor.flags?.spycraft2?.startingPlanId) return true;
   const abilities = actor.system?.abilities ?? {};
-  if (ABILITY_KEYS.some(key => Number(abilities[key]?.base ?? 10) !== 10)) return true;
+  if (ABILITY_KEYS.some(key => Number(abilities[key]?.base ?? DEFAULT_ABILITY_BASE) !== DEFAULT_ABILITY_BASE))
+    return true;
   const firstSkills = actor.system?.progression?.[0]?.skills ?? {};
   if (Object.values(firstSkills).some(ranks => Number(ranks) > 0)) return true;
-  if ((actor.system?.weaponProficiencies ?? []).length > 0) return true;
-  if ((actor.system?.interests ?? []).length > 0) return true;
+  const profs = actor.system?.proficiencies ?? {};
+  if (Object.values(profs).some(p => p?.proficient || p?.forte)) return true;
+  if ((actor.system?.skillFortes ?? []).length > 0) return true;
+  if (String(actor.system?.interests ?? "").trim().length > 0) return true;
   return false;
 }
 
@@ -99,7 +102,7 @@ export function buildStartingPlanPatch(actor, templateDoc) {
   const tplSys = templateDoc.system ?? {};
   const abilitiesPatch = {};
   for (const key of ABILITY_KEYS) {
-    const base = Number(tplSys.abilities?.[key]?.base ?? 10);
+    const base = Number(tplSys.abilities?.[key]?.base ?? DEFAULT_ABILITY_BASE);
     abilitiesPatch[`system.abilities.${key}.base`] = base;
   }
 
@@ -115,14 +118,14 @@ export function buildStartingPlanPatch(actor, templateDoc) {
   const updateData = {
     ...abilitiesPatch,
     "system.progression": [firstEntry],
-    "system.weaponProficiencies": plain(tplSys.weaponProficiencies ?? []),
-    "system.interests": plain(tplSys.interests ?? []),
+    "system.proficiencies": plain(tplSys.proficiencies ?? {}),
+    "system.skillFortes": plain(tplSys.skillFortes ?? []),
+    "system.interests": String(tplSys.interests ?? ""),
     "system.focuses": plain(tplSys.focuses ?? {}),
     "flags.spycraft2.startingPlanId": templateDoc.id ?? templateDoc._id ?? templateDoc.name
   };
   if (currentLevel === 1) {
-    const [dk, dv] = deletionEntry("system.startingIntelligenceModifier");
-    updateData[dk] = dv;
+    updateData["system.startingIntelligenceModifier"] = null;
   }
 
   const talent = origins.find(i => i.system?.originType === "talent");

@@ -316,8 +316,9 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
         cha: { base: 16 }
       },
       progression: [{ classId: "advocate", vitality: 8, intelligenceModifier: 2, skills: { bluff: 4, impress: 4 } }],
-      weaponProficiencies: ["handgun"],
-      interests: ["diplomacy"],
+      proficiencies: { handgun: { proficient: true, forte: false, proficientAt: 1, forteAt: 0 } },
+      skillFortes: ["bluff"],
+      interests: "Diplomacy, Opera",
       focuses: { bluff: ["alibi"] }
     },
     items: [
@@ -338,20 +339,23 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
   // Level 2+ is rejected.
   assert.throws(() => buildStartingPlanPatch({ system: { level: 2 }, items: [] }, templateDoc), Refusal);
 
-  // Level 0 blank draft needs no confirmation; keeps identity, portrait, XP, action dice, and carried weapons.
+  // Level 0 blank draft (AgentData defaults: base 8) needs no confirmation; keeps identity, portrait, XP, action dice, and carried weapons.
   const blankDraft = {
     name: "My Custom Name",
     system: {
       level: 0,
       abilities: {
-        str: { base: 10 },
-        dex: { base: 10 },
-        con: { base: 10 },
-        int: { base: 10 },
-        wis: { base: 10 },
-        cha: { base: 10 }
+        str: { base: 8 },
+        dex: { base: 8 },
+        con: { base: 8 },
+        int: { base: 8 },
+        wis: { base: 8 },
+        cha: { base: 8 }
       },
-      progression: []
+      progression: [],
+      proficiencies: {},
+      skillFortes: [],
+      interests: ""
     },
     items: [{ id: "gear1", type: "weapon", name: "Custom Knife" }],
     flags: {},
@@ -390,6 +394,9 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
   );
   assert.equal("name" in blankDraft.updated[0].data, false);
   assert.equal("intelligenceModifier" in blankDraft.updated[0].data["system.progression"][0], false);
+  assert.deepEqual(blankDraft.updated[0].data["system.proficiencies"], templateDoc.system.proficiencies);
+  assert.deepEqual(blankDraft.updated[0].data["system.skillFortes"], ["bluff"]);
+  assert.equal(blankDraft.updated[0].data["system.interests"], "Diplomacy, Opera");
 
   // Level 1 draft with existing edits prompts for confirmation and clears startingIntelligenceModifier.
   const editedLevel1 = {
@@ -406,7 +413,7 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
   assert.equal(hasBuildEdits(editedLevel1), true);
   const patch1 = buildStartingPlanPatch(editedLevel1, templateDoc);
   assert.deepEqual(patch1.deleteItemIds, ["oldClass"]);
-  assert.ok("system.-=startingIntelligenceModifier" in patch1.updateData);
+  assert.equal(patch1.updateData["system.startingIntelligenceModifier"], null);
 });
 
 test("SaveFeedback tracks per-field failures across overlapping saves and allows explicit dismissal", async () => {

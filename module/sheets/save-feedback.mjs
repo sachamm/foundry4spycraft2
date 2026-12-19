@@ -1,5 +1,4 @@
 import { loc } from "../i18n.mjs";
-import { systemDialog } from "../apps/dialog-theme.mjs";
 
 const esc = value =>
   String(value ?? "")
@@ -198,6 +197,7 @@ export const SaveFeedback = Base =>
         <ul class="sc2-save-failure-list">${rows}</ul>
       </div>`;
 
+      const { systemDialog } = await import("../apps/dialog-theme.mjs");
       let jumped = false;
       const choice = await systemDialog.wait({
         window: { title: loc`Unsaved changes` },
@@ -211,10 +211,10 @@ export const SaveFeedback = Base =>
         render: (_event, dialog) => {
           const el = dialog?.element;
           el?.querySelectorAll?.("[data-go-field]").forEach(btn => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", async () => {
               const name = btn.dataset.goField;
               jumped = true;
-              dialog?.close?.();
+              await dialog?.close?.();
               this.focusFailedField(name);
             });
           });
@@ -254,12 +254,19 @@ export const SaveFeedback = Base =>
       try {
         const result = await super._processSubmitData(...args);
         this._savedRevision = Math.max(this._savedRevision ?? -1, revision);
-        // A later successful save of a field clears only that field's failure; other unresolved failures remain intact.
+        // A later successful save clears a field's failure only when the document now holds that saved value.
         for (const entry of touched) {
           if (this._dirtyFields?.get(entry.name)?.revision <= revision) {
             this._dirtyFields.delete(entry.name);
           }
-          this._unresolvedFailures?.delete(entry.name);
+          if (!this.document) {
+            this._unresolvedFailures?.delete(entry.name);
+          } else {
+            const saved = readDocPath(this.document, entry.name);
+            if (Object.is(entry.attempted, saved) || String(entry.attempted ?? "") === String(saved ?? "")) {
+              this._unresolvedFailures?.delete(entry.name);
+            }
+          }
         }
         if ((this._failedRevision ?? -1) <= revision && !(this._unresolvedFailures?.size > 0)) {
           this._failedRevision = -1;

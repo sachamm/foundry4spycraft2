@@ -182,7 +182,7 @@ export function renderFirstJoinChatNotice({ user = globalThis.game?.user, doc = 
   if (!chatLog) return false;
   if (chatLog.querySelector('[data-sc2-first-join="true"]')) return false;
   const item = doc.createElement("li");
-  item.className = "chat-message message flexcol sc2-first-join-notice";
+  item.className = "chat-message message flexcol spycraft2 sc2-first-join-notice";
   item.dataset.sc2FirstJoin = "true";
   const heading = doc.createElement("strong");
   heading.textContent = loc`Getting started`;
@@ -255,7 +255,7 @@ function handoffNewlyOwnedAgent(
     const chatLog = doc.querySelector("#chat-log, .chat-log");
     if (chatLog && !chatLog.querySelector(`[data-sc2-owned-notice="${key}"]`)) {
       const li = doc.createElement("li");
-      li.className = "chat-message message flexcol sc2-first-join-notice";
+      li.className = "chat-message message flexcol spycraft2 sc2-first-join-notice";
       li.dataset.sc2OwnedNotice = key;
       const p = doc.createElement("p");
       p.textContent = loc`The GC assigned ${name} to you.`;
@@ -434,7 +434,7 @@ export function actorDirectoryHelp(html, user = game.user, actors = game.actors)
       const id = row.dataset?.entryId ?? row.dataset?.documentId;
       if (!id || !ownedIds.has(id)) continue;
       const tag = doc.createElement("span");
-      tag.className = "sc2-your-agent";
+      tag.className = "spycraft2 sc2-your-agent";
       tag.textContent = loc`Your agent`;
       (row.querySelector?.(".entry-name, .document-name") ?? row).append(tag);
     }
