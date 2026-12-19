@@ -253,7 +253,8 @@ function handoffNewlyOwnedAgent(
     openSheet(actor);
   } else if (doc?.querySelector) {
     const chatLog = doc.querySelector("#chat-log, .chat-log");
-    if (chatLog && !chatLog.querySelector(`[data-sc2-owned-notice="${key}"]`)) {
+    const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
+    if (chatLog && !chatLog.querySelector(`[data-sc2-owned-notice="${escKey}"]`)) {
       const li = doc.createElement("li");
       li.className = "chat-message message flexcol spycraft2 sc2-first-join-notice";
       li.dataset.sc2OwnedNotice = key;
@@ -424,6 +425,7 @@ export function actorDirectoryHelp(html, user = game.user, actors = game.actors)
   const root = html?.querySelector ? html : html?.[0];
   if (!root) return;
   const doc = root.ownerDocument ?? globalThis.document;
+  if (!doc) return;
   // Tag owned agents in the directory so players distinguish their own sheet from Observer-only teammates.
   root.querySelectorAll?.(".sc2-your-agent")?.forEach(el => el.remove());
   if (user && !user.isGM && doc) {

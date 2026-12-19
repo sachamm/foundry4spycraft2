@@ -1114,6 +1114,7 @@ export function focusOpenedSheet(actor) {
         (fresh ? shown(".quick-actions button:not([disabled]):not([data-action='endTurn'])") : null) ??
         shown('[data-action="endTurn"]:not([disabled])') ??
         shown('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
+        shown('.sc2-compact-setup-cue [data-action="setupTask"].sc2-primary-action') ??
         shown('[data-action="reviewWarnings"]') ??
         shown('[aria-current="step"]') ??
         shown(".window-content .tab.active button:not([disabled]), .window-content nav [aria-selected='true']") ??

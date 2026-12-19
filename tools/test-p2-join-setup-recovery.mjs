@@ -68,16 +68,25 @@ function makeMiniDom() {
       if (idx >= 0) this.parentElement.children.splice(idx, 1);
       this.parentElement = null;
     }
-    addEventListener(type, fn) {
-      if (!this.listeners.has(type)) this.listeners.set(type, []);
-      this.listeners.get(type).push(fn);
+    addEventListener(type, fn, opts) {
+      const capture = opts === true || opts?.capture === true;
+      const bucket = capture ? `${type}:capture` : type;
+      if (!this.listeners.has(bucket)) this.listeners.set(bucket, []);
+      this.listeners.get(bucket).push(fn);
     }
     dispatch(type, event = {}) {
       const ev = { target: this, ...event };
+      const chain = [];
       let cur = this;
       while (cur) {
-        for (const fn of cur.listeners.get(type) ?? []) fn(ev);
+        chain.push(cur);
         cur = cur.parentElement;
+      }
+      for (const node of [...chain].reverse()) {
+        for (const fn of node.listeners.get(`${type}:capture`) ?? []) fn(ev);
+      }
+      for (const node of chain) {
+        for (const fn of node.listeners.get(type) ?? []) fn(ev);
       }
     }
     matches(selector) {
@@ -93,6 +102,7 @@ function makeMiniDom() {
         if (s === "[data-entry-id]") return Boolean(this.dataset.entryId);
         if (s === "[data-document-id]") return Boolean(this.dataset.documentId);
         if (s === "input[name]") return this.tagName === "INPUT" && this.attributes.has("name");
+        if (s.startsWith('[name="') && s.endsWith('"]')) return this.attributes.get("name") === s.slice(7, -2);
         return this.tagName === s.toUpperCase();
       });
     }
@@ -398,10 +408,16 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
   assert.deepEqual(blankDraft.updated[0].data["system.skillFortes"], ["bluff"]);
   assert.equal(blankDraft.updated[0].data["system.interests"], "Diplomacy, Opera");
 
-  // Level 1 draft with existing edits prompts for confirmation and clears startingIntelligenceModifier.
+  // Level 1 draft with existing edits prompts for confirmation, clears startingIntelligenceModifier, and deletes stale proficiencies/focuses.
   const editedLevel1 = {
     ...blankDraft,
-    system: { ...blankDraft.system, level: 1, startingIntelligenceModifier: 1 },
+    system: {
+      ...blankDraft.system,
+      level: 1,
+      startingIntelligenceModifier: 1,
+      proficiencies: { rifle: { proficient: true, forte: false } },
+      focuses: { athletics: ["climb"] }
+    },
     items: [
       { id: "oldClass", type: "class", name: "Soldier" },
       { id: "gear1", type: "weapon", name: "Custom Knife" }
@@ -411,9 +427,24 @@ test("starting plans preserve identity/kit, clear level-1 INT cache, deduplicate
     updated: []
   };
   assert.equal(hasBuildEdits(editedLevel1), true);
+  assert.equal(hasBuildEdits({ system: { focuses: { stealth: ["shadow"] } }, items: [], flags: {} }), true);
   const patch1 = buildStartingPlanPatch(editedLevel1, templateDoc);
   assert.deepEqual(patch1.deleteItemIds, ["oldClass"]);
   assert.equal(patch1.updateData["system.startingIntelligenceModifier"], null);
+  assert.ok("system.proficiencies.-=rifle" in patch1.updateData);
+  assert.ok("system.focuses.-=athletics" in patch1.updateData);
+
+  // TOCTOU: if actor advances to level 2 while confirmation dialog is open, applyStartingPlan re-validates and refuses.
+  await assert.rejects(
+    () =>
+      applyStartingPlan(editedLevel1, templateDoc, {
+        confirm: async () => {
+          editedLevel1.system.level = 2;
+          return true;
+        }
+      }),
+    Refusal
+  );
 });
 
 test("SaveFeedback tracks per-field failures across overlapping saves and allows explicit dismissal", async () => {
@@ -452,9 +483,12 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   const sheet = new (SaveFeedback(BaseSheet))();
   sheet._onRender();
 
-  // Fail save on system.codename.
+  // Fail save on system.codename; capture-phase change after input does not double-bump revision.
   f1.value = "Ghost";
   f1.dispatch("input");
+  const revAfterInput = sheet._editRevision;
+  f1.dispatch("change");
+  assert.equal(sheet._editRevision, revAfterInput);
   nextFail = true;
   await assert.rejects(() => sheet._processSubmitData());
   assert.equal(sheet._unresolvedFailures.has("system.codename"), true);
@@ -469,9 +503,10 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   assert.equal(sheet._unresolvedFailures.has("system.codename"), true);
   assert.equal(sheet._saveState, "error");
 
-  // Dismissing clears the badge and Review button cleanly without a dummy edit.
+  // Dismissing clears the badge/Review button AND restores the DOM input to the saved value ("Old").
   sheet.dismissSaveFailures();
   assert.equal(sheet._unresolvedFailures.size, 0);
   assert.equal(sheet._saveState, "saved");
+  assert.equal(f1.value, "Old");
   assert.equal(root.querySelector(".sc2-save-review-btn"), null);
 });

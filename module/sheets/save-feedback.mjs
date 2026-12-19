@@ -112,28 +112,33 @@ export const SaveFeedback = Base =>
       const recordDirty = event => {
         const target = event.target;
         if (!target?.matches?.("input[name], select[name], textarea[name], prose-mirror[name]")) return;
+        const name = target.getAttribute("name");
+        const nextVal = readControlValue(target);
+        const prev = name ? this._dirtyFields?.get(name) : null;
+        if (prev && Object.is(prev.attempted, nextVal)) return;
         this._dirtyProse = target.tagName === "PROSE-MIRROR";
         this._editRevision = (this._editRevision ?? 0) + 1;
-        const name = target.getAttribute("name");
         if (name) {
           this._dirtyFields ??= new Map();
           this._dirtyFields.set(name, {
             name,
             label: fieldLabelFor(root, name),
-            attempted: readControlValue(target),
+            attempted: nextVal,
             revision: this._editRevision
           });
         }
         this._saveState = "dirty";
         show(this);
       };
-      root.addEventListener("input", recordDirty);
-      root.addEventListener("change", recordDirty);
+      root.addEventListener("input", recordDirty, { capture: true });
+      root.addEventListener("change", recordDirty, { capture: true });
     }
 
     _onClose(options) {
       this._unresolvedFailures?.clear?.();
       this._dirtyFields?.clear?.();
+      this._reviewDialog?.close?.();
+      this._reviewDialog = null;
       return super._onClose?.(options);
     }
 
@@ -144,6 +149,10 @@ export const SaveFeedback = Base =>
       const selector = `[name="${globalThis.CSS?.escape ? globalThis.CSS.escape(fieldName) : fieldName}"]`;
       const field = root.querySelector(selector);
       if (!field) return false;
+      if (!this._editMode && field.closest?.(".edit-only")) {
+        this._editMode = true;
+        this.render?.();
+      }
       const tabSection = field.closest?.("section.tab[data-tab]");
       const tabName = tabSection?.dataset?.tab;
       if (tabName && typeof this.changeTab === "function") {
@@ -160,11 +169,30 @@ export const SaveFeedback = Base =>
       return true;
     }
 
-    /** Dismiss one or all unresolved save failures without requiring a dummy edit. */
+    /** Dismiss one or all unresolved save failures, restoring each dismissed DOM control to its saved document value. */
     dismissSaveFailures(fieldName = null) {
       if (!this._unresolvedFailures) return;
-      if (fieldName) this._unresolvedFailures.delete(fieldName);
-      else this._unresolvedFailures.clear();
+      const names = fieldName ? [fieldName] : [...this._unresolvedFailures.keys()];
+      const root = this.element;
+      for (const name of names) {
+        this._unresolvedFailures.delete(name);
+        this._dirtyFields?.delete(name);
+        if (this.document && root?.querySelector) {
+          const escName = globalThis.CSS?.escape ? globalThis.CSS.escape(name) : name;
+          const control = root.querySelector(`[name="${escName}"]`);
+          if (control) {
+            const saved = readDocPath(this.document, name);
+            if (control.type === "checkbox") {
+              control.checked = Boolean(saved);
+              control.defaultChecked = Boolean(saved);
+            } else {
+              const strVal = saved === undefined || saved === null ? "" : String(saved);
+              control.value = strVal;
+              control.defaultValue = strVal;
+            }
+          }
+        }
+      }
       if (!this._pendingSaves && this._unresolvedFailures.size === 0) {
         this._failedRevision = -1;
         this._saveState = "saved";
@@ -172,10 +200,14 @@ export const SaveFeedback = Base =>
       show(this);
     }
 
-    /** Open the non-blocking field-level Review dialog for unresolved save failures (§4.3). */
+    /** Open the single-instance, non-blocking field-level Review dialog for unresolved save failures (§4.3). */
     async openSaveFailureReview() {
       const entries = [...(this._unresolvedFailures?.values?.() ?? [])];
       if (!entries.length) return null;
+      if (this._reviewDialog) {
+        this._reviewDialog.bringToFront?.();
+        return null;
+      }
       const priorFocus = globalThis.document?.activeElement;
       const rows = entries
         .map(
@@ -199,35 +231,41 @@ export const SaveFeedback = Base =>
 
       const { systemDialog } = await import("../apps/dialog-theme.mjs");
       let jumped = false;
-      const choice = await systemDialog.wait({
-        window: { title: loc`Unsaved changes` },
-        position: { width: 480 },
-        content,
-        rejectClose: false,
-        buttons: [
-          { action: "dismiss", label: loc`Keep all saved values` },
-          { action: "close", label: loc`Close`, default: true }
-        ],
-        render: (_event, dialog) => {
-          const el = dialog?.element;
-          el?.querySelectorAll?.("[data-go-field]").forEach(btn => {
-            btn.addEventListener("click", async () => {
-              const name = btn.dataset.goField;
-              jumped = true;
-              await dialog?.close?.();
-              this.focusFailedField(name);
+      let choice;
+      try {
+        choice = await systemDialog.wait({
+          window: { title: loc`Unsaved changes` },
+          position: { width: 480 },
+          content,
+          rejectClose: false,
+          buttons: [
+            { action: "dismiss", label: loc`Keep all saved values` },
+            { action: "close", label: loc`Close`, default: true }
+          ],
+          render: (_event, dialog) => {
+            this._reviewDialog = dialog;
+            const el = dialog?.element;
+            el?.querySelectorAll?.("[data-go-field]").forEach(btn => {
+              btn.addEventListener("click", async () => {
+                const name = btn.dataset.goField;
+                jumped = true;
+                await dialog?.close?.();
+                this.focusFailedField(name);
+              });
             });
-          });
-          el?.querySelectorAll?.("[data-keep-field]").forEach(btn => {
-            btn.addEventListener("click", () => {
-              const name = btn.dataset.keepField;
-              this.dismissSaveFailures(name);
-              btn.closest?.(".sc2-save-failure-row")?.remove();
-              if (!this._unresolvedFailures?.size) dialog?.close?.();
+            el?.querySelectorAll?.("[data-keep-field]").forEach(btn => {
+              btn.addEventListener("click", () => {
+                const name = btn.dataset.keepField;
+                this.dismissSaveFailures(name);
+                btn.closest?.(".sc2-save-failure-row")?.remove();
+                if (!this._unresolvedFailures?.size) dialog?.close?.();
+              });
             });
-          });
-        }
-      });
+          }
+        });
+      } finally {
+        this._reviewDialog = null;
+      }
 
       if (choice === "dismiss") this.dismissSaveFailures();
       if (!jumped) priorFocus?.focus?.();
@@ -254,17 +292,19 @@ export const SaveFeedback = Base =>
       try {
         const result = await super._processSubmitData(...args);
         this._savedRevision = Math.max(this._savedRevision ?? -1, revision);
-        // A later successful save clears a field's failure only when the document now holds that saved value.
+        // A later successful save clears a field's failure if it is a newer revision or the document holds the value.
         for (const entry of touched) {
           if (this._dirtyFields?.get(entry.name)?.revision <= revision) {
             this._dirtyFields.delete(entry.name);
           }
-          if (!this.document) {
-            this._unresolvedFailures?.delete(entry.name);
+          const existingFailure = this._unresolvedFailures?.get(entry.name);
+          if (!existingFailure) continue;
+          if (!this.document || entry.revision > (existingFailure.revision ?? -1)) {
+            this._unresolvedFailures.delete(entry.name);
           } else {
             const saved = readDocPath(this.document, entry.name);
             if (Object.is(entry.attempted, saved) || String(entry.attempted ?? "") === String(saved ?? "")) {
-              this._unresolvedFailures?.delete(entry.name);
+              this._unresolvedFailures.delete(entry.name);
             }
           }
         }
@@ -286,7 +326,8 @@ export const SaveFeedback = Base =>
                 name: entry.name,
                 label: entry.label,
                 attempted: entry.attempted,
-                saved
+                saved,
+                revision: entry.revision
               });
             }
           }

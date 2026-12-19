@@ -12,6 +12,7 @@
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { classRole } from "./class-roles.mjs";
+import { deletionEntry } from "./record-patch.mjs";
 
 const BUILD_ITEM_TYPES = new Set(["class", "origin", "feat"]);
 const ABILITY_KEYS = ["str", "dex", "con", "int", "wis", "cha"];
@@ -67,6 +68,7 @@ export function hasBuildEdits(actor) {
   const profs = actor.system?.proficiencies ?? {};
   if (Object.values(profs).some(p => p?.proficient || p?.forte)) return true;
   if ((actor.system?.skillFortes ?? []).length > 0) return true;
+  if (Object.values(actor.system?.focuses ?? {}).some(list => Array.isArray(list) && list.length > 0)) return true;
   if (String(actor.system?.interests ?? "").trim().length > 0) return true;
   return false;
 }
@@ -115,18 +117,35 @@ export function buildStartingPlanPatch(actor, templateDoc) {
   // Clear cached level-1 intelligenceModifier strictly for Career Level 1 so the calculation engine derives fresh totals.
   delete firstEntry.intelligenceModifier;
 
+  const nextProfs = plain(tplSys.proficiencies ?? {});
+  const nextFocuses = plain(tplSys.focuses ?? {});
+  const existingProfs = actor.system?._source?.proficiencies ?? actor.system?.proficiencies ?? {};
+  const existingFocuses = actor.system?._source?.focuses ?? actor.system?.focuses ?? {};
+  const staleDeletions = {};
+  for (const key of Object.keys(existingProfs)) {
+    if (!Object.hasOwn(nextProfs, key)) {
+      const [dk, dv] = deletionEntry(`system.proficiencies.${key}`);
+      staleDeletions[dk] = dv;
+    }
+  }
+  for (const key of Object.keys(existingFocuses)) {
+    if (!Object.hasOwn(nextFocuses, key)) {
+      const [dk, dv] = deletionEntry(`system.focuses.${key}`);
+      staleDeletions[dk] = dv;
+    }
+  }
+
   const updateData = {
     ...abilitiesPatch,
+    ...staleDeletions,
     "system.progression": [firstEntry],
-    "system.proficiencies": plain(tplSys.proficiencies ?? {}),
+    "system.proficiencies": nextProfs,
     "system.skillFortes": plain(tplSys.skillFortes ?? []),
     "system.interests": String(tplSys.interests ?? ""),
-    "system.focuses": plain(tplSys.focuses ?? {}),
+    "system.focuses": nextFocuses,
+    "system.startingIntelligenceModifier": null,
     "flags.spycraft2.startingPlanId": templateDoc.id ?? templateDoc._id ?? templateDoc.name
   };
-  if (currentLevel === 1) {
-    updateData["system.startingIntelligenceModifier"] = null;
-  }
 
   const talent = origins.find(i => i.system?.originType === "talent");
   const specialty = origins.find(i => i.system?.originType === "specialty");
@@ -159,11 +178,13 @@ export function startingPlanConfirmHtml(preview) {
  * non-identity build edits.
  */
 export async function applyStartingPlan(actor, templateDoc, { confirm = null } = {}) {
-  const plan = buildStartingPlanPatch(actor, templateDoc);
+  let plan = buildStartingPlanPatch(actor, templateDoc);
   if (hasBuildEdits(actor)) {
     if (typeof confirm !== "function") return { applied: false, preview: plan.preview };
     const ok = await confirm(plan.preview);
     if (!ok) return { applied: false, preview: plan.preview };
+    // Re-validate and rebuild after confirmation in case items or level changed while the dialog was open.
+    plan = buildStartingPlanPatch(actor, templateDoc);
   }
 
   if (plan.deleteItemIds.length) {

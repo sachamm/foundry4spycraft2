@@ -2885,7 +2885,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (this.isEditable && this.element && !this.element.dataset.sc2ResumeClearBound) {
       this.element.dataset.sc2ResumeClearBound = "true";
       this.element.addEventListener("input", () => {
-        if (!this._interruptedEdit) return;
+        if (!this._editMode || !this._interruptedEdit) return;
         this._interruptedEdit = null;
         this.element?.querySelector?.(".sc2-resume-edit")?.remove?.();
       });
