@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.11.0 — 2026-12-18
+
+- **GC Console and Mission Journals (world update, schema 10).** The GC Console is rebuilt around mission
+  journals stored in the Journal directory, with Campaign, Prep, Start, Play, and Wrap-up views. Missions track
+  seasons, dates, played order, story-scene counts, readiness, objectives, antagonists, complications, briefings,
+  and maps; Mission summary pages follow world updates and can be shown to players. Operation Glass Wake imports
+  as a Planned mission journal, missions can be imported, exported, duplicated, or filed from the Journal menu,
+  quick table-action buttons sit in the redesigned top pane, and the dramatic-conflict toggle lives on the
+  Dramatic Conflicts banner. Existing worlds migrate their missions into the Journal on startup.
+- **Action-die spend ledger (world update, schema 9).** Action-die spends are recorded on the character with
+  overdraft visibility on roll cards; legacy interrupted roll receipts and stale roll locks are migrated on
+  startup.
+- **Computed stat breakdowns on hover.** Hovering over computed values — including Speed, attributes, defenses,
+  saves, skills, attacks, and derived figures — displays their calculation breakdown across Agent, NPC, Vehicle,
+  and Item sheets and the GC Console.
+- **Limited-use abilities, approval, and roll dialogs.** Characters track and reset remaining uses for
+  limited-use abilities. Players can confirm GC approval directly (including for gear), roll dialogs pre-select
+  required options by default, and the Gear tab moves Add custom Common Item into the Gear banner while fixing
+  contradictory gear-source warnings for ammunition and Caliber 0 items and clipping on Next setup step warnings.
+- **Grapple and map updates.** Grapple workflows assist joins, second opponents, and Initiative exits on the map,
+  name the conditions preventing grapple movement, and prevent stale grapple cards from moving a different
+  linked token.
+- **Sample content and performance.** Sample agents, NPCs, scenes, and Operation Glass Wake received a full
+  polish pass. World startup, first load, sheet and GC Console refreshes, roll-contributor lookups, and generated
+  table modules are faster and lighter, and CSS lint now enforces zero warnings.
+
 ## 0.10.0 — 2026-12-12
 
 - Action-die spending no longer holds up other rolls while a dialog is open. Rolls stay open for player boosts and
