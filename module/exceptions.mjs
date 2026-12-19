@@ -1,0 +1,693 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * Advisory rule-exception core, per-category GC logging settings, delta-scoped flag reader, and
+ * Foundry v14 `_preCreate`/`_preUpdate` tamper guards (docs/design/player-experience.md §4.2, §5.3, §8.2, §9).
+ */
+import { canApprove } from "./approvals.mjs";
+import { Refusal } from "./error-notices.mjs";
+import { loc, locKey } from "./i18n.mjs";
+import { deletionEntry } from "./rules/record-patch.mjs";
+import { readSetting } from "./settings.mjs";
+
+export const EXCEPTION_CATEGORIES = Object.freeze({
+  dice: Object.freeze({
+    key: "dice",
+    setting: "exceptionLogDice",
+    label: () => loc`Action dice`,
+    settingName: () => locKey`Log rule overrides: Action dice`,
+    settingHint: () =>
+      locKey`Record manual action-die edits, below-zero spends and open-card boost undos in the rule-override log.`,
+    manualDelta: true
+  }),
+  xp: Object.freeze({
+    key: "xp",
+    setting: "exceptionLogXp",
+    label: () => loc`Experience points`,
+    settingName: () => locKey`Log rule overrides: Experience points`,
+    settingHint: () => locKey`Record direct manual XP edits outside GC mission settling in the rule-override log.`,
+    manualDelta: true
+  }),
+  level: Object.freeze({
+    key: "level",
+    setting: "exceptionLogLevel",
+    label: () => loc`Career Level`,
+    settingName: () => locKey`Log rule overrides: Career Level`,
+    settingHint: () => locKey`Record manual Career Level edits and off-window advancement in the rule-override log.`,
+    manualDelta: true
+  }),
+  creation: Object.freeze({
+    key: "creation",
+    setting: "exceptionLogCreation",
+    label: () => loc`Character creation`,
+    settingName: () => locKey`Log rule overrides: Character creation`,
+    settingHint: () =>
+      locKey`Record out-of-catalog choices, point-buy or level-1 skill overrides in the rule-override log.`,
+    manualDelta: false
+  }),
+  override: Object.freeze({
+    key: "override",
+    setting: "exceptionLogOverride",
+    label: () => loc`Manual overrides`,
+    settingName: () => locKey`Log rule overrides: Manual overrides`,
+    settingHint: () =>
+      locKey`Record overrides to calculated totals and out-of-bounds health or standing values in the rule-override log.`,
+    manualDelta: false
+  }),
+  gear: Object.freeze({
+    key: "gear",
+    setting: "exceptionLogGear",
+    label: () => loc`Mission gear and possessions`,
+    settingName: () => locKey`Log rule overrides: Mission gear and possessions`,
+    settingHint: () =>
+      locKey`Record pick-pool deficits, over-Caliber items, Caliber drops and manual gear term edits in the rule-override log.`,
+    manualDelta: false
+  })
+});
+
+export const PROTECTED_FLAG_KEYS = Object.freeze([
+  "exceptionLog",
+  "pendingExceptionBaseline",
+  "gearApprovalRequests",
+  "pendingMissionReports"
+]);
+
+export const EXCEPTION_LAST_SEEN_SETTING = "exceptionLogLastSeenAt";
+
+/** Register the 6 GC-only world settings (all enabled by default) and GC client unread cursor. */
+export function registerExceptionSettings(settings = globalThis.game?.settings) {
+  if (!settings?.register) return;
+  settings.register("spycraft2", "exceptionLogDice", {
+    name: EXCEPTION_CATEGORIES.dice.settingName(),
+    hint: EXCEPTION_CATEGORIES.dice.settingHint(),
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  settings.register("spycraft2", "exceptionLogXp", {
+    name: EXCEPTION_CATEGORIES.xp.settingName(),
+    hint: EXCEPTION_CATEGORIES.xp.settingHint(),
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  settings.register("spycraft2", "exceptionLogLevel", {
+    name: EXCEPTION_CATEGORIES.level.settingName(),
+    hint: EXCEPTION_CATEGORIES.level.settingHint(),
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  settings.register("spycraft2", "exceptionLogCreation", {
+    name: EXCEPTION_CATEGORIES.creation.settingName(),
+    hint: EXCEPTION_CATEGORIES.creation.settingHint(),
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  settings.register("spycraft2", "exceptionLogOverride", {
+    name: EXCEPTION_CATEGORIES.override.settingName(),
+    hint: EXCEPTION_CATEGORIES.override.settingHint(),
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  settings.register("spycraft2", "exceptionLogGear", {
+    name: EXCEPTION_CATEGORIES.gear.settingName(),
+    hint: EXCEPTION_CATEGORIES.gear.settingHint(),
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  settings.register("spycraft2", EXCEPTION_LAST_SEEN_SETTING, {
+    scope: "client",
+    config: false,
+    type: Number,
+    default: 0
+  });
+}
+
+export function isExceptionLoggingEnabled(category) {
+  const meta = EXCEPTION_CATEGORIES[category];
+  if (!meta) return true;
+  return readSetting(meta.setting, true) !== false;
+}
+
+/** Opaque, dot-safe key for Foundry flag maps (avoids `expandObject` nesting on dotted paths). */
+export const encodeFieldKey = fieldPath => encodeURIComponent(String(fieldPath ?? "")).replaceAll(".", "%2E");
+
+/**
+ * Standardized delta-scoped flag reader (§9.3): synthetic unlinked token actors read strictly from
+ * `actor.token.delta.flags.spycraft2` so base-actor flags never bleed onto unlinked tokens.
+ */
+export function deltaScopedFlags(actor) {
+  if (!actor) return {};
+  if (actor.isToken) return actor.token?.delta?.flags?.spycraft2 ?? {};
+  return actor.flags?.spycraft2 ?? {};
+}
+
+export function randomEntryId() {
+  const gen = globalThis.foundry?.utils?.randomID ?? globalThis.randomID;
+  if (typeof gen === "function") return gen(16);
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const getAtPath = (object, path) => {
+  if (!object || !path) return undefined;
+  const parts = String(path).split(".");
+  let current = object;
+  for (let i = 0; i < parts.length; i++) {
+    if (current == null || typeof current !== "object") return undefined;
+    // Support flattened dot-keys in change objects.
+    const rest = parts.slice(i).join(".");
+    if (Object.hasOwn(current, rest)) return current[rest];
+    let matched = false;
+    for (let len = parts.length - i; len > 0; len--) {
+      const prefix = parts.slice(i, i + len).join(".");
+      if (Object.hasOwn(current, prefix)) {
+        current = current[prefix];
+        i += len - 1;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return undefined;
+  }
+  return current;
+};
+
+const hasOwnKeyOrPrefix = (object, prefix) => {
+  if (!object || typeof object !== "object") return false;
+  if (getAtPath(object, prefix) !== undefined) return true;
+  const dotPrefix = `${prefix}.`;
+  for (const key of Object.keys(object)) {
+    if (key === prefix || key.startsWith(dotPrefix)) return true;
+  }
+  return false;
+};
+
+const isForcedDeletion = value => {
+  const Op = globalThis.foundry?.data?.operators?.ForcedDeletion;
+  return Boolean(Op && value instanceof Op);
+};
+const isForcedReplacement = value => {
+  const Op = globalThis.foundry?.data?.operators?.ForcedReplacement;
+  return Boolean(Op && value instanceof Op);
+};
+
+const hasOperator = (object, parentPath, key) => {
+  const base = parentPath ? `${parentPath}.` : "";
+  for (const op of [`-=${key}`, `==${key}`]) {
+    if (getAtPath(object, `${base}${op}`) !== undefined) return true;
+  }
+  const direct = getAtPath(object, `${base}${key}`);
+  if (direct === null || isForcedDeletion(direct) || isForcedReplacement(direct)) return true;
+  return false;
+};
+
+/** Extract flat key-value mutations under a given dot-path prefix (e.g., `flags.spycraft2.exceptionLog`). */
+function collectMapMutations(changed, mapPath) {
+  const result = new Map();
+  const walk = (obj, currentPath) => {
+    if (!obj || typeof obj !== "object") return;
+    for (const [k, v] of Object.entries(obj)) {
+      const full = currentPath ? `${currentPath}.${k}` : k;
+      if (full === mapPath) {
+        if (v && typeof v === "object") {
+          for (const [entryKey, entryVal] of Object.entries(v)) result.set(entryKey, entryVal);
+        }
+      } else if (full.startsWith(`${mapPath}.`)) {
+        const tail = full.slice(mapPath.length + 1);
+        const topKey = tail.split(".")[0];
+        if (!result.has(topKey)) result.set(topKey, tail.includes(".") ? { [tail.slice(topKey.length + 1)]: v } : v);
+        else if (tail.includes(".") && result.get(topKey) && typeof result.get(topKey) === "object") {
+          result.get(topKey)[tail.slice(topKey.length + 1)] = v;
+        }
+      } else if (mapPath.startsWith(`${full}.`) && v && typeof v === "object") {
+        walk(v, full);
+      }
+    }
+  };
+  walk(changed, "");
+  return result;
+}
+
+const isDeletionKey = (key, value) => key.startsWith("-=") || value === null || isForcedDeletion(value);
+const isReplacementKey = (key, value) => key.startsWith("==") || isForcedReplacement(value);
+const baseKeyOf = key => (key.startsWith("-=") || key.startsWith("==") ? key.slice(2) : key);
+const setDeletion = (target, path) => {
+  const [k, v] = deletionEntry(path);
+  target[k] = v;
+};
+
+/**
+ * Strip protected flags on document creation (§9.3).
+ * Allowed to persist only when `user?.isGM && (options?.keepId === true || options?.spycraft2?.internalRestore === true)`.
+ */
+export function stripProtectedFlagsOnCreate(
+  data,
+  options = {},
+  user = globalThis.game?.user,
+  { scope = "actor" } = {}
+) {
+  if (!data || typeof data !== "object") return false;
+  if (user?.isGM && (options?.keepId === true || options?.spycraft2?.internalRestore === true)) return false;
+  const container = scope === "token" ? data.delta?.flags?.spycraft2 : data.flags?.spycraft2;
+  if (!container || typeof container !== "object") return false;
+  let stripped = false;
+  for (const key of PROTECTED_FLAG_KEYS) {
+    if (Object.hasOwn(container, key)) {
+      delete container[key];
+      stripped = true;
+    }
+  }
+  return stripped;
+}
+
+/** Check whether a pending baseline entry represents an active rule conflict (§4.2, §9.3). */
+export function isBaselineActiveConflict(entry, preValue, resolvedActor, isFieldRuleValid, changed = null) {
+  if (!entry) return false;
+  if (preValue === entry.baselineValue) return false;
+  const meta = EXCEPTION_CATEGORIES[entry.category];
+  if (meta?.manualDelta) return true;
+  if (typeof isFieldRuleValid === "function") {
+    return isFieldRuleValid(resolvedActor, entry.fieldPath, preValue, changed) !== true;
+  }
+  return true;
+}
+
+/** Construct a flushed `exceptionLog` record directly from a verified stored baseline entry. */
+function makeFlushedEntry(entry, resolvedActor, preValue, reason) {
+  return {
+    actorUuid: resolvedActor?.uuid ?? resolvedActor?.id ?? "",
+    actorName: resolvedActor?.name ?? "",
+    userId: entry.userId ?? "",
+    userName: entry.userName ?? "",
+    role: entry.role === "GC" ? "GC" : "Owner",
+    at: Date.now(),
+    category: entry.category ?? "override",
+    label: entry.label ?? entry.fieldPath ?? "",
+    before: entry.baselineValue,
+    after: preValue,
+    reason: reason ?? entry.reason ?? loc`Unconfirmed Edit-mode override`
+  };
+}
+
+/**
+ * Enforce §9.3 tamper, baseline-flush, possession-request, and pending-mission-report guards
+ * across `SpycraftActor#_preUpdate` (`scope: "actor"`), `ActorDelta#_preUpdate` (`scope: "delta"`),
+ * and `TokenDocument#_preUpdate` (`scope: "token"`).
+ */
+export function guardProtectedFlagsUpdate(
+  targetDoc,
+  changed,
+  options = {},
+  user = globalThis.game?.user,
+  { scope = "actor", resolvedActor = targetDoc, isFieldRuleValid = null } = {}
+) {
+  if (!changed || typeof changed !== "object") return changed;
+  const isGM = !!user?.isGM;
+  const rootPrefix = scope === "token" ? "delta.flags.spycraft2" : "flags.spycraft2";
+  const flagsParent = scope === "token" ? "delta.flags" : "flags";
+  const deltaParent = scope === "token" ? "delta" : "";
+  const existing = deltaScopedFlags(resolvedActor);
+
+  const hasAnyProtected = PROTECTED_FLAG_KEYS.some(k => existing[k] && Object.keys(existing[k]).length > 0);
+  const touchesAnyProtected =
+    hasOwnKeyOrPrefix(changed, rootPrefix) ||
+    PROTECTED_FLAG_KEYS.some(k => hasOperator(changed, rootPrefix, k)) ||
+    hasOperator(changed, flagsParent, "spycraft2") ||
+    hasOperator(changed, deltaParent, "flags") ||
+    (scope === "token" && hasOperator(changed, "", "delta"));
+
+  // 1. Whole-map and non-recursive tamper guards for non-GM users.
+  if (!isGM) {
+    if (options?.recursive === false && (hasAnyProtected || touchesAnyProtected)) {
+      throw new Refusal(loc`Protected rule-override records cannot be replaced in bulk.`);
+    }
+    if (scope === "token" && hasAnyProtected && hasOperator(changed, "", "delta")) {
+      throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
+    }
+    if (
+      hasAnyProtected &&
+      (hasOperator(changed, deltaParent, "flags") || hasOperator(changed, flagsParent, "spycraft2"))
+    ) {
+      throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
+    }
+    for (const mapKey of PROTECTED_FLAG_KEYS) {
+      if (hasOperator(changed, rootPrefix, mapKey)) {
+        throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
+      }
+    }
+  }
+
+  // 2. `pendingMissionReports`: strictly GM-only mutations.
+  const reportsPath = `${rootPrefix}.pendingMissionReports`;
+  if (!isGM && (hasOwnKeyOrPrefix(changed, reportsPath) || hasOperator(changed, rootPrefix, "pendingMissionReports"))) {
+    throw new Refusal(loc`Only the GC can update pending mission report status.`);
+  }
+
+  // 3. `gearApprovalRequests`: transition guards (§5.3).
+  const gearReqPath = `${rootPrefix}.gearApprovalRequests`;
+  const existingGearReqs = existing.gearApprovalRequests ?? {};
+  const gearMutations = collectMapMutations(changed, gearReqPath);
+  if (!isGM && gearMutations.size > 0) {
+    const approver = canApprove(resolvedActor, user);
+    for (const [rawKey, value] of gearMutations.entries()) {
+      const key = baseKeyOf(rawKey);
+      const prev = existingGearReqs[key];
+      const deleting = isDeletionKey(rawKey, value);
+      if (prev?.status === "denied" || (!deleting && value?.status === "denied")) {
+        throw new Refusal(loc`Only the GC can reopen or set a declined possession decision.`);
+      }
+      if (!approver) {
+        if (deleting) {
+          if (prev?.status !== "pending") {
+            throw new Refusal(loc`Only pending possession requests can be withdrawn.`);
+          }
+        } else if (prev || value?.status !== "pending") {
+          throw new Refusal(loc`Only new pending possession requests can be submitted.`);
+        }
+      }
+    }
+  }
+
+  // 4. `exceptionLog`: append-only for non-GM owners; stamp active user on fresh entries.
+  const logPath = `${rootPrefix}.exceptionLog`;
+  const existingLog = existing.exceptionLog ?? {};
+  const logMutations = collectMapMutations(changed, logPath);
+  const appendedLogKeys = new Set();
+  for (const [rawKey, value] of logMutations.entries()) {
+    const key = baseKeyOf(rawKey);
+    const deleting = isDeletionKey(rawKey) || value === null;
+    if (!isGM) {
+      if (deleting || isReplacementKey(rawKey, value)) {
+        throw new Refusal(loc`Rule-override log entries cannot be deleted or replaced.`);
+      }
+      if (Object.hasOwn(existingLog, key)) {
+        throw new Refusal(loc`Existing rule-override log entries cannot be modified.`);
+      }
+      if (!value || typeof value !== "object") {
+        throw new Refusal(loc`Rule-override log entries must be structured records.`);
+      }
+      // Stamp verified actor and active user on fresh non-GM entries.
+      changed[`${logPath}.${key}`] = {
+        ...value,
+        actorUuid: resolvedActor?.uuid ?? resolvedActor?.id ?? "",
+        actorName: resolvedActor?.name ?? "",
+        userId: user?.id ?? "",
+        userName: user?.name ?? "",
+        role: "Owner",
+        at: Date.now()
+      };
+    }
+    if (!deleting) appendedLogKeys.add(key);
+  }
+
+  // 5. `pendingExceptionBaseline`: capture, cross-author handoff, GM/Play flush, and clear guards.
+  const basePath = `${rootPrefix}.pendingExceptionBaseline`;
+  const existingBaselines = existing.pendingExceptionBaseline ?? {};
+  const baseMutations = collectMapMutations(changed, basePath);
+  const isEditBatch = options?.spycraft2?.editBatch === true;
+  const isRelativeUpdate = options?.spycraft2?.relativeUpdate === true;
+  const isAbsoluteReset = options?.spycraft2?.absoluteReset === true;
+  const isRevertToStandard = options?.spycraft2?.revertToStandard === true;
+  const fieldPrefix = scope === "token" ? "delta." : "";
+
+  const appendFlushed = (entry, preValue, reason) => {
+    if (!isExceptionLoggingEnabled(entry.category)) return null;
+    const entryId = randomEntryId();
+    changed[`${logPath}.${entryId}`] = makeFlushedEntry(entry, resolvedActor, preValue, reason);
+    appendedLogKeys.add(entryId);
+    return entryId;
+  };
+
+  // Validate explicit baseline mutations from non-GM callers.
+  for (const [rawKey, value] of baseMutations.entries()) {
+    const key = baseKeyOf(rawKey);
+    const prev = existingBaselines[key];
+    const deleting = isDeletionKey(rawKey) || value === null;
+
+    if (!isGM) {
+      if (isReplacementKey(rawKey, value)) {
+        throw new Refusal(loc`Pending rule-override baselines cannot be replaced.`);
+      }
+      if (!deleting) {
+        if (!prev) {
+          // New baseline entry: stamp verified author and pre-update baselineValue from resolvedActor.
+          const fieldPath = value?.fieldPath;
+          if (!fieldPath || typeof fieldPath !== "string") {
+            throw new Refusal(loc`Pending rule-override baselines require a field path.`);
+          }
+          const preVal = getAtPath(resolvedActor, fieldPath);
+          changed[`${basePath}.${key}`] = {
+            ...value,
+            fieldPath,
+            baselineValue: preVal,
+            userId: user?.id ?? "",
+            userName: user?.name ?? "",
+            role: "Owner",
+            at: Date.now()
+          };
+        } else if (isEditBatch && user?.id && user.id !== prev.userId) {
+          // Permitted atomic cross-author editBatch flush-and-rebaseline.
+          const preVal = getAtPath(resolvedActor, prev.fieldPath);
+          if (isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)) {
+            appendFlushed(prev, preVal);
+          }
+          changed[`${basePath}.${key}`] = {
+            ...value,
+            fieldPath: prev.fieldPath,
+            baselineValue: preVal,
+            userId: user.id,
+            userName: user.name ?? "",
+            role: "Owner",
+            at: Date.now()
+          };
+        } else {
+          throw new Refusal(loc`Existing pending rule-override baselines cannot be modified.`);
+        }
+      } else if (prev) {
+        // Non-GM clearing an existing pending baseline entry: verify (a)/(b)/(c)/(d).
+        const preVal = getAtPath(resolvedActor, prev.fieldPath);
+        const submittedVal = getAtPath(changed, `${fieldPrefix}${prev.fieldPath}`);
+        const postVal = submittedVal !== undefined ? submittedVal : preVal;
+        const explicitRevert = isEditBatch || isRevertToStandard;
+        const condA = preVal === prev.baselineValue || (explicitRevert && postVal === prev.baselineValue);
+        const condB =
+          options?.spycraft2?.flushBaselineKeys?.includes?.(key) ||
+          [...appendedLogKeys].some(k => {
+            const rec = changed[`${logPath}.${k}`];
+            return rec && rec.category === prev.category && rec.before === prev.baselineValue;
+          });
+        const condC = !isExceptionLoggingEnabled(prev.category);
+        const meta = EXCEPTION_CATEGORIES[prev.category];
+        const condD =
+          !meta?.manualDelta &&
+          typeof isFieldRuleValid === "function" &&
+          isFieldRuleValid(resolvedActor, prev.fieldPath, postVal, changed) === true;
+
+        if (!condA && !condB && !condC && !condD) {
+          throw new Refusal(loc`Unconfirmed rule overrides must be confirmed or reverted before clearing.`);
+        }
+        // If flushing an active conflict, construct the flushed entry directly inside _preUpdate with verified author.
+        if (
+          options?.spycraft2?.flushBaselineKeys?.includes?.(key) &&
+          isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)
+        ) {
+          appendFlushed(prev, preVal);
+        }
+      }
+    }
+  }
+
+  // Automatic reconciliation when an update mutates a field that currently has a pending baseline entry.
+  for (const [key, entry] of Object.entries(existingBaselines)) {
+    if (!entry?.fieldPath) continue;
+    // Skip if already explicitly deleted or replaced above.
+    if (baseMutations.has(key) || baseMutations.has(`-=${key}`)) continue;
+    const submittedVal = getAtPath(changed, `${fieldPrefix}${entry.fieldPath}`);
+    if (submittedVal === undefined) continue;
+    const preVal = getAtPath(resolvedActor, entry.fieldPath);
+
+    if (isEditBatch) {
+      if (user?.id === entry.userId) {
+        // Same-author Edit save: clear immediately if returned to baselineValue; otherwise preserve baseline.
+        if (submittedVal === entry.baselineValue) {
+          setDeletion(changed, `${basePath}.${key}`);
+        }
+      } else {
+        // Cross-author Edit save: flush prior author's active conflict and re-baseline for new author.
+        if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
+          appendFlushed(entry, preVal);
+        }
+        changed[`${basePath}.${key}`] = {
+          ...entry,
+          baselineValue: preVal,
+          userId: user?.id ?? "",
+          userName: user?.name ?? "",
+          role: isGM ? "GC" : "Owner",
+          at: Date.now()
+        };
+      }
+      continue;
+    }
+
+    if (isGM) {
+      // Non-editBatch GM update: relativeUpdate takes precedence over postValue === baselineValue.
+      if (isRelativeUpdate) {
+        if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
+          appendFlushed(entry, preVal);
+        }
+        setDeletion(changed, `${basePath}.${key}`);
+      } else if (isAbsoluteReset || submittedVal === entry.baselineValue) {
+        setDeletion(changed, `${basePath}.${key}`);
+      } else {
+        if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
+          appendFlushed(entry, preVal);
+        }
+        setDeletion(changed, `${basePath}.${key}`);
+      }
+    } else {
+      // Non-editBatch Play action by non-GM Owner: flush active prior Edit conflict (even if landing on baselineValue).
+      if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
+        appendFlushed(entry, preVal);
+      }
+      setDeletion(changed, `${basePath}.${key}`);
+    }
+  }
+
+  return changed;
+}
+
+/** Build an atomic update payload committing confirmed overrides and clearing baseline keys. */
+export function buildExceptionCommitPatch(
+  actor,
+  items = [],
+  { user = globalThis.game?.user, clearBaselineKeys = [] } = {}
+) {
+  const patch = {};
+  const role = user?.isGM ? "GC" : "Owner";
+  for (const item of items) {
+    if (!item || !isExceptionLoggingEnabled(item.category)) continue;
+    const id = randomEntryId();
+    patch[`flags.spycraft2.exceptionLog.${id}`] = {
+      actorUuid: actor?.uuid ?? actor?.id ?? "",
+      actorName: actor?.name ?? "",
+      userId: user?.id ?? "",
+      userName: user?.name ?? "",
+      role,
+      at: Date.now(),
+      category: item.category,
+      label: item.label ?? "",
+      before: item.before,
+      after: item.after,
+      reason: item.reason ?? ""
+    };
+  }
+  for (const key of clearBaselineKeys) {
+    setDeletion(patch, `flags.spycraft2.pendingExceptionBaseline.${key}`);
+  }
+  return patch;
+}
+
+/** Read confirmed `exceptionLog` entries for one actor (newest-first, delta-scoped). */
+export function actorExceptionLog(actor) {
+  const map = deltaScopedFlags(actor).exceptionLog ?? {};
+  return Object.entries(map)
+    .filter(([, row]) => row && typeof row === "object")
+    .map(([entryId, row]) => ({ entryId, ...row, actorUuid: row.actorUuid || actor?.uuid || "" }))
+    .sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+}
+
+/** Read active-conflict `pendingExceptionBaseline` entries for one actor (delta-scoped). */
+export function actorPendingBaselines(actor, { isFieldRuleValid = null } = {}) {
+  const map = deltaScopedFlags(actor).pendingExceptionBaseline ?? {};
+  const list = [];
+  for (const [keyId, entry] of Object.entries(map)) {
+    if (!entry?.fieldPath) continue;
+    const current = getAtPath(actor, entry.fieldPath);
+    if (!isBaselineActiveConflict(entry, current, actor, isFieldRuleValid)) continue;
+    list.push({
+      keyId,
+      ...entry,
+      actorUuid: actor?.uuid ?? actor?.id ?? "",
+      actorName: actor?.name ?? "",
+      current
+    });
+  }
+  return list.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+}
+
+/**
+ * Aggregate confirmed `exceptionLog` and active-conflict `pendingExceptionBaseline` entries across
+ * `game.actors` and unlinked tokens across `game.scenes` (§9.3), deduplicated by `[actorUuid, entryId]`.
+ */
+export function collectAllExceptionEntries({
+  actors = globalThis.game?.actors ?? [],
+  scenes = globalThis.game?.scenes ?? [],
+  actorUuid = null,
+  isFieldRuleValid = null
+} = {}) {
+  const seenActors = new Set();
+  const pool = [];
+  for (const actor of actors) {
+    const uuid = actor?.uuid ?? actor?.id;
+    if (!uuid || seenActors.has(uuid)) continue;
+    seenActors.add(uuid);
+    pool.push(actor);
+  }
+  for (const scene of scenes) {
+    for (const token of scene?.tokens ?? []) {
+      if (token?.actorLink) continue;
+      const synthetic = token?.actor;
+      const uuid = synthetic?.uuid;
+      if (!uuid || seenActors.has(uuid)) continue;
+      seenActors.add(uuid);
+      pool.push(synthetic);
+    }
+  }
+
+  const seenLogKeys = new Set();
+  const confirmed = [];
+  const unconfirmed = [];
+
+  for (const actor of pool) {
+    const uuid = actor?.uuid ?? actor?.id ?? "";
+    if (actorUuid && uuid !== actorUuid) continue;
+    for (const row of actorExceptionLog(actor)) {
+      const dedupeKey = `${row.actorUuid || uuid}::${row.entryId}`;
+      if (seenLogKeys.has(dedupeKey)) continue;
+      seenLogKeys.add(dedupeKey);
+      confirmed.push(row);
+    }
+    for (const pending of actorPendingBaselines(actor, { isFieldRuleValid })) {
+      unconfirmed.push(pending);
+    }
+  }
+
+  confirmed.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  unconfirmed.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  return { confirmed, unconfirmed };
+}
+
+/** Count unread confirmed entries (`at > lastSeenAt`) plus active unconfirmed baselines. */
+export function countUnreadExceptions({
+  actors = globalThis.game?.actors ?? [],
+  scenes = globalThis.game?.scenes ?? [],
+  lastSeenAt = readSetting(EXCEPTION_LAST_SEEN_SETTING, 0),
+  isFieldRuleValid = null
+} = {}) {
+  const { confirmed, unconfirmed } = collectAllExceptionEntries({ actors, scenes, isFieldRuleValid });
+  const cutoff = Number(lastSeenAt) || 0;
+  const unreadConfirmed = confirmed.filter(row => (Number(row.at) || 0) > cutoff).length;
+  return unreadConfirmed + unconfirmed.length;
+}

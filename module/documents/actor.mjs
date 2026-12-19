@@ -30,6 +30,7 @@ import { loc } from "../i18n.mjs";
 import { normalizedFocusImport, normalizedFocusSystem, normalizedFocusUpdate } from "../rules/focus-names.mjs";
 import { stampProficiencyPicks } from "../rules/training.mjs";
 import { approvalUpdate, creationApprovals } from "../approvals.mjs";
+import { guardProtectedFlagsUpdate, stripProtectedFlagsOnCreate } from "../exceptions.mjs";
 import { guardCounterConfiguration } from "../rules/manual-uses.mjs";
 
 /** The names each NPC had before its latest renames, newest first, kept on this client only. */
@@ -104,6 +105,7 @@ export class SpycraftActor extends ActorRolls(
     const approvals = creationApprovals(this, data, user);
     if (approvals.flags !== data.flags) data.flags = updates.flags = approvals.flags;
     if (approvals.items) data.items = updates.items = approvals.items;
+    if (stripProtectedFlagsOnCreate(data, options, user, { scope: "actor" })) updates.flags = data.flags;
     if (Array.isArray(data.items)) {
       const items = data.items.filter(item => !isResourceLock(item));
       if (items.length !== data.items.length) {
@@ -216,6 +218,7 @@ export class SpycraftActor extends ActorRolls(
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
     approvalUpdate(this, changed, user);
+    guardProtectedFlagsUpdate(this, changed, options, user, { scope: "actor", resolvedActor: this });
     guardCounterConfiguration(changed, user);
     if (this.type === "agent") {
       normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);

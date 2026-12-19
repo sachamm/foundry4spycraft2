@@ -1,0 +1,491 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  EXCEPTION_CATEGORIES,
+  EXCEPTION_LAST_SEEN_SETTING,
+  PROTECTED_FLAG_KEYS,
+  actorExceptionLog,
+  actorPendingBaselines,
+  buildExceptionCommitPatch,
+  collectAllExceptionEntries,
+  countUnreadExceptions,
+  deltaScopedFlags,
+  encodeFieldKey,
+  guardProtectedFlagsUpdate,
+  isExceptionLoggingEnabled,
+  registerExceptionSettings,
+  stripProtectedFlagsOnCreate
+} from "../module/exceptions.mjs";
+import { renderExceptionLogHtml, renderExceptionReviewHtml } from "../module/apps/exception-dialog.mjs";
+import { Refusal } from "../module/error-notices.mjs";
+
+function makeSettings(overrides = {}) {
+  const registered = new Map();
+  const values = new Map(Object.entries(overrides));
+  return {
+    registered,
+    values,
+    register(ns, key, cfg) {
+      registered.set(`${ns}.${key}`, cfg);
+      if (!values.has(key)) values.set(key, cfg.default);
+    },
+    get(ns, key) {
+      if (ns !== "spycraft2") return undefined;
+      return values.get(key);
+    },
+    set(ns, key, val) {
+      if (ns === "spycraft2") values.set(key, val);
+    }
+  };
+}
+
+function makeActor({
+  id = "a1",
+  uuid = `Actor.${id}`,
+  name = "Luc Moreau",
+  isToken = false,
+  flags = {},
+  deltaFlags = {},
+  system = { actionDice: { value: 3 }, xp: 1000, abilities: { str: { base: 12 } } },
+  ownerIds = ["u1"]
+} = {}) {
+  const actor = {
+    id,
+    uuid,
+    name,
+    type: "agent",
+    isToken,
+    system,
+    flags: { spycraft2: flags },
+    token: isToken ? { delta: { flags: { spycraft2: deltaFlags } } } : null,
+    testUserPermission: (user, level) => (level === "OWNER" ? ownerIds.includes(user?.id) : false)
+  };
+  return actor;
+}
+
+test("registers all 6 world settings enabled by default plus client unread cursor", () => {
+  const settings = makeSettings();
+  globalThis.game = { settings };
+  registerExceptionSettings(settings);
+
+  assert.equal(Object.keys(EXCEPTION_CATEGORIES).length, 6);
+  for (const meta of Object.values(EXCEPTION_CATEGORIES)) {
+    const cfg = settings.registered.get(`spycraft2.${meta.setting}`);
+    assert.ok(cfg, `expected setting ${meta.setting}`);
+    assert.equal(cfg.scope, "world");
+    assert.equal(cfg.config, true);
+    assert.equal(cfg.default, true);
+    assert.equal(isExceptionLoggingEnabled(meta.key), true);
+  }
+  assert.equal(settings.registered.get(`spycraft2.${EXCEPTION_LAST_SEEN_SETTING}`)?.scope, "client");
+
+  settings.set("spycraft2", "exceptionLogDice", false);
+  assert.equal(isExceptionLoggingEnabled("dice"), false);
+  assert.equal(isExceptionLoggingEnabled("xp"), true);
+});
+
+test("deltaScopedFlags isolates synthetic unlinked token actors from base actor flags", () => {
+  const baseEntry = { e1: { actorUuid: "Actor.a1", category: "dice", at: 100 } };
+  const tokenEntry = { e2: { actorUuid: "Scene.s1.Token.t1.Actor.a1", category: "xp", at: 200 } };
+  const linked = makeActor({ id: "a1", flags: { exceptionLog: baseEntry } });
+  const unlinked = makeActor({
+    id: "a1",
+    uuid: "Scene.s1.Token.t1.Actor.a1",
+    isToken: true,
+    flags: { exceptionLog: baseEntry },
+    deltaFlags: { exceptionLog: tokenEntry }
+  });
+
+  assert.deepEqual(Object.keys(deltaScopedFlags(linked).exceptionLog), ["e1"]);
+  assert.deepEqual(Object.keys(deltaScopedFlags(unlinked).exceptionLog), ["e2"]);
+  assert.deepEqual(
+    actorExceptionLog(unlinked).map(r => r.entryId),
+    ["e2"]
+  );
+});
+
+test("stripProtectedFlagsOnCreate strips all 4 maps unless GM keepId or internalRestore", () => {
+  const makeData = () => ({
+    flags: {
+      spycraft2: {
+        exceptionLog: { e1: {} },
+        pendingExceptionBaseline: { k1: {} },
+        gearApprovalRequests: { i1: {} },
+        pendingMissionReports: { m1: {} },
+        unrelated: true
+      }
+    }
+  });
+  const gm = { id: "gm", isGM: true };
+  const player = { id: "u1", isGM: false };
+
+  // Non-GM create always strips, even if keepId is passed.
+  const d1 = makeData();
+  assert.equal(stripProtectedFlagsOnCreate(d1, { keepId: true }, player), true);
+  for (const key of PROTECTED_FLAG_KEYS) assert.equal(key in d1.flags.spycraft2, false);
+  assert.equal(d1.flags.spycraft2.unrelated, true);
+
+  // GM duplicate without keepId strips.
+  const d2 = makeData();
+  assert.equal(stripProtectedFlagsOnCreate(d2, {}, gm), true);
+  for (const key of PROTECTED_FLAG_KEYS) assert.equal(key in d2.flags.spycraft2, false);
+
+  // GM restore with keepId preserves.
+  const d3 = makeData();
+  assert.equal(stripProtectedFlagsOnCreate(d3, { keepId: true }, gm), false);
+  for (const key of PROTECTED_FLAG_KEYS) assert.equal(key in d3.flags.spycraft2, true);
+
+  // Token scope strips delta.flags.spycraft2.
+  const tData = { delta: makeData() };
+  assert.equal(stripProtectedFlagsOnCreate(tData, {}, gm, { scope: "token" }), true);
+  for (const key of PROTECTED_FLAG_KEYS) assert.equal(key in tData.delta.flags.spycraft2, false);
+});
+
+test("guardProtectedFlagsUpdate blocks whole-map wipes, non-recursive updates, and existing log edits for non-GMs", () => {
+  globalThis.game = { settings: makeSettings() };
+  const owner = { id: "u1", name: "Alice", isGM: false };
+  const actor = makeActor({
+    flags: {
+      exceptionLog: { e1: { actorUuid: "Actor.a1", category: "dice", at: 1 } }
+    }
+  });
+
+  assert.throws(() => guardProtectedFlagsUpdate(actor, { "flags.spycraft2.-=exceptionLog": null }, {}, owner), Refusal);
+  assert.throws(() => guardProtectedFlagsUpdate(actor, { "flags.spycraft2.==exceptionLog": {} }, {}, owner), Refusal);
+  assert.throws(() => guardProtectedFlagsUpdate(actor, { "flags.spycraft2.exceptionLog": null }, {}, owner), Refusal);
+  assert.throws(
+    () => guardProtectedFlagsUpdate(actor, { "flags.spycraft2.exceptionLog.e1": { hacked: true } }, {}, owner),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        actor,
+        { "flags.spycraft2.exceptionLog.e2": { category: "dice" } },
+        { recursive: false },
+        owner
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        actor,
+        { "flags.spycraft2.pendingMissionReports.m1": { status: "settled" } },
+        {},
+        owner
+      ),
+    Refusal
+  );
+
+  // Token scope rejects whole-delta wipes.
+  const unlinked = makeActor({
+    isToken: true,
+    uuid: "Scene.s1.Token.t1.Actor.a1",
+    deltaFlags: { exceptionLog: { e1: { actorUuid: "Scene.s1.Token.t1.Actor.a1" } } }
+  });
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate({ actor: unlinked }, { "-=delta": null }, {}, owner, {
+        scope: "token",
+        resolvedActor: unlinked
+      }),
+    Refusal
+  );
+
+  // Appending a new log entry succeeds and stamps verified user + role: Owner.
+  const changed = {
+    "flags.spycraft2.exceptionLog.e2": { category: "dice", role: "GC", userId: "spoof", before: 1, after: 2 }
+  };
+  guardProtectedFlagsUpdate(actor, changed, {}, owner);
+  assert.equal(changed["flags.spycraft2.exceptionLog.e2"].userId, "u1");
+  assert.equal(changed["flags.spycraft2.exceptionLog.e2"].role, "Owner");
+  assert.equal(changed["flags.spycraft2.exceptionLog.e2"].actorUuid, "Actor.a1");
+});
+
+test("guardProtectedFlagsUpdate enforces gearApprovalRequests transitions and GM-only denied", () => {
+  globalThis.game = { settings: makeSettings({ ownerApprovals: true }) };
+  const owner = { id: "u1", name: "Alice", isGM: false };
+  const gm = { id: "gm", name: "GC", isGM: true };
+
+  // Denied entry cannot be overwritten even when ownerApprovals is true.
+  const deniedActor = makeActor({ flags: { gearApprovalRequests: { item1: { status: "denied", requestId: "r1" } } } });
+  assert.throws(
+    () => guardProtectedFlagsUpdate(deniedActor, { "flags.spycraft2.gearApprovalRequests.-=item1": null }, {}, owner),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        deniedActor,
+        { "flags.spycraft2.gearApprovalRequests.item1": { status: "pending" } },
+        {},
+        owner
+      ),
+    Refusal
+  );
+  // GM can reopen denied.
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(deniedActor, { "flags.spycraft2.gearApprovalRequests.-=item1": null }, {}, gm)
+  );
+
+  // Non-approver can submit none -> pending and withdraw pending -> deleted.
+  globalThis.game = { settings: makeSettings({ ownerApprovals: false }) };
+  const freshActor = makeActor({ flags: {} });
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(
+      freshActor,
+      { "flags.spycraft2.gearApprovalRequests.item2": { status: "pending", requestId: "r2" } },
+      {},
+      owner
+    )
+  );
+  const pendingActor = makeActor({
+    flags: { gearApprovalRequests: { item2: { status: "pending", requestId: "r2" } } }
+  });
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(pendingActor, { "flags.spycraft2.gearApprovalRequests.-=item2": null }, {}, owner)
+  );
+});
+
+test("pendingExceptionBaseline stamps pre-update baseline, flushes on Play & GM relativeUpdate, and clears on absoluteReset", () => {
+  const settings = makeSettings();
+  globalThis.game = { settings };
+  registerExceptionSettings(settings);
+  const owner = { id: "u1", name: "Alice", isGM: false };
+  const gm = { id: "gm", name: "GC", isGM: true };
+  const key = encodeFieldKey("system.actionDice.value");
+
+  // 1. Non-GM adding a new baseline gets real pre-update baselineValue (3) and role: Owner stamped.
+  const actor1 = makeActor({ system: { actionDice: { value: 3 } } });
+  const createPatch = {
+    "system.actionDice.value": 5,
+    [`flags.spycraft2.pendingExceptionBaseline.${key}`]: {
+      fieldPath: "system.actionDice.value",
+      baselineValue: 5, // spoofed
+      category: "dice",
+      role: "GC" // spoofed
+    }
+  };
+  guardProtectedFlagsUpdate(actor1, createPatch, { spycraft2: { editBatch: true } }, owner);
+  assert.equal(createPatch[`flags.spycraft2.pendingExceptionBaseline.${key}`].baselineValue, 3);
+  assert.equal(createPatch[`flags.spycraft2.pendingExceptionBaseline.${key}`].role, "Owner");
+
+  // 2. Non-Edit Play spend landing on baselineValue (4 -> 3) STILL flushes prior Edit conflict (3 -> 4) attributed to Owner.
+  const actor2 = makeActor({
+    system: { actionDice: { value: 4 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [key]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  const playSpend = { "system.actionDice.value": 3 };
+  guardProtectedFlagsUpdate(actor2, playSpend, {}, owner);
+  assert.equal(playSpend[`flags.spycraft2.pendingExceptionBaseline.-=${key}`], null);
+  const flushedKeys = Object.keys(playSpend).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+  assert.equal(flushedKeys.length, 1);
+  assert.equal(playSpend[flushedKeys[0]].before, 3);
+  assert.equal(playSpend[flushedKeys[0]].after, 4);
+  assert.equal(playSpend[flushedKeys[0]].role, "Owner");
+
+  // 3. GM relativeUpdate landing on baselineValue STILL flushes prior Edit conflict attributed to Owner.
+  const actor3 = makeActor({
+    system: { actionDice: { value: 4 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [key]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  const gmRel = { "system.actionDice.value": 3 };
+  guardProtectedFlagsUpdate(actor3, gmRel, { spycraft2: { relativeUpdate: true } }, gm);
+  assert.equal(gmRel[`flags.spycraft2.pendingExceptionBaseline.-=${key}`], null);
+  const gmRelFlushed = Object.keys(gmRel).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+  assert.equal(gmRelFlushed.length, 1);
+  assert.equal(gmRel[gmRelFlushed[0]].role, "Owner");
+
+  // 4. GM absoluteReset (Begin session) clears without logging.
+  const gmReset = { "system.actionDice.value": 4 };
+  guardProtectedFlagsUpdate(actor3, gmReset, { spycraft2: { absoluteReset: true } }, gm);
+  assert.equal(gmReset[`flags.spycraft2.pendingExceptionBaseline.-=${key}`], null);
+  assert.equal(Object.keys(gmReset).filter(k => k.startsWith("flags.spycraft2.exceptionLog.")).length, 0);
+
+  // 5. Same-author Edit return to baselineValue clears without logging.
+  const editRevert = { "system.actionDice.value": 3 };
+  guardProtectedFlagsUpdate(actor3, editRevert, { spycraft2: { editBatch: true } }, owner);
+  assert.equal(editRevert[`flags.spycraft2.pendingExceptionBaseline.-=${key}`], null);
+  assert.equal(Object.keys(editRevert).filter(k => k.startsWith("flags.spycraft2.exceptionLog.")).length, 0);
+
+  // 6. Muted category allows non-GM clearing without appending to exceptionLog.
+  settings.set("spycraft2", "exceptionLogDice", false);
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(actor3, { [`flags.spycraft2.pendingExceptionBaseline.-=${key}`]: null }, {}, owner)
+  );
+});
+
+test("cross-author editBatch flushes prior author and re-baselines for new author", () => {
+  const settings = makeSettings();
+  globalThis.game = { settings };
+  registerExceptionSettings(settings);
+  const gm = { id: "gm", name: "GC", isGM: true };
+  const key = encodeFieldKey("system.xp");
+  const actor = makeActor({
+    system: { xp: 1500 },
+    flags: {
+      pendingExceptionBaseline: {
+        [key]: {
+          fieldPath: "system.xp",
+          baselineValue: 1000,
+          category: "xp",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  const gmEdit = { "system.xp": 2000 };
+  guardProtectedFlagsUpdate(actor, gmEdit, { spycraft2: { editBatch: true } }, gm);
+
+  const flushed = Object.keys(gmEdit).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+  assert.equal(flushed.length, 1);
+  assert.equal(gmEdit[flushed[0]].before, 1000);
+  assert.equal(gmEdit[flushed[0]].after, 1500);
+  assert.equal(gmEdit[flushed[0]].role, "Owner");
+  assert.equal(gmEdit[flushed[0]].userId, "u1");
+
+  const rebased = gmEdit[`flags.spycraft2.pendingExceptionBaseline.${key}`];
+  assert.equal(rebased.baselineValue, 1500);
+  assert.equal(rebased.userId, "gm");
+  assert.equal(rebased.role, "GC");
+});
+
+test("collectAllExceptionEntries deduplicates across world actors and unlinked scene tokens and filters by actorUuid", () => {
+  const settings = makeSettings();
+  globalThis.game = { settings };
+  registerExceptionSettings(settings);
+
+  const a1 = makeActor({
+    id: "a1",
+    uuid: "Actor.a1",
+    name: "Agent Zero",
+    flags: {
+      exceptionLog: {
+        e1: { actorUuid: "Actor.a1", actorName: "Agent Zero", category: "dice", at: 100, before: 1, after: 2 }
+      }
+    }
+  });
+  const a2 = makeActor({
+    id: "a2",
+    uuid: "Actor.a2",
+    name: "Agent Zero", // duplicate name
+    system: { actionDice: { value: 5 } },
+    flags: {
+      exceptionLog: {
+        e2: { actorUuid: "Actor.a2", actorName: "Agent Zero", category: "xp", at: 200, before: 0, after: 500 }
+      },
+      pendingExceptionBaseline: {
+        [encodeFieldKey("system.actionDice.value")]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u2",
+          userName: "Bob",
+          role: "Owner",
+          at: 300
+        }
+      }
+    }
+  });
+  const unlinked = makeActor({
+    id: "a1",
+    uuid: "Scene.s1.Token.t1.Actor.a1",
+    name: "Agent Zero",
+    isToken: true,
+    flags: a1.flags.spycraft2,
+    deltaFlags: {
+      exceptionLog: {
+        e3: { actorUuid: "Scene.s1.Token.t1.Actor.a1", actorName: "Agent Zero", category: "gear", at: 250 }
+      }
+    }
+  });
+  const scenes = [
+    {
+      tokens: [
+        { actorLink: true, actor: a1 },
+        { actorLink: false, actor: unlinked }
+      ]
+    }
+  ];
+
+  const all = collectAllExceptionEntries({ actors: [a1, a2], scenes });
+  assert.deepEqual(
+    all.confirmed.map(r => r.entryId),
+    ["e3", "e2", "e1"]
+  );
+  assert.equal(all.unconfirmed.length, 1);
+  assert.equal(all.unconfirmed[0].actorUuid, "Actor.a2");
+
+  // Strict actorUuid filtering distinguishes same-name actors.
+  const onlyA2 = collectAllExceptionEntries({ actors: [a1, a2], scenes, actorUuid: "Actor.a2" });
+  assert.deepEqual(
+    onlyA2.confirmed.map(r => r.entryId),
+    ["e2"]
+  );
+  assert.equal(onlyA2.unconfirmed.length, 1);
+
+  assert.equal(countUnreadExceptions({ actors: [a1, a2], scenes, lastSeenAt: 150 }), 3); // e3 + e2 + 1 unconfirmed
+  assert.equal(actorPendingBaselines(a2).length, 1);
+
+  // Build commit patch respects muted categories.
+  settings.set("spycraft2", "exceptionLogXp", false);
+  const patch = buildExceptionCommitPatch(
+    a1,
+    [
+      { category: "dice", label: "Action dice", before: 1, after: 2, reason: "Table override" },
+      { category: "xp", label: "XP", before: 0, after: 100, reason: "Muted" }
+    ],
+    { user: { id: "u1", name: "Alice", isGM: false }, clearBaselineKeys: ["k1"] }
+  );
+  assert.equal(Object.keys(patch).filter(k => k.startsWith("flags.spycraft2.exceptionLog.")).length, 1);
+  assert.equal(patch["flags.spycraft2.pendingExceptionBaseline.-=k1"], null);
+
+  // Rendered HTML includes true arrows, plain log status, and Unconfirmed section.
+  const reviewHtml = renderExceptionReviewHtml([
+    { category: "dice", label: "Action dice", before: 1, after: 2, reason: "Standard pool is 1." }
+  ]);
+  assert.match(reviewHtml, /1 → 2/);
+  assert.match(reviewHtml, /Noted in the GC's rule-override log/);
+
+  const logHtml = renderExceptionLogHtml({
+    confirmed: all.confirmed,
+    unconfirmed: all.unconfirmed,
+    currentActorUuid: "Actor.a2",
+    isGM: true
+  });
+  assert.match(logHtml, /Unconfirmed/);
+  assert.match(logHtml, /Current agent only/);
+});

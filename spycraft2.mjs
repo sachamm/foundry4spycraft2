@@ -52,6 +52,11 @@ import "./module/apps/gc/missions/console/wrapup/view.mjs";
 import "./module/apps/gc/missions/today-writes-ops.mjs";
 import { migrateMissions, registerMissionsMigration } from "./module/apps/gc/missions/migrate-world.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
+import {
+  guardProtectedFlagsUpdate,
+  registerExceptionSettings,
+  stripProtectedFlagsOnCreate
+} from "./module/exceptions.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
 import { registerMapSettings } from "./module/apps/map.mjs";
@@ -306,6 +311,21 @@ Hooks.once("init", () => {
     }
   });
   registerGCSettings();
+  registerExceptionSettings();
+  Hooks.on("preCreateToken", (doc, data, options, userId) => {
+    const user = game.users?.get?.(userId) ?? game.user;
+    if (stripProtectedFlagsOnCreate(data, options, user, { scope: "token" }) && data.delta) {
+      doc.updateSource({ delta: data.delta }, { recursive: false });
+    }
+  });
+  Hooks.on("preUpdateToken", (doc, changed, options, userId) => {
+    const user = game.users?.get?.(userId) ?? game.user;
+    guardProtectedFlagsUpdate(doc, changed, options, user, { scope: "token", resolvedActor: doc.actor });
+  });
+  Hooks.on("preUpdateActorDelta", (doc, changed, options, userId) => {
+    const user = game.users?.get?.(userId) ?? game.user;
+    guardProtectedFlagsUpdate(doc, changed, options, user, { scope: "delta", resolvedActor: doc.syntheticActor });
+  });
   registerMissionChoices();
   registerMissionsMigration();
   registerMissionOps();
