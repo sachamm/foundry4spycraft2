@@ -24,6 +24,7 @@ const SETTINGS = {
   actorFolderSetup: "module/actor-folders.mjs",
   advanceClockInCombat: "module/apps/game-clock.mjs",
   autoFluidEvents: "module/apps/gc/combat.mjs",
+  autoOpenOwnAgent: "module/apps/character-ownership.mjs",
   campaign: "module/apps/gc/state.mjs",
   characterDefaultOwnership: "module/apps/character-ownership.mjs",
   clock: "module/apps/game-clock.mjs",

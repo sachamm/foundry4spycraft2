@@ -1,5 +1,16 @@
 <section class="tab main play {{tab.cssClass}}" data-tab="play" data-pane="main" data-group="primary">
   <h2 class="sc2-visually-hidden">{{localize "SPYCRAFT.Tab.Play"}}</h2>
+  {{#if showStartingPlans}}<details class="sc2-starting-plans edit-only" data-key="startingPlans"{{#if startingPlansOpen}} open{{/if}}>
+    <summary>{{startingPlansHeading}}</summary>
+    <p class="sc2-starting-plans-hint">{{startingPlansHint}}</p>
+    <div class="sc2-starting-plans-grid">
+      {{#each startingPlans}}<button type="button" class="sc2-action sc2-starting-plan-card" data-action="applyStartingPlan" data-plan-id="{{id}}">
+        <strong>{{className}}</strong>
+        <span class="sc2-starting-plan-origin">{{talentName}}{{#if talentName}}{{#if specialtyName}} · {{/if}}{{/if}}{{specialtyName}}</span>
+        {{#if role}}<span class="sc2-starting-plan-role">{{role}}</span>{{/if}}
+      </button>{{/each}}
+    </div>
+  </details>{{/if}}
 {{#each shakenInitiativeReviews}}<p
   class="bad">{{localize "SPYCRAFT.Review.ShakenInitiative" name=name count=count reason=reason}} {{#if @root.isGM}}<button type="button"
   class="sc2-action"
@@ -46,7 +57,10 @@
     <summary>{{localize "SPYCRAFT.MiscModifiers"}}</summary>
     <div class="misc-grid">
       {{#each system.misc as |v k|}}
-        <label>{{lookup @root.miscLabels k}} <input type="number" name="system.misc.{{k}}" value="{{v}}" class="w-2" /></label>
+        <div class="sc2-misc-field">
+          <label>{{lookup @root.miscLabels k}} <input type="number" name="system.misc.{{k}}" value="{{v}}" class="w-2" /></label>
+          {{#if v}}<button type="button" class="sc2-quiet-action sc2-restore-field" data-action="restoreFieldOverride" data-field="system.misc.{{k}}" aria-label="{{@root.restoreLabel}} {{lookup @root.miscLabels k}}">{{@root.restoreLabel}}</button>{{/if}}
+        </div>
       {{/each}}
     </div>
   </details>{{/if}}

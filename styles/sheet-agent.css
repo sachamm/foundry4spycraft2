@@ -16,6 +16,7 @@
   scrollbar-gutter: stable;
   padding-right: var(--sc2-space-1);
 }
+.spycraft2.sheet.agent .window-content > .sc2-sheet-top,
 .spycraft2.sheet.agent .window-content > .creation-track {
   grid-column: 2;
   grid-row: 1;

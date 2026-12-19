@@ -12,12 +12,16 @@ import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { focusOpenedSheet, openAgentChooser } from "./keybindings.mjs";
 
 const SYSTEM = "spycraft2";
 const DEFAULT_SETTING = "characterDefaultOwnership";
 const REVIEW_SETTING = "reviewCharacterOwnership";
 const DISMISSED_SETTING = "ownershipReviewDismissed";
+const AUTO_OPEN_SETTING = "autoOpenOwnAgent";
 export const OWNERSHIP = Object.freeze({ NONE: 0, LIMITED: 1, OBSERVER: 2, OWNER: 3 });
+
+const announcedOwnershipIds = new Set();
 
 /** Lower-case words of a name, without accents or a possessive "'s". */
 export function nameWords(text) {
@@ -168,17 +172,168 @@ export function appliedMessage(proposal) {
   return loc`Every player can now see ${name}.`;
 }
 
+function findChatLog(doc) {
+  if (!doc?.querySelector) return null;
+  return (
+    (doc === globalThis.document ? globalThis.ui?.chat?.element?.querySelector?.("#chat-log, .chat-log") : null) ??
+    doc.querySelector("#chat .chat-log") ??
+    doc.querySelector("#chat-log") ??
+    doc.querySelector(".chat-log")
+  );
+}
+
 /**
- * On a player's own client: say so when the GC has just made them the owner of an agent, so the change is visible
- * where they are looking. Their open sheet re-renders by itself.
+ * Render one deduplicated, non-persisted local orientation notice in the Chat log for players joining with 0 agents
+ * (docs/design/player-experience.md §3.1, §3.2).
  */
-export function announceNewOwnership(actor, changed, _options, userId) {
+export function renderFirstJoinChatNotice({ user = globalThis.game?.user, doc = globalThis.document } = {}) {
+  if (!user || user.isGM || !doc?.querySelector) return false;
+  const chatLog = findChatLog(doc);
+  if (!chatLog) return false;
+  if (chatLog.querySelector('[data-sc2-first-join="true"]')) return false;
+  const item = doc.createElement("li");
+  item.className = "chat-message message flexcol spycraft2 sc2-first-join-notice";
+  item.dataset.sc2FirstJoin = "true";
+  const heading = doc.createElement("strong");
+  heading.textContent = loc`Getting started`;
+  const list = doc.createElement("ol");
+  const lines = [
+    user.can?.("ACTOR_CREATE")
+      ? loc`Open Actors and choose your agent, or press Create Actor and choose Agent. Double-click a sheet header to collapse it and view the map.`
+      : loc`Open Actors and choose your agent, or ask the GC to assign one. Double-click a sheet header to collapse it and view the map.`,
+    loc`Describe what you try; when asked for a check, open Play, pick a skill or All skills, and read the result in Chat.`,
+    loc`Returning after a disconnect? Check Play for any waiting Check Defense prompt.`
+  ];
+  for (const text of lines) {
+    const li = doc.createElement("li");
+    li.textContent = text;
+    list.append(li);
+  }
+  item.append(heading, list);
+  chatLog.append(item);
+  return true;
+}
+
+/**
+ * First-join landing on player `ready` (§3.1): auto-open assigned/sole owned agent, open chooser for 2+ owned agents,
+ * or show the deduplicated local orientation notice in Chat for 0 agents.
+ */
+export function handlePlayerReady({
+  user = globalThis.game?.user,
+  actors = [...(globalThis.game?.actors ?? [])],
+  autoOpen = readSetting(AUTO_OPEN_SETTING, true) !== false,
+  doc = globalThis.document,
+  openSheet = focusOpenedSheet,
+  openChooser = openAgentChooser
+} = {}) {
+  if (!user || user.isGM) return "gm";
+  const owned = actors.filter(actor => actor?.type === "agent" && actor.isOwner === true);
+  for (const actor of owned) {
+    const key = actor.uuid ?? actor.id;
+    if (key) announcedOwnershipIds.add(key);
+  }
+  if (!owned.length) {
+    renderFirstJoinChatNotice({ user, doc });
+    return "notice";
+  }
+  if (!autoOpen) return "opted-out";
+  const assigned = user.character?.type === "agent" && user.character.isOwner === true ? user.character : null;
+  if (assigned) {
+    openSheet(assigned);
+    return "opened";
+  }
+  if (owned.length === 1) {
+    openSheet(owned[0]);
+    return "opened";
+  }
+  try {
+    Promise.resolve(openChooser({ actors })).catch(() => null);
+  } catch {
+    // Ignore synchronous chooser errors during ready landing.
+  }
+  return "chooser";
+}
+
+function handoffNewlyOwnedAgent(
+  actor,
+  {
+    autoOpen = readSetting(AUTO_OPEN_SETTING, true) !== false,
+    openSheet = focusOpenedSheet,
+    doc = globalThis.document
+  } = {}
+) {
+  const key = actor?.uuid ?? actor?.id;
+  if (!key || announcedOwnershipIds.has(key)) return false;
+  announcedOwnershipIds.add(key);
+  const name = characterName(actor);
+  globalThis.ui?.notifications?.info?.(loc`The GC made you the owner of ${name}. You can now edit the sheet.`);
+  if (autoOpen) {
+    openSheet(actor);
+  } else if (doc?.querySelector) {
+    const chatLog = findChatLog(doc);
+    const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
+    if (chatLog) {
+      chatLog.querySelector(`[data-sc2-owned-notice="${escKey}"]`)?.remove?.();
+      const li = doc.createElement("li");
+      li.className = "chat-message message flexcol spycraft2 sc2-first-join-notice";
+      li.dataset.sc2OwnedNotice = key;
+      const p = doc.createElement("p");
+      p.textContent = loc`The GC assigned ${name} to you.`;
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "sc2-action";
+      btn.textContent = loc`Open ${name}`;
+      btn.addEventListener("click", () => openSheet(actor));
+      li.append(p, btn);
+      chatLog.append(li);
+    }
+  }
+  return true;
+}
+
+/**
+ * On a player's own client: announce and hand off when the GC has just made them the owner of an agent via `updateActor`.
+ */
+export function announceNewOwnership(actor, changed, _options, userId, extras = {}) {
   const user = globalThis.game?.user;
   if (!user || user.isGM || actor?.type !== "agent" || userId === user.id) return false;
-  const level = changed?.ownership?.[user.id];
+  const ownPatch = changed?.ownership;
+  if (!ownPatch || typeof ownPatch !== "object") return false;
+  const level = ownPatch[user.id];
+  const revoked =
+    (level !== undefined && level < OWNERSHIP.OWNER) ||
+    Object.hasOwn(ownPatch, `-=${user.id}`) ||
+    actor.isOwner === false;
+  if (revoked) {
+    const key = actor.uuid ?? actor.id;
+    announcedOwnershipIds.delete(key);
+    const chatLog = findChatLog(extras.doc ?? globalThis.document);
+    const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
+    chatLog?.querySelector?.(`[data-sc2-owned-notice="${escKey}"]`)?.remove?.();
+    return false;
+  }
   if (level === undefined || level < OWNERSHIP.OWNER) return false;
-  ui.notifications?.info(loc`The GC made you the owner of ${characterName(actor)}. You can now edit the sheet.`);
-  return true;
+  return handoffNewlyOwnedAgent(actor, extras);
+}
+
+/**
+ * On a player's own client: announce and hand off when the GC creates a new agent already owned by this player
+ * (e.g., `newAgentForPlayer`).
+ */
+export function announceCreatedOwnership(actor, _options, userId, extras = {}) {
+  const user = globalThis.game?.user;
+  if (!user || user.isGM || actor?.type !== "agent" || actor.isOwner !== true) return false;
+  if (userId === user.id) {
+    const key = actor.uuid ?? actor.id;
+    if (key) announcedOwnershipIds.add(key);
+    return false;
+  }
+  return handoffNewlyOwnedAgent(actor, extras);
+}
+
+/** Reset session ownership-announcement dedupe state (for tests). */
+export function resetOwnershipAnnouncements() {
+  announcedOwnershipIds.clear();
 }
 
 let queued = null;
@@ -236,8 +391,17 @@ export function installCharacterOwnership() {
     default: true
   });
   game.settings.register(SYSTEM, DISMISSED_SETTING, { scope: "world", config: false, type: Object, default: {} });
+  game.settings.register(SYSTEM, AUTO_OPEN_SETTING, {
+    name: locKey`Open your agent automatically on join`,
+    hint: locKey`When you join a game or the GC assigns you an agent, open its sheet automatically.`,
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true
+  });
   Hooks.on("preCreateActor", applyDefaultOwnership);
   Hooks.on("createActor", actor => queueOwnershipReview([actor]));
+  Hooks.on("createActor", announceCreatedOwnership);
   // A player's first agent becomes their character, so the sheet keys and the token tools find it without a trip to
   // User Configuration.
   Hooks.on("createActor", (actor, _options, userId) => {
@@ -247,6 +411,13 @@ export function installCharacterOwnership() {
     user.update({ character: actor.id }).catch(error => console.debug(error));
   });
   Hooks.on("updateActor", announceNewOwnership);
+  Hooks.on("deleteActor", actor => {
+    const key = actor?.uuid ?? actor?.id;
+    if (!key) return;
+    announcedOwnershipIds.delete(key);
+    const escKey = globalThis.CSS?.escape ? globalThis.CSS.escape(key) : key;
+    findChatLog(globalThis.document)?.querySelector?.(`[data-sc2-owned-notice="${escKey}"]`)?.remove?.();
+  });
   Hooks.on("updateActor", (actor, changed) => {
     // A GC lowering ownership by hand is not second-guessed; only a new name can identify a new player.
     if (Object.hasOwn(changed, "name")) queueOwnershipReview([actor]);
@@ -257,6 +428,7 @@ export function installCharacterOwnership() {
     if (actor) queueOwnershipReview([actor]);
   });
   Hooks.once("spycraft2.ready", () => queueOwnershipReview());
+  Hooks.once("ready", () => handlePlayerReady());
   Hooks.on("renderActorDirectory", (_app, html) => actorDirectoryHelp(html));
 }
 
@@ -293,22 +465,39 @@ export async function newAgentForPlayer(input = null) {
   return actor;
 }
 
-/** The Actors tab: a "New agent for a player" button for the GC, and a line for a player who has nothing there yet. */
+/** The Actors tab: a "New agent for a player" button for the GC, owned-agent tags, and a line for a player with no agent yet. */
 export function actorDirectoryHelp(html, user = game.user, actors = game.actors) {
   const root = html?.querySelector ? html : html?.[0];
   if (!root) return;
+  const doc = root.ownerDocument ?? globalThis.document;
+  if (!doc) return;
+  // Tag owned agents in the directory so players distinguish their own sheet from Observer-only teammates.
+  root.querySelectorAll?.(".sc2-your-agent")?.forEach(el => el.remove());
+  if (user && !user.isGM && doc) {
+    const ownedIds = new Set(
+      [...(actors ?? [])].filter(actor => actor?.type === "agent" && actor.isOwner === true).map(actor => actor.id)
+    );
+    for (const row of root.querySelectorAll?.("[data-entry-id], [data-document-id]") ?? []) {
+      const id = row.dataset?.entryId ?? row.dataset?.documentId;
+      if (!id || !ownedIds.has(id)) continue;
+      const tag = doc.createElement("span");
+      tag.className = "spycraft2 sc2-your-agent";
+      tag.textContent = loc`Your agent`;
+      row.append(tag);
+    }
+  }
   // Drawn again on every directory render, so a line that no longer applies (a first agent now exists) goes away.
   root.querySelector(".sc2-directory-help")?.remove();
-  const holder = document.createElement("div");
+  const holder = doc.createElement("div");
   holder.className = "sc2-directory-help";
   if (user?.isGM) {
-    const button = document.createElement("button");
+    const button = doc.createElement("button");
     button.type = "button";
     button.textContent = loc`New agent for a player`;
     button.addEventListener("click", () => newAgentForPlayer());
     holder.append(button);
   } else if (![...(actors ?? [])].some(actor => actor.isOwner && actor.type === "agent")) {
-    const note = document.createElement("p");
+    const note = doc.createElement("p");
     // A player who may create actors is told how, rather than to wait for the GC.
     note.textContent = user?.can?.("ACTOR_CREATE")
       ? loc`No agent of yours yet. Press Create Actor and choose Agent to start one.`
