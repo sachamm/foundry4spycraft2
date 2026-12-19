@@ -385,6 +385,34 @@ function collectMapMutations(changed, mapPath) {
   return result;
 }
 
+function valuesEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => valuesEqual(v, b[i]));
+  }
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every(k => Object.hasOwn(b, k) && valuesEqual(a[k], b[k]));
+}
+
+/** Materialize a nested map at `mapPath` when `changed` already carries a nested ancestor, keeping `changed` uniformly nested. */
+function ensureNestedMap(changed, mapPath) {
+  const existing = getAtPath(changed, mapPath);
+  if (isPlainObject(existing)) return existing;
+  const parts = mapPath.split(".");
+  if (!isPlainObject(changed[parts[0]])) return null;
+  let cur = changed;
+  for (const seg of parts) {
+    if (!isPlainObject(cur[seg])) cur[seg] = {};
+    cur = cur[seg];
+  }
+  return cur;
+}
+
 /** Write a stamped value cleanly, recursively removing ALL colliding flat/nested/mixed keys for `${mapPath}.${key}` and its descendants. */
 function writeStampedEntry(changed, mapPath, key, value) {
   const targetParts = [...mapPath.split("."), key];
@@ -412,8 +440,8 @@ function writeStampedEntry(changed, mapPath, key, value) {
     }
   };
   prune(changed, []);
-  const nestedMap = getAtPath(changed, mapPath);
-  if (isPlainObject(nestedMap)) {
+  const nestedMap = ensureNestedMap(changed, mapPath);
+  if (nestedMap) {
     nestedMap[key] = value;
   } else {
     changed[`${mapPath}.${key}`] = value;
@@ -429,8 +457,8 @@ const setDeletion = (target, path) => {
 };
 
 function setMapDeletion(changed, mapPath, key) {
-  const nestedMap = getAtPath(changed, mapPath);
-  if (isPlainObject(nestedMap)) {
+  const nestedMap = ensureNestedMap(changed, mapPath);
+  if (nestedMap) {
     delete nestedMap[key];
     const [dk, dv] = deletionEntry(key);
     nestedMap[dk] = dv;
@@ -491,7 +519,7 @@ export function stripProtectedFlagsOnCreate(
 /** Check whether a pending baseline entry represents an active rule conflict (§4.2, §9.3). */
 export function isBaselineActiveConflict(entry, preValue, resolvedActor, isFieldRuleValid, changed = null) {
   if (!entry) return false;
-  if (preValue === entry.baselineValue) return false;
+  if (valuesEqual(preValue, entry.baselineValue)) return false;
   const meta = EXCEPTION_CATEGORIES[entry.category];
   if (meta?.manualDelta) return true;
   if (typeof isFieldRuleValid === "function") {
@@ -740,13 +768,22 @@ export function guardProtectedFlagsUpdate(
           }
           const postVal = hit.found ? hit.value : preVal;
           const explicitRevert = isEditBatch || isRevertToStandard;
-          const condA = postVal === prev.baselineValue && (preVal === prev.baselineValue || explicitRevert);
+          const condA =
+            valuesEqual(postVal, prev.baselineValue) && (valuesEqual(preVal, prev.baselineValue) || explicitRevert);
           const matchedLogKey = [...appendedLogKeys].find(k => {
             if (usedCondBKeys.has(k)) return false;
             const rec = getAtPath(changed, `${logPath}.${k}`);
-            return rec && rec.category === prev.category && rec.before === prev.baselineValue && rec.after === postVal;
+            return (
+              rec &&
+              rec.category === prev.category &&
+              valuesEqual(rec.before, prev.baselineValue) &&
+              valuesEqual(rec.after, postVal)
+            );
           });
-          const condB = Boolean(options?.spycraft2?.flushBaselineKeys?.includes?.(key) || matchedLogKey);
+          const canFlushBaseline = Boolean(
+            options?.spycraft2?.flushBaselineKeys?.includes?.(key) && (!hit.found || valuesEqual(postVal, preVal))
+          );
+          const condB = Boolean(canFlushBaseline || matchedLogKey);
           if (matchedLogKey) usedCondBKeys.add(matchedLogKey);
           const condC = !isExceptionLoggingEnabled(prev.category);
           const meta = EXCEPTION_CATEGORIES[prev.category];
@@ -760,12 +797,36 @@ export function guardProtectedFlagsUpdate(
           }
           if (
             !matchedLogKey &&
-            options?.spycraft2?.flushBaselineKeys?.includes?.(key) &&
+            canFlushBaseline &&
             isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)
           ) {
             appendFlushed(prev, preVal);
           }
         }
+      } else if (
+        isEditBatch &&
+        prev &&
+        !deleting &&
+        !subKey &&
+        isPlainObject(value) &&
+        user?.id &&
+        user.id !== prev.userId
+      ) {
+        const preVal = getDocumentPath(resolvedActor, prev.fieldPath);
+        if (isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)) {
+          appendFlushed(prev, preVal);
+        }
+        writeStampedEntry(changed, basePath, key, {
+          ...value,
+          fieldPath: prev.fieldPath,
+          category: prev.category,
+          label: prev.label,
+          baselineValue: preVal,
+          userId: user.id,
+          userName: user.name ?? "",
+          role: "GC",
+          at: Date.now()
+        });
       }
     }
   }
@@ -786,7 +847,7 @@ export function guardProtectedFlagsUpdate(
     if (isEditBatch) {
       if (user?.id === entry.userId) {
         // Same-author Edit save: clear immediately if returned to baselineValue; otherwise preserve baseline.
-        if (submittedVal === entry.baselineValue) {
+        if (valuesEqual(submittedVal, entry.baselineValue)) {
           setMapDeletion(changed, basePath, key);
         }
       } else {
@@ -813,7 +874,7 @@ export function guardProtectedFlagsUpdate(
           appendFlushed(entry, preVal);
         }
         setMapDeletion(changed, basePath, key);
-      } else if (isAbsoluteReset || submittedVal === entry.baselineValue) {
+      } else if (isAbsoluteReset || valuesEqual(submittedVal, entry.baselineValue)) {
         setMapDeletion(changed, basePath, key);
       } else {
         if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {

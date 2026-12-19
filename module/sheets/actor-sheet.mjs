@@ -706,8 +706,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     actions: {
       // Players without Foundry's file browser can still change the picture (module/apps/portrait-picker.mjs).
       editImage: editPortrait,
-      openExceptionLog() {
-        return openExceptionLogDialog({ actorUuid: this.actor.uuid });
+      async openExceptionLog() {
+        try {
+          return await openExceptionLogDialog({ actorUuid: this.actor.uuid });
+        } catch (err) {
+          if (err instanceof Refusal) return refuse(err.message);
+          throw err;
+        }
       },
       // Buttons that call the Actor method of the same name.
       ...actorMethods(

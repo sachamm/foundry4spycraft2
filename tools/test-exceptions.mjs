@@ -1295,6 +1295,92 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
       ),
     Refusal
   );
+
+  // 10. flushBaselineKeys cannot bypass non-GM guard when the same update mutates the tracked field away from preVal.
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        atBaseActor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null,
+          "system.actionDice.value": 99
+        },
+        { spycraft2: { flushBaselineKeys: [kA] } },
+        owner1
+      ),
+    Refusal
+  );
+  const divergedActor = makeActor({
+    system: { actionDice: { value: 5 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [kA]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        divergedActor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null,
+          "system.actionDice.value": 99
+        },
+        { spycraft2: { flushBaselineKeys: [kA] } },
+        owner1
+      ),
+    Refusal
+  );
+
+  // 11. Explicit GM cross-author editBatch flushes prior owner's active conflict and re-baselines with role: "GC".
+  const gm = { id: "gm1", name: "GC", isGM: true };
+  const gmBatch = {
+    [`flags.spycraft2.pendingExceptionBaseline.${kA}`]: {
+      fieldPath: "system.actionDice.value",
+      category: "dice",
+      label: "Action dice"
+    },
+    "system.actionDice.value": 7
+  };
+  guardProtectedFlagsUpdate(divergedActor, gmBatch, { spycraft2: { editBatch: true } }, gm);
+  const gmFlushed = Object.keys(gmBatch).filter(k => k.startsWith("flags.spycraft2.exceptionLog."));
+  assert.equal(gmFlushed.length, 1);
+  assert.equal(gmBatch[gmFlushed[0]].userId, "u1");
+  assert.equal(gmBatch[gmFlushed[0]].before, 3);
+  assert.equal(gmBatch[gmFlushed[0]].after, 5);
+  assert.equal(gmBatch[`flags.spycraft2.pendingExceptionBaseline.${kA}`].baselineValue, 5);
+  assert.equal(gmBatch[`flags.spycraft2.pendingExceptionBaseline.${kA}`].role, "GC");
+
+  // 12. Deep equality for array/object tracked fields clears reverted baselines and matches condB structurally.
+  const kArr = encodeFieldKey("system.focuses.stealth");
+  const arrActor = makeActor({
+    system: { focuses: { stealth: ["shadow", "hide"] } },
+    flags: {
+      pendingExceptionBaseline: {
+        [kArr]: {
+          fieldPath: "system.focuses.stealth",
+          baselineValue: ["shadow", "hide"],
+          category: "creation",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  assert.equal(actorPendingBaselines(arrActor).length, 0);
+  const arrEdit = { "system.focuses.stealth": ["shadow", "hide"] };
+  guardProtectedFlagsUpdate(arrActor, arrEdit, { spycraft2: { editBatch: true } }, owner1);
+  assert.ok(`flags.spycraft2.pendingExceptionBaseline.-=${kArr}` in arrEdit);
 });
 
 test("confirmRuleExceptions and openExceptionLogDialog enforce permissions, modes, last-seen cursor, and scoped actions", async () => {
