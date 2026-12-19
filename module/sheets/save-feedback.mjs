@@ -27,7 +27,7 @@ function fieldLabelFor(root, name) {
   if (!field) return name;
   const aria = field.getAttribute?.("aria-label")?.trim();
   if (aria) return aria;
-  const label = field.closest?.("label");
+  const label = field.labels?.[0] ?? field.closest?.("label");
   if (label) {
     const clone = label.cloneNode(true);
     clone.querySelectorAll?.("input, select, textarea, button").forEach(el => el.remove());
@@ -102,6 +102,7 @@ export const SaveFeedback = Base =>
               : field.value !== field.defaultValue
         );
         if (!changed && !this._dirtyProse) {
+          this._dirtyFields?.clear?.();
           this._saveState = (this._unresolvedFailures?.size ?? 0) > 0 ? "error" : "saved";
           this._savedRevision = this._editRevision ?? 0;
         }
@@ -137,6 +138,7 @@ export const SaveFeedback = Base =>
     _onClose(options) {
       this._unresolvedFailures?.clear?.();
       this._dirtyFields?.clear?.();
+      this._savedFieldRevisions?.clear?.();
       this._reviewDialog?.close?.();
       this._reviewDialog = null;
       return super._onClose?.(options);
@@ -153,6 +155,7 @@ export const SaveFeedback = Base =>
         field = this.element?.querySelector?.(selector) ?? null;
       }
       if (!field) return false;
+      this.bringToFront?.();
       const tabSection = field.closest?.("section.tab[data-tab]");
       const tabName = tabSection?.dataset?.tab;
       if (tabName && typeof this.changeTab === "function") {
@@ -230,10 +233,10 @@ export const SaveFeedback = Base =>
         <ul class="sc2-save-failure-list">${rows}</ul>
       </div>`;
 
-      const { systemDialog } = await import("../apps/dialog-theme.mjs");
       let jumped = false;
       let choice;
       try {
+        const { systemDialog } = await import("../apps/dialog-theme.mjs");
         choice = await systemDialog.wait({
           window: { title: loc`Unsaved changes` },
           position: { width: 480 },
@@ -295,7 +298,12 @@ export const SaveFeedback = Base =>
         const result = await super._processSubmitData(...args);
         this._savedRevision = Math.max(this._savedRevision ?? -1, revision);
         // A later successful save clears a field's failure if it is a newer revision or the document holds the value.
+        this._savedFieldRevisions ??= new Map();
         for (const entry of touched) {
+          this._savedFieldRevisions.set(
+            entry.name,
+            Math.max(this._savedFieldRevisions.get(entry.name) ?? -1, entry.revision)
+          );
           if (this._dirtyFields?.get(entry.name)?.revision <= revision) {
             this._dirtyFields.delete(entry.name);
           }
@@ -333,6 +341,8 @@ export const SaveFeedback = Base =>
             if (this._dirtyFields?.get(entry.name)?.revision <= revision) {
               this._dirtyFields.delete(entry.name);
             }
+            if ((this._savedFieldRevisions?.get(entry.name) ?? -1) >= entry.revision) continue;
+            if ((this._unresolvedFailures.get(entry.name)?.revision ?? -1) > entry.revision) continue;
             const saved = readDocPath(this.document, entry.name);
             if (!Object.is(entry.attempted, saved) && String(entry.attempted ?? "") !== String(saved ?? "")) {
               this._unresolvedFailures.set(entry.name, {

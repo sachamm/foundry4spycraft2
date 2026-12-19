@@ -239,6 +239,22 @@ test("ownership handoff covers updateActor and createActor deduplicated per acto
     assert.deepEqual(opened, ["a1"]);
     assert.equal(toasts.length, 1);
 
+    // Revoking ownership clears session dedupe so re-assigning announces again (with clickable chat link when autoOpen is false).
+    const chatDoc = makeMiniDom();
+    const chatLog = chatDoc.createElement("ol");
+    chatLog.setAttribute("id", "chat-log");
+    chatDoc.root.append(chatLog);
+    assert.equal(announceNewOwnership(actor, { ownership: { u1: OWNERSHIP.OBSERVER } }, {}, "gm1"), false);
+    assert.equal(
+      announceNewOwnership(actor, { ownership: { u1: OWNERSHIP.OWNER } }, {}, "gm1", {
+        autoOpen: false,
+        doc: chatDoc,
+        openSheet: a => opened.push(a.id)
+      }),
+      true
+    );
+    assert.equal(chatLog.children.length, 1);
+
     // Actors directory tags owned agents with "Your agent" idempotently.
     const doc = makeMiniDom();
     const dir = doc.createElement("section");
@@ -538,4 +554,60 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   assert.equal(sheet._editMode, true);
   assert.equal(details.open, true);
   assert.equal(hiddenField.focused, true);
+
+  // Out-of-order overlapping saves on the same field: stale Save 1 rejecting after Save 2 succeeded never records a false error.
+  const oooRoot = doc.createElement("form");
+  const oooHeader = doc.createElement("header");
+  oooHeader.className = "window-header";
+  const oooTitle = doc.createElement("h1");
+  oooTitle.className = "window-title";
+  oooHeader.append(oooTitle);
+  const oooField = doc.createElement("input");
+  oooField.setAttribute("name", "system.codename");
+  oooField.value = "Old";
+  oooField.defaultValue = "Old";
+  oooRoot.append(oooHeader, oooField);
+  doc.root.append(oooRoot);
+
+  let resolveSave1, rejectSave1, resolveSave2;
+  const pendingSaves = [];
+  class OutOfOrderBase {
+    constructor() {
+      this.element = oooRoot;
+      this.isEditable = true;
+      this.document = { _source: { system: { codename: "Old" } } };
+    }
+    _onRender() {}
+    _onClose() {}
+    _processSubmitData() {
+      return new Promise((resolve, reject) => {
+        pendingSaves.push({ resolve, reject });
+      });
+    }
+  }
+  const oooSheet = new (SaveFeedback(OutOfOrderBase))();
+  oooSheet._onRender();
+  oooField.value = "V1";
+  oooField.dispatch("input");
+  const p1 = oooSheet._processSubmitData().catch(() => {});
+  ({ resolve: resolveSave1, reject: rejectSave1 } = pendingSaves.shift());
+  void resolveSave1;
+  oooField.value = "V2";
+  oooField.dispatch("input");
+  const p2 = oooSheet._processSubmitData();
+  ({ resolve: resolveSave2 } = pendingSaves.shift());
+  oooSheet.document._source.system.codename = "V2";
+  resolveSave2();
+  await p2;
+  rejectSave1(new Error("Stale network error"));
+  await p1;
+  assert.equal(oooSheet._unresolvedFailures?.size ?? 0, 0);
+
+  // Re-render discarding dirty DOM edits clears _dirtyFields.
+  oooField.value = "V2";
+  oooField.defaultValue = "V2";
+  oooSheet._dirtyFields.set("system.codename", { name: "system.codename", attempted: "Stale", revision: 99 });
+  oooSheet._saveState = "dirty";
+  oooSheet._onRender();
+  assert.equal(oooSheet._dirtyFields.size, 0);
 });

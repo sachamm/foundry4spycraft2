@@ -79,7 +79,7 @@ export function hasBuildEdits(actor) {
  */
 export function buildStartingPlanPatch(actor, templateDoc) {
   const currentLevel = Number(actor?.system?.level ?? 0);
-  if (currentLevel > 1) {
+  if (!Number.isFinite(currentLevel) || currentLevel > 1) {
     throw new Refusal(loc`Starting plans can only be applied to Career Level 0 or 1 drafts.`);
   }
   if (!templateDoc || templateDoc.type !== "agent") {
@@ -109,13 +109,12 @@ export function buildStartingPlanPatch(actor, templateDoc) {
   }
 
   const tplFirst = tplSys.progression?.[0] ? plain(tplSys.progression[0]) : {};
+  // Omit cached level-1 intelligenceModifier so the calculation engine derives fresh totals.
   const firstEntry = {
     classId: cls.system?.identifier || cls.name,
     vitality: Number(tplFirst.vitality ?? cls.system?.vitalityDie ?? 0),
     skills: plain(tplFirst.skills ?? {})
   };
-  // Clear cached level-1 intelligenceModifier strictly for Career Level 1 so the calculation engine derives fresh totals.
-  delete firstEntry.intelligenceModifier;
 
   const nextProfs = plain(tplSys.proficiencies ?? {});
   const nextFocuses = plain(tplSys.focuses ?? {});

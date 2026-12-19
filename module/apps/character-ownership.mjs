@@ -279,7 +279,11 @@ export function announceNewOwnership(actor, changed, _options, userId, extras = 
   const user = globalThis.game?.user;
   if (!user || user.isGM || actor?.type !== "agent" || userId === user.id) return false;
   const level = changed?.ownership?.[user.id];
-  if (level === undefined || level < OWNERSHIP.OWNER) return false;
+  if (level === undefined) return false;
+  if (level < OWNERSHIP.OWNER) {
+    announcedOwnershipIds.delete(actor.uuid ?? actor.id);
+    return false;
+  }
   return handoffNewlyOwnedAgent(actor, extras);
 }
 

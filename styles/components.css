@@ -1267,6 +1267,8 @@
 }
 .sc2-your-agent {
   display: inline-block;
+  flex: 0 0 auto;
+  white-space: nowrap;
   margin-inline-start: var(--sc2-space-1);
   padding: 0 var(--sc2-space-1);
   border: 1px solid var(--sc2-rule);
