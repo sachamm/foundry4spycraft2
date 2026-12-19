@@ -599,16 +599,28 @@ export function guardProtectedFlagsUpdate(
     hasOperator(changed, flagsParent, "spycraft2") ||
     hasOperator(changed, deltaParent, "flags") ||
     (scope === "token" && hasOperator(changed, "", "delta"));
+  const trackedRoots = Object.values(existing.pendingExceptionBaseline ?? {})
+    .map(e => String(e?.fieldPath ?? "").split(".")[0])
+    .filter(Boolean);
+  const touchesProtectedAncestor =
+    hasOwnKeyOrPrefix(changed, "flags") ||
+    (scope === "token" && (hasOwnKeyOrPrefix(changed, "delta") || hasOwnKeyOrPrefix(changed, "actorLink")));
+  const touchesTrackedRoot = trackedRoots.some(root =>
+    hasOwnKeyOrPrefix(changed, scope === "token" ? `delta.${root}` : root)
+  );
 
   // 1. Whole-map, ancestor-operator, and non-recursive tamper guards for non-GM users (unconditional on ancestors).
   if (!isGM) {
-    if (options?.recursive === false && (hasAnyProtected || touchesAnyProtected)) {
+    if (
+      options?.recursive === false &&
+      (touchesAnyProtected || (hasAnyProtected && touchesProtectedAncestor) || touchesTrackedRoot)
+    ) {
       throw new Refusal(loc`Protected rule-override records cannot be replaced in bulk.`);
     }
     if (scope === "token" && hasOperator(changed, "", "delta")) {
       throw new Refusal(loc`Protected rule-override records cannot be deleted or replaced.`);
     }
-    if (scope === "token" && hasAnyProtected) {
+    if (scope === "token" && targetDoc?.actorLink !== true && hasAnyProtected) {
       const linkHit = findSubmittedField(changed, "actorLink");
       const isTruthyLink =
         linkHit.usedOperator ||
@@ -681,11 +693,21 @@ export function guardProtectedFlagsUpdate(
         if (Object.hasOwn(existingLog, key)) {
           throw new Refusal(loc`Existing rule-override log entries cannot be modified.`);
         }
-        if (subKey || entries.length > 1 || !isPlainObject(value) || hasNestedOperator(value)) {
+        if (
+          subKey ||
+          entries.length > 1 ||
+          !isPlainObject(value) ||
+          hasNestedOperator(value) ||
+          Object.keys(value).some(k => k.includes("."))
+        ) {
           throw new Refusal(loc`Rule-override log entries must be structured records.`);
         }
         writeStampedEntry(changed, logPath, key, {
-          ...value,
+          category: value.category,
+          label: value.label ?? "",
+          before: value.before,
+          after: value.after,
+          reason: value.reason ?? "",
           actorUuid: resolvedActor?.uuid ?? resolvedActor?.id ?? "",
           actorName: resolvedActor?.name ?? "",
           userId: user?.id ?? "",
@@ -730,7 +752,12 @@ export function guardProtectedFlagsUpdate(
           throw new Refusal(loc`Pending rule-override baselines cannot be replaced.`);
         }
         if (!deleting) {
-          if (subKey || !isPlainObject(value) || hasNestedOperator(value)) {
+          if (
+            subKey ||
+            !isPlainObject(value) ||
+            hasNestedOperator(value) ||
+            Object.keys(value).some(k => k.includes("."))
+          ) {
             throw new Refusal(loc`Pending rule-override baselines must be plain records.`);
           }
           if (!prev) {
@@ -740,8 +767,10 @@ export function guardProtectedFlagsUpdate(
             }
             const preVal = getDocumentPath(resolvedActor, fieldPath);
             writeStampedEntry(changed, basePath, key, {
-              ...value,
               fieldPath,
+              category: value.category,
+              label: value.label ?? "",
+              reason: value.reason ?? "",
               baselineValue: preVal,
               userId: user?.id ?? "",
               userName: user?.name ?? "",
@@ -754,10 +783,10 @@ export function guardProtectedFlagsUpdate(
               appendFlushed(prev, preVal);
             }
             writeStampedEntry(changed, basePath, key, {
-              ...value,
               fieldPath: prev.fieldPath,
               category: prev.category,
-              label: prev.label,
+              label: prev.label ?? "",
+              reason: value.reason ?? prev.reason ?? "",
               baselineValue: preVal,
               userId: user.id,
               userName: user.name ?? "",
@@ -854,7 +883,7 @@ export function guardProtectedFlagsUpdate(
     const preVal = getDocumentPath(resolvedActor, entry.fieldPath);
 
     if (isEditBatch) {
-      if (user?.id === entry.userId) {
+      if (user?.id && user.id === entry.userId) {
         // Same-author Edit save: clear immediately if returned to baselineValue; otherwise preserve baseline.
         if (valuesEqual(submittedVal, entry.baselineValue)) {
           setMapDeletion(changed, basePath, key);
@@ -996,6 +1025,11 @@ export function collectAllExceptionEntries({
   for (const scene of scenes) {
     for (const token of scene?.tokens ?? []) {
       if (token?.actorLink) continue;
+      const deltaFlags = token?.delta?.flags?.spycraft2;
+      const hasDeltaEntries =
+        (deltaFlags?.exceptionLog && Object.keys(deltaFlags.exceptionLog).length > 0) ||
+        (deltaFlags?.pendingExceptionBaseline && Object.keys(deltaFlags.pendingExceptionBaseline).length > 0);
+      if (!hasDeltaEntries) continue;
       const synthetic = token?.actor;
       const uuid = synthetic?.uuid;
       if (!uuid || seenActors.has(uuid)) continue;

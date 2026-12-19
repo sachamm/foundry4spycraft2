@@ -437,11 +437,19 @@ test("collectAllExceptionEntries deduplicates across world actors and unlinked s
       }
     }
   });
+  const unhydratedToken = {
+    actorLink: false,
+    delta: { flags: {} },
+    get actor() {
+      throw new Error("Should not hydrate unlinked token without exception flags");
+    }
+  };
   const scenes = [
     {
       tokens: [
         { actorLink: true, actor: a1 },
-        { actorLink: false, actor: unlinked }
+        { actorLink: false, delta: unlinked.token.delta, actor: unlinked },
+        unhydratedToken
       ]
     }
   ];
@@ -1435,6 +1443,61 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
         owner2
       ),
     Refusal
+  );
+
+  // 15. Dotted keys inside non-GM exceptionLog or pendingExceptionBaseline values are rejected.
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        objActor,
+        {
+          "flags.spycraft2.pendingExceptionBaseline.kNew": {
+            fieldPath: "system.customTrack",
+            category: "override",
+            baselineValue: {},
+            "baselineValue.a": 999
+          }
+        },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        emptyActor,
+        {
+          "flags.spycraft2.exceptionLog.eDot": {
+            category: "dice",
+            label: "Action dice",
+            "role.x": "GC"
+          }
+        },
+        {},
+        owner1
+      ),
+    Refusal
+  );
+
+  // 16. recursive: false allows unrelated non-GM updates (e.g. name / token x) while still blocking flags/delta/tracked roots.
+  assert.doesNotThrow(() => guardProtectedFlagsUpdate(objActor, { name: "Renamed" }, { recursive: false }, owner1));
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(tokenDoc, { x: 250 }, { recursive: false }, owner1, {
+      scope: "token",
+      resolvedActor: emptyActor
+    })
+  );
+  assert.throws(() => guardProtectedFlagsUpdate(objActor, { flags: {} }, { recursive: false }, owner1), Refusal);
+  assert.throws(() => guardProtectedFlagsUpdate(objActor, { system: {} }, { recursive: false }, owner1), Refusal);
+
+  // 17. Already-linked token with stale delta logs does not refuse non-GM updates re-submitting actorLink: true.
+  const alreadyLinked = { ...tokenDoc, actorLink: true };
+  assert.doesNotThrow(() =>
+    guardProtectedFlagsUpdate(alreadyLinked, { actorLink: true }, {}, owner1, {
+      scope: "token",
+      resolvedActor: emptyActor
+    })
   );
 });
 

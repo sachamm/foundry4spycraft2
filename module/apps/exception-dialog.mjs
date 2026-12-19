@@ -25,7 +25,17 @@ const esc = value =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-const formatVal = value => (value === undefined || value === null || value === "" ? "—" : String(value));
+const formatVal = value => {
+  if (value === undefined || value === null || value === "") return "—";
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+};
 
 const categoryLabel = category => EXCEPTION_CATEGORIES[category]?.label?.() ?? category ?? loc`Rule override`;
 
