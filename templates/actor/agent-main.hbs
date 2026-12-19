@@ -6,7 +6,7 @@
     <div class="sc2-starting-plans-grid">
       {{#each startingPlans}}<button type="button" class="sc2-action sc2-starting-plan-card" data-action="applyStartingPlan" data-plan-id="{{id}}">
         <strong>{{className}}</strong>
-        <span class="sc2-starting-plan-origin">{{talentName}}{{#if specialtyName}} · {{specialtyName}}{{/if}}</span>
+        <span class="sc2-starting-plan-origin">{{talentName}}{{#if talentName}}{{#if specialtyName}} · {{/if}}{{/if}}{{specialtyName}}</span>
         {{#if role}}<span class="sc2-starting-plan-role">{{role}}</span>{{/if}}
       </button>{{/each}}
     </div>

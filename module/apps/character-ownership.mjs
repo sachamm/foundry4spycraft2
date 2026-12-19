@@ -246,7 +246,11 @@ export function handlePlayerReady({
     openSheet(owned[0]);
     return "opened";
   }
-  Promise.resolve(openChooser({ actors })).catch(() => null);
+  try {
+    Promise.resolve(openChooser({ actors })).catch(() => null);
+  } catch {
+    // Ignore synchronous chooser errors during ready landing.
+  }
   return "chooser";
 }
 

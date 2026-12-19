@@ -698,4 +698,11 @@ test("SaveFeedback tracks per-field failures across overlapping saves and allows
   oooSheet._onRender();
   assert.equal(oooSheet._unresolvedFailures.has("name"), true);
   assert.equal(oooSheet._saveState, "error");
+
+  // Closing a sheet with unresolved failures and reopening resets save state cleanly to idle.
+  oooSheet._onClose();
+  oooSheet._onRender();
+  assert.equal(oooSheet._unresolvedFailures.size, 0);
+  assert.equal(oooSheet._saveState, "idle");
+  assert.equal(oooRoot.querySelector(".sc2-save-status").textContent, "Auto-save on");
 });

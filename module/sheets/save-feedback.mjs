@@ -177,6 +177,12 @@ export const SaveFeedback = Base =>
       this._unresolvedFailures?.clear?.();
       this._dirtyFields?.clear?.();
       this._savedFieldRevisions?.clear?.();
+      this._dirtyProse = false;
+      this._failedRevision = -1;
+      if (!this._pendingSaves) {
+        this._savedRevision = this._editRevision ?? 0;
+        this._saveState = "idle";
+      }
       this._reviewDialog?.close?.();
       this._reviewDialog = null;
       return super._onClose?.(options);
@@ -184,7 +190,7 @@ export const SaveFeedback = Base =>
 
     /** Jump to a failed field across tabs/modes, opening enclosing `<details>` before focusing it. */
     async focusFailedField(fieldName) {
-      if (!fieldName) return false;
+      if (!fieldName || !this.isEditable) return false;
       const selector = `[name="${globalThis.CSS?.escape ? globalThis.CSS.escape(fieldName) : fieldName}"]`;
       let field = this.element?.querySelector?.(selector) ?? null;
       if (this._editMode === false && (!field || field.closest?.(".edit-only"))) {
@@ -307,7 +313,13 @@ export const SaveFeedback = Base =>
                 const name = btn.dataset.keepField;
                 this.dismissSaveFailures(name);
                 btn.closest?.(".sc2-save-failure-row")?.remove();
-                if (!this._unresolvedFailures?.size) dialog?.close?.();
+                if (!this._unresolvedFailures?.size) {
+                  dialog?.close?.();
+                } else {
+                  (
+                    el.querySelector(".sc2-save-failure-row button") ?? el.querySelector('button[data-action="close"]')
+                  )?.focus?.();
+                }
               });
             });
           }

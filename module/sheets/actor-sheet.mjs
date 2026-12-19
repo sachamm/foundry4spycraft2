@@ -751,7 +751,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           { [field]: 0 },
           { spycraft2: { editBatch: true, revertToStandard: true } }
         );
-        this.dismissSaveFailures?.(field);
+        if (result) this.dismissSaveFailures?.(field);
         return result;
       },
       resumeInterruptedEdit() {
