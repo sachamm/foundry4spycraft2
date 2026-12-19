@@ -677,7 +677,6 @@ export function guardProtectedFlagsUpdate(
     if (!isExceptionLoggingEnabled(entry.category)) return null;
     const entryId = randomEntryId();
     writeStampedEntry(changed, logPath, entryId, makeFlushedEntry(entry, resolvedActor, preValue, reason));
-    appendedLogKeys.add(entryId);
     return entryId;
   };
 
@@ -741,7 +740,7 @@ export function guardProtectedFlagsUpdate(
           }
           const postVal = hit.found ? hit.value : preVal;
           const explicitRevert = isEditBatch || isRevertToStandard;
-          const condA = preVal === prev.baselineValue || (explicitRevert && postVal === prev.baselineValue);
+          const condA = postVal === prev.baselineValue && (preVal === prev.baselineValue || explicitRevert);
           const matchedLogKey = [...appendedLogKeys].find(k => {
             if (usedCondBKeys.has(k)) return false;
             const rec = getAtPath(changed, `${logPath}.${k}`);

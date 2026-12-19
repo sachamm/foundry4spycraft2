@@ -337,7 +337,10 @@ Hooks.once("init", () => {
   Hooks.on("preUpdateActorDelta", (doc, changed, options, userId) => {
     const user = game.users?.get?.(userId) ?? game.user;
     try {
-      guardProtectedFlagsUpdate(doc, changed, options, user, { scope: "delta", resolvedActor: doc.syntheticActor });
+      guardProtectedFlagsUpdate(doc, changed, options, user, {
+        scope: "delta",
+        resolvedActor: doc?.syntheticActor ?? doc?.parent?.actor ?? null
+      });
     } catch (err) {
       if (err instanceof Refusal) {
         refuse(err.message);

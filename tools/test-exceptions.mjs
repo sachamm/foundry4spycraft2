@@ -1039,7 +1039,7 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
       id: "a1",
       uuid: "Scene.s1.Token.t1.Actor.a1",
       isToken: true,
-      token: { delta },
+      deltaFlags: delta.flags.spycraft2,
       system: { actionDice: { value: 5 } }
     });
     delta.syntheticActor = synth;
@@ -1222,6 +1222,79 @@ test("unlinked-token double-pass guard, getter-backed fields, gear nested operat
   });
   assert.ok(ownerEmptyHtml.includes("No rule overrides yet."));
   assert.ok(!ownerEmptyHtml.includes("No confirmed overrides yet."));
+
+  // 8. Auto-flushed entry from flushBaselineKeys on k1 cannot satisfy condB for deleting k2 in the same update.
+  const kA = encodeFieldKey("system.actionDice.value");
+  const kB = encodeFieldKey("system.actionDice.bonus");
+  const dualActor = makeActor({
+    system: { actionDice: { value: 5, bonus: 5 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [kA]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        },
+        [kB]: {
+          fieldPath: "system.actionDice.bonus",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 11
+        }
+      }
+    }
+  });
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        dualActor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null,
+          [`flags.spycraft2.pendingExceptionBaseline.-=${kB}`]: null
+        },
+        { spycraft2: { flushBaselineKeys: [kA] } },
+        owner1
+      ),
+    Refusal
+  );
+
+  // 9. condA rejects clearing a baseline at preVal === baselineValue when the same update diverges the field away.
+  const atBaseActor = makeActor({
+    system: { actionDice: { value: 3 } },
+    flags: {
+      pendingExceptionBaseline: {
+        [kA]: {
+          fieldPath: "system.actionDice.value",
+          baselineValue: 3,
+          category: "dice",
+          userId: "u1",
+          userName: "Alice",
+          role: "Owner",
+          at: 10
+        }
+      }
+    }
+  });
+  assert.throws(
+    () =>
+      guardProtectedFlagsUpdate(
+        atBaseActor,
+        {
+          [`flags.spycraft2.pendingExceptionBaseline.-=${kA}`]: null,
+          "system.actionDice.value": 99
+        },
+        {},
+        owner1
+      ),
+    Refusal
+  );
 });
 
 test("confirmRuleExceptions and openExceptionLogDialog enforce permissions, modes, last-seen cursor, and scoped actions", async () => {
