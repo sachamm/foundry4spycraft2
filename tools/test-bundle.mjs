@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bundle } from "./bundle.mjs";
+import { bundle, bundleCss } from "./bundle.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -33,7 +33,7 @@ function hooksOf(probe, entry) {
   return JSON.parse(run.stdout.trim().split("\n").at(-1));
 }
 
-test("the release bundle is one self-contained file that starts up as the modules do", async () => {
+test("the release bundle is minified, code-split cleanly, and starts up as the modules do", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sc2-bundle-"));
   try {
     const outfile = join(dir, "spycraft2.mjs");
@@ -41,23 +41,45 @@ test("the release bundle is one self-contained file that starts up as the module
     const code = result.outputFiles.find(file => file.path === outfile);
     const map = result.outputFiles.find(file => file.path === `${outfile}.map`);
     assert.ok(code && map, "expected the bundle and its source map");
-    // Nothing is left to fetch: the archive ships without module/.
-    assert.doesNotMatch(code.text, /^\s*import\s[^;]*from\s+["']\.{1,2}\//m);
-    assert.doesNotMatch(code.text, /\bimport\(\s*["']\.{1,2}\//);
+    const jsFiles = result.outputFiles.filter(file => file.path.endsWith(".js") || file.path.endsWith(".mjs"));
+    const chunkFiles = jsFiles.filter(file => file.path !== outfile);
+    assert.ok(chunkFiles.length >= 1, "expected lazy chunks from dynamic imports");
+    for (const file of jsFiles) {
+      // Nothing under module/ is left unbundled: only ./chunks/* relative imports are allowed.
+      assert.doesNotMatch(file.text, /["']\.{1,2}\/module\//);
+    }
     assert.match(code.text, /sourceMappingURL=spycraft2\.mjs\.map/);
-    // The code may still fetch data files from module/ at run time; the release workflow must ship every one.
+    // The code may still fetch data files from module/ at run time; the release workflow must ship chunks and CSS.
     const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
     assert.match(workflow, /npm run bundle/);
     assert.match(workflow, /find module -type f ! -name '\*\.mjs'/);
+    assert.match(workflow, /dist\/chunks/);
+    assert.match(workflow, /spycraft2\.bundle\.css/);
     assert.doesNotMatch(workflow, /zip -r[^\n]* module /, "module/ sources are replaced by the bundle");
-    assert.ok(JSON.parse(map.text).sources.some(source => source.endsWith("module/rules/engine.mjs")));
-    writeFileSync(outfile, code.text);
+    const allSources = result.outputFiles
+      .filter(file => file.path.endsWith(".map"))
+      .flatMap(file => JSON.parse(file.text).sources);
+    assert.ok(allSources.some(source => source.endsWith("module/rules/engine.mjs")));
+    for (const file of result.outputFiles) {
+      mkdirSync(dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.contents);
+    }
     const probe = join(dir, "probe.mjs");
     writeFileSync(probe, PROBE);
     const fromSource = hooksOf(probe, join(ROOT, "spycraft2.mjs"));
+    const fromBundle = hooksOf(probe, outfile);
     assert.ok(fromSource.includes("once:init") && fromSource.includes("once:ready"));
-    // Same hooks in the same order: the modules were evaluated in the same sequence.
-    assert.deepEqual(hooksOf(probe, outfile), fromSource);
+    // Exact same set of hooks registered, and entry-point hooks from once:init onward keep identical order.
+    assert.deepEqual([...fromBundle].sort(), [...fromSource].sort());
+    assert.deepEqual(
+      fromBundle.slice(fromBundle.indexOf("once:init")),
+      fromSource.slice(fromSource.indexOf("once:init"))
+    );
+    assert.ok(jsFiles.length <= 20, `expected compact chunk graph, got ${jsFiles.length} JS files`);
+
+    const css = await bundleCss({ write: false });
+    assert.ok(css.code.length > 10_000, "expected bundled CSS output");
+    assert.doesNotMatch(css.code, /@import\b/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

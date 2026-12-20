@@ -274,11 +274,31 @@ export class RollPipeline {
   terms(ctx) {
     const list = [];
     if (ctx && !ctx.plans) ctx.plans = {};
-    for (const c of this.#active("terms", ctx)) {
+    const active = this.#active("terms", ctx);
+    for (let i = 0; i < active.length; i++) {
+      const c = active[i];
       const result = c.terms(ctx);
       if (result === undefined || result === null) continue;
-      for (const term of Array.isArray(result) ? result : [result]) {
-        if (!term || typeof term !== "object" || Array.isArray(term)) {
+      if (Array.isArray(result)) {
+        for (let j = 0; j < result.length; j++) {
+          const term = result[j];
+          if (!term || typeof term !== "object" || Array.isArray(term)) {
+            throw new TypeError(loc`Roll contributor "${c.id}": each term must be an object.`);
+          }
+          if (term.key !== undefined && (typeof term.key !== "string" || !term.key)) {
+            throw new TypeError(loc`Roll contributor "${c.id}": a term key must be a non-empty string.`);
+          }
+          if (term.key) {
+            if (Object.hasOwn(ctx.plans, term.key)) {
+              throw new Refusal(loc`Roll contributor "${c.id}": the term "${term.key}" is already planned.`);
+            }
+            ctx.plans[term.key] = term.plan ?? null;
+          }
+          list.push(Object.assign({}, term, { id: c.id }));
+        }
+      } else {
+        const term = result;
+        if (typeof term !== "object") {
           throw new TypeError(loc`Roll contributor "${c.id}": each term must be an object.`);
         }
         if (term.key !== undefined && (typeof term.key !== "string" || !term.key)) {
@@ -290,7 +310,7 @@ export class RollPipeline {
           }
           ctx.plans[term.key] = term.plan ?? null;
         }
-        list.push({ ...term, id: c.id });
+        list.push(Object.assign({}, term, { id: c.id }));
       }
     }
     return list;
@@ -343,33 +363,33 @@ export class RollPipeline {
   /** Buttons to show under a posted check: [{id, label, run, placement, hint?}]; the hint is the button's tooltip. */
   chatControls(ctx) {
     const controls = [];
-    for (const c of this.#active("chatControls", ctx)) {
+    const list = this.#active("chatControls", ctx);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
       const result = c.chatControls(ctx);
       if (result === undefined || result === null) continue;
       if (!Array.isArray(result))
         throw new TypeError(loc`Roll contributor "${c.id}": chatControls must return an array.`);
-      for (const control of result) {
+      for (let j = 0; j < result.length; j++) {
+        const control = result[j];
         if (!control || typeof control.label !== "string" || !control.label || typeof control.run !== "function") {
           throw new TypeError(loc`Roll contributor "${c.id}": each chat control needs a label and a run function.`);
         }
-        controls.push({
+        const entry = {
           id: c.id,
           label: control.label,
           run: control.run,
-          placement: control.placement ?? "plain",
-          ...(typeof control.labelKey === "string" && control.labelKey ? { labelKey: control.labelKey } : {}),
-          ...(typeof control.hint === "string" && control.hint ? { hint: control.hint } : {}),
-          ...(typeof control.key === "string" && control.key ? { key: control.key } : {}),
-          // A reason the control is not legal now: it is shown disabled with that reason (style guide 8.6).
-          ...(typeof control.disabled === "string" && control.disabled ? { disabled: control.disabled } : {}),
-          ...(["primary", "quiet"].includes(control.emphasis) ? { emphasis: control.emphasis } : {}),
-          // The row's next step only when no other control leads it (see cardStepControls).
-          ...(control.leadsWhenFree === true ? { leadsWhenFree: true } : {}),
-          // A step only the GC can take, whoever wrote the card: the GC's card shortcut takes it at once.
-          ...(control.gcStep === true ? { gcStep: true } : {}),
-          // A step that waits for a connected player's answer first: the GC's card shortcut passes over it.
-          ...(control.playerFirst === true ? { playerFirst: true } : {})
-        });
+          placement: control.placement ?? "plain"
+        };
+        if (typeof control.labelKey === "string" && control.labelKey) entry.labelKey = control.labelKey;
+        if (typeof control.hint === "string" && control.hint) entry.hint = control.hint;
+        if (typeof control.key === "string" && control.key) entry.key = control.key;
+        if (typeof control.disabled === "string" && control.disabled) entry.disabled = control.disabled;
+        if (control.emphasis === "primary" || control.emphasis === "quiet") entry.emphasis = control.emphasis;
+        if (control.leadsWhenFree === true) entry.leadsWhenFree = true;
+        if (control.gcStep === true) entry.gcStep = true;
+        if (control.playerFirst === true) entry.playerFirst = true;
+        controls.push(entry);
       }
     }
     return controls;
@@ -437,17 +457,40 @@ export function planTotal(kind, context, entries, pipeline = rollPipeline) {
  * @param {object} context  the facts a rule may need (system, weapon, options, …)
  * @returns {{list: object[], plans: object, sum: Function, merge: Function}}
  */
+const PLAN_TERM_POSITIONS = {
+  rows: "rowAt",
+  notes: "noteAt",
+  segment: "noteAt",
+  blocked: "blockAt",
+  bonuses: "bonusAt"
+};
+
 export function planTerms(kind, context, pipeline = rollPipeline) {
-  const ctx = { ...context, checkKind: kind, stage: "plan", plans: {} };
+  const ctx = Object.assign({}, context, { checkKind: kind, stage: "plan", plans: {} });
   const list = pipeline.terms(ctx);
-  const position = { rows: "rowAt", notes: "noteAt", segment: "noteAt", blocked: "blockAt", bonuses: "bonusAt" };
   return {
     list,
     plans: ctx.plans,
     /** The total of a numeric field over every term. */
-    sum: field => list.reduce((total, term) => total + (Number(term[field]) || 0), 0),
+    sum(field) {
+      let total = 0;
+      for (let i = 0; i < list.length; i++) total += Number(list[i][field]) || 0;
+      return total;
+    },
     /** Every term's values of a field, in contributor order (arrays are flattened once). */
-    all: field => list.flatMap(term => (term[field] === undefined || term[field] === null ? [] : term[field])),
+    all(field) {
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i][field];
+        if (v === undefined || v === null) continue;
+        if (Array.isArray(v)) {
+          for (let j = 0; j < v.length; j++) out.push(v[j]);
+        } else {
+          out.push(v);
+        }
+      }
+      return out;
+    },
     /**
      * The check's own positioned items and the terms' items for one list, in position order.
      * @param {"rows"|"notes"|"blocked"} field
@@ -455,21 +498,50 @@ export function planTerms(kind, context, pipeline = rollPipeline) {
      */
     merge(field, own = []) {
       const entries = [];
-      for (const [at, value] of own) entries.push({ at, value, sequence: entries.length });
-      for (const term of list) {
+      let prevAt = -Infinity;
+      let sorted = true;
+      for (let i = 0; i < own.length; i++) {
+        const at = own[i][0];
+        if (at < prevAt) sorted = false;
+        prevAt = at;
+        entries.push({ at, value: own[i][1], sequence: entries.length });
+      }
+      const posKey = PLAN_TERM_POSITIONS[field] ?? `${field}At`;
+      for (let i = 0; i < list.length; i++) {
+        const term = list[i];
         const value = term[field];
         if (value === undefined || value === null || value === "" || value === false) continue;
-        entries.push({ at: term[position[field] ?? `${field}At`] ?? term.at ?? 0, value, sequence: entries.length });
+        const at = term[posKey] ?? term.at ?? 0;
+        if (at < prevAt) sorted = false;
+        prevAt = at;
+        entries.push({ at, value, sequence: entries.length });
       }
-      entries.sort((a, b) => a.at - b.at || a.sequence - b.sequence);
+      if (!sorted) entries.sort((a, b) => a.at - b.at || a.sequence - b.sequence);
+      const out = [];
       // Rows are [label, value] pairs: a term's list of rows is flattened, a single own pair is not.
-      if (field === "rows")
-        return entries.flatMap(entry =>
-          Array.isArray(entry.value[0]) || !entry.value.length ? entry.value : [entry.value]
-        );
-      return entries
-        .flatMap(entry => entry.value)
-        .filter(item => item !== "" && item !== null && item !== undefined && item !== false);
+      if (field === "rows") {
+        for (let i = 0; i < entries.length; i++) {
+          const val = entries[i].value;
+          if (Array.isArray(val[0]) || !val.length) {
+            for (let j = 0; j < val.length; j++) out.push(val[j]);
+          } else {
+            out.push(val);
+          }
+        }
+        return out;
+      }
+      for (let i = 0; i < entries.length; i++) {
+        const val = entries[i].value;
+        if (Array.isArray(val)) {
+          for (let j = 0; j < val.length; j++) {
+            const item = val[j];
+            if (item !== "" && item !== null && item !== undefined && item !== false) out.push(item);
+          }
+        } else if (val !== "" && val !== null && val !== undefined && val !== false) {
+          out.push(val);
+        }
+      }
+      return out;
     }
   };
 }

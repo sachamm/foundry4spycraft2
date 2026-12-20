@@ -1,6 +1,8 @@
 import { optionsMarkup, fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { esc } from "../html.mjs";
+import { registerLazyUIWorkflows } from "./gc/gm-loader.mjs";
+import { settleFavoredGearSession } from "./favored-gear-session.mjs";
 export {
   settleFavoredGearSession,
   reviewFavoredGearSession,
@@ -40,7 +42,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { sameValues as same } from "../rules/equal.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
-import { gearYearByName } from "../rules/gear-era.mjs";
+import { gearYearByName } from "../rules/gear-year-lookup.mjs";
 
 /** The Agency's Sites a Request may go through (p.394): +4 and half the delivery time. */
 function agencySiteSelect() {
@@ -153,7 +155,10 @@ function requiredFor(base, abilityRule, listed) {
 /** Why the Request dialog's entry would be refused, or null: the dialog stays open with this reason. */
 function gearEntryProblem(actor, values, funders) {
   try {
-    const entry = { ...values, itemYear: String(values.itemYear ?? "").trim() || gearYearByName(values.name) };
+    const entry = {
+      ...values,
+      itemYear: String(values.itemYear ?? "").trim() || gearYearByName(values.name)
+    };
     const plan = gearAcquisitionPlan(actor.system, {
       ...entry,
       agencySite: chosenSite(entry.agencySite),
@@ -1262,3 +1267,5 @@ export async function claimGearAcquisition(actor, options = {}) {
     return docs[0];
   });
 }
+
+registerLazyUIWorkflows({ finishGearAcquisition, settleFavoredGearSession });

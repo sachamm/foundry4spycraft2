@@ -25,7 +25,7 @@ import {
   surpriseRound
 } from "../../rules/gc/fluid-initiative.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
-import { GC_DATA } from "../../rules/gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../../rules/gc-core-tables.mjs";
 import {
   ENCOUNTER_DISTANCES,
   ENCOUNTER_LABELS,
@@ -58,7 +58,12 @@ import { formDialog, raw } from "../dialog-kit.mjs";
 import { gcAsk, gcOptions as options, gcSay as say } from "./ui.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
-import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
+import {
+  antagonistRecorded,
+  antagonistRowFor,
+  markAntagonistsFacedAsync as markAntagonistsFaced,
+  recordAntagonistAsync as recordAntagonist
+} from "./antagonist-lookup.mjs";
 import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";

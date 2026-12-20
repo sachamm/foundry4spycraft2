@@ -58,7 +58,8 @@ for (const [kind, set] of Object.entries({ Actor: models.actor, Item: models.ite
 const { buildPacks } = await import("./lib/pack-docs.mjs");
 const built = buildPacks();
 const npcTemplates = built.packs["core-npcs"].docs;
-const packageData = JSON.parse(built.generated["module/data/npc-packages.json"]);
+const { hydrateNpcPackages } = await import("../module/rules/npc-packages.mjs");
+const packageData = hydrateNpcPackages(JSON.parse(built.generated["module/data/npc-packages.json"]));
 for (const [roleId, role] of Object.entries(packageData.roles)) {
   const original = npcTemplates.find(doc => doc.flags.spycraft2.npcTemplate === roleId);
   for (const variant of role.packages.filter(p => p.id !== "fixed"))

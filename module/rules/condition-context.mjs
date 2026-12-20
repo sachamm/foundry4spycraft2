@@ -1,5 +1,5 @@
 /** Shared status aliases for prepared PCs and NPCs. Conditions remain explicit actor state. */
-const aliases = {
+const ALIAS_ENTRIES = Object.entries({
   nauseated: ["nauseated"],
   dazed: ["dazed"],
   reeling: ["reeling"],
@@ -27,45 +27,83 @@ const aliases = {
   held: ["held"],
   pinned: ["pinned"],
   sleeping: ["sleeping", "sleep", "asleep"]
-};
+});
+
 export function actorConditionContext(actor) {
-  const statuses = actor?.statuses ?? new Set(),
-    context = Object.fromEntries(Object.entries(aliases).map(([key, ids]) => [key, ids.some(id => statuses.has(id))]));
-  if (actor?.type === "npc" && ["dead", "unconscious"].includes(actor.system?.damageTrack?.state))
-    context[actor.system.damageTrack.state] = true;
-  if (
-    [...(actor?.effects ?? [])].some(
-      effect =>
-        effect.flags?.spycraft2?.coverFire && !effect.disabled && effect.active !== false && !effect.duration?.expired
-    )
-  )
-    context.coverFire = true;
+  const statuses = actor?.statuses;
+  const hasStatus = typeof statuses?.has === "function";
+  const context = {};
+  for (let i = 0; i < ALIAS_ENTRIES.length; i++) {
+    const [key, ids] = ALIAS_ENTRIES[i];
+    let active = false;
+    if (hasStatus && statuses.size > 0) {
+      for (let j = 0; j < ids.length; j++) {
+        if (statuses.has(ids[j])) {
+          active = true;
+          break;
+        }
+      }
+    }
+    context[key] = active;
+  }
+  const trackState = actor?.type === "npc" ? actor.system?.damageTrack?.state : null;
+  if (trackState === "dead" || trackState === "unconscious") context[trackState] = true;
+  const effects = actor?.effects;
+  if (effects) {
+    for (const effect of effects) {
+      if (
+        effect.flags?.spycraft2?.coverFire &&
+        !effect.disabled &&
+        effect.active !== false &&
+        !effect.duration?.expired
+      ) {
+        context.coverFire = true;
+        break;
+      }
+    }
+  }
   return context;
 }
 
+const hasAnyStatus = (statuses, ids) => {
+  if (!statuses || !statuses.size || typeof statuses.has !== "function") return false;
+  for (let i = 0; i < ids.length; i++) if (statuses.has(ids[i])) return true;
+  return false;
+};
+
+const OUT_OF_FIGHT_STATUSES = ["dead", "dying", "destroyed", "unconscious", "sleeping", "sleep", "asleep"];
+
 /** A character who is down cannot act or threaten a neighbour in melee. */
 export function actorOutOfFight(actor) {
-  const context = actor?.system?.conditionContext ?? {};
-  const observed = actorConditionContext(actor);
-  return ["dead", "dying", "destroyed", "unconscious", "sleeping"].some(
-    state =>
-      context[state] || observed[state] || actor?.statuses?.has?.(state) || actor?.system?.damageTrack?.state === state
-  );
+  if (!actor) return false;
+  const context = actor.system?.conditionContext;
+  if (context && (context.dead || context.dying || context.destroyed || context.unconscious || context.sleeping))
+    return true;
+  const track = actor.system?.damageTrack?.state;
+  if (track === "dead" || track === "dying" || track === "destroyed" || track === "unconscious" || track === "sleeping")
+    return true;
+  return hasAnyStatus(actor.statuses, OUT_OF_FIGHT_STATUSES);
 }
+
+const DAMAGE_FINISHED_STATUSES = ["dead", "destroyed"];
 
 /** Unconscious and dying targets can still take damage; a dead or destroyed target has no pending damage step. */
 export function actorDamageFinished(actor) {
-  const context = actor?.system?.conditionContext ?? {},
-    observed = actorConditionContext(actor);
-  return ["dead", "destroyed"].some(
-    state =>
-      context[state] || observed[state] || actor?.statuses?.has?.(state) || actor?.system?.damageTrack?.state === state
-  );
+  if (!actor) return false;
+  const context = actor.system?.conditionContext;
+  if (context && (context.dead || context.destroyed)) return true;
+  const track = actor.system?.damageTrack?.state;
+  if (track === "dead" || track === "destroyed") return true;
+  return hasAnyStatus(actor.statuses, DAMAGE_FINISHED_STATUSES);
 }
+
+const UNABLE_EXTRA_STATUSES = ["dazed", "stunned", "stun"];
 
 /** Conditions that prohibit every action; kept separate from targeting and melee threats. */
 export function actorUnableToAct(actor) {
-  const context = actor?.system?.conditionContext ?? {},
-    observed = actorConditionContext(actor);
-  return actorOutOfFight(actor) || ["dazed", "stunned"].some(state => context[state] || observed[state]);
+  if (!actor) return false;
+  if (actorOutOfFight(actor)) return true;
+  const context = actor.system?.conditionContext;
+  if (context && (context.dazed || context.stunned)) return true;
+  return hasAnyStatus(actor.statuses, UNABLE_EXTRA_STATUSES);
 }

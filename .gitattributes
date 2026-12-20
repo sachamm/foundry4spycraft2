@@ -10,6 +10,7 @@ module/data/npc-packages.json linguist-generated
 module/data/gc-table-catalog.mjs linguist-generated
 module/data/rule-references.mjs linguist-generated
 module/data/sample-agent-companions.mjs linguist-generated
+module/rules/gc-core-tables.mjs linguist-generated
 module/rules/gc-tables.mjs linguist-generated
 module/rules/npc-tables.mjs linguist-generated
 module/rules/tables.mjs linguist-generated

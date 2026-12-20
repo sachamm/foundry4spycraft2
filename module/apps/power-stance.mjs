@@ -1,5 +1,5 @@
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { worldMigrating } from "../migrations/index.mjs";
+import { worldMigrating } from "../migrations/state.mjs";
 import { primaryWriterFor, writerQueue } from "../writers.mjs";
 import {
   stablePower as stable,

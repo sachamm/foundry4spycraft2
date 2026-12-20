@@ -29,7 +29,7 @@ import { getMission, teamActors } from "../../state.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
-import { NO_REDRAW, consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
+import { NO_REDRAW, consoleAction, consoleFact, consolePanels, consoleView, ensureConsoleLoaded } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
 import { loadValueButtonPartial } from "./value-button.mjs";
 import { openRowMenu } from "./campaign/row-menu.mjs";
@@ -288,6 +288,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
 
   async _prepareContext(options) {
     const shell = shellContext({ stored: readSetting(VIEW_SETTING, {}), missionId: this.missionId });
+    if (!consoleView(shell.view) && globalThis.game?.user?.isGM) await ensureConsoleLoaded();
     shell.narrow = !this.isPopout;
     shell.app = this;
     this.#shell = shell;

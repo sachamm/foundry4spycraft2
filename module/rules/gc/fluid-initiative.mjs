@@ -3,7 +3,7 @@
  * Most modifiers are recorded during the round and applied together when it ends, limited to
  * ±10 per round. Delay, Press and a triggered Ready change the Count at once.
  */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { loc } from "../../i18n.mjs";
 import { Refusal } from "../../error-notices.mjs";
 

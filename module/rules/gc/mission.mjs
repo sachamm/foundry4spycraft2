@@ -2,7 +2,7 @@
  * Mission record: Threat Level, Caliber, objectives, complications and XP (pp.423–440, 452).
  * Pure functions; the Foundry state lives in module/apps/gc/state.mjs.
  */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { crossroadsMissionXPBonus } from "../crossroads-xp.mjs";
 import { periodMoney } from "../period-money.mjs";

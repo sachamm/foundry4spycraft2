@@ -2,7 +2,7 @@
  * Uses for GC action dice (pp.397–399, 424, 452) and what each costs.
  * The pool itself is managed by module/services/gc-dice.mjs.
  */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { campaignErrorActivationCap } from "../campaign-rules.mjs";
 import { Refusal } from "../../error-notices.mjs";

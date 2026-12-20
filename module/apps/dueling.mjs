@@ -382,24 +382,29 @@ rollPipeline.register({
 });
 
 const countRowsFor = message => {
-  const actors = [
-    ...(globalThis.game?.actors ?? []),
-    ...[...(globalThis.canvas?.scene?.tokens ?? [])].map(t => t.actor)
-  ].filter(Boolean);
-  const unique = [...new Map(actors.map(actor => [actor.uuid, actor])).values()];
-  return unique.flatMap(actor =>
-    Object.entries(countClaims(actor))
-      .filter(
-        ([key, row]) =>
-          row.actorUuid === actor.uuid &&
-          (row.sourceUuid === message.uuid ||
-            (typeof row.triggerId === "string" &&
-              row.triggerId === message.flags?.spycraft2?.countContext?.triggerId) ||
-            (message.flags?.spycraft2?.countShiftReceipt?.actorUuid === actor.uuid &&
-              message.flags.spycraft2.countShiftReceipt.key === key))
+  const rows = [];
+  const seen = new Set();
+  const triggerId = message.flags?.spycraft2?.countContext?.triggerId;
+  const receipt = message.flags?.spycraft2?.countShiftReceipt;
+  const checkActor = actor => {
+    if (!actor || seen.has(actor.uuid)) return;
+    seen.add(actor.uuid);
+    const claims = countClaims(actor);
+    if (!claims) return;
+    for (const key in claims) {
+      const row = claims[key];
+      if (
+        row?.actorUuid === actor.uuid &&
+        (row.sourceUuid === message.uuid ||
+          (typeof row.triggerId === "string" && row.triggerId === triggerId) ||
+          (receipt?.actorUuid === actor.uuid && receipt.key === key))
       )
-      .map(([key, row]) => ({ actor, key, row }))
-  );
+        rows.push({ actor, key, row });
+    }
+  };
+  for (const actor of globalThis.game?.actors ?? []) checkActor(actor);
+  for (const token of globalThis.canvas?.scene?.tokens ?? []) checkActor(token.actor);
+  return rows;
 };
 
 export async function reviewCountDialog(message) {

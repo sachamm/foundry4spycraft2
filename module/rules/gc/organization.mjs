@@ -15,7 +15,7 @@
  * The total of the five Ratings places an Agency on Table 6.22. Pure functions: the record lives in a world setting
  * (module/apps/gc/organizations.mjs).
  */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 
 export const ORG = GC_DATA.tables.organizations;

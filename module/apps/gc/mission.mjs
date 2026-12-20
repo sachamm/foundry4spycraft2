@@ -47,32 +47,16 @@ export async function markAntagonistPromoted(actor) {
   return loc`${characterName(actor)} is special until the mission ends; its XP counts 300 for each scene it appears in. Its story scenes are set on its antagonist row in Prep.`;
 }
 
-/** The name an NPC goes by on the map: its token's for a placed copy, else the actor's. */
-export const placedName = actor => actor?.token?.name || actor?.name || "";
-
-/** The key an NPC's type is listed under: an unlinked token's base actor, so its copies count once (p.398). */
-const typeKeyOf = actor => (actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid);
-/** Whether an antagonist row is this NPC's: by its type, or by the actor or token recorded. */
-// A world copy imported from a compendium matches a row recorded from that compendium entry, and the other way round.
-const sourceOf = actor => actor?._stats?.compendiumSource ?? actor?.baseActor?._stats?.compendiumSource ?? null;
-const rowOf = actor => entry => {
-  const source = sourceOf(actor);
-  return (
-    entry.typeKey === actor.uuid ||
-    entry.uuid === actor.uuid ||
-    entry.typeKey === typeKeyOf(actor) ||
-    (!!source && (entry.typeKey === source || entry.uuid === source))
-  );
-};
-
-/** What an NPC's antagonist row is matched by, sent to the lead GC with a write (today-writes-core.mjs `rowFor`). */
-export const actorKeys = actor => ({ uuid: actor.uuid, typeKey: typeKeyOf(actor), source: sourceOf(actor) });
-
-/** This NPC's antagonist row on the mission's XP record, or null. */
-export const antagonistRowFor = actor => (actor ? (getMission().antagonists.find(rowOf(actor)) ?? null) : null);
-
-/** Whether the mission's XP record already lists this NPC's type. */
-export const antagonistRecorded = actor => !!actor && getMission().antagonists.some(rowOf(actor));
+import {
+  placedName,
+  typeKeyOf,
+  sourceOf,
+  actorKeys,
+  antagonistRowFor,
+  antagonistRecorded,
+  registerMissionAntagonistWriters
+} from "./antagonist-lookup.mjs";
+export { placedName, actorKeys, antagonistRowFor, antagonistRecorded };
 
 /**
  * Mark the listed antagonists among these actors as faced: an NPC that is in a running fight has been met. Only an
@@ -393,3 +377,5 @@ export async function awardStanding() {
   );
   return standing[input.currency];
 }
+
+registerMissionAntagonistWriters({ markAntagonistsFaced, recordAntagonist });

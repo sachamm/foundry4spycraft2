@@ -25,25 +25,6 @@ const STATUS = "missionsMigration";
 /** The stored settings the plan reads. */
 const READS = ["mission", "missionDrafts", "campaign", "seasons", "sceneState"];
 
-/** Register the status setting and the other GCs' lines. Call once in `init`. */
-export function registerMissionsMigration() {
-  game.settings.register(SYSTEM, STATUS, {
-    scope: "world",
-    config: false,
-    type: String,
-    default: "",
-    onChange: value => {
-      // The lead says its own lines as it runs; the other GCs hear of it here.
-      if (!game.user?.isGM || game.users?.activeGM?.isSelf) return;
-      if (value === "running") ui.notifications?.info(loc`Missions are being moved into the Journal…`);
-      else if (value === "failed")
-        ui.notifications?.warn(
-          loc`Moving missions into the Journal failed on the lead GC's client; it will be tried again.`
-        );
-    }
-  });
-}
-
 const plain = document => (typeof document?.toObject === "function" ? document.toObject() : document);
 
 /** The world's journal folders and journal entries, as migrate.mjs reads them. */

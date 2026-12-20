@@ -3,7 +3,13 @@ import { refuse, Refusal } from "../error-notices.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
 import { computeNpcProfile } from "../rules/npcs.mjs";
-import { npcPackageBands, recommendedNpcPackage, planNpcPackage, npcPackageStamp } from "../rules/npc-packages.mjs";
+import {
+  npcPackageBands,
+  recommendedNpcPackage,
+  planNpcPackage,
+  npcPackageStamp,
+  hydrateNpcPackages
+} from "../rules/npc-packages.mjs";
 import { formDialog, raw, optionsMarkup } from "./dialog-kit.mjs";
 
 let catalogPromise;
@@ -19,7 +25,7 @@ export async function loadNpcPackages() {
     catalogPromise = fetch("systems/spycraft2/module/data/npc-packages.json")
       .then(response => {
         if (!response.ok) throw new Error(loc`NPC packages could not be loaded. Rebuild the system data.`);
-        return response.json();
+        return response.json().then(hydrateNpcPackages);
       })
       .catch(error => {
         catalogPromise = null;

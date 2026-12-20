@@ -4,15 +4,6 @@ const SYSTEM = "spycraft2";
 const SETTING = "sampleSceneSetup";
 const PACK = "spycraft2.sample-scenes";
 
-export function registerSampleSceneSetup() {
-  game.settings.register(SYSTEM, SETTING, {
-    scope: "world",
-    config: false,
-    type: Object,
-    default: {}
-  });
-}
-
 /** Seed empty worlds once. Persist intent before creating anything so interrupted imports can resume. */
 export async function setupSampleScenes() {
   if (!isLeadGM()) return;

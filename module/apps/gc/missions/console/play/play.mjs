@@ -864,7 +864,9 @@ export function registerPlayView() {
   Hooks.on("updateToken", (token, changes) => {
     if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
   });
-  Hooks.once("setup", () => {
+  const preload = () => {
+    if (typeof (globalThis.foundry?.applications?.handlebars?.loadTemplates ?? globalThis.loadTemplates) !== "function")
+      return;
     loadTemplates([
       `${TEMPLATES}/play.hbs`,
       `${TEMPLATES}/stake-rows.hbs`,
@@ -873,5 +875,7 @@ export function registerPlayView() {
       `${TEMPLATES}/next-story-scene.hbs`,
       `${TEMPLATES}/all-at-stake.hbs`
     ]);
-  });
+  };
+  if (globalThis.game?.ready) preload();
+  else Hooks.once("setup", preload);
 }

@@ -38,6 +38,17 @@ const views = new Map(),
   panels = new Map(),
   facts = new Map(),
   actions = new Map();
+let loader = null;
+
+/** Register an async callback that loads lazy console views/actions before the first render. */
+export function setConsoleLoader(fn) {
+  loader = typeof fn === "function" ? fn : null;
+}
+
+/** Ensure lazy console modules have loaded when a loader was registered. */
+export async function ensureConsoleLoaded() {
+  if (loader) await loader();
+}
 
 function checked(kind, id, definition) {
   if (typeof definition?.template !== "string" || !definition.template)

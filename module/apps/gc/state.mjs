@@ -7,7 +7,7 @@ import { engineCounts } from "./missions/counts.mjs";
 import { activeQualities, campaignEffects } from "../../rules/gc/campaign.mjs";
 import { setCampaignRulesSource } from "../../rules/campaign-rules.mjs";
 import { setGearRestrictionSource, missionGearRestrictions } from "../../rules/gear-restrictions.mjs";
-import { GC_DATA } from "../../rules/gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../../rules/gc-core-tables.mjs";
 import { setOrganizationToolsSource } from "../../rules/npc-organization.mjs";
 import { toolsCalibers } from "../../rules/gc/organization.mjs";
 import { missionCatalog } from "../../rules/gc/mission-catalog.mjs";
@@ -44,10 +44,10 @@ const missionDerivedSignature = value =>
     qualities: value?.qualities ?? [],
     gearRestrictions: value?.gearRestrictions ?? null
   });
-let lastMissionSignature = null;
+let lastMissionSignature = missionDerivedSignature(defaultMission());
 const refreshMission = value => {
   const next = missionDerivedSignature(value);
-  if (lastMissionSignature !== null && next === lastMissionSignature) {
+  if (next === lastMissionSignature) {
     refreshConsole();
     return;
   }

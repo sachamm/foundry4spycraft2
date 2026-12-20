@@ -32,77 +32,91 @@ export function campaignRules() {
   return cached;
 }
 
+const LEGACY_EFFECT_ALIASES = Object.entries({
+  wealthBonus: "startingWealth",
+  halfSaveResistsFully: "ignoreSuccessfulHalfSave",
+  lowestAttributeErrorIncrease: "lowestAttributeSkillError",
+  errorActivationDiceMaximum: "skillErrorActivationMaximum",
+  take10TimeMultiplier: "take10Base",
+  favorableDispositionBonus: "positiveDispositionBonus",
+  levelsBetweenMissions: "betweenMissionLevels",
+  fixedVitality: "fixedVitalityByDie",
+  allClassSkills: "allSkillsClass",
+  modularFeats: "modularCreation",
+  noSkillResultCaps: "uncappedSkills",
+  halveSkillPenalties: "skillPenaltyDivisor",
+  allChecksActive: "activeSkillChecks",
+  surpriseHideBonus: "surpriseStealthMorale",
+  dispositionCheckModifier: "socialCheckMorale",
+  noCrossroads: "forbidCrossroads",
+  pointBuy: "creationPointBuy",
+  subplotLimitBonus: "extraSubplots",
+  noTakeTen: "forbidTake10"
+});
+const BOOL_LEGACY_EFFECTS = new Set([
+  "fixedVitality",
+  "allClassSkills",
+  "modularFeats",
+  "noSkillResultCaps",
+  "halveSkillPenalties",
+  "allChecksActive"
+]);
+const CANONICAL_EFFECT_ALIASES = Object.entries({
+  startingWealth: "wealthBonus",
+  ignoreSuccessfulHalfSave: "halfSaveResistsFully",
+  lowestAttributeSkillError: "lowestAttributeErrorIncrease",
+  skillErrorActivationMaximum: "errorActivationDiceMaximum",
+  take10Base: "take10TimeMultiplier",
+  positiveDispositionBonus: "favorableDispositionBonus",
+  betweenMissionLevels: "levelsBetweenMissions",
+  allSkillsClass: "allClassSkills",
+  modularCreation: "modularFeats",
+  uncappedSkills: "noSkillResultCaps",
+  activeSkillChecks: "allChecksActive",
+  socialCheckMorale: "dispositionCheckModifier",
+  surpriseStealthMorale: "surpriseHideBonus",
+  forbidCrossroads: "noCrossroads",
+  creationPointBuy: "pointBuy",
+  extraSubplots: "subplotLimitBonus",
+  forbidTake10: "noTakeTen"
+});
+const NUM_CANONICAL_EFFECTS = new Set(["allSkillsClass", "modularCreation", "uncappedSkills", "activeSkillChecks"]);
+const ALIASED_EFFECTS = new WeakSet();
+const EMPTY_EFFECTS = Object.freeze({});
+
 export function campaignEffectAliases(effects) {
-  const base = effects && typeof effects === "object" ? effects : {};
+  if (!effects || typeof effects !== "object") return EMPTY_EFFECTS;
+  if (ALIASED_EFFECTS.has(effects)) return effects;
+  let hasAnyKey = false;
+  for (const _ in effects) {
+    hasAnyKey = true;
+    break;
+  }
+  if (!hasAnyKey) return EMPTY_EFFECTS;
   // Older rule helpers read these names; the captured campaign policies retain the canonical saved keys.
-  const normalized = { ...base };
-  for (const [key, canonical] of Object.entries({
-    wealthBonus: "startingWealth",
-    halfSaveResistsFully: "ignoreSuccessfulHalfSave",
-    lowestAttributeErrorIncrease: "lowestAttributeSkillError",
-    errorActivationDiceMaximum: "skillErrorActivationMaximum",
-    take10TimeMultiplier: "take10Base",
-    favorableDispositionBonus: "positiveDispositionBonus",
-    levelsBetweenMissions: "betweenMissionLevels",
-    fixedVitality: "fixedVitalityByDie",
-    allClassSkills: "allSkillsClass",
-    modularFeats: "modularCreation",
-    noSkillResultCaps: "uncappedSkills",
-    halveSkillPenalties: "skillPenaltyDivisor",
-    allChecksActive: "activeSkillChecks",
-    surpriseHideBonus: "surpriseStealthMorale",
-    dispositionCheckModifier: "socialCheckMorale",
-    noCrossroads: "forbidCrossroads",
-    pointBuy: "creationPointBuy",
-    subplotLimitBonus: "extraSubplots",
-    noTakeTen: "forbidTake10"
-  }))
-    if (base[key] === undefined && base[canonical] !== undefined)
-      normalized[key] = [
-        "fixedVitality",
-        "allClassSkills",
-        "modularFeats",
-        "noSkillResultCaps",
-        "halveSkillPenalties",
-        "allChecksActive"
-      ].includes(key)
-        ? !!base[canonical]
-        : base[canonical];
-  if (base.stressMultiplier === undefined && Array.isArray(base.stressDamageMultipliers))
-    normalized.stressMultiplier = base.stressDamageMultipliers.reduce((n, v) => n * v, 1);
-  if (base.fallingDamageMultiplier === undefined && base.fallingDamageDivisor)
-    normalized.fallingDamageMultiplier = 1 / base.fallingDamageDivisor;
-  const canonical = {
-    startingWealth: "wealthBonus",
-    ignoreSuccessfulHalfSave: "halfSaveResistsFully",
-    lowestAttributeSkillError: "lowestAttributeErrorIncrease",
-    skillErrorActivationMaximum: "errorActivationDiceMaximum",
-    take10Base: "take10TimeMultiplier",
-    positiveDispositionBonus: "favorableDispositionBonus",
-    betweenMissionLevels: "levelsBetweenMissions",
-    allSkillsClass: "allClassSkills",
-    modularCreation: "modularFeats",
-    uncappedSkills: "noSkillResultCaps",
-    activeSkillChecks: "allChecksActive",
-    socialCheckMorale: "dispositionCheckModifier",
-    surpriseStealthMorale: "surpriseHideBonus",
-    forbidCrossroads: "noCrossroads",
-    creationPointBuy: "pointBuy",
-    extraSubplots: "subplotLimitBonus",
-    forbidTake10: "noTakeTen"
-  };
-  for (const [key, old] of Object.entries(canonical))
-    if (base[key] === undefined && base[old] !== undefined)
-      normalized[key] = ["allSkillsClass", "modularCreation", "uncappedSkills", "activeSkillChecks"].includes(key)
-        ? Number(!!base[old])
-        : base[old];
-  if (base.fixedVitality && !base.fixedVitalityByDie) normalized.fixedVitalityByDie = { 8: 2, 10: 3, 12: 4 };
-  if (base.halveSkillPenalties && base.skillPenaltyDivisor === undefined) normalized.skillPenaltyDivisor = 2;
-  if (base.stressMultiplier !== undefined && !base.stressDamageMultipliers)
-    normalized.stressDamageMultipliers = [base.stressMultiplier];
-  if (base.stressMultiplier === 0.5 && base.stressDamageMinimum === undefined) normalized.stressDamageMinimum = 1;
-  if (base.fallingDamageMultiplier !== undefined && !base.fallingDamageDivisor)
-    normalized.fallingDamageDivisor = 1 / base.fallingDamageMultiplier;
+  const normalized = { ...effects };
+  for (let i = 0; i < LEGACY_EFFECT_ALIASES.length; i++) {
+    const [key, canonical] = LEGACY_EFFECT_ALIASES[i];
+    if (effects[key] === undefined && effects[canonical] !== undefined)
+      normalized[key] = BOOL_LEGACY_EFFECTS.has(key) ? !!effects[canonical] : effects[canonical];
+  }
+  if (effects.stressMultiplier === undefined && Array.isArray(effects.stressDamageMultipliers))
+    normalized.stressMultiplier = effects.stressDamageMultipliers.reduce((n, v) => n * v, 1);
+  if (effects.fallingDamageMultiplier === undefined && effects.fallingDamageDivisor)
+    normalized.fallingDamageMultiplier = 1 / effects.fallingDamageDivisor;
+  for (let i = 0; i < CANONICAL_EFFECT_ALIASES.length; i++) {
+    const [key, old] = CANONICAL_EFFECT_ALIASES[i];
+    if (effects[key] === undefined && effects[old] !== undefined)
+      normalized[key] = NUM_CANONICAL_EFFECTS.has(key) ? Number(!!effects[old]) : effects[old];
+  }
+  if (effects.fixedVitality && !effects.fixedVitalityByDie) normalized.fixedVitalityByDie = { 8: 2, 10: 3, 12: 4 };
+  if (effects.halveSkillPenalties && effects.skillPenaltyDivisor === undefined) normalized.skillPenaltyDivisor = 2;
+  if (effects.stressMultiplier !== undefined && !effects.stressDamageMultipliers)
+    normalized.stressDamageMultipliers = [effects.stressMultiplier];
+  if (effects.stressMultiplier === 0.5 && effects.stressDamageMinimum === undefined) normalized.stressDamageMinimum = 1;
+  if (effects.fallingDamageMultiplier !== undefined && !effects.fallingDamageDivisor)
+    normalized.fallingDamageDivisor = 1 / effects.fallingDamageMultiplier;
+  ALIASED_EFFECTS.add(normalized);
   return normalized;
 }
 

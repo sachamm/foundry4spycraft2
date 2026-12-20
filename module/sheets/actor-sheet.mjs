@@ -1,9 +1,8 @@
 import { installEscapeClose } from "./escape-close.mjs";
 import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
-import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
+import { compareByLabelThenName, compareByName, compareText, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
-import { openGlossary } from "../apps/glossary.mjs";
 import { requestPossessionApproval, pendingPossessions, gearApprovalWaiting } from "../apps/gear-approval.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
@@ -16,11 +15,8 @@ import { proficiencyTotals } from "../rules/training.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { actorExceptionLog } from "../exceptions.mjs";
-import { openExceptionLogDialog } from "../apps/exception-dialog.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
-import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
-import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
@@ -49,7 +45,6 @@ import {
 } from "../rules/action-budget.mjs";
 import { triggeredReadied } from "../rules/action-budget.mjs";
 import { withUndo } from "../apps/undo.mjs";
-import { manageNpcPackages } from "../apps/npc-packages.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
 import { weaponFacts } from "./play-rows.mjs";
@@ -74,21 +69,10 @@ import {
   scrollWithin
 } from "./agent-ux.mjs";
 import { COMBAT_STANCES } from "../rules/combat-stance.mjs";
-import { manageThreadNeedle } from "../apps/thread-needle.mjs";
-import { takeStrikingAttack, reviewStrikingAttack } from "../apps/striking-stance.mjs";
-import { recordFendMovement } from "../apps/fend.mjs";
 import { takeCounterTrip, reviewCounterTrip, counterTripCandidates } from "../apps/counter-trip.mjs";
 import { pointmanLevel } from "../rules/action-dice.mjs";
 import { announceChanges } from "./change-announcer.mjs";
 import { takeTripFinalAttack, reviewTripFinalAttack, tripFinalAttackCandidates } from "../apps/trip-final-attack.mjs";
-import { manageTripOutcomes } from "../apps/trip-outcomes.mjs";
-import { managePowerStanceInitiative } from "../apps/power-stance.mjs";
-import { manageDrivingStance } from "../apps/driving-stance.mjs";
-import { manageStanceDamage } from "../apps/stance-damage.mjs";
-import { reviewStanceMovement } from "../apps/stance-movement.mjs";
-import { reviewFeintBenefits } from "../apps/feint-review.mjs";
-import { manageFeintOutcomes } from "../apps/feint-outcomes.mjs";
-import { declareCombatStance, managePunishingDamage } from "../apps/combat-stance.mjs";
 import {
   settleSilverTongueVictory,
   resumeSilverTongueVictory,
@@ -101,14 +85,8 @@ import { safeHouseSource, safeHouseRows } from "../rules/safe-house.mjs";
 import { careerAgentMissionKey, getCareerAgentReview } from "../rules/career-agent.mjs";
 import { wellFundedCashHistory } from "../rules/well-funded.mjs";
 import { toolShedKitState, toolShedSource } from "../rules/tool-shed.mjs";
-import { declareDarting, takeDartingFinalAttack, reviewDarting } from "../apps/darting.mjs";
-import { declareSuperiorCover, reviewSuperiorCover } from "../apps/superior-cover.mjs";
 import { careerFormPlan, mergeCareerForm } from "../rules/career-form.mjs";
-import { settlePendingDamageSave } from "../apps/damage-settlement.mjs";
-import { rollPendingDamageSave } from "../apps/damage-saves.mjs";
 import { currentDamageSaveMessage, pendingDamageSave } from "../rules/damage-saves.mjs";
-import { reviewDamageLedger, applyAccumulatedDamage } from "../apps/damage-ledger.mjs";
-import { reviewHazardResolution } from "../apps/hazard-resolution-records.mjs";
 import {
   applyDrained,
   reviewDrainedBuild,
@@ -117,18 +95,7 @@ import {
   reviewDrainedRecovery,
   drainedView
 } from "../apps/drained.mjs";
-import { checkAccumulatedDamage } from "../apps/accumulated-damage.mjs";
 import { nonLethalMeters } from "../rules/accumulated-damage.mjs";
-import { settleGrapple } from "../apps/combat-actions.mjs";
-import {
-  acidStep,
-  endSurvivalHazard,
-  endTypedExposure,
-  exposureFailedSave,
-  sufferTypedDamage,
-  survivalSave
-} from "../apps/damage-types.mjs";
-import { cancelReady, coupDeGraceSave, recordAnticipate, standOff, tireResult } from "../apps/combat-options.mjs";
 import {
   burningRound,
   cureHazard,
@@ -140,28 +107,9 @@ import {
   rollContagionSave,
   rollFireSave
 } from "../apps/hazards.mjs";
-import { takeMobileOffense } from "../apps/mobile-offense.mjs";
-import {
-  transmitContagion,
-  resumeContagionTransmission,
-  discardContagionTransmission
-} from "../apps/contagion-transmission.mjs";
-import { reviewFireSource } from "../apps/fire-sources.mjs";
-import { takeContempt } from "../apps/contempt.mjs";
-import { takeCombatInstincts } from "../apps/combat-instincts.mjs";
-import { takeDropFollowUp, reviewTriggeredAttacks } from "../apps/drop-follow-up.mjs";
-import { takeOpportunist } from "../apps/opportunist.mjs";
-import { grantFortunate } from "../apps/fortunate.mjs";
-import { applyBlackCat } from "../apps/black-cat.mjs";
-import { enterBerserkerRage, endBerserkerRage } from "../apps/berserker.mjs";
-import { useGunslingersEye } from "../apps/gunslinger.mjs";
-import { takeFireTeamSupremacy } from "../apps/team-final-attack.mjs";
-import { declareDuelingBasics } from "../apps/dueling-basics.mjs";
 import { shiftCount } from "../apps/dueling.mjs";
 import { gcAvailable } from "../apps/gc-relay.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
-import { declareFightDefensively, declareIntenseStance } from "../apps/fight-defensively.mjs";
-import { declareSnakeStrike } from "../apps/snake-strike.mjs";
 import {
   companionsContext,
   createCompanion,
@@ -170,35 +118,18 @@ import {
   reviewCompanionCreation,
   reviewLieutenantHistory
 } from "../apps/companions.mjs";
-import { editIdentity, removeIdentity, enterIdentity, leaveIdentity } from "../apps/flawless-identity.mjs";
-import { rollDisarmResponse } from "../apps/disarm-response.mjs";
-import { takeMissTrick } from "../apps/miss-tricks.mjs";
-import { rollCheapShot } from "../apps/cheap-shot.mjs";
-import { rollDisarm } from "../apps/disarm.mjs";
-import { declareTwoWeapon, reviewTwoWeapon, takeTwoWeaponFinalAttack } from "../apps/two-weapon.mjs";
-import { checkNumericalAdvantage } from "../apps/numerical-advantage.mjs";
 import {
   criticalInjuryReviews,
   criticalInjuryRows,
   markInjuryHealed,
   recordInjurySurgery
 } from "../apps/critical-injuries.mjs";
-import { takeTotalDefense } from "../apps/total-defense.mjs";
-import { checkCombatMovement } from "../apps/combat-movement.mjs";
-import { activateCombatExpertise } from "../apps/combat-expertise.mjs";
-import { checkReflexDamage } from "../apps/reflex-damage.mjs";
-import { checkIncomingDefense } from "../apps/incoming-defense.mjs";
 import { nextTurnAllowed } from "../apps/gc/console-turn.mjs";
-import { checkBurrowMaterial } from "../apps/burrow-material.mjs";
 import { computeAgent } from "../rules/engine.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
-import { selectCakewalkSkills } from "../apps/cakewalk.mjs";
-import { recordUncontrolledFall } from "../apps/falling-damage.mjs";
 import { trackFall, reviewFallTiming, fallTimingView } from "../apps/falling-time.mjs";
 import { cakewalkSelectionState } from "../rules/cakewalk.mjs";
 import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
-import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
-import { restAndRecover, rollDying } from "../apps/healing.mjs";
 import { ACTION_COSTS, aimMarked, aimAfterActionRefund, attackActionCost } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import {
@@ -213,7 +144,6 @@ import {
 import { woundState, damageReductionSummary } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition, clearWeaponError } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
-import { planAmmunitionStockpile } from "../apps/ammunition-planner.mjs";
 import { ammunitionConfiguration, compatibleAmmunition } from "../rules/ammunition.mjs";
 import { CAMOUFLAGE_TERRAINS, camouflageTerrain } from "../rules/quality-checks.mjs";
 import { RESISTANCE_TYPES, resistanceType } from "../rules/resistances.mjs";
@@ -224,12 +154,11 @@ import { ownedNpcProfile } from "../rules/npc-drained.mjs";
 import { applyNpcDrained, reviewNpcDrainedHistory, npcDrainedView } from "../apps/npc-drained.mjs";
 import { NPC_RULES, NPC_STATS, NPC_CATEGORIES, defaultNpcProfile, computeNpcProfile } from "../rules/npcs.mjs";
 import { organizationChoices } from "../rules/npc-organization.mjs";
-import { reviewActorRules } from "../apps/rules-refresh.mjs";
 import { classSkillSelections, orderedClassChoices } from "../rules/class-skills.mjs";
 import { armorSlot } from "../rules/gear.mjs";
 import { renderTemplate } from "../rules/formula.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
-import { SpycraftBrowser, confirmFeatAdd } from "../apps/browser.mjs";
+const loadBrowser = () => import("../apps/browser.mjs");
 import {
   rollNpcSkill,
   callQualitySave,
@@ -244,8 +173,6 @@ import { endTurnState, outsideFightLine, primaryAttackId } from "../apps/fight-p
 import { waitingDefenseChecks } from "../apps/target-response.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
-import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
-import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { signed as signedNumber } from "../handlebars-helpers.mjs";
@@ -331,6 +258,75 @@ const actorMethods = (...names) =>
       }
     ])
   );
+
+let lazyUIPromise = null;
+const loadSheetActions = () => (lazyUIPromise ??= import("./lazy-ui.mjs")).then(mod => mod.sheetActions);
+const lazySheet = name => actor => loadSheetActions().then(mod => mod[name](actor));
+const takeDropFollowUp = (...args) => loadSheetActions().then(mod => mod.takeDropFollowUp(...args));
+const [
+  manageTripOutcomes,
+  manageFeintOutcomes,
+  settleGrapple,
+  recordAnticipate,
+  standOff,
+  tireResult,
+  coupDeGraceSave,
+  cancelReady
+] = [
+  "manageTripOutcomes",
+  "manageFeintOutcomes",
+  "settleGrapple",
+  "recordAnticipate",
+  "standOff",
+  "tireResult",
+  "coupDeGraceSave",
+  "cancelReady"
+].map(lazySheet);
+
+/** Sheet actions that lazily load their workflow function from the sheet-actions chunk on first click. */
+const lazyWorkflows = map =>
+  Object.fromEntries(
+    Object.entries(map).map(([action, exportName]) => [
+      action,
+      function () {
+        return loadSheetActions().then(mod => mod[exportName](this.actor));
+      }
+    ])
+  );
+
+/** Shared hazard and counter actions used by both agent and NPC sheets. */
+const SHARED_LAZY_SHEET_ACTIONS = {
+  configureAbilityCounter(event, target) {
+    return loadSheetActions().then(mod => mod.configureAbilityCounter(this.actor, target.dataset.counter));
+  },
+  resetCustomAbilityPeriod(event, target) {
+    return loadSheetActions().then(mod => mod.resetCustomAbilityPeriod(this.actor, target.dataset.counter));
+  },
+  transmitContagion(event, target) {
+    return loadSheetActions().then(mod => mod.transmitContagion(this.actor, target.dataset.id));
+  },
+  resumeContagionTransmission(event, target) {
+    return loadSheetActions().then(mod => mod.resumeContagionTransmission(this.actor, target.dataset.id));
+  },
+  discardContagionTransmission(event, target) {
+    return loadSheetActions().then(mod => mod.discardContagionTransmission(this.actor, target.dataset.id));
+  },
+  reviewHazardResolution(event, target) {
+    return loadSheetActions().then(mod => mod.reviewHazardResolution(this.actor, target.dataset.hazard));
+  },
+  reviewFireSource(event, target) {
+    return loadSheetActions().then(mod => mod.reviewFireSource(this.actor, target.dataset.fireSource));
+  },
+  acidStep: costsAction(
+    result => (result?.washed ? "full" : null),
+    function (event, target) {
+      return loadSheetActions().then(mod => mod.acidStep(this.actor, target.dataset.step, target.dataset.acidSource));
+    }
+  ),
+  endSurvivalHazard(event, target) {
+    return loadSheetActions().then(mod => mod.endSurvivalHazard(this.actor, target.dataset.kind));
+  }
+};
 
 /** Sheet actions for buttons whose whole job is to hand the actor to a workflow function. */
 const actorWorkflows = workflows =>
@@ -707,9 +703,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     form: { submitOnChange: true },
     actions: {
       // Players without Foundry's file browser can still change the picture (module/apps/portrait-picker.mjs).
-      editImage: editPortrait,
+      editImage(event, target) {
+        return loadSheetActions().then(mod => mod.editPortrait.call(this, event, target));
+      },
       async openExceptionLog() {
         try {
+          const { openExceptionLogDialog } = await loadSheetActions();
           return await openExceptionLogDialog({ actorUuid: this.actor.uuid });
         } catch (err) {
           if (err instanceof Refusal) return refuse(err.message);
@@ -864,87 +863,90 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ),
       // Buttons that hand the actor to a workflow.
       ...actorWorkflows({
-        manageSceneDisposition,
-        reviewSkillPurchasePolicy,
-        selectCakewalkSkills,
-        recordUncontrolledFall,
         trackFall,
         reviewFallTiming,
-        checkReflexDamage,
-        takeMobileOffense,
-        takeContempt,
-        takeCombatInstincts,
-        takeOpportunist,
-        grantFortunate,
-        applyBlackCat,
-        enterBerserkerRage,
-        useGunslingersEye,
-        takeFireTeamSupremacy,
-        declareDuelingBasics,
-        declareFightDefensively,
-        declareIntenseStance,
-        declareSnakeStrike,
-        leaveIdentity,
-        endBerserkerRage,
-        reviewFeintBonuses: reviewFeintBenefits,
         takeCounterTrip,
         reviewCounterTrip,
-        reviewTriggeredAttacks,
         takeTripFinalAttack,
         reviewTripFinalAttack,
-        manageTripOutcomes,
-        manageFeintOutcomes,
-        takeStrikingAttack,
-        reviewStrikingAttack,
-        manageThreadNeedle,
-        recordFendMovement,
-        reviewStanceMovement,
-        reviewPowerStanceInitiative: managePowerStanceInitiative,
-        declareCombatStance,
-        manageDrivingStance,
-        manageStanceDamage,
-        managePunishingDamage,
-        takeMissTrick,
-        rollCheapShot,
-        declareTwoWeapon,
-        takeTwoWeaponFinalAttack,
-        reviewTwoWeapon,
-        checkNumericalAdvantage,
-        checkCombatMovement,
-        declareDarting,
-        takeDartingFinalAttack,
-        reviewDarting,
-        declareSuperiorCover,
-        reviewSuperiorCover,
-        activateCombatExpertise,
-        settlePendingDamageSave,
-        rollPendingDamageSave,
-        reviewDamageLedger,
-        applyAccumulatedDamage,
-        checkAccumulatedDamage,
         exposeToContagion,
-        settleGrapple,
-        sufferTypedDamage,
-        survivalSave,
-        exposureFailedSave,
-        endTypedExposure,
-        recordAnticipate,
-        standOff,
-        tireResult,
-        coupDeGraceSave,
-        cancelReady,
         exposeToFire,
         burningRound,
         extinguishFire: extinguish,
-        checkIncomingDefense,
-        checkBurrowMaterial,
         settleSilverTongueVictory,
-        recoverSilverTongueAtMissionEnd,
-        reviewRules: reviewActorRules,
-        restAndRecover,
-        rollDying,
-        calculateRecoveryRates
+        recoverSilverTongueAtMissionEnd
       }),
+      ...lazyWorkflows({
+        manageSceneDisposition: "manageSceneDisposition",
+        reviewSkillPurchasePolicy: "reviewSkillPurchasePolicy",
+        selectCakewalkSkills: "selectCakewalkSkills",
+        recordUncontrolledFall: "recordUncontrolledFall",
+        checkReflexDamage: "checkReflexDamage",
+        takeMobileOffense: "takeMobileOffense",
+        takeContempt: "takeContempt",
+        takeCombatInstincts: "takeCombatInstincts",
+        takeOpportunist: "takeOpportunist",
+        grantFortunate: "grantFortunate",
+        applyBlackCat: "applyBlackCat",
+        enterBerserkerRage: "enterBerserkerRage",
+        useGunslingersEye: "useGunslingersEye",
+        takeFireTeamSupremacy: "takeFireTeamSupremacy",
+        declareDuelingBasics: "declareDuelingBasics",
+        declareFightDefensively: "declareFightDefensively",
+        declareIntenseStance: "declareIntenseStance",
+        declareSnakeStrike: "declareSnakeStrike",
+        leaveIdentity: "leaveIdentity",
+        endBerserkerRage: "endBerserkerRage",
+        reviewFeintBonuses: "reviewFeintBenefits",
+        reviewTriggeredAttacks: "reviewTriggeredAttacks",
+        manageTripOutcomes: "manageTripOutcomes",
+        manageFeintOutcomes: "manageFeintOutcomes",
+        takeStrikingAttack: "takeStrikingAttack",
+        reviewStrikingAttack: "reviewStrikingAttack",
+        manageThreadNeedle: "manageThreadNeedle",
+        recordFendMovement: "recordFendMovement",
+        reviewStanceMovement: "reviewStanceMovement",
+        reviewPowerStanceInitiative: "managePowerStanceInitiative",
+        declareCombatStance: "declareCombatStance",
+        manageDrivingStance: "manageDrivingStance",
+        manageStanceDamage: "manageStanceDamage",
+        managePunishingDamage: "managePunishingDamage",
+        takeMissTrick: "takeMissTrick",
+        rollCheapShot: "rollCheapShot",
+        declareTwoWeapon: "declareTwoWeapon",
+        takeTwoWeaponFinalAttack: "takeTwoWeaponFinalAttack",
+        reviewTwoWeapon: "reviewTwoWeapon",
+        checkNumericalAdvantage: "checkNumericalAdvantage",
+        checkCombatMovement: "checkCombatMovement",
+        declareDarting: "declareDarting",
+        takeDartingFinalAttack: "takeDartingFinalAttack",
+        reviewDarting: "reviewDarting",
+        declareSuperiorCover: "declareSuperiorCover",
+        reviewSuperiorCover: "reviewSuperiorCover",
+        activateCombatExpertise: "activateCombatExpertise",
+        settlePendingDamageSave: "settlePendingDamageSave",
+        rollPendingDamageSave: "rollPendingDamageSave",
+        reviewDamageLedger: "reviewDamageLedger",
+        applyAccumulatedDamage: "applyAccumulatedDamage",
+        checkAccumulatedDamage: "checkAccumulatedDamage",
+        settleGrapple: "settleGrapple",
+        sufferTypedDamage: "sufferTypedDamage",
+        survivalSave: "survivalSave",
+        exposureFailedSave: "exposureFailedSave",
+        endTypedExposure: "endTypedExposure",
+        recordAnticipate: "recordAnticipate",
+        standOff: "standOff",
+        tireResult: "tireResult",
+        coupDeGraceSave: "coupDeGraceSave",
+        cancelReady: "cancelReady",
+        checkIncomingDefense: "checkIncomingDefense",
+        checkBurrowMaterial: "checkBurrowMaterial",
+        reviewRules: "reviewActorRules",
+        restAndRecover: "restAndRecover",
+        rollDying: "rollDying",
+        calculateRecoveryRates: "calculateRecoveryRates"
+      }),
+      ...SHARED_LAZY_SHEET_ACTIONS,
       toggleEditMode() {
         if (!this.isEditable) return;
         this._editMode = !this._editMode;
@@ -1262,7 +1264,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             ui.notifications.info(loc`Total Defense takes a full action, and less is left this turn.`);
             return null;
           }
-          return takeTotalDefense(this.actor);
+          return loadSheetActions().then(mod => mod.takeTotalDefense(this.actor));
         },
         () => loc`Total Defense`
       ),
@@ -1291,59 +1293,40 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return reviewCompanionCreation(this.actor);
       },
       editIdentity(event, target) {
-        return editIdentity(this.actor, target.dataset.id ?? "");
+        return loadSheetActions().then(mod => mod.editIdentity(this.actor, target.dataset.id ?? ""));
       },
       removeIdentity(event, target) {
-        return removeIdentity(this.actor, target.dataset.id);
+        return loadSheetActions().then(mod => mod.removeIdentity(this.actor, target.dataset.id));
       },
       enterIdentity(event, target) {
-        return enterIdentity(this.actor, target.dataset.id);
+        return loadSheetActions().then(mod => mod.enterIdentity(this.actor, target.dataset.id));
       },
       rollDisarm: costsAction(
         attackActionCost,
         function () {
-          return rollDisarm(this.actor);
+          return loadSheetActions().then(mod => mod.rollDisarm(this.actor));
         },
         () => loc`Disarm`
       ),
       rollDisarmResponse(event, target) {
-        return rollDisarmResponse(this.actor, { weaponId: target.closest("[data-item-id]")?.dataset.itemId });
+        return loadSheetActions().then(mod =>
+          mod.rollDisarmResponse(this.actor, { weaponId: target.closest("[data-item-id]")?.dataset.itemId })
+        );
       },
       declareFollowUp() {
-        return declareDarting(this.actor, { kind: "followUp" });
+        return loadSheetActions().then(mod => mod.declareDarting(this.actor, { kind: "followUp" }));
       },
       declareTwoHit() {
-        return declareDarting(this.actor, { kind: "twoHit" });
-      },
-      acidStep: costsAction(
-        result => (result?.washed ? "full" : null),
-        function (event, target) {
-          return acidStep(this.actor, target.dataset.step, target.dataset.acidSource);
-        }
-      ),
-      endSurvivalHazard(event, target) {
-        return endSurvivalHazard(this.actor, target.dataset.kind);
+        return loadSheetActions().then(mod => mod.declareDarting(this.actor, { kind: "twoHit" }));
       },
       rollContagionSave(event, target) {
         return rollContagionSave(this.actor, target.dataset.id);
-      },
-      transmitContagion(event, target) {
-        return transmitContagion(this.actor, target.dataset.id);
-      },
-      resumeContagionTransmission(event, target) {
-        return resumeContagionTransmission(this.actor, target.dataset.id);
-      },
-      discardContagionTransmission(event, target) {
-        return discardContagionTransmission(this.actor, target.dataset.id);
       },
       cureHazard(event, target) {
         return cureHazard(this.actor, target.dataset.id);
       },
       fightFire(event, target) {
         return fightFire(this.actor, target.dataset.method);
-      },
-      reviewHazardResolution(event, target) {
-        return reviewHazardResolution(this.actor, target.dataset.hazard);
       },
       applyDrained() {
         return applyDrained(this.actor);
@@ -1363,11 +1346,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       rollFireSave(event, target) {
         return rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource);
       },
-      reviewFireSource(event, target) {
-        return reviewFireSource(this.actor, target.dataset.fireSource);
-      },
       planAmmunition(event, target) {
-        return planAmmunitionStockpile(this.actor.items.get(target.closest("[data-item-id]").dataset.itemId));
+        return loadSheetActions().then(mod =>
+          mod.planAmmunitionStockpile(this.actor.items.get(target.closest("[data-item-id]").dataset.itemId))
+        );
       },
       rollAbility: SpycraftAgentSheet.#onRollAbility,
       rollSave: SpycraftAgentSheet.#onRollSave,
@@ -1408,14 +1390,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       useLimitedAbility(event, target) {
         return this.actor.useManualLimitedAbility(target.dataset.resource);
       },
-      configureAbilityCounter(event, target) {
-        return configureAbilityCounter(this.actor, target.dataset.counter);
-      },
       recordTableLimitedUse(event, target) {
         return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
-      },
-      resetCustomAbilityPeriod(event, target) {
-        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
       },
       recordHintResponse(event, target) {
         return this.actor.recordHintResponse({ source: target.dataset.resource });
@@ -1463,7 +1439,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.actor.initializeStartingResources({ keepCurrent: true });
       },
       restoreRules() {
-        return reviewActorRules(this.actor, { restore: true });
+        return loadSheetActions().then(mod => mod.reviewActorRules(this.actor, { restore: true }));
       },
       clearWeaponError: costsAction(
         result => result?.cost,
@@ -1601,7 +1577,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       removeRow: SpycraftAgentSheet.#onRemoveRow,
       skillLevel: SpycraftAgentSheet.#onSkillLevel,
       syncGrants: SpycraftAgentSheet.#onSyncGrants,
-      openGlossary: () => openGlossary(),
+      openGlossary: () => loadSheetActions().then(mod => mod.openGlossary()),
       requestPossessionApproval() {
         return requestPossessionApproval(this.actor);
       }
@@ -2366,7 +2342,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           prereqText: describePrereq(f.system.prerequisites)
         };
       })
-      .sort((a, b) => a.treeLabel.localeCompare(b.treeLabel) || a.item.name.localeCompare(b.item.name));
+      .sort((a, b) => compareText(a.treeLabel, b.treeLabel) || compareText(a.item.name, b.item.name));
     // The same buttons on the Play tab, under "Abilities in play", so a feat is used where the turn is played.
     context.featPlayActions = context.feats.flatMap(row =>
       row.actions.map(entry => ({ ...entry, feat: row.item.name }))
@@ -2875,9 +2851,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
-    if (wantPart("gear") || wantPart("play")) {
+    const itemRowsToEnrich = wantPart("gear")
+      ? [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles]
+      : wantPart("play")
+        ? context.weapons
+        : [];
+    if (itemRowsToEnrich.length) {
       await Promise.all(
-        [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles].map(async row => {
+        itemRowsToEnrich.map(async row => {
           row.tip = ruleTip({
             kind: row.item.name,
             summary: await enrich(row.item.system.description, row.item, { secrets: false }),
@@ -3230,6 +3211,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         source = "";
       }
       // A drop asks the same questions as the browser's Add: unmet prerequisites, or no feat pick left.
+      const { confirmFeatAdd } = await loadBrowser();
       if (!(await confirmFeatAdd(this.actor, item, typeof source === "string" ? source : ""))) return null;
       data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
       data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
@@ -3464,9 +3446,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       if (this._openingBrowser) return;
       this._openingBrowser = true;
       try {
-        const opened = SpycraftAgentSheet.#onBrowse.call(this, event, target);
+        const opened = await SpycraftAgentSheet.#onBrowse.call(this, event, target);
         await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: false });
-        return await opened;
+        return opened;
       } finally {
         this._openingBrowser = false;
       }
@@ -3485,7 +3467,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   static #onSpendActionDie() {
     return this.actor.rollActionDie();
   }
-  static #onAddLevel() {
+  static async #onAddLevel() {
+    const { SpycraftBrowser } = await loadBrowser();
     const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
     browser._sc2OpenedAt = Date.now();
     return browser.render(true);
@@ -3511,7 +3494,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
     if (ok) return this.actor.removeLastLevel();
   }
-  static #onBrowse(event, target) {
+  static async #onBrowse(event, target) {
+    const { SpycraftBrowser } = await loadBrowser();
     // One browser of a kind per character: a second press (a double-click) brings the open one forward.
     const open = [...(foundry.applications?.instances?.values?.() ?? [])].find(
       app => app instanceof SpycraftBrowser && app.actor === this.actor && app.itemType === target.dataset.type
@@ -3821,7 +3805,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     form: { submitOnChange: true },
     actions: {
       // Players without Foundry's file browser can still change the picture (module/apps/portrait-picker.mjs).
-      editImage: editPortrait,
+      editImage(event, target) {
+        return loadSheetActions().then(mod => mod.editPortrait.call(this, event, target));
+      },
       // Buttons that call the Actor method of the same name.
       ...actorMethods(
         "manageTakedown",
@@ -3841,21 +3827,13 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       // Buttons that hand the actor to a workflow.
       ...actorWorkflows({
         npcDamageSave: npcDamageSaveWithUndo,
-        recordUncontrolledFall,
         trackFall,
         reviewFallTiming,
         manageDisposition,
-        npcPackages: manageNpcPackages,
-        restAndRecover,
-        rollDying,
         exposeToContagion,
         exposeToFire,
         burningRound,
         extinguishFire: extinguish,
-        sufferTypedDamage,
-        survivalSave,
-        exposureFailedSave,
-        endTypedExposure,
         // The same combat outcomes as the agent's Play tab, so the GC can settle them for an NPC.
         manageTripOutcomes,
         manageFeintOutcomes,
@@ -3866,6 +3844,17 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         coupDeGraceSave,
         cancelReady
       }),
+      ...lazyWorkflows({
+        recordUncontrolledFall: "recordUncontrolledFall",
+        npcPackages: "manageNpcPackages",
+        restAndRecover: "restAndRecover",
+        rollDying: "rollDying",
+        sufferTypedDamage: "sufferTypedDamage",
+        survivalSave: "survivalSave",
+        exposureFailedSave: "exposureFailedSave",
+        endTypedExposure: "endTypedExposure"
+      }),
+      ...SHARED_LAZY_SHEET_ACTIONS,
       toggleEditMode() {
         if (!this.isEditable) return;
         this._editMode = !this._editMode;
@@ -3924,7 +3913,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         await this.actor.update({ "system.promotion": null });
       },
       npcPackageBands() {
-        return manageNpcPackages(this.actor, { editBands: true });
+        return loadSheetActions().then(mod => mod.manageNpcPackages(this.actor, { editBands: true }));
       },
       npcEnable: SpycraftNpcSheet.#onEnable,
       npcAddSkill: SpycraftNpcSheet.#onAddSkill,
@@ -3958,14 +3947,8 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       reviewLimitedUseCounter(event, target) {
         return this.actor.reviewLimitedUseCounter(target.dataset.resource);
       },
-      configureAbilityCounter(event, target) {
-        return configureAbilityCounter(this.actor, target.dataset.counter);
-      },
       recordTableLimitedUse(event, target) {
         return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
-      },
-      resetCustomAbilityPeriod(event, target) {
-        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
       },
       resupplyWeapon(event, target) {
         return resupplyWeapon(this._item(target));
@@ -3973,45 +3956,22 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       rollContagionSave(event, target) {
         return rollContagionSave(this.actor, target.dataset.id);
       },
-      transmitContagion(event, target) {
-        return transmitContagion(this.actor, target.dataset.id);
-      },
-      resumeContagionTransmission(event, target) {
-        return resumeContagionTransmission(this.actor, target.dataset.id);
-      },
-      discardContagionTransmission(event, target) {
-        return discardContagionTransmission(this.actor, target.dataset.id);
-      },
       cureHazard(event, target) {
         return cureHazard(this.actor, target.dataset.id);
       },
       fightFire(event, target) {
         return fightFire(this.actor, target.dataset.method);
       },
-      reviewHazardResolution(event, target) {
-        return reviewHazardResolution(this.actor, target.dataset.hazard);
-      },
       rollFireSave(event, target) {
         return rollFireSave(this.actor, target.dataset.kind, target.dataset.fireSource);
-      },
-      reviewFireSource(event, target) {
-        return reviewFireSource(this.actor, target.dataset.fireSource);
-      },
-      acidStep: costsAction(
-        result => (result?.washed ? "full" : null),
-        function (event, target) {
-          return acidStep(this.actor, target.dataset.step, target.dataset.acidSource);
-        }
-      ),
-      endSurvivalHazard(event, target) {
-        return endSurvivalHazard(this.actor, target.dataset.kind);
       },
       rollAttack: costsAction(attackActionCost, SpycraftNpcSheet.#onRollAttack, () => loc`Attack`),
       rollDamage: SpycraftNpcSheet.#onRollDamage,
       itemEdit: SpycraftNpcSheet.#onItemEdit,
       itemDelete: SpycraftNpcSheet.#onItemDelete,
       // The Weapons heading's Browse and Add, as on the agent's Gear tab: a new NPC gets its gun from here.
-      browse(event, target) {
+      async browse(event, target) {
+        const { SpycraftBrowser } = await loadBrowser();
         return Object.assign(new SpycraftBrowser({ actor: this.actor, itemType: target.dataset.type }), {
           _sc2OpenedAt: Date.now()
         }).render(true);
