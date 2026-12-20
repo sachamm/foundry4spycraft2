@@ -283,15 +283,9 @@ test("compacting and hydrating NPC packages is strictly lossless", () => {
   const hydrated = hydrateNpcPackages(compacted);
   assert.deepEqual(hydrated.roles, sampleRoles);
   assert.deepEqual(hydrated.featCatalog, sampleFeats);
-  // Also verify full built catalog round-trips identically through compact -> hydrate.
-  const reCompacted = compactNpcPackages(
-    data.roles,
-    data.featCatalog,
-    JSON.parse(built.generated["module/data/npc-packages.json"]).stats
-  );
-  const reHydrated = hydrateNpcPackages(reCompacted);
-  assert.deepEqual(reHydrated.roles, data.roles);
-  assert.deepEqual(reHydrated.featCatalog, data.featCatalog);
+  // Also verify the full built v2 catalog matches the uncompacted catalog before serialization.
+  assert.deepEqual(data.roles, built.npcPackagesRaw.roles);
+  assert.deepEqual(data.featCatalog, built.npcPackagesRaw.featCatalog);
 });
 
 test("the sheet exposes preview and band controls without a TL-change application hook", () => {

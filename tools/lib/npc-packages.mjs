@@ -89,7 +89,7 @@ export function compactNpcPackages(roles, featCatalog, stats) {
   };
 }
 
-export function buildNpcPackages(definitions, templates, packs, options) {
+export function assembleNpcPackages(definitions, templates, packs, options) {
   const roles = {};
   for (const row of definitions.roles) {
     const template = templates.templates.find(t => t.id === row.templateId);
@@ -128,5 +128,10 @@ export function buildNpcPackages(definitions, templates, packs, options) {
       flags: { spycraft2: { ruleName: feat.flags?.spycraft2?.ruleName ?? feat.name } }
     };
   });
+  return { roles, featCatalog };
+}
+
+export function buildNpcPackages(definitions, templates, packs, options) {
+  const { roles, featCatalog } = assembleNpcPackages(definitions, templates, packs, options);
   return compactNpcPackages(roles, featCatalog, options.stats);
 }

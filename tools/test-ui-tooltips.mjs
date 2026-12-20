@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  enhanceTooltips,
   renderedParts,
   tooltipText,
   compactTooltip,
@@ -133,4 +134,35 @@ test("a partial redraw walks only the parts it replaced", () => {
   assert.equal(renderedParts(app, {}), null);
   assert.equal(renderedParts({}, { parts: ["skills"] }), null, "a window without parts is walked whole");
   assert.equal(renderedParts({ parts: { a: outside, b: inScope } }, { parts: ["a"] }), null);
+});
+
+test("enhanceTooltips refreshes an already-enhanced control updated in place", () => {
+  const attrs = new Map();
+  const control = {
+    tagName: "INPUT",
+    type: "text",
+    dataset: {},
+    labels: [],
+    matches: sel => sel.includes("input"),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    closest: () => null,
+    getAttribute: k => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    hasAttribute: k => attrs.has(k),
+    removeAttribute: k => attrs.delete(k)
+  };
+  const root = {
+    dataset: { sc2Keyboard: "true", sc2TabsSynced: "1" },
+    matches: () => false,
+    closest: () => root,
+    querySelector: () => null,
+    querySelectorAll: sel => (sel.includes("input") ? [control] : [])
+  };
+  enhanceTooltips(root);
+  assert.equal(control.dataset.sc2TipDone, "1");
+  assert.equal(attrs.get("data-tooltip"), undefined);
+  attrs.set("name", "system.shotsLoaded");
+  enhanceTooltips(root);
+  assert.equal(attrs.get("data-tooltip"), "Loaded ammo");
 });

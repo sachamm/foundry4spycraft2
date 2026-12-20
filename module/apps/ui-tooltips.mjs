@@ -474,12 +474,10 @@ export function enhanceTooltips(root) {
   if (!root?.querySelectorAll) return;
   const isSingleControl = root.matches?.(CONTROL) && !root.querySelector?.(CONTROL);
   enhanceActionAccessibility(root);
-  if (isSingleControl && root.dataset?.sc2TipDone === "1" && !root.hasAttribute("title")) return;
   const controls = isSingleControl
     ? [root]
     : [...(root.matches?.(CONTROL) ? [root] : []), ...root.querySelectorAll(CONTROL)];
   for (const control of controls) {
-    if (control.dataset?.sc2TipDone === "1" && !control.hasAttribute("title")) continue;
     const tag = control.tagName;
     const isInput = tag === "INPUT";
     const inputType = isInput ? control.type : "";

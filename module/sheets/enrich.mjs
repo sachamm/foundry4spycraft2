@@ -13,7 +13,7 @@ const ENRICH_CACHE = new Map();
 const MAX_CACHE_ENTRIES = 600;
 let cachedEnrichImpl = null;
 
-const DYNAMIC_ENRICH_RE = /\[\[|@\w+\[/;
+const DYNAMIC_ENRICH_RE = /\[\[|@\w+\[|&(?:#(?:x[0-9a-f]+|\d+)|commat|lbrack|lsqb);/i;
 
 export function enrich(html, doc, options = {}) {
   const raw = html ?? "";

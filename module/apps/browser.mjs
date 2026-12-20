@@ -857,6 +857,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       });
 
       this._sc2ListObserver.observe(list);
+      // Rows may reflow inside a fixed-height scrolling list.
+      for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
