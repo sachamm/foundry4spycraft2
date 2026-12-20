@@ -28,7 +28,7 @@
       <span class="gc-dice-stepper">
         <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="-1"
           data-search-terms="gc dice pool remove"
-          {{#unless topWidgets.dice.canSub}}disabled
+          {{#unless topWidgets.dice.canSub}}aria-disabled="true"
           data-tooltip="{{#if topWidgets.dice.current}}{{topWidgets.dice.noDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}
           data-tooltip="{{t.subDieHint}}"{{/unless}}
           aria-label="{{t.subDieHint}}">−</button>
@@ -38,7 +38,7 @@
           aria-label="{{t.gcDiceLabel}}: {{topWidgets.dice.value}}">{{topWidgets.dice.value}}</button>
         <button type="button" class="sc2-action gc-step-btn" data-action="shellDiceStep" data-delta="1"
           data-search-terms="gc dice pool add"
-          {{#unless topWidgets.dice.canAdd}}disabled
+          {{#unless topWidgets.dice.canAdd}}aria-disabled="true"
           data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}
           data-tooltip="{{t.addDieHint}}"{{/unless}}
           aria-label="{{t.addDieHint}}">+</button>
@@ -46,14 +46,14 @@
       <span class="gc-dice-actions">
         <button type="button" class="sc2-action gc-spend-btn" data-action="shellSpendDice"
           data-search-terms="spend gc dice"
-          {{#unless topWidgets.dice.canSpend}}disabled
+          {{#unless topWidgets.dice.canSpend}}aria-disabled="true"
           data-tooltip="{{#if topWidgets.dice.current}}{{topWidgets.dice.noDiceHint}}{{else}}{{topWidgets.dice.noSessionHint}}{{/if}}"{{else}}
           data-tooltip="{{t.spendDiceHint}}"{{/unless}}
           aria-keyshortcuts="Alt+D">{{t.spendDice}}</button>
         {{#if topWidgets.agents.length}}
         <button type="button" class="sc2-action gc-award-btn" data-action="shellAwardDie"
           aria-haspopup="menu" aria-expanded="false" data-search-terms="award action die agent player"
-          {{#unless topWidgets.dice.current}}disabled
+          {{#unless topWidgets.dice.current}}aria-disabled="true"
           data-tooltip="{{topWidgets.dice.noSessionHint}}"{{else}}
           data-tooltip="{{t.awardHint}}"{{/unless}}>{{t.awardLabel}} ▾</button>
         {{/if}}

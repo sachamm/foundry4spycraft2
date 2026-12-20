@@ -1220,3 +1220,54 @@ test("Find reaches and focuses the 4 moved table actions in the top pane", async
     await input.focus();
   }
 });
+
+test("clicking an unavailable top-pane GC dice button explains why instead of doing nothing", async ({ page }) => {
+  await openShell(page, playing());
+  await page.evaluate(() => {
+    globalThis.__infoNotices = [];
+    globalThis.ui.notifications.info = text => globalThis.__infoNotices.push(text);
+  });
+  const sub = page.locator('.gc-top-widgets [data-action="shellDiceStep"][data-delta="-1"]');
+  await expect(sub).toHaveAttribute("aria-disabled", "true");
+  await sub.click({ force: true });
+  expect(await page.evaluate(() => globalThis.__infoNotices)).toEqual([
+    "Begin a session before changing GC action dice"
+  ]);
+});
+
+test("leaving a non-blocking dialog action open does not lock out other GC Console buttons", async ({ page }) => {
+  await openShell(page, playing());
+  await page.evaluate(async origin => {
+    const { registerConsoleActions } = await import(`${origin}/module/apps/gc/missions/console/registry.mjs`);
+    let releaseGlossary;
+    globalThis.__releaseGlossary = () => releaseGlossary();
+    registerConsoleActions("nonBlockingTest", {
+      openGlossary: () =>
+        new Promise(resolve => {
+          globalThis.__ran.push("openGlossary:open");
+          releaseGlossary = () => {
+            globalThis.__ran.push("openGlossary:close");
+            resolve(true);
+          };
+        }),
+      requestCheck: () => {
+        globalThis.__ran.push("requestCheck:ran");
+        return true;
+      }
+    });
+  }, ORIGIN);
+  await page.locator('.gc-top-widgets [data-action="requestCheck"]').evaluate(el => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.action = "openGlossary";
+    btn.textContent = "Game terms";
+    el.after(btn);
+  });
+  await page.locator('[data-action="openGlossary"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["openGlossary:open"]);
+  expect(await page.evaluate(() => globalThis.__app.busy)).toBe(false);
+  // Clicking another button while Game terms is open runs immediately instead of being dropped.
+  await page.locator('.gc-top-widgets [data-action="requestCheck"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["openGlossary:open", "requestCheck:ran"]);
+  await page.evaluate(() => globalThis.__releaseGlossary());
+});

@@ -514,6 +514,17 @@ function holdWhilePressed() {
   document.addEventListener("pointerup", () => (pointerHeld = false), { capture: true });
   document.addEventListener("pointercancel", () => (pointerHeld = false), { capture: true });
 }
+/** Redraw the GC Console (sidebar tab and/or popped-out window), however it was opened. */
+export function renderGCConsole() {
+  const primary = globalThis.ui?.gc ?? null,
+    popout = primary?.popout ?? null,
+    saved = globalThis.game?.spycraft2?.gc?.console ?? null;
+  // `AbstractSidebarTab#render` already redraws `this.popout` when rendered, so avoid redrawing it twice.
+  if (primary?.rendered) primary.render(false);
+  else if (popout?.rendered) popout.render(false);
+  if (saved && saved !== primary && saved !== popout && saved.rendered !== false) saved.render?.(false);
+}
+
 function refreshSoon() {
   if (refreshTimer) return;
   holdWhilePressed();
@@ -524,8 +535,7 @@ function refreshSoon() {
     }
     refreshTimer = null;
     // The sidebar console and a popped-out copy both follow the fight.
-    for (const instance of new Set([game.spycraft2?.gc?.console, ui.gc, ui.gc?.popout]))
-      if (instance?.rendered) instance.render();
+    renderGCConsole();
   }, 120);
 }
 const inFight = actor =>

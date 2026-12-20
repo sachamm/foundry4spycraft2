@@ -519,7 +519,10 @@ test("the top pane renders the GC dice stepper, merged clock button, glossary he
   });
   assert.match(html, /role="region" aria-label="Table controls"/);
   assert.match(html, /class="gc-help" tabindex="0" role="note"/);
-  assert.match(html, /data-action="shellDiceStep" data-delta="-1"[\s\S]*?No GC action dice left/);
+  assert.match(
+    html,
+    /data-action="shellDiceStep" data-delta="-1"[\s\S]*?aria-disabled="true"[\s\S]*?No GC action dice left/
+  );
   assert.match(html, /data-action="shellAwardDie"[\s\S]*?aria-expanded="false"[\s\S]*?>Award die ▾</);
   assert.equal((html.match(/data-action="shellClockDate"/g) ?? []).length, 1);
   assert.match(html, /data-action="shellClockStep" data-seconds="6"[\s\S]*?aria-keyshortcuts="Alt\+R"/);
@@ -666,4 +669,30 @@ test("a step that is not undone: a plain or held Enter never confirms, Ctrl+Ente
   };
   assert.equal(submit(null), true);
   assert.equal(submit({}), false);
+});
+
+test("renderGCConsole redraws ui.gc even when game.spycraft2.gc.console is null, and handles popout-only without double render", async () => {
+  const before = { game: globalThis.game, ui: globalThis.ui, foundry: globalThis.foundry };
+  globalThis.foundry ??= {
+    applications: { api: { HandlebarsApplicationMixin: B => B }, sidebar: { AbstractSidebarTab: class {} } }
+  };
+  try {
+    const { renderGCConsole } = await import("../module/apps/gc/console.mjs");
+    const calls = [];
+    const popout = { rendered: true, render: force => calls.push(["popout", force]) };
+    const primary = { rendered: true, popout, render: force => calls.push(["primary", force]) };
+    globalThis.game = { spycraft2: { gc: { console: null } } };
+    globalThis.ui = { gc: primary };
+    renderGCConsole();
+    assert.deepEqual(calls, [["primary", false]]);
+
+    calls.length = 0;
+    primary.rendered = false;
+    renderGCConsole();
+    assert.deepEqual(calls, [["popout", false]]);
+  } finally {
+    globalThis.game = before.game;
+    globalThis.ui = before.ui;
+    globalThis.foundry = before.foundry;
+  }
 });

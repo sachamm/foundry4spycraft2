@@ -104,7 +104,7 @@ import {
   currentCampaignEffects,
   missionXP
 } from "./module/apps/gc/state.mjs";
-import { openGCConsole, registerGCConsoleTab } from "./module/apps/gc/console.mjs";
+import { openGCConsole, registerGCConsoleTab, renderGCConsole } from "./module/apps/gc/console.mjs";
 import { runConsoleTool } from "./module/apps/gc/console-actions.mjs";
 import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
 import { installDramaticInitiative } from "./module/apps/gc/spend.mjs";
@@ -310,7 +310,7 @@ Hooks.once("init", () => {
         if (check?.checkKind && !check.resolved && !check.superseded) ui.chat?.updateMessage?.(message);
       }
       // The GC Console's dice line follows at once.
-      game.spycraft2?.gc?.console?.render?.(false);
+      renderGCConsole();
     }
   });
   registerGCSettings();
@@ -547,7 +547,7 @@ function refreshCombatActorData(scope = null) {
           actor.reset();
           renderOpenSheet(actor);
         }
-      game.spycraft2?.gc?.console?.render(false);
+      renderGCConsole();
     }, 0);
   }
   if (all) pendingRefresh.all = true;
@@ -630,7 +630,7 @@ Hooks.on("updateCombatant", (combatant, changed) => {
   else {
     if (changed.flags?.spycraft2?.actions || Object.hasOwn(changed, "flags.spycraft2.actions"))
       renderOpenSheet(combatant.actor);
-    game.spycraft2?.gc?.console?.render(false);
+    renderGCConsole();
   }
 });
 Hooks.on("createCombatant", combatant => refreshCombatActorData(combatActors(combatant.parent)));
@@ -671,7 +671,7 @@ for (const event of ["createItem", "updateItem", "deleteItem"])
 
 // A mission's Threat Level and campaign qualities affect derived numbers; refresh sheets when a scene or session starts.
 Hooks.on("updateSetting", setting => {
-  if (setting.key === "spycraft2.usagePeriods") game.spycraft2?.gc?.console?.render(false);
+  if (setting.key === "spycraft2.usagePeriods") renderGCConsole();
 });
 
 // Toasts are read out by screen readers: "Your turn", "Press again within 3 seconds" and refusals included.
