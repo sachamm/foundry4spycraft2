@@ -1270,4 +1270,22 @@ test("leaving a non-blocking dialog action open does not lock out other GC Conso
   await page.locator('.gc-top-widgets [data-action="requestCheck"]').click();
   await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["openGlossary:open", "requestCheck:ran"]);
   await page.evaluate(() => globalThis.__releaseGlossary());
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__ran))
+    .toEqual(["openGlossary:open", "requestCheck:ran", "openGlossary:close"]);
+
+  // Conversely, while an exclusive operation is in flight, even a non-blocking action is dropped.
+  await page.evaluate(() => {
+    globalThis.__ran.length = 0;
+    globalThis.__gate = new Promise(resolve => (globalThis.__open = resolve));
+  });
+  await page.locator('[data-action="nextStoryScene"]').click();
+  await expect(page.locator('[data-action="nextStoryScene"]')).toHaveAttribute("aria-busy", "true");
+  await page.locator('.gc-top-widgets [data-action="requestCheck"]').click();
+  await page.evaluate(() => {
+    globalThis.__open();
+    globalThis.__gate = null;
+  });
+  await expect(page.locator('[data-action="nextStoryScene"]')).not.toHaveAttribute("aria-busy", "true");
+  expect(await page.evaluate(() => globalThis.__ran)).toEqual(["nextStoryScene:start", "nextStoryScene:end"]);
 });

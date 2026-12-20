@@ -523,8 +523,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   async runAction(handler, event, target, { detached = false, exclusive } = {}) {
     // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
     if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
+    if (MissionsConsole.#busy) return false;
     const lock = exclusive ?? !NON_BLOCKING_ACTIONS.has(target?.dataset?.action ?? "");
-    if (lock && MissionsConsole.#busy) return false;
     let result = false,
       raw = undefined;
     if (lock) MissionsConsole.#busy = true;
@@ -554,12 +554,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     } catch (error) {
       refuse(error.message);
     }
-    this.#pressed = pressed;
     // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
     // A cancelled non-blocking menu/dialog (`raw === null`) changed nothing; skipping its redraw avoids tearing down
-    // the button the user just clicked to dismiss a row menu.
+    // the button the user just clicked to dismiss a row menu (and avoids leaving a stale `#pressed` selector behind).
+    const redraw = lock || raw !== null;
+    if (redraw) this.#pressed = pressed;
     try {
-      if (lock || raw !== null) await this.render();
+      if (redraw) await this.render();
     } catch (error) {
       console.error("spycraft2 | the console could not be redrawn", error);
     } finally {
