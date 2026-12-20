@@ -4,15 +4,6 @@ const SYSTEM = "spycraft2";
 const SETTING = "soundtrackSetup";
 const ALBUM = "where-the-trains-run-under";
 
-export function registerSoundtrackSetup() {
-  game.settings.register(SYSTEM, SETTING, {
-    scope: "world",
-    config: false,
-    type: Boolean,
-    default: false
-  });
-}
-
 /** Import once per world; a deleted album stays deleted after setup finishes. */
 export async function setupSoundtrack() {
   if (!isLeadGM()) return;

@@ -50,7 +50,7 @@ export function missionSummarySheetClass(
   Base = globalThis.foundry.applications.sheets.journal.JournalEntryPageHandlebarsSheet,
   hooks = {}
 ) {
-  return class MissionSummarySheet extends Base {
+  class MissionSummarySheet extends Base {
     static DEFAULT_OPTIONS = {
       classes: ["spycraft2", "mission-summary"],
       includeTOC: false,
@@ -87,5 +87,8 @@ export function missionSummarySheetClass(
       bindConsoleButton(this.element);
       if (this.isView) hooks.onViewRender?.(this);
     }
-  };
+  }
+  if (MissionSummarySheet.name !== "MissionSummarySheet")
+    Object.defineProperty(MissionSummarySheet, "name", { value: "MissionSummarySheet", configurable: true });
+  return MissionSummarySheet;
 }

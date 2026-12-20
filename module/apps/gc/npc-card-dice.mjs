@@ -15,8 +15,6 @@ import { triumphAt } from "../../rules/check-candidates.mjs";
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { gcDieType } from "../../rules/gc/gc-spend.mjs";
 import { spendProfile } from "./npc-play.mjs";
-
-import { spendGCDice } from "./spend.mjs";
 import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
@@ -104,6 +102,7 @@ export async function gcBoostCard(message, actor) {
     ui.notifications.warn(loc`This card can no longer be boosted.`);
     return null;
   }
+  const { spendGCDice } = await import("./missions/gm-bootstrap.mjs");
   const result = await spendGCDice({ id: "boostRoll", actor, onCard: true });
   if (!result?.die) return null;
   const check = message.flags.spycraft2,

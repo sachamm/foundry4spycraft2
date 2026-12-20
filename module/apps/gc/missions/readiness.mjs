@@ -17,7 +17,7 @@
  * view to run through `missionOp`. `info` marks a note that asks for nothing.
  */
 import { loc } from "../../../i18n.mjs";
-import { GC_DATA } from "../../../rules/gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../../../rules/gc-core-tables.mjs";
 import { antagonistReward, missionBaseXP } from "../../../rules/gc/mission.mjs";
 import { hasDramaticOverride, missionCounts, rowKey as keyOf, storyScenesOf, withMissionCounts } from "./counts.mjs";
 

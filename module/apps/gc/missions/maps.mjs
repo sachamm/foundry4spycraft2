@@ -423,7 +423,8 @@ async function offerFolderRename(journal) {
 
 /** The rename offer and the merge of doubled flagged folders. Called once in `init`. */
 export function registerMissionMaps() {
-  Hooks.once("ready", mergeIfNeeded);
+  if (globalThis.game?.ready) mergeIfNeeded();
+  else Hooks.once("ready", mergeIfNeeded);
   Hooks.on("createFolder", folder => {
     if (folder?.type === "Scene") mergeIfNeeded();
   });

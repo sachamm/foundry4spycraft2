@@ -1,7 +1,7 @@
 import "./module/apps/roll-contributors.mjs";
-import "./module/apps/actor-actions.mjs";
-import "./module/apps/actor-prompts/index.mjs";
+import "./module/apps/actor-actions-lazy.mjs";
 import "./module/apps/actor-workflows.mjs";
+import { setActorPromptLoader } from "./module/documents/actor/prompts.mjs";
 import { installUndo } from "./module/apps/undo.mjs";
 import "./module/apps/directed-checks.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
@@ -16,10 +16,7 @@ import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
 import { installFocusReturn } from "./module/apps/focus-return.mjs";
 import { installChatFollow } from "./module/apps/chat-follow.mjs";
 import { installSampleAgentHooks } from "./module/sample-agents.mjs";
-import { registerGCTableSetup, setupGCTables, inputRollTableClass } from "./module/gc-table-setup.mjs";
-import { registerSoundtrackSetup, setupSoundtrack } from "./module/soundtrack.mjs";
-import { registerSampleSceneSetup, setupSampleScenes } from "./module/sample-scenes.mjs";
-import { registerActorFolderSetup, setupActorFolders } from "./module/actor-folders.mjs";
+import { inputRollTableClass } from "./module/roll-table-input.mjs";
 import { installDialogThemeHooks, registerTableTrustSetting } from "./module/apps/dialog-theme.mjs";
 import { installChatSearchHooks } from "./module/apps/chat-search.mjs";
 import { installChatDiceHooks } from "./module/apps/chat-dice.mjs";
@@ -30,27 +27,12 @@ import { installCombatStanceHooks } from "./module/apps/combat-stance.mjs";
 import { installFallingTimeHooks } from "./module/apps/falling-time.mjs";
 import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/apps/shaken-initiative.mjs";
 import { rollPipeline } from "./module/rolls/index.mjs";
-import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
-import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
-import "./module/apps/gc/missions/console/start/index.mjs";
-import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
-import { registerCampaignView } from "./module/apps/gc/missions/console/campaign/campaign.mjs";
-import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
-import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/guide.mjs";
+import { setConsoleLoader } from "./module/apps/gc/missions/console/registry.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
-import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
-import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
-import { registerTreatAsFiled } from "./module/apps/gc/missions/treat-as-filed.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
-import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
-import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
-import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
-import "./module/apps/gc/missions/console/wrapup/view.mjs";
-import "./module/apps/gc/missions/today-writes-ops.mjs";
-import { migrateMissions, registerMissionsMigration } from "./module/apps/gc/missions/migrate-world.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import {
   PROTECTED_FLAG_KEYS,
@@ -79,7 +61,6 @@ import {
   reviewUsagePeriod
 } from "./module/services/periods.mjs";
 import { registerStrategyQuery } from "./module/apps/conflict-choice.mjs";
-import { registerCrashQuery } from "./module/apps/gc/conflicts.mjs";
 import {
   clearOwnLeftLocks,
   nativeResourceLocks,
@@ -104,10 +85,16 @@ import {
   currentCampaignEffects,
   missionXP
 } from "./module/apps/gc/state.mjs";
-import { openGCConsole, registerGCConsoleTab, renderGCConsole } from "./module/apps/gc/console.mjs";
-import { runConsoleTool } from "./module/apps/gc/console-actions.mjs";
+import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
+import {
+  placedName,
+  actorKeys,
+  antagonistRowFor,
+  antagonistRecorded,
+  setMissionWriterLoader
+} from "./module/apps/gc/antagonist-lookup.mjs";
+import { setGMLoader, setLazyUILoader } from "./module/apps/gc/gm-loader.mjs";
 import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
-import { installDramaticInitiative } from "./module/apps/gc/spend.mjs";
 import { installLateInitiative } from "./module/apps/gc/late-initiative.mjs";
 import { registerKeybindings } from "./module/apps/keybindings.mjs";
 import {
@@ -119,12 +106,9 @@ import {
   rollGroupInitiative,
   surpriseRoundDialog
 } from "./module/apps/gc/combat.mjs";
-import { spendGCDice, setDramaticScene, doubleOpponentInitiative } from "./module/apps/gc/spend.mjs";
-import { startConflictDialog, advanceConflict, manageConflict } from "./module/apps/gc/conflicts.mjs";
 import { rollNpcSkill, npcDamageSave, resetDamageTrack, manageDisposition } from "./module/apps/gc/npc-play.mjs";
-import * as gcMission from "./module/apps/gc/mission.mjs";
-import * as gcTables from "./module/apps/gc/tables.mjs";
 import { registerMissionSummaryPage } from "./module/apps/gc/missions/summary-page/index.mjs";
+import "./module/apps/gc/missions/console/wrapup/report-card-hooks.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
@@ -134,6 +118,24 @@ import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
 import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
 import * as vehiclePlay from "./module/apps/vehicle-play.mjs";
 import { SpycraftBrowser } from "./module/apps/browser.mjs";
+let lazyUIPromise = null;
+const loadLazyUI = () =>
+  (lazyUIPromise ??= import("./module/sheets/lazy-ui.mjs").catch(error => {
+    lazyUIPromise = null;
+    throw error;
+  }));
+let gmBootstrapPromise = null;
+const loadGM = () =>
+  (gmBootstrapPromise ??= import("./module/apps/gc/missions/gm-bootstrap.mjs").catch(error => {
+    gmBootstrapPromise = null;
+    throw error;
+  }));
+const loadGMReady = async () => {
+  const mod = await loadGM();
+  await game.spycraft2ReadyUpgradeGC?.();
+  mod.initMissionConsoleModules();
+  return mod;
+};
 import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
@@ -142,7 +144,7 @@ import { loadRollDialogTemplates } from "./module/rolls/dialog-templates.mjs";
 import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
-import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
+import { installGCRelay, askGC, setRelayLoader } from "./module/apps/gc-relay.mjs";
 import { installSecretBoosts } from "./module/apps/secret-boosts.mjs";
 import { installAutoClose } from "./module/apps/auto-close.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
@@ -153,7 +155,6 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
-import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies-world.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -240,6 +241,12 @@ Hooks.once("init", () => {
   Hooks.on("deleteToken", token => onView(token) && redrawFor(token.actorId));
   Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
+  setActorPromptLoader(loadLazyUI);
+  setRelayLoader(async () => {
+    await loadLazyUI();
+    if (game.user?.isGM) await loadGM();
+  });
+  const openGCConsole = (...args) => loadGMReady().then(mod => mod.openGCConsole(...args));
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them
   // (defeated, invisible and the like) or when they share an id with one of ours, whose icon is then reused.
@@ -298,16 +305,20 @@ Hooks.once("init", () => {
     onChange() {
       for (const actor of game.actors ?? []) renderOpenSheet(actor);
       // Cards drawn before the GC's dice were set up offer their GC-dice buttons once the pool is there: every
-      // card drawn in a chat log or pop-out, however old.
-      const drawn = new Set(
-        [...(globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? [])].map(
-          node => node.dataset.messageId
-        )
-      );
-      for (const id of drawn) {
-        const message = game.messages?.get?.(id);
-        const check = message?.flags?.spycraft2;
-        if (check?.checkKind && !check.resolved && !check.superseded) ui.chat?.updateMessage?.(message);
+      // card drawn in a chat log or pop-out, however old. Non-GM clients never render GC-dice controls, and note
+      // cards never offer them.
+      if (game.user?.isGM) {
+        const drawn = new Set(
+          [...(globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? [])].map(
+            node => node.dataset.messageId
+          )
+        );
+        for (const id of drawn) {
+          const message = game.messages?.get?.(id);
+          const check = message?.flags?.spycraft2;
+          if (check?.checkKind && check.checkKind !== "note" && !check.resolved && !check.superseded)
+            ui.chat?.updateMessage?.(message);
+        }
       }
       // The GC Console's dice line follows at once.
       renderGCConsole();
@@ -350,33 +361,47 @@ Hooks.once("init", () => {
     }
   });
   registerMissionChoices();
-  registerMissionsMigration();
-  registerMissionOps();
-  registerMissionOpDialogs();
-  registerCampaignView();
-  installSeasonOps();
-  registerPrepView();
-  registerMissionGuide();
+  game.settings.register("spycraft2", "missionsMigration", {
+    scope: "world",
+    config: false,
+    type: String,
+    default: "",
+    onChange: value => {
+      if (!game.user?.isGM || game.users?.activeGM?.isSelf) return;
+      if (value === "running") ui.notifications?.info(loc`Missions are being moved into the Journal…`);
+      else if (value === "failed")
+        ui.notifications?.warn(
+          loc`Moving missions into the Journal failed on the lead GC's client; it will be tried again.`
+        );
+    }
+  });
   registerOwnershipHooks();
   registerConsoleKeybindings();
   registerMissionSummaryPage();
-  registerStorySceneOps();
-  registerPlayView();
-  registerGCConsoleTab();
-  registerGCTableSetup();
-  registerMissionMaps();
-  registerMissionMapsDirectory();
-  registerTreatAsFiled();
+  const gcConsoleTab = registerLazyGCConsoleTab(loadGM);
+  game.spycraft2ReadyUpgradeGC = gcConsoleTab.upgrade;
+  game.settings.register("spycraft2", "gcTableSetup", { scope: "world", config: false, type: Object, default: {} });
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
   installSampleAgentHooks();
-  registerSampleSceneSetup();
-  registerActorFolderSetup();
-  registerSoundtrackSetup();
-  registerMigrationSettings();
+  game.settings.register("spycraft2", "sampleSceneSetup", { scope: "world", config: false, type: Object, default: {} });
+  game.settings.register("spycraft2", "actorFolderSetup", {
+    scope: "world",
+    config: false,
+    type: Boolean,
+    default: false
+  });
+  game.settings.register("spycraft2", "sampleActorSetup", { scope: "world", config: false, type: Object, default: {} });
+  game.settings.register("spycraft2", "soundtrackSetup", {
+    scope: "world",
+    config: false,
+    type: Boolean,
+    default: false
+  });
+  game.settings.register("spycraft2", "schemaVersion", { scope: "world", config: false, type: Number, default: 0 });
   registerGmLocks();
   registerLockRecovery();
   registerStrategyQuery();
-  registerCrashQuery();
+  CONFIG.queries["spycraft2.conflictCrash"] = (...args) => loadGM().then(mod => mod.answerCrashQuery(...args));
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
@@ -407,7 +432,16 @@ Hooks.once("init", () => {
   installFluidInitiativeHooks();
   installGCRulingMenu();
   installLateInitiative();
-  installDramaticInitiative();
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    if (game.users?.activeGM?.id !== game.user.id || !Object.hasOwn(changed, "initiative")) return;
+    if (!Number.isFinite(changed.initiative) || combatant.flags?.spycraft2?.dramaticDoubled) return;
+    if (!isDramaticScene()) return;
+    loadGM()
+      .then(mod =>
+        mod.dramaticOpponent(combatant) ? mod.doubleOpponentInitiative(combatant.combat, { quiet: true }) : null
+      )
+      .catch(error => console.warn("Field Agent's Handbook | A dramatic Initiative Count was not doubled.", error));
+  });
   installRoundReminders();
   installInitiativeBoost();
   installSkillActionMark();
@@ -438,22 +472,55 @@ Hooks.once("init", () => {
 
   CONFIG.Combat.initiative = { formula: "1d20 + @initiative.total", decimals: 0 };
 
+  setGMLoader(loadGM);
+  setLazyUILoader(loadLazyUI);
+  setConsoleLoader(async () => {
+    const gm = await loadGM();
+    gm.initMissionConsoleModules();
+  });
+  setMissionWriterLoader(() => loadGM().then(mod => mod.gcMission));
+  const lazyGcTables = {
+    securityDeviceDialog: (...args) => loadGM().then(mod => mod.gcTables.securityDeviceDialog(...args)),
+    hazardLookupDialog: (...args) => loadGM().then(mod => mod.gcTables.hazardLookupDialog(...args)),
+    eventReferenceDialog: (...args) => loadGM().then(mod => mod.gcTables.eventReferenceDialog(...args)),
+    randomPossessionsDialog: (...args) => loadGM().then(mod => mod.gcTables.randomPossessionsDialog(...args)),
+    npcKnowledgeDialog: (...args) => loadGM().then(mod => mod.gcTables.npcKnowledgeDialog(...args))
+  };
+  const lazyMission = {
+    placedName,
+    actorKeys,
+    antagonistRowFor,
+    antagonistRecorded,
+    get: getMission,
+    threatLevel: missionThreatLevel,
+    xp: missionXP,
+    markAntagonistPromoted: (...args) => loadGM().then(mod => mod.gcMission.markAntagonistPromoted(...args)),
+    markAntagonistsFaced: (...args) => loadGM().then(mod => mod.gcMission.markAntagonistsFaced(...args)),
+    recordAntagonist: (...args) => loadGM().then(mod => mod.gcMission.recordAntagonist(...args)),
+    recordInfraction: (...args) => loadGM().then(mod => mod.gcMission.recordInfraction(...args)),
+    applySessionDiceAdjustments: (...args) => loadGM().then(mod => mod.gcMission.applySessionDiceAdjustments(...args)),
+    awardStanding: (...args) => loadGM().then(mod => mod.gcMission.awardStanding(...args))
+  };
   game.spycraft2 = {
     gc: {
       open: openGCConsole,
-      run: runConsoleTool,
+      run: (...args) => loadGMReady().then(mod => mod.runConsoleTool(...args)),
       console: null,
-      mission: { ...gcMission, get: getMission, threatLevel: missionThreatLevel, xp: missionXP },
+      mission: lazyMission,
       missions: missionReaders,
-      spend: spendGCDice,
-      setDramaticScene,
+      spend: (...args) => loadGM().then(mod => mod.spendGCDice(...args)),
+      setDramaticScene: (...args) => loadGM().then(mod => mod.setDramaticScene(...args)),
       isDramaticScene,
-      doubleOpponentInitiative,
+      doubleOpponentInitiative: (...args) => loadGM().then(mod => mod.doubleOpponentInitiative(...args)),
       fluidEvent: fluidEventDialog,
       recordFluidEvent,
       rollGroupInitiative,
       surpriseRound: surpriseRoundDialog,
-      conflicts: { start: startConflictDialog, advance: advanceConflict, manage: manageConflict },
+      conflicts: {
+        start: (...args) => loadGM().then(mod => mod.startConflictDialog(...args)),
+        advance: (...args) => loadGM().then(mod => mod.advanceConflict(...args)),
+        manage: (...args) => loadGM().then(mod => mod.manageConflict(...args))
+      },
       npc: {
         rollSkill: rollNpcSkill,
         damageSave: npcDamageSave,
@@ -461,7 +528,7 @@ Hooks.once("init", () => {
         disposition: manageDisposition
       },
       campaign: { qualities: qualitiesInForce, effects: currentCampaignEffects },
-      tables: gcTables,
+      tables: lazyGcTables,
       newAgentForPlayer
     },
     resourceLocks: nativeResourceLocks,
@@ -492,6 +559,20 @@ Hooks.once("init", () => {
       deleteTimer: gameClock.deleteTimer
     }
   };
+
+  // Preserve Foundry sheet/application/document constructor names under release minification so Foundry v14's
+  // sheet registration IDs and `render<ClassName>` lifecycle hooks keep stable identities without global keepNames bloat.
+  for (const [cls, name] of [
+    [SpycraftActor, "SpycraftActor"],
+    [SpycraftItem, "SpycraftItem"],
+    [SpycraftAgentSheet, "SpycraftAgentSheet"],
+    [SpycraftNpcSheet, "SpycraftNpcSheet"],
+    [SpycraftVehicleSheet, "SpycraftVehicleSheet"],
+    [SpycraftItemSheet, "SpycraftItemSheet"],
+    [SpycraftBrowser, "SpycraftBrowser"]
+  ]) {
+    if (cls.name !== name) Object.defineProperty(cls, "name", { value: name, configurable: true });
+  }
 
   const { Actors, Items } = foundry.documents.collections;
   Actors.registerSheet("spycraft2", SpycraftAgentSheet, {
@@ -529,7 +610,6 @@ Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
-registerMissionCopyHooks();
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
 // advance updates many combatants) are gathered into one pass; a combat change only touches that combat's agents.
@@ -577,28 +657,51 @@ Hooks.once("ready", async () => {
 // (module/migrations/index.mjs) first, then add the sample scenes, folders, tables and soundtrack, so nothing is
 // imported into data that is still being migrated. "spycraft2.ready" then tells the reconcilers to catch up.
 Hooks.once("ready", async () => {
-  try {
-    if (game.users?.activeGM?.isSelf) await pinOwnerApprovalsDefault();
-  } catch (error) {
-    console.error(loc`Field Agent's Handbook | Could not record the owner approvals default`, error);
+  let gm = null;
+  if (game.user?.isGM) {
+    try {
+      gm = await loadGMReady();
+    } catch (error) {
+      console.error(loc`Field Agent's Handbook | GC Console modules failed to load`, error);
+      ui.notifications?.error(
+        loc`The Field Agent's Handbook could not load its GC tools. Reload the page before running world setup or mission updates.`,
+        { permanent: true }
+      );
+      if (game.users?.activeGM?.isSelf) return;
+    }
   }
-  try {
-    await runWorldMigrations({ missions: migrateMissions });
-  } catch (error) {
-    console.error(loc`Field Agent's Handbook | World data migration failed`, error);
-    ui.notifications?.error(
-      loc`The Field Agent's Handbook could not update this world's data. See the console for details.`
+  if (game.users?.activeGM?.isSelf && gm) {
+    const {
+      runWorldMigrations,
+      migrateMissions,
+      setupSampleScenes,
+      setupActorFolders,
+      setupGCTables,
+      setupSoundtrack
+    } = gm;
+    try {
+      await pinOwnerApprovalsDefault();
+    } catch (error) {
+      console.error(loc`Field Agent's Handbook | Could not record the owner approvals default`, error);
+    }
+    try {
+      await runWorldMigrations({ missions: migrateMissions });
+    } catch (error) {
+      console.error(loc`Field Agent's Handbook | World data migration failed`, error);
+      ui.notifications?.error(
+        loc`The Field Agent's Handbook could not update this world's data. See the console for details.`
+      );
+    }
+    await Promise.all(
+      [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack].map(async setup => {
+        try {
+          await setup();
+        } catch (error) {
+          console.error(loc`Field Agent's Handbook | A first-load setup step failed`, error);
+        }
+      })
     );
   }
-  await Promise.all(
-    [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack].map(async setup => {
-      try {
-        await setup();
-      } catch (error) {
-        console.error(loc`Field Agent's Handbook | A first-load setup step failed`, error);
-      }
-    })
-  );
   Hooks.callAll("spycraft2.ready");
 });
 Hooks.on("updateWorldTime", () => refreshCombatActorData());

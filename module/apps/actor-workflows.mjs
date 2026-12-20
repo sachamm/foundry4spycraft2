@@ -3,6 +3,7 @@ import { queueCriticalActivation } from "./rule-resource-scope.mjs";
  * Registers every app-layer workflow called by actor document mixins (`module/documents/actor/workflows.mjs`).
  * The system entry point (and `module/apps/actor-prompts/index.mjs` for isolated actor tests) imports this once.
  */
+import { callLazyUIWorkflow } from "./gc/gm-loader.mjs";
 import { registerActorWorkflows } from "../documents/actor/workflows.mjs";
 import {
   payActionDieBenefitLocked,
@@ -40,7 +41,6 @@ import {
   reviewCrossroadsSession,
   crossroadsXPContext
 } from "./gc/mission-defaults.mjs";
-import { finishGearAcquisition, settleFavoredGearSession } from "./gear-acquisition.mjs";
 import { mixedHealingFundingInput, healFromMultipleSources } from "./healing-payments.mjs";
 import { withJinxReservation } from "./jinx.mjs";
 import { meleeReach } from "./map.mjs";
@@ -82,7 +82,7 @@ registerActorWorkflows({
   eligibleSideStanceHits,
   endCombatStance,
   feintTargetInput,
-  finishGearAcquisition,
+  finishGearAcquisition: (...args) => callLazyUIWorkflow("finishGearAcquisition", ...args),
   healFromMultipleSources,
   makeAttackDamageProof,
   makeSideStanceDamageProof,
@@ -108,7 +108,7 @@ registerActorWorkflows({
   reviewMultipartActionDice,
   reviewRestraintRelease,
   rollCareerVitality,
-  settleFavoredGearSession,
+  settleFavoredGearSession: (...args) => callLazyUIWorkflow("settleFavoredGearSession", ...args),
   shakenInitiativeReviews,
   sneakAttackTargetSnapshot,
   spendWeaponShots,

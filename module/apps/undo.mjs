@@ -749,7 +749,7 @@ async function undoRecord(message, record) {
   // Only within the run of the mission that promoted: a later run keeps its own row as it is.
   if (record.antagonist?.id && game.user.isGM) {
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     const { id, entry: was, period, sceneId, play } = record.antagonist,
       mine = entry => entry.id === id;
     const { fightHandoff } = await import("./gc/missions/plans/fight-handoff.mjs");
@@ -778,7 +778,7 @@ async function undoRecord(message, record) {
   const standing = record.standingPaid;
   if (standing?.marks && Object.keys(standing.marks).length && game.user.isGM) {
     const { missionEpoch } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     if (standing.period !== missionEpoch())
       ui.notifications.warn(
         loc`The standing was given back, but a later mission has begun, so its paid marks were left as they are.`
@@ -793,7 +793,7 @@ async function undoRecord(message, record) {
   const added = record.addedInfractions;
   if (added?.ids?.length && game.user.isGM) {
     const { missionEpoch } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     if (added.period === missionEpoch())
       await todayWrite("removeInfractions", { ids: added.ids, period: added.period }).catch(error =>
         ui.notifications.warn(loc`The exposure rows were not taken off: ${error.message}`)
@@ -803,7 +803,7 @@ async function undoRecord(message, record) {
   const row = record.missionRow;
   if (row?.list && row.entry && game.user.isGM) {
     const { missionEpoch } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     if (row.period !== missionEpoch())
       ui.notifications.warn(loc`A later mission has begun, so the removed row was not put back.`);
     else
@@ -820,7 +820,7 @@ async function undoRecord(message, record) {
   const raised = record.missionCaliber;
   if (raised && game.user.isGM) {
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     if (raised.period !== missionEpoch() || getMission().caliber !== raised.now)
       ui.notifications.warn(loc`The mission Caliber has changed since, so it was left as it is.`);
     else {
@@ -860,7 +860,7 @@ async function undoRecord(message, record) {
   if (scene && game.user.isGM) {
     const { revertScenePeriod } = await import("../services/periods.mjs");
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     await revertScenePeriod(scene);
     if (scene.sceneState && scene.sceneState.scene === (scene.before?.scene ?? "initial"))
       await todayWrite("restoreSceneState", { sceneState: scene.sceneState }).catch(error =>
@@ -917,7 +917,7 @@ async function undoRecord(message, record) {
   // A DC boost counted against its check in this scene is taken off that check's count; other checks are left alone.
   if (record.dcBoost?.key && game.user.isGM) {
     const { getSceneState } = await import("./gc/state.mjs");
-    const { todayWrite } = await import("./gc/missions/today-writes.mjs");
+    const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
     const scene = getSceneState(),
       counted = scene.dcBoostsByCheck?.[record.dcBoost.key];
     if (scene.scene === record.dcBoost.scene && counted?.count > 0)

@@ -45,18 +45,23 @@ jobs:
       - name: Build compendium packs
         run: npm ci && npm run build
 
-      - name: Bundle the JavaScript into one file
-        # The archive carries the bundle at the manifest's entry path, with its source map, and no module/ folder.
+      - name: Bundle the JavaScript and CSS
+        # The archive carries the minified entry + lazy chunks + source maps, one minified CSS file, and no module/*.mjs.
         run: |
           npm run bundle
           cp dist/spycraft2.mjs spycraft2.mjs
           cp dist/spycraft2.mjs.map spycraft2.mjs.map
+          if [ -d dist/chunks ]; then cp -r dist/chunks chunks; fi
+          cp dist/styles/spycraft2.bundle.css styles/spycraft2.bundle.css
+          jq '.styles = ["styles/spycraft2.bundle.css"]' system.json > system.tmp && mv system.tmp system.json
 
       - name: Package and verify archive
         run: |
           # Data files the code fetches at run time are the only part of module/ that still ships.
           find module -type f ! -name '*.mjs' > module-data.txt
-          zip -r spycraft2.zip system.json spycraft2.mjs spycraft2.mjs.map $(cat module-data.txt) templates styles lang packs assets README.md LICENSING.md LICENSES CHANGELOG.md docs/sample-agents.md docs/sample-cast.md -x lang/text-template.json
+          CHUNKS_ARG=""
+          if [ -d chunks ]; then CHUNKS_ARG="chunks"; fi
+          zip -r spycraft2.zip system.json spycraft2.mjs spycraft2.mjs.map $CHUNKS_ARG $(cat module-data.txt) templates styles/spycraft2.bundle.css lang packs assets README.md LICENSING.md LICENSES CHANGELOG.md docs/sample-agents.md docs/sample-cast.md -x lang/text-template.json
           unzip -t spycraft2.zip
           sha256sum spycraft2.zip system.json > SHA256SUMS.txt
 

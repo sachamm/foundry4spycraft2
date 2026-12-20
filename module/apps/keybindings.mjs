@@ -1354,7 +1354,8 @@ const bindings = ({ openConsole }) => [
     true,
     () => {
       const actor = game.combat?.started ? game.combat.combatant?.actor : null;
-      import("./gc/spend.mjs")
+      import("./gc/gm-loader.mjs")
+        .then(({ loadGM }) => loadGM())
         .then(module => module.spendGCDice({ preferActor: actor?.type === "npc" ? actor : null }))
         .catch(error => ui.notifications.warn(error.message));
       return true;
