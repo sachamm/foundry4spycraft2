@@ -170,9 +170,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       },
       async shellDiceManage() {
         const m = getMission();
-        const result = await manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
-        await this.render();
-        return result;
+        try {
+          const result = await manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
+          await this.render();
+          return result;
+        } catch (error) {
+          return refuse(error.message);
+        }
       },
       async shellSpendDice(event, target) {
         if (unavailableNotice(target)) return null;

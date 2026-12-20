@@ -15,6 +15,7 @@ import { refuse } from "../../../../../error-notices.mjs";
 import { countUnreadExceptions } from "../../../../../exceptions.mjs";
 import { openExceptionLogDialog } from "../../../../exception-dialog.mjs";
 import { consoleContext } from "../../../console.mjs";
+import { renderGCConsole } from "../../../console-refresh.mjs";
 import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
 import { wireNpcDrop } from "../../../add-npc.mjs";
 import { installResolutionGuide } from "../../../../resolution-guide.mjs";
@@ -853,11 +854,11 @@ export function registerPlayView() {
       record && mapOffer(record, sceneState, scene.id)
         ? { mapId: scene.id, from: storySceneInPlay(record, sceneState) }
         : null;
-    if (ui.gc?.rendered) ui.gc.render();
+    renderGCConsole();
   });
   // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.
   const mapChanged = foundry.utils.debounce(() => {
-    if (game.user?.isGM && ui.gc?.rendered) ui.gc.render();
+    if (game.user?.isGM) renderGCConsole();
   }, 100);
   for (const hook of ["canvasReady", "createToken", "deleteToken"]) Hooks.on(hook, mapChanged);
   Hooks.on("updateToken", (token, changes) => {
