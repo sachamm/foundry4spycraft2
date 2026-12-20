@@ -126,13 +126,28 @@ const clean = text =>
     .trim()
     .slice(0, 350);
 
+const IGNORED_TEXT_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON", "PROSE-MIRROR"]);
+
 function textWithoutControls(element) {
   if (!element) return "";
-  if (!element.querySelector?.("input, select, textarea, button, prose-mirror, .hint, .notes"))
-    return clean(element.textContent);
-  const copy = element.cloneNode(true);
-  copy.querySelectorAll("input, select, textarea, button, prose-mirror, .hint, .notes").forEach(node => node.remove());
-  return clean(copy.textContent);
+  let out = "";
+  const walk = node => {
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.nodeType === 3) {
+        out += child.nodeValue;
+      } else if (child.nodeType === 1) {
+        if (
+          IGNORED_TEXT_TAGS.has(child.tagName) ||
+          child.classList?.contains("hint") ||
+          child.classList?.contains("notes")
+        )
+          continue;
+        walk(child);
+      }
+    }
+  };
+  walk(element);
+  return clean(out);
 }
 
 function labelFor(control) {
@@ -389,7 +404,14 @@ export function enhanceActionAccessibility(root) {
       }
     }
   };
-  syncTabs();
+  const isSingleControl =
+    root !== scope &&
+    root.matches?.("button, input, select, textarea, a, img") &&
+    !root.matches?.('[data-tab], [data-action="tab"], [role="tab"]');
+  if (!isSingleControl || scope.dataset?.sc2TabsSynced !== "1") {
+    syncTabs();
+    if (scope.dataset) scope.dataset.sc2TabsSynced = "1";
+  }
   const selector = "a[data-action]:not([href]), a[data-roll-control]:not([href]), img[data-edit]";
   for (const control of [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)]) {
     if (control.dataset.action === "tab") continue;
@@ -437,6 +459,7 @@ export function enhanceActionAccessibility(root) {
         tabs[next].click();
         tabs[next].focus();
         syncTabs();
+        if (scope.dataset) scope.dataset.sc2TabsSynced = "1";
         return;
       }
     }
@@ -450,40 +473,43 @@ export function enhanceActionAccessibility(root) {
 
 export function enhanceTooltips(root) {
   if (!root?.querySelectorAll) return;
+  const isSingleControl = root.matches?.(CONTROL) && !root.querySelector?.(CONTROL);
   enhanceActionAccessibility(root);
-  const controls = [...(root.matches?.(CONTROL) ? [root] : []), ...root.querySelectorAll(CONTROL)];
+  const controls = isSingleControl
+    ? [root]
+    : [...(root.matches?.(CONTROL) ? [root] : []), ...root.querySelectorAll(CONTROL)];
   for (const control of controls) {
+    const tag = control.tagName;
+    const isInput = tag === "INPUT";
+    const inputType = isInput ? control.type : "";
+    const isFormField =
+      (isInput && inputType !== "hidden") || tag === "SELECT" || tag === "TEXTAREA" || tag === "PROSE-MIRROR";
+    const isActionButton =
+      tag === "BUTTON" ||
+      (tag === "A" && (control.hasAttribute("data-action") || control.hasAttribute("data-roll-control"))) ||
+      control.getAttribute("role") === "button";
+    const isButtonLike =
+      isActionButton || (isInput && (inputType === "button" || inputType === "submit" || inputType === "reset"));
     // Capture the action name while text is still present, before replacing it with an icon.
     // Name controls even when they already have authored tooltips.
     const label = labelFor(control);
     // Tooltips do not name form controls. Preserve real labels; supply a name only where one is missing.
     if (
-      control.matches('input:not([type="hidden"]), select, textarea, prose-mirror') &&
+      isFormField &&
       !control.hasAttribute("aria-label") &&
       !control.hasAttribute("aria-labelledby") &&
-      (control.matches("select") || ![...(control.labels ?? [])].some(label => textWithoutControls(label))) &&
+      (tag === "SELECT" || ![...(control.labels ?? [])].some(l => textWithoutControls(l))) &&
       label
     )
       control.setAttribute("aria-label", label);
-    if (
-      control.matches(
-        'button, a[data-action], a[data-roll-control], [role="button"], input[type="button"], input[type="submit"], input[type="reset"]'
-      ) &&
-      !clean(control.getAttribute("aria-label")) &&
-      !control.hasAttribute("aria-labelledby") &&
-      label
-    )
+    if (isButtonLike && !clean(control.getAttribute("aria-label")) && !control.hasAttribute("aria-labelledby") && label)
       control.setAttribute("aria-label", label);
-    enhanceButtonIcon(control, label);
+    if (isActionButton) enhanceButtonIcon(control, label);
     // Help written in a template is the source of truth. The catalogue fills in only where none was written, and
     // only text this pass produced is shortened or replaced on a later pass.
     const authored =
       (control.hasAttribute("data-tooltip") || control.hasAttribute("title")) && !control.hasAttribute(GENERATED);
-    if (
-      !authored &&
-      control.matches('button, a[data-action], a[data-roll-control], [role="button"]') &&
-      !control.hasAttribute("data-tooltip-html")
-    ) {
+    if (!authored && isActionButton && !control.hasAttribute("data-tooltip-html")) {
       const text = tooltipText({ action: control.dataset.action ?? control.dataset.rollControl ?? "", label });
       // A tooltip that only repeats or shortens the words on the button says nothing: only a button shown as a
       // bare icon gets its name this way.
@@ -512,8 +538,10 @@ export function enhanceTooltips(root) {
       control.hasAttribute("title") ||
       control.hasAttribute("data-tooltip") ||
       control.hasAttribute("data-tooltip-html")
-    )
+    ) {
+      if (control.dataset) control.dataset.sc2TipDone = "1";
       continue;
+    }
     const group = control.closest(".form-group, .form-field, .field");
     const hint = clean(group?.querySelector(".hint, .notes, .form-hint")?.textContent);
     const text = tooltipText({
@@ -521,35 +549,47 @@ export function enhanceTooltips(root) {
       action:
         control.dataset.action ??
         control.dataset.rollControl ??
-        (control.hasAttribute("data-tab") || control.matches('[role="tab"]')
+        (control.hasAttribute("data-tab") || control.getAttribute("role") === "tab"
           ? "tab"
           : control.hasAttribute("data-edit")
             ? "editImage"
-            : control.matches("a[href]")
+            : tag === "A" && control.hasAttribute("href")
               ? "openLink"
               : ""),
       label,
-      tag: control.tagName,
+      tag,
       type: control.getAttribute("type") ?? "",
       hint,
       min: control.getAttribute("min"),
       max: control.getAttribute("max"),
       step: control.getAttribute("step")
     });
-    if (!text) continue;
+    if (!text) {
+      if (control.dataset) control.dataset.sc2TipDone = "1";
+      continue;
+    }
     // A section's heading is its own name: a tooltip or description made from its words (title and note run
     // together) says nothing new.
-    if (control.matches("summary")) continue;
-    // Nor does help that only repeats the words a button or tab already shows.
-    if (control.matches("input, select, textarea") ? bare(text) === bare(label) : repeatsVisibleLabel(control, text))
+    if (tag === "SUMMARY") {
+      if (control.dataset) control.dataset.sc2TipDone = "1";
       continue;
+    }
+    // Nor does help that only repeats the words a button or tab already shows.
+    if (
+      isInput || tag === "SELECT" || tag === "TEXTAREA"
+        ? bare(text) === bare(label)
+        : repeatsVisibleLabel(control, text)
+    ) {
+      if (control.dataset) control.dataset.sc2TipDone = "1";
+      continue;
+    }
     control.setAttribute("data-tooltip", text);
     control.setAttribute(GENERATED, "");
     referenceTooltip(control);
     // Field guidance remains available to assistive technology without a native hover popup.
     if (!control.hasAttribute("aria-description")) control.setAttribute("aria-description", text);
+    if (control.dataset) control.dataset.sc2TipDone = "1";
   }
-  for (const control of controls) if (control.dataset) control.dataset.sc2TipDone = "1";
 }
 
 /** Letters and digits only, lower case: "Surprise rd" and "Surprise round" start alike. */

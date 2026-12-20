@@ -135,7 +135,13 @@ test("enrichment retains the editor receiver and reads fresh embedded content", 
   const implementation = {
     content: "first",
     async enrichHTML(html) {
-      return html.includes("@Embed") ? this.content : this.content + html;
+      return html.includes("@Embed") ||
+        html.includes("@UUID") ||
+        html.includes("[[") ||
+        html.includes("&#64;") ||
+        html.includes("&#91;")
+        ? this.content
+        : this.content + html;
     }
   };
   try {
@@ -143,10 +149,29 @@ test("enrichment retains the editor receiver and reads fresh embedded content", 
     const doc = { uuid: "Actor.a" };
     assert.equal(await enrich(" text", doc), "first text");
     assert.equal(await enrich(" text", doc, { links: false }), "first text");
-    const embed = "@Embed[JournalEntry.a]";
-    assert.equal(await enrich(embed, doc), "first");
-    implementation.content = "second";
-    assert.equal(await enrich(embed, doc), "second");
+    for (const dynamic of [
+      "@Embed[JournalEntry.a]",
+      "@UUID[Actor.a]",
+      "Roll [[1d20]]",
+      "&#64;Embed[JournalEntry.a]",
+      "&#91;&#91;1d20]]"
+    ]) {
+      implementation.content = "first";
+      assert.equal(await enrich(dynamic, doc), "first", dynamic);
+      implementation.content = "second";
+      assert.equal(await enrich(dynamic, doc), "second", dynamic);
+    }
+    // Custom enrichers (e.g. anchored text-node patterns) bypass the cache completely.
+    const prevConfig = globalThis.CONFIG;
+    try {
+      globalThis.CONFIG = { TextEditor: { enrichers: [{ pattern: /^NPC:\s+(.+)$/g, enricher: () => null }] } };
+      implementation.content = "first";
+      assert.equal(await enrich("<p>NPC: Example</p>", doc), "first<p>NPC: Example</p>");
+      implementation.content = "second";
+      assert.equal(await enrich("<p>NPC: Example</p>", doc), "second<p>NPC: Example</p>");
+    } finally {
+      globalThis.CONFIG = prevConfig;
+    }
   } finally {
     globalThis.foundry = prior;
   }

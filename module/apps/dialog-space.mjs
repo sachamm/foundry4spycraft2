@@ -8,43 +8,53 @@ export function keepOnScreen(form) {
   const box = app.getBoundingClientRect();
   let bottom = view.innerHeight - 8;
   for (const notice of notices) {
-    const rect = notice.getBoundingClientRect(),
-      style = view.getComputedStyle(notice);
+    if (notice.hidden || notice.style?.display === "none" || notice.style?.visibility === "hidden") continue;
+    const rect = notice.getBoundingClientRect();
     if (
-      rect.width &&
-      rect.height &&
-      rect.bottom > 0 &&
-      rect.top < view.innerHeight &&
-      rect.right > box.left &&
-      rect.left < box.right &&
-      style.display !== "none" &&
-      style.visibility !== "hidden"
+      !rect.width ||
+      !rect.height ||
+      rect.bottom <= 0 ||
+      rect.top >= view.innerHeight ||
+      rect.right <= box.left ||
+      rect.left >= box.right
     )
-      bottom = Math.min(bottom, rect.top - 8);
+      continue;
+    const style = view.getComputedStyle(notice);
+    if (style.display !== "none" && style.visibility !== "hidden") bottom = Math.min(bottom, rect.top - 8);
   }
-  let expanded = false;
+  const prevMax = app.style.maxHeight;
+  let nextMaxStyle = prevMax;
+  let clearPrev = false;
+  let grew = false;
+  if (bottom < view.innerHeight - 8) {
+    if (!hadPrevious) app.dataset.sc2PreviousMaxHeight = prevMax;
+    const nextMax = Math.max(80, bottom - 8);
+    nextMaxStyle = `${nextMax}px`;
+    const prevPx = parseFloat(prevMax);
+    if (Number.isFinite(prevPx) && nextMax > prevPx) grew = true;
+  } else if (hadPrevious) {
+    nextMaxStyle = app.dataset.sc2PreviousMaxHeight;
+    clearPrev = true;
+    grew = true;
+  }
+  const maxChanged = app.style.maxHeight !== nextMaxStyle;
+  if (maxChanged) app.style.maxHeight = nextMaxStyle;
+  if (clearPrev) delete app.dataset.sc2PreviousMaxHeight;
   let estHeight = box.height;
   let estBottom = box.bottom;
-  if (bottom < view.innerHeight - 8) {
-    if (!hadPrevious) app.dataset.sc2PreviousMaxHeight = app.style.maxHeight;
-    const nextMax = Math.max(80, bottom - 8);
-    const nextMaxPx = `${nextMax}px`;
-    expanded = nextMax > Number.parseFloat(app.style.maxHeight);
-    if (app.style.maxHeight !== nextMaxPx) app.style.maxHeight = nextMaxPx;
-    if (estHeight > nextMax) {
-      estHeight = nextMax;
+  if (grew && maxChanged) {
+    const resized = app.getBoundingClientRect();
+    estHeight = resized.height;
+    estBottom = resized.bottom;
+  } else if (maxChanged) {
+    const nextPx = parseFloat(nextMaxStyle);
+    if (Number.isFinite(nextPx) && estHeight > nextPx) {
+      estHeight = nextPx;
       estBottom = box.top + estHeight;
     }
-  } else if (hadPrevious) {
-    app.style.maxHeight = app.dataset.sc2PreviousMaxHeight;
-    delete app.dataset.sc2PreviousMaxHeight;
-    expanded = true;
   }
-  if (expanded) ({ height: estHeight, bottom: estBottom } = app.getBoundingClientRect());
-  if (estBottom > bottom) {
-    const nextTop = `${Math.max(8, bottom - estHeight)}px`;
-    if (app.style.top !== nextTop) app.style.top = nextTop;
-  }
+  const nextTop = estBottom > bottom ? `${Math.max(8, bottom - estHeight)}px` : null;
+  if (nextTop !== null && app.style.top !== nextTop) app.style.top = nextTop;
 }
 
 /** Follow late notices, conditional rows and viewport changes only while this dialog exists. */

@@ -7,7 +7,7 @@ import { buildGlassWake } from "./glass-wake.mjs";
  * tools/build-packs.mjs writes the result to disk; the engine fixture check reads the documents directly.
  */
 import { applyCompendiumIcons } from "./compendium-icons.mjs";
-import { buildNpcPackages } from "./npc-packages.mjs";
+import { assembleNpcPackages, compactNpcPackages } from "./npc-packages.mjs";
 import { buildNpcTemplates } from "./npc-templates.mjs";
 import { firearmDefaults } from "../../module/rules/firearms.mjs";
 import { createHash } from "node:crypto";
@@ -1120,7 +1120,8 @@ export function buildPacks() {
   const npcTemplates = read("npc-templates.json");
   packs["core-npcs"] = buildNpcTemplates(npcTemplates, packs, npcOptions);
   packs["sample-npcs"] = buildSampleNpcs(read("sample-npcs.json"), npcTemplates, packs, npcOptions);
-  const npcPackages = buildNpcPackages(read("npc-packages.json"), npcTemplates, packs, npcOptions);
+  const npcPackagesRaw = assembleNpcPackages(read("npc-packages.json"), npcTemplates, packs, npcOptions);
+  const npcPackages = compactNpcPackages(npcPackagesRaw.roles, npcPackagesRaw.featCatalog, npcOptions.stats);
   generated["module/data/npc-packages.json"] = JSON.stringify(npcPackages) + "\n";
 
   packs["sample-agents"] = buildSampleAgents(read("sample-agents.json"), packs, {
@@ -1138,5 +1139,5 @@ export function buildPacks() {
   packs["glass-wake"] = buildGlassWake(read("glass-wake.json"), packs, { stats });
   markHouseItems(packs, houseNames, periodGear);
   generated["module/data/gear-year-index.mjs"] = gearYearIndex(packs);
-  return { packs, generated, system };
+  return { packs, generated, system, npcPackagesRaw };
 }

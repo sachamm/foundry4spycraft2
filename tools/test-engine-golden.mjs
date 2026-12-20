@@ -83,3 +83,235 @@ test("the same input derives the same output twice", () => {
   const doc = pack.docs[0];
   assert.equal(print(derive(doc, 10)), print(derive(doc, 10)));
 });
+
+test("Pass-0 feat seeding never allows featTree self-qualification or temporary choice benefits to qualify permanent feats", () => {
+  const built = buildPacks();
+  const findItem = (packName, name) => {
+    const doc = built.packs[packName].docs.find(d => d.name === name);
+    assert.ok(doc, `missing ${packName} item ${name}`);
+    return { ...structuredClone(doc), id: doc._id };
+  };
+  // P2-1a: Level-4 Scientist owning Daredevil (unmet prereqs) + Driving Instincts (requires 1 Chase feat).
+  const scientist = findItem("classes", "Scientist");
+  const daredevil = findItem("feats", "Daredevil");
+  const drivingInstincts = findItem("feats", "Driving Instincts");
+  const baseSystem = structuredClone(pack.docs[0].system);
+  baseSystem.progression = Array.from({ length: 4 }, () => ({
+    classId: scientist.system.identifier,
+    skills: {},
+    choices: {}
+  }));
+  baseSystem.abilities = {
+    str: { base: 10 },
+    dex: { base: 10 },
+    con: { base: 10 },
+    int: { base: 12 },
+    wis: { base: 10 },
+    cha: { base: 10 }
+  };
+  const chaseSys = computeAgent(structuredClone(baseSystem), [scientist, daredevil, drivingInstincts], SPYCRAFT);
+  assert.equal(chaseSys.featStatus[daredevil.id]?.ok, false, "Daredevil prerequisites are unmet");
+  assert.equal(chaseSys.featStatus[drivingInstincts.id]?.ok, false, "Driving Instincts must not self-qualify");
+
+  // P2-1b: Temporary Baby It (Chase tree) must not cause permanent Driving Instincts to qualify.
+  const babyIt = findItem("feats", "Baby It");
+  babyIt.system.featKind = "temporary";
+  const tempChaseSys = computeAgent(structuredClone(baseSystem), [scientist, babyIt, drivingInstincts], SPYCRAFT);
+  assert.equal(
+    tempChaseSys.featStatus[drivingInstincts.id]?.ok,
+    false,
+    "temporary Chase feat must not qualify permanent Driving Instincts"
+  );
+
+  // P2-2: Temporary blunt Weapon Focus freeing a paid blunt forte pick must not allow permanent Revolver Basics
+  // (requiring handgun proficiency, which is an unpaid 7th pick) to qualify via the freed pick.
+  const soldier = findItem("classes", "Soldier");
+  const weaponFocus = findItem("feats", "Weapon Focus");
+  weaponFocus.system.featKind = "temporary";
+  weaponFocus.system.choice = "blunt";
+  const revolverBasics = findItem("feats", "Revolver Basics");
+  const tempSystem = structuredClone(pack.docs[0].system);
+  tempSystem.progression = [{ classId: soldier.system.identifier, skills: {}, choices: {} }];
+  tempSystem.proficiencies = {
+    unarmed: { proficient: true, forte: false },
+    blunt: { proficient: true, forte: true },
+    exoticBlunt: { proficient: true, forte: false },
+    edged: { proficient: true, forte: false },
+    exoticEdged: { proficient: true, forte: false },
+    explosives: { proficient: true, forte: false },
+    handgun: { proficient: true, forte: false }
+  };
+  const withTemp = computeAgent(structuredClone(tempSystem), [soldier, weaponFocus, revolverBasics], SPYCRAFT);
+  const withoutTemp = computeAgent(structuredClone(tempSystem), [soldier, revolverBasics], SPYCRAFT);
+  assert.equal(
+    withoutTemp.featStatus[revolverBasics.id]?.ok,
+    false,
+    "without temp Weapon Focus, Revolver Basics fails"
+  );
+  assert.equal(
+    withTemp.featStatus[revolverBasics.id]?.ok,
+    false,
+    "temporary Weapon Focus must not qualify permanent Revolver Basics"
+  );
+
+  // P2-2b: Temporary custom feat granting forte.blunt directly (no choice) must also not qualify permanent Revolver Basics.
+  const tempForteFeat = {
+    id: "tempfortefeat001",
+    name: "Temporary Blunt Forte",
+    type: "feat",
+    system: {
+      tree: "basic",
+      featKind: "temporary",
+      bonuses: [{ target: "forte.blunt", value: 1 }]
+    }
+  };
+  const withTempForte = computeAgent(structuredClone(tempSystem), [soldier, tempForteFeat, revolverBasics], SPYCRAFT);
+  assert.equal(
+    withTempForte.featStatus[revolverBasics.id]?.ok,
+    false,
+    "temporary forte.* bonus must not qualify permanent Revolver Basics"
+  );
+
+  // P2-2c: Temporary discountedSkillRanks must not qualify a permanent feat requiring cross-class skill ranks.
+  const discountSystem = structuredClone(tempSystem);
+  discountSystem.progression = [{ classId: soldier.system.identifier, skills: { science: 2 }, choices: {} }];
+  const tempDiscountFeat = {
+    id: "tempdiscount0001",
+    name: "Temporary Cross-Class Discount",
+    type: "feat",
+    system: {
+      tree: "basic",
+      featKind: "temporary",
+      bonuses: [{ target: "discountedSkillRanks", value: 3 }]
+    }
+  };
+  const needsScience2 = {
+    id: "needsscience0001",
+    name: "Science Specialist",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "skill", key: "science", min: 2 }
+    }
+  };
+  const withDiscount = computeAgent(
+    structuredClone(discountSystem),
+    [soldier, tempDiscountFeat, needsScience2],
+    SPYCRAFT
+  );
+  assert.equal(
+    withDiscount.featStatus[needsScience2.id]?.ok,
+    false,
+    "temporary discountedSkillRanks must not qualify permanent skill-rank feat"
+  );
+
+  // P2-3: Circular prerequisites through an `any` node with an unchecked non-feat alternative must not self-qualify.
+  const cycleA = {
+    id: "cyclefeatA000001",
+    name: "Cycle Alpha",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: {
+        type: "any",
+        of: [
+          { type: "ability", key: "dex", min: 15 },
+          { type: "feat", name: "Cycle Beta" }
+        ]
+      }
+    }
+  };
+  const cycleB = {
+    id: "cyclefeatB000001",
+    name: "Cycle Beta",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "feat", name: "Cycle Alpha" }
+    }
+  };
+  const cycleSys = computeAgent(structuredClone(baseSystem), [scientist, cycleA, cycleB], SPYCRAFT);
+  assert.equal(cycleSys.featStatus[cycleA.id]?.ok, false, "Cycle Alpha must not self-qualify with Dex 10");
+  assert.equal(cycleSys.featStatus[cycleB.id]?.ok, false, "Cycle Beta must not self-qualify through Cycle Alpha");
+
+  // P2-3b: Three-feat cycle bootstrapped by an unmet non-feat prerequisite (C needs Dex 15, A needs B or C, B needs A).
+  const cycle3C = {
+    id: "cycle3featC00001",
+    name: "Cycle3 Gamma",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "ability", key: "dex", min: 15 }
+    }
+  };
+  const cycle3A = {
+    id: "cycle3featA00001",
+    name: "Cycle3 Alpha",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: {
+        type: "any",
+        of: [
+          { type: "feat", name: "Cycle3 Beta" },
+          { type: "feat", name: "Cycle3 Gamma" }
+        ]
+      }
+    }
+  };
+  const cycle3B = {
+    id: "cycle3featB00001",
+    name: "Cycle3 Beta",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "feat", name: "Cycle3 Alpha" }
+    }
+  };
+  const cycle3Sys = computeAgent(structuredClone(baseSystem), [scientist, cycle3C, cycle3A, cycle3B], SPYCRAFT);
+  assert.equal(cycle3Sys.featStatus[cycle3C.id]?.ok, false, "Cycle3 Gamma must fail with Dex 10");
+  assert.equal(cycle3Sys.featStatus[cycle3A.id]?.ok, false, "Cycle3 Alpha must not stay qualified via Cycle3 Beta");
+  assert.equal(cycle3Sys.featStatus[cycle3B.id]?.ok, false, "Cycle3 Beta must not stay qualified via Cycle3 Alpha");
+
+  // P2-4: Non-feat prerequisite feedback cycle (Alpha needs Dex 15; Beta needs Alpha and grants abilities.dex +5).
+  const fbAlpha = {
+    id: "fbalpha000000001",
+    name: "Feedback Alpha",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "ability", key: "dex", min: 15 }
+    }
+  };
+  const fbBeta = {
+    id: "fbbeta0000000001",
+    name: "Feedback Beta",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "feat", name: "Feedback Alpha" },
+      bonuses: [{ target: "abilities.dex", value: 5 }]
+    }
+  };
+  const fbSys = computeAgent(structuredClone(baseSystem), [scientist, fbAlpha, fbBeta], SPYCRAFT);
+  assert.equal(fbSys.featStatus[fbAlpha.id]?.ok, false, "Feedback Alpha must not qualify with Dex 10");
+  assert.equal(fbSys.featStatus[fbBeta.id]?.ok, false, "Feedback Beta must not qualify through Feedback Alpha");
+  assert.equal(fbSys.abilities.dex.value, 10, "Inactive Feedback Beta must not leak Dex +5");
+
+  // P2-5: Snake Strike grants implicit sneak-attack dice and must not self-qualify under a sneakAttack prerequisite.
+  const snakeStrike = {
+    id: "snakestrike00001",
+    name: "Snake Strike",
+    type: "feat",
+    system: {
+      tree: "unarmedCombat",
+      prerequisites: { type: "sneakAttack", min: 1 }
+    }
+  };
+  const snakeSys = computeAgent(structuredClone(tempSystem), [soldier, snakeStrike], SPYCRAFT);
+  assert.equal(
+    snakeSys.featStatus[snakeStrike.id]?.ok,
+    false,
+    "Snake Strike must not self-qualify via its own sneak die"
+  );
+});

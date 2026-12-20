@@ -712,23 +712,23 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         hiddenUnqualified++;
         continue;
       }
+      const nameLower = e.name.toLowerCase();
+      const isOwned = owned.has(nameLower);
       rows.push({
         uuid: e.uuid,
         id: e._id,
         name: e.name,
+        _nameLower: nameLower,
         groupLabel,
         sortGroup: sortGroup || groupLabel,
         sortRank,
         extra,
         summary,
-        owned: owned.has(e.name.toLowerCase()),
-        locked:
-          !!slotReason ||
-          ((UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) &&
-            owned.has(e.name.toLowerCase())),
+        owned: isOwned,
+        locked: !!slotReason || ((UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) && isOwned),
         lockedReason: slotReason || game.i18n.localize("SPYCRAFT.Browser.OwnedHint"),
         // What pressing Add does to something already owned: a class gains a level, anything else is added again.
-        ...(owned.has(e.name.toLowerCase())
+        ...(isOwned
           ? {
               addLabel:
                 this.itemType === "class"
@@ -753,7 +753,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // While searching, an item whose name holds the words comes before one that only mentions them in its summary.
     const term = search?.trim().toLowerCase() ?? "";
-    const named = row => (term && !row.name.toLowerCase().includes(term) ? 1 : 0);
+    const named = row => (term && !row._nameLower.includes(term) ? 1 : 0);
     rows.sort(
       (a, b) =>
         (this.itemType === "class" && !term ? Number(b.owned) - Number(a.owned) : 0) ||
@@ -827,8 +827,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         key: `browser:${this.id}:${JSON.stringify(this.filters)}:${context.rows.length}`
       });
     this._stopOpeningInput();
-    // A results-only redraw gets the same button treatment as a full one, so every row has one height.
-    if (options?.parts && !options.parts.includes("filters")) enhanceTooltips(this.element);
+    // A results-only redraw gets the same button treatment as a full one, scoped to the replaced parts only.
+    if (options?.parts && !options.parts.includes("filters")) {
+      for (const partName of options.parts) {
+        const partEl = this.parts?.[partName] ?? this.element.querySelector(`[data-application-part="${partName}"]`);
+        if (partEl) enhanceTooltips(partEl);
+      }
+    }
     const html = this.element;
     // Only the results part is redrawn on a search or a clock change, so keep the future-gear box in step here.
     const future = html.querySelector("[name=showFuture]");

@@ -6,34 +6,39 @@
 
 import { pageReference } from "../rules/references.mjs";
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", times: "×" };
+const ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const SUMMARY_CACHE = new Map();
+const TIP_CACHE = new Map();
+const MAX_TIP_CACHE = 600;
 
 /**
  * Plain text of stored or rendered rich text: secret blocks and tags dropped, block ends kept apart, document links
  * reduced to their label, common entities decoded.
  */
 export function summaryText(html) {
-  return (
-    String(html ?? "")
-      // A last guard only: callers pass text already rendered with secrets off (see enrich()).
-      .replace(/<section\b[^>]*\bclass=(["'])[^"']*\bsecret\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi, " ")
-      .replace(/@\w+\[([^\]]*)\](?:\{([^}]*)\})?/g, (whole, target, label) => label ?? target.split(".").at(-1))
-      .replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ")
-      .replace(/<[^>]*>/g, "")
-      .replace(/&(#x?[0-9a-f]+|\w+);/gi, (whole, code) => {
-        if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? whole;
-        const point = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-        return Number.isInteger(point) && point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
-      })
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+  if (!html) return "";
+  const raw = String(html);
+  const cached = SUMMARY_CACHE.get(raw);
+  if (cached !== undefined) return cached;
+  const result = raw
+    // A last guard only: callers pass text already rendered with secrets off (see enrich()).
+    .replace(/<section\b[^>]*\bclass=(["'])[^"']*\bsecret\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi, " ")
+    .replace(/@\w+\[([^\]]*)\](?:\{([^}]*)\})?/g, (whole, target, label) => label ?? target.split(".").at(-1))
+    .replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (whole, code) => {
+      if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? whole;
+      const point = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isInteger(point) && point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  if (SUMMARY_CACHE.size >= MAX_TIP_CACHE) SUMMARY_CACHE.clear();
+  SUMMARY_CACHE.set(raw, result);
+  return result;
 }
 
-const escape = text =>
-  String(text ?? "").replace(
-    /[&<>"']/g,
-    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
-  );
+const escape = text => String(text ?? "").replace(/[&<>"']/g, c => ESCAPE_MAP[c]);
 
 /**
  * Tooltip text for one pick.
@@ -44,20 +49,41 @@ const escape = text =>
  * @returns {{text: string, html: string}|null} plain text for `data-tooltip` and markup for `data-tooltip-html`
  */
 export function ruleTip({ kind, summary, picks = [], pages = [] }) {
-  const body = summaryText(summary);
-  const rows = picks.filter(row => row?.value);
-  if (!body && !rows.length) return null;
-  const lead = [kind, body].filter(Boolean).join(": ");
+  const hasPicks = picks.length > 0;
   const reference = pageReference(pages);
-  const lines = [...rows.map(row => `${row.label}: ${row.value}`), ...(reference ? [reference] : [])];
-  return {
-    text: [lead, ...lines].join(" · "),
-    html: [
-      `<strong>${escape(kind)}</strong>${body ? ` ${escape(body)}` : ""}`,
-      ...rows.map(row => `${escape(row.label)}: <b>${escape(row.value)}</b>`),
-      ...(reference ? [escape(reference)] : [])
-    ].join("<br>")
-  };
+  let cacheKey = "";
+  if (!hasPicks) {
+    cacheKey = `${kind ?? ""}\0${reference}\0${summary ?? ""}`;
+    const hit = TIP_CACHE.get(cacheKey);
+    if (hit !== undefined) return hit;
+  }
+  const body = summaryText(summary);
+  const rows = hasPicks ? picks.filter(row => row?.value) : [];
+  if (!body && !rows.length) {
+    if (!hasPicks) {
+      if (TIP_CACHE.size >= MAX_TIP_CACHE) TIP_CACHE.clear();
+      TIP_CACHE.set(cacheKey, null);
+    }
+    return null;
+  }
+  const lead = kind && body ? `${kind}: ${body}` : kind || body;
+  let text = lead;
+  let html = `<strong>${escape(kind)}</strong>${body ? ` ${escape(body)}` : ""}`;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    text += ` · ${row.label}: ${row.value}`;
+    html += `<br>${escape(row.label)}: <b>${escape(row.value)}</b>`;
+  }
+  if (reference) {
+    text += ` · ${reference}`;
+    html += `<br>${escape(reference)}`;
+  }
+  const tip = Object.freeze({ text, html });
+  if (!hasPicks) {
+    if (TIP_CACHE.size >= MAX_TIP_CACHE) TIP_CACHE.clear();
+    TIP_CACHE.set(cacheKey, tip);
+  }
+  return tip;
 }
 
 /** The choices made on an origin's fields, with each option's label rather than its stored key. */

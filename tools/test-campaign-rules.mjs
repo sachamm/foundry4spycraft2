@@ -389,3 +389,25 @@ test("a saved injury keeps the table's Surgery DC, and the campaign shift is app
     assert.equal(surgeryDCNow(gritty), campaignMedicineDC(plain.surgeryDC, effects));
   });
 });
+
+test("campaignEffectAliases derives dependent aliases on the first pass and is idempotent on cloned inputs", async () => {
+  const { campaignEffectAliases } = await import("../module/rules/campaign-rules.mjs");
+  for (const input of [
+    { stressDamageMultipliers: [0.5] },
+    { stressMultiplier: 0.5 },
+    { fixedVitalityByDie: { 8: 2, 10: 3, 12: 4 } },
+    { fixedVitality: true },
+    { halveSkillPenalties: true },
+    { fallingDamageDivisor: 2 },
+    { fallingDamageMultiplier: 0.5 }
+  ]) {
+    const first = campaignEffectAliases(input);
+    const secondSame = campaignEffectAliases(first);
+    const secondCloned = campaignEffectAliases(structuredClone(first));
+    assert.equal(secondSame, first);
+    assert.deepEqual(secondCloned, first);
+  }
+  const mellow = campaignEffectAliases({ stressDamageMultipliers: [0.5] });
+  assert.equal(mellow.stressMultiplier, 0.5);
+  assert.equal(mellow.stressDamageMinimum, 1);
+});

@@ -1,11 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
 import { buildPacks } from "../lib/pack-docs.mjs";
-import { planNpcPackage } from "../../module/rules/npc-packages.mjs";
+import { hydrateNpcPackages, planNpcPackage } from "../../module/rules/npc-packages.mjs";
 import { manageNpcPackages, npcPackagePreview } from "../../module/apps/npc-packages.mjs";
 
 const built = buildPacks();
-const data = JSON.parse(built.generated["module/data/npc-packages.json"]);
+const data = hydrateNpcPackages(JSON.parse(built.generated["module/data/npc-packages.json"]));
 const doc = built.packs["core-npcs"].docs.find(a => a.name === "Commando");
 const snapshot = { ...doc, items: doc.embedded.items };
 const actor = {

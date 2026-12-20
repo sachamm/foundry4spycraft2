@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SKILLS, TABLES } from "../../module/rules/tables.mjs";
 import { drainedApplicationPlan, drainedChoiceRows } from "../../module/rules/drained.mjs";
+import { hydrateNpcPackages } from "../../module/rules/npc-packages.mjs";
 import { buildPacks } from "../lib/pack-docs.mjs";
 import { createPrng } from "./lib/stats.mjs";
 
@@ -368,7 +369,7 @@ export function buildFixtureBundle() {
   const packs = Object.fromEntries(
     "classes origins feats weapons armor gear vehicles".split(" ").map(k => [k, byName(rawPacks[k].docs)])
   );
-  const pkgData = JSON.parse(built.generated["module/data/npc-packages.json"]);
+  const pkgData = hydrateNpcPackages(JSON.parse(built.generated["module/data/npc-packages.json"]));
 
   const packSampleAgents = rawPacks["sample-agents"].docs.map(doc => ({
     id: doc._id,
