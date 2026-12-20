@@ -18,6 +18,7 @@ import { registerStorySceneOps } from "./plans/next-story-scene-ops.mjs";
 import { registerPlayView } from "./console/play/play.mjs";
 import { registerPrepView } from "./console/prep/prep.mjs";
 import "./console/wrapup/view.mjs";
+import { settleFromCard } from "./console/wrapup/report-card.mjs";
 import "./today-writes-ops.mjs";
 import { todayWrite } from "./today-writes.mjs";
 import { fightHandoff } from "./plans/fight-handoff.mjs";
@@ -76,5 +77,6 @@ export {
   setupGCTables,
   setupSoundtrack,
   todayWrite,
-  fightHandoff
+  fightHandoff,
+  settleFromCard
 };

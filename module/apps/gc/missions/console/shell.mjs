@@ -868,3 +868,5 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     ).catch(() => null);
   }
 }
+if (MissionsConsole.name !== "MissionsConsole")
+  Object.defineProperty(MissionsConsole, "name", { value: "MissionsConsole", configurable: true });

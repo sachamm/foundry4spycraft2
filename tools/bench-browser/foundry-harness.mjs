@@ -205,6 +205,11 @@ export async function stageSystem({ repoRoot, dataDir, mode = "dev" }) {
   } else {
     await bundle({ write: true, outfile: join(sysDir, "spycraft2.mjs") });
     await bundleCss({ write: true, outfile: join(sysDir, "styles", "spycraft2.bundle.css") });
+    const npcPackagesSrc = join(repoRoot, "module", "data", "npc-packages.json");
+    if (existsSync(npcPackagesSrc)) {
+      mkdirSync(join(sysDir, "module", "data"), { recursive: true });
+      cpSync(npcPackagesSrc, join(sysDir, "module", "data", "npc-packages.json"));
+    }
     const manifestPath = join(sysDir, "system.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     manifest.styles = ["styles/spycraft2.bundle.css"];

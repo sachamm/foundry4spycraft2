@@ -404,7 +404,8 @@ export function enhanceActionAccessibility(root) {
       }
     }
   };
-  if (root === scope || scope.dataset?.sc2TabsSynced !== "1") {
+  const isSingleControl = root !== scope && root.matches?.("button, input, select, textarea, a, img");
+  if (!isSingleControl || scope.dataset?.sc2TabsSynced !== "1") {
     syncTabs();
     if (scope.dataset) scope.dataset.sc2TabsSynced = "1";
   }

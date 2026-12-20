@@ -158,7 +158,7 @@ import { classSkillSelections, orderedClassChoices } from "../rules/class-skills
 import { armorSlot } from "../rules/gear.mjs";
 import { renderTemplate } from "../rules/formula.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
-const loadBrowser = () => import("../apps/browser.mjs");
+import { SpycraftBrowser, confirmFeatAdd } from "../apps/browser.mjs";
 import {
   rollNpcSkill,
   callQualitySave,
@@ -3211,7 +3211,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         source = "";
       }
       // A drop asks the same questions as the browser's Add: unmet prerequisites, or no feat pick left.
-      const { confirmFeatAdd } = await loadBrowser();
       if (!(await confirmFeatAdd(this.actor, item, typeof source === "string" ? source : ""))) return null;
       data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
       data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
@@ -3446,9 +3445,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       if (this._openingBrowser) return;
       this._openingBrowser = true;
       try {
-        const opened = await SpycraftAgentSheet.#onBrowse.call(this, event, target);
+        const opened = SpycraftAgentSheet.#onBrowse.call(this, event, target);
         await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: false });
-        return opened;
+        return await opened;
       } finally {
         this._openingBrowser = false;
       }
@@ -3467,8 +3466,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   static #onSpendActionDie() {
     return this.actor.rollActionDie();
   }
-  static async #onAddLevel() {
-    const { SpycraftBrowser } = await loadBrowser();
+  static #onAddLevel() {
     const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
     browser._sc2OpenedAt = Date.now();
     return browser.render(true);
@@ -3494,8 +3492,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
     if (ok) return this.actor.removeLastLevel();
   }
-  static async #onBrowse(event, target) {
-    const { SpycraftBrowser } = await loadBrowser();
+  static #onBrowse(event, target) {
     // One browser of a kind per character: a second press (a double-click) brings the open one forward.
     const open = [...(foundry.applications?.instances?.values?.() ?? [])].find(
       app => app instanceof SpycraftBrowser && app.actor === this.actor && app.itemType === target.dataset.type
@@ -3970,8 +3967,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       itemEdit: SpycraftNpcSheet.#onItemEdit,
       itemDelete: SpycraftNpcSheet.#onItemDelete,
       // The Weapons heading's Browse and Add, as on the agent's Gear tab: a new NPC gets its gun from here.
-      async browse(event, target) {
-        const { SpycraftBrowser } = await loadBrowser();
+      browse(event, target) {
         return Object.assign(new SpycraftBrowser({ actor: this.actor, itemType: target.dataset.type }), {
           _sc2OpenedAt: Date.now()
         }).render(true);

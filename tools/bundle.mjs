@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Intentional code-splitting boundaries kept as real dynamic `import()` chunks. */
-const LAZY_CHUNK_RE = /(?:gm-bootstrap|lazy-ui|browser)\.mjs$/;
+const LAZY_CHUNK_RE = /(?:gm-bootstrap|lazy-ui)\.mjs$/;
 
 /**
  * Convert cycle-breaking dynamic `import("./...")` calls that are NOT intentional lazy chunk boundaries into static

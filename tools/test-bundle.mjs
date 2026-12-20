@@ -15,19 +15,36 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
  */
 const PROBE = `
 const calls = [];
+const registeredSheets = [];
+let initCallback = null;
 const stand = name => new Proxy(function () {}, {
-  get: (target, key) => (key === "prototype" ? target.prototype : key === Symbol.toPrimitive ? () => name : stand(name)),
+  get: (target, key) => {
+    if (key === "prototype") return target.prototype;
+    if (key === Symbol.toPrimitive) return () => name;
+    if (key === Symbol.iterator) return function* () {};
+    if (key === "registerSheet")
+      return (_a, b, c) => registeredSheets.push((typeof b === "function" ? b.name : c?.name) ?? "");
+    return stand(name);
+  },
   apply: () => stand(name),
   construct: () => ({})
 });
-globalThis.Hooks = { on: name => calls.push("on:" + name), once: name => calls.push("once:" + name) };
-for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Roll", "Actor", "Item", "ChatMessage", "Combat", "Combatant", "ActiveEffect"])
+globalThis.Hooks = {
+  on: name => calls.push("on:" + name),
+  once: (name, fn) => {
+    calls.push("once:" + name);
+    if (name === "init") initCallback = fn;
+  }
+};
+for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Roll", "Actor", "Item", "ChatMessage", "Combat", "Combatant", "ActiveEffect", "document", "window", "Handlebars"])
   globalThis[name] = stand(name);
 await import(process.argv[2]);
-console.log(JSON.stringify(calls));
+if (initCallback) initCallback();
+console.log(JSON.stringify({ calls, registeredSheets }));
+process.exit(0);
 `;
 
-function hooksOf(probe, entry) {
+function probeEntry(probe, entry) {
   const run = spawnSync(process.execPath, [probe, pathToFileURL(entry).href], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   return JSON.parse(run.stdout.trim().split("\n").at(-1));
@@ -66,16 +83,29 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
     }
     const probe = join(dir, "probe.mjs");
     writeFileSync(probe, PROBE);
-    const fromSource = hooksOf(probe, join(ROOT, "spycraft2.mjs"));
-    const fromBundle = hooksOf(probe, outfile);
-    assert.ok(fromSource.includes("once:init") && fromSource.includes("once:ready"));
+    const fromSource = probeEntry(probe, join(ROOT, "spycraft2.mjs"));
+    const fromBundle = probeEntry(probe, outfile);
+    assert.ok(fromSource.calls.includes("once:init") && fromSource.calls.includes("once:ready"));
     // Exact same set of hooks registered, and entry-point hooks from once:init onward keep identical order.
-    assert.deepEqual([...fromBundle].sort(), [...fromSource].sort());
+    assert.deepEqual([...fromBundle.calls].sort(), [...fromSource.calls].sort());
     assert.deepEqual(
-      fromBundle.slice(fromBundle.indexOf("once:init")),
-      fromSource.slice(fromSource.indexOf("once:init"))
+      fromBundle.calls.slice(fromBundle.calls.indexOf("once:init")),
+      fromSource.calls.slice(fromSource.calls.indexOf("once:init"))
     );
-    assert.ok(jsFiles.length <= 20, `expected compact chunk graph, got ${jsFiles.length} JS files`);
+    // Foundry v14 derives sheet IDs and render<ClassName> hooks from constructor names; explicit naming must preserve them.
+    for (const sheetName of [
+      "SpycraftAgentSheet",
+      "SpycraftNpcSheet",
+      "SpycraftItemSheet",
+      "SpycraftVehicleSheet",
+      "MissionSummarySheet"
+    ]) {
+      assert.ok(
+        fromBundle.registeredSheets.includes(sheetName),
+        `expected bundled sheet class name ${sheetName}, got ${JSON.stringify(fromBundle.registeredSheets)}`
+      );
+    }
+    assert.ok(jsFiles.length <= 12, `expected compact chunk graph, got ${jsFiles.length} JS files`);
 
     const css = await bundleCss({ write: false });
     assert.ok(css.code.length > 10_000, "expected bundled CSS output");

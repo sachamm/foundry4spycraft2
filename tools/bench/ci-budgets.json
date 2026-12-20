@@ -4,13 +4,14 @@
   "nodeMajor": 26,
   "v8Major": "14.6",
   "headroomPct": 10,
-  "updatedAt": "2026-12-20T18:08:25.493Z",
+  "updatedAt": "2026-12-20T19:06:56.871Z",
+  "browser": {"schemaVersion":1,"chromiumMajor":159,"foundryCss":false,"headroomPct":10,"nodeSlack":8,"updatedAt":"2026-12-20T18:08:39.398Z","cases":{"b1/agent-sheet-l20":{"checksum":"e5aaa1331b1087e6d00e217a","fslCount":5,"maxFslCount":6,"nodes":7790,"maxNodes":8577},"b1/npc-and-gc-console":{"checksum":"892e51b61132490c5c90321d","fslCount":0,"maxFslCount":0,"nodes":1685,"maxNodes":1862},"b1/roll-dialogs-space":{"checksum":"a39451fddedb183a84919d03","fslCount":4,"maxFslCount":5,"nodes":2398,"maxNodes":2646},"b1/chat-log-200":{"checksum":"1c21d1b5353db5752dae02e2","fslCount":0,"maxFslCount":0,"nodes":9498,"maxNodes":10456},"b1/chat-search":{"checksum":"28b7694f222256cc2c7ad967","fslCount":0,"maxFslCount":0,"nodes":795,"maxNodes":883},"b1/ui-tooltips":{"checksum":"c6984a974ae878a8738fcd7d","fslCount":0,"maxFslCount":0,"nodes":4528,"maxNodes":4989},"b1/token-movement":{"checksum":"a5a93f74179c0e5cb47b5729","fslCount":0,"maxFslCount":0,"nodes":32,"maxNodes":44},"b1/browser":{"checksum":"0c2db7bb7d6e9e1d4aa4e60a","fslCount":3,"maxFslCount":4,"nodes":354,"maxNodes":398}}},
   "cases": {
-    "engine/agent-l1": {"checksum":"{\"level\":1,\"bab\":1,\"defense\":14,\"fort\":2,\"ref\":4,\"will\":2,\"vitality\":13,\"wounds\":12,\"feats\":4,\"drained\":null}","kbPerOp":625.79,"maxKbPerOp":720.37,"counters":{"computeAgentCalls":{"min":1,"max":1},"passes":{"min":1,"max":1},"subCalls":{"min":0,"max":0}}},
-    "engine/agent-l10": {"checksum":"{\"level\":10,\"bab\":9,\"defense\":19,\"fort\":10,\"ref\":7,\"will\":8,\"vitality\":86,\"wounds\":14,\"feats\":15,\"drained\":null}","kbPerOp":1052.3,"maxKbPerOp":1189.53,"counters":{"computeAgentCalls":{"min":1,"max":1},"passes":{"min":1,"max":1},"subCalls":{"min":0,"max":0}}},
-    "engine/agent-l20-stress": {"checksum":"{\"level\":19,\"bab\":15,\"defense\":29,\"fort\":14,\"ref\":15,\"will\":11,\"vitality\":158,\"wounds\":15,\"feats\":27,\"drained\":19}","kbPerOp":7108.5,"maxKbPerOp":7851.35,"counters":{"computeAgentCalls":{"min":5,"max":5},"passes":{"min":3,"max":3},"subCalls":{"min":2,"max":2}}},
-    "sheets/agent-prepare-context-l20": {"checksum":"{\"weapons\":20,\"feats\":41,\"skills\":30,\"enrichCalls\":104,\"enrichBytes\":11424}","kbPerOp":4729.17,"maxKbPerOp":5234.09,"counters":{"enrichCalls":{"min":104,"max":104},"enrichBytes":{"min":11424,"max":11424}}},
-    "sheets/npc-prepare-context-special": {"checksum":"{\"weapons\":2,\"abilities\":6,\"enrichCalls\":1,\"enrichBytes\":88}","kbPerOp":478.73,"maxKbPerOp":558.6,"counters":{"enrichCalls":{"min":1,"max":1},"enrichBytes":{"min":88,"max":88}}},
+    "engine/agent-l1": {"checksum":"{\"level\":1,\"bab\":1,\"defense\":14,\"fort\":2,\"ref\":4,\"will\":2,\"vitality\":13,\"wounds\":12,\"feats\":4,\"drained\":null}","kbPerOp":625.76,"maxKbPerOp":720.34,"counters":{"computeAgentCalls":{"min":1,"max":1},"passes":{"min":1,"max":1},"subCalls":{"min":0,"max":0}}},
+    "engine/agent-l10": {"checksum":"{\"level\":10,\"bab\":9,\"defense\":19,\"fort\":10,\"ref\":7,\"will\":8,\"vitality\":86,\"wounds\":14,\"feats\":15,\"drained\":null}","kbPerOp":1052.29,"maxKbPerOp":1189.52,"counters":{"computeAgentCalls":{"min":1,"max":1},"passes":{"min":1,"max":1},"subCalls":{"min":0,"max":0}}},
+    "engine/agent-l20-stress": {"checksum":"{\"level\":19,\"bab\":15,\"defense\":29,\"fort\":14,\"ref\":15,\"will\":11,\"vitality\":158,\"wounds\":15,\"feats\":27,\"drained\":19}","kbPerOp":7108.53,"maxKbPerOp":7851.38,"counters":{"computeAgentCalls":{"min":5,"max":5},"passes":{"min":3,"max":3},"subCalls":{"min":2,"max":2}}},
+    "sheets/agent-prepare-context-l20": {"checksum":"{\"weapons\":20,\"feats\":41,\"skills\":30,\"enrichCalls\":104,\"enrichBytes\":11424}","kbPerOp":4702.59,"maxKbPerOp":5204.85,"counters":{"enrichCalls":{"min":104,"max":104},"enrichBytes":{"min":11424,"max":11424}}},
+    "sheets/npc-prepare-context-special": {"checksum":"{\"weapons\":2,\"abilities\":6,\"enrichCalls\":1,\"enrichBytes\":88}","kbPerOp":478.71,"maxKbPerOp":558.58,"counters":{"enrichCalls":{"min":1,"max":1},"enrichBytes":{"min":88,"max":88}}},
     "cascades/combat-turn-advance": {"checksum":"cce02db524685d40e3b2cb1a","counters":{"computeAgent":{"min":6,"max":15},"prepareData":{"min":4,"max":8},"actorReset":{"min":4,"max":8},"sheetRender":{"min":2,"max":4},"gcConsoleRender":{"min":1,"max":3},"chatUpdateMessage":{"min":0,"max":0}}},
     "cascades/document-mutations": {"checksum":"52d83c04957ce9fa43c579bc","counters":{"computeAgent":{"min":15,"max":35},"prepareData":{"min":4,"max":12},"actorReset":{"min":1,"max":4},"sheetRender":{"min":1,"max":3},"embeddedLockCreates":{"min":1,"max":4},"embeddedLockDeletes":{"min":1,"max":4},"refreshCurrentFeatAcquisitions":{"min":4,"max":12}}},
     "cascades/transactions-lock-items": {"checksum":"533ad01bd616b1f98b6bdb94","counters":{"computeAgent":{"min":8,"max":18},"embeddedLockCreates":{"min":1,"max":1},"embeddedLockDeletes":{"min":1,"max":1},"actorUpdate":{"min":1,"max":2},"prepareData":{"min":2,"max":4},"refreshCurrentFeatAcquisitions":{"min":1,"max":4}}},
@@ -18,23 +19,5 @@
     "cascades/setting-gc-action-dice": {"checksum":"9597df249991ded2dfc60f60","counters":{"sheetRender":{"min":2,"max":4},"chatUpdateMessage":{"min":100,"max":150},"gcConsoleRender":{"min":1,"max":2}}},
     "cascades/setting-usage-periods": {"checksum":"2419e3ce5f6e82b8011eec88","counters":{"computeAgent":{"min":6,"max":15},"actorReset":{"min":20,"max":24},"prepareData":{"min":20,"max":24},"sheetRender":{"min":2,"max":4},"gcConsoleRender":{"min":1,"max":2}}},
     "cascades/setting-gc-state-reset": {"checksum":"dc2532f5f142c4492fac037c","counters":{"computeAgent":{"min":12,"max":32},"actorReset":{"min":40,"max":72},"prepareData":{"min":40,"max":72},"sheetRender":{"min":4,"max":12},"gcConsoleRender":{"min":3,"max":6}}}
-  },
-  "browser": {
-    "schemaVersion": 1,
-    "chromiumMajor": 159,
-    "foundryCss": false,
-    "headroomPct": 10,
-    "nodeSlack": 8,
-    "updatedAt": "2026-12-20T18:08:39.398Z",
-    "cases": {
-      "b1/agent-sheet-l20": {"checksum":"e5aaa1331b1087e6d00e217a","fslCount":5,"maxFslCount":6,"nodes":7790,"maxNodes":8577},
-      "b1/npc-and-gc-console": {"checksum":"892e51b61132490c5c90321d","fslCount":0,"maxFslCount":0,"nodes":1685,"maxNodes":1862},
-      "b1/roll-dialogs-space": {"checksum":"a39451fddedb183a84919d03","fslCount":4,"maxFslCount":5,"nodes":2398,"maxNodes":2646},
-      "b1/chat-log-200": {"checksum":"1c21d1b5353db5752dae02e2","fslCount":0,"maxFslCount":0,"nodes":9498,"maxNodes":10456},
-      "b1/chat-search": {"checksum":"28b7694f222256cc2c7ad967","fslCount":0,"maxFslCount":0,"nodes":795,"maxNodes":883},
-      "b1/ui-tooltips": {"checksum":"c6984a974ae878a8738fcd7d","fslCount":0,"maxFslCount":0,"nodes":4528,"maxNodes":4989},
-      "b1/token-movement": {"checksum":"a5a93f74179c0e5cb47b5729","fslCount":0,"maxFslCount":0,"nodes":32,"maxNodes":44},
-      "b1/browser": {"checksum":"0c2db7bb7d6e9e1d4aa4e60a","fslCount":3,"maxFslCount":4,"nodes":354,"maxNodes":398}
-    }
   }
 }

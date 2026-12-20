@@ -102,6 +102,7 @@ import {
 } from "./module/apps/gc/combat.mjs";
 import { rollNpcSkill, npcDamageSave, resetDamageTrack, manageDisposition } from "./module/apps/gc/npc-play.mjs";
 import { registerMissionSummaryPage } from "./module/apps/gc/missions/summary-page/index.mjs";
+import "./module/apps/gc/missions/console/wrapup/report-card-hooks.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
@@ -110,18 +111,9 @@ import { SpycraftAgentSheet, SpycraftNpcSheet } from "./module/sheets/actor-shee
 import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
 import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
 import * as vehiclePlay from "./module/apps/vehicle-play.mjs";
+import { SpycraftBrowser } from "./module/apps/browser.mjs";
 let lazyUIPromise = null;
 const loadLazyUI = () => (lazyUIPromise ??= import("./module/sheets/lazy-ui.mjs"));
-const loadBrowser = () => import("./module/apps/browser.mjs");
-class LazySpycraftBrowser {
-  constructor(options = {}) {
-    this._options = options;
-  }
-  async render(force = true, options) {
-    const { SpycraftBrowser } = await loadBrowser();
-    return new SpycraftBrowser(this._options).render(force, options);
-  }
-}
 import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
@@ -385,7 +377,7 @@ Hooks.once("init", () => {
   registerGmLocks();
   registerLockRecovery();
   registerStrategyQuery();
-  CONFIG.queries["spycraft2.conflictCrash"] = payload => loadGM().then(mod => mod.answerCrashQuery(payload));
+  CONFIG.queries["spycraft2.conflictCrash"] = (...args) => loadGM().then(mod => mod.answerCrashQuery(...args));
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
@@ -510,8 +502,7 @@ Hooks.once("init", () => {
       newAgentForPlayer
     },
     resourceLocks: nativeResourceLocks,
-    SpycraftBrowser: LazySpycraftBrowser,
-    openBrowser: options => loadBrowser().then(mod => new mod.SpycraftBrowser(options).render(true)),
+    SpycraftBrowser,
     gcDice: {
       status: gcDiceStatus,
       initialize: initializeGCDice,
@@ -538,6 +529,20 @@ Hooks.once("init", () => {
       deleteTimer: gameClock.deleteTimer
     }
   };
+
+  // Preserve Foundry sheet/application/document constructor names under release minification so Foundry v14's
+  // sheet registration IDs and `render<ClassName>` lifecycle hooks keep stable identities without global keepNames bloat.
+  for (const [cls, name] of [
+    [SpycraftActor, "SpycraftActor"],
+    [SpycraftItem, "SpycraftItem"],
+    [SpycraftAgentSheet, "SpycraftAgentSheet"],
+    [SpycraftNpcSheet, "SpycraftNpcSheet"],
+    [SpycraftVehicleSheet, "SpycraftVehicleSheet"],
+    [SpycraftItemSheet, "SpycraftItemSheet"],
+    [SpycraftBrowser, "SpycraftBrowser"]
+  ]) {
+    if (cls.name !== name) Object.defineProperty(cls, "name", { value: name, configurable: true });
+  }
 
   const { Actors, Items } = foundry.documents.collections;
   Actors.registerSheet("spycraft2", SpycraftAgentSheet, {

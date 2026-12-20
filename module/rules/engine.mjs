@@ -321,18 +321,27 @@ const PREREQ_FEEDBACK_FEATS = new Set([
   "well-funded",
   "career agent",
   "extra gear",
+  "talented",
+  "weapon focus",
   "gorgeous",
   "the look",
   "simply irresistible"
 ]);
 
-function featPrereqsMetBySeed(node, names, trees, choices) {
+function hasFeatTreePrereq(node) {
+  if (!node) return false;
+  if (node.type === "featTree") return true;
+  if (Array.isArray(node.of)) return node.of.some(hasFeatTreePrereq);
+  return false;
+}
+
+function featPrereqsMetBySeed(node, names, trees, choices, strict = false) {
   if (!node) return true;
   switch (node.type) {
     case "all":
-      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, trees, choices));
+      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, trees, choices, strict));
     case "any":
-      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, trees, choices));
+      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, trees, choices, strict));
     case "feat":
       return names.has(norm(node.name));
     case "featChoice":
@@ -341,18 +350,19 @@ function featPrereqsMetBySeed(node, names, trees, choices) {
         choices.some(f => norm(ruleName(f)) === norm(node.name) && norm(f.system?.choice) === norm(node.choice))
       );
     case "featTree":
-      return (trees[node.tree] ?? 0) >= node.min;
+      return strict ? (trees[node.tree] ?? 0) >= node.min : false;
     case "never":
     case "unknown":
       return false;
     default:
-      return true;
+      return !strict;
   }
 }
 
 function featCanAffectPrereqs(f, cfg) {
   const rn = norm(ruleName(f));
   if (PREREQ_FEEDBACK_FEATS.has(rn)) return true;
+  if (f.system?.choice) return true;
   const ruleDef = cfg?.tables?.featRules?.[ruleName(f)];
   if (ruleDef?.choice && /prof|focus|skill|abilit|virtual|slot|lifestyle/i.test(JSON.stringify(ruleDef))) return true;
   for (const b of f.system.bonuses ?? []) {
@@ -363,10 +373,13 @@ function featCanAffectPrereqs(f, cfg) {
 
 /**
  * Topologically seed Pass 0 with legal, cycle-free feats that cannot feed back into non-feat prerequisites.
- * Preserves the exact least fixed point while cutting valid agents from 2-5 passes down to 1 pass.
+ * When any owned feat has a `featTree` prerequisite (which can self-qualify via its own tree count if an
+ * unchecked prerequisite is optimistically seeded), strictly require every prerequisite node to be proven from
+ * already-proven seeds, preserving the exact least fixed point.
  */
 function seedInitialActiveFeats(items, legalFeatIds, cfg) {
   const feats = items.filter(i => i.type === "feat" && legalFeatIds.has(i.id));
+  const strict = feats.some(f => hasFeatTreePrereq(f.system.prerequisites));
   const seed = new Set();
   const seedNames = new Set();
   const seedTrees = {};
@@ -390,7 +403,7 @@ function seedInitialActiveFeats(items, legalFeatIds, cfg) {
     progressed = false;
     for (const f of candidates) {
       if (seed.has(f.id)) continue;
-      if (featPrereqsMetBySeed(f.system.prerequisites, seedNames, seedTrees, seedChoices)) {
+      if (featPrereqsMetBySeed(f.system.prerequisites, seedNames, seedTrees, seedChoices, strict)) {
         addToSeed(f);
         progressed = true;
       }

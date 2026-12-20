@@ -20,18 +20,24 @@ export function renderGCConsole() {
 
 /** Register the sidebar tab and a lazy GC Console shell in `init`. */
 export function registerLazyGCConsoleTab(loadGM) {
-  let upgraded = null;
-  const upgrade = async () => {
-    if (upgraded) return upgraded;
-    const gm = await loadGM();
-    gm.initMissionConsoleModules();
-    gm.registerGCConsoleTab();
-    const RealConsole = CONFIG.ui.gc;
-    const instance = new RealConsole();
-    if (globalThis.ui) globalThis.ui.gc = instance;
-    if (globalThis.game?.spycraft2?.gc) globalThis.game.spycraft2.gc.console = instance;
-    upgraded = instance;
-    return instance;
+  let upgradePromise = null;
+  const upgrade = () => {
+    if (!upgradePromise) {
+      upgradePromise = (async () => {
+        const gm = await loadGM();
+        gm.initMissionConsoleModules();
+        gm.registerGCConsoleTab();
+        const RealConsole = CONFIG.ui.gc;
+        const instance = new RealConsole();
+        if (globalThis.ui) globalThis.ui.gc = instance;
+        if (globalThis.game?.spycraft2?.gc) globalThis.game.spycraft2.gc.console = instance;
+        return instance;
+      })().catch(error => {
+        upgradePromise = null;
+        throw error;
+      });
+    }
+    return upgradePromise;
   };
 
   class LazyGCConsole extends AbstractSidebarTab {

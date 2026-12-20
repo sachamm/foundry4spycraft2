@@ -135,7 +135,9 @@ test("enrichment retains the editor receiver and reads fresh embedded content", 
   const implementation = {
     content: "first",
     async enrichHTML(html) {
-      return html.includes("@Embed") ? this.content : this.content + html;
+      return html.includes("@Embed") || html.includes("@UUID") || html.includes("[[")
+        ? this.content
+        : this.content + html;
     }
   };
   try {
@@ -143,10 +145,12 @@ test("enrichment retains the editor receiver and reads fresh embedded content", 
     const doc = { uuid: "Actor.a" };
     assert.equal(await enrich(" text", doc), "first text");
     assert.equal(await enrich(" text", doc, { links: false }), "first text");
-    const embed = "@Embed[JournalEntry.a]";
-    assert.equal(await enrich(embed, doc), "first");
-    implementation.content = "second";
-    assert.equal(await enrich(embed, doc), "second");
+    for (const dynamic of ["@Embed[JournalEntry.a]", "@UUID[Actor.a]", "Roll [[1d20]]"]) {
+      implementation.content = "first";
+      assert.equal(await enrich(dynamic, doc), "first", dynamic);
+      implementation.content = "second";
+      assert.equal(await enrich(dynamic, doc), "second", dynamic);
+    }
   } finally {
     globalThis.foundry = prior;
   }

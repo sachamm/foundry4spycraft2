@@ -44,7 +44,7 @@ const missionDerivedSignature = value =>
     qualities: value?.qualities ?? [],
     gearRestrictions: value?.gearRestrictions ?? null
   });
-let lastMissionSignature = missionDerivedSignature(defaultMission());
+let lastMissionSignature = null;
 const refreshMission = value => {
   const next = missionDerivedSignature(value);
   if (next === lastMissionSignature) {
@@ -84,6 +84,11 @@ export function registerGCSettings() {
     onChange
   });
   game.settings.register(SYSTEM, "mission", hidden(defaultMission(), refreshMission));
+  try {
+    lastMissionSignature = missionDerivedSignature(getMission());
+  } catch {
+    lastMissionSignature = null;
+  }
   game.settings.register(SYSTEM, "campaign", hidden({ qualities: [] }));
   // Missions prepared ahead, by id: { name, savedAt, plan }. Loading one replaces the plan of a mission not yet begun.
   game.settings.register(SYSTEM, "missionDrafts", hidden({}, refreshConsole));
