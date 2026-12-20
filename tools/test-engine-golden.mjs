@@ -215,7 +215,7 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
       prerequisites: {
         type: "any",
         of: [
-          { type: "ability", ability: "dex", min: 15 },
+          { type: "ability", key: "dex", min: 15 },
           { type: "feat", name: "Cycle Beta" }
         ]
       }
@@ -234,6 +234,45 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
   assert.equal(cycleSys.featStatus[cycleA.id]?.ok, false, "Cycle Alpha must not self-qualify with Dex 10");
   assert.equal(cycleSys.featStatus[cycleB.id]?.ok, false, "Cycle Beta must not self-qualify through Cycle Alpha");
 
+  // P2-3b: Three-feat cycle bootstrapped by an unmet non-feat prerequisite (C needs Dex 15, A needs B or C, B needs A).
+  const cycle3C = {
+    id: "cycle3featC00001",
+    name: "Cycle3 Gamma",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "ability", key: "dex", min: 15 }
+    }
+  };
+  const cycle3A = {
+    id: "cycle3featA00001",
+    name: "Cycle3 Alpha",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: {
+        type: "any",
+        of: [
+          { type: "feat", name: "Cycle3 Beta" },
+          { type: "feat", name: "Cycle3 Gamma" }
+        ]
+      }
+    }
+  };
+  const cycle3B = {
+    id: "cycle3featB00001",
+    name: "Cycle3 Beta",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "feat", name: "Cycle3 Alpha" }
+    }
+  };
+  const cycle3Sys = computeAgent(structuredClone(baseSystem), [scientist, cycle3C, cycle3A, cycle3B], SPYCRAFT);
+  assert.equal(cycle3Sys.featStatus[cycle3C.id]?.ok, false, "Cycle3 Gamma must fail with Dex 10");
+  assert.equal(cycle3Sys.featStatus[cycle3A.id]?.ok, false, "Cycle3 Alpha must not stay qualified via Cycle3 Beta");
+  assert.equal(cycle3Sys.featStatus[cycle3B.id]?.ok, false, "Cycle3 Beta must not stay qualified via Cycle3 Alpha");
+
   // P2-4: Non-feat prerequisite feedback cycle (Alpha needs Dex 15; Beta needs Alpha and grants abilities.dex +5).
   const fbAlpha = {
     id: "fbalpha000000001",
@@ -241,7 +280,7 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
     type: "feat",
     system: {
       tree: "basic",
-      prerequisites: { type: "ability", ability: "dex", min: 15 }
+      prerequisites: { type: "ability", key: "dex", min: 15 }
     }
   };
   const fbBeta = {

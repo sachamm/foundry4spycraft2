@@ -335,6 +335,44 @@ function hasFeatTreePrereq(node) {
   return false;
 }
 
+function collectReferencedFeatNames(node, out) {
+  if (!node) return;
+  if ((node.type === "feat" || node.type === "featChoice") && node.name) out.add(norm(node.name));
+  if (Array.isArray(node.of)) for (const c of node.of) collectReferencedFeatNames(c, out);
+}
+
+function hasFeatPrereqCycle(feats) {
+  const byName = new Map();
+  for (const f of feats) {
+    const key = norm(ruleName(f));
+    let list = byName.get(key);
+    if (!list) byName.set(key, (list = []));
+    list.push(f);
+  }
+  const deps = new Map();
+  for (const f of feats) {
+    const names = new Set();
+    collectReferencedFeatNames(f.system.prerequisites, names);
+    const edges = [];
+    for (const name of names) {
+      const targets = byName.get(name);
+      if (targets) edges.push(...targets);
+    }
+    deps.set(f.id, edges);
+  }
+  const state = new Map();
+  const visit = f => {
+    const s = state.get(f.id);
+    if (s === 1) return true;
+    if (s === 2) return false;
+    state.set(f.id, 1);
+    for (const next of deps.get(f.id) ?? []) if (visit(next)) return true;
+    state.set(f.id, 2);
+    return false;
+  };
+  return feats.some(visit);
+}
+
 function featPrereqsMetBySeed(node, names, trees, choices, inAny = false) {
   if (!node) return true;
   switch (node.type) {
@@ -395,7 +433,8 @@ function seedInitialActiveFeats(items, legalFeatIds, cfg) {
       f =>
         hasFeatTreePrereq(f.system.prerequisites) ||
         (!seed.has(f.id) && featCanAffectPrereqs(f, cfg) && f.system.prerequisites)
-    )
+    ) ||
+    hasFeatPrereqCycle(feats)
   )
     return seed;
   const candidates = feats.filter(f => {
