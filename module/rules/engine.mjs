@@ -314,6 +314,7 @@ const PREREQ_FEEDBACK_FEATS = new Set([
   "vital points supremacy",
   "wolfpack mastery",
   "wolfpack supremacy",
+  "snake strike",
   "unlocked potential",
   "candidate",
   "training",

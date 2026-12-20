@@ -297,4 +297,21 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
   assert.equal(fbSys.featStatus[fbAlpha.id]?.ok, false, "Feedback Alpha must not qualify with Dex 10");
   assert.equal(fbSys.featStatus[fbBeta.id]?.ok, false, "Feedback Beta must not qualify through Feedback Alpha");
   assert.equal(fbSys.abilities.dex.value, 10, "Inactive Feedback Beta must not leak Dex +5");
+
+  // P2-5: Snake Strike grants implicit sneak-attack dice and must not self-qualify under a sneakAttack prerequisite.
+  const snakeStrike = {
+    id: "snakestrike00001",
+    name: "Snake Strike",
+    type: "feat",
+    system: {
+      tree: "unarmedCombat",
+      prerequisites: { type: "sneakAttack", min: 1 }
+    }
+  };
+  const snakeSys = computeAgent(structuredClone(tempSystem), [soldier, snakeStrike], SPYCRAFT);
+  assert.equal(
+    snakeSys.featStatus[snakeStrike.id]?.ok,
+    false,
+    "Snake Strike must not self-qualify via its own sneak die"
+  );
 });
