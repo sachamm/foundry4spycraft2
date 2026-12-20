@@ -74,13 +74,20 @@ export function loc(strings, ...values) {
   let entry = entries.get(strings);
   if (!entry) {
     const pattern = patternOf(strings);
-    entry = { pattern, key: PREFIX + keyOf(pattern) };
+    const shortKey = keyOf(pattern);
+    entry = { pattern, shortKey, key: PREFIX + shortKey };
     entries.set(strings, entry);
   }
   const i18n = globalThis.game?.i18n;
-  if (i18n?.has?.(entry.key)) {
-    const translated = i18n.localize(entry.key);
-    if (typeof translated === "string" && translated !== entry.key) return fill(translated, values);
+  if (i18n) {
+    const trans = i18n.translations;
+    if (trans && typeof trans === "object") {
+      const translated = trans.SPYCRAFT?.Text?.[entry.shortKey] ?? i18n._fallback?.SPYCRAFT?.Text?.[entry.shortKey];
+      if (typeof translated === "string" && translated !== entry.key) return fill(translated, values);
+    } else if (i18n.has?.(entry.key)) {
+      const translated = i18n.localize(entry.key);
+      if (typeof translated === "string" && translated !== entry.key) return fill(translated, values);
+    }
   }
   // Same result as the untagged template literal.
   let text = strings[0];

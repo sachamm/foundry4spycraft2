@@ -3,7 +3,9 @@ import { FIREARM_CATEGORIES } from "./firearms.mjs";
 
 /** Item lists read in one order everywhere: the sheet, the Play tab, the GC Console's buttons and their keys. */
 const CATEGORY_ORDER = Object.keys(FIREARM_CATEGORIES);
-const compareText = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), undefined, { sensitivity: "base" });
+const CATEGORY_RANK = new Map(CATEGORY_ORDER.map((k, i) => [k, i]));
+const TEXT_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+export const compareText = (a, b) => TEXT_COLLATOR.compare(String(a ?? ""), String(b ?? ""));
 
 /**
  * A weapon's kind as the book's tables split it: the firearm subcategory (assault rifle, holdout pistol and so on)
@@ -13,7 +15,7 @@ export function weaponKind(system = {}) {
   const proficiency = system.proficiency ?? "",
     proficiencyLabel = SPYCRAFT.proficiencies[proficiency]?.label ?? proficiency,
     category = FIREARM_CATEGORIES[system.weaponCategory] ? system.weaponCategory : "",
-    rank = category ? CATEGORY_ORDER.indexOf(category) : CATEGORY_ORDER.length;
+    rank = category ? (CATEGORY_RANK.get(category) ?? CATEGORY_ORDER.length) : CATEGORY_ORDER.length;
   return {
     proficiency,
     proficiencyLabel,

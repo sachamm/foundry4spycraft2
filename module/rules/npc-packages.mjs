@@ -4,6 +4,51 @@ import { validateNpcFeats } from "./npc-feats.mjs";
 import { Refusal } from "../error-notices.mjs";
 
 const clone = value => structuredClone(value);
+const HYDRATED_CACHE = new WeakMap();
+
+/** Expand compact version-2 npc-packages.json into the full runtime shape (idempotent). */
+export function hydrateNpcPackages(raw) {
+  if (!raw || raw.version !== 2) return raw;
+  const cached = HYDRATED_CACHE.get(raw);
+  if (cached) return cached;
+  const { itemDefaults = {}, featDefaults = {}, itemPool = [], stats } = raw;
+  const roles = {};
+  for (const [roleId, role] of Object.entries(raw.roles ?? {})) {
+    roles[roleId] = {
+      name: role.name,
+      packages: role.packages.map(pkg => ({
+        ...pkg,
+        items: pkg.items.map(entry => {
+          if (!Array.isArray(entry)) return entry;
+          const [_id, idx, sortOverride] = entry;
+          const tpl = itemPool[idx];
+          const { _unmanaged, system, flags, effects, folder, sort, ownership, _stats, ...rest } = tpl;
+          const nextFlags = flags ? clone(flags) : {};
+          if (!_unmanaged) (nextFlags.spycraft2 ??= {}).npcPackageManaged = roleId;
+          return {
+            _id,
+            ...rest,
+            system: { ...clone(itemDefaults[tpl.type] ?? {}), ...clone(system ?? {}) },
+            effects: effects ? clone(effects) : [],
+            folder: folder ?? null,
+            sort: sortOverride ?? sort ?? 0,
+            ownership: ownership ? clone(ownership) : { default: 0 },
+            flags: nextFlags,
+            _stats: _stats ? clone(_stats) : stats ? clone(stats) : undefined
+          };
+        })
+      }))
+    };
+  }
+  const featCatalog = (raw.featCatalog ?? []).map(f => ({
+    name: f.name,
+    system: { ...clone(featDefaults), ...clone(f.system ?? {}) },
+    flags: { spycraft2: { ruleName: f.ruleName ?? f.name } }
+  }));
+  const hydrated = { version: 1, roles, featCatalog };
+  HYDRATED_CACHE.set(raw, hydrated);
+  return hydrated;
+}
 const esc = value =>
   String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -61,6 +106,7 @@ function subtract(values, remove, label) {
 
 /** Prepare the entire resulting inventory and profile before a single actor update. */
 export function planNpcPackage(snapshot, data, packageId, { threatLevel = snapshot.system.threatLevel } = {}) {
+  data = hydrateNpcPackages(data);
   const roleId = snapshot.flags?.spycraft2?.npcTemplate,
     role = data.roles[roleId];
   if (!role) fail("This actor is not one of the core NPC templates.");

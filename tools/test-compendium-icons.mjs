@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { buildPacks } from "./lib/pack-docs.mjs";
+import { hydrateNpcPackages } from "../module/rules/npc-packages.mjs";
 import { applyCompendiumIcons, iconPath } from "./lib/compendium-icons.mjs";
 
 const data = JSON.parse(readFileSync(new URL("../src/data/compendium-icons.json", import.meta.url)));
@@ -47,7 +48,7 @@ test("NPC inventories and every optional package inherit icons without replacing
     assert.equal(actor.prototypeToken.texture.src, template.token);
     for (const item of actor.embedded.items) assert.match(item.img, /\/assets\/icons\/[a-z0-9-]+\.webp$/);
   }
-  const packageData = JSON.parse(built.generated["module/data/npc-packages.json"]);
+  const packageData = hydrateNpcPackages(JSON.parse(built.generated["module/data/npc-packages.json"]));
   for (const role of Object.values(packageData.roles))
     for (const variant of role.packages)
       for (const item of variant.items) assert.match(item.img, /\/assets\/icons\/[a-z0-9-]+\.webp$/);

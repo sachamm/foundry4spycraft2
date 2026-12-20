@@ -83,3 +83,74 @@ test("the same input derives the same output twice", () => {
   const doc = pack.docs[0];
   assert.equal(print(derive(doc, 10)), print(derive(doc, 10)));
 });
+
+test("Pass-0 feat seeding never allows featTree self-qualification or temporary choice benefits to qualify permanent feats", () => {
+  const built = buildPacks();
+  const findItem = (packName, name) => {
+    const doc = built.packs[packName].docs.find(d => d.name === name);
+    assert.ok(doc, `missing ${packName} item ${name}`);
+    return { ...structuredClone(doc), id: doc._id };
+  };
+  // P2-1a: Level-4 Scientist owning Daredevil (unmet prereqs) + Driving Instincts (requires 1 Chase feat).
+  const scientist = findItem("classes", "Scientist");
+  const daredevil = findItem("feats", "Daredevil");
+  const drivingInstincts = findItem("feats", "Driving Instincts");
+  const baseSystem = structuredClone(pack.docs[0].system);
+  baseSystem.progression = Array.from({ length: 4 }, () => ({
+    classId: scientist.system.identifier,
+    skills: {},
+    choices: {}
+  }));
+  baseSystem.abilities = {
+    str: { base: 10 },
+    dex: { base: 10 },
+    con: { base: 10 },
+    int: { base: 12 },
+    wis: { base: 10 },
+    cha: { base: 10 }
+  };
+  const chaseSys = computeAgent(structuredClone(baseSystem), [scientist, daredevil, drivingInstincts], SPYCRAFT);
+  assert.equal(chaseSys.featStatus[daredevil.id]?.ok, false, "Daredevil prerequisites are unmet");
+  assert.equal(chaseSys.featStatus[drivingInstincts.id]?.ok, false, "Driving Instincts must not self-qualify");
+
+  // P2-1b: Temporary Baby It (Chase tree) must not cause permanent Driving Instincts to qualify.
+  const babyIt = findItem("feats", "Baby It");
+  babyIt.system.featKind = "temporary";
+  const tempChaseSys = computeAgent(structuredClone(baseSystem), [scientist, babyIt, drivingInstincts], SPYCRAFT);
+  assert.equal(
+    tempChaseSys.featStatus[drivingInstincts.id]?.ok,
+    false,
+    "temporary Chase feat must not qualify permanent Driving Instincts"
+  );
+
+  // P2-2: Temporary blunt Weapon Focus freeing a paid blunt forte pick must not allow permanent Revolver Basics
+  // (requiring handgun proficiency, which is an unpaid 7th pick) to qualify via the freed pick.
+  const soldier = findItem("classes", "Soldier");
+  const weaponFocus = findItem("feats", "Weapon Focus");
+  weaponFocus.system.featKind = "temporary";
+  weaponFocus.system.choice = "blunt";
+  const revolverBasics = findItem("feats", "Revolver Basics");
+  const tempSystem = structuredClone(pack.docs[0].system);
+  tempSystem.progression = [{ classId: soldier.system.identifier, skills: {}, choices: {} }];
+  tempSystem.proficiencies = {
+    unarmed: { proficient: true, forte: false },
+    blunt: { proficient: true, forte: true },
+    exoticBlunt: { proficient: true, forte: false },
+    edged: { proficient: true, forte: false },
+    exoticEdged: { proficient: true, forte: false },
+    explosives: { proficient: true, forte: false },
+    handgun: { proficient: true, forte: false }
+  };
+  const withTemp = computeAgent(structuredClone(tempSystem), [soldier, weaponFocus, revolverBasics], SPYCRAFT);
+  const withoutTemp = computeAgent(structuredClone(tempSystem), [soldier, revolverBasics], SPYCRAFT);
+  assert.equal(
+    withoutTemp.featStatus[revolverBasics.id]?.ok,
+    false,
+    "without temp Weapon Focus, Revolver Basics fails"
+  );
+  assert.equal(
+    withTemp.featStatus[revolverBasics.id]?.ok,
+    false,
+    "temporary Weapon Focus must not qualify permanent Revolver Basics"
+  );
+});

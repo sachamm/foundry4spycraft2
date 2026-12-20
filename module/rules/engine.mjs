@@ -302,6 +302,114 @@ export function computeAgent(sys, givenItems, cfg, options = {}) {
   return settlePrerequisites(state);
 }
 
+const PREREQ_FEEDBACK_TARGETS =
+  /^(?:abilities|prof|focus|base|wealth|lifestyle|sneakAttack|featSlots|skillPoints)\b|^skills\.[^.]+\.(?:maxRanks|classSkill)$/;
+const PREREQ_FEEDBACK_FEATS = new Set([
+  "mark of conflict",
+  "mark of strife",
+  "mark of turmoil",
+  "ambush basics",
+  "ambush supremacy",
+  "dirty fighting supremacy",
+  "vital points supremacy",
+  "wolfpack mastery",
+  "wolfpack supremacy",
+  "unlocked potential",
+  "candidate",
+  "training",
+  "flawless identity",
+  "well-funded",
+  "career agent",
+  "extra gear",
+  "talented",
+  "weapon focus",
+  "gorgeous",
+  "the look",
+  "simply irresistible"
+]);
+
+function hasFeatTreePrereq(node) {
+  if (!node) return false;
+  if (node.type === "featTree") return true;
+  if (Array.isArray(node.of)) return node.of.some(hasFeatTreePrereq);
+  return false;
+}
+
+function featPrereqsMetBySeed(node, names, trees, choices) {
+  if (!node) return true;
+  switch (node.type) {
+    case "all":
+      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, trees, choices));
+    case "any":
+      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, trees, choices));
+    case "feat":
+      return names.has(norm(node.name));
+    case "featChoice":
+      return (
+        names.has(norm(node.name)) &&
+        choices.some(f => norm(ruleName(f)) === norm(node.name) && norm(f.system?.choice) === norm(node.choice))
+      );
+    case "featTree":
+    case "never":
+    case "unknown":
+      return false;
+    default:
+      return true;
+  }
+}
+
+function featCanAffectPrereqs(f, cfg) {
+  const rn = norm(ruleName(f));
+  if (PREREQ_FEEDBACK_FEATS.has(rn)) return true;
+  if (f.system?.choice) return true;
+  const ruleDef = cfg?.tables?.featRules?.[ruleName(f)];
+  if (ruleDef?.choice && /prof|focus|skill|abilit|virtual|slot|lifestyle/i.test(JSON.stringify(ruleDef))) return true;
+  for (const b of f.system.bonuses ?? []) {
+    if (PREREQ_FEEDBACK_TARGETS.test(b?.target ?? "")) return true;
+  }
+  return false;
+}
+
+/**
+ * Topologically seed Pass 0 with legal, cycle-free feats that cannot feed back into non-feat prerequisites.
+ * When any owned feat has a `featTree` prerequisite (which can self-qualify via its own tree count), fall back to
+ * grants-only initialization so the exact least fixed point is preserved for temporary and acquisition-gated feats.
+ */
+function seedInitialActiveFeats(items, legalFeatIds, cfg) {
+  const feats = items.filter(i => i.type === "feat" && legalFeatIds.has(i.id));
+  const seed = new Set();
+  const seedNames = new Set();
+  const seedTrees = {};
+  const seedChoices = [];
+  const addToSeed = f => {
+    seed.add(f.id);
+    seedNames.add(norm(ruleName(f)));
+    if (f.system?.tree) seedTrees[f.system.tree] = (seedTrees[f.system.tree] ?? 0) + 1;
+    seedChoices.push(f);
+  };
+  for (const f of feats) {
+    if (f.system.granted && f.system.featKind !== "temporary") addToSeed(f);
+  }
+  if (feats.some(f => hasFeatTreePrereq(f.system.prerequisites))) return seed;
+  const candidates = feats.filter(f => {
+    if (seed.has(f.id)) return false;
+    if (f.system.featKind === "virtual") return false;
+    return !featCanAffectPrereqs(f, cfg);
+  });
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const f of candidates) {
+      if (seed.has(f.id)) continue;
+      if (featPrereqsMetBySeed(f.system.prerequisites, seedNames, seedTrees, seedChoices)) {
+        addToSeed(f);
+        progressed = true;
+      }
+    }
+  }
+  return seed;
+}
+
 /** Step 1: drop expired items, read conditions and decide which feats may contribute this pass. */
 function startPass(state) {
   const { sys, givenItems, cfg, options } = state;
@@ -408,14 +516,9 @@ function startPass(state) {
     }
     legalFeatIds.add(feat.id);
   }
-  const activeFeatIds = new Set(
-    [
-      ...(options.activeFeatIds ??
-        new Set(
-          items.filter(i => i.type === "feat" && i.system.granted && i.system.featKind !== "temporary").map(i => i.id)
-        ))
-    ].filter(id => legalFeatIds.has(id))
-  );
+  const activeFeatIds = options.activeFeatIds
+    ? new Set([...options.activeFeatIds].filter(id => legalFeatIds.has(id)))
+    : seedInitialActiveFeats(items, legalFeatIds, cfg);
   /** Things still left to pick: { order, tab, text, always?, browse?, skillLevel? } */
   const todo = [];
   if ((sys.featTrades?.purchased ?? 0) !== 0 || (sys.featTrades?.modular ?? 0) !== 0) {
@@ -3135,8 +3238,12 @@ function settlePrerequisites(state) {
   });
   const hasVirtualFeats = featItems.some(f => f.system.featKind === "virtual");
   const hasTempFeats = featItems.some(f => f.system.featKind === "temporary");
+  const virtualCanAffectPrereqs =
+    hasVirtualFeats && featItems.some(f => f.system.featKind === "virtual" && featCanAffectPrereqs(f, cfg));
+  const tempCanAffectPrereqs =
+    hasTempFeats && featItems.some(f => f.system.featKind === "temporary" && featCanAffectPrereqs(f, cfg));
   let classQualificationSystem = options._classQualificationSystem ?? null;
-  if (!classQualificationSystem && hasExpertWithReqs && hasVirtualFeats) {
+  if (!classQualificationSystem && hasExpertWithReqs && (virtualCanAffectPrereqs || tempCanAffectPrereqs)) {
     classQualificationSystem = computeAgent(
       cloneBaseSystem(sys, options._baseClone),
       items.filter(item => item.type !== "feat" || !["temporary", "virtual"].includes(item.system.featKind)),
@@ -3146,7 +3253,7 @@ function settlePrerequisites(state) {
   }
   let permanentSystem = options._permanentSystem ?? null;
   if (!permanentSystem) {
-    permanentSystem = hasTempFeats
+    permanentSystem = tempCanAffectPrereqs
       ? computeAgent(
           cloneBaseSystem(sys, options._baseClone),
           items.filter(item => item.type !== "feat" || item.system.featKind !== "temporary"),

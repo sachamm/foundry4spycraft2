@@ -6,14 +6,15 @@ import {
   npcPackageBands,
   recommendedNpcPackage,
   planNpcPackage,
-  npcPackageStamp
+  npcPackageStamp,
+  hydrateNpcPackages
 } from "../module/rules/npc-packages.mjs";
 import { computeNpcProfile } from "../module/rules/npcs.mjs";
 import { validateNpcFeats } from "../module/rules/npc-feats.mjs";
 import { applyNpcPackage, manageNpcPackages, npcPackagePreview } from "../module/apps/npc-packages.mjs";
 
 const built = buildPacks();
-const data = JSON.parse(built.generated["module/data/npc-packages.json"]);
+const data = hydrateNpcPackages(JSON.parse(built.generated["module/data/npc-packages.json"]));
 const snapshots = built.packs["core-npcs"].docs.map(doc => ({
   ...structuredClone(doc),
   items: structuredClone(doc.embedded.items)

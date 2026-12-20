@@ -384,6 +384,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   _onClose(options) {
     this._stopOpeningInput();
     this._openingInput = null;
+    this._indexCache = null;
     this._sc2ListObserver?.disconnect();
     this._sc2ListObserver = null;
     super._onClose(options);
@@ -524,9 +525,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .flat()
       .map(id => game.packs.get(id))
       .filter(Boolean);
-    const index = (await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))).flatMap(
-      entries => [...entries]
-    );
+    const cacheKey = `${this.itemType}:${packs.map(p => p.collection).join(",")}`;
+    if (!this._indexCache || this._indexCache.key !== cacheKey) {
+      const entries = (await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))).flatMap(
+        list => [...list]
+      );
+      this._indexCache = { key: cacheKey, entries };
+    }
+    const index = this._indexCache.entries;
     const cfg = CONFIG.SPYCRAFT;
     const limit = gearCaliberLimit(this.actor?.system);
     const owned = new Set(this.actor?.items.filter(i => i.type === this.itemType).map(i => i.name.toLowerCase()) ?? []);
@@ -712,23 +718,23 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         hiddenUnqualified++;
         continue;
       }
+      const nameLower = e.name.toLowerCase();
+      const isOwned = owned.has(nameLower);
       rows.push({
         uuid: e.uuid,
         id: e._id,
         name: e.name,
+        _nameLower: nameLower,
         groupLabel,
         sortGroup: sortGroup || groupLabel,
         sortRank,
         extra,
         summary,
-        owned: owned.has(e.name.toLowerCase()),
-        locked:
-          !!slotReason ||
-          ((UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) &&
-            owned.has(e.name.toLowerCase())),
+        owned: isOwned,
+        locked: !!slotReason || ((UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) && isOwned),
         lockedReason: slotReason || game.i18n.localize("SPYCRAFT.Browser.OwnedHint"),
         // What pressing Add does to something already owned: a class gains a level, anything else is added again.
-        ...(owned.has(e.name.toLowerCase())
+        ...(isOwned
           ? {
               addLabel:
                 this.itemType === "class"
@@ -753,7 +759,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // While searching, an item whose name holds the words comes before one that only mentions them in its summary.
     const term = search?.trim().toLowerCase() ?? "";
-    const named = row => (term && !row.name.toLowerCase().includes(term) ? 1 : 0);
+    const named = row => (term && !row._nameLower.includes(term) ? 1 : 0);
     rows.sort(
       (a, b) =>
         (this.itemType === "class" && !term ? Number(b.owned) - Number(a.owned) : 0) ||
@@ -827,8 +833,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         key: `browser:${this.id}:${JSON.stringify(this.filters)}:${context.rows.length}`
       });
     this._stopOpeningInput();
-    // A results-only redraw gets the same button treatment as a full one, so every row has one height.
-    if (options?.parts && !options.parts.includes("filters")) enhanceTooltips(this.element);
+    // A results-only redraw gets the same button treatment as a full one, scoped to the replaced parts only.
+    if (options?.parts && !options.parts.includes("filters")) {
+      for (const partName of options.parts) {
+        const partEl = this.parts?.[partName] ?? this.element.querySelector(`[data-application-part="${partName}"]`);
+        if (partEl) enhanceTooltips(partEl);
+      }
+    }
     const html = this.element;
     // Only the results part is redrawn on a search or a clock change, so keep the future-gear box in step here.
     const future = html.querySelector("[name=showFuture]");
@@ -852,8 +863,6 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       });
 
       this._sc2ListObserver.observe(list);
-      // Rows may reflow inside a fixed-height scrolling list.
-      for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
