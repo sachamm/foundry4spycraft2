@@ -303,7 +303,7 @@ export function computeAgent(sys, givenItems, cfg, options = {}) {
 }
 
 const PREREQ_FEEDBACK_TARGETS =
-  /^(?:abilities|prof|focus|base|wealth|lifestyle|sneakAttack|featSlots|skillPoints)\b|^skills\.[^.]+\.(?:maxRanks|classSkill)$/;
+  /^(?:abilities|prof|forte|focus|base|wealth|lifestyle|sneakAttack|featSlots|skillPoints)\b|^skills\.[^.]+\.(?:maxRanks|classSkill)$/;
 const PREREQ_FEEDBACK_FEATS = new Set([
   "mark of conflict",
   "mark of strife",
@@ -335,13 +335,13 @@ function hasFeatTreePrereq(node) {
   return false;
 }
 
-function featPrereqsMetBySeed(node, names, trees, choices) {
+function featPrereqsMetBySeed(node, names, trees, choices, inAny = false) {
   if (!node) return true;
   switch (node.type) {
     case "all":
-      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, trees, choices));
+      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, trees, choices, inAny));
     case "any":
-      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, trees, choices));
+      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, trees, choices, true));
     case "feat":
       return names.has(norm(node.name));
     case "featChoice":
@@ -354,7 +354,7 @@ function featPrereqsMetBySeed(node, names, trees, choices) {
     case "unknown":
       return false;
     default:
-      return true;
+      return !inAny;
   }
 }
 

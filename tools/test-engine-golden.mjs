@@ -153,4 +153,51 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
     false,
     "temporary Weapon Focus must not qualify permanent Revolver Basics"
   );
+
+  // P2-2b: Temporary custom feat granting forte.blunt directly (no choice) must also not qualify permanent Revolver Basics.
+  const tempForteFeat = {
+    id: "tempfortefeat001",
+    name: "Temporary Blunt Forte",
+    type: "feat",
+    system: {
+      tree: "basic",
+      featKind: "temporary",
+      bonuses: [{ target: "forte.blunt", value: 1 }]
+    }
+  };
+  const withTempForte = computeAgent(structuredClone(tempSystem), [soldier, tempForteFeat, revolverBasics], SPYCRAFT);
+  assert.equal(
+    withTempForte.featStatus[revolverBasics.id]?.ok,
+    false,
+    "temporary forte.* bonus must not qualify permanent Revolver Basics"
+  );
+
+  // P2-3: Circular prerequisites through an `any` node with an unchecked non-feat alternative must not self-qualify.
+  const cycleA = {
+    id: "cyclefeatA000001",
+    name: "Cycle Alpha",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: {
+        type: "any",
+        of: [
+          { type: "ability", ability: "dex", min: 15 },
+          { type: "feat", name: "Cycle Beta" }
+        ]
+      }
+    }
+  };
+  const cycleB = {
+    id: "cyclefeatB000001",
+    name: "Cycle Beta",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "feat", name: "Cycle Alpha" }
+    }
+  };
+  const cycleSys = computeAgent(structuredClone(baseSystem), [scientist, cycleA, cycleB], SPYCRAFT);
+  assert.equal(cycleSys.featStatus[cycleA.id]?.ok, false, "Cycle Alpha must not self-qualify with Dex 10");
+  assert.equal(cycleSys.featStatus[cycleB.id]?.ok, false, "Cycle Beta must not self-qualify through Cycle Alpha");
 });

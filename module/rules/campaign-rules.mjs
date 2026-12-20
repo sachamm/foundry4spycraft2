@@ -109,13 +109,16 @@ export function campaignEffectAliases(effects) {
     if (effects[key] === undefined && effects[old] !== undefined)
       normalized[key] = NUM_CANONICAL_EFFECTS.has(key) ? Number(!!effects[old]) : effects[old];
   }
-  if (effects.fixedVitality && !effects.fixedVitalityByDie) normalized.fixedVitalityByDie = { 8: 2, 10: 3, 12: 4 };
-  if (effects.halveSkillPenalties && effects.skillPenaltyDivisor === undefined) normalized.skillPenaltyDivisor = 2;
-  if (effects.stressMultiplier !== undefined && !effects.stressDamageMultipliers)
-    normalized.stressDamageMultipliers = [effects.stressMultiplier];
-  if (effects.stressMultiplier === 0.5 && effects.stressDamageMinimum === undefined) normalized.stressDamageMinimum = 1;
-  if (effects.fallingDamageMultiplier !== undefined && !effects.fallingDamageDivisor)
-    normalized.fallingDamageDivisor = 1 / effects.fallingDamageMultiplier;
+  if (normalized.fixedVitality && !normalized.fixedVitalityByDie)
+    normalized.fixedVitalityByDie = { 8: 2, 10: 3, 12: 4 };
+  if (normalized.halveSkillPenalties && normalized.skillPenaltyDivisor === undefined)
+    normalized.skillPenaltyDivisor = 2;
+  if (normalized.stressMultiplier !== undefined && !normalized.stressDamageMultipliers)
+    normalized.stressDamageMultipliers = [normalized.stressMultiplier];
+  if (normalized.stressMultiplier === 0.5 && normalized.stressDamageMinimum === undefined)
+    normalized.stressDamageMinimum = 1;
+  if (normalized.fallingDamageMultiplier !== undefined && !normalized.fallingDamageDivisor)
+    normalized.fallingDamageDivisor = 1 / normalized.fallingDamageMultiplier;
   ALIASED_EFFECTS.add(normalized);
   return normalized;
 }

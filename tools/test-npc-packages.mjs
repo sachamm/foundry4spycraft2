@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildPacks } from "./lib/pack-docs.mjs";
+import { compactNpcPackages } from "./lib/npc-packages.mjs";
 import {
   npcPackageBands,
   recommendedNpcPackage,
@@ -237,6 +238,60 @@ test("canceling either dialog leaves inventory and costs untouched", async () =>
   const preview = npcPackagePreview(planNpcPackage(civilian(), data, "veteran"));
   assert.match(preview, /Resulting XP calculation/);
   assert.match(preview, /Replace current template items/);
+});
+
+test("compacting and hydrating NPC packages is strictly lossless", () => {
+  const stats = built.stats ?? { systemId: "spycraft2", systemVersion: "test" };
+  const sampleRoles = {
+    "round-trip-role": {
+      name: "Round-Trip Role",
+      packages: [
+        {
+          id: "fixed",
+          label: "Fixed loadout",
+          profile: structuredClone(data.roles["ordinary-civilian"].packages[0].profile),
+          items: [
+            ...structuredClone(data.roles["ordinary-civilian"].packages[0].items),
+            {
+              _id: "unmanageditem001",
+              name: "Custom Unmanaged Gear",
+              type: "gear",
+              img: "icons/svg/item-bag.svg",
+              system: { quantity: 2, weight: 1.5, caliber: 2, notes: "retained" },
+              effects: [{ _id: "ef1", name: "Bonus" }],
+              folder: "fld1",
+              sort: 250000,
+              ownership: { default: 2 },
+              _stats: { systemId: "spycraft2", systemVersion: "custom" },
+              flags: { spycraft2: { customTag: "keep-me" }, core: { sourceId: "Item.x" } }
+            }
+          ]
+        }
+      ]
+    }
+  };
+  const sampleFeats = [
+    ...structuredClone(data.featCatalog.slice(0, 6)),
+    {
+      name: "Aliased Feat",
+      system: { tree: "basic", repeatable: false, choice: "" },
+      flags: { spycraft2: { ruleName: "Original Rule Name" } }
+    }
+  ];
+  const compacted = compactNpcPackages(sampleRoles, sampleFeats, stats);
+  assert.equal(compacted.version, 2);
+  const hydrated = hydrateNpcPackages(compacted);
+  assert.deepEqual(hydrated.roles, sampleRoles);
+  assert.deepEqual(hydrated.featCatalog, sampleFeats);
+  // Also verify full built catalog round-trips identically through compact -> hydrate.
+  const reCompacted = compactNpcPackages(
+    data.roles,
+    data.featCatalog,
+    JSON.parse(built.generated["module/data/npc-packages.json"]).stats
+  );
+  const reHydrated = hydrateNpcPackages(reCompacted);
+  assert.deepEqual(reHydrated.roles, data.roles);
+  assert.deepEqual(reHydrated.featCatalog, data.featCatalog);
 });
 
 test("the sheet exposes preview and band controls without a TL-change application hook", () => {

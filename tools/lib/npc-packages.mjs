@@ -33,7 +33,7 @@ function stripDefaults(sys, def) {
 }
 
 /** Losslessly compact roles + featCatalog by deduplicating item templates and stripping per-type defaults. */
-function compactNpcPackages(roles, featCatalog, stats) {
+export function compactNpcPackages(roles, featCatalog, stats) {
   const byType = {};
   for (const role of Object.values(roles))
     for (const pkg of role.packages) for (const it of pkg.items) (byType[it.type] ??= []).push(it.system);

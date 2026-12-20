@@ -384,7 +384,6 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   _onClose(options) {
     this._stopOpeningInput();
     this._openingInput = null;
-    this._indexCache = null;
     this._sc2ListObserver?.disconnect();
     this._sc2ListObserver = null;
     super._onClose(options);
@@ -525,14 +524,9 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .flat()
       .map(id => game.packs.get(id))
       .filter(Boolean);
-    const cacheKey = `${this.itemType}:${packs.map(p => p.collection).join(",")}`;
-    if (!this._indexCache || this._indexCache.key !== cacheKey) {
-      const entries = (await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))).flatMap(
-        list => [...list]
-      );
-      this._indexCache = { key: cacheKey, entries };
-    }
-    const index = this._indexCache.entries;
+    const index = (await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))).flatMap(
+      entries => [...entries]
+    );
     const cfg = CONFIG.SPYCRAFT;
     const limit = gearCaliberLimit(this.actor?.system);
     const owned = new Set(this.actor?.items.filter(i => i.type === this.itemType).map(i => i.name.toLowerCase()) ?? []);

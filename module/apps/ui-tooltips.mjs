@@ -473,8 +473,8 @@ export function enhanceActionAccessibility(root) {
 export function enhanceTooltips(root) {
   if (!root?.querySelectorAll) return;
   const isSingleControl = root.matches?.(CONTROL) && !root.querySelector?.(CONTROL);
-  if (!isSingleControl) enhanceActionAccessibility(root);
-  else if (root.dataset?.sc2TipDone === "1" && !root.hasAttribute("title")) return;
+  enhanceActionAccessibility(root);
+  if (isSingleControl && root.dataset?.sc2TipDone === "1" && !root.hasAttribute("title")) return;
   const controls = isSingleControl
     ? [root]
     : [...(root.matches?.(CONTROL) ? [root] : []), ...root.querySelectorAll(CONTROL)];
