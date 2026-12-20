@@ -885,5 +885,7 @@ export function registerPlayView() {
   Hooks.on("updateToken", (token, changes) => {
     if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
   });
-  void loadPlayTemplates();
+  loadPlayTemplates().catch(error =>
+    console.warn("Field Agent's Handbook | Play view templates failed to preload", error)
+  );
 }

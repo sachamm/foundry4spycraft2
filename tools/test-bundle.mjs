@@ -62,7 +62,7 @@ for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Roll", "Actor",
 globalThis.CONFIG.statusEffects = [];
 globalThis.CONFIG.specialStatusEffects = {};
 globalThis.CONFIG.TextEditor = { enrichers: [] };
-globalThis.game.user = { id: "gm1", isGM: process.argv[3] === "gm" };
+globalThis.game.user = { id: "gm1", isGM: process.argv[3] === "gm" || process.argv[3] === "gm-relay" };
 globalThis.game.users = { activeGM: { isSelf: false } };
 globalThis.game.settings = { register: () => {}, get: (_ns, key) => (key === "mission" ? { antagonists: [] } : {}) };
 globalThis.game.actors = [];
@@ -96,14 +96,14 @@ if (process.argv[3] === "gm") {
     lazyUiLoaded = true;
   }
 }
-let feintRelayKnown = false;
+let feintRelayError = "";
 if (process.argv[3] === "gm-relay") {
   globalThis.game.users = { get: id => (id === "p1" ? { id: "p1", isGM: false } : null), activeGM: { isSelf: true } };
   const query = globalThis.CONFIG.queries["spycraft2.relay"];
   const res = await query({ action: "settleFeint", data: {}, userId: "p1" }, { user: { id: "p1" } });
-  feintRelayKnown = !String(res?.error ?? "").includes("does not know this request");
+  feintRelayError = String(res?.error ?? "");
 }
-console.log(JSON.stringify({ calls, registeredSheets, syncMissionApi, classNames, gmChunkLoaded, missionsConsoleName, lazyUiLoaded, feintRelayKnown }));
+console.log(JSON.stringify({ calls, registeredSheets, syncMissionApi, classNames, gmChunkLoaded, missionsConsoleName, lazyUiLoaded, feintRelayError }));
 process.exit(0);
 `;
 
@@ -187,9 +187,9 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
     assert.equal(fromBundleGM.lazyUiLoaded, true);
     // Verify deferred relays (e.g. settleFeint) auto-load on first incoming player query before lazy-ui is opened.
     const fromSourceRelay = probeEntry(probe, join(ROOT, "spycraft2.mjs"), "gm-relay");
-    assert.equal(fromSourceRelay.feintRelayKnown, true);
+    assert.equal(fromSourceRelay.feintRelayError, "The Feint checks are no longer there.");
     const fromBundleRelay = probeEntry(probe, outfile, "gm-relay");
-    assert.equal(fromBundleRelay.feintRelayKnown, true);
+    assert.equal(fromBundleRelay.feintRelayError, "The Feint checks are no longer there.");
     assert.ok(jsFiles.length <= 12, `expected compact chunk graph, got ${jsFiles.length} JS files`);
 
     const css = await bundleCss({ write: false });

@@ -36,24 +36,33 @@ import { setupGCTables } from "../../../gc-table-setup.mjs";
 import { setupSoundtrack } from "../../../soundtrack.mjs";
 
 let initialized = false;
+const completedSteps = new Set();
+
+const INIT_STEPS = [
+  ["missionOps", () => registerMissionOps()],
+  ["summaryReconcile", () => registerSummaryReconcile(onMissionsReconciled)],
+  ["missionOpDialogs", () => registerMissionOpDialogs()],
+  ["campaignView", () => registerCampaignView()],
+  ["seasonOps", () => installSeasonOps()],
+  ["prepView", () => registerPrepView()],
+  ["missionGuide", () => registerMissionGuide()],
+  ["storySceneOps", () => registerStorySceneOps()],
+  ["playView", () => registerPlayView()],
+  ["missionMaps", () => registerMissionMaps()],
+  ["missionMapsDirectory", () => registerMissionMapsDirectory()],
+  ["treatAsFiled", () => registerTreatAsFiled()],
+  ["missionCopyHooks", () => registerMissionCopyHooks()]
+];
 
 /** Idempotently register every GC Console view, mission operation, map hook, and dialog. */
 export function initMissionConsoleModules() {
   if (initialized) return;
+  for (const [name, run] of INIT_STEPS) {
+    if (completedSteps.has(name)) continue;
+    run();
+    completedSteps.add(name);
+  }
   initialized = true;
-  registerMissionOps();
-  registerSummaryReconcile(onMissionsReconciled);
-  registerMissionOpDialogs();
-  registerCampaignView();
-  installSeasonOps();
-  registerPrepView();
-  registerMissionGuide();
-  registerStorySceneOps();
-  registerPlayView();
-  registerMissionMaps();
-  registerMissionMapsDirectory();
-  registerTreatAsFiled();
-  registerMissionCopyHooks();
 }
 
 export {
