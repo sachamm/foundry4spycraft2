@@ -8,7 +8,6 @@
  */
 import { campaignRules } from "./campaign-rules.mjs";
 import { campaignYear } from "./period-money.mjs";
-import { GEAR_YEARS } from "../data/gear-year-index.mjs";
 
 /** The first year an item can be had, from its label, or null when it has no date (always available). */
 export function introductionYear(label) {
@@ -39,18 +38,4 @@ export function historicalCaliber(system, { effects = campaignRules(), year = ca
     return { caliber: Number.isSafeInteger(base) ? base : null, base, gadget: false, available: true };
   if (base >= 5) return { caliber: null, base, gadget: true, available: false };
   return { caliber: base + 1, base, gadget: true, available: true };
-}
-
-/** The year label of a compendium entry with this exact name, of any dated type, or "" when none or when unsure. */
-export function gearYearByName(name, index = GEAR_YEARS.byName) {
-  const key = String(name ?? "")
-    .trim()
-    .toLowerCase();
-  if (!key) return "";
-  const labels = new Set(
-    Object.entries(index)
-      .filter(([typed]) => typed.slice(typed.indexOf("|") + 1).toLowerCase() === key)
-      .map(([, label]) => label)
-  );
-  return labels.size === 1 ? [...labels][0] : "";
 }

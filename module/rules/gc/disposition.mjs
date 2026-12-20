@@ -1,5 +1,5 @@
 /** NPC disposition (pp.457–458, Table 7.14). */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { loc } from "../../i18n.mjs";
 import { campaignSkillDC } from "../campaign-rules.mjs";
 import { Refusal } from "../../error-notices.mjs";
