@@ -161,18 +161,28 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         const delta = Math.trunc(Number(target.dataset.delta) || 0);
         if (!delta) return null;
         try {
-          return await adjustGCDice(delta, delta > 0 ? loc`GC added 1 die` : loc`GC removed 1 die`);
+          const pool = await adjustGCDice(delta, delta > 0 ? loc`GC added 1 die` : loc`GC removed 1 die`);
+          await this.render();
+          return pool;
         } catch (error) {
           return refuse(error.message);
         }
       },
-      shellDiceManage() {
+      async shellDiceManage() {
         const m = getMission();
-        return manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
+        try {
+          const result = await manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
+          await this.render();
+          return result;
+        } catch (error) {
+          return refuse(error.message);
+        }
       },
-      shellSpendDice(event, target) {
+      async shellSpendDice(event, target) {
         if (unavailableNotice(target)) return null;
-        return spendGCDice();
+        const result = await spendGCDice();
+        await this.render();
+        return result;
       },
       async shellAwardDie(event, target) {
         if (unavailableNotice(target)) return null;
@@ -196,6 +206,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         if (!actor?.awardActionDice) return refuse(loc`That agent is no longer available.`);
         try {
           const awarded = await actor.awardActionDice({ count: 1, reason: loc`GC award` });
+          await this.render();
           if (awarded) {
             const text = loc`Awarded 1 action die to ${characterName(actor)} (+1 GC die).`;
             globalThis.ui?.notifications?.info?.(text);
@@ -206,11 +217,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
           return refuse(error.message);
         }
       },
-      shellClockStep(event, target) {
-        return advanceClock(Number(target.dataset.seconds));
+      async shellClockStep(event, target) {
+        const result = await advanceClock(Number(target.dataset.seconds));
+        await this.render();
+        return result;
       },
-      shellClockDate() {
-        return setClockDateDialog();
+      async shellClockDate() {
+        const result = await setClockDateDialog();
+        await this.render();
+        return result;
       },
       shellClockOpen() {
         return openGameClock();

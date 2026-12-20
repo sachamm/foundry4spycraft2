@@ -12,6 +12,7 @@ import { setOrganizationToolsSource } from "../../rules/npc-organization.mjs";
 import { toolsCalibers } from "../../rules/gc/organization.mjs";
 import { missionCatalog } from "../../rules/gc/mission-catalog.mjs";
 import { loc, locKey } from "../../i18n.mjs";
+import { renderGCConsole } from "./console-refresh.mjs";
 
 const SYSTEM = "spycraft2";
 const refreshActors = (filter = null) => {
@@ -30,7 +31,7 @@ const refreshActors = (filter = null) => {
   };
   for (const scene of globalThis.game?.scenes ?? []) for (const token of scene.tokens ?? []) resetToken(token.actor);
   for (const token of globalThis.canvas?.tokens?.placeables ?? []) resetToken(token.actor);
-  globalThis.game?.spycraft2?.gc?.console?.render(false);
+  renderGCConsole();
 };
 const refresh = () => refreshActors();
 
@@ -56,7 +57,7 @@ const refreshMission = value => {
 const refreshOrganizations = () => refreshActors(actor => actor.type === "npc");
 
 /** Scene state and conflicts are shown only in the GC Console; no sheet and no derived number reads them. */
-const refreshConsole = () => globalThis.game?.spycraft2?.gc?.console?.render(false);
+const refreshConsole = () => renderGCConsole();
 
 export function registerGCSettings() {
   game.settings.register(SYSTEM, "ownerApprovals", {

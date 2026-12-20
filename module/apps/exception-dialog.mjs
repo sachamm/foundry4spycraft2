@@ -17,6 +17,7 @@ import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { renderGCConsole } from "./gc/console-refresh.mjs";
 
 const esc = value =>
   String(value ?? "")
@@ -245,7 +246,7 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
       if (ts > maxAt) maxAt = ts;
     }
     await globalThis.game?.settings?.set?.("spycraft2", EXCEPTION_LAST_SEEN_SETTING, maxAt);
-    globalThis.game?.spycraft2?.gc?.console?.render?.(false);
+    renderGCConsole();
   }
 
   const buttons = isGM
@@ -328,7 +329,7 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
           await doc.update(patch);
         }
       }
-      globalThis.game?.spycraft2?.gc?.console?.render?.(false);
+      renderGCConsole();
     }
   }
   return choice;

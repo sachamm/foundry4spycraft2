@@ -1354,3 +1354,61 @@ test("dismissing a row menu by clicking another button runs that button; choosin
   await expect.poll(() => page.evaluate(() => globalThis.__app.busy)).toBe(false);
   expect(await page.evaluate(() => globalThis.__ran)).toEqual(["menuChoice:start", "menuChoice:end"]);
 });
+
+test("clicking top-pane GC dice and clock buttons updates the top pane immediately without switching tabs", async ({
+  page
+}) => {
+  await openShell(page, playing());
+  await page.evaluate(async () => {
+    // Seed an active session pool and a working game clock without any external setting/worldTime hooks.
+    await globalThis.game.settings.set("spycraft2", "usagePeriods", { session: "s1" });
+    await globalThis.game.settings.set("spycraft2", "gcActionDice", { value: 5, session: "s1" });
+    globalThis.game.users = { activeGM: { id: "gm1", isSelf: true } };
+    globalThis.game.user = { id: "gm1", isGM: true };
+    const agent = {
+      id: "agent1",
+      type: "agent",
+      name: "Kestrel",
+      isToken: false,
+      system: {},
+      async awardActionDice() {
+        const current = globalThis.game.settings.get("spycraft2", "gcActionDice") ?? { value: 0, session: "s1" };
+        await globalThis.game.settings.set("spycraft2", "gcActionDice", { ...current, value: current.value + 1 });
+        return true;
+      }
+    };
+    const actors = [agent];
+    actors.get = id => actors.find(a => a.id === id) ?? null;
+    globalThis.game.actors = actors;
+    globalThis.game.time = {
+      worldTime: 0,
+      async advance(seconds) {
+        this.worldTime += seconds;
+        return this.worldTime;
+      }
+    };
+    await globalThis.__app.render();
+  });
+
+  const diceCount = page.locator(".gc-top-widgets .gc-dice-count");
+  const clockTime = page.locator(".gc-top-widgets .gc-clock-time");
+  await expect(diceCount).toHaveText("5");
+  await expect(clockTime).toHaveText("00:00");
+
+  // Stepping GC dice up and down updates the displayed count right away.
+  await page.locator('.gc-top-widgets [data-action="shellDiceStep"][data-delta="1"]').click();
+  await expect(diceCount).toHaveText("6");
+  await page.locator('.gc-top-widgets [data-action="shellDiceStep"][data-delta="-1"]').click();
+  await expect(diceCount).toHaveText("5");
+
+  // Awarding a die from the top-pane menu also updates the GC dice count right away.
+  await page.locator('.gc-top-widgets [data-action="shellAwardDie"]').click();
+  await page.locator('[role="menuitem"][data-menu-id="agent1"]').click();
+  await expect(diceCount).toHaveText("6");
+
+  // Stepping the clock forward updates the displayed time right away.
+  await page.locator('.gc-top-widgets [data-action="shellClockStep"][data-seconds="60"]').click();
+  await expect(clockTime).toHaveText("00:01");
+  await page.locator('.gc-top-widgets [data-action="shellClockStep"][data-seconds="3600"]').click();
+  await expect(clockTime).toHaveText("01:01");
+});

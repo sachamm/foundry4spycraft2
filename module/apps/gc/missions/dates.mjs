@@ -22,6 +22,7 @@
  *  - `installMissionYear()`: the `seasons` setting, the year source and the hooks.
  */
 import { countNoun, loc } from "../../../i18n.mjs";
+import { renderGCConsole } from "../console-refresh.mjs";
 import { campaignYear, setCampaignYearSource } from "../../../rules/period-money.mjs";
 import { readSetting } from "../../../settings.mjs";
 import { clockEpoch, clockYear } from "../../game-clock.mjs";
@@ -473,8 +474,7 @@ const YEAR_SETTINGS = new Set(
  * when it changes. Call once during `init`, after the game clock.
  */
 export function installMissionYear() {
-  const redraw = () => globalThis.game?.spycraft2?.gc?.console?.render?.(false);
-  registerSeasonsSetting(redraw);
+  registerSeasonsSetting(renderGCConsole);
   // A fresh install starts from no year, so its first reading only notes the year.
   forgetYear();
   cachedYear = undefined;

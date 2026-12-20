@@ -31,6 +31,7 @@ import * as conflicts from "./conflicts.mjs";
 import * as organizations from "./organizations.mjs";
 import * as turn from "./console-turn.mjs";
 import { MissionsConsole } from "./missions/console/shell.mjs";
+import { renderGCConsole } from "./console-refresh.mjs";
 import { registerConsoleFact } from "./missions/console/registry.mjs";
 import { combatantName } from "../token-labels.mjs";
 import {
@@ -514,16 +515,7 @@ function holdWhilePressed() {
   document.addEventListener("pointerup", () => (pointerHeld = false), { capture: true });
   document.addEventListener("pointercancel", () => (pointerHeld = false), { capture: true });
 }
-/** Redraw the GC Console (sidebar tab and/or popped-out window), however it was opened. */
-export function renderGCConsole() {
-  const primary = globalThis.ui?.gc ?? null,
-    popout = primary?.popout ?? null,
-    saved = globalThis.game?.spycraft2?.gc?.console ?? null;
-  // `AbstractSidebarTab#render` already redraws `this.popout` when rendered, so avoid redrawing it twice.
-  if (primary?.rendered) primary.render(false);
-  else if (popout?.rendered) popout.render(false);
-  if (saved && saved !== primary && saved !== popout && saved.rendered !== false) saved.render?.(false);
-}
+export { renderGCConsole };
 
 function refreshSoon() {
   if (refreshTimer) return;
