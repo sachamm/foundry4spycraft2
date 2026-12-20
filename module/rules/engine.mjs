@@ -390,10 +390,17 @@ function seedInitialActiveFeats(items, legalFeatIds, cfg) {
   for (const f of feats) {
     if (f.system.granted && f.system.featKind !== "temporary") addToSeed(f);
   }
-  if (feats.some(f => hasFeatTreePrereq(f.system.prerequisites))) return seed;
+  if (
+    feats.some(
+      f =>
+        hasFeatTreePrereq(f.system.prerequisites) ||
+        (!seed.has(f.id) && featCanAffectPrereqs(f, cfg) && f.system.prerequisites)
+    )
+  )
+    return seed;
   const candidates = feats.filter(f => {
     if (seed.has(f.id)) return false;
-    if (f.system.featKind === "virtual") return false;
+    if (f.system.featKind === "virtual" || f.system.featKind === "temporary") return false;
     return !featCanAffectPrereqs(f, cfg);
   });
   let progressed = true;

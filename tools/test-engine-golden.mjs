@@ -200,4 +200,29 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
   const cycleSys = computeAgent(structuredClone(baseSystem), [scientist, cycleA, cycleB], SPYCRAFT);
   assert.equal(cycleSys.featStatus[cycleA.id]?.ok, false, "Cycle Alpha must not self-qualify with Dex 10");
   assert.equal(cycleSys.featStatus[cycleB.id]?.ok, false, "Cycle Beta must not self-qualify through Cycle Alpha");
+
+  // P2-4: Non-feat prerequisite feedback cycle (Alpha needs Dex 15; Beta needs Alpha and grants abilities.dex +5).
+  const fbAlpha = {
+    id: "fbalpha000000001",
+    name: "Feedback Alpha",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "ability", ability: "dex", min: 15 }
+    }
+  };
+  const fbBeta = {
+    id: "fbbeta0000000001",
+    name: "Feedback Beta",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "feat", name: "Feedback Alpha" },
+      bonuses: [{ target: "abilities.dex", value: 5 }]
+    }
+  };
+  const fbSys = computeAgent(structuredClone(baseSystem), [scientist, fbAlpha, fbBeta], SPYCRAFT);
+  assert.equal(fbSys.featStatus[fbAlpha.id]?.ok, false, "Feedback Alpha must not qualify with Dex 10");
+  assert.equal(fbSys.featStatus[fbBeta.id]?.ok, false, "Feedback Beta must not qualify through Feedback Alpha");
+  assert.equal(fbSys.abilities.dex.value, 10, "Inactive Feedback Beta must not leak Dex +5");
 });
