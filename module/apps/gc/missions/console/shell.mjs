@@ -29,7 +29,7 @@ import { getMission, teamActors } from "../../state.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
-import { consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
+import { NO_REDRAW, consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
 import { loadValueButtonPartial } from "./value-button.mjs";
 import { openRowMenu } from "./campaign/row-menu.mjs";
@@ -49,6 +49,41 @@ const FOCUSABLE =
   'summary, a[href], :is(button, input, select, textarea, [tabindex]):not([disabled], [aria-disabled="true"])';
 const FIND_CONTROLS = "button, a[href], input, select, textarea, [data-search-terms]";
 const TOP_HOTBAR_ACTIONS = new Set(["requestCheck", "directedCheck", "addNpcToScene"]);
+/**
+ * Actions that open standalone non-modal dialogs, sheets, journals, or row menus and should not hold
+ * `MissionsConsole.#busy` open while the user leaves them up on screen.
+ */
+const NON_BLOCKING_ACTIONS = new Set([
+  "openGlossary",
+  "combatReference",
+  "openExceptionLog",
+  "securityDevice",
+  "events",
+  "possessions",
+  "npcKnowledge",
+  "prepXPBreakdown",
+  "requestCheck",
+  "openAgent",
+  "openOrganizationNpc",
+  "organizationCard",
+  "storySceneNotes",
+  "openMissionJournal",
+  "openHandout",
+  "afterActionNotes",
+  "openCombatant",
+  "showOpenRoll",
+  "missionMenu",
+  "seasonMenu",
+  "storySceneMenu"
+]);
+
+/** If a top-pane control is marked unavailable (`aria-disabled="true"`), explain why via notice and stop. */
+function unavailableNotice(target) {
+  if (target?.getAttribute?.("aria-disabled") !== "true") return false;
+  const reason = target.dataset?.tooltip || target.getAttribute?.("aria-description");
+  if (reason) globalThis.ui?.notifications?.info?.(reason);
+  return true;
+}
 
 const renderTemplate = (path, data) =>
   (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
@@ -122,6 +157,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         return game.spycraft2?.gc?.open?.({ window: true });
       },
       async shellDiceStep(event, target) {
+        if (unavailableNotice(target)) return null;
         const delta = Math.trunc(Number(target.dataset.delta) || 0);
         if (!delta) return null;
         try {
@@ -134,10 +170,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         const m = getMission();
         return manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
       },
-      shellSpendDice() {
+      shellSpendDice(event, target) {
+        if (unavailableNotice(target)) return null;
         return spendGCDice();
       },
       async shellAwardDie(event, target) {
+        if (unavailableNotice(target)) return null;
         const agents = [...(globalThis.game?.actors ?? [])]
           .filter(
             actor =>
@@ -342,6 +380,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
 
   _onRender(context, options) {
     super._onRender(context, options);
+    // Keep `game.spycraft2.gc.console` populated even when opened from the sidebar tab without `openGCConsole`.
+    if (!this.isPopout && globalThis.game?.spycraft2?.gc && !game.spycraft2.gc.console)
+      game.spycraft2.gc.console = this;
     const root = this.element;
     // A tooltip left up from before the redraw would sit over whatever is drawn in its place.
     globalThis.game?.tooltip?.deactivate?.();
@@ -460,45 +501,57 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     return MissionsConsole.#busy;
   }
 
-  /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */
-  async runAction(handler, event, target, { detached = false } = {}) {
+  /** A registered action runs once at a time (unless non-blocking); a refusal becomes a notice; the console redraws when it settles. */
+  async runAction(handler, event, target, { detached = false, exclusive } = {}) {
     // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
     if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
     if (MissionsConsole.#busy) return false;
-    let result = false;
-    MissionsConsole.#busy = true;
+    const lock = exclusive ?? !NON_BLOCKING_ACTIONS.has(target?.dataset?.action ?? "");
+    let result = false,
+      raw = undefined;
+    if (lock) MissionsConsole.#busy = true;
     // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back. Kept
     // here until the action's own redraw: a redraw in between (a save, the world moving on) would use it up.
     const selector = focusSelector(target),
       pressed = event?.detail === 0 ? selector : null;
-    target?.setAttribute?.("aria-busy", "true");
+    if (lock) target?.setAttribute?.("aria-busy", "true");
     try {
       await flushWrites();
       // A waiting save redraws the console: the action is handed the control as it is drawn now.
-      let stands = true;
+      // Re-check `#busy` for non-blocking actions in case an exclusive action started during `flushWrites()`.
+      let stands = lock || !MissionsConsole.#busy;
       // A tool run by name (a hotbar macro: `detached`) has no drawn control to stand for, so it always runs.
-      if (!detached && target && !target.isConnected && selector) {
+      if (stands && !detached && target && !target.isConnected && selector) {
         const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
         // The redraw took the control away, or switched it off: what was pressed no longer stands.
         stands = !!drawn && !drawn.disabled && drawn.getAttribute("aria-disabled") !== "true";
         if (stands) {
           target = drawn;
-          target.setAttribute("aria-busy", "true");
+          if (lock) target.setAttribute("aria-busy", "true");
         }
       }
-      if (stands) result = (await handler.call(this, event, target, this)) ?? true;
+      if (stands) {
+        raw = await handler.call(this, event, target, this);
+        result = raw === NO_REDRAW ? false : (raw ?? true);
+      }
     } catch (error) {
       refuse(error.message);
     }
-    this.#pressed = pressed;
     // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
+    // A dismissed non-blocking menu (`NO_REDRAW`) changed nothing; skipping its redraw avoids tearing down
+    // the button the user just clicked to dismiss it (and avoids leaving a stale `#pressed` selector behind).
+    // If an exclusive operation is currently in flight, skip the non-blocking redraw; the exclusive one will redraw.
+    const redraw = lock || (raw !== NO_REDRAW && !MissionsConsole.#busy);
+    if (redraw) this.#pressed = pressed;
     try {
-      await this.render();
+      if (redraw) await this.render();
     } catch (error) {
       console.error("spycraft2 | the console could not be redrawn", error);
     } finally {
-      MissionsConsole.#busy = false;
-      target?.removeAttribute?.("aria-busy");
+      if (lock) {
+        MissionsConsole.#busy = false;
+        target?.removeAttribute?.("aria-busy");
+      }
     }
     return result;
   }
