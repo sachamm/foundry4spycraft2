@@ -31,6 +31,9 @@
 
 export const SHELL_VIEWS = ["campaign", "prep", "play", "wrapup"];
 
+/** Returned by a non-blocking menu/dialog action when dismissed with no change, skipping a redundant redraw. */
+export const NO_REDRAW = Symbol("sc2.noRedraw");
+
 const views = new Map(),
   panels = new Map(),
   facts = new Map(),

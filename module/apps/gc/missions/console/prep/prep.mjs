@@ -26,7 +26,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { registerMissionOp } from "../../ops.mjs";
 import { consoleDialog } from "../dialog.mjs";
-import { consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { NO_REDRAW, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { openStoryScene, refreshStorySceneEditors } from "./editor.mjs";
 import { openRowMenu } from "../campaign/row-menu.mjs";
 import { PLAN_OPS, plannedIds } from "./plan.mjs";
@@ -226,7 +226,7 @@ const VIEW = {
       if (row.canMoveTop) items.push({ id: "moveTop", label: loc`Move to top` });
       if (row.canRemove) items.push({ id: "remove", label: loc`Remove`, danger: true });
       const choice = await openRowMenu(target, items, { label: row.menuLabel });
-      if (!choice) return;
+      if (!choice) return NO_REDRAW;
       if (choice === "open") return VIEW.actions.openStoryScene(event, target, app);
       if (choice === "dramatic" || choice === "standard") {
         return runPlanOp("updateStoryScene", { journalId, id, changes: { kind: choice } });

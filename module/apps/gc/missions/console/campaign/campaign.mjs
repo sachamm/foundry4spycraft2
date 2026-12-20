@@ -22,7 +22,7 @@ import { duplicateMission } from "../../copies-world.mjs";
 import { buildMissionExport, missionExportFilename } from "../../export-import.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
-import { consoleAction, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { NO_REDRAW, consoleAction, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { CAMPAIGN_OPS } from "./campaign-ops.mjs";
 import {
   campaignChoices,
@@ -460,6 +460,7 @@ export function registerCampaignView() {
             ? [...details, ...row.menu.filter(item => !["open", "details"].includes(item.id))]
             : row.menu;
         const choice = await openRowMenu(target, items, { label: loc`${row.name}: menu` });
+        if (!choice) return NO_REDRAW;
         const pass = (name, dataset) => {
           const handler = consoleAction(name);
           if (!handler) throw new Refusal(loc`That tool is not in this build yet.`);
@@ -516,6 +517,7 @@ export function registerCampaignView() {
           row = seasonRows(world).find(entry => entry.id === id);
         if (!row) throw new Refusal(loc`That season is no longer in this world.`);
         const choice = await openRowMenu(target, seasonMenu(row), { label: loc`${row.name}: menu` });
+        if (!choice) return NO_REDRAW;
         if (choice === "edit") return openSeasonDialog(id);
         if (choice === "switch") return switchSeason(id);
         if (choice === "delete") return deleteSeason(id);

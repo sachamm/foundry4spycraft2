@@ -29,7 +29,7 @@ import { getMission, teamActors } from "../../state.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
-import { consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
+import { NO_REDRAW, consoleAction, consoleFact, consolePanels, consoleView } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
 import { loadValueButtonPartial } from "./value-button.mjs";
 import { openRowMenu } from "./campaign/row-menu.mjs";
@@ -71,7 +71,6 @@ const NON_BLOCKING_ACTIONS = new Set([
   "recordExposure",
   "spendDice",
   "gcDice",
-  "dramaticOn",
   "startConflict",
   "advanceConflict",
   "manageConflict",
@@ -555,9 +554,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       refuse(error.message);
     }
     // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
-    // A cancelled non-blocking menu/dialog (`raw === null`) changed nothing; skipping its redraw avoids tearing down
-    // the button the user just clicked to dismiss a row menu (and avoids leaving a stale `#pressed` selector behind).
-    const redraw = lock || raw !== null;
+    // A dismissed non-blocking menu (`NO_REDRAW`) changed nothing; skipping its redraw avoids tearing down
+    // the button the user just clicked to dismiss it (and avoids leaving a stale `#pressed` selector behind).
+    const redraw = lock || raw !== NO_REDRAW;
     if (redraw) this.#pressed = pressed;
     try {
       if (redraw) await this.render();
