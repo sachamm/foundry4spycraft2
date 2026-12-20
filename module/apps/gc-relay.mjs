@@ -29,6 +29,21 @@ import { characterName } from "../rules/token-numbers.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
+let relayLoader = null;
+
+/** Register a lazy loader invoked when a relay action is not yet registered at startup. */
+export function setRelayLoader(loader) {
+  relayLoader = typeof loader === "function" ? loader : null;
+}
+
+async function resolveRelayHandler(action) {
+  let handler = actions.get(action);
+  if (!handler && relayLoader) {
+    await relayLoader(action);
+    handler = actions.get(action);
+  }
+  return handler;
+}
 
 /**
  * @param {string} action
@@ -51,15 +66,15 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
   let card = null,
     marked = null;
   try {
-    const handler = actions.get(action),
-      user = sender?.id ? game.users.get(sender.id) : null;
+    const user = sender?.id ? game.users.get(sender.id) : null;
     if (!user || user.id !== userId)
       throw new Refusal(
         loc`The request's player does not match its sender. Send the request again from your own client.`
       );
-    if (!handler || !user) throw new Error(loc`The GC's client does not know this request.`);
     // A GC's own client never relays, so this claim is false.
     if (user.isGM) throw new Error(loc`A relayed request cannot come from a GC.`);
+    const handler = await resolveRelayHandler(action);
+    if (!handler) throw new Error(loc`The GC's client does not know this request.`);
     const question = handler.describe ? await handler.describe(data ?? {}, user) : null;
     const concerns = handler.concerns ? ((await handler.concerns(data ?? {}, user)) ?? []).filter(Boolean) : [];
     if (question && (handler.alwaysAsk || !autoApprove() || concerns.length)) {
@@ -346,7 +361,7 @@ export const gcAvailable = () => game.user?.isGM === true || !!game.users?.activ
  * @returns {Promise<*>} the action's result; throws with the reason when it is refused or cannot be sent
  */
 export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() * 1000 + 10000 } = {}) {
-  const handler = actions.get(action);
+  const handler = await resolveRelayHandler(action);
   if (!handler) throw new Error(loc`The GC's client does not know this request.`);
   if (game.user.isGM) return handler.run(data, game.user);
   const request = {

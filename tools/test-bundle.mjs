@@ -16,36 +16,100 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PROBE = `
 const calls = [];
 const registeredSheets = [];
+let agentSheetClass = null;
 let initCallback = null;
-const stand = name => new Proxy(function () {}, {
-  get: (target, key) => {
-    if (key === "prototype") return target.prototype;
-    if (key === Symbol.toPrimitive) return () => name;
-    if (key === Symbol.iterator) return function* () {};
-    if (key === "registerSheet")
-      return (_a, b, c) => registeredSheets.push((typeof b === "function" ? b.name : c?.name) ?? "");
-    return stand(name);
-  },
-  apply: () => stand(name),
-  construct: () => ({})
-});
+const readyCallbacks = [];
+const stand = (name, seed = {}) => {
+  const fn = function () {};
+  Object.assign(fn, seed);
+  return new Proxy(fn, {
+    get: (target, key) => {
+      if (key === "then") return undefined;
+      if (key === "prototype") return target.prototype;
+      if (key === Symbol.toPrimitive) return () => name;
+      if (key === Symbol.iterator) return function* () {};
+      if (key === "registerSheet")
+        return (_a, b, c) => {
+          const cls = typeof b === "function" ? b : c;
+          const sheetName = cls?.name ?? "";
+          registeredSheets.push(sheetName);
+          if (sheetName === "SpycraftAgentSheet") agentSheetClass = cls;
+        };
+      if (Object.hasOwn(target, key)) return target[key];
+      const child = stand(name + "." + String(key));
+      target[key] = child;
+      return child;
+    },
+    set: (target, key, value) => {
+      target[key] = value;
+      return true;
+    },
+    apply: () => stand(name),
+    construct: () => ({})
+  });
+};
 globalThis.Hooks = {
   on: name => calls.push("on:" + name),
   once: (name, fn) => {
     calls.push("once:" + name);
     if (name === "init") initCallback = fn;
-  }
+    if (name === "ready") readyCallbacks.push(fn);
+  },
+  callAll: () => {}
 };
 for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Roll", "Actor", "Item", "ChatMessage", "Combat", "Combatant", "ActiveEffect", "document", "window", "Handlebars"])
   globalThis[name] = stand(name);
+globalThis.CONFIG.statusEffects = [];
+globalThis.CONFIG.specialStatusEffects = {};
+globalThis.CONFIG.TextEditor = { enrichers: [] };
+globalThis.game.user = { id: "gm1", isGM: process.argv[3] === "gm" };
+globalThis.game.users = { activeGM: { isSelf: false } };
+globalThis.game.settings = { register: () => {}, get: (_ns, key) => (key === "mission" ? { antagonists: [] } : {}) };
+globalThis.game.actors = [];
+globalThis.game.combats = [];
 await import(process.argv[2]);
 if (initCallback) initCallback();
-console.log(JSON.stringify({ calls, registeredSheets }));
+const mission = globalThis.game.spycraft2?.gc?.mission;
+const sampleActor = { uuid: "Actor.npc1", name: "Guard", isToken: false };
+const syncMissionApi = {
+  placedName: mission?.placedName?.(sampleActor),
+  actorKeysUuid: mission?.actorKeys?.(sampleActor)?.uuid,
+  antagonistRowFor: mission?.antagonistRowFor?.(sampleActor),
+  antagonistRecorded: mission?.antagonistRecorded?.(sampleActor)
+};
+const classNames = {
+  SpycraftActor: globalThis.CONFIG.Actor?.documentClass?.name ?? "",
+  SpycraftItem: globalThis.CONFIG.Item?.documentClass?.name ?? "",
+  SpycraftBrowser: globalThis.game.spycraft2?.SpycraftBrowser?.name ?? ""
+};
+let gmChunkLoaded = false;
+let missionsConsoleName = "";
+let lazyUiLoaded = false;
+if (process.argv[3] === "gm") {
+  for (const fn of readyCallbacks) await fn();
+  missionsConsoleName = globalThis.CONFIG.ui?.gc?.name ?? "";
+  gmChunkLoaded = missionsConsoleName === "MissionsConsole";
+  // Exercise the bundled lazy-ui chunk through a deferred sheet action.
+  const openGlossary = agentSheetClass?.DEFAULT_OPTIONS?.actions?.openGlossary;
+  if (typeof openGlossary === "function") {
+    await openGlossary();
+    lazyUiLoaded = true;
+  }
+}
+let feintRelayKnown = false;
+if (process.argv[3] === "gm-relay") {
+  globalThis.game.users = { get: id => (id === "p1" ? { id: "p1", isGM: false } : null), activeGM: { isSelf: true } };
+  const query = globalThis.CONFIG.queries["spycraft2.relay"];
+  const res = await query({ action: "settleFeint", data: {}, userId: "p1" }, { user: { id: "p1" } });
+  feintRelayKnown = !String(res?.error ?? "").includes("does not know this request");
+}
+console.log(JSON.stringify({ calls, registeredSheets, syncMissionApi, classNames, gmChunkLoaded, missionsConsoleName, lazyUiLoaded, feintRelayKnown }));
 process.exit(0);
 `;
 
-function probeEntry(probe, entry) {
-  const run = spawnSync(process.execPath, [probe, pathToFileURL(entry).href], { encoding: "utf8" });
+function probeEntry(probe, entry, mode = "") {
+  const args = mode ? [probe, pathToFileURL(entry).href, mode] : [probe, pathToFileURL(entry).href];
+  const run = spawnSync(process.execPath, args, { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   return JSON.parse(run.stdout.trim().split("\n").at(-1));
 }
@@ -105,6 +169,27 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
         `expected bundled sheet class name ${sheetName}, got ${JSON.stringify(fromBundle.registeredSheets)}`
       );
     }
+    assert.deepEqual(fromBundle.classNames, {
+      SpycraftActor: "SpycraftActor",
+      SpycraftItem: "SpycraftItem",
+      SpycraftBrowser: "SpycraftBrowser"
+    });
+    assert.deepEqual(fromBundle.syncMissionApi, {
+      placedName: "Guard",
+      actorKeysUuid: "Actor.npc1",
+      antagonistRowFor: null,
+      antagonistRecorded: false
+    });
+    // Exercise both bundled lazy chunks (gm-bootstrap on GM ready + lazy-ui on first deferred sheet action).
+    const fromBundleGM = probeEntry(probe, outfile, "gm");
+    assert.equal(fromBundleGM.missionsConsoleName, "MissionsConsole");
+    assert.equal(fromBundleGM.gmChunkLoaded, true);
+    assert.equal(fromBundleGM.lazyUiLoaded, true);
+    // Verify deferred relays (e.g. settleFeint) auto-load on first incoming player query before lazy-ui is opened.
+    const fromSourceRelay = probeEntry(probe, join(ROOT, "spycraft2.mjs"), "gm-relay");
+    assert.equal(fromSourceRelay.feintRelayKnown, true);
+    const fromBundleRelay = probeEntry(probe, outfile, "gm-relay");
+    assert.equal(fromBundleRelay.feintRelayKnown, true);
     assert.ok(jsFiles.length <= 12, `expected compact chunk graph, got ${jsFiles.length} JS files`);
 
     const css = await bundleCss({ write: false });
@@ -113,4 +198,39 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("loadSheetActions clears a failed import so a subsequent retry succeeds", async () => {
+  const probe = `
+const stand = name => new Proxy(function () {}, {
+  get: (target, key) => (key === "prototype" ? target.prototype : key === Symbol.toPrimitive ? () => name : stand(name)),
+  apply: () => stand(name),
+  construct: () => ({})
+});
+for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Hooks", "Roll", "Actor", "Item", "ChatMessage", "Combat", "Combatant", "ActiveEffect", "document", "window", "Handlebars"])
+  globalThis[name] = stand(name);
+const { loadSheetActions } = await import(${JSON.stringify(pathToFileURL(join(ROOT, "module/sheets/actor-sheet.mjs")).href)});
+let attempts = 0;
+const flaky = () => {
+  attempts++;
+  if (attempts === 1) return Promise.reject(new Error("transient chunk failure"));
+  return Promise.resolve({ sheetActions: { recovered: true } });
+};
+let rejected = false;
+try {
+  await loadSheetActions(flaky);
+} catch (error) {
+  rejected = error.message === "transient chunk failure";
+}
+const actions = await loadSheetActions(flaky);
+console.log(JSON.stringify({ attempts, rejected, recovered: actions.recovered }));
+process.exit(0);
+`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout.trim().split("\n").at(-1)), {
+    attempts: 2,
+    rejected: true,
+    recovered: true
+  });
 });

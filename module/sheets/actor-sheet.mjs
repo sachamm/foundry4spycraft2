@@ -260,7 +260,15 @@ const actorMethods = (...names) =>
   );
 
 let lazyUIPromise = null;
-const loadSheetActions = () => (lazyUIPromise ??= import("./lazy-ui.mjs")).then(mod => mod.sheetActions);
+const importLazyUI = () => import("./lazy-ui.mjs");
+export function loadSheetActions(importer = importLazyUI) {
+  return (lazyUIPromise ??= Promise.resolve()
+    .then(() => importer())
+    .catch(error => {
+      lazyUIPromise = null;
+      throw error;
+    })).then(mod => mod.sheetActions);
+}
 const lazySheet = name => actor => loadSheetActions().then(mod => mod[name](actor));
 const takeDropFollowUp = (...args) => loadSheetActions().then(mod => mod.takeDropFollowUp(...args));
 const [

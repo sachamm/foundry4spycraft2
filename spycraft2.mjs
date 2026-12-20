@@ -86,7 +86,13 @@ import {
   missionXP
 } from "./module/apps/gc/state.mjs";
 import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
-import { setMissionWriterLoader } from "./module/apps/gc/antagonist-lookup.mjs";
+import {
+  placedName,
+  actorKeys,
+  antagonistRowFor,
+  antagonistRecorded,
+  setMissionWriterLoader
+} from "./module/apps/gc/antagonist-lookup.mjs";
 import { setGMLoader, setLazyUILoader } from "./module/apps/gc/gm-loader.mjs";
 import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
 import { installLateInitiative } from "./module/apps/gc/late-initiative.mjs";
@@ -118,6 +124,12 @@ const loadLazyUI = () =>
     lazyUIPromise = null;
     throw error;
   }));
+let gmBootstrapPromise = null;
+const loadGM = () =>
+  (gmBootstrapPromise ??= import("./module/apps/gc/missions/gm-bootstrap.mjs").catch(error => {
+    gmBootstrapPromise = null;
+    throw error;
+  }));
 import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
@@ -126,7 +138,7 @@ import { loadRollDialogTemplates } from "./module/rolls/dialog-templates.mjs";
 import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
-import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
+import { installGCRelay, askGC, setRelayLoader } from "./module/apps/gc-relay.mjs";
 import { installSecretBoosts } from "./module/apps/secret-boosts.mjs";
 import { installAutoClose } from "./module/apps/auto-close.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
@@ -223,13 +235,11 @@ Hooks.once("init", () => {
   Hooks.on("deleteToken", token => onView(token) && redrawFor(token.actorId));
   Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
-  let gmBootstrapPromise = null;
-  const loadGM = () =>
-    (gmBootstrapPromise ??= import("./module/apps/gc/missions/gm-bootstrap.mjs").catch(error => {
-      gmBootstrapPromise = null;
-      throw error;
-    }));
   setActorPromptLoader(loadLazyUI);
+  setRelayLoader(async () => {
+    await loadLazyUI();
+    if (game.user?.isGM) await loadGM();
+  });
   const openGCConsole = (...args) => loadGM().then(mod => mod.openGCConsole(...args));
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them
@@ -470,15 +480,21 @@ Hooks.once("init", () => {
     randomPossessionsDialog: (...args) => loadGM().then(mod => mod.gcTables.randomPossessionsDialog(...args)),
     npcKnowledgeDialog: (...args) => loadGM().then(mod => mod.gcTables.npcKnowledgeDialog(...args))
   };
-  const lazyMission = new Proxy(
-    { get: getMission, threatLevel: missionThreatLevel, xp: missionXP },
-    {
-      get(target, prop) {
-        if (prop in target) return target[prop];
-        return (...args) => loadGM().then(mod => mod.gcMission[prop](...args));
-      }
-    }
-  );
+  const lazyMission = {
+    placedName,
+    actorKeys,
+    antagonistRowFor,
+    antagonistRecorded,
+    get: getMission,
+    threatLevel: missionThreatLevel,
+    xp: missionXP,
+    markAntagonistPromoted: (...args) => loadGM().then(mod => mod.gcMission.markAntagonistPromoted(...args)),
+    markAntagonistsFaced: (...args) => loadGM().then(mod => mod.gcMission.markAntagonistsFaced(...args)),
+    recordAntagonist: (...args) => loadGM().then(mod => mod.gcMission.recordAntagonist(...args)),
+    recordInfraction: (...args) => loadGM().then(mod => mod.gcMission.recordInfraction(...args)),
+    applySessionDiceAdjustments: (...args) => loadGM().then(mod => mod.gcMission.applySessionDiceAdjustments(...args)),
+    awardStanding: (...args) => loadGM().then(mod => mod.gcMission.awardStanding(...args))
+  };
   game.spycraft2 = {
     gc: {
       open: openGCConsole,
@@ -638,11 +654,16 @@ Hooks.once("ready", async () => {
   let gm = null;
   if (game.user?.isGM) {
     try {
-      gm = await import("./module/apps/gc/missions/gm-bootstrap.mjs");
+      gm = await loadGM();
       await game.spycraft2ReadyUpgradeGC?.();
       gm.initMissionConsoleModules();
     } catch (error) {
       console.error(loc`Field Agent's Handbook | GC Console modules failed to load`, error);
+      ui.notifications?.error(
+        loc`The Field Agent's Handbook could not load its GM modules. Reload the page before running world setup or mission updates.`,
+        { permanent: true }
+      );
+      if (game.users?.activeGM?.isSelf) return;
     }
   }
   if (game.users?.activeGM?.isSelf && gm) {
