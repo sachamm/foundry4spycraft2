@@ -15,22 +15,6 @@ let cachedEnrichImpl = null;
 
 const DYNAMIC_ENRICH_RE = /\[\[|@\w+\[/;
 
-function hasCustomEnricherMatch(raw) {
-  const custom = globalThis.CONFIG?.TextEditor?.enrichers;
-  if (!Array.isArray(custom) || !custom.length) return false;
-  for (let i = 0; i < custom.length; i++) {
-    const pattern = custom[i]?.pattern;
-    if (pattern instanceof RegExp) {
-      pattern.lastIndex = 0;
-      if (pattern.test(raw)) {
-        pattern.lastIndex = 0;
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 export function enrich(html, doc, options = {}) {
   const raw = html ?? "";
   if (!raw) return Promise.resolve("");
@@ -42,10 +26,12 @@ export function enrich(html, doc, options = {}) {
   }
   const secrets = options.secrets ?? doc?.isOwner === true;
   const relativeTo = options.relativeTo ?? doc ?? undefined;
+  const customEnrichers = globalThis.CONFIG?.TextEditor?.enrichers;
+  const hasCustomEnrichers = Array.isArray(customEnrichers) && customEnrichers.length > 0;
   const canCache =
     !options.rollData &&
+    !hasCustomEnrichers &&
     !DYNAMIC_ENRICH_RE.test(raw) &&
-    !hasCustomEnricherMatch(raw) &&
     Object.keys(options).every(k => k === "secrets" || k === "relativeTo");
   if (canCache) {
     const key = `${relativeTo?.uuid ?? ""}\0${secrets ? 1 : 0}\0${raw}`;

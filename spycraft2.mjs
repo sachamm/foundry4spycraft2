@@ -113,7 +113,11 @@ import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
 import * as vehiclePlay from "./module/apps/vehicle-play.mjs";
 import { SpycraftBrowser } from "./module/apps/browser.mjs";
 let lazyUIPromise = null;
-const loadLazyUI = () => (lazyUIPromise ??= import("./module/sheets/lazy-ui.mjs"));
+const loadLazyUI = () =>
+  (lazyUIPromise ??= import("./module/sheets/lazy-ui.mjs").catch(error => {
+    lazyUIPromise = null;
+    throw error;
+  }));
 import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
@@ -220,7 +224,11 @@ Hooks.once("init", () => {
   Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
   let gmBootstrapPromise = null;
-  const loadGM = () => (gmBootstrapPromise ??= import("./module/apps/gc/missions/gm-bootstrap.mjs"));
+  const loadGM = () =>
+    (gmBootstrapPromise ??= import("./module/apps/gc/missions/gm-bootstrap.mjs").catch(error => {
+      gmBootstrapPromise = null;
+      throw error;
+    }));
   setActorPromptLoader(loadLazyUI);
   const openGCConsole = (...args) => loadGM().then(mod => mod.openGCConsole(...args));
   registerKeybindings({ openConsole: openGCConsole });

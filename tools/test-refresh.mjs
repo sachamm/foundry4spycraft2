@@ -151,6 +151,17 @@ test("enrichment retains the editor receiver and reads fresh embedded content", 
       implementation.content = "second";
       assert.equal(await enrich(dynamic, doc), "second", dynamic);
     }
+    // Custom enrichers (e.g. anchored text-node patterns) bypass the cache completely.
+    const prevConfig = globalThis.CONFIG;
+    try {
+      globalThis.CONFIG = { TextEditor: { enrichers: [{ pattern: /^NPC:\s+(.+)$/g, enricher: () => null }] } };
+      implementation.content = "first";
+      assert.equal(await enrich("<p>NPC: Example</p>", doc), "first<p>NPC: Example</p>");
+      implementation.content = "second";
+      assert.equal(await enrich("<p>NPC: Example</p>", doc), "second<p>NPC: Example</p>");
+    } finally {
+      globalThis.CONFIG = prevConfig;
+    }
   } finally {
     globalThis.foundry = prior;
   }
