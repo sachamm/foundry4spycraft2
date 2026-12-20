@@ -172,6 +172,39 @@ test("Pass-0 feat seeding never allows featTree self-qualification or temporary 
     "temporary forte.* bonus must not qualify permanent Revolver Basics"
   );
 
+  // P2-2c: Temporary discountedSkillRanks must not qualify a permanent feat requiring cross-class skill ranks.
+  const discountSystem = structuredClone(tempSystem);
+  discountSystem.progression = [{ classId: soldier.system.identifier, skills: { science: 2 }, choices: {} }];
+  const tempDiscountFeat = {
+    id: "tempdiscount0001",
+    name: "Temporary Cross-Class Discount",
+    type: "feat",
+    system: {
+      tree: "basic",
+      featKind: "temporary",
+      bonuses: [{ target: "discountedSkillRanks", value: 3 }]
+    }
+  };
+  const needsScience2 = {
+    id: "needsscience0001",
+    name: "Science Specialist",
+    type: "feat",
+    system: {
+      tree: "basic",
+      prerequisites: { type: "skill", key: "science", min: 2 }
+    }
+  };
+  const withDiscount = computeAgent(
+    structuredClone(discountSystem),
+    [soldier, tempDiscountFeat, needsScience2],
+    SPYCRAFT
+  );
+  assert.equal(
+    withDiscount.featStatus[needsScience2.id]?.ok,
+    false,
+    "temporary discountedSkillRanks must not qualify permanent skill-rank feat"
+  );
+
   // P2-3: Circular prerequisites through an `any` node with an unchecked non-feat alternative must not self-qualify.
   const cycleA = {
     id: "cyclefeatA000001",

@@ -303,7 +303,7 @@ export function computeAgent(sys, givenItems, cfg, options = {}) {
 }
 
 const PREREQ_FEEDBACK_TARGETS =
-  /^(?:abilities|prof|forte|focus|base|wealth|lifestyle|sneakAttack|featSlots|skillPoints)\b|^skills\.[^.]+\.(?:maxRanks|classSkill)$/;
+  /^(?:abilities|prof|forte|focus|base|baseDefense|wealth|lifestyle|sneakAttack|featSlots|skillPoints|discountedSkillRanks|classSkillPicks)\b|^skills\.[^.]+\.(?:maxRanks|classSkill)$/;
 const PREREQ_FEEDBACK_FEATS = new Set([
   "mark of conflict",
   "mark of strife",
@@ -3245,12 +3245,8 @@ function settlePrerequisites(state) {
   });
   const hasVirtualFeats = featItems.some(f => f.system.featKind === "virtual");
   const hasTempFeats = featItems.some(f => f.system.featKind === "temporary");
-  const virtualCanAffectPrereqs =
-    hasVirtualFeats && featItems.some(f => f.system.featKind === "virtual" && featCanAffectPrereqs(f, cfg));
-  const tempCanAffectPrereqs =
-    hasTempFeats && featItems.some(f => f.system.featKind === "temporary" && featCanAffectPrereqs(f, cfg));
   let classQualificationSystem = options._classQualificationSystem ?? null;
-  if (!classQualificationSystem && hasExpertWithReqs && (virtualCanAffectPrereqs || tempCanAffectPrereqs)) {
+  if (!classQualificationSystem && hasExpertWithReqs && (hasVirtualFeats || hasTempFeats)) {
     classQualificationSystem = computeAgent(
       cloneBaseSystem(sys, options._baseClone),
       items.filter(item => item.type !== "feat" || !["temporary", "virtual"].includes(item.system.featKind)),
@@ -3260,7 +3256,7 @@ function settlePrerequisites(state) {
   }
   let permanentSystem = options._permanentSystem ?? null;
   if (!permanentSystem) {
-    permanentSystem = tempCanAffectPrereqs
+    permanentSystem = hasTempFeats
       ? computeAgent(
           cloneBaseSystem(sys, options._baseClone),
           items.filter(item => item.type !== "feat" || item.system.featKind !== "temporary"),
