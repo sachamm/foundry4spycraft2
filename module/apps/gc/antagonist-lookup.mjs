@@ -47,7 +47,7 @@ export function setMissionWriterLoader(loader) {
 
 async function getWriters() {
   if (writers) return writers;
-  if (writerLoader) {
+  if (writerLoader && globalThis.game?.user?.isGM) {
     writers = await writerLoader();
     return writers;
   }

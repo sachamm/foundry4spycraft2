@@ -130,6 +130,12 @@ const loadGM = () =>
     gmBootstrapPromise = null;
     throw error;
   }));
+const loadGMReady = async () => {
+  const mod = await loadGM();
+  await game.spycraft2ReadyUpgradeGC?.();
+  mod.initMissionConsoleModules();
+  return mod;
+};
 import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
@@ -240,7 +246,7 @@ Hooks.once("init", () => {
     await loadLazyUI();
     if (game.user?.isGM) await loadGM();
   });
-  const openGCConsole = (...args) => loadGM().then(mod => mod.openGCConsole(...args));
+  const openGCConsole = (...args) => loadGMReady().then(mod => mod.openGCConsole(...args));
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them
   // (defeated, invisible and the like) or when they share an id with one of ours, whose icon is then reused.
@@ -498,7 +504,7 @@ Hooks.once("init", () => {
   game.spycraft2 = {
     gc: {
       open: openGCConsole,
-      run: (...args) => loadGM().then(mod => mod.runConsoleTool(...args)),
+      run: (...args) => loadGMReady().then(mod => mod.runConsoleTool(...args)),
       console: null,
       mission: lazyMission,
       missions: missionReaders,
@@ -654,9 +660,7 @@ Hooks.once("ready", async () => {
   let gm = null;
   if (game.user?.isGM) {
     try {
-      gm = await loadGM();
-      await game.spycraft2ReadyUpgradeGC?.();
-      gm.initMissionConsoleModules();
+      gm = await loadGMReady();
     } catch (error) {
       console.error(loc`Field Agent's Handbook | GC Console modules failed to load`, error);
       ui.notifications?.error(

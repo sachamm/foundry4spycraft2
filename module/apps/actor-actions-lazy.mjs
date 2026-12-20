@@ -6,7 +6,7 @@
 import { SpycraftActor } from "../documents/actor.mjs";
 import { loadLazyUI } from "./gc/gm-loader.mjs";
 
-const LAZY_ACTION_NAMES = [
+export const LAZY_ACTION_NAMES = [
   "prepareAnalysisTaskPressure",
   "applyAnalysisTaskPressureStress",
   "useMark",

@@ -234,3 +234,23 @@ process.exit(0);
     recovered: true
   });
 });
+
+test("LAZY_ACTION_NAMES stays in exact parity with ACTOR_ACTIONS", async () => {
+  const probe = `
+const stand = name => new Proxy(function () {}, {
+  get: (target, key) => (key === "then" ? undefined : key === "prototype" ? target.prototype : key === Symbol.toPrimitive ? () => name : stand(name)),
+  apply: () => stand(name),
+  construct: () => ({})
+});
+for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Hooks", "Roll", "Actor", "Item", "ChatMessage", "Combat", "Combatant", "ActiveEffect", "document", "window", "Handlebars"])
+  globalThis[name] = stand(name);
+const { LAZY_ACTION_NAMES } = await import(${JSON.stringify(pathToFileURL(join(ROOT, "module/apps/actor-actions-lazy.mjs")).href)});
+const { ACTOR_ACTIONS } = await import(${JSON.stringify(pathToFileURL(join(ROOT, "module/apps/actor-actions.mjs")).href)});
+console.log(JSON.stringify({ lazy: [...LAZY_ACTION_NAMES].sort(), actual: Object.keys(ACTOR_ACTIONS).sort() }));
+process.exit(0);
+`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  const { lazy, actual } = JSON.parse(run.stdout.trim().split("\n").at(-1));
+  assert.deepEqual(lazy, actual);
+});

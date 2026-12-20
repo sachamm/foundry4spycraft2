@@ -31,15 +31,18 @@ const inlineNonLazyDynamicImports = {
       if (!code.includes("import(")) return null;
       const imports = new Map();
       let idx = 0;
-      const replaced = code.replace(/\bimport\(\s*(["'])(\.{1,2}\/[^"']+)\1\s*\)/g, (match, _quote, spec) => {
-        if (LAZY_CHUNK_RE.test(spec)) return match;
-        let id = imports.get(spec);
-        if (!id) {
-          id = `__sc2_dyn_${idx++}`;
-          imports.set(spec, id);
+      const replaced = code.replace(
+        /\/\*[\s\S]*?\*\/|(?:^|[^\S\r\n])\/\/[^\n]*|\bimport\(\s*(["'])(\.{1,2}\/[^"']+)\1\s*\)/gm,
+        (match, _quote, spec) => {
+          if (!spec || LAZY_CHUNK_RE.test(spec)) return match;
+          let id = imports.get(spec);
+          if (!id) {
+            id = `__sc2_dyn_${idx++}`;
+            imports.set(spec, id);
+          }
+          return `Promise.resolve(${id})`;
         }
-        return `Promise.resolve(${id})`;
-      });
+      );
       if (!imports.size) return null;
       const header =
         [...imports.entries()].map(([spec, id]) => `import * as ${id} from ${JSON.stringify(spec)};`).join("\n") + "\n";
@@ -94,7 +97,14 @@ export async function bundleCss({
 } = {}) {
   const manifest = JSON.parse(readFileSync(join(ROOT, "system.json"), "utf8"));
   const combined = (manifest.styles ?? [])
-    .map(rel => readFileSync(join(ROOT, rel), "utf8").replace(/@import[^;]+;/g, ""))
+    .map(rel => {
+      if (!/^styles\/[^/]+\.css$/.test(rel))
+        throw new Error(`bundleCss expects direct styles/*.css paths to keep relative url() valid: ${rel}`);
+      const css = readFileSync(join(ROOT, rel), "utf8");
+      if (/@import\b/i.test(css))
+        throw new Error(`Unexpected @import directive in ${rel}; list stylesheets in system.json instead.`);
+      return css;
+    })
     .join("\n");
   const { code, warnings } = await transform(combined, { loader: "css", minify, legalComments: "none" });
   const cssBanner =
