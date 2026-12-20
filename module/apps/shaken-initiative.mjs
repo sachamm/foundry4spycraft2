@@ -2,7 +2,7 @@ import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { renderOpenSheet } from "../services/refresh.mjs";
-import { worldMigrating } from "../migrations/index.mjs";
+import { worldMigrating } from "../migrations/state.mjs";
 import { primaryWriterFor, writerQueue } from "../writers.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { preferredInitiativeRoll } from "./initiative-choice.mjs";

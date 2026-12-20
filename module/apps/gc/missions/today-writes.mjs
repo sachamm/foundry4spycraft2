@@ -12,6 +12,7 @@
  */
 import { loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
+import { registerTodayWrite } from "../gm-loader.mjs";
 
 export async function todayWrite(name, args = {}) {
   // Loaded here: the write path needs Foundry to load, and the callers are also read by Node tests.
@@ -20,3 +21,5 @@ export async function todayWrite(name, args = {}) {
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
   return result.result ?? null;
 }
+
+registerTodayWrite(todayWrite);

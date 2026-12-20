@@ -1,3 +1,5 @@
+import { setWorldMigrating } from "./state.mjs";
+export { worldMigrating } from "./state.mjs";
 import { HOLDS_LOCK_QUERY } from "../services/transactions.mjs";
 import { isResourceLock, RESOURCE_LOCK_ID } from "../rules/resource-locks.mjs";
 import { paymentIdValid } from "../rules/action-die-payments.mjs";
@@ -309,9 +311,7 @@ export function documentUpdate(kind, source, parentSource, migrations, context =
   return Object.keys(combined).length ? combined : null;
 }
 
-let migrating = false;
-/** True while this client is writing a migration, so reconcilers can wait for it to finish instead of reacting. */
-export const worldMigrating = () => migrating;
+// worldMigrating lives in ./state.mjs so reconcilers do not pull migrations into startup.
 
 /**
  * Bring a world's actors and items up to the current schema version.
@@ -392,7 +392,7 @@ export async function migrateWorld(world, { migrations = MIGRATIONS, to = SCHEMA
       total = actors.length + worldItems.length + tokens.length;
     let done = 0;
     const step = () => world.progress?.(++done, total);
-    migrating = true;
+    setWorldMigrating(true);
     try {
       for (const actor of actors) {
         await migrate("actor", actor, null);
@@ -420,7 +420,7 @@ export async function migrateWorld(world, { migrations = MIGRATIONS, to = SCHEMA
           );
         }
     } finally {
-      migrating = false;
+      setWorldMigrating(false);
     }
   }
   // A run with failures keeps the old version, so the same migrations are tried again next time.
@@ -466,11 +466,6 @@ export async function worldCompendiumDocuments(packs) {
     }
   }
   return { actors, items, skipped };
-}
-
-/** Register the version setting. Call during `init`. */
-export function registerMigrationSettings() {
-  game.settings.register("spycraft2", "schemaVersion", { scope: "world", config: false, type: Number, default: 0 });
 }
 
 /**

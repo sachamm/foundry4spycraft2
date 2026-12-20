@@ -28,8 +28,11 @@ import {
   reviewFavoredGearSession,
   allocateMissionReserves,
   rollGearAcquisition,
-  claimGearAcquisition
+  claimGearAcquisition,
+  finishGearAcquisition,
+  settleFavoredGearSession
 } from "./gear-acquisition.mjs";
+export { finishGearAcquisition, settleFavoredGearSession };
 import { useMark, discloseMark, correctMark } from "./mark.mjs";
 import { manageMeleeTradeoff } from "./melee-tradeoff-outcomes.mjs";
 import { reviewReserveTransaction } from "./reserve-review.mjs";
@@ -41,7 +44,7 @@ import { useToolShed } from "./tool-shed.mjs";
 import { reviewCareerVitality } from "./vitality.mjs";
 import { useWellFunded } from "./well-funded.mjs";
 
-const ACTIONS = {
+export const ACTOR_ACTIONS = {
   prepareAnalysisTaskPressure(id, message, options = {}) {
     return prepareAnalysisTaskPressure(this, id, message, options);
   },
@@ -167,10 +170,10 @@ const ACTIONS = {
   }
 };
 
-/** Add the methods to an Actor class; a method the class already has is left alone. */
+/** Add the methods to an Actor class; a non-lazy method the class already has is left alone. */
 export function installActorActions(ActorClass) {
-  for (const [name, method] of Object.entries(ACTIONS))
-    if (!(name in ActorClass.prototype))
+  for (const [name, method] of Object.entries(ACTOR_ACTIONS))
+    if (!(name in ActorClass.prototype) || ActorClass.prototype[name]?._sc2Lazy)
       Object.defineProperty(ActorClass.prototype, name, { value: method, writable: true, configurable: true });
 }
 

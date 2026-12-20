@@ -8,21 +8,6 @@ const SAMPLES = "sampleActorSetup";
 const FOLDERS = ["Masterminds", "Henchmen", "Minions", "Sample PCs"];
 let pending;
 
-export function registerActorFolderSetup() {
-  game.settings.register(SYSTEM, SETTING, {
-    scope: "world",
-    config: false,
-    type: Boolean,
-    default: false
-  });
-  game.settings.register(SYSTEM, SAMPLES, {
-    scope: "world",
-    config: false,
-    type: Object,
-    default: {}
-  });
-}
-
 /** The leading GM seeds each world once; receipts preserve later edits, moves and deletions. */
 export async function setupActorFolders() {
   if (!isLeadGM()) return;

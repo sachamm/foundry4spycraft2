@@ -28,7 +28,7 @@ import { skillPenaltyValue, skillPenaltyEntries, skillPenaltyNotes } from "../..
 import { shakenSkillPenalty } from "../../rules/shaken.mjs";
 import { dispositionSkillContext, dispositionTargetContent } from "../target-skill-effects.mjs";
 import { dispositionSkillPlan } from "../../rules/disposition-skills.mjs";
-import { GC_DATA } from "../../rules/gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../../rules/gc-core-tables.mjs";
 import { sceneEpoch, getMission, teamActors } from "./state.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { readSetting } from "../../settings.mjs";

@@ -5,7 +5,7 @@
  * check follows every preparation, because a maximum can move without the agent itself changing: an item or effect,
  * a combat round ending a rage, or a teammate's Improved Fortune.
  */
-import { worldMigrating } from "../migrations/index.mjs";
+import { worldMigrating } from "../migrations/state.mjs";
 import { primaryWriterFor, writerQueue } from "../writers.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { poolMaxPlan, poolRules, POOL_MAX_FLAG } from "../rules/pool-max.mjs";

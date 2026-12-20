@@ -10,7 +10,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
-import { bundle } from "../bundle.mjs";
+import { bundle, bundleCss } from "../bundle.mjs";
 import {
   CHROMIUM_LAUNCH_ARGS,
   DEFAULT_VIEWPORT,
@@ -204,6 +204,16 @@ export async function stageSystem({ repoRoot, dataDir, mode = "dev" }) {
     cpSync(join(repoRoot, "module"), join(sysDir, "module"), { recursive: true });
   } else {
     await bundle({ write: true, outfile: join(sysDir, "spycraft2.mjs") });
+    await bundleCss({ write: true, outfile: join(sysDir, "styles", "spycraft2.bundle.css") });
+    const npcPackagesSrc = join(repoRoot, "module", "data", "npc-packages.json");
+    if (existsSync(npcPackagesSrc)) {
+      mkdirSync(join(sysDir, "module", "data"), { recursive: true });
+      cpSync(npcPackagesSrc, join(sysDir, "module", "data", "npc-packages.json"));
+    }
+    const manifestPath = join(sysDir, "system.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.styles = ["styles/spycraft2.bundle.css"];
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   }
   return sysDir;
 }
