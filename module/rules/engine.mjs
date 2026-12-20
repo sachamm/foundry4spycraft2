@@ -374,13 +374,13 @@ function hasFeatPrereqCycle(feats) {
   return feats.some(visit);
 }
 
-function featPrereqsMetBySeed(node, names, trees, choices, inAny = false) {
+function featPrereqsMetBySeed(node, names, choices, inAny = false) {
   if (!node) return true;
   switch (node.type) {
     case "all":
-      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, trees, choices, inAny));
+      return Array.isArray(node.of) && node.of.every(c => featPrereqsMetBySeed(c, names, choices, inAny));
     case "any":
-      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, trees, choices, true));
+      return Array.isArray(node.of) && node.of.some(c => featPrereqsMetBySeed(c, names, choices, true));
     case "feat":
       return names.has(norm(node.name));
     case "featChoice":
@@ -418,12 +418,10 @@ function seedInitialActiveFeats(items, legalFeatIds, cfg) {
   const feats = items.filter(i => i.type === "feat" && legalFeatIds.has(i.id));
   const seed = new Set();
   const seedNames = new Set();
-  const seedTrees = {};
   const seedChoices = [];
   const addToSeed = f => {
     seed.add(f.id);
     seedNames.add(norm(ruleName(f)));
-    if (f.system?.tree) seedTrees[f.system.tree] = (seedTrees[f.system.tree] ?? 0) + 1;
     seedChoices.push(f);
   };
   for (const f of feats) {
@@ -448,7 +446,7 @@ function seedInitialActiveFeats(items, legalFeatIds, cfg) {
     progressed = false;
     for (const f of candidates) {
       if (seed.has(f.id)) continue;
-      if (featPrereqsMetBySeed(f.system.prerequisites, seedNames, seedTrees, seedChoices)) {
+      if (featPrereqsMetBySeed(f.system.prerequisites, seedNames, seedChoices)) {
         addToSeed(f);
         progressed = true;
       }

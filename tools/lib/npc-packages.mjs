@@ -7,6 +7,7 @@ function mostCommonDefaults(records) {
   const present = {};
   for (const sys of records) {
     for (const [k, v] of Object.entries(sys ?? {})) {
+      if (v === undefined) continue;
       present[k] = (present[k] ?? 0) + 1;
       const s = JSON.stringify(v);
       (counts[k] ??= new Map()).set(s, (counts[k].get(s) ?? 0) + 1);
@@ -52,7 +53,10 @@ export function compactNpcPackages(roles, featCatalog, stats) {
           const { _id, system, effects, folder, sort, ownership, _stats, flags, ...rest } = it;
           const cleanFlags = structuredClone(flags ?? {});
           const managed = cleanFlags.spycraft2?.npcPackageManaged;
-          if (managed === roleId) delete cleanFlags.spycraft2.npcPackageManaged;
+          if (managed === roleId) {
+            delete cleanFlags.spycraft2.npcPackageManaged;
+            if (!Object.keys(cleanFlags.spycraft2).length) delete cleanFlags.spycraft2;
+          }
           const body = {
             ...rest,
             system: stripDefaults(system, itemDefaults[it.type]),

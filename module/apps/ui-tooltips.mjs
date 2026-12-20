@@ -404,7 +404,10 @@ export function enhanceActionAccessibility(root) {
       }
     }
   };
-  const isSingleControl = root !== scope && root.matches?.("button, input, select, textarea, a, img");
+  const isSingleControl =
+    root !== scope &&
+    root.matches?.("button, input, select, textarea, a, img") &&
+    !root.matches?.('[data-tab], [data-action="tab"], [role="tab"]');
   if (!isSingleControl || scope.dataset?.sc2TabsSynced !== "1") {
     syncTabs();
     if (scope.dataset) scope.dataset.sc2TabsSynced = "1";
@@ -455,10 +458,8 @@ export function enhanceActionAccessibility(root) {
         event.stopPropagation();
         tabs[next].click();
         tabs[next].focus();
-        if (root === scope || scope.dataset?.sc2TabsSynced !== "1") {
-          syncTabs();
-          if (scope.dataset) scope.dataset.sc2TabsSynced = "1";
-        }
+        syncTabs();
+        if (scope.dataset) scope.dataset.sc2TabsSynced = "1";
         return;
       }
     }

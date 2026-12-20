@@ -50,10 +50,10 @@ const escape = text => String(text ?? "").replace(/[&<>"']/g, c => ESCAPE_MAP[c]
  */
 export function ruleTip({ kind, summary, picks = [], pages = [] }) {
   const hasPicks = picks.length > 0;
+  const reference = pageReference(pages);
   let cacheKey = "";
   if (!hasPicks) {
-    const pagesKey = Array.isArray(pages) ? (pages.length ? pages.join(",") : "") : String(pages ?? "");
-    cacheKey = `${kind ?? ""}\0${pagesKey}\0${summary ?? ""}`;
+    cacheKey = `${kind ?? ""}\0${reference}\0${summary ?? ""}`;
     const hit = TIP_CACHE.get(cacheKey);
     if (hit !== undefined) return hit;
   }
@@ -67,7 +67,6 @@ export function ruleTip({ kind, summary, picks = [], pages = [] }) {
     return null;
   }
   const lead = kind && body ? `${kind}: ${body}` : kind || body;
-  const reference = pageReference(pages);
   let text = lead;
   let html = `<strong>${escape(kind)}</strong>${body ? ` ${escape(body)}` : ""}`;
   for (let i = 0; i < rows.length; i++) {
@@ -79,7 +78,7 @@ export function ruleTip({ kind, summary, picks = [], pages = [] }) {
     text += ` · ${reference}`;
     html += `<br>${escape(reference)}`;
   }
-  const tip = { text, html };
+  const tip = Object.freeze({ text, html });
   if (!hasPicks) {
     if (TIP_CACHE.size >= MAX_TIP_CACHE) TIP_CACHE.clear();
     TIP_CACHE.set(cacheKey, tip);

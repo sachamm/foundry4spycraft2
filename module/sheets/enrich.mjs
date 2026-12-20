@@ -39,9 +39,9 @@ export function enrich(html, doc, options = {}) {
     if (hit !== undefined) return Promise.resolve(hit);
     return Promise.resolve(
       impl.call(foundry.applications.ux.TextEditor.implementation, raw, {
+        ...options,
         secrets,
-        relativeTo,
-        ...options
+        relativeTo
       })
     ).then(result => {
       if (ENRICH_CACHE.size >= MAX_CACHE_ENTRIES) ENRICH_CACHE.clear();
@@ -50,8 +50,8 @@ export function enrich(html, doc, options = {}) {
     });
   }
   return impl.call(foundry.applications.ux.TextEditor.implementation, raw, {
+    ...options,
     secrets,
-    relativeTo,
-    ...options
+    relativeTo
   });
 }

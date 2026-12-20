@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  enhanceActionAccessibility,
   enhanceTooltips,
   renderedParts,
   tooltipText,
@@ -165,4 +166,61 @@ test("enhanceTooltips refreshes an already-enhanced control updated in place", (
   attrs.set("name", "system.shotsLoaded");
   enhanceTooltips(root);
   assert.equal(attrs.get("data-tooltip"), "Loaded ammo");
+});
+
+test("keyboard tab navigation syncs tab ARIA even when bound from a child root", () => {
+  const makeTab = (tabName, active) => {
+    const attrs = new Map([["role", "tab"]]);
+    const classes = new Set(active ? ["active"] : []);
+    return {
+      id: "",
+      dataset: { action: "tab", group: "primary", tab: tabName },
+      classList: {
+        contains: c => classes.has(c),
+        add: c => classes.add(c),
+        remove: c => classes.delete(c)
+      },
+      getAttribute: k => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      closest: () => nav,
+      click() {
+        for (const t of tabs) t.classList.remove("active");
+        this.classList.add("active");
+      },
+      focus() {}
+    };
+  };
+  const tabs = [makeTab("one", true), makeTab("two", false)];
+  const nav = {
+    getAttribute: () => null,
+    setAttribute: () => {},
+    querySelectorAll: () => tabs
+  };
+  const listeners = {};
+  const scope = {
+    id: "sheet",
+    dataset: {},
+    contains: () => true,
+    matches: () => false,
+    querySelectorAll: sel => (sel === "nav.sheet-tabs" ? [nav] : []),
+    addEventListener: (type, fn) => (listeners[type] = fn)
+  };
+  const child = {
+    dataset: {},
+    matches: () => false,
+    closest: () => scope,
+    querySelectorAll: () => []
+  };
+  enhanceActionAccessibility(child);
+  assert.equal(tabs[0].getAttribute("aria-selected"), "true");
+  assert.equal(tabs[1].getAttribute("aria-selected"), "false");
+  listeners.keydown({
+    key: "ArrowRight",
+    target: { closest: () => tabs[0] },
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  assert.equal(tabs[0].getAttribute("aria-selected"), "false");
+  assert.equal(tabs[1].getAttribute("aria-selected"), "true");
+  assert.equal(tabs[1].getAttribute("tabindex"), "0");
 });

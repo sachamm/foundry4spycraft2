@@ -1,5 +1,5 @@
 /** Shared status aliases for prepared PCs and NPCs. Conditions remain explicit actor state. */
-const ALIAS_ENTRIES = Object.entries({
+const ALIASES = {
   nauseated: ["nauseated"],
   dazed: ["dazed"],
   reeling: ["reeling"],
@@ -27,16 +27,17 @@ const ALIAS_ENTRIES = Object.entries({
   held: ["held"],
   pinned: ["pinned"],
   sleeping: ["sleeping", "sleep", "asleep"]
-});
+};
+const ALIAS_ENTRIES = Object.entries(ALIASES);
 
 export function actorConditionContext(actor) {
   const statuses = actor?.statuses;
-  const hasStatus = typeof statuses?.has === "function";
+  const hasStatus = typeof statuses?.has === "function" && statuses.size !== 0;
   const context = {};
   for (let i = 0; i < ALIAS_ENTRIES.length; i++) {
     const [key, ids] = ALIAS_ENTRIES[i];
     let active = false;
-    if (hasStatus && statuses.size > 0) {
+    if (hasStatus) {
       for (let j = 0; j < ids.length; j++) {
         if (statuses.has(ids[j])) {
           active = true;
@@ -66,12 +67,12 @@ export function actorConditionContext(actor) {
 }
 
 const hasAnyStatus = (statuses, ids) => {
-  if (!statuses || !statuses.size || typeof statuses.has !== "function") return false;
+  if (!statuses || statuses.size === 0 || typeof statuses.has !== "function") return false;
   for (let i = 0; i < ids.length; i++) if (statuses.has(ids[i])) return true;
   return false;
 };
 
-const OUT_OF_FIGHT_STATUSES = ["dead", "dying", "destroyed", "unconscious", "sleeping", "sleep", "asleep"];
+const OUT_OF_FIGHT_STATUSES = [...ALIASES.dead, "dying", "destroyed", ...ALIASES.unconscious, ...ALIASES.sleeping];
 
 /** A character who is down cannot act or threaten a neighbour in melee. */
 export function actorOutOfFight(actor) {
@@ -85,7 +86,7 @@ export function actorOutOfFight(actor) {
   return hasAnyStatus(actor.statuses, OUT_OF_FIGHT_STATUSES);
 }
 
-const DAMAGE_FINISHED_STATUSES = ["dead", "destroyed"];
+const DAMAGE_FINISHED_STATUSES = [...ALIASES.dead, "destroyed"];
 
 /** Unconscious and dying targets can still take damage; a dead or destroyed target has no pending damage step. */
 export function actorDamageFinished(actor) {
@@ -97,7 +98,7 @@ export function actorDamageFinished(actor) {
   return hasAnyStatus(actor.statuses, DAMAGE_FINISHED_STATUSES);
 }
 
-const UNABLE_EXTRA_STATUSES = ["dazed", "stunned", "stun"];
+const UNABLE_EXTRA_STATUSES = [...ALIASES.dazed, ...ALIASES.stunned];
 
 /** Conditions that prohibit every action; kept separate from targeting and melee threats. */
 export function actorUnableToAct(actor) {
