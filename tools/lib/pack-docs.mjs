@@ -30,15 +30,27 @@ export function buildPacks() {
   const npcRules = read("npcs.json");
   generated["module/rules/npc-tables.mjs"] =
     `// GENERATED from src/data/npcs.json by tools/build-packs.mjs.\n${jsonExport("NPC_RULES", npcRules)}\n`;
-  // Game Control data: hand-kept core numbers plus the transcribed conflict, campaign-quality and mission tables.
+  // Game Control data: split lightweight core tables (used by actor rules & startup) from heavy GM-only tables
+  // (conflicts, security devices, lookups, objectives) so player startup only parses the core subset.
+  const gcCore = read("gc-core.json");
+  const gcTablesAll = read("gc-tables.json");
+  const gcConflicts = read("conflicts.json");
+  const gcCampaignQualities = read("campaign-qualities.json");
   const gcData = {
-    core: read("gc-core.json"),
-    tables: read("gc-tables.json"),
-    conflicts: read("conflicts.json"),
-    campaignQualities: read("campaign-qualities.json")
+    core: gcCore,
+    tables: gcTablesAll,
+    conflicts: gcConflicts,
+    campaignQualities: gcCampaignQualities
   };
+  const gcCoreTableKeys = ["gearRestrictions", "historicalMoney", "exposure", "organizations", "events"];
+  const gcCoreTables = Object.fromEntries(gcCoreTableKeys.map(k => [k, gcTablesAll[k]]));
+  const gcExtraTables = Object.fromEntries(Object.entries(gcTablesAll).filter(([k]) => !gcCoreTableKeys.includes(k)));
+  const gcCoreData = { core: gcCore, tables: gcCoreTables, campaignQualities: gcCampaignQualities };
+  generated["module/rules/gc-core-tables.mjs"] =
+    `// GENERATED from src/data/gc-core.json, gc-tables.json and campaign-qualities.json by tools/build-packs.mjs.\n${jsonExport("GC_CORE_DATA", gcCoreData)}\n`;
+  const gcExtraData = { tables: gcExtraTables, conflicts: gcConflicts };
   generated["module/rules/gc-tables.mjs"] =
-    `// GENERATED from src/data/gc-core.json, gc-tables.json, conflicts.json and campaign-qualities.json by tools/build-packs.mjs.\n${jsonExport("GC_DATA", gcData)}\n`;
+    `// GENERATED from src/data/gc-core.json, gc-tables.json, conflicts.json and campaign-qualities.json by tools/build-packs.mjs.\nimport { GC_CORE_DATA } from "./gc-core-tables.mjs";\nconst GC_EXTRA = JSON.parse(${JSON.stringify(JSON.stringify(gcExtraData))});\nexport const GC_DATA = { core: GC_CORE_DATA.core, tables: { ...GC_CORE_DATA.tables, ...GC_EXTRA.tables }, conflicts: GC_EXTRA.conflicts, campaignQualities: GC_CORE_DATA.campaignQualities };\n`;
   const classes = read("classes.json");
   const origins = read("origins.json");
   const feats = read("feats.json");

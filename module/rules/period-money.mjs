@@ -3,7 +3,7 @@
  * multiplied by the modifier for the campaign year: ×0.1 in the 1950s, ×0.2 in the 1960s, ×0.3 in the 1970s and ×0.6
  * in the 1980s. The year is the game clock's; with no date set, or without the quality, money is unchanged.
  */
-import { GC_DATA } from "./gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "./gc-core-tables.mjs";
 import { campaignRules } from "./campaign-rules.mjs";
 
 // Read when asked: the build imports this module before it regenerates gc-tables.mjs.

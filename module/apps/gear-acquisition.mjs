@@ -40,7 +40,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { sameValues as same } from "../rules/equal.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
-import { gearYearByName } from "../rules/gear-era.mjs";
+import { gearYearByName } from "../rules/gear-year-lookup.mjs";
 
 /** The Agency's Sites a Request may go through (p.394): +4 and half the delivery time. */
 function agencySiteSelect() {

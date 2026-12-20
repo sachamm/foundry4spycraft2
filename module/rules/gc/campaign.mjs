@@ -2,7 +2,7 @@
  * Campaign qualities (pp.405–408): season-long and per-mission rule switches.
  * Each has an XP modifier when scripted and, for some, a GC action die cost to add mid-mission.
  */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { loc } from "../../i18n.mjs";
 import { readSetting } from "../../settings.mjs";
 import { campaignSkillDC } from "../campaign-rules.mjs";

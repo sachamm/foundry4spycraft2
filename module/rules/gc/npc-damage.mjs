@@ -2,7 +2,7 @@
  * Standard NPC and animal Damage saves (pp.331–332, 452).
  * Damage accumulates through the scene until a save fails; DC = 10 + half the accumulated damage.
  */
-import { GC_DATA } from "../gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../gc-core-tables.mjs";
 import { loc } from "../../i18n.mjs";
 import { Refusal } from "../../error-notices.mjs";
 

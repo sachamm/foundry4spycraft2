@@ -1,5 +1,5 @@
 import { SKILLS } from "./tables.mjs";
-import { GC_DATA } from "./gc-tables.mjs";
+import { GC_CORE_DATA as GC_DATA } from "./gc-core-tables.mjs";
 import { dispositionCheckModifier, dispositionToward, DISPOSITIONS } from "./gc/disposition.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";

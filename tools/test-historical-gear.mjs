@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { historicalCaliber, gearYearByName } from "../module/rules/gear-era.mjs";
+import { historicalCaliber } from "../module/rules/gear-era.mjs";
+import { gearYearByName } from "../module/rules/gear-year-lookup.mjs";
 import { setCampaignRulesSource } from "../module/rules/campaign-rules.mjs";
 import { setCampaignYearSource } from "../module/rules/period-money.mjs";
 import { PICK_CATEGORIES, gearAcquisitionPlan } from "../module/rules/gear-acquisition.mjs";
