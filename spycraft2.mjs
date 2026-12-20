@@ -660,7 +660,7 @@ Hooks.once("ready", async () => {
     } catch (error) {
       console.error(loc`Field Agent's Handbook | GC Console modules failed to load`, error);
       ui.notifications?.error(
-        loc`The Field Agent's Handbook could not load its GM modules. Reload the page before running world setup or mission updates.`,
+        loc`The Field Agent's Handbook could not load its GC tools. Reload the page before running world setup or mission updates.`,
         { permanent: true }
       );
       if (game.users?.activeGM?.isSelf) return;
