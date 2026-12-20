@@ -227,12 +227,21 @@ const VIEW = {
       if (row.canRemove) items.push({ id: "remove", label: loc`Remove`, danger: true });
       const choice = await openRowMenu(target, items, { label: row.menuLabel });
       if (!choice) return NO_REDRAW;
-      if (choice === "open") return VIEW.actions.openStoryScene(event, target, app);
-      if (choice === "dramatic" || choice === "standard") {
-        return runPlanOp("updateStoryScene", { journalId, id, changes: { kind: choice } });
-      }
-      if (choice === "moveTop") return runPlanOp("moveStoryScene", { journalId, id, to: 0 });
-      if (choice === "remove") return VIEW.actions.sceneRemove(event, target, app);
+      await app.runAction(
+        () => {
+          if (choice === "open") return VIEW.actions.openStoryScene(event, target, app);
+          if (choice === "dramatic" || choice === "standard") {
+            return runPlanOp("updateStoryScene", { journalId, id, changes: { kind: choice } });
+          }
+          if (choice === "moveTop") return runPlanOp("moveStoryScene", { journalId, id, to: 0 });
+          if (choice === "remove") return VIEW.actions.sceneRemove(event, target, app);
+          return null;
+        },
+        event,
+        target,
+        { detached: true, exclusive: true }
+      );
+      return NO_REDRAW;
     },
     async sceneKind(event, target, app) {
       memory(app).menu = null;

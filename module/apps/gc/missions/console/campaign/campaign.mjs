@@ -461,28 +461,36 @@ export function registerCampaignView() {
             : row.menu;
         const choice = await openRowMenu(target, items, { label: loc`${row.name}: menu` });
         if (!choice) return NO_REDRAW;
-        const pass = (name, dataset) => {
-          const handler = consoleAction(name);
-          if (!handler) throw new Refusal(loc`That tool is not in this build yet.`);
-          return handler.call(app, event, { dataset }, app);
-        };
-        if (choice === "open") {
-          // Another GC may have deleted it while the menu was open.
-          if (rowOf(id).row?.deleted)
-            throw new Refusal(loc`That mission is in Deleted missions. Restore it to open it.`);
-          return app.showView("prep", { missionId: id });
-        }
-        if (choice === "details") return pass("editDetails", { key: id });
-        if (choice === "start") return pass("startMission", { key: id, missionId: id });
-        if (choice === "undoFile") return pass("undoFile", { key: id, missionId: id });
-        if (choice === "duplicate") return duplicate(id, app);
-        if (choice === "export") return exportMissionFile(id, app);
-        if (choice === "journal") return openJournal(id);
-        if (choice === "maps") return openMapsFolder(id);
-        if (choice === "top") return reorder(id, 0, app);
-        if (choice === "delete") return deleteMission(id, app);
-        if (choice === "restore") return restore(id, app);
-        return null;
+        await app.runAction(
+          () => {
+            const pass = (name, dataset) => {
+              const handler = consoleAction(name);
+              if (!handler) throw new Refusal(loc`That tool is not in this build yet.`);
+              return handler.call(app, event, { dataset }, app);
+            };
+            if (choice === "open") {
+              // Another GC may have deleted it while the menu was open.
+              if (rowOf(id).row?.deleted)
+                throw new Refusal(loc`That mission is in Deleted missions. Restore it to open it.`);
+              return app.showView("prep", { missionId: id });
+            }
+            if (choice === "details") return pass("editDetails", { key: id });
+            if (choice === "start") return pass("startMission", { key: id, missionId: id });
+            if (choice === "undoFile") return pass("undoFile", { key: id, missionId: id });
+            if (choice === "duplicate") return duplicate(id, app);
+            if (choice === "export") return exportMissionFile(id, app);
+            if (choice === "journal") return openJournal(id);
+            if (choice === "maps") return openMapsFolder(id);
+            if (choice === "top") return reorder(id, 0, app);
+            if (choice === "delete") return deleteMission(id, app);
+            if (choice === "restore") return restore(id, app);
+            return null;
+          },
+          event,
+          target,
+          { detached: true, exclusive: true }
+        );
+        return NO_REDRAW;
       },
       restoreMission(event, target, app) {
         return restore(target.dataset.key, app);
@@ -511,17 +519,25 @@ export function registerCampaignView() {
       switchSeason(event, target) {
         return switchSeason(target.dataset.key);
       },
-      async seasonMenu(event, target) {
+      async seasonMenu(event, target, app) {
         const id = target.dataset.key,
           world = campaignWorld(),
           row = seasonRows(world).find(entry => entry.id === id);
         if (!row) throw new Refusal(loc`That season is no longer in this world.`);
         const choice = await openRowMenu(target, seasonMenu(row), { label: loc`${row.name}: menu` });
         if (!choice) return NO_REDRAW;
-        if (choice === "edit") return openSeasonDialog(id);
-        if (choice === "switch") return switchSeason(id);
-        if (choice === "delete") return deleteSeason(id);
-        return null;
+        await app.runAction(
+          () => {
+            if (choice === "edit") return openSeasonDialog(id);
+            if (choice === "switch") return switchSeason(id);
+            if (choice === "delete") return deleteSeason(id);
+            return null;
+          },
+          event,
+          target,
+          { detached: true, exclusive: true }
+        );
+        return NO_REDRAW;
       },
       /** Played order and dates… (6.1): the old filed missions, ordered and dated in one dialog. */
       async playedOrder(event, target, app) {

@@ -535,9 +535,10 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     try {
       await flushWrites();
       // A waiting save redraws the console: the action is handed the control as it is drawn now.
-      let stands = true;
+      // Re-check `#busy` for non-blocking actions in case an exclusive action started during `flushWrites()`.
+      let stands = lock || !MissionsConsole.#busy;
       // A tool run by name (a hotbar macro: `detached`) has no drawn control to stand for, so it always runs.
-      if (!detached && target && !target.isConnected && selector) {
+      if (stands && !detached && target && !target.isConnected && selector) {
         const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
         // The redraw took the control away, or switched it off: what was pressed no longer stands.
         stands = !!drawn && !drawn.disabled && drawn.getAttribute("aria-disabled") !== "true";
@@ -548,7 +549,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       }
       if (stands) {
         raw = await handler.call(this, event, target, this);
-        result = raw ?? true;
+        result = raw === NO_REDRAW ? false : (raw ?? true);
       }
     } catch (error) {
       refuse(error.message);
@@ -556,7 +557,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
     // A dismissed non-blocking menu (`NO_REDRAW`) changed nothing; skipping its redraw avoids tearing down
     // the button the user just clicked to dismiss it (and avoids leaving a stale `#pressed` selector behind).
-    const redraw = lock || raw !== NO_REDRAW;
+    // If an exclusive operation is currently in flight, skip the non-blocking redraw; the exclusive one will redraw.
+    const redraw = lock || (raw !== NO_REDRAW && !MissionsConsole.#busy);
     if (redraw) this.#pressed = pressed;
     try {
       if (redraw) await this.render();

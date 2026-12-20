@@ -690,6 +690,15 @@ test("renderGCConsole redraws ui.gc even when game.spycraft2.gc.console is null,
     primary.rendered = false;
     renderGCConsole();
     assert.deepEqual(calls, [["popout", false]]);
+
+    calls.length = 0;
+    const saved = { render: force => calls.push(["saved", force]) };
+    globalThis.game = { spycraft2: { gc: { console: saved } } };
+    renderGCConsole();
+    assert.deepEqual(calls, [
+      ["popout", false],
+      ["saved", false]
+    ]);
   } finally {
     globalThis.game = before.game;
     globalThis.ui = before.ui;

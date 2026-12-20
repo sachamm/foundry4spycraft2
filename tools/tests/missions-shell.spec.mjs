@@ -1289,3 +1289,68 @@ test("leaving a non-blocking dialog action open does not lock out other GC Conso
   await expect(page.locator('[data-action="nextStoryScene"]')).not.toHaveAttribute("aria-busy", "true");
   expect(await page.evaluate(() => globalThis.__ran)).toEqual(["nextStoryScene:start", "nextStoryScene:end"]);
 });
+
+test("dismissing a row menu by clicking another button runs that button; choosing a mutating item locks #busy", async ({
+  page
+}) => {
+  await openShell(page, playing());
+  await page.evaluate(async origin => {
+    const { NO_REDRAW, registerConsoleActions } = await import(
+      `${origin}/module/apps/gc/missions/console/registry.mjs`
+    );
+    const { openRowMenu } = await import(`${origin}/module/apps/gc/missions/console/campaign/row-menu.mjs`);
+    registerConsoleActions("rowMenuTest", {
+      async seasonMenu(event, target, app) {
+        const choice = await openRowMenu(target, [{ id: "delete", label: "Delete" }], { label: "Season menu" });
+        if (!choice) return NO_REDRAW;
+        await app.runAction(
+          async () => {
+            globalThis.__ran.push("menuChoice:start");
+            if (globalThis.__gate) await globalThis.__gate;
+            globalThis.__ran.push("menuChoice:end");
+          },
+          event,
+          target,
+          { detached: true, exclusive: true }
+        );
+        return NO_REDRAW;
+      },
+      requestCheck: () => {
+        globalThis.__ran.push("requestCheck:ran");
+        return true;
+      }
+    });
+  }, ORIGIN);
+  const addMenuButton = () =>
+    page.locator('.gc-top-widgets [data-action="requestCheck"]').evaluate(el => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.action = "seasonMenu";
+      btn.textContent = "Menu";
+      el.after(btn);
+    });
+
+  // 1. Open row menu, then click another button to dismiss it: no teardown redraw swallows the click.
+  await addMenuButton();
+  await page.locator('[data-action="seasonMenu"]').click();
+  await expect(page.locator('[role="menu"]')).toBeVisible();
+  await page.locator('.gc-top-widgets [data-action="requestCheck"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["requestCheck:ran"]);
+
+  // 2. Open row menu and pick a mutating item: it acquires #busy and blocks concurrent actions.
+  await addMenuButton();
+  await page.evaluate(() => {
+    globalThis.__ran.length = 0;
+    globalThis.__gate = new Promise(resolve => (globalThis.__open = resolve));
+  });
+  await page.locator('[data-action="seasonMenu"]').click();
+  await page.locator('[role="menuitem"][data-menu-id="delete"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__app.busy)).toBe(true);
+  await page.locator('.gc-top-widgets [data-action="requestCheck"]').click();
+  await page.evaluate(() => {
+    globalThis.__open();
+    globalThis.__gate = null;
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__app.busy)).toBe(false);
+  expect(await page.evaluate(() => globalThis.__ran)).toEqual(["menuChoice:start", "menuChoice:end"]);
+});
