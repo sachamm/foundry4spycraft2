@@ -931,18 +931,21 @@ test("an Undo note never restores or clears the approval log", () => {
 test("two clients press Undo on one note: the step is given back once (#635)", async t => {
   const { AsyncLocalStorage } = await import("node:async_hooks");
   const { ResourceLockedError } = await import("../module/services/transactions.mjs");
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
   const kept = {
+    confirm: systemDialog.confirm,
     fromUuid: globalThis.fromUuid,
+    fromUuidSync: globalThis.fromUuidSync,
     ui: globalThis.ui,
-    foundry: globalThis.foundry,
     spycraft2: game.spycraft2,
     messages: game.messages,
     combats: game.combats
   };
   t.after(() => {
     globalThis.fromUuid = kept.fromUuid;
+    globalThis.fromUuidSync = kept.fromUuidSync;
     globalThis.ui = kept.ui;
-    globalThis.foundry = kept.foundry;
+    systemDialog.confirm = kept.confirm;
     game.spycraft2 = kept.spycraft2;
     game.messages = kept.messages;
     game.combats = kept.combats;
@@ -973,6 +976,8 @@ test("two clients press Undo on one note: the step is given back once (#635)", a
     };
     const note = {
       id: "note635",
+      // A player's note: the GC is offered it too.
+      author: player,
       flags: { spycraft2: { undo: { label: "Rest", entries: [structuredClone(entry)], done: false } } },
       // The other client is not told yet that the note is done: the worst case for a check made on its own copy.
       async update(change) {
@@ -984,14 +989,13 @@ test("two clients press Undo on one note: the step is given back once (#635)", a
     return client;
   };
   globalThis.fromUuid = async () => here.getStore().actor;
+  const player = { id: "p", isGM: false };
+  globalThis.fromUuidSync = () => ({ testUserPermission: (user, level) => user === player && level === "OWNER" });
 
   const open = [],
     notices = [];
   let asked = 0;
-  globalThis.foundry = {
-    ...kept.foundry,
-    applications: { api: { DialogV2: { confirm: () => (asked++, new Promise(resolve => open.push(resolve))) } } }
-  };
+  systemDialog.confirm = () => (asked++, new Promise(resolve => open.push(resolve)));
   globalThis.ui = { notifications: { warn: text => notices.push(text), info: () => null } };
   // The lock service as the server gives it: one holder for a character, and the note read again under the lock.
   let held = false;
@@ -1011,10 +1015,10 @@ test("two clients press Undo on one note: the step is given back once (#635)", a
     }
   };
 
-  const player = await join("player"),
+  const playerClient = await join("player"),
     gc = await join("gc");
   const pause = () => new Promise(resolve => setTimeout(resolve, 5));
-  const first = player.press();
+  const first = playerClient.press();
   await pause();
   const second = gc.press();
   await pause();
@@ -1077,6 +1081,7 @@ test("a busy character leaves the note as it was, to be undone later (#635)", as
   let marked = 0;
   const note = {
     id: "note635b",
+    author: game.user,
     flags: { spycraft2: { undo: { label: "First Aid", entries, done: false } } },
     async update(change) {
       marked += 1;
