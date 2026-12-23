@@ -3154,8 +3154,10 @@ test("a paid error's Count loss catches up once from its card and stays in its f
   const before = { combat: game.combat, combats: game.combats };
   game.combat = fight;
   game.combats = [fight];
+  fight.combatant.testUserPermission = user => user.isGM === true;
   const message = {
     uuid: "ChatMessage.error",
+    author: { id: "gc", isGM: true },
     flags: {
       spycraft2: {
         actorUuid: guard.uuid,
@@ -3174,6 +3176,56 @@ test("a paid error's Count loss catches up once from its card and stays in its f
     fight.round++;
     assert.equal(await catchUpCriticalMiss(message), false);
     assert.equal(modifiers.length, 1);
+  } finally {
+    game.combat = before.combat;
+    game.combats = before.combats;
+  }
+});
+
+test("a paid error's card costs Count only when a GC or an owner of the named actor wrote it", async () => {
+  const { catchUpCriticalMiss } = await import("../module/apps/gc/combat.mjs");
+  const fight = makeCombat([["guard", guard, 15, false]]);
+  const before = { combat: game.combat, combats: game.combats };
+  game.combat = fight;
+  game.combats = [fight];
+  const combatant = fight.combatant,
+    owners = new Set(["owner"]),
+    asked = [];
+  // Foundry's own test, asked about a named user: a GC owns everything, anyone else needs the actor's ownership.
+  combatant.testUserPermission = (user, level) => {
+    asked.push([user.id, level]);
+    return user.isGM === true || owners.has(user.id);
+  };
+  const card = (id, author) => ({
+    uuid: `ChatMessage.${id}`,
+    author,
+    flags: {
+      spycraft2: {
+        actorUuid: guard.uuid,
+        criticalFailure: true,
+        criticalActivation: { kind: "failure", cost: 1, initiativeContext: { id: fight.id, round: fight.round } }
+      }
+    }
+  });
+  const recorded = () => (combatant.flags.spycraft2?.fluid?.modifiers ?? []).map(entry => entry.sourceUuid);
+  try {
+    // The GC running the catch-up controls every combatant, so that cannot be what lets a card through.
+    assert.equal(combatant.isOwner, true);
+    assert.equal(await catchUpCriticalMiss(card("stranger", { id: "stranger", isGM: false })), false);
+    assert.deepEqual(recorded(), [], "a player who does not own the actor costs it nothing");
+    assert.deepEqual(asked, [["stranger", "OWNER"]], "the question is asked about the card's author");
+    assert.equal(await catchUpCriticalMiss(card("orphan", null)), false);
+    assert.equal(await catchUpCriticalMiss(card("unsigned", undefined)), false);
+    assert.deepEqual(recorded(), [], "a card with no author costs nothing");
+    assert.equal(asked.length, 1, "a missing author is never put to the permission test");
+    await catchUpCriticalMiss(card("owner", { id: "owner", isGM: false }));
+    assert.deepEqual(recorded(), ["ChatMessage.owner"], "the roller's own card still counts");
+    await catchUpCriticalMiss(card("gc", { id: "gc", isGM: true }));
+    assert.deepEqual(recorded(), ["ChatMessage.owner", "ChatMessage.gc"], "a GC's card still counts");
+    // Ownership is read when the catch-up runs, not when the card was posted.
+    owners.delete("owner");
+    assert.equal(await catchUpCriticalMiss(card("former", { id: "owner", isGM: false })), false);
+    assert.equal(recorded().length, 2);
   } finally {
     game.combat = before.combat;
     game.combats = before.combats;
