@@ -6,7 +6,7 @@
 import { loc } from "./i18n.mjs";
 import { canApprove } from "./approvals.mjs";
 import { deltaScopedFlags } from "./exceptions.mjs";
-import { boundTermChanged, gearCategoryOf, isIssued } from "./rules/gear-readiness.mjs";
+import { boundTermChanged, canBecomePersonal, gearCategoryOf } from "./rules/gear-readiness.mjs";
 import { Refusal } from "./error-notices.mjs";
 
 export const GEAR_TYPES = ["weapon", "armor", "gear", "vehicle"];
@@ -51,11 +51,13 @@ export function possessionTermGuard(item, changed, user) {
   if (item.system.possessionApproved !== true || canApprove(item, user)) return;
   // Giving the approval up outright ends the grant like a changed term does, whatever else the update changes.
   const givenUp = (approval.found && approval.value !== true) || given(changed, "system.-=possessionApproved").found;
-  if (!givenUp && !boundTermChanged(item, changed)) return;
   const source = given(changed, "system.possessionSource"),
     pick = given(changed, "system.pick");
+  // Where the item comes from is part of what was approved: a new source alone ends the approval too.
+  const sourceChanged = source.found && String(source.value ?? "") !== String(item.system.possessionSource ?? "");
+  if (!givenUp && !sourceChanged && !boundTermChanged(item, changed)) return;
   const makesPersonal =
-    isIssued(item) &&
+    canBecomePersonal(item) &&
     source.found &&
     source.value === "gcGrant" &&
     pick.found &&
@@ -70,8 +72,10 @@ export function possessionTermGuard(item, changed, user) {
   if (!givenUp) put(changed, "system.possessionApproved", false);
   // What the item would be after this update, not what it was: a grant made personal in the very update that
   // changes its terms goes back to being mission-issued, with a pick to pay for it.
+  // A grant whose source is cleared in the same update is no different: it must not end up neither personal nor
+  // paid for.
   const nextSource = source.found ? source.value : item.system.possessionSource;
-  if (nextSource === "gcGrant") {
+  if (nextSource === "gcGrant" || (item.system.possessionSource === "gcGrant" && !nextSource)) {
     put(changed, "system.possessionSource", "");
     if (!String((pick.found ? pick.value : item.system.pick) ?? ""))
       put(changed, "system.pick", item.system.pick || gearCategoryOf(item));

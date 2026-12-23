@@ -87,7 +87,8 @@ export function suggestionPreview(actor, entries) {
 }
 
 /**
- * Ask before a pack that breaks a rule (over Caliber, over a pool's picks, mission gear while burned). Cancel keeps
+ * Ask before a pack that breaks a rule (over Caliber, over a pool's picks, a weapon off the mission's list, mission
+ * gear while burned). Cancel keeps
  * the standard rule and changes nothing; Proceed returns the log entries to write with the pack.
  * @returns {Promise<object|null>} the actor patch that records the override (may be empty), or null on cancel
  */
@@ -103,21 +104,29 @@ async function confirmPackOverride(actor, entries) {
           after: loc`Caliber ${row.after} issued`,
           reason: loc`Mission picks buy gear up to the mission's Caliber.`
         }
-      : row.kind === "picks"
+      : row.kind === "restricted"
         ? {
             category: "gear",
-            label: loc`${row.name} picks`,
-            before: loc`over by ${row.before}`,
-            after: loc`over by ${row.after}`,
-            reason: loc`Each issued item spends a pick from its pool.`
+            label: loc`${row.name}: not on the mission's weapon list`,
+            before: loc`listed weapons only`,
+            after: loc`${row.name} issued`,
+            reason: loc`This mission's Gear Restriction allows only the weapons the GC listed (p.437).`
           }
-        : {
-            category: "gear",
-            label: loc`Mission gear while burned`,
-            before: loc`0 issued`,
-            after: loc`${row.after} issued`,
-            reason: loc`A burned agent carries only personal Possessions (p.440).`
-          }
+        : row.kind === "picks"
+          ? {
+              category: "gear",
+              label: loc`${row.name} picks`,
+              before: loc`over by ${row.before}`,
+              after: loc`over by ${row.after}`,
+              reason: loc`Each issued item spends a pick from its pool.`
+            }
+          : {
+              category: "gear",
+              label: loc`Mission gear while burned`,
+              before: loc`0 issued`,
+              after: loc`${row.after} issued`,
+              reason: loc`A burned agent carries only personal Possessions (p.440).`
+            }
   );
   const { confirmRuleExceptions } = await import("./exception-dialog.mjs");
   const answer = await confirmRuleExceptions({ actor, items, mode: "discrete" });
