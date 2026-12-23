@@ -1799,9 +1799,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       async undoGear() {
         const undo = this._gearUndo;
-        this._gearUndo = null;
         if (!undo) return null;
-        await undoGearAction(this.actor, undo);
+        // Kept while another gear action is still open: an Undo that did not run is still on offer.
+        if (!(await undoGearAction(this.actor, undo))) return null;
+        if (this._gearUndo === undo) this._gearUndo = null;
         await this.render({ parts: ["gear"] });
         return this._focusGearBar();
       },

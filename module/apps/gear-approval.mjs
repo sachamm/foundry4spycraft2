@@ -306,7 +306,13 @@ async function clearRequests(actor, itemIds) {
  */
 export function requestPossessionApproval(actor, { itemId = null } = {}) {
   if (!actor?.isOwner) return Promise.resolve(refuse(loc`Only this character's owner requests Possession approval.`));
-  if (asking.has(actor.uuid)) return asking.get(actor.uuid);
+  // The same press twice is one request; a different item waits its turn and is then judged afresh.
+  const wanted = itemId ?? "";
+  const busy = asking.get(actor.uuid);
+  if (busy)
+    return busy.wanted === wanted
+      ? busy.promise
+      : busy.promise.catch(() => {}).then(() => requestPossessionApproval(actor, { itemId }));
   const requests = possessionRequests(actor);
   const one = itemId ? actor.items.get(itemId) : null;
   if (itemId && (!one || one.system?.possessionApproved || !(one.system?.possessionSource || canBecomePersonal(one))))
@@ -317,7 +323,7 @@ export function requestPossessionApproval(actor, { itemId = null } = {}) {
     const promise = Promise.resolve()
       .then(work)
       .finally(() => asking.delete(actor.uuid));
-    asking.set(actor.uuid, promise);
+    asking.set(actor.uuid, { promise, wanted });
     return promise;
   };
   // The GC's "no" stands until the GC reopens it, whatever the world lets owners confirm; the GC's own review
@@ -499,7 +505,9 @@ function decisionRow({ actorUuid, itemId, requestId, name: asked }, redraw) {
       try {
         await decidePossessionRequest({ actorUuid, itemId, requestId, decision });
       } finally {
-        redraw?.();
+        // Without a redraw to rebuild the row, a refused answer must not leave its button dead.
+        if (redraw) redraw();
+        else if (button.isConnected) button.disabled = false;
       }
     });
     row.append(button);

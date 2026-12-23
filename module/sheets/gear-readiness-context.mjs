@@ -199,7 +199,7 @@ export async function gearReadinessContext(sheet, context, { catalog = loadGearC
   const unapproved = items.filter(item => isPersonal(item) && item.system.possessionApproved !== true);
   const fresh = unapproved.filter(item => possessionState(item, requests) === "none");
   const declined = unapproved.filter(item => possessionState(item, requests) === "denied").length;
-  const askable = status.gm || status.approver ? unapproved.length - (status.gm ? 0 : declined) : fresh.length;
+  const askable = status.gm || status.approver ? unapproved.length - declined : fresh.length;
   return {
     gearUid: uid,
     possessionApprovalWaiting: askable === 0,

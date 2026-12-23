@@ -367,3 +367,55 @@ test("a request is withdrawn, declined, reopened and approved only by the right 
     Object.assign(globalThis, previous);
   }
 });
+
+test("two items requested in quick succession are both sent; the same press twice is one request", async () => {
+  const previous = {
+    game: globalThis.game,
+    foundry: globalThis.foundry,
+    ui: globalThis.ui,
+    chat: globalThis.ChatMessage
+  };
+  const actor = makeAgent(
+    [
+      { id: "gps", name: "Personal GPS", type: "gear", system: { possessionSource: "gcGrant", caliber: 1 } },
+      { id: "radio", name: "Radio", type: "gear", system: { pick: "E", caliber: 1, gearCategory: "E" } }
+    ],
+    { ownerId: "p1" }
+  );
+  let id = 0;
+  const posts = [];
+  try {
+    globalThis.game = {
+      user: { id: "p1", name: "Pat", isGM: false },
+      users: Object.assign([], { activeGM: null }),
+      settings: { get: () => false }
+    };
+    globalThis.foundry = { utils: { randomID: () => `r${++id}` } };
+    globalThis.ui = { notifications: { info() {}, warn() {} } };
+    // The first card is slow to post, so the second press arrives while the first request is still open.
+    globalThis.ChatMessage = {
+      create: async data => {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        posts.push(data);
+        return data;
+      },
+      getSpeaker: () => ({})
+    };
+    const one = requestPossessionApproval(actor, { itemId: "gps" }),
+      again = requestPossessionApproval(actor, { itemId: "gps" }),
+      other = requestPossessionApproval(actor, { itemId: "radio" });
+    assert.equal(one, again);
+    assert.deepEqual(await Promise.all([one, other]), [1, 1]);
+    const stored = actor.flags.spycraft2.gearApprovalRequests;
+    assert.equal(stored.gps.status, "pending");
+    assert.equal(stored.radio.status, "pending");
+    assert.equal(posts.length, 2);
+  } finally {
+    Object.assign(globalThis, {
+      game: previous.game,
+      foundry: previous.foundry,
+      ui: previous.ui,
+      ChatMessage: previous.chat
+    });
+  }
+});

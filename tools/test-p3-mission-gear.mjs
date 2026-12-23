@@ -19,6 +19,7 @@ import {
   forgetGearCatalog,
   loadGearCatalog,
   packLoadout,
+  returnGearItem,
   returnIssued,
   returnIssuedLabel,
   suggestionPreview,
@@ -134,6 +135,43 @@ test("returning an item with a request clears a waiting one and offers no Undo",
   });
   await withGlobals({ ui: { notifications: { info() {}, warn() {} } }, game: { user: { id: "p1" } } }, async () => {
     assert.equal(await returnIssued(actor), GEAR_DONE);
+    assert.equal(actor.items.length, 0);
+    assert.deepEqual(actor.flags.spycraft2.gearApprovalRequests, {});
+  });
+});
+
+test("a return reads the item inside the lock, so an approval that landed first keeps it", async () => {
+  const actor = agent([
+    gear("a", "Radio", { pick: "E", gearCategory: "E" }),
+    gear("b", "Rope", { pick: "T", gearCategory: "T" })
+  ]);
+  // The GC's approval of the Radio lands while the return waits for the lock.
+  const run = async (actors, work) => {
+    actor.items.get("a").system.possessionApproved = true;
+    return work();
+  };
+  await withGlobals(
+    {
+      ui: { notifications: { info() {}, warn() {} } },
+      game: { ready: true, user: { id: "p1" }, spycraft2: { resourceLocks: { run } } }
+    },
+    async () => {
+      assert.equal(await returnGearItem(actor, "a"), false);
+      await returnIssued(actor);
+      assert.deepEqual(
+        actor.items.map(item => item.id),
+        ["a"]
+      );
+    }
+  );
+});
+
+test("Undo of a pack takes a request made for a packed item with it", async () => {
+  const actor = agent([gear("a", "Radio", { pick: "E", gearCategory: "E" })], {
+    flags: { gearApprovalRequests: { a: { status: "pending", requestId: "r1" } } }
+  });
+  await withGlobals({ ui: { notifications: { info() {}, warn() {} } }, game: { user: { id: "p1" } } }, async () => {
+    assert.equal(await undoGearAction(actor, { kind: "pack", ids: ["a"] }), true);
     assert.equal(actor.items.length, 0);
     assert.deepEqual(actor.flags.spycraft2.gearApprovalRequests, {});
   });

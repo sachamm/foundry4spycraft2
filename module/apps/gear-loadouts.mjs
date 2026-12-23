@@ -11,7 +11,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
-import { deletionEntry } from "../rules/record-patch.mjs";
+import { deletionEntry, recordReplacementPatch } from "../rules/record-patch.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { buildExceptionCommitPatch, deltaScopedFlags } from "../exceptions.mjs";
 import {
@@ -160,7 +160,20 @@ async function addIssued(actor, plan, label) {
       return null;
     }
     const created = await actor.createEmbeddedDocuments("Item", now, ours());
-    if (exceptions.length) await actor.update(buildExceptionCommitPatch(actor, exceptions));
+    if (!exceptions.length) return created;
+    try {
+      await actor.update(buildExceptionCommitPatch(actor, exceptions));
+    } catch (error) {
+      // An override that could not be logged is not an override: the items it let in go back.
+      const ids = (created ?? []).map(item => item.id).filter(id => actor.items.get(id));
+      await actor.deleteEmbeddedDocuments("Item", ids, ours()).catch(failed => {
+        console.error("Field Agent's Handbook | Packed gear could not be taken back.", failed);
+        ui.notifications.warn(
+          loc`The override could not be logged, and the packed gear could not be taken back. Return it by hand.`
+        );
+      });
+      throw error;
+    }
     return created;
   });
   const ids = (made ?? []).map(item => item.id);
@@ -257,9 +270,9 @@ export async function saveLoadout(actor, { input = systemDialog.input } = {}) {
   if (!record) return null;
   const key = loadoutKey(record.name);
   const existing = deltaScopedFlags(actor).gearLoadouts?.[key];
-  // The stored record is replaced whole, so an item dropped from the kit does not linger in the loadout.
-  if (existing) await actor.update(Object.fromEntries([deletionEntry(`${LOADOUTS}.${key}`)]));
-  await actor.update({ [`${LOADOUTS}.${key}`]: record });
+  // One write replaces the stored record whole: an item dropped from the kit does not linger in the loadout, and
+  // a write that fails leaves the old loadout as it was.
+  await actor.update(recordReplacementPatch(`${LOADOUTS}.${key}`, record, existing));
   ui.notifications.info(existing ? loc`Loadout ${record.name} updated.` : loc`Loadout ${record.name} saved.`);
   return key;
 }
@@ -337,6 +350,11 @@ export function returnIssuedLabel(actor) {
 export const returnIssued = actor => oneAtATime(actor, () => returnIssuedNow(actor));
 async function returnIssuedNow(actor) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner returns its gear.`);
+  // Inside the character's lock, where the GC's answer to a request also lands: an item approved a moment ago
+  // is read as approved, and stays.
+  return queueResources([actor], () => returnIssuedLocked(actor));
+}
+async function returnIssuedLocked(actor) {
   const requests = deltaScopedFlags(actor).gearApprovalRequests ?? {};
   const plan = returnIssuedPlan([...actor.items], requests);
   if (!plan.returned.length) return refuse(loc`No issued gear to return.`);
@@ -368,36 +386,50 @@ async function returnIssuedNow(actor) {
  * it goes with it. Undo brings the item back unless it had a request, a decision or an approval record.
  */
 export const returnGearItem = (actor, itemId) =>
-  oneAtATime(actor, async () => {
+  oneAtATime(actor, () => {
     if (!actor?.isOwner) return refuse(loc`Only this character's owner returns its gear.`);
-    const item = actor.items.get(itemId);
-    if (!item || !isIssued(item)) return refuse(loc`That item is not issued gear, so it cannot be returned.`);
-    if (item.system.possessionApproved === true)
-      return refuse(
-        loc`${item.name} is approved as a Possession. Make it personal, or ask the GC to withdraw the approval.`
-      );
-    const data = item.toObject();
-    const request = deltaScopedFlags(actor).gearApprovalRequests?.[item.id];
-    await item.delete(ours());
-    if (request?.status === "pending")
-      await actor.update(Object.fromEntries([deletionEntry(`flags.spycraft2.gearApprovalRequests.${item.id}`)]));
-    return request || data.flags?.spycraft2?.approvalAudit
-      ? GEAR_DONE
-      : { kind: "return", items: [data], label: loc`Undo returning ${data.name}` };
+    return queueResources([actor], () => returnGearItemLocked(actor, itemId));
   });
+async function returnGearItemLocked(actor, itemId) {
+  const item = actor.items.get(itemId);
+  if (!item || !isIssued(item)) return refuse(loc`That item is not issued gear, so it cannot be returned.`);
+  if (item.system.possessionApproved === true)
+    return refuse(
+      loc`${item.name} is approved as a Possession. Make it personal, or ask the GC to withdraw the approval.`
+    );
+  const data = item.toObject();
+  const request = deltaScopedFlags(actor).gearApprovalRequests?.[item.id];
+  await item.delete(ours());
+  if (request?.status === "pending")
+    await actor.update(Object.fromEntries([deletionEntry(`flags.spycraft2.gearApprovalRequests.${item.id}`)]));
+  return request || data.flags?.spycraft2?.approvalAudit
+    ? GEAR_DONE
+    : { kind: "return", items: [data], label: loc`Undo returning ${data.name}` };
+}
 
 /** Take back the last gear action. Pins and edits made since stay: only the items it touched change. */
 export const undoGearAction = (actor, undo) => oneAtATime(actor, () => undoGearActionNow(actor, undo));
 async function undoGearActionNow(actor, undo) {
   if (!actor?.isOwner || !undo) return false;
   if (undo.kind === "pack") {
-    // Only what is still mission-issued goes: an item since approved or made personal is the agent's to keep.
-    const ids = undo.ids.filter(id => {
-      const item = actor.items.get(id);
-      return item && !isPersonal(item) && item.system?.possessionApproved !== true;
+    const done = await queueResources([actor], async () => {
+      // Only what is still mission-issued goes: an item since approved or made personal is the agent's to keep.
+      const ids = undo.ids.filter(id => {
+        const item = actor.items.get(id);
+        return item && !isPersonal(item) && item.system?.possessionApproved !== true;
+      });
+      if (!ids.length) return true;
+      // A request made for a packed item since goes with the item it asked about.
+      const requests = deltaScopedFlags(actor).gearApprovalRequests ?? {};
+      const asked = ids.filter(id => requests[id]);
+      await actor.deleteEmbeddedDocuments("Item", ids, ours());
+      if (asked.length)
+        await actor.update(
+          Object.fromEntries(asked.map(id => deletionEntry(`flags.spycraft2.gearApprovalRequests.${id}`)))
+        );
+      return true;
     });
-    if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids, ours());
-    return true;
+    return done === true;
   }
   if (undo.kind === "return") {
     await actor.createEmbeddedDocuments(
