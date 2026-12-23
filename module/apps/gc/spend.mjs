@@ -629,7 +629,8 @@ export async function recordCaliberIncrease(caliber) {
       // may have raised it, or started another mission, meanwhile): a refusal then changes nothing. The dice
       // follow; if they cannot be given, the Caliber goes back, so neither is left half done.
       const period = missionEpoch();
-      await todayWrite("setCaliber", { caliber, expect: was, period });
+      // `rose` marks the scene being played, so the players' Gear tabs show "Caliber rose" until the next one.
+      await todayWrite("setCaliber", { caliber, expect: was, period, rose: true });
       if (gained)
         try {
           await adjustGCDice(gained, `Mission Caliber increased to ${caliber}`);

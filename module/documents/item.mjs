@@ -13,6 +13,9 @@ import {
 import { loc } from "../i18n.mjs";
 import { equipsAsFirstWeapon } from "../rules/creation-defaults.mjs";
 import { approvalUpdate, creationApprovals } from "../approvals.mjs";
+import { deltaScopedFlags } from "../exceptions.mjs";
+import { boundTermChanged } from "../rules/gear-readiness.mjs";
+import { GEAR_TYPES, possessionTermGuard } from "../possession-guard.mjs";
 /**
  * Identifies this browser session. The same user can be logged in from several clients at once, so comparing user ids
  * is not enough to make sure only the client that made a change follows it up.
@@ -47,6 +50,8 @@ export class SpycraftItem extends Item {
     // Only one weapon of a batch is equipped: the options object is shared by every document the call creates.
     if (
       this.parent?.type === "agent" &&
+      // An Undo puts returned gear back as it was, equipped or not.
+      options.spycraft2GearRestore !== true &&
       options.spycraft2FirstWeapon !== this.parent.id &&
       equipsAsFirstWeapon(data, this.parent.items)
     ) {
@@ -101,6 +106,11 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
+    // Before the approval check, so a withdrawn approval is stamped in the audit like any other.
+    possessionTermGuard(this, changed, user);
+    // By item: one update call can carry several items, and only the ones whose terms change lose a request.
+    if (GEAR_TYPES.includes(this.type) && boundTermChanged(this, changed))
+      options.spycraft2TermsChanged = [...(options.spycraft2TermsChanged ?? []), this.id];
     approvalUpdate(this, changed, user);
     options.spycraft2Client = CLIENT_ID;
     // A feat copied from a token's own copy to its character (module/apps/token-links.mjs) brings its state as it was:
@@ -232,6 +242,15 @@ export class SpycraftItem extends Item {
     // A copy from a token's own changes reconciles granted feats once, after every item is in place.
     if (options?.spycraft2TokenLink) return;
     if (!SpycraftItem.#isOrigin(options, userId) || this.parent?.type !== "agent") return;
+    // A request asked about the item as it was: once a bound term changes it no longer says what is wanted, and
+    // the owner asks again under the new terms. Pinning, equipping and ammunition never drop a request.
+    if (
+      options.spycraft2TermsChanged?.includes?.(this.id) &&
+      deltaScopedFlags(this.parent).gearApprovalRequests?.[this.id]?.status === "pending"
+    )
+      this.parent
+        .update(Object.fromEntries([deletionEntry(`flags.spycraft2.gearApprovalRequests.${this.id}`)]))
+        .catch(error => console.warn("Field Agent's Handbook | A stale Possession request was not cleared.", error));
     if (this.type === "origin" || this.type === "class") this.parent.syncGrantedFeats();
   }
 
