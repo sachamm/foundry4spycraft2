@@ -77,7 +77,8 @@ function table({ feats = ["Venomous Dialogue"], answer }) {
 }
 const spend = actor => (actor.system.resourceUses.venomousDialogue = { epoch: SCENE, used: 1 });
 const lines = world => world.messages.map(m => m.content);
-const offersVenomous = world => /name="venomous"/.test(world.dialogs[0].options.content);
+const venomousBox = world => world.dialogs[0].options.content.match(/<input name="venomous"[^>]*>/)?.[0] ?? null;
+const offersVenomous = world => /^<input name="venomous" type="checkbox" \/>$/.test(venomousBox(world) ?? "");
 
 test("a won Taunt with the scene's Venomous Dialogue use unspent offers the feat and spends the use", async () => {
   const { world, taunter, message, events } = table({ answer: () => ({ declared: "won", venomous: true }) });
@@ -95,13 +96,15 @@ test("a won Taunt with the scene's Venomous Dialogue use unspent offers the feat
   }
 });
 
-test("with the scene's use spent the dialog does not offer Venomous Dialogue and the standard result is posted", async () => {
+test("with the scene's use spent the dialog shows Venomous Dialogue disabled with the reason, and the standard result is posted", async () => {
   const setup = table({ answer: () => ({ declared: "won", venomous: true }) });
   const { world, taunter, message } = setup;
   spend(taunter);
   try {
     await settleTaunt(message);
     assert.equal(offersVenomous(world), false);
+    assert.match(venomousBox(world), / disabled /);
+    assert.match(world.dialogs[0].options.content, /used this scene; it is available again next scene/);
     assert.equal(lines(world).length, 1);
     assert.match(lines(world)[0], /^Taunt succeeds:/);
     assert.equal(taunter.system.resourceUses.venomousDialogue.used, 1);
@@ -148,7 +151,7 @@ test("a taunter without the feat is not offered it", async () => {
   const { world, message } = table({ feats: [], answer: () => ({ declared: "won" }) });
   try {
     await settleTaunt(message);
-    assert.equal(offersVenomous(world), false);
+    assert.equal(venomousBox(world), null, "a taunter without the feat sees no Venomous Dialogue box");
     assert.match(lines(world)[0], /^Taunt succeeds:/);
   } finally {
     world.restore();

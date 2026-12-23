@@ -78,8 +78,10 @@ export async function settleTaunt(message) {
     target = fromUuidSync(check.taunt.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Taunt participants must still exist.`);
   const paired = pairedResponse(message, check),
-    // Offered only while the scene's use is unspent; the use is listed only while the feat is active.
-    venomous = (actor.limitedUseStatus?.find(s => s.id === "venomousDialogue")?.remaining ?? 0) > 0;
+    // Listed only while the feat is active; with the scene's use spent it is shown disabled, with the reason.
+    venomousUse = actor.limitedUseStatus?.find(s => s.id === "venomousDialogue"),
+    venomous = (venomousUse?.remaining ?? 0) > 0,
+    venomousSpent = loc`Venomous Dialogue was used this scene; it is available again next scene.`;
   const input = await formDialog({
     title: loc`Settle the Taunt`,
     fields: [
@@ -106,7 +108,9 @@ export async function settleTaunt(message) {
       raw(
         venomous
           ? `<label><input name="venomous" type="checkbox" /> ${loc`On a win, use Venomous Dialogue instead of the standard result (once per scene)`}</label>`
-          : ""
+          : venomousUse
+            ? `<label data-tooltip="${esc(venomousSpent)}"><input name="venomous" type="checkbox" disabled /> ${loc`On a win, use Venomous Dialogue instead of the standard result (once per scene)`}</label><p class="hint">${esc(venomousSpent)}</p>`
+            : ""
       )
     ]
   });
