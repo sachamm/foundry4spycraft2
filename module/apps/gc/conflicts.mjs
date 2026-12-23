@@ -565,8 +565,11 @@ export async function advanceConflict(id) {
       const side = conflict.predator.strategy ? "prey" : "predator";
       const list = strategyList(conflict, side);
       const title = strategyTitle(conflict, side);
+      const asked = await askPlayerForStrategy(conflict, side, title, list, undefined, id);
+      // The player's choice came in as a late one and is saved already: nothing is left to choose here.
+      if (asked?.saved) return asked.saved;
       const input =
-        (await askPlayerForStrategy(conflict, side, title, list, undefined, id)) ??
+        asked ??
         (await ask(
           title,
           `
@@ -1298,6 +1301,11 @@ async function askPlayerForStrategy(conflict, side, title, list, confirm = syste
   } catch {
     // The player disconnected or the wait ran out: the GC chooses instead.
   }
+  // A choice made as the wait ended is sent as a late one (conflict-choice.mjs) and may be saved by now, here or by
+  // the GC who leads: then the player did choose, and the GC is not asked to choose the same side again.
+  await syncConflictSecrets(String(id)).catch(() => false);
+  const now = getConflicts()[String(id)];
+  if (now && now.round === conflict.round && (now[side]?.strategy || now.step !== "strategies")) return { saved: now };
   ui.notifications?.info?.(loc`${player.name} did not choose a Strategy. Choose it here.`);
   return null;
 }

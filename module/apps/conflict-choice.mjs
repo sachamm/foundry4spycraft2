@@ -138,8 +138,9 @@ export async function answerStrategyQuery(
     });
   try {
     const answer = await strategyPrompt(title, choices);
-    // The GC's wait began before this prompt opened, so a choice made in its last seconds counts as late too: sent
-    // twice it locks in once, where an answer to a GC who has stopped waiting would be dropped without a word.
+    // The GC's wait began before this prompt opened, so a choice made in its last seconds counts as late too: an
+    // answer to a GC who has just stopped waiting would be dropped without a word. The asking GC, if still waiting,
+    // gets no answer here and finds the choice saved (askPlayerForStrategy in gc/conflicts.mjs).
     const wait = (Number(waitMs) || STRATEGY_TIMEOUT_MS) - LATE_MARGIN_MS;
     if (answer && (askerLeft || Date.now() - asked > wait)) {
       await sendLateStrategy({ id: conflictId, side, round, ...answer });

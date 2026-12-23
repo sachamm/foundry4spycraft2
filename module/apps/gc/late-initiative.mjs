@@ -369,8 +369,8 @@ export async function takeLateHandoff(combatant) {
 }
 
 /**
- * On the lead GC: take each hand-off still waiting on the turn it was made on. Only one made in the last two minutes
- * (by this clock or the player's, whichever reads it as recent): an older one is left for the player to press again.
+ * On the lead GC: take each hand-off still waiting on the turn it was made on. Only one made within two minutes of
+ * now by the server's clock: an older one is left for the player to press again.
  */
 export async function takeWaitingHandoffs({ game = globalThis.game, now = game?.time?.serverTime ?? Date.now() } = {}) {
   if (!isLeadGM(game)) return 0;

@@ -2362,6 +2362,45 @@ test("a Strategy that arrives after its GC stopped waiting is locked in by the G
   }
 });
 
+test("a GC still waiting when the player's Strategy comes in as a late one is not asked to choose it again (#616)", async () => {
+  answer({ type: "chase", name: "Quay", predator: "Agents", prey: "Courier" }, { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 });
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  await state.saveConflict(id, { ...started, predator: { ...started.predator, actorUuid: "Actor.hunter" } });
+  const { availableStrategies } = await import("../module/rules/gc/conflict.mjs");
+  const pick = availableStrategies(started, "predator").find(entry => entry.available && !entry.confirm).id;
+  const notices = [];
+  const player = {
+    id: "p1",
+    name: "Pat",
+    active: true,
+    isGM: false,
+    // Chosen in the wait's last seconds: the choice goes in as a late one, and the query itself is answered with none.
+    query: async (_name, data) => {
+      await conflicts.lateStrategy({ id, side: data.side, round: data.round, strategy: pick }, player);
+      return null;
+    }
+  };
+  const previous = { fromUuidSync: globalThis.fromUuidSync, users: game.users, info: ui.notifications.info };
+  globalThis.fromUuidSync = uuid =>
+    uuid === "Actor.hunter" ? { uuid, type: "agent", testUserPermission: user => user.id === "p1" } : null;
+  game.users = { ...previous.users, find: test => [player].find(test) };
+  ui.notifications.info = text => notices.push(text);
+  try {
+    confirmAnswers.push(true);
+    // No dialog answer is queued: a fallback choice on the GC's screen would fail this test as an unexpected dialog.
+    const saved = await conflicts.advanceConflict(id);
+    assert.equal(saved.predator.strategy, pick);
+    assert.equal(state.getConflicts()[id].predator.strategy, pick);
+    assert.ok(!notices.some(text => /did not choose/.test(text)), "the GC is not told the player did not choose");
+  } finally {
+    globalThis.fromUuidSync = previous.fromUuidSync;
+    game.users = previous.users;
+    ui.notifications.info = previous.info;
+    await state.saveConflict(id, null);
+  }
+});
+
 test("both sides answering their re-sent Strategy prompts at once are both kept", async () => {
   answer(
     { type: "chase", name: "Docks", predator: "Agents", prey: "Courier" },
