@@ -642,7 +642,7 @@ test("installed upgrades change ratings, speed, saves and qualities, and count a
     { name: "Emergency service package (basic), kit", cost: 1 }
   ]);
   assert.deepEqual([up.acceleration, up.turning, up.topMph, up.damageSave], [5, 5, 110, 12]); // +1 −1 accel; +1 +1 turn; +10% −10% speed
-  assert.equal(up.qualities, "HOT, UNC, RDD (crew)");
+  assert.equal(up.qualities, "HOT, RDD (crew), UNC"); // added qualities are sorted, so item order never shows
   assert.deepEqual([up.used, up.free], [6, 2]);
   assert.equal(
     rules.upgradedStats({ ...base, damageSave: 10 }, [{ name: "Convertible roof, kit", cost: 1 }]).damageSave,
@@ -706,4 +706,35 @@ test("chase scale uses the shortest Lead distance, flags mismatches and finds th
   );
   assert.equal(chase.chaseScale("open", car, runner).mismatched, true);
   assert.equal(chase.leadDistance(5, 40), 200);
+});
+
+test("the same set of upgrades gives the same statistics and the full quality list in any order", () => {
+  const base = {
+    vehicleClass: "SGV",
+    acceleration: 1,
+    turning: 0,
+    topMph: 100,
+    cruiseMph: 60,
+    damageSave: 10,
+    qualities: "",
+    upgrades: 3
+  };
+  const row = name => ({ name, cost: 1 });
+  const both = (...names) => {
+    const forward = rules.upgradedStats(base, names.map(row)),
+      backward = rules.upgradedStats(base, [...names].reverse().map(row));
+    const stats = r => ({ ...r, applied: [...r.applied].sort() });
+    assert.deepEqual(stats(backward), stats(forward), names.join(" + "));
+    return forward;
+  };
+  // −20% of the Damage save comes off the vehicle's own save, then the flat +4 is added: 10 → 8 → 12.
+  assert.equal(both("Convertible roof, kit", "Security package (stage I), kit").damageSave, 12);
+  // Both security stages: one RDD quality naming every location.
+  const secure = both("Security package (stage I), kit", "Security package (stage II), kit");
+  assert.equal(secure.qualities, "RDD (crew, engine, fuel)");
+  assert.deepEqual(secure.addedQualities, ["RDD (crew, engine, fuel)"]);
+  assert.equal(secure.damageSave, 18);
+  // A rating at 0 nets its changes before the floor: −1 and +1 leave the turning rating where it was.
+  assert.equal(both("Snow tires, kit", "Control increase (stage I), kit").turning, 0);
+  assert.equal(both("Security package (stage I), kit", "Acceleration increase (stage I), kit").acceleration, 1);
 });
