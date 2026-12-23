@@ -6,6 +6,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { chatActionRunning } from "./chat-action-feedback.mjs";
 import { distanceFeet } from "../rules/map.mjs";
+import { primaryWriterFor } from "../writers.mjs";
 
 /** Attack cards whose Called Shot Count cost this client has already sent. */
 const sentCalledShots = new Set();
@@ -190,8 +191,6 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     if (!aim?.targetAt || aim.targetUuid !== moved) continue;
     // The aimed token itself: another token of the same linked actor moving leaves the Aim alone.
     if (aim.targetAt.uuid && aim.targetAt.uuid !== token.uuid) continue;
-    // One client writes: a player who owns the aimer, or the GC when none is connected.
-    if (globalThis.game.user.isGM && actor.hasPlayerOwner && actor.activeOwner && !actor.activeOwner.isGM) continue;
     // Counted in squares as the scene counts a diagonal step, as the map's other measurements are.
     const box = at => ({
       x: (at.x / size) * feet,
@@ -218,7 +217,8 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     };
     const distance = distanceFeet(box(aim.targetAt), box(to), { square: feet, diagonal });
     if (distance <= 5) continue;
-    actor.unsetFlag("spycraft2", "aim").catch(() => null);
+    // One client writes (see primaryWriterFor); every client that owns the aimer is told.
+    if (primaryWriterFor(actor)?.id === globalThis.game.user.id) actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
       loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
     );
