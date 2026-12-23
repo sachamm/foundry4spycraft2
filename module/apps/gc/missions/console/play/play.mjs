@@ -13,6 +13,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { countUnreadExceptions } from "../../../../../exceptions.mjs";
+import { isFieldRuleValid } from "../../../../../rules/exception-fields.mjs";
 import { openExceptionLogDialog } from "../../../../exception-dialog.mjs";
 import { allPendingPossessionRequests, openPossessionRequestsDialog } from "../../../../gear-approval.mjs";
 import { consoleContext } from "../../../console.mjs";
@@ -317,7 +318,7 @@ async function prepare(shell) {
       ? { line: loc`First session?`, button: loc`Open quickstart`, href: QUICKSTART }
       : null,
     clockTitle: (() => {
-      const unread = countUnreadExceptions();
+      const unread = countUnreadExceptions({ isFieldRuleValid });
       return [
         loc`Reference`,
         unread ? loc`${unread} unread` : "",

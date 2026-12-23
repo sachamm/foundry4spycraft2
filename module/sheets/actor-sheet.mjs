@@ -36,6 +36,16 @@ import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { actorExceptionLog, deltaScopedFlags } from "../exceptions.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
+import {
+  confirmPlayEdit,
+  logConfirmedEdit,
+  onlyEditedField,
+  pendingOverrides,
+  playEditOverride,
+  reviewPendingOverrides,
+  submittedValue,
+  trackEditSave
+} from "./rule-overrides.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
@@ -709,6 +719,29 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return placeSheet(super._initializeApplicationOptions(options), options, "agent");
   }
 
+  /**
+   * Review the agent's unconfirmed rule overrides in one dialog (player-experience.md §9.1).
+   * Resolves "none", "back", "revert" or "proceed"; a review already open answers "back".
+   */
+  async reviewRuleOverrides() {
+    if (this._reviewingOverrides) return "back";
+    this._reviewingOverrides = true;
+    try {
+      await this.whenSaved();
+      if (!Object.keys(deltaScopedFlags(this.actor).pendingExceptionBaseline ?? {}).length) return "none";
+      const { confirmRuleExceptions } = await loadSheetActions();
+      return await reviewPendingOverrides(this.actor, { confirm: confirmRuleExceptions });
+    } catch (err) {
+      if (err instanceof Refusal) {
+        refuse(err.message);
+        return "back";
+      }
+      throw err;
+    } finally {
+      this._reviewingOverrides = false;
+    }
+  }
+
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     this._interruptedEdit = null;
@@ -978,11 +1011,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         calculateRecoveryRates: "calculateRecoveryRates"
       }),
       ...SHARED_LAZY_SHEET_ACTIONS,
-      toggleEditMode() {
+      async toggleEditMode() {
         if (!this.isEditable) return;
+        // Done reviews what the build changed past the standard rule, once, before the play view opens.
+        if (this._editMode && (await this.reviewRuleOverrides()) === "back") return this.render();
         this._editMode = !this._editMode;
         // Done returns to the play view, as its hint says, from whichever tab the build ended on.
         if (!this._editMode && this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
+        return this.render();
+      },
+      // The chip that stands while overrides wait: the same review, from Play or Edit.
+      async reviewOverrides() {
+        if (!this.isEditable) return null;
+        if ((await this.reviewRuleOverrides()) === "back") this._editMode = true;
         return this.render();
       },
       toggleAllTools(event, target) {
@@ -1913,6 +1954,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Viewing ${actor.name} (read-only)`,
       editModeCue: loc`Play: roll & track · Edit: change build & overrides, saved automatically`,
       interruptedEdit: this._editMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
+      pendingOverrideCount: this.isEditable ? pendingOverrides(actor).length : 0,
+      pendingOverridesLabel: loc`Unconfirmed rule overrides · Review`,
       showStartingPlans: showStartingPlans && startingPlans.length > 0,
       startingPlansOpen: (sys.level ?? 0) === 0,
       startingPlans,
@@ -3344,6 +3387,30 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ) {
         this.render();
         return refuseStep(loc`Use each temporary Depth of Study source to spend its reserved focus/forte picks.`);
+      }
+    }
+    const miscLabels = globalThis.CONFIG?.SPYCRAFT && globalThis.game?.i18n ? miscModifierLabels(CONFIG.SPYCRAFT) : {};
+    if (this._editMode) {
+      // An Edit save notes where each followed field started; Done reviews what still differs (§4.2).
+      trackEditSave(this.actor, submitData, { miscLabels });
+      options = { ...options, spycraft2: { ...options?.spycraft2, editBatch: true } };
+    } else if (edited) {
+      // In Play a pool typed past its maximum is asked about before anything is written (§9.1).
+      const value = submittedValue(submitData, edited);
+      if (playEditOverride(this.actor, edited, value, { miscLabels })) {
+        const { confirmRuleExceptions } = await loadSheetActions();
+        const { proceed, item } = await confirmPlayEdit(this.actor, edited, value, {
+          confirm: confirmRuleExceptions,
+          miscLabels
+        });
+        if (!proceed) {
+          await this.render();
+          return null;
+        }
+        // The form was read before the prompt: save only the edited pool, not its other fields.
+        submitData = onlyEditedField(edited, value);
+        itemUpdates.length = 0;
+        if (item) logConfirmedEdit(this.actor, submitData, item);
       }
     }
     const save = async () => {

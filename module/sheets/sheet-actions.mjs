@@ -3,7 +3,7 @@
  * actor sheet, so bundling them into a single dynamic chunk keeps ~55 dialog/workflow modules off initial world load.
  */
 export { openGlossary } from "../apps/glossary.mjs";
-export { openExceptionLogDialog } from "../apps/exception-dialog.mjs";
+export { confirmRuleExceptions, openExceptionLogDialog } from "../apps/exception-dialog.mjs";
 export { editPortrait } from "../apps/portrait-picker.mjs";
 export { manageNpcPackages } from "../apps/npc-packages.mjs";
 export { manageThreadNeedle } from "../apps/thread-needle.mjs";
