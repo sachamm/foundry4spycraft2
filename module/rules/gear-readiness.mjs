@@ -188,9 +188,7 @@ export function suggestedPack(system, items = [], catalog = []) {
         !carried.some(name => sameName(name, entry.name))
     );
   const out = [];
-  for (const category of CATEGORIES) {
-    const room = remaining[category];
-    if (room < 1) continue;
+  const ordered = category => {
     const ranked = usable
       .filter(row => row.category === category)
       .sort(
@@ -210,18 +208,27 @@ export function suggestedPack(system, items = [], catalog = []) {
       else firsts.push(row);
       if (kind) kinds.add(kind);
     }
-    for (const { entry, era } of [...firsts, ...rest].slice(0, room)) {
-      remaining[category] -= 1;
-      out.push({
-        uuid: entry.uuid,
-        name: entry.name,
-        type: entry.type,
-        category,
-        pick: category,
-        caliber: era.caliber
-      });
-    }
+    return [...firsts, ...rest];
+  };
+  const take = ({ entry, era }, category, pick) =>
+    out.push({ uuid: entry.uuid, name: entry.name, type: entry.type, category, pick, caliber: era.caliber });
+  const left = {};
+  for (const category of CATEGORIES) {
+    const rows = ordered(category),
+      room = Math.max(0, remaining[category]);
+    for (const row of rows.slice(0, room)) take(row, category, category);
+    left[category] = rows.slice(room);
   }
+  // Charisma picks go where the affiliation lets them, one category at a time in turn, each paid from CHA.
+  const flex = charismaCategories(system?.affiliationType).filter(category => left[category]?.length);
+  for (let spare = remaining.CHA ?? 0; spare > 0 && flex.some(category => left[category].length);)
+    for (const category of flex) {
+      if (spare < 1) break;
+      const row = left[category].shift();
+      if (!row) continue;
+      take(row, category, "CHA");
+      spare -= 1;
+    }
   return out;
 }
 
