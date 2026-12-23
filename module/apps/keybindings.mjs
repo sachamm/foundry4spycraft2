@@ -845,6 +845,8 @@ export function agentSteps(
       kind,
       button,
       messageId: message.id,
+      // Which control this is: a card's main step can change while the chooser is open.
+      control: `${button.dataset?.rollControl ?? ""}:${button.dataset?.rollKey ?? ""}`,
       label: button.textContent.trim()
     });
     for (const { card, message, check } of facts) {
@@ -941,7 +943,13 @@ export async function chooseAgentStep(selector, steps, { find = agentSteps, take
   if (!key) return null;
   const chosen = steps.find(step => step.actorUuid === key);
   const fresh = find(selector).find(
-    step => step.actorUuid === key && step.kind === chosen?.kind && step.messageId === chosen?.messageId
+    step =>
+      step.actorUuid === key &&
+      step.kind === chosen?.kind &&
+      step.messageId === chosen?.messageId &&
+      // The same control as the row named: never another step that has taken its place on the card.
+      step.control === chosen?.control &&
+      step.label === chosen?.label
   );
   if (!chosen || !fresh || fresh.actor?.isOwner !== true) {
     ui.notifications.warn(

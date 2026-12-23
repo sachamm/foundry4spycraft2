@@ -156,6 +156,8 @@ export function ownerVoidRefusal(message, actorUuid, id, user = globalThis.game?
     return loc`Only the player who spent these dice, or the GC, can undo this spend.`;
   if (group.some(({ actor, entry }) => entry.session !== periodOf(actor, "session")))
     return loc`This spend is from an earlier session: only the GC can undo it now.`;
+  if (check.rollSession !== periodOf(selected.actor, "session"))
+    return loc`This roll is from an earlier session: only the GC can undo a spend on it now.`;
   const scene = periodOf(selected.actor, "scene");
   if (check.storySceneId !== scene || group.some(({ entry }) => entry.storySceneId !== scene))
     return loc`The story scene has moved on: only the GC can undo this spend now.`;
@@ -351,8 +353,12 @@ async function returnActionDie(message, actor, asOwner) {
     try {
       await actor.update(refund);
     } catch (error) {
-      await message.update({ "flags.spycraft2.voided": null, flavor }).catch(() => null);
-      throw error;
+      // A write that reports a failure may still have been saved. Only a die that did not come back leaves the
+      // card open to another undo; one that did keeps it marked, so it is never returned twice.
+      if ((actor.system.actionDice?.value ?? 0) !== refund["system.actionDice.value"]) {
+        await message.update({ "flags.spycraft2.voided": null, flavor }).catch(() => null);
+        throw error;
+      }
     }
     if (asOwner)
       await logOwnerUndo(actor, asOwner, {

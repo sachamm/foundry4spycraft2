@@ -212,11 +212,17 @@ const answering = new Set();
 /** Open the requested roll for one agent. Shift (or the player's swapped setting) rolls it straight away. */
 export async function answerCheckRequest(message, actor, event = null) {
   const request = requestOf(message);
-  const row = request ? requestStatus(message).find(entry => entry.uuid === actor?.uuid) : null;
-  if (!row || actor?.type !== "agent" || actor.isOwner !== true)
-    return refuse(loc`That check request no longer waits for this agent.`);
-  if (row.rolled) return refuse(loc`${characterName(actor)} has already rolled this check.`);
-  if (!row.open) return refuse(loc`The team's roll for this check is already made.`);
+  // Why this agent cannot answer now, or null. Read from the cards as they stand each time it is asked.
+  const refusal = () => {
+    const row = request ? requestStatus(message).find(entry => entry.uuid === actor?.uuid) : null;
+    if (!row || actor?.type !== "agent" || actor.isOwner !== true)
+      return loc`That check request no longer waits for this agent.`;
+    if (row.rolled) return loc`${characterName(actor)} has already rolled this check.`;
+    if (!row.open) return loc`The team's roll for this check is already made.`;
+    return null;
+  };
+  const closed = refusal();
+  if (closed) return refuse(closed);
   const key = `${request.id ?? message.id}:${actor.uuid}`;
   if (answering.has(key)) {
     ui.notifications.info(loc`The roll for this check is already open for ${characterName(actor)}.`);
@@ -226,7 +232,8 @@ export async function answerCheckRequest(message, actor, event = null) {
   try {
     return await actor.rollSkill(request.skill, null, {
       ...(skipDialog(event) ? { quick: true } : {}),
-      ...(request.id ? { checkRequestId: request.id } : {})
+      // Asked again once the dialog is answered: a tied teammate may have made the team's one roll meanwhile.
+      ...(request.id ? { checkRequestId: request.id, checkRequestRefusal: refusal } : {})
     });
   } finally {
     answering.delete(key);

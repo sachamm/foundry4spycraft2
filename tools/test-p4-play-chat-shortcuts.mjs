@@ -235,7 +235,49 @@ test("a check request reads who has rolled from the roll cards, and never from a
   ana.rollSkill = async (...args) => (rolled.push(args), { id: "new" });
   game.messages = [request];
   await answerCheckRequest(request, ana, { shiftKey: true });
-  assert.deepEqual(rolled, [["notice", null, { quick: true, checkRequestId: "rq" }]]);
+  assert.deepEqual(
+    rolled.map(([skill, ability, { checkRequestRefusal, ...options }]) => [skill, ability, options]),
+    [["notice", null, { quick: true, checkRequestId: "rq" }]]
+  );
+  // The roll asks again once its dialog is answered: open now, closed once this agent's roll is among the cards.
+  const { checkRequestRefusal } = rolled[0][2];
+  assert.equal(checkRequestRefusal(), null);
+  game.messages = messages;
+  assert.equal(checkRequestRefusal(), "Ana has already rolled this check.");
+
+  // A team check with two tied members, both with the dialog open: the second to submit finds the roll made.
+  const bea = { uuid: "Actor.bea", name: "Bea", type: "agent", isOwner: true };
+  globalThis.fromUuidSync = uuid => (uuid === bea.uuid ? bea : actorFor(uuid));
+  const tied = {
+    id: "req2",
+    timestamp: 1000,
+    flags: {
+      spycraft2: {
+        checkRequest: {
+          id: "tq",
+          skill: "notice",
+          skillName: "Notice",
+          team: "highest",
+          actorUuids: [ana.uuid, bea.uuid]
+        }
+      }
+    }
+  };
+  const open = [];
+  ana.rollSkill = bea.rollSkill = async (skill, ability, options) => (open.push(options.checkRequestRefusal), null);
+  game.messages = [tied];
+  await Promise.all([answerCheckRequest(tied, ana, {}), answerCheckRequest(tied, bea, {})]);
+  assert.deepEqual(
+    open.map(ask => ask()),
+    [null, null]
+  );
+  game.messages = [
+    tied,
+    { id: "t1", speaker: { alias: "Ana" }, flags: { spycraft2: { actorUuid: ana.uuid, checkRequestId: "tq" } } }
+  ];
+  assert.equal(open[1](), "The team's roll for this check is already made.");
+  globalThis.fromUuidSync = actorFor;
+  ana.rollSkill = async (...args) => (rolled.push(args), { id: "new" });
   game.messages = messages;
   notices.length = 0;
   await answerCheckRequest(request, ana, {});
@@ -320,6 +362,19 @@ test("Choose action looks the chosen agent's step up again and never presses ano
     assert.equal(gone, null);
     assert.deepEqual(taken, [bravo.uuid]);
     assert.equal(notices.at(-1)[1], "That step is no longer waiting for Bravo. Nothing was pressed.");
+    // The card's main step became a different control while the dialog was open: it is not pressed in its place.
+    const withControl = steps.map(step => ({ ...step, control: "targetCheckDefense:" }));
+    const changed = await chooseAgentStep("button", withControl, {
+      find: () => [withControl[0], { ...withControl[1], control: "boostControl:" }],
+      take
+    });
+    assert.equal(changed, null);
+    const relabelled = await chooseAgentStep("button", withControl, {
+      find: () => [withControl[0], { ...withControl[1], label: "Settle damage" }],
+      take
+    });
+    assert.equal(relabelled, null);
+    assert.deepEqual(taken, [bravo.uuid]);
     // The agent was handed to someone else meanwhile.
     const lost = await chooseAgentStep("button", steps, {
       find: () => [steps[0], { ...steps[1], actor: { ...bravo, isOwner: false } }],
@@ -569,6 +624,21 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
   assert.equal(second.flags.spycraft2.voided, null);
   assert.equal(second.flavor, "Spend action die");
   roller.update = update;
+
+  // A write that was saved but reported as failed has returned the die: the card stays undone, with no second refund.
+  const saved = card({ bonusPoolId: "", die: 6, count: 1 });
+  saved.id = "die2";
+  const held = roller.system.actionDice.value;
+  roller.update = async function (patch) {
+    await update.call(this, patch);
+    if ("system.actionDice.value" in patch) throw new Error("timed out");
+  };
+  await voidActionDieRoll(saved);
+  roller.update = update;
+  assert.equal(roller.system.actionDice.value, held + 1);
+  assert.ok(saved.flags.spycraft2.voided);
+  await assert.rejects(voidActionDieRoll(saved), /already undone/);
+  assert.equal(roller.system.actionDice.value, held + 1);
 
   // Two of the agent's dice undone at once each return: the second reads the balance the first left.
   const [third, fourth] = [card({ bonusPoolId: "", die: 6, count: 1 }), card({ bonusPoolId: "", die: 6, count: 1 })];

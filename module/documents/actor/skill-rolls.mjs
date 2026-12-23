@@ -503,6 +503,10 @@ export const ActorSkillRolls = Base =>
         return refuse(loc`Ask the GC to resolve Bright Idea for this secret or passive check.`);
       const brightSource = input.brightIdea ? this.resolveBrightIdeaSource(input.brightIdeaSource) : null;
       if (input.brightIdea && !brightSource) return null;
+      // A check the GC asked for is rolled once for its agent, and a team check once for the team: asked again here,
+      // after the dialog, since a teammate may have rolled while it was open.
+      const answered = options.checkRequestRefusal?.();
+      if (answered) return refuse(answered);
       let difficultGain = null;
       const perform = (
         requiredBonusPoolId = null,
