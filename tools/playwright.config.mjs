@@ -40,7 +40,8 @@ export default defineConfig({
     "missions-start.spec.mjs",
     "missions-play.spec.mjs",
     "missions-campaign.spec.mjs",
-    "mission-summary.spec.mjs"
+    "mission-summary.spec.mjs",
+    "empty-number-box.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,

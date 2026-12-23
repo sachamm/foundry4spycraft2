@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 
 const esc = value =>
   String(value ?? "")
@@ -61,6 +62,57 @@ function readControlValue(field) {
   if (field.type === "checkbox") return Boolean(field.checked);
   if (field.type === "number") return field.value === "" ? "" : Number(field.value);
   return field.value;
+}
+
+/** What a number box is called: its own name, else the words of its label that come before it. */
+function numberBoxName(box) {
+  const own = box.getAttribute?.("aria-label")?.trim();
+  if (own) return own;
+  const label = box.labels?.[0] ?? box.closest?.("label");
+  if (!label) return "";
+  // A label can go on after its box with a maximum or a unit ("Vitality [47] / 60"); only the words before it name it.
+  let before = "";
+  const read = node => {
+    for (const child of node.childNodes ?? []) {
+      if (child === box) return true;
+      if (child.contains?.(box)) return read(child);
+      before += child.textContent ?? "";
+    }
+    return false;
+  };
+  const text = read(label) && before.trim() ? before : (label.textContent ?? "");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * A number box the user emptied is "no change", when its field cannot be stored empty. Foundry reads an empty number
+ * box as `null` and, for such a field, saves the field's starting value in its place: 0 vitality, 1,000 XP. So the
+ * box is taken out of the save here, before Foundry cleans the data, and shows its stored number again.
+ *
+ * Which fields those are is read from the document's own schema. A field that may be empty, a box the sheet drew
+ * empty and a name the sheet handles itself (it is not a schema path) are all left as they are.
+ */
+function keepEmptiedNumbers(sheet, form, flat) {
+  const NumberField = globalThis.foundry?.data?.fields?.NumberField;
+  const doc = sheet.document;
+  if (!flat || !NumberField || typeof doc?.getFieldForProperty !== "function") return;
+  for (const box of form?.querySelectorAll?.('input[type="number"][name]') ?? []) {
+    if (box.value !== "" || box.defaultValue === "" || !Object.hasOwn(flat, box.name) || flat[box.name] !== null)
+      continue;
+    const field = doc.getFieldForProperty(box.name);
+    if (!(field instanceof NumberField) || field.nullable) continue;
+    delete flat[box.name];
+    box.value = box.defaultValue;
+    // Nothing is left to save for this box, so a later failed save does not list it as an unsaved change.
+    sheet._dirtyFields?.delete(box.name);
+    const name = numberBoxName(box),
+      stored = box.defaultValue;
+    const message = name
+      ? loc`${name} can't be empty, so it stays at ${stored}. Type a number to change it.`
+      : loc`This box can't be empty, so it stays at ${stored}. Type a number to change it.`;
+    globalThis.ui?.notifications?.warn?.(message);
+    announce(message);
+  }
 }
 
 const messages = hasTrackedFailures => ({
@@ -343,6 +395,12 @@ export const SaveFeedback = Base =>
      */
     async whenSaved() {
       while (this._saving?.size) await Promise.all([...this._saving]);
+    }
+
+    _prepareSubmitData(event, form, formData, updateData) {
+      // Before Foundry's own step, which has already put a starting value in place of `null` when it returns.
+      keepEmptiedNumbers(this, form, formData?.object);
+      return super._prepareSubmitData(event, form, formData, updateData);
     }
 
     async _processSubmitData(...args) {
