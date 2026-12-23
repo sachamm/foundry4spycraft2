@@ -257,7 +257,7 @@ an abandoned lease repaired by the timer.
 | `pending.op` start, period moved | Go on from the first step not done: 3 if the setting still holds the previous record; else `then`; else step 5 if `effects` is absent; else the agents not in `effects.done` (their stored Rolls and events, never new ones); then dice, notes, mirror |
 | Other `pending` | Do `then`, mirror, clear `pending` |
 | Setting's `rev` ahead of its journal's `mirrorOf` | Mirror |
-| Setting points at a missing journal | Prep line (10); nothing is lost |
+| Setting points at a missing journal | The lead makes the journal again under the same id, as a new mirror, and tells the GCs in chat (10); nothing is lost but its notes pages |
 | Setting has content and no `missionId` (an older build or Glass Wake macro, 4.7) | Active or Ended: a new journal in that state (keepRecord), pointer written. Inactive: a new Planned journal; the setting is emptied |
 | A journal says Active or Ended, the setting points elsewhere, no `pending` | GC notice "Cold Lantern says it is in play but is not. [File it] [Make it Planned]" |
 | Mission summary missing, doubled or stray; ownership not as 4.1 derives it | `ensureMissionPages()` (4.9) |
@@ -1316,8 +1316,12 @@ the last Begin session (6.5).
 
 ### 10. States, errors, edge cases
 
-- Journal of the setting's mission deleted: "This mission's journal was deleted; its notes pages are gone. [Make a new
-  journal for it]" (a new mirror). Moved into Deleted missions by hand: 4.2.
+- Journal of the setting's mission deleted (Foundry's own Delete, a script, a module): the directory deletes as it
+  always does (style guide 7.11), the mission stays in the setting, and the lead GC's console makes the journal again
+  at once under the same id (a new mirror), so reports to settle and the Mission summary keep working. Every GC gets a
+  chat line: "Cold Lantern's journal was made again: the mission is in play. Its notes pages are gone. To delete the
+  mission, end and file it first." A delete no console saw is put right by the next
+  reconciliation. Moved into Deleted missions by hand: 4.2.
 - Linked map or NPC deleted: "map deleted" or "NPC deleted" with Remove; recorded XP stays. Damaged record: "This
   record has missing parts. [Fill them in]" (model defaults).
 - No plan: Play works as today; Next story scene offers only "An extra story scene". Out of order: allowed.

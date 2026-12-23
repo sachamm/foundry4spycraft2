@@ -726,6 +726,58 @@ test("reconciliation mirrors a journal that is behind and reports a missing or s
   const missing = await ana.ops.reconcileMissions();
   assert.equal(missing.missingJournal, "cold");
   assert.equal(server.settings.mission.name, "Cold Lantern", "nothing is lost");
+  assert.equal(missing.remade, "cold", "the setting's journal is made again as a new mirror (#613)");
+  const { missionId: _id, rev: _rev, pending: _pending, ...held } = server.settings.mission;
+  assert.deepEqual(server.journals.get("cold").record, { ...held, mirrorOf: 9 });
+});
+
+test("the journal of the mission in play, deleted by anything, is made again by the lead and the GCs are told (#613)", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  const before = structuredClone(server.settings.mission);
+  // Another mission's journal is nobody's to remake.
+  server.journals.delete("paper");
+  assert.equal(await ana.ops.journalDeleted("paper"), false);
+  assert.equal(server.journals.has("paper"), false);
+  server.journals.delete("cold");
+  // Only the lead acts, whoever deleted it.
+  assert.equal(await ben.ops.journalDeleted("cold"), false);
+  assert.equal(server.journals.has("cold"), false);
+  assert.equal(await ana.ops.journalDeleted("cold"), true);
+  assert.deepEqual(server.settings.mission, before, "the mission did not end, move or change");
+  assert.equal(server.journals.get("cold").name, "Cold Lantern");
+  assert.equal(server.journals.get("cold").record.mirrorOf, before.rev);
+  assert.equal(server.journals.get("cold").record.state, "active");
+  assert.deepEqual(
+    server.notices
+      .filter(notice => notice.kind === "remadeJournal")
+      .map(({ journalId, name, state }) => [journalId, name, state]),
+    [["cold", "Cold Lantern", "active"]]
+  );
+  // The mission goes on working against its journal.
+  assert.equal((await ana.ops.missionOp("setCaliber", { caliber: 4 })).status, "done");
+  await ana.ops.mirror();
+  assert.equal(server.journals.get("cold").record.caliber, 4);
+  // Something that deletes it again at once is not chased; the next reconciliation makes it again.
+  server.journals.delete("cold");
+  assert.equal(await ana.ops.journalDeleted("cold"), false);
+  assert.equal((await ana.ops.reconcileMissions()).remade, "cold");
+  assert.equal(server.journals.has("cold"), true);
+});
+
+test("a journal of that id that is not a mission's, or an unfinished change, leaves the deleted journal to be reported (#613)", async () => {
+  const { server, ana } = table();
+  server.journals.delete("cold");
+  server.plain = new Map([["cold", { id: "cold", name: "Somebody's notes" }]]);
+  assert.equal(await ana.ops.journalDeleted("cold"), false);
+  const report = await ana.ops.reconcileMissions();
+  assert.deepEqual([report.missingJournal, report.remade], ["cold", null]);
+  assert.equal(server.settings.mission.missionId, "cold", "nothing is lost");
+
+  const busy = table();
+  busy.server.journals.delete("cold");
+  busy.server.settings.mission.pending = { call: "c1", run: "advance", by: "ana" };
+  assert.equal(await busy.ana.ops.journalDeleted("cold"), false, "a change is under way");
+  assert.equal(busy.server.journals.has("cold"), false);
 });
 
 test("a setting with content and no journal gets one: in play keeps the setting, a plan empties it", async () => {

@@ -103,6 +103,19 @@ function notify(kind, data) {
     ui.notifications?.warn(
       loc`A mission journal was deleted while a change to it was being made. That change was left out.`
     );
+  else if (kind === "remadeJournal")
+    // Every GC is told, in chat so it stays: the one who deleted it may not be the lead whose console made it again.
+    Promise.resolve(
+      foundry.documents?.ChatMessage?.implementation?.create({
+        speaker: { alias: loc`Game Control` },
+        content: `<div class="spycraft2 chat-note"><p>${esc(
+          data.state === "filed"
+            ? loc`${data.name}'s journal was made again: the mission still holds its Undo file. Its notes pages are gone. Delete the mission after the next Start.`
+            : loc`${data.name}'s journal was made again: the mission is in play. Its notes pages are gone. To delete the mission, end and file it first.`
+        )}</p></div>`,
+        whisper: (game.users?.filter?.(user => user.isGM) ?? []).map(user => user.id)
+      })
+    ).catch(error => console.error(loc`Field Agent's Handbook | Mission write path`, error));
   else if (kind === "journalTaken")
     ui.notifications?.warn(
       loc`${name(data.journalId)} was made a mission by something else meanwhile. It was left as it is.`
@@ -205,7 +218,16 @@ const world = {
       { _id: id, name, folder, flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },
       { keepId: true, [SYSTEM]: { keepRecord: true, missionOp: true } }
     );
-    return made(journal).id;
+    // The Missions folder was being deleted with its contents as this journal was made (Delete All on the folder):
+    // Foundry then keeps the journal and drops the folder. It is put into the folder made anew; where it sits
+    // changes nothing else, so a move that fails is left.
+    if (made(journal).folder == null && folder)
+      try {
+        await journal.update({ folder: await missionsFolderId(guard) }, { [SYSTEM]: { missionOp: true } });
+      } catch (error) {
+        console.warn(loc`Field Agent's Handbook | Mission write path`, error);
+      }
+    return journal.id;
   },
   defaultRecord: defaultMissionRecord,
   /** Completed to the current shape first, so a record an older build wrote is not judged for what it lacks. */
@@ -303,6 +325,12 @@ export function registerMissionOps() {
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);
+  // Foundry's own Delete of the journal the setting names (style guide 7.11: the directory deletes as it always
+  // does): the lead makes it again. A delete nobody's console saw is put right by the next reconciliation.
+  Hooks.on("deleteJournalEntry", journal => {
+    if (journal?.pack || !journal?.id) return;
+    quietly(engine.journalDeleted(journal.id));
+  });
   // Foundry's own Rename: the record's copy of the name follows, by the `rename` operation on the lead.
   Hooks.on("updateJournalEntry", (journal, change, options) => {
     if (!("name" in (change ?? {})) || options?.[SYSTEM]?.missionOp) return;

@@ -81,6 +81,8 @@ export const RESULT_POLL_TRIES = 6;
 const KEPT_RESULTS = 50;
 /** How long an operation waits for another lead's unfinished transition before it answers "busy". */
 export const PENDING_WAIT_MS = 60000;
+/** A journal deleted again this soon after it was made again is left to the next reconciliation. */
+const REMAKE_PAUSE_MS = 10_000;
 export const ENVELOPE_KEYS = Object.freeze(["missionId", "rev", "pending"]);
 export const OP_WRITES = Object.freeze(["mission", "journal", "sceneState", "campaign", "seasons"]);
 const PATCHED_SETTINGS = ["sceneState", "campaign", "seasons"];
@@ -743,8 +745,53 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     record?.state ??
     (record?.active ? "active" : record?.ended ? "ended" : record?.threatLevel != null ? "ended" : "planned");
 
+  /**
+   * The setting's journal is gone (plan 10): Foundry's own Delete, a script or a module removed it. The setting holds
+   * the mission, so nothing is lost but the journal's own pages, and the journal is made again under the same id as
+   * a new mirror: everything that finds a mission by its journal (the reports to settle, the Mission summary, maps)
+   * goes on working. False when there is nothing to make, or a journal of that id exists that is not a mission's.
+   */
+  async function remakeJournal() {
+    const setting = readSetting();
+    const id = setting.missionId;
+    if (!id || setting.pending || world.journal(id) || world.plainJournal?.(id) || dotted(setting)) return false;
+    const name = setting.record.name || loc`Mission`;
+    try {
+      await world.createJournal({ id, name, record: { ...setting.record, mirrorOf: setting.rev } });
+    } catch (error) {
+      // The setting still holds the mission: the next reconciliation tries again.
+      world.notify("error", { error });
+      return false;
+    }
+    world.notify("remadeJournal", { journalId: id, name, state: stateOf(setting.record) });
+    return true;
+  }
+
+  /** When each journal was last made again after a delete, so something that deletes it every time is not chased. */
+  const remadeAt = new Map();
+  /** A mission journal was deleted: when it is the setting's own, the lead makes it again. */
+  function journalDeleted(id) {
+    if (!isLead() || world.migrating() || readSetting().missionId !== id) return Promise.resolve(false);
+    return enqueue(async () => {
+      if (!isLead() || readSetting().missionId !== id) return false;
+      const now = world.serverTime();
+      if (now - (remadeAt.get(id) ?? -Infinity) < REMAKE_PAUSE_MS) return false;
+      const remade = await remakeJournal();
+      if (remade) remadeAt.set(id, now);
+      return remade;
+    });
+  }
+
   async function reconcileBody(options = {}) {
-    const report = { status: "done", repaired: null, mirrored: false, missingJournal: null, adopted: null, stray: [] };
+    const report = {
+      status: "done",
+      repaired: null,
+      mirrored: false,
+      missingJournal: null,
+      remade: null,
+      adopted: null,
+      stray: []
+    };
     const before = readSetting().pending;
     if (before) {
       const settled = await settlePending(options);
@@ -754,8 +801,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     // The repair can outlast this console's lead: what follows is then the new lead's to do.
     if (!isLead()) return { ...report, status: "notLead" };
     let setting = readSetting();
-    if (setting.missionId && !world.journal(setting.missionId)) report.missingJournal = setting.missionId;
-    else if (!setting.missionId && hasContent(setting.record) && !dotted(setting)) {
+    if (setting.missionId && !world.journal(setting.missionId)) {
+      report.missingJournal = setting.missionId;
+      if (await remakeJournal()) report.remade = setting.missionId;
+    } else if (!setting.missionId && hasContent(setting.record) && !dotted(setting)) {
       // An older build or a macro wrote the setting: give it a journal (plan 4.2).
       const state = stateOf(setting.record);
       const inPlay = state === "active" || state === "ended";
@@ -806,7 +855,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       else await world.updateJournals([{ id, record: { ...journal.record, name: journal.name } }]);
     }
     if (!isLead()) return { ...report, status: "notLead" };
-    if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorOrLater();
+    if (setting.missionId && (!report.missingJournal || report.remade)) report.mirrored = await mirrorOrLater();
     report.stray = world
       .journals()
       .filter(
@@ -1232,6 +1281,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     handleResult,
     usersChanged,
     settingChanged,
+    journalDeleted,
     /** Mirror now, on the lead (the `mirror` operation and tests). */
     mirror: () => enqueue(() => (isLead() && !readSetting().pending ? mirrorNow() : false)),
     /** What this client's queue is doing: { name, step, journalId } or null. */

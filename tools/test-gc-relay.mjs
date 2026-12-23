@@ -57,6 +57,7 @@ players.set("other", { id: "other", name: "Other", isGM: false });
 
 const {
   askGC,
+  outgoingRequests,
   handleRelay: receiveRelay,
   markCard,
   registerRelay,
@@ -359,6 +360,57 @@ test("a player's request goes to the active GC and its refusal comes back as an 
   await assert.rejects(askGC("testAction", {}), /did not reach the GC/);
   await assert.rejects(askGC("unregistered", {}), /does not know/);
   game.users.activeGM = null;
+});
+
+test("a request whose GC leaves ends at once with the reason, not at the query's own time (#613)", async () => {
+  const before = globalThis.Hooks,
+    priorGM = game.users.activeGM,
+    events = [],
+    listeners = new Map();
+  let next = 0;
+  globalThis.Hooks = {
+    callAll: (event, ...args) => events.push([event, ...args]),
+    on: (event, fn) => listeners.set((next += 1), [event, fn]) && next,
+    off: (event, id) => listeners.delete(id)
+  };
+  const connection = (user, connected) =>
+    [...listeners.values()].filter(([event]) => event === "userConnected").forEach(([, fn]) => fn(user, connected));
+  // Foundry does not end a query whose recipient left: this one never answers.
+  const lead = { id: "gc1", query: () => new Promise(() => {}) };
+  game.users.activeGM = lead;
+  try {
+    const asked = askGC("testAction", { messageId: "card" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(outgoingRequests(), 1);
+    // Somebody else coming or going, and this GC's own arrival, end nothing.
+    connection({ id: "player2" }, false);
+    connection({ id: "gc1" }, true);
+    // The lead leaves and another GC leads: the player is told to ask again.
+    game.users.activeGM = { id: "gc2", query: async () => ({ value: 1 }) };
+    connection({ id: "gc1" }, false);
+    await assert.rejects(asked, /^Error: The GC left before answering\. If nothing has changed, ask again\.$/);
+    assert.equal(outgoingRequests(), 0);
+    assert.equal(listeners.size, 0, "the listener is taken off");
+    const answered = events.filter(e => e[0] === "spycraft2.relayAnswered");
+    assert.deepEqual(
+      [answered.length, answered[0][2], answered[0][4].state, answered[0][4].messageId],
+      [1, false, "failed", "card"]
+    );
+    // The last GC leaves: asking again waits for one.
+    game.users.activeGM = lead;
+    const alone = askGC("testAction", {});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    game.users.activeGM = null;
+    connection({ id: "gc1" }, false);
+    await assert.rejects(alone, /The GC left before answering\. If nothing has changed, ask again when a GC is here\./);
+    // An answer that comes in time is untouched, and its listener goes too.
+    game.users.activeGM = { id: "gc2", query: async () => ({ value: 7 }) };
+    assert.equal(await askGC("testAction", {}), 7);
+    assert.equal(listeners.size, 0);
+  } finally {
+    globalThis.Hooks = before;
+    game.users.activeGM = priorGM;
+  }
 });
 
 test("each outgoing query carries its own card and request identity in feedback hooks", async () => {

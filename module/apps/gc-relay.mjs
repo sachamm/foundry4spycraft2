@@ -11,6 +11,10 @@ import { deletionEntry } from "../rules/record-patch.mjs";
  * A module registers what it can do for a player with `registerRelay(action, { describe, run, concerns })` and calls
  * `askGC(action, data)`. For the GC himself `askGC` runs the action directly.
  *
+ * A GC who leaves: Foundry ends a query early only when its sender leaves, so a request whose GC has gone would
+ * wait out its whole time. `askGC` ends it as soon as that GC is seen to leave, and says so. It is not sent on to
+ * another GC by itself: the first GC may have carried out part of it, which the player checks on the card first.
+ *
  * Trust: Foundry supplies the querying User in the handler context. The payload's user id must match that sender;
  * it never establishes identity. A GC runs askGC locally, so a GC sender is refused here. `concerns` lists what does
  * not fit the card (the requester did not roll it, the amount was raised); any concern puts the request on an Allow
@@ -356,6 +360,25 @@ export function requesterConcern(message, user) {
 /** Whether a GC is connected to take a request. */
 export const gcAvailable = () => game.user?.isGM === true || !!game.users?.activeGM;
 
+/** What a query is ended with when its GC leaves: not a fault, so not an Error. */
+const GC_LEFT = Object.freeze({ gcLeft: true });
+/**
+ * A query's answer, or a refusal as soon as the GC it was sent to is seen to leave (a reload counts: the request
+ * that GC held is gone with the page). Without this the asker waits out the query's whole time for an answer that
+ * cannot come.
+ */
+function untilGCLeaves(gm, query) {
+  const hooks = globalThis.Hooks;
+  if (!hooks?.on || !hooks?.off) return query;
+  let listener = null;
+  const left = new Promise((_, reject) => {
+    listener = hooks.on("userConnected", (user, connected) => {
+      if (user?.id === gm.id && connected === false) reject(GC_LEFT);
+    });
+  });
+  return Promise.race([query, left]).finally(() => hooks.off("userConnected", listener));
+}
+
 /**
  * Have the GC's client do something this user may not.
  * @returns {Promise<*>} the action's result; throws with the reason when it is refused or cannot be sent
@@ -385,10 +408,14 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   globalThis.Hooks?.callAll?.("spycraft2.relaySent", action, request);
   outgoing += 1;
   try {
-    answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
+    answer = await untilGCLeaves(gm, gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout }));
   } catch (error) {
     outgoing = Math.max(0, outgoing - 1);
-    const reason = loc`The request did not reach the GC (${error.message}).`;
+    const reason = !error?.gcLeft
+      ? loc`The request did not reach the GC (${error.message}).`
+      : gcAvailable()
+        ? loc`The GC left before answering. If nothing has changed, ask again.`
+        : loc`The GC left before answering. If nothing has changed, ask again when a GC is here.`;
     globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
     throw new Error(reason, { cause: error });
   }
