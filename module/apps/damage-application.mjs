@@ -109,6 +109,7 @@ import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
+import { redrawDrawnCard } from "../chat-redraw.mjs";
 import {
   acquireDamageHit,
   validateDamageHit,
@@ -3410,8 +3411,7 @@ export async function reviewTargetDamageDialog(message) {
 export function installCoverLabelRefresh() {
   Hooks.on("userConnected", () => {
     for (const message of game.messages ?? [])
-      if (["queued", "failed"].includes(message.flags?.spycraft2?.coverRequest?.state))
-        ui.chat?.updateMessage?.(message);
+      if (["queued", "failed"].includes(message.flags?.spycraft2?.coverRequest?.state)) redrawDrawnCard(message);
   });
   // An attack's cover review changes what its damage cards offer ("Damage the cover first", then what gets
   // through): those cards are drawn again whenever the attack card's cover state changes.

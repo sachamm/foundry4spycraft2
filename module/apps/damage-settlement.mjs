@@ -12,6 +12,7 @@ import { same } from "../rules/equal.mjs";
 import { applyDrained } from "./drained.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
+import { redrawDrawnCard } from "../chat-redraw.mjs";
 async function write(actor, patch, proof) {
   try {
     await actor.update(patch);
@@ -218,7 +219,6 @@ globalThis.Hooks?.on?.("updateActor", (actor, changed) => {
     return;
   for (const message of game.messages ?? []) {
     const check = message.flags?.spycraft2;
-    if (check?.actorUuid === actor.uuid && check.damageSave)
-      Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+    if (check?.actorUuid === actor.uuid && check.damageSave) redrawDrawnCard(message);
   }
 });
