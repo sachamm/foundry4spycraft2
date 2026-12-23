@@ -8,7 +8,12 @@ class Field {
     Object.assign(this, options);
   }
 }
-class NumberField extends Field {}
+// Foundry's own defaults: a number field may be empty unless its options say otherwise.
+class NumberField extends Field {
+  constructor(options = {}) {
+    super({ nullable: true, initial: null, ...options });
+  }
+}
 class SchemaField extends Field {
   constructor(fields, options) {
     super(options);
