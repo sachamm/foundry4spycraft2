@@ -220,6 +220,35 @@ test("End turn refreshes the sheet only after the combat advances", async () => 
   }
 });
 
+test("Total Defense is undone only by the combatant that took it, on that turn", async () => {
+  const previous = { game: globalThis.game, ui: globalThis.ui };
+  try {
+    const warned = [];
+    globalThis.game = { user: { isGM: false }, messages: [] };
+    globalThis.ui = { ...previous.ui, notifications: { warn: text => warned.push(text), info() {}, error() {} } };
+    const updates = [];
+    const actor = {
+      uuid: "Actor.twin",
+      name: "Twin",
+      system: { totalDefense: { combatId: "f1", combatantId: "first", startRound: 1 } },
+      update: async change => updates.push(change)
+    };
+    // A second linked token of the same character is acting: the record is the first one's.
+    const second = { id: "second", actor, flags: { spycraft2: { actions: { round: 1, used: 0 } } } },
+      combat = { id: "f1", round: 1, started: true, combatant: second };
+    second.parent = combat;
+    const sheet = new SpycraftAgentSheet(actor);
+    sheet.isEditable = true;
+    sheet._roundCombatant = () => second;
+    sheet.render = async () => {};
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.undoTotalDefense.call(sheet);
+    assert.deepEqual(updates, [], "another combatant's Total Defense is left alone");
+    assert.equal(second.flags.spycraft2.actions.used, 0, "and no action is handed back");
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("continuing setup enters Edit at the requested skill level and focuses the purchase field", async () => {
   const sheet = new SpycraftAgentSheet({}),
     visits = [];

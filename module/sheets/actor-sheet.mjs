@@ -1589,6 +1589,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           !record ||
           combat?.combatant?.id !== own?.id ||
           record.combatId !== combat.id ||
+          record.combatantId !== own.id ||
           record.startRound !== combat.round
         )
           return refuse(loc`Total Defense can be undone only on the turn it was taken.`);
@@ -2799,6 +2800,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       context.ownTurn &&
       !!totalRecord &&
       totalRecord.combatId === participatingCombat.id &&
+      totalRecord.combatantId === participatingCombat.combatant?.id &&
       totalRecord.startRound === participatingCombat.round;
     context.halfActionsPerTurn = loc`${this._roundActionLimit()} half actions per turn`;
     context.conflictStrips = conflictStrips(actor);

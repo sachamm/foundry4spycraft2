@@ -197,6 +197,48 @@ test("the store keeps picks in the GC's browser and out of the world setting", a
     await state.saveConflict("c1", { ...whole, step: "check", prey: { ...whole.prey, strategy: "vanish" } });
     assert.equal(world.get("conflicts").c1.predator.strategy, "redline");
     assert.deepEqual(browser.get("conflictSecrets"), {});
+    // A shared save that fails loses nothing: the picks it would have replaced or revealed are still read.
+    await state.saveConflict("c2", { ...base(), predator: { ...base().predator, strategy: "redline" } });
+    const good = settingsFor(browser),
+      failing = {
+        ...good,
+        set: async (scope, key, value) => {
+          if (key === "conflicts") throw new Error("offline");
+          return good.set(scope, key, value);
+        }
+      };
+    globalThis.game = { user: gm1, users, settings: failing };
+    const sealedC2 = state.getConflicts().c2;
+    await assert.rejects(
+      state.saveConflict("c2", { ...sealedC2, step: "check", prey: { ...sealedC2.prey, strategy: "vanish" } }),
+      /offline/
+    );
+    assert.equal(state.getConflicts().c2.predator.strategy, "redline", "a failed reveal keeps the first pick");
+    await assert.rejects(
+      state.saveConflict("c2", { ...sealedC2, predator: { ...sealedC2.predator, strategy: "ram" } }),
+      /offline/
+    );
+    assert.equal(state.getConflicts().c2.predator.strategy, "redline", "a failed change keeps the earlier pick");
+    globalThis.game = { user: gm1, users, settings: good };
+    await state.saveConflict("c2", { ...sealedC2, predator: { ...sealedC2.predator, strategy: "ram" } });
+    assert.equal(state.getConflicts().c2.predator.strategy, "ram");
+    assert.equal("prior" in browser.get("conflictSecrets").c2, false, "nothing older is kept once the save is through");
+    // An answer from another GC that arrives late does not undo a pick recorded here meanwhile.
+    const late = new Map();
+    globalThis.game = { user: gm2, users, settings: settingsFor(late) };
+    await state.saveConflict("c3", base());
+    let release;
+    gm1.query = () => new Promise(resolve => (release = resolve));
+    const reading = state.syncConflictSecrets("c2");
+    await Promise.resolve();
+    await state.saveConflict("c3", { ...base(), prey: { ...base().prey, strategy: "vanish" } });
+    release(structuredClone(browser.get("conflictSecrets").c2));
+    assert.equal(await reading, true);
+    assert.equal(state.getConflicts().c3.prey.strategy, "vanish", "the pick made while asking is kept");
+    assert.equal(state.getConflicts().c2.predator.strategy, "ram", "and the answer is kept beside it");
+    await state.saveConflicts({ c2: null, c3: null });
+    globalThis.game = { user: gm1, users, settings: settingsFor(browser) };
+    await game.settings.set("spycraft2", "conflictSecrets", {});
     // A world saved before picks were kept apart is cleaned by the lead GC.
     world.set("conflicts", { old: { ...base(), prey: { name: "Runner", strategy: "vanish" } } });
     assert.equal(await state.syncConflictSecrets(), true);
@@ -230,6 +272,18 @@ test("the Play strip shows an owned agent's running conflict, its state, and the
     assert.deepEqual([open.canAsk, open.promptOpen], [false, true]);
     // Sent: said with a mark and words, and the button is gone.
     const sentView = { ...view(), preyStrategySubmitted: true };
+    // Two conflicts, one prompt open: only that conflict reads as open; the other keeps its way back.
+    const two = conflictStrips(agent, { user, conflicts: { c1: view(), c2: view() }, promptOpen: id => id === "c2" });
+    assert.deepEqual(
+      two.map(strip => [strip.id, strip.promptOpen, strip.canAsk]),
+      [
+        ["c1", false, true],
+        ["c2", true, false]
+      ]
+    );
+    const { answerStrategyQuery, strategyPromptOpen } = await import("../module/apps/conflict-choice.mjs");
+    assert.deepEqual([strategyPromptOpen(), strategyPromptOpen("c2")], [false, false]);
+    assert.equal(typeof answerStrategyQuery, "function");
     const [sent] = conflictStrips(agent, { user, conflicts: { c1: sentView }, promptOpen: false });
     assert.match(sent.status, /^✓ Strategy sent/);
     assert.equal(sent.canAsk, false);

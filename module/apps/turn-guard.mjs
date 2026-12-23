@@ -97,6 +97,9 @@ export function pressEndTurn(
     armed.delete(key);
     return { proceed: true, armedNow: false, left, label: "" };
   }
+  // An offer made for another count of half actions on this turn is withdrawn: only the newest one stands.
+  const own = JSON.stringify([combat?.id ?? "", combatant?.id ?? ""]).slice(0, -1);
+  for (const other of [...armed.keys()]) if (other.startsWith(own + ",")) armed.delete(other);
   armed.set(key, now + END_TURN_GUARD_MS);
   return { proceed: false, armedNow: true, left, label: giveUpLabel(left) };
 }

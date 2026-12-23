@@ -90,6 +90,9 @@ test("End turn asks for a second press within 12 seconds when half actions are u
   const again = pressEndTurn(combat, acting, { now: 20500 });
   assert.deepEqual([again.proceed, again.left], [false, 1]);
   assert.match(again.label, /Give up 1 half action & end turn/);
+  // Getting the half action back does not bring the first offer back to life.
+  acting.flags = { spycraft2: { actions: { round: 1, used: 0 } } };
+  assert.equal(pressEndTurn(combat, acting, { now: 20600 }).proceed, false, "the older offer was withdrawn");
   // The turn or round moving on does the same.
   combat.turn = 1;
   assert.equal(pressEndTurn(combat, acting, { now: 21000 }).proceed, false);

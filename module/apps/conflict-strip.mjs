@@ -34,7 +34,7 @@ function playsSide(uuid, actor) {
  */
 export function conflictStrips(
   actor,
-  { user = globalThis.game?.user, conflicts = publicConflicts(), promptOpen = strategyPromptOpen() } = {}
+  { user = globalThis.game?.user, conflicts = publicConflicts(), promptOpen = strategyPromptOpen } = {}
 ) {
   if (!actor?.uuid || actor.type !== "agent" || !actor.isOwner) return [];
   const strips = [];
@@ -45,7 +45,8 @@ export function conflictStrips(
     const role = side === "predator" ? loc`Predator` : loc`Prey`,
       choosing = conflict.step === "strategies",
       sent = conflict[`${side}StrategySubmitted`] === true,
-      open = choosing && !sent && promptOpen && !user?.isGM;
+      // Only this conflict's own prompt counts: another conflict's open prompt leaves this one its way back.
+      open = choosing && !sent && !user?.isGM && !!(typeof promptOpen === "function" ? promptOpen(id) : promptOpen);
     strips.push({
       id,
       heading: loc`${conflict.name} · ${typeName(conflict.type)} · round ${conflict.round} · Lead ${conflict.lead ?? "?"} · you are the ${role}`,

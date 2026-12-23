@@ -2282,6 +2282,50 @@ test("a round's fuel is owed with the round and settled once per vehicle, even a
   }
 });
 
+test("a player's re-request never replaces hidden picks this GC cannot read", async () => {
+  answer(
+    { type: "chase", name: "Bridge", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  await state.saveConflict(id, {
+    ...started,
+    predator: { ...started.predator, strategy: "redline" },
+    prey: { ...started.prey, actorUuid: "Actor.runner" }
+  });
+  const sealed = structuredClone(game.settings.get("spycraft2", "conflicts")[id].sealed);
+  assert.equal(sealed.predator, true);
+  // The picks are in another browser: this one keeps none of them.
+  const kept = game.settings.get("spycraft2", "conflictSecrets");
+  await game.settings.set("spycraft2", "conflictSecrets", {});
+  assert.equal(state.conflictPicksUnread(id), true);
+  const runner = { uuid: "Actor.runner", type: "agent", testUserPermission: user => user.id === "p1" };
+  const asked = [];
+  const player = { id: "p1", name: "Pat", active: true, isGM: false, query: async name => void asked.push(name) };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => (uuid === runner.uuid ? runner : null);
+  try {
+    await assert.rejects(conflicts.reaskStrategy({ id }, player), /not connected/);
+    assert.deepEqual(asked, [], "no prompt is sent");
+    assert.deepEqual(game.settings.get("spycraft2", "conflicts")[id].sealed, sealed, "and the mark stands");
+    // With the picks readable again the prompt goes out, to that player, for that conflict.
+    await game.settings.set("spycraft2", "conflictSecrets", kept);
+    const sent = [];
+    player.query = async (name, data) => {
+      sent.push([name, data.conflictId]);
+      return null;
+    };
+    assert.equal(await conflicts.reaskStrategy({ id }, player), true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(sent, [["spycraft2.conflictStrategy", id]]);
+    assert.equal(state.getConflicts()[id].predator.strategy, "redline");
+  } finally {
+    globalThis.fromUuidSync = previous;
+    await state.saveConflict(id, null);
+  }
+});
+
 test("a chase Strategy can be chosen privately on the player's screen", async () => {
   answer(
     { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },

@@ -408,6 +408,9 @@ function sidesPlayedBy(conflict, user) {
   });
 }
 
+const unreadPicks = () =>
+  loc`This round's hidden choices are kept by a GC who is not connected. Ask the GC to take this step.`;
+
 /** Strategy prompts sent again and still open, so a second press does not stack a second prompt. */
 const reasking = new Set();
 
@@ -417,6 +420,8 @@ const reasking = new Set();
  */
 export async function reaskStrategy({ id } = {}, user) {
   await syncConflictSecrets(String(id)).catch(() => false);
+  // Picks another GC keeps and this one cannot read are never replaced on a player's request: that is the GC's call.
+  if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
   const conflict = getConflicts()[String(id)];
   if (!conflict || conflict.winner) throw new Refusal(loc`That conflict is over.`);
   if (conflict.step !== "strategies") throw new Refusal(loc`This round's Strategies are already chosen.`);
@@ -432,14 +437,23 @@ export async function reaskStrategy({ id } = {}, user) {
       const list = strategyList(conflict, side);
       const answer = await user.query(
         STRATEGY_QUERY,
-        { title: strategyTitle(conflict, side), choices: list },
+        { title: strategyTitle(conflict, side), choices: list, conflictId: String(id) },
         { timeout: STRATEGY_TIMEOUT_MS }
       );
       if (!answer?.strategy) return;
       const reason = validateStrategyChoice(list, answer);
       if (reason) throw new Refusal(reason);
+      await syncConflictSecrets(String(id)).catch(() => false);
+      if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
       const current = getConflicts()[String(id)];
-      if (!current || current.step !== "strategies" || current.round !== conflict.round || current[side].strategy)
+      if (
+        !current ||
+        current.winner ||
+        current.step !== "strategies" ||
+        current.round !== conflict.round ||
+        current[side].strategy ||
+        !sidesPlayedBy(current, user).includes(side)
+      )
         throw new Refusal(loc`${conflict.name} moved on before ${user.name}'s Strategy arrived. Nothing was changed.`);
       await lockStrategy(String(id), current, side, answer);
     } catch (error) {
@@ -491,7 +505,7 @@ export async function advanceConflict(id) {
       const list = strategyList(conflict, side);
       const title = strategyTitle(conflict, side);
       const input =
-        (await askPlayerForStrategy(conflict, side, title, list)) ??
+        (await askPlayerForStrategy(conflict, side, title, list, undefined, id)) ??
         (await ask(
           title,
           `
@@ -1194,7 +1208,7 @@ export function strategyPlayer(conflict, side) {
  * Offer to send a side's Strategy choice to its player, so it stays secret from everyone else at the table. Returns
  * the player's answer, or null when the GC chooses here (or the player cancels or does not answer in time).
  */
-async function askPlayerForStrategy(conflict, side, title, list, confirm = systemDialog.confirm) {
+async function askPlayerForStrategy(conflict, side, title, list, confirm = systemDialog.confirm, id = "") {
   const player = strategyPlayer(conflict, side);
   if (!player?.query) return null;
   const send = await confirm({
@@ -1207,7 +1221,11 @@ async function askPlayerForStrategy(conflict, side, title, list, confirm = syste
   if (send !== true) return null;
   ui.notifications?.info?.(loc`Waiting for ${player.name} to choose a Strategy.`);
   try {
-    const answer = await player.query(STRATEGY_QUERY, { title, choices: list }, { timeout: STRATEGY_TIMEOUT_MS });
+    const answer = await player.query(
+      STRATEGY_QUERY,
+      { title, choices: list, conflictId: String(id ?? "") },
+      { timeout: STRATEGY_TIMEOUT_MS }
+    );
     if (answer?.strategy) return answer;
   } catch {
     // The player disconnected or the wait ran out: the GC chooses instead.
