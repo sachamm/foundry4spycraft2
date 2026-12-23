@@ -116,7 +116,13 @@ export function approvalUpdate(document, changed, user, { creating = false } = {
         changes.push({ key: `contact:${index}:networkingFeatConfirmed`, value: value === true });
     }
   }
-  if (changes.length && !canApprove(document, user))
+  // An owner may always give up their own Possession approval (it only ever costs them): a changed item is
+  // revoked this way (player-experience.md 5.3). Granting one still needs the right to approve.
+  const ownRevocation =
+    item &&
+    changes.every(entry => entry.key === "possessionApproved" && entry.value === false) &&
+    document.parent?.testUserPermission?.(user, "OWNER") === true;
+  if (changes.length && !ownRevocation && !canApprove(document, user))
     throw new Refusal(loc`Only the GC can change these approvals unless owner approvals are enabled for your PC.`);
   const auditPath = "flags.spycraft2.approvalAudit";
   if (

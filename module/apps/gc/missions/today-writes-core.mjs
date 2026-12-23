@@ -163,16 +163,47 @@ export const TODAY_OPS = Object.freeze({
       };
     }
   },
-  /** Set the mission's Caliber; with `expect`, only while it still reads that (Raise, and its Undo). */
+  /**
+   * Set the mission's Caliber; with `expect`, only while it still reads that (Raise, and its Undo). With `rose`
+   * (a Raise), the scene being played is also marked `caliberRoseInScene`, which the players' Gear tabs read
+   * (player-experience.md 5.1): the mark belongs to that scene, so the next story scene drops it, and so does any
+   * other Caliber write.
+   */
   setCaliber: {
-    writes: ["mission"],
-    apply(current, { caliber, expect, period } = {}) {
+    writes: ["mission", "sceneState"],
+    apply(current, { caliber, expect, period, rose = false } = {}) {
       const record = needRecord(current.record);
       sameRun(record, period);
       if (!Number.isSafeInteger(caliber) || caliber < 1) throw new TypeError("setCaliber: a whole Caliber is needed.");
       if (expect !== undefined && record.caliber !== expect)
         throw new Refusal(loc`The mission Caliber has changed since, so it was left as it is.`);
-      return { record: { caliber } };
+      if (!rose) {
+        // Any other Caliber write (an Undo, a Raise put back after its dice failed, an edit) ends the mark, since
+        // the Caliber no longer stands where that Raise left it. A second Raise put back to where the first one
+        // left the Caliber gives the first one's mark back.
+        const { caliberRoseInScene: mark, caliberRoseBefore: earlier, ...rest } = current.sceneState ?? {};
+        if (mark === undefined && earlier === undefined) return { record: { caliber } };
+        const kept = mark === caliber ? { caliberRoseInScene: mark, caliberRoseBefore: earlier } : {};
+        const back = mark !== caliber && earlier === caliber ? { caliberRoseInScene: earlier } : kept;
+        const next = Object.fromEntries(
+          Object.entries({ ...rest, ...back }).filter(([, value]) => value !== undefined)
+        );
+        return { record: { caliber }, sceneState: replacing(current.sceneState, next) };
+      }
+      const scene = String(current.sceneEpoch ?? current.sceneState?.scene ?? "initial");
+      const within = sceneFor(current.sceneState, scene);
+      // The mark an earlier Raise of this scene left, kept so putting this Raise back can restore it.
+      const before = current.sceneState?.scene === scene ? current.sceneState.caliberRoseInScene : undefined;
+      const { caliberRoseBefore: _old, ...clean } = within;
+      return {
+        record: { caliber },
+        sceneState: replacing(current.sceneState, {
+          ...clean,
+          scene,
+          caliberRoseInScene: caliber,
+          ...(Number.isSafeInteger(before) && before !== caliber ? { caliberRoseBefore: before } : {})
+        })
+      };
     }
   },
   /** The team's first Triumph of the mission in play. */
