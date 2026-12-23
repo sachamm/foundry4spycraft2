@@ -206,11 +206,16 @@ registerRelay("missionSettle", { run: openSettleRequest });
 // A request whose GC left (or reloaded) before answering, found by the GC who leads now (wrapup/pending-reports.mjs):
 // the prompt opens here, for the player who asked. One that can no longer be asked ends with a line to that player,
 // so a control never goes back to "Settle XP" without a word (#613).
+const endedMarks = new Set();
 setSettleAdopter((actor, key, entry) => {
   const user = game.users?.get(entry?.requestedBy);
   if (!user || user.isGM) return false;
+  // One line per request: a mark still stored on a later pass is not answered twice.
+  const ended = `${actor.id}|${key}|${entry.requestedAt}`;
+  if (endedMarks.has(ended)) return false;
   const report = { journalId: entry.journalId, periodKey: entry.periodKey };
   openSettleRequest({ actorId: actor.id, ...report }, user).catch(error => {
+    endedMarks.add(ended);
     Promise.resolve(
       ChatMessage.create({
         speaker: { alias: loc`Game Control` },

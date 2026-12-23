@@ -5,6 +5,8 @@ import { gearEntryFields, gearEntryValues } from "../module/apps/gear-acquisitio
 import { optionsMarkup } from "../module/apps/dialog-kit.mjs";
 import { whenMatches } from "../module/apps/conditional-fields.mjs";
 import { PICK_CATEGORIES } from "../module/rules/gear-acquisition.mjs";
+import { ORG } from "../module/rules/gc/organization.mjs";
+import { setCampaignRulesSource } from "../module/rules/campaign-rules.mjs";
 
 globalThis.game ??= { user: { isGM: true } };
 
@@ -90,6 +92,23 @@ test("a Request keeps every Request field and leaves out the Gear check's own", 
   for (const name of ["originResource", "homeTurf", "requestTake10", "fund_featured"])
     assert.ok(request.includes(name), name);
   for (const name of ["atHome", "usePersonalStash"]) assert.ok(!request.includes(name), name);
+});
+
+test("the fields a campaign, an Agency Site or Procure adds are a Request's alone", () => {
+  const settings = globalThis.game.settings;
+  globalThis.game.settings = {
+    get: (_scope, key) => (key === "organizations" ? { org: { agency: true, sites: [ORG.sites[0].id] } } : undefined)
+  };
+  setCampaignRulesSource(() => ({ historicalGear: true }));
+  try {
+    const intruder = agent("intruder", [], [], { classOptionSelections: [{ classId: "intruder", name: "Procure" }] });
+    const added = ["agencySite", "itemYear", "useProcure"];
+    for (const name of added) assert.ok(shown(intruder, "request").includes(name), name);
+    assert.deepEqual(shown(intruder, "common"), ["kind", "name", "notIntel"]);
+  } finally {
+    globalThis.game.settings = settings;
+    setCampaignRulesSource(null);
+  }
 });
 
 test("every field belongs to both Checks or to exactly one, and no note about a Request shows on a Gear check", () => {

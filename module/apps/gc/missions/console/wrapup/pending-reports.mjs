@@ -57,7 +57,9 @@ export function reportPatch(actor, missions, running) {
   const patch = {};
   for (const [key, entry] of Object.entries(changes.set)) {
     // Field by field, so an update merges into the entry; a request mark that is over is taken off by name.
-    for (const [field, value] of Object.entries(entry)) patch[`${PATH}.${key}.${field}`] = value;
+    // Only what differs is written: a request taken over in this pass has a newer mark on its way already.
+    for (const [field, value] of Object.entries(entry))
+      if ((current[key]?.[field] ?? null) !== (value ?? null)) patch[`${PATH}.${key}.${field}`] = value;
     if (current[key])
       for (const field of ["requestedAt", "requestedBy", "requestedOf"])
         if (current[key][field] != null && entry[field] == null) {

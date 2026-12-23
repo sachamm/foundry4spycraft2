@@ -46,10 +46,10 @@ import { campaignRules } from "../rules/campaign-rules.mjs";
 import { gearYearByName } from "../rules/gear-year-lookup.mjs";
 
 /** The Agency's Sites a Request may go through (p.394): +4 and half the delivery time. */
-function agencySiteSelect() {
+function agencySiteSelect(when = "") {
   const sites = (agencyOrganization()?.sites ?? []).map(organizationSite).filter(Boolean);
   if (!sites.length) return "";
-  return `<label>${loc`Agency Site`} <select name="agencySite"><option value="">${loc`None`}</option>${sites
+  return `<label${when ? ` data-when="${esc(when)}"` : ""}>${loc`Agency Site`} <select name="agencySite"><option value="">${loc`None`}</option>${sites
     .map(site => `<option value="${esc(site.id)}">${esc(loc`${site.name}: ${site.request} (+4, half time)`)}</option>`)
     .join("")}</select></label>`;
 }
@@ -367,7 +367,7 @@ export function gearEntryFields(actor, { record, benefits, funders, selectedAbil
     { check: "notIntel", label: loc`We are in the field, after the Intel Phase`, required: true },
     raw(`
    `),
-    raw(agencySiteSelect().replace("<label>", `<label data-when="${REQUEST_ONLY}">`)),
+    raw(agencySiteSelect(REQUEST_ONLY)),
     raw(`
    `),
     ...(has.localHero

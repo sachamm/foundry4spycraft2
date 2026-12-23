@@ -772,6 +772,12 @@ test("a journal of that id that is not a mission's, or an unfinished change, lea
   const report = await ana.ops.reconcileMissions();
   assert.deepEqual([report.missingJournal, report.remade], ["cold", null]);
   assert.equal(server.settings.mission.missionId, "cold", "nothing is lost");
+
+  const busy = table();
+  busy.server.journals.delete("cold");
+  busy.server.settings.mission.pending = { call: "c1", run: "advance", by: "ana" };
+  assert.equal(await busy.ana.ops.journalDeleted("cold"), false, "a change is under way");
+  assert.equal(busy.server.journals.has("cold"), false);
 });
 
 test("a setting with content and no journal gets one: in play keeps the setting, a plan empties it", async () => {

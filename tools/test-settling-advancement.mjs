@@ -124,7 +124,9 @@ test("a saved request mark says how long it has left, so a reloaded client can r
   const now = 1_000_000;
   assert.equal(requestExpiresIn({ requestedAt: now - 1000 }, now), REQUEST_TTL_MS - 1000);
   assert.equal(requestExpiresIn({ requestedAt: now - REQUEST_TTL_MS }, now), null);
-  assert.equal(requestExpiresIn({ requestedAt: now + 5 }, now), null);
+  // Stamped by the GC's clock and read by this one's: a little ahead is a request made now (#613).
+  assert.equal(requestExpiresIn({ requestedAt: now + 5 }, now), REQUEST_TTL_MS);
+  assert.equal(requestExpiresIn({ requestedAt: now + REQUEST_TTL_MS }, now), null);
   assert.equal(requestExpiresIn({ status: "pending" }, now), null);
   assert.equal(requestExpiresIn(null, now), null);
 });

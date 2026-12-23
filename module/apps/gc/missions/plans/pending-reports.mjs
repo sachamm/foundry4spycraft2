@@ -109,10 +109,23 @@ export function pendingReportsOf(map) {
  * How a settle control stands for one pending entry: "sending" (this client's request is on its way), "requested"
  * (the GC's prompt is open), "noGC" (nobody to ask) or "ready".
  */
+/** How far ahead of this client's clock a mark's time may read and still count as made just now. */
+export const REQUEST_SKEW_MS = 2 * 60 * 1000;
+
+/**
+ * A request mark's age on this client, or null when it carries no live mark. The mark is stamped by the GC's clock
+ * and read by other clients' clocks, so one that reads a little in the future is taken as made now.
+ */
+export function requestAge(entry, now = Date.now()) {
+  const age = now - Number(entry?.requestedAt);
+  if (!Number.isFinite(age) || age < -REQUEST_SKEW_MS || age >= REQUEST_TTL_MS) return null;
+  return Math.max(0, age);
+}
+
 /** Milliseconds until a request mark has had its time, or null when the entry carries no live mark. */
 export function requestExpiresIn(entry, now = Date.now()) {
-  const age = now - Number(entry?.requestedAt);
-  return Number.isFinite(age) && age >= 0 && age < REQUEST_TTL_MS ? REQUEST_TTL_MS - age : null;
+  const age = requestAge(entry, now);
+  return age === null ? null : REQUEST_TTL_MS - age;
 }
 
 /**
@@ -133,8 +146,7 @@ export function settleControlState(
   { gcConnected = true, isGM = false, sending = false, now = Date.now() } = {}
 ) {
   if (sending) return "sending";
-  const age = now - Number(entry?.requestedAt);
-  const asked = Number.isFinite(age) && age >= 0 && age < REQUEST_TTL_MS;
+  const asked = requestAge(entry, now) !== null;
   if (isGM) return "ready";
   if (!gcConnected) return "noGC";
   return asked ? "requested" : "ready";

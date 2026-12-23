@@ -98,6 +98,10 @@ test("the GC who leads next keeps, takes over or drops a request by who holds it
   assert.equal(requestCarry(entry, { ...facts, activeGC: () => false, closedHere: true }), "drop");
   assert.equal(requestCarry({ ...entry, requestedAt: now - REQUEST_TTL_MS }, facts), "drop", "it has had its time");
   assert.equal(requestCarry({ status: "pending" }, facts), "drop");
+  // The mark is stamped by another GC's clock: one a little ahead of this client's is a request made just now.
+  assert.equal(requestCarry({ ...entry, requestedAt: now + 5_000 }, facts), "keep");
+  assert.equal(requestCarry({ ...entry, requestedAt: now + 5_000 }, { ...facts, activeGC: () => false }), "adopt");
+  assert.equal(requestCarry({ ...entry, requestedAt: now + 60 * 60_000 }, facts), "drop", "not a clock difference");
 });
 
 test("a kept mark carries its holder, and the rule is asked with the stored entry", () => {
