@@ -14,6 +14,8 @@ import {
   isIssued,
   isOverCaliber,
   loadoutKey,
+  loadoutCommonItems,
+  loadoutEntry,
   loadoutPlan,
   loadoutRecord,
   makePersonalPlan,
@@ -48,7 +50,8 @@ import {
   returnIssued,
   returnIssuedLabel,
   suggestionPreview,
-  undoGearAction
+  undoGearAction,
+  GEAR_DONE
 } from "../module/apps/gear-loadouts.mjs";
 import { gearReadinessContext, gearRowStatus } from "../module/sheets/gear-readiness-context.mjs";
 import { createEnvironment, SYSTEM_PATH } from "./lib/hbs-harness.mjs";
@@ -571,6 +574,15 @@ test("an approval is withdrawn when someone who may not approve changes the item
       gearCategory: "E",
       pick: ""
     });
+    // Giving the approval up in the same update changes nothing about that: the grant still ends.
+    const outright = { "system.caliber": 4, "system.possessionApproved": false };
+    possessionTermGuard(granted, outright, player);
+    assert.deepEqual(outright, {
+      "system.caliber": 4,
+      "system.possessionApproved": false,
+      "system.possessionSource": "",
+      "system.pick": "E"
+    });
     const changed = { "system.caliber": 4 };
     possessionTermGuard(granted, changed, player);
     assert.deepEqual(changed, {
@@ -717,7 +729,7 @@ test("returning an item with a request clears a waiting one and offers no Undo",
     flags: { gearApprovalRequests: { a: { status: "pending", requestId: "r1" } } }
   });
   await withGlobals({ ui: { notifications: { info() {}, warn() {} } }, game: { user: { id: "p1" } } }, async () => {
-    assert.equal(await returnIssued(actor), null);
+    assert.equal(await returnIssued(actor), GEAR_DONE);
     assert.equal(actor.items.length, 0);
     assert.deepEqual(actor.flags.spycraft2.gearApprovalRequests, {});
   });
@@ -893,4 +905,83 @@ test("the Gear tab's header renders pools, the mission line, the Briefing link a
     });
     assert.doesNotMatch(strip, /sc2-mission-strip/, "the Play strip is hidden when nothing is shared");
   });
+});
+
+test("a stored loadout is made safe again when it is packed, whoever packs it", () => {
+  // The flag is the owner's to write, so a stored entry may claim anything.
+  const forged = {
+    name: "Forged",
+    items: [
+      {
+        name: "Free cannon",
+        type: "weapon",
+        _id: "abcdefgh12345678",
+        system: {
+          caliber: 4,
+          pick: "W",
+          possessionApproved: true,
+          possessionSource: "gcGrant",
+          bigStickMissionPick: { missionCaliber: 1 },
+          missionCaliberGrant: "x",
+          reserveAcquisition: "r1"
+        },
+        flags: { spycraft2: { approvalAudit: { possessionApproved: { approved: true } } }, other: { kept: 1 } }
+      },
+      { name: "Not gear", type: "feat", system: {} },
+      "nonsense"
+    ],
+    commonItems: [
+      { name: "Tape", type: "gear", system: { pick: "W", possessionApproved: true } },
+      { name: "Blade", type: "weapon", system: {} }
+    ]
+  };
+  const system = { missionCaliber: 4, gearPicks: pools({ W: [0, 2] }) };
+  const plan = loadoutPlan(system, [], forged);
+  assert.equal(plan.add.length, 1);
+  const made = plan.add[0];
+  for (const key of ["possessionApproved", "possessionSource", "bigStickMissionPick", "missionCaliberGrant"])
+    assert.equal(key in made.system, false, key);
+  assert.equal("reserveAcquisition" in made.system, false);
+  assert.equal("_id" in made, false);
+  assert.equal(made.flags.spycraft2, undefined);
+  assert.deepEqual(made.flags.other, { kept: 1 });
+  // An old Big Stick stamp does not travel: the repacked weapon is over a Caliber I mission like any other.
+  assert.equal(isOverCaliber({ missionCaliber: 1, gearPicks: pools({}) }, { ...made, id: "n" }), true);
+  assert.deepEqual(
+    loadoutCommonItems(forged).map(entry => [entry.name, entry.system.common, entry.system.pick]),
+    [["Tape", true, ""]]
+  );
+  assert.equal("possessionApproved" in loadoutCommonItems(forged)[0].system, false);
+  assert.equal(loadoutEntry({ type: "class", name: "x" }), null);
+});
+
+test("a loadout with two of an item packs the one that is missing", () => {
+  const twin = { name: "Knife", type: "weapon", system: { caliber: 1, pick: "W" } };
+  const system = { missionCaliber: 2, gearPicks: pools({ W: [1, 3] }) };
+  const carried = gear("k1", "Knife", { pick: "W" }, "weapon");
+  const plan = loadoutPlan(system, [carried], { items: [twin, twin] });
+  assert.equal(plan.packed.length, 1);
+  assert.equal(plan.add.length, 1);
+});
+
+test("a waiting request is read by its own fields only; a claimed Request item is never made personal", () => {
+  const item = gear("i1", "Real item", { possessionSource: "wealth" });
+  const actor = { items: [item] };
+  const rows = pendingPossessionRequests(actor, {
+    i1: { status: "pending", requestId: "r1", itemId: "other", item: { name: "Fake" }, actor: "Actor.x", terms: 5 },
+    i2: { status: "pending", requestId: "r2" },
+    i3: { status: "pending" }
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].itemId, "i1");
+  assert.equal(rows[0].item, item);
+  assert.equal("actor" in rows[0], false);
+  assert.equal(rows[0].terms, null);
+  // No request id, no request.
+  assert.equal(pendingPossessionRequests(actor, { i1: { status: "pending" } }).length, 0);
+  const system = { gearPicks: pools({ W: [1, 1] }) };
+  const claimed = gear("c", "Claimed", { pick: "W", possessionApproved: true, reserveAcquisition: "a1" }, "weapon");
+  assert.equal(makePersonalPlan(system, claimed), null);
+  const plain = gear("p", "Plain", { pick: "W", possessionApproved: true }, "weapon");
+  assert.ok(makePersonalPlan(system, plain));
 });

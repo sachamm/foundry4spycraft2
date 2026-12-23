@@ -15,6 +15,7 @@ import {
 import { missionContext, openBriefing, watchMissionContext } from "../apps/mission-context.mjs";
 import {
   GEAR_ACTION,
+  GEAR_DONE,
   deleteLoadout,
   packLoadout,
   packSuggested,
@@ -1680,7 +1681,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const data = item.toObject();
           const requested = !!deltaScopedFlags(this.actor).gearApprovalRequests?.[item.id];
           await item.delete({ [GEAR_ACTION]: true });
-          return requested ? null : { kind: "return", items: [data], label: loc`Undo returning ${data.name}` };
+          // One with a request, a decision or an approval record would come back as a new item: no Undo for it.
+          const record = requested || !!data.flags?.spycraft2?.approvalAudit;
+          return record ? GEAR_DONE : { kind: "return", items: [data], label: loc`Undo returning ${data.name}` };
         });
       },
       async undoGear() {
@@ -3022,11 +3025,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   _gearUndo = null;
   _stopGearWatch = null;
 
-  /** Run a packing action and keep its Undo; an action that changed nothing leaves the earlier Undo alone. */
+  /**
+   * Run a packing action and keep its Undo. An action that changed nothing (null) leaves the earlier Undo alone;
+   * one that changed the gear and cannot be undone (`GEAR_DONE`) takes the earlier Undo away with it.
+   */
   async _gearAction(work) {
     const undo = await work();
     if (undo && typeof undo === "object") {
-      this._gearUndo = undo;
+      this._gearUndo = undo === GEAR_DONE ? null : undo;
       await this.render({ parts: ["gear"] });
       this._focusGearBar();
     }
@@ -3075,7 +3081,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ],
       [
         "updateItem",
-        Hooks.on("updateItem", (item, changed, options, userId) => here(item) && userId !== game.user.id && dropUndo())
+        // The viewer's own pins, equipping and ammunition keep the Undo; a change to what an item is, costs or is
+        // approved as does not, and nor does anyone else's change.
+        Hooks.on(
+          "updateItem",
+          (item, changed, options, userId) =>
+            here(item) &&
+            (userId !== game.user.id ||
+              "name" in (changed ?? {}) ||
+              ["pick", "pickCount", "caliber", "streetValue", "possessionSource", "possessionApproved"].some(
+                key => key in (changed?.system ?? {})
+              )) &&
+            dropUndo()
+        )
       ]
     ];
     this._stopGearWatch = () => {

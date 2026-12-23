@@ -106,7 +106,9 @@ export class SpycraftItem extends Item {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
     // Before the approval check, so a withdrawn approval is stamped in the audit like any other.
     possessionTermGuard(this, changed, user);
-    if (GEAR_TYPES.includes(this.type) && boundTermChanged(this, changed)) options.spycraft2TermsChanged = true;
+    // By item: one update call can carry several items, and only the ones whose terms change lose a request.
+    if (GEAR_TYPES.includes(this.type) && boundTermChanged(this, changed))
+      options.spycraft2TermsChanged = [...(options.spycraft2TermsChanged ?? []), this.id];
     approvalUpdate(this, changed, user);
     options.spycraft2Client = CLIENT_ID;
     // A feat copied from a token's own copy to its character (module/apps/token-links.mjs) brings its state as it was:
@@ -241,7 +243,7 @@ export class SpycraftItem extends Item {
     // A request asked about the item as it was: once a bound term changes it no longer says what is wanted, and
     // the owner asks again under the new terms. Pinning, equipping and ammunition never drop a request.
     if (
-      options.spycraft2TermsChanged &&
+      options.spycraft2TermsChanged?.includes?.(this.id) &&
       deltaScopedFlags(this.parent).gearApprovalRequests?.[this.id]?.status === "pending"
     )
       this.parent

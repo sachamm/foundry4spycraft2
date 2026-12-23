@@ -48,8 +48,10 @@ export function possessionTermGuard(item, changed, user) {
     deltaScopedFlags(actor).gearApprovalRequests?.[item.id]?.status === "denied"
   )
     throw new Refusal(loc`The GC declined this Possession. Only the GC can reopen the decision.`);
-  if (item.system.possessionApproved !== true || (approval.found && approval.value !== true)) return;
-  if (canApprove(item, user) || !boundTermChanged(item, changed)) return;
+  if (item.system.possessionApproved !== true || canApprove(item, user)) return;
+  // Giving the approval up outright ends the grant like a changed term does, whatever else the update changes.
+  const givenUp = (approval.found && approval.value !== true) || given(changed, "system.-=possessionApproved").found;
+  if (!givenUp && !boundTermChanged(item, changed)) return;
   const source = given(changed, "system.possessionSource"),
     pick = given(changed, "system.pick");
   const makesPersonal =
@@ -64,8 +66,8 @@ export function possessionTermGuard(item, changed, user) {
         next.found && String(next.value ?? "") !== String(path.split(".").reduce((at, key) => at?.[key], item) ?? "")
       );
     });
-  if (makesPersonal) return;
-  put(changed, "system.possessionApproved", false);
+  if (makesPersonal && !givenUp) return;
+  if (!givenUp) put(changed, "system.possessionApproved", false);
   if (item.system.possessionSource === "gcGrant" && !(source.found && source.value !== "gcGrant")) {
     put(changed, "system.possessionSource", "");
     if (!String(pick.found ? pick.value : item.system.pick)) put(changed, "system.pick", gearCategoryOf(item));

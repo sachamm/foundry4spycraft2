@@ -15,6 +15,8 @@ import { deletionEntry } from "../rules/record-patch.mjs";
 import { buildExceptionCommitPatch, deltaScopedFlags } from "../exceptions.mjs";
 import {
   isIssued,
+  isPersonal,
+  loadoutCommonItems,
   loadoutKey,
   loadoutPlan,
   loadoutRecord,
@@ -43,6 +45,8 @@ const CATALOG_FIELDS = [
 const LOADOUTS = "flags.spycraft2.gearLoadouts";
 /** The option our own item writes carry, so the sheet's Undo is not dropped by the action that set it. */
 export const GEAR_ACTION = "spycraft2GearAction";
+/** What a gear action returns when it changed the gear and has no Undo: the sheet drops the Undo it was offering. */
+export const GEAR_DONE = Object.freeze({ kind: "done" });
 const ours = () => ({ [GEAR_ACTION]: true });
 
 let catalog = null;
@@ -239,7 +243,7 @@ export async function reuseCommonItems(actor, key) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
   const record = deltaScopedFlags(actor).gearLoadouts?.[key];
   const carried = [...actor.items].filter(item => item.type === "gear").map(item => item.name.toLowerCase());
-  const entries = (record?.commonItems ?? []).filter(entry => !carried.includes(String(entry.name).toLowerCase()));
+  const entries = loadoutCommonItems(record).filter(entry => !carried.includes(entry.name.toLowerCase()));
   if (!entries.length) {
     ui.notifications.info(loc`Those Common Items are already on the sheet.`);
     return null;
@@ -279,9 +283,11 @@ export async function returnIssued(actor) {
       Object.fromEntries(plan.clearRequests.map(id => deletionEntry(`flags.spycraft2.gearApprovalRequests.${id}`)))
     );
   const count = data.length;
-  ui.notifications.info(count === 1 ? loc`1 issued item returned.` : loc`${count} issued items returned.`);
-  // A returned item that had a request or a declined decision cannot come back by Undo: it would be a new item.
-  if (plan.invalidatesUndo) return null;
+  const said = count === 1 ? loc`1 issued item returned.` : loc`${count} issued items returned.`;
+  // A returned item that had a request, a decision or an approval record cannot come back by Undo: it would be a
+  // new item. The sheet is told the gear changed, so an older Undo does not stay on offer.
+  ui.notifications.info(plan.invalidatesUndo ? loc`${said} This return has no Undo.` : said);
+  if (plan.invalidatesUndo) return GEAR_DONE;
   return {
     kind: "return",
     items: data,
@@ -293,7 +299,11 @@ export async function returnIssued(actor) {
 export async function undoGearAction(actor, undo) {
   if (!actor?.isOwner || !undo) return false;
   if (undo.kind === "pack") {
-    const ids = undo.ids.filter(id => actor.items.has(id));
+    // Only what is still mission-issued goes: an item since approved or made personal is the agent's to keep.
+    const ids = undo.ids.filter(id => {
+      const item = actor.items.get(id);
+      return item && !isPersonal(item) && item.system?.possessionApproved !== true;
+    });
     if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids, ours());
     return true;
   }

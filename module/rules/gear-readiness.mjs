@@ -215,20 +215,45 @@ export function pickCostSummary(entries = []) {
 
 const plainItem = item => (typeof item?.toObject === "function" ? item.toObject() : structuredClone(item));
 const sourceOf = data => data?._stats?.compendiumSource ?? data?.flags?.core?.sourceId ?? "";
-/** A stored copy of one issued item: no id, not equipped, nothing that belongs to one mission. */
-function loadoutEntry(item) {
+/** What a stored copy never carries: its state on one sheet, and anything one mission, grant or approval gave it. */
+const LOADOUT_DROPS = [
+  "equipped",
+  "reserve",
+  "reserveAcquisition",
+  "armorMissionGrant",
+  "acquisitionCheck",
+  "possessionApproved",
+  "possessionSource",
+  "bigStickMissionPick",
+  "missionCaliberGrant"
+];
+/**
+ * A stored copy of one item, safe to make an item from: gear only, no id, not equipped, no approval, grant or
+ * record of its own. Run when a loadout is saved and again when it is packed, because the stored copy sits in a
+ * flag its owner can write: whoever presses Pack, the GC included, never makes an item that arrives approved.
+ * @returns {object|null} null for anything that is not a piece of gear
+ */
+export function loadoutEntry(item, { common = false } = {}) {
   const data = plainItem(item);
+  if (!data || typeof data !== "object" || !GEAR_TYPES.includes(data.type)) return null;
+  if (common && data.type !== "gear") return null;
   delete data._id;
   delete data.folder;
   delete data.sort;
   delete data.ownership;
-  const system = { ...(data.system ?? {}) };
-  for (const key of ["equipped", "reserve", "reserveAcquisition", "armorMissionGrant", "possessionApproved"])
-    delete system[key];
-  const flags = { ...(data.flags ?? {}) };
+  const system = { ...(data.system && typeof data.system === "object" ? data.system : {}) };
+  for (const key of LOADOUT_DROPS) delete system[key];
+  if (common) Object.assign(system, { common: true, pick: "" });
+  else delete system.common;
+  const flags = { ...(data.flags && typeof data.flags === "object" ? data.flags : {}) };
   delete flags.spycraft2;
-  return { ...data, system, flags };
+  return { ...data, name: String(data.name ?? ""), system, flags };
 }
+/** The Common Items of a stored loadout, made safe the same way. */
+export const loadoutCommonItems = record =>
+  (Array.isArray(record?.commonItems) ? record.commonItems : [])
+    .map(entry => loadoutEntry(entry, { common: true }))
+    .filter(Boolean);
 
 /** The key a loadout is stored under: names are unique whatever their case. */
 export const loadoutKey = name =>
@@ -253,10 +278,12 @@ export function loadoutRecord(name, items = [], { at = Date.now() } = {}) {
     items: items
       .filter(isIssued)
       .filter(item => !managed(item))
-      .map(loadoutEntry),
+      .map(item => loadoutEntry(item))
+      .filter(Boolean),
     commonItems: items
       .filter(item => item.type === "gear" && item.system?.common && !item.system.reserve)
-      .map(loadoutEntry)
+      .map(item => loadoutEntry(item, { common: true }))
+      .filter(Boolean)
   };
 }
 
@@ -290,9 +317,14 @@ export function loadoutPlan(system, items = [], record = {}) {
     packed = [],
     edited = [],
     personal = [];
-  for (const entry of record.items ?? []) {
-    const match = items.find(item => GEAR_TYPES.includes(item.type) && sameItem(item, entry));
+  // Each carried item answers for one entry only, so a loadout with two of a thing packs the one that is missing.
+  const taken = new Set();
+  for (const stored of Array.isArray(record.items) ? record.items : []) {
+    const entry = loadoutEntry(stored);
+    if (!entry) continue;
+    const match = items.find(item => !taken.has(item) && GEAR_TYPES.includes(item.type) && sameItem(item, entry));
     if (match) {
+      taken.add(match);
       if (isPersonal(match)) personal.push(entry.name);
       else if (JSON.stringify(termsOf(plainItem(match))) === JSON.stringify(termsOf(entry))) packed.push(entry.name);
       else edited.push(entry.name);
@@ -359,7 +391,8 @@ export function returnIssuedPlan(items = [], requests = {}) {
     grantKept: kept.length,
     personalKept: items.filter(isPersonal).length,
     clearRequests: returned.filter(item => requests?.[item.id]?.status === "pending").map(item => item.id),
-    invalidatesUndo: returned.some(item => !!requests?.[item.id])
+    // An item with a request, a decision or an approval record cannot be made again as it was by its owner.
+    invalidatesUndo: returned.some(item => !!requests?.[item.id] || !!item.flags?.spycraft2?.approvalAudit)
   };
 }
 
@@ -423,11 +456,32 @@ export function possessionState(item, requests = {}) {
 export function pendingPossessionRequests(actor, requests = {}) {
   return Object.entries(requests ?? {}).flatMap(([itemId, entry]) => {
     const item = actor?.items?.get?.(itemId) ?? [...(actor?.items ?? [])].find(row => row.id === itemId);
-    return entry?.status === "pending" && item && item.system?.possessionApproved !== true
-      ? [{ itemId, item, ...entry }]
-      : [];
+    if (entry?.status !== "pending" || !item || item.system?.possessionApproved === true) return [];
+    if (typeof entry.requestId !== "string" || !entry.requestId) return [];
+    // The entry sits in a flag the owner can write: only its own few fields are read, and the item and its id
+    // always come from the sheet, never from the entry.
+    return [
+      {
+        status: "pending",
+        requestId: entry.requestId,
+        terms: entry.terms && typeof entry.terms === "object" ? termsOfRequest(entry.terms) : null,
+        userId: typeof entry.userId === "string" ? entry.userId : "",
+        userName: typeof entry.userName === "string" ? entry.userName : "",
+        at: Number(entry.at) || 0,
+        itemId,
+        item
+      }
+    ];
   });
 }
+
+const termsOfRequest = terms => ({
+  name: String(terms.name ?? ""),
+  cost: String(terms.cost ?? ""),
+  caliber: Number(terms.caliber ?? 0),
+  pick: String(terms.pick ?? ""),
+  pickCount: Number(terms.pickCount ?? 1)
+});
 
 /** True when an update changes one of an item's bound terms. `changed` may be dotted or nested. */
 export function boundTermChanged(item, changed = {}) {
@@ -449,7 +503,8 @@ export function boundTermChanged(item, changed = {}) {
 
 /** `Make personal`: the update, and the pick it gives back (`{ pool, name, before, after }`). */
 export function makePersonalPlan(system, item, names = {}) {
-  if (!isIssued(item) || item.system.possessionApproved !== true) return null;
+  // Gear a Request or a grant brought is paid for in its own ledger, so no pick would come back for it.
+  if (!isIssued(item) || managed(item) || item.system.possessionApproved !== true) return null;
   const pool = item.system.pick,
     count = item.system.pickCount ?? 1,
     before = system?.gearPicks?.[pool]?.remaining ?? 0;

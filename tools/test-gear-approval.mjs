@@ -320,6 +320,15 @@ test("a request is withdrawn, declined, reopened and approved only by the right 
     assert.equal(await requestPossessionApproval(actor), false);
     assert.equal(await reopenPossessionDecision(actor, "gps"), false);
     as(gc);
+    // The GC's own review from the sheet leaves a declined item out: only Reopen decision undoes a "no".
+    assert.equal(await requestPossessionApproval(actor), false);
+    assert.equal(requests().gps.status, "denied");
+    // A decision needs the request's own id.
+    await assert.rejects(
+      () =>
+        decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: undefined, decision: "approve" }),
+      /withdrawn or replaced/
+    );
     assert.equal(await reopenPossessionDecision(actor, "gps", { confirm: async () => false }), null);
     assert.equal(requests().gps.status, "denied");
     assert.equal(await reopenPossessionDecision(actor, "gps", { confirm: async () => true }), true);

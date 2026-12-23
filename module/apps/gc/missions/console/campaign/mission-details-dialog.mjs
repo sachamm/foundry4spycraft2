@@ -147,7 +147,8 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
     noteCaliberDrop = await confirmCaliberDrop({
       before: mission.record.caliber,
       after: changes.caliber,
-      actors: teamActors()
+      // The team as this save leaves it: an agent added with the same save is checked, one removed is not.
+      actors: teamActors("team" in changes ? { team: changes.team ?? [] } : undefined)
     });
     if (!noteCaliberDrop) return false;
   }

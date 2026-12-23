@@ -216,26 +216,33 @@ async function postRequestCard(actor, rows) {
  * @returns {Promise<number>} how many requests went out
  */
 async function sendPossessionRequests(actor, items) {
-  const requests = possessionRequests(actor);
-  const rows = items
-    .filter(item => possessionState(item, requests) === "none")
-    .map(item => ({ itemId: item.id, requestId: foundry.utils.randomID(), terms: possessionTerms(item) }));
+  // Under the character's lock, and read again inside it: a GC's answer on another client lands before or after
+  // this, never across it.
+  const rows = await queueResources([actor], async () => {
+    const requests = possessionRequests(actor);
+    const fresh = items
+      .map(item => actor.items.get(item.id))
+      .filter(item => item && possessionState(item, requests) === "none")
+      .map(item => ({ itemId: item.id, requestId: foundry.utils.randomID(), terms: possessionTerms(item) }));
+    if (fresh.length)
+      await actor.update(
+        Object.fromEntries(
+          fresh.map(row => [
+            `${REQUESTS}.${row.itemId}`,
+            {
+              status: "pending",
+              requestId: row.requestId,
+              terms: row.terms,
+              userId: game.user.id,
+              userName: game.user.name ?? "",
+              at: Date.now()
+            }
+          ])
+        )
+      );
+    return fresh;
+  });
   if (!rows.length) return 0;
-  await actor.update(
-    Object.fromEntries(
-      rows.map(row => [
-        `${REQUESTS}.${row.itemId}`,
-        {
-          status: "pending",
-          requestId: row.requestId,
-          terms: row.terms,
-          userId: game.user.id,
-          userName: game.user.name ?? "",
-          at: Date.now()
-        }
-      ])
-    )
-  );
   await postRequestCard(actor, rows);
   const online = !!globalThis.game?.users?.activeGM;
   const text =
@@ -258,7 +265,16 @@ async function reviewPossessions(actor, items) {
   if (!input) return 0;
   return queueResources([actor], async () => {
     const chosen = items.filter(item => input[`approve_${item.id}`]).map(item => actor.items.get(item.id));
-    if (chosen.some(item => !item || signature(item) !== proofs[item.id] || item.system.possessionApproved))
+    const now = possessionRequests(actor);
+    if (
+      chosen.some(
+        item =>
+          !item ||
+          signature(item) !== proofs[item.id] ||
+          item.system.possessionApproved ||
+          possessionState(item, now) === "denied"
+      )
+    )
       throw new Refusal(loc`A selected Possession changed. Review its current source and approve it again.`);
     await withUndo(chosen, loc`Approve Possessions for ${characterName(actor)}`, () =>
       actor.updateEmbeddedDocuments(
@@ -303,10 +319,18 @@ export function requestPossessionApproval(actor, { itemId = null } = {}) {
     asking.set(actor.uuid, promise);
     return promise;
   };
-  if (game.user?.isGM) return run(() => reviewPossessions(actor, items));
-  // The GC's "no" stands until the GC reopens it, whatever the world lets owners confirm.
+  // The GC's "no" stands until the GC reopens it, whatever the world lets owners confirm; the GC's own review
+  // leaves declined items out too, so a decision is only ever undone by Reopen decision.
   const open = items.filter(item => possessionState(item, requests) !== "denied");
-  if (!open.length) return Promise.resolve(refuse(loc`The GC declined this. Only the GC can reopen the decision.`));
+  if (!open.length)
+    return Promise.resolve(
+      refuse(
+        game.user?.isGM
+          ? loc`These were declined. Use Reopen decision on an item to consider it again.`
+          : loc`The GC declined this. Only the GC can reopen the decision.`
+      )
+    );
+  if (game.user?.isGM) return run(() => reviewPossessions(actor, open));
   if (canApprove(actor)) return run(() => confirmPossessionApproval(actor, open));
   const fresh = open.filter(item => possessionState(item, requests) === "none");
   if (!fresh.length) return Promise.resolve(refuse(loc`These Possessions are already with the GC for approval.`));
@@ -316,9 +340,17 @@ export function requestPossessionApproval(actor, { itemId = null } = {}) {
 /** Take back a request that still waits. */
 export async function withdrawPossessionRequest(actor, itemId) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner withdraws a Possession request.`);
-  if (possessionRequests(actor)[itemId]?.status !== "pending")
-    return refuse(loc`That request is no longer waiting, so there is nothing to withdraw.`);
-  await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+  const gone = () => refuse(loc`That request is no longer waiting, so there is nothing to withdraw.`);
+  const asked = possessionRequests(actor)[itemId];
+  if (asked?.status !== "pending") return gone();
+  // The very request that was showing, checked again under the lock: a decline that got there first stands.
+  const done = await queueResources([actor], async () => {
+    const now = possessionRequests(actor)[itemId];
+    if (now?.status !== "pending" || now.requestId !== asked.requestId) return false;
+    await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+    return true;
+  });
+  if (!done) return gone();
   ui.notifications.info(loc`Request withdrawn.`);
   return true;
 }
@@ -331,6 +363,8 @@ export async function withdrawPossessionRequest(actor, itemId) {
  */
 export async function decidePossessionRequest({ actorUuid, itemId, requestId, decision }) {
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC approves or declines a Possession request.`);
+  if (typeof requestId !== "string" || !requestId || !["approve", "decline"].includes(decision))
+    throw new Refusal(loc`This request was withdrawn or replaced. Nothing was changed.`);
   const actor = await fromUuid(actorUuid);
   if (!actor) throw new Refusal(loc`That character is gone.`);
   return queueResources([actor], async () => {
@@ -355,7 +389,9 @@ export async function decidePossessionRequest({ actorUuid, itemId, requestId, de
       await withUndo([item], loc`Approve ${item.name} for ${characterName(actor)}`, () =>
         item.update({ "system.possessionApproved": true })
       );
-      await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+      // Only the request just answered goes: one made since (the item changed and was asked about again) stays.
+      if (possessionRequests(actor)[itemId]?.requestId === requestId)
+        await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
       announce(loc`${item.name} approved as ${characterName(actor)}'s Possession.`);
       return "approved";
     }
@@ -382,8 +418,13 @@ export async function reopenPossessionDecision(actor, itemId, { confirm = system
     rejectClose: false
   });
   if (!sure) return null;
-  await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
-  return true;
+  return queueResources([actor], async () => {
+    const now = possessionRequests(actor)[itemId];
+    if (now?.status !== "denied" || now.requestId !== entry.requestId)
+      return refuse(loc`There is no declined decision to reopen.`);
+    await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+    return true;
+  });
 }
 
 /** Turn a granted issued item into a personal Possession where it sits: its pick comes back. */
@@ -409,7 +450,7 @@ export function allPendingPossessionRequests({
   const add = actor => {
     if (!actor || actor.type !== "agent" || seen.has(actor.uuid)) return;
     seen.add(actor.uuid);
-    for (const row of pendingPossessionRequests(actor, possessionRequests(actor))) out.push({ actor, ...row });
+    for (const row of pendingPossessionRequests(actor, possessionRequests(actor))) out.push({ ...row, actor });
   };
   for (const actor of actors) add(actor);
   for (const scene of scenes)
@@ -418,7 +459,8 @@ export function allPendingPossessionRequests({
 }
 
 /** The decision rows of a request card or the console's list: built from what is true now, not from the card. */
-function decisionRow({ actorUuid, itemId, requestId, name }, redraw) {
+function decisionRow({ actorUuid, itemId, requestId, name: asked }, redraw) {
+  let name = String(asked ?? "");
   const row = document.createElement("div");
   row.className = "spycraft2 roll-controls sc2-possession-decision";
   row.dataset.itemId = itemId;
@@ -434,6 +476,8 @@ function decisionRow({ actorUuid, itemId, requestId, name }, redraw) {
     return row;
   };
   if (!actor || !item) return say(loc`no longer on the sheet.`);
+  // From here the item's own name is shown, not the one the request carried: the GC answers for what is there.
+  name = item.name;
   if (item.system.possessionApproved) return say(loc`approved.`);
   if (entry?.status === "denied" && entry.requestId === requestId) return say(loc`declined.`);
   if (entry?.status !== "pending" || entry.requestId !== requestId) return say(loc`withdrawn or replaced.`);
@@ -467,7 +511,15 @@ export function renderPossessionRequestCard(message, html) {
   const request = message.flags?.spycraft2?.possessionRequest;
   if (!request?.actorUuid || !Array.isArray(request.requests)) return;
   const redraw = () => globalThis.ui?.chat?.updateMessage?.(message);
-  for (const row of request.requests) html.append(decisionRow({ actorUuid: request.actorUuid, ...row }, redraw));
+  // The card's own character, whatever a row says: a row names an item and a request, nothing else.
+  for (const row of request.requests)
+    if (row && typeof row === "object")
+      html.append(
+        decisionRow(
+          { itemId: row.itemId, requestId: row.requestId, name: row.name, actorUuid: request.actorUuid },
+          redraw
+        )
+      );
 }
 
 /** The GC Console's list of waiting requests (Game clock and Reference). */
