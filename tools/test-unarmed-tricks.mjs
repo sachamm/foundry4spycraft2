@@ -90,7 +90,7 @@ test("one unarmed trick per action, Ready Stance, and Dirty Fighting Basics halv
 test("a recorded trick hit has one damage step: it rolls the trick's damage, answers the hit and says what follows", async () => {
   const roll = hitCard({ unarmedTrick: { key: "roll", name: "Roll" } });
   assert.deepEqual(roll.damageButtons(), [["Roll Roll damage", "primary", "rollDamage"]]);
-  assert.deepEqual(roll.ruleOptions(), { unarmedTrick: "roll", kick: false, includeSneakAttack: false });
+  assert.deepEqual(roll.ruleOptions(), { unarmedTrick: "roll", kick: false });
   const rolled = await roll.rollStep();
   assert.equal(rolled.flags.spycraft2.formula, "max(1, 1d4 + (3))", "Roll adds 1 damage");
   assert.deepEqual(rolled.flags.spycraft2.sourceAttack, roll.link);
@@ -100,7 +100,7 @@ test("a recorded trick hit has one damage step: it rolls the trick's damage, ans
   // A trick thrown as a Kick: one roll with both rules, and the trick's line about the damage.
   const oneTwo = hitCard({ kick: { countCost: 0 }, unarmedTrick: { key: "oneTwo", name: "One-Two" } });
   assert.deepEqual(oneTwo.damageButtons(), [["Roll One-Two damage", "primary", "rollDamage"]]);
-  assert.deepEqual(oneTwo.ruleOptions(), { unarmedTrick: "oneTwo", kick: true, includeSneakAttack: false });
+  assert.deepEqual(oneTwo.ruleOptions(), { unarmedTrick: "oneTwo", kick: true });
   const kicked = (await oneTwo.rollStep()).flags.spycraft2;
   assert.equal(kicked.kick, true);
   assert.equal(kicked.formula, "max(1, 1d4 + (4))");

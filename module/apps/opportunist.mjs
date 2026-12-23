@@ -6,6 +6,7 @@ import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { formDialog, raw, weaponField } from "./dialog-kit.mjs";
+import { cardRollsHitDamage } from "../rules/attack-damage-hits.mjs";
 import { loc } from "../i18n.mjs";
 
 export async function takeOpportunist(actor, options = {}) {
@@ -65,7 +66,7 @@ const halvedStep = ({ message, check }) =>
   check.finalAttack?.source === "opportunist"
     ? {
         label: loc`Roll Opportunist damage (half)`,
-        options: { opportunistAttackUuid: message.uuid, includeSneakAttack: false }
+        options: { opportunistAttackUuid: message.uuid }
       }
     : null;
 
@@ -75,20 +76,22 @@ rollPipeline.register({
   order: 9751,
   // A recorded Opportunist hit: the card's own damage step rolls the halved damage.
   hitDamage: halvedStep,
-  // A hit confirmed without being resolved against a Defense has no damage step on the card: this is its roll,
+  // A hit with no damage step on the card (confirmed without being resolved, or a Pummel): this is its roll,
   // offered until it has been made.
   chatControls({ message, check, actor }) {
     const halved = halvedStep({ message, check });
     if (
       !halved ||
-      check.attackResolution?.hit ||
+      cardRollsHitDamage(check) ||
       check.successConfirmed !== true ||
       check.superseded ||
       [...(game.messages ?? [])].some(m => m.flags?.spycraft2?.opportunistDamage?.attackUuid === message.uuid)
     )
       return null;
     const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-    return weapon ? [{ label: halved.label, run: () => actor.rollDamage(weapon, halved.options) }] : null;
+    return weapon
+      ? [{ label: halved.label, run: () => actor.rollDamage(weapon, { ...halved.options, includeSneakAttack: false }) }]
+      : null;
   }
 });
 rollPipeline.register({ id: "opportunistRecord", order: 9752, record: ["opportunistDamage"] });

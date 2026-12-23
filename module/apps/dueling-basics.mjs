@@ -4,6 +4,7 @@ import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { cardRollsHitDamage } from "../rules/attack-damage-hits.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 
@@ -88,10 +89,10 @@ rollPipeline.register({
   order: 9766,
   // A recorded hit: the card's own damage step rolls with the dice given up.
   hitDamage: noQuarterStep,
-  // A hit confirmed without being resolved against a Defense has no damage step on the card: this is its roll.
+  // A hit with no damage step on the card (confirmed without being resolved, or a Pummel): this is its roll.
   chatControls({ check, actor }) {
     const step = noQuarterStep({ check });
-    if (!step || check.attackResolution?.hit || check.successConfirmed !== true || check.superseded) return null;
+    if (!step || cardRollsHitDamage(check) || check.successConfirmed !== true || check.superseded) return null;
     const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
     return weapon ? [{ label: step.label, hint: step.hint, run: () => actor.rollDamage(weapon, step.options) }] : null;
   }

@@ -4,6 +4,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { boxingTrickDamageNote } from "../rules/boxing.mjs";
 import { UNARMED_TRICKS, unarmedTrickDamageNote } from "../rules/unarmed-tricks.mjs";
+import { cardRollsHitDamage } from "../rules/attack-damage-hits.mjs";
 import { loc } from "../i18n.mjs";
 
 const damageTotal = rolled => rolled.rolls?.[0]?.total ?? rolled.flags?.spycraft2?.effectiveTotal;
@@ -11,7 +12,8 @@ const damageTotal = rolled => rolled.rolls?.[0]?.total ?? rolled.flags?.spycraft
 /**
  * The damage rolls these moves name for a hit, by move: each with its label, its roll options, what follows the
  * roll, and `done` once it has been rolled from this card. The card's damage step (hitDamage) and the buttons of a
- * hit that was confirmed without being resolved both come from here.
+ * hit that was confirmed without being resolved both come from here. Sneak attack is not the move's to decide: the
+ * damage dialog still asks for it and for the other damage choices (Closed Stance, …).
  */
 function damageSteps({ message, check, actor }) {
   const {
@@ -31,7 +33,7 @@ function damageSteps({ message, check, actor }) {
     steps.trick = {
       label: loc`Roll ${unarmed.name} damage`,
       done: !!check.unarmedTrickDamage,
-      options: { unarmedTrick: unarmed.key, kick: !!kick, includeSneakAttack: false },
+      options: { unarmedTrick: unarmed.key, kick: !!kick },
       async after(rolled) {
         await message.update({ "flags.spycraft2.unarmedTrickDamage": rolled.uuid ?? true });
         const note = unarmedTrickDamageNote(unarmed.key, damageTotal(rolled));
@@ -48,7 +50,7 @@ function damageSteps({ message, check, actor }) {
     steps.boxing = {
       label: loc`Roll ${boxing.name} damage`,
       done: !!check.boxingDamage,
-      options: { doubleJab: !!jab, includeSneakAttack: false },
+      options: { doubleJab: !!jab },
       async after(rolled) {
         await message.update({ "flags.spycraft2.boxingDamage": rolled.uuid ?? true });
         const hit = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid,
@@ -62,7 +64,7 @@ function damageSteps({ message, check, actor }) {
   if (kick && !steps.trick)
     steps.kick = {
       label: loc`Roll Kick damage`,
-      options: { kick: true, kickTrick: trick?.key ?? null, includeSneakAttack: false }
+      options: { kick: true, kickTrick: trick?.key ?? null }
     };
   // Double Jab: each hit's damage loses 2 per die.
   if (jab) steps.jab = { label: loc`Roll Double Jab damage`, options: { doubleJab: true } };
@@ -95,14 +97,14 @@ rollPipeline.register({
     const controls = [];
     const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null,
       steps = damageSteps({ message, check, actor });
-    // With the hit recorded, the card's damage step rolls these (hitDamage above). These buttons are for a hit that
-    // was confirmed without being resolved against a Defense, which has no such step.
+    // Where the card's damage step rolls the hit, it carries these (hitDamage above). These buttons are for a hit with
+    // no such step: confirmed without being resolved against a Defense, or a Pummel.
     const offer = step => {
-      if (!step || step.done || check.attackResolution?.hit || check.successConfirmed !== true || !weapon) return;
+      if (!step || step.done || cardRollsHitDamage(check) || check.successConfirmed !== true || !weapon) return;
       controls.push({
         label: step.label,
         run: async () => {
-          const rolled = await actor.rollDamage(weapon, step.options);
+          const rolled = await actor.rollDamage(weapon, { ...step.options, includeSneakAttack: false });
           return rolled && step.after ? step.after(rolled) : rolled;
         }
       });

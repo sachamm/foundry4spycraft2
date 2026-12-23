@@ -102,7 +102,7 @@ test("a recorded Double Jab hit has one damage step: it rolls the reduced dice a
 test("a Knock Out thrown as a Double Jab rolls once from the card's damage step, with both rules", async () => {
   const card = hitCard({ doubleJab: { version: 1 }, boxingTrick: { key: "knockOut", name: "Knock Out" } });
   assert.deepEqual(card.damageButtons(), [["Roll Knock Out damage", "primary", "rollDamage"]]);
-  assert.deepEqual(card.ruleOptions(), { doubleJab: true, includeSneakAttack: false });
+  assert.deepEqual(card.ruleOptions(), { doubleJab: true });
   const rolled = await card.rollStep();
   assert.equal(rolled.flags.spycraft2.doubleJab, true);
   assert.deepEqual(rolled.flags.spycraft2.sourceAttack, card.link);
@@ -119,6 +119,38 @@ test("a boxing hit confirmed without a resolution keeps each move's own damage b
   );
   assert.deepEqual(card.damageButtons(), [
     ["Roll Double Jab damage", "", ""],
+    ["Roll Wallop damage", "", ""]
+  ]);
+});
+
+test("a recorded boxing hit's damage step still asks for the other damage choices, such as Closed Stance", async () => {
+  const card = hitCard({ boxingTrick: { key: "wallop", name: "Wallop" } });
+  card.a.system.activeFeatNames = ["Boxing Basics"];
+  card.a.system.combatStance = { version: 1, id: "s", key: "closed" };
+  const asked = [],
+    dialogs = foundry.applications.api.DialogV2,
+    input = dialogs.input;
+  dialogs.input = async options => {
+    asked.push(options.content);
+    return { closedStanceTarget: true, includeSneakAttack: false };
+  };
+  try {
+    const damage = (await card.rollStep()).flags.spycraft2;
+    assert.equal(asked.length, 1, "the damage dialog opens");
+    assert.match(asked[0], /name="closedStanceTarget"/);
+    assert.equal(damage.closedStanceTarget, true);
+    assert.equal(damage.formula, "max(1, 1d4 + (4))", "Closed Stance's +2 is added");
+    assert.deepEqual(damage.sourceAttack, card.link);
+    assert.match(card.notes[0], /^Wallop: /);
+  } finally {
+    dialogs.input = input;
+  }
+});
+
+test("a Pummel with a boxing trick keeps the trick's own damage button: the card has no shared damage step", () => {
+  const card = hitCard({ pummel: true, boxingTrick: { key: "wallop", name: "Wallop" } });
+  assert.deepEqual(card.damageButtons(), [
+    ["Roll Pummel damage", "", ""],
     ["Roll Wallop damage", "", ""]
   ]);
 });

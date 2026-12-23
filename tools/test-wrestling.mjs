@@ -60,7 +60,7 @@ test("a recorded Brush hit has one damage step: it rolls Brush damage and answer
   // The hit is recorded but the card is not finished: the step is there at once.
   const card = hitCard({ brush: { version: 1 } });
   assert.deepEqual(card.damageButtons(), [["Roll Brush damage", "primary", "rollDamage"]]);
-  assert.deepEqual(card.ruleOptions(), { brush: true, includeSneakAttack: false });
+  assert.deepEqual(card.ruleOptions(), { brush: true });
   const rolled = await card.rollStep();
   assert.equal(rolled.flags.spycraft2.brush, true);
   assert.equal(rolled.flags.spycraft2.formula, "max(1, 1d6 + (2))");

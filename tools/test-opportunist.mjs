@@ -146,7 +146,7 @@ test("a recorded Opportunist hit has one damage step: it rolls half damage, once
   // Resolve has recorded the hit; the card is not finished.
   const card = hitCard({}, { armed: true, check: { finalAttack: { source: "opportunist", halfDamage: true } } });
   assert.deepEqual(card.damageButtons(), [["Roll Opportunist damage (half)", "primary", "rollDamage"]]);
-  assert.deepEqual(card.ruleOptions(), { opportunistAttackUuid: card.attack.uuid, includeSneakAttack: false });
+  assert.deepEqual(card.ruleOptions(), { opportunistAttackUuid: card.attack.uuid });
   const plain = await card.a.rollDamage(card.weapon, { includeSneakAttack: false }),
     halved = (await card.rollStep()).flags.spycraft2;
   assert.equal(halved.formula, halvedFormula(plain.flags.spycraft2.formula));

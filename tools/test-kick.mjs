@@ -100,7 +100,7 @@ test("a recorded Kick hit has one damage step: it rolls Kick damage and answers 
     card.controls().some(c => /Initiative Count/.test(c.label)),
     "the Kick's Count cost stays on the card"
   );
-  assert.deepEqual(card.ruleOptions(), { kick: true, kickTrick: "powerKick", includeSneakAttack: false });
+  assert.deepEqual(card.ruleOptions(), { kick: true, kickTrick: "powerKick" });
   const plain = (await card.a.rollDamage(card.weapon, { includeSneakAttack: false })).flags.spycraft2,
     damage = (await card.rollStep()).flags.spycraft2;
   assert.equal(plain.formula, "max(1, 1d4 + (2))");
