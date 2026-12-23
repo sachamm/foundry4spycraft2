@@ -93,7 +93,14 @@ import {
 } from "./mission-gear.mjs";
 import { isResourceLock } from "./resource-locks.mjs";
 import { improvedFortuneBonus, actionDieAwardSummary } from "./action-dice.mjs";
-import { currentReserves, reserveAllocations, managedAcquisition, hasProcure } from "./gear-acquisition.mjs";
+import {
+  currentReserves,
+  reserveAllocations,
+  managedAcquisition,
+  hasProcure,
+  commonItemBundles,
+  commonItemsUsed
+} from "./gear-acquisition.mjs";
 import { deathThreshold, activeDefenseBoost, activeFortunesOfWar, recoveryRatePlan } from "./health.mjs";
 import { weaponSpecialist } from "./weapon-specialist.mjs";
 import {
@@ -3125,7 +3132,7 @@ function deriveWealthAndGear(state) {
       loc`${item.name}: its reserve-acquisition reference does not match a successful claimed transaction.`
     );
   sys.reserveUsed =
-    reserveEntries.reduce((n, i) => n + (i.system.common ? (i.system.quantity ?? 1) : 1), 0) +
+    reserveEntries.reduce((n, i) => n + (i.system.common ? commonItemBundles(i) : 1), 0) +
     (activeReserves ? activeReserves.common + Object.values(activeReserves.picks ?? {}).reduce((a, b) => a + b, 0) : 0);
   sys.activeMissionReserves = activeReserves;
   for (const item of items.filter(
@@ -3223,14 +3230,8 @@ function deriveWealthAndGear(state) {
       warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its location.`);
   }
   sys.commonItems = { count: sys.abilities.wis.value, perMission: Math.max(1, Math.ceil(sys.abilities.wis.value / 3)) };
-  // Common Items use their own allowance; quantity includes printed multi-item bundles (pp.213, 217).
-  sys.commonItems.used = items
-    .filter(i => i.type === "gear" && i.system.common && !i.system.reserve && !i.system.reserveAcquisition)
-    .reduce(
-      (n, i) =>
-        n + Math.ceil(Math.max(0, Number(i.system.quantity ?? 1)) / Math.max(1, Number(i.system.bundleSize ?? 1))),
-      0
-    );
+  // Common Items use their own allowance; reserve setup reads the same count.
+  sys.commonItems.used = commonItemsUsed(sys, items);
   sys.commonItems.remaining = sys.commonItems.count - sys.commonItems.used;
 }
 
