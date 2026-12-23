@@ -143,6 +143,17 @@ test("issued, personal and over-Caliber are told apart", () => {
     canBecomePersonal(gear("r", "Claimed", { pick: "W", reserveAcquisition: { epoch: "m2" } }, "weapon")),
     false
   );
+  // Category picks spent, Charisma picks left: a freelance agent is offered a weapon paid from CHA; a faction
+  // agent, whose Charisma does not buy weapons, is not.
+  const flexCatalog = [
+    { uuid: "w9", name: "Spare pistol", type: "weapon", system: { caliber: 1, proficiency: "handgun" } }
+  ];
+  const flexPools = { missionCaliber: 2, gearPicks: pools({ W: [1, 1], CHA: [0, 1] }) };
+  assert.deepEqual(
+    suggestedPack({ ...flexPools, affiliationType: "freelance" }, [], flexCatalog).map(row => [row.name, row.pick]),
+    [["Spare pistol", "CHA"]]
+  );
+  assert.deepEqual(suggestedPack({ ...flexPools, affiliationType: "faction" }, [], flexCatalog), []);
   // A mission that lists its allowed weapons: nothing else is suggested.
   const listed = suggestedPack(
     {
