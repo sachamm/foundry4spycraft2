@@ -294,7 +294,7 @@ let skipArmed = null;
  * Next turn while the acting combatant's newest card still has damage nobody applied: the first press says so and
  * stays, a second press within twelve seconds moves on. Returns whether the turn may change.
  */
-export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
+export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false, unspentAnswered = false } = {}) {
   const acting = combat?.started ? combat.combatant : null,
     canAct = acting && !acting.isDefeated && !actorUnableToAct(acting.actor);
   const ready = actingCombatantFor(combat),
@@ -319,7 +319,8 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
     attack = !target && canAct && pendingAttackOf(acting);
-    idle = !target && !attack && canAct && halfActionsLeft(acting) >= 2;
+    // The sheet's End turn and its shortcut ask about unspent half actions themselves, so it is not asked twice.
+    idle = !unspentAnswered && !target && !attack && canAct && halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
   }

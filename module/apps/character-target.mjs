@@ -223,7 +223,12 @@ export function observedAttackTargetContent(actor, input = {}) {
     targets = observedAttackTargetChoices(actor),
     targeted = values(game.user?.targets),
     selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
-  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
+  // In a tracked fight with nothing targeted, Foundry's own way to target is named once; the roll is never held for it.
+  const tip =
+    !targeted.length && globalThis.game?.combat?.started === true
+      ? `<p class="hint" data-sc2-target-tip>${loc`Tip: hover a token on the map and press T to target it, or roll untargeted.`}</p>`
+      : "";
+  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>${tip}`;
 }
 
 /**

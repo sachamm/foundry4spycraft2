@@ -187,7 +187,20 @@ import {
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
 import { endTurnState, outsideFightLine, primaryAttackId } from "../apps/fight-presence.mjs";
-import { waitingDefenseChecks } from "../apps/target-response.mjs";
+import { waitingDamageHandoffs, waitingDefenseChecks } from "../apps/target-response.mjs";
+import {
+  END_TURN_GUARD_MS,
+  combatStamp,
+  staleStampReason,
+  endTurnArmed,
+  giveUpLabel,
+  giveUpNotice,
+  pressEndTurn,
+  resolveCombatant
+} from "../apps/turn-guard.mjs";
+import { conflictStrips, requestStrategyPrompt } from "../apps/conflict-strip.mjs";
+import { giveBackHalfActions } from "../apps/gc/combat.mjs";
+import { rollSheetInitiative } from "../apps/sheet-initiative.mjs";
 import { waitingCheckRequests } from "../apps/gc/request-check.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
@@ -1168,6 +1181,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       reviewCriticalInjury(event, target) {
         return this.actor.reviewCriticalInjury(target.dataset.injury);
       },
+      // The same Apply damage as the damage card's, pressed from the sheet's standing line.
+      applyWaitingDamage(event, target) {
+        const waiting = waitingDamageHandoffs(this.actor).find(entry => entry.messageId === target.dataset.messageId);
+        if (!waiting) return refuse(loc`That damage is already applied or settled.`);
+        return waiting.run();
+      },
       // The same Check Defense as the attack card's, pressed from the sheet's standing line.
       checkWaitingDefense(event, target) {
         const waiting = waitingDefenseChecks(this.actor).find(entry => entry.messageId === target.dataset.messageId);
@@ -1200,9 +1219,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           let aimedAt = aimTarget(this.actor);
           if (!aimedAt || aimMarked(this.actor.getFlag?.("spycraft2", "aim"), combat, aimedAt.actor.uuid)) {
             const choices = targetChoices({ exclude: this.actor.uuid, offScene: "fallback" });
+            const stamp = combatStamp(this.actor, this._roundCombatant());
             const pick = await formDialog({
               title: loc`Aim at a target`,
               ok: loc`Take Aim`,
+              // Confirmed after the turn moved on, the dialog stays open and says why.
+              validate: () => staleStampReason(stamp) || null,
               fields: [
                 {
                   select: "targetUuid",
@@ -1619,11 +1641,71 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         }
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
           return refuse(loc`It is not ${characterName(this.actor)}'s turn, so there is no turn to end.`);
+        // Half actions still unspent: the first press says what a second gives up, here and on the shortcut alike.
+        const press = pressEndTurn(combat, combat.combatant, { bypass: actorUnableToAct(this.actor) });
+        if (!press.proceed) {
+          announce(giveUpNotice(press.left));
+          clearTimeout(this._endTurnGuardTimer);
+          // The button goes back to End turn once the offer has run out.
+          this._endTurnGuardTimer = setTimeout(() => this.rendered && this.render(false), END_TURN_GUARD_MS + 100);
+          await this.render(false);
+          this.element?.querySelector?.('[data-action="endTurn"]')?.focus?.();
+          return null;
+        }
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
-        if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
+        if (!nextTurnAllowed(combat, { ownTurn: true, unspentAnswered: true })) {
+          // The half-action offer is answered: the button reads End turn again while the other warning waits.
+          await this.render(false);
+          return null;
+        }
         const result = await combat.nextTurn({ spycraft2Checked: true });
         await this.render(false);
         return result;
+      },
+      // Total Defense taken by mistake comes back while the turn it was taken on is still running.
+      async undoTotalDefense() {
+        const own = this._roundCombatant(),
+          combat = own?.parent,
+          record = this.actor.system.totalDefense;
+        if (
+          !this.isEditable ||
+          !record ||
+          combat?.combatant?.id !== own?.id ||
+          record.combatId !== combat.id ||
+          record.combatantId !== own.id ||
+          record.startRound !== combat.round
+        )
+          return refuse(loc`Total Defense can be undone only on the turn it was taken.`);
+        await this.actor.update({ "system.totalDefense": null });
+        await giveBackHalfActions(own, 2);
+        await ChatMessage.create({
+          speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+          content: foundry.utils.escapeHTML(
+            loc`${characterName(this.actor)} takes back Total Defense: the full action is returned.`
+          ),
+          flags: { spycraft2: { actorUuid: this.actor.uuid, checkKind: "note", actionDiceAllowed: false } }
+        });
+        return this.render(false);
+      },
+      // Show where this character's token is on the map in view.
+      findMyToken() {
+        const token = this._sceneToken();
+        if (!token) return refuse(loc`${characterName(this.actor)} has no token on the map in view.`);
+        const center = token.center ?? { x: token.x, y: token.y };
+        canvas.animatePan?.({ x: center.x, y: center.y, duration: 250 });
+        // Selecting it too makes it plain which token is meant, and readies T-targeting from it.
+        if (token.isOwner !== false) token.control?.({ releaseOthers: true });
+        return true;
+      },
+      // A Strategy prompt closed by mistake: the GC's client sends it again.
+      async askStrategyPrompt(event, target) {
+        try {
+          await requestStrategyPrompt(target.dataset.conflictId, target.dataset.side ?? "");
+          ui.notifications.info(loc`Your Strategy prompt is on its way.`);
+        } catch (error) {
+          ui.notifications.warn(error.message);
+        }
+        return this.render(false);
       },
       async readyAction() {
         const own = this._roundCombatant();
@@ -1749,11 +1831,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** This character's combatant in the fight it is taking part in. */
   _roundCombatant() {
-    const combat = this.actor.participatingCombat;
-    if (!combat?.started) return null;
-    return combat.combatant?.actor?.uuid === this.actor.uuid
-      ? combat.combatant
-      : (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null);
+    // One rule for the sheet and the shortcuts (module/apps/turn-guard.mjs): a token's sheet takes its own token's
+    // combatant, and the world actor's sheet never takes one made from an unlinked copy.
+    return resolveCombatant(this.actor, {
+      token: this.token ?? null,
+      active: this.actor.participatingCombat ?? globalThis.game?.combat ?? null
+    });
+  }
+
+  /** This character's token on the map in view, or null (none placed there, or the map is switched off). */
+  _sceneToken() {
+    if (!globalThis.canvas?.ready) return null;
+    const own = this.token?.object;
+    if (own && this.token.parent?.id === canvas.scene?.id) return own;
+    return (this.actor.getActiveTokens?.() ?? []).find(token => token.scene?.id === canvas.scene?.id) ?? null;
   }
 
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
@@ -1956,7 +2047,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],
       pinMode: this.isEditable && this._pinMode,
       actionCosts: Object.fromEntries(
-        Object.entries(ACTION_COSTS).map(([action, cost]) => [
+        Object.entries({ ...ACTION_COSTS, readyAction: "full", delayAction: "free" }).map(([action, cost]) => [
           action,
           game.i18n.localize(`SPYCRAFT.ActionTime.${cost}`)
         ])
@@ -2780,7 +2871,25 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
       firedNow = !!fired && fired.round === participatingCombat?.round && fired.turn === participatingCombat?.turn;
     context.canEndTurn = context.ownTurn || readyNow;
-    context.endTurnLabel = readyNow ? loc`Finish readied action` : loc`End turn`;
+    // A first press with half actions unspent arms the button for 12 seconds: it then says what a second press gives up.
+    const armedLeft =
+      context.ownTurn && !readyNow && endTurnArmed(participatingCombat, participatingCombat.combatant)
+        ? halfActionsLeft(participatingCombat.combatant)
+        : 0;
+    context.endTurnArmed = armedLeft > 0;
+    context.endTurnLabel = readyNow ? loc`Finish readied action` : armedLeft ? giveUpLabel(armedLeft) : loc`End turn`;
+    context.endTurnArmedLine = armedLeft ? giveUpNotice(armedLeft) : "";
+    // Total Defense taken this turn can be taken back until the turn ends.
+    const totalRecord = sys.totalDefense;
+    context.totalDefenseUndo =
+      context.ownTurn &&
+      !!totalRecord &&
+      totalRecord.combatId === participatingCombat.id &&
+      totalRecord.combatantId === participatingCombat.combatant?.id &&
+      totalRecord.startRound === participatingCombat.round;
+    context.halfActionsPerTurn = loc`${this._roundActionLimit()} half actions per turn`;
+    context.conflictStrips = conflictStrips(actor);
+    context.hasSceneToken = !!this._sceneToken();
     context.readyActionLabel = loc`Ready…`;
     context.delayActionLabel = loc`Delay…`;
     context.readyActionUnavailable = !context.ownTurn
@@ -2856,6 +2965,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       messageId,
       line: loc`${attacker} is attacking you.`
     }));
+    // Damage rolled against this character and not yet applied stays in view the same way, so a player who dropped
+    // out before applying it finds it again on the sheet.
+    context.waitingDamage = waitingDamageHandoffs(actor);
     // So does a check the GC asked this agent for, until it is rolled (docs/design/player-experience.md §6.3).
     context.waitingCheckRequests = waitingCheckRequests(actor).map(({ messageId, skillName, label }) => ({
       messageId,
@@ -2864,7 +2976,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       tip: shortcutLabel("cardPrimary") ? loc`Or press ${shortcutLabel("cardPrimary")}.` : ""
     }));
     // A step waiting on the Play tab shows on its tab label while another tab is open.
-    context.playWaiting = context.waitingDefenses.length + context.waitingCheckRequests.length;
+    context.playWaiting =
+      context.waitingDefenses.length + context.waitingDamage.length + context.waitingCheckRequests.length;
     // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
     context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
       .filter(row => Number.isFinite(row.cost) && row.score >= 8)
@@ -3501,7 +3614,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...link });
   }
   static #onRollInitiative() {
-    return this.actor.rollInitiative({ createCombatants: true });
+    return rollSheetInitiative(this.actor, { token: this.token ?? null });
   }
   /** Pin an untrained skill to the Play tab, or take it off again. */
   static #onPinPlaySkill(event, target) {

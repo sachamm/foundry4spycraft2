@@ -30,7 +30,15 @@ import {
   conflictRoom,
   ROOM_GRADES
 } from "../../rules/gc/conflict.mjs";
-import { requireGC, getConflicts, saveConflict, saveConflicts, getOrganizations } from "./state.mjs";
+import {
+  requireGC,
+  getConflicts,
+  saveConflict,
+  saveConflicts,
+  getOrganizations,
+  syncConflictSecrets,
+  conflictPicksUnread
+} from "./state.mjs";
 import { conflictRatings } from "../../rules/gc/organization.mjs";
 import {
   MANEUVERING_ROOM,
@@ -76,6 +84,14 @@ const chaseActorOptions = () => [
     .filter(a => ["vehicle", "agent", "npc"].includes(a.type))
     .sort((a, b) => (a.type === "vehicle" ? 0 : 1) - (b.type === "vehicle" ? 0 : 1) || a.name.localeCompare(b.name))
     .map(a => [a.uuid, a.type === "vehicle" ? characterName(a) : loc`${characterName(a)} (on foot)`])
+];
+/** A character to link to a side of any conflict, so its player chooses that side's Strategy on their own screen. */
+const participantOptions = () => [
+  ["", loc`Not linked`],
+  ...[...game.actors]
+    .filter(a => ["agent", "npc"].includes(a.type))
+    .sort((a, b) => (a.type === "agent" ? 0 : 1) - (b.type === "agent" ? 0 : 1) || a.name.localeCompare(b.name))
+    .map(a => [a.uuid, characterName(a)])
 ];
 /** The tracked chase feats a participant has: a vehicle's driver supplies them, a character their own. */
 const participantFeats = uuid => {
@@ -197,6 +213,11 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
     <label>${loc`Predator`} <input name="predator" /></label>
     <label>${loc`Prey`} <input name="prey" /></label>
     ${organizationPickers()}
+    <fieldset><legend>${loc`Linked characters`}</legend>
+      <p class="hint">${loc`Optional. A linked agent's player chooses that side's Strategy in private. A chase links its vehicles or runners below instead.`}</p>
+      <label>${loc`Predator character`} <select name="predatorCharacter">${options(participantOptions(), "")}</select></label>
+      <label>${loc`Prey character`} <select name="preyCharacter">${options(participantOptions(), "")}</select></label>
+    </fieldset>
     <fieldset><legend>${loc`Chase only`}</legend>
       <label>${loc`Predator vehicle or character`} <select name="predatorActor">${options(chaseActorOptions(), "")}</select></label>
       <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(), "")}</select></label>
@@ -230,6 +251,12 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
     first.predator ||= characterName(state.predator?.actor);
     first.prey ||= characterName(state.prey?.actor);
     chaseNote = `<p><b>${loc`From the vehicles:`}</b> ${loc`starting Lead ${start.lead} (${start.rating} difference ${signed(start.difference)}). ${chaseLine({ ...{ lead: start.lead }, predator: { name: first.predator }, prey: { name: first.prey } }, state)}.`}</p>`;
+  }
+  // A linked character names its side when the GC left the name empty.
+  const linked = side => (first.type === "chase" ? "" : first[`${side}Character`] || "");
+  for (const side of ["predator", "prey"]) {
+    const actor = linked(side) ? fromUuidSync(linked(side)) : null;
+    if (actor) first[side] ||= characterName(actor);
   }
   // An organization's Ratings fill the Infiltration, Manhunt and Seduction ratings that name them (p.389).
   for (const [side, key] of [
@@ -276,14 +303,14 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
   );
   if (!second) return null;
   if (second.back) return conflictSetup(first, second.values, key);
-  return { first, second, rules, chase };
+  return { first, second, rules, chase, linked };
 }
 
 export async function startConflictDialog() {
   requireGC();
   const setup = await conflictSetup();
   if (!setup) return null;
-  const { first, second, rules, chase } = setup;
+  const { first, second, rules, chase, linked } = setup;
   const ratings = side =>
     Object.fromEntries((rules.powerRatings ?? []).map((rating, i) => [rating, Number(second[`${side}${i}`]) || 0]));
   try {
@@ -292,11 +319,16 @@ export async function startConflictDialog() {
       name: first.name,
       predator: {
         name: first.predator,
-        actorUuid: chase?.predator || null,
+        actorUuid: chase?.predator || linked("predator") || null,
         ratings: ratings("p"),
         feats: tickedFeats(second, "p")
       },
-      prey: { name: first.prey, actorUuid: chase?.prey || null, ratings: ratings("q"), feats: tickedFeats(second, "q") }
+      prey: {
+        name: first.prey,
+        actorUuid: chase?.prey || linked("prey") || null,
+        ratings: ratings("q"),
+        feats: tickedFeats(second, "q")
+      }
     });
     if (chase) conflict.chase = chase;
     else if (first.type === "chase") conflict.room = first.room || "close";
@@ -320,9 +352,136 @@ export async function startConflictDialog() {
   }
 }
 
+/**
+ * Before a GC acts on a conflict: read the Strategies another GC keeps hidden for it. When that GC cannot be reached,
+ * this one is told that choosing here starts the round's choices again.
+ */
+async function readHiddenPicks(id) {
+  await syncConflictSecrets(id).catch(() => false);
+  if (!conflictPicksUnread(id)) return true;
+  ui.notifications?.warn?.(
+    loc`This round's hidden Strategy choices are kept in another GC's browser, and that GC is not connected. Choosing here starts them again.`
+  );
+  return false;
+}
+
+/** A side's Strategy choices this round, each with the modifier and round time it would bring. */
+function strategyList(conflict, side) {
+  const rules = CONFLICT_TYPES[conflict.type];
+  return availableStrategies(conflict, side).map(entry => ({
+    ...entry,
+    modifier:
+      entry.modifier === null
+        ? null
+        : strategyModifier({ ...conflict, instinct: null, [side]: { ...conflict[side], strategy: entry.id } }, side),
+    duration: entry.roundDuration && !["—", "**"].includes(entry.roundDuration) ? entry.roundDuration : rules.roundTime
+  }));
+}
+const strategyTitle = (conflict, side) =>
+  loc`${conflict.name}: ${sideName(conflict, side)} chooses a Strategy (Lead ${conflict.lead})`;
+
+/** Lock a side's chosen Strategy in, and reveal both once the second is in. */
+async function lockStrategy(id, conflict, side, input) {
+  const next = chooseStrategy(conflict, side, input.strategy, { confirmOther: !!input.confirmOther });
+  // Saved only if the chase is still where this choice found it: another GC may have ended or moved it meanwhile.
+  if (!(await commitTransition(id, foundAt(conflict), next)).ran)
+    return decline(loc`${conflict.name} changed while the Strategy was being chosen. Nothing was changed.`);
+  if (next.step === "check")
+    await say(
+      `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round}, Lead ${next.lead}. Strategies revealed: ${esc(sideName(next, "predator"))}`} <b>${esc(strategy(next, "predator").name)}</b> (${signed(strategyModifier(next, "predator"))}); ${esc(sideName(next, "prey"))} <b>${esc(strategy(next, "prey").name)}</b> ${loc`(${signed(strategyModifier(next, "prey"))}). Make the opposed check.`}`
+    );
+  for (const target of ["predator", "prey"])
+    if (instinctPenalty(next, target))
+      await say(
+        `<b>${esc(conflict.name)}</b>: ${loc`Driving Instincts — the guess was right; ${esc(sideName(next, target))} takes −${instinctPenalty(next, target)} on this check (included above).`}`
+      );
+  return next;
+}
+
+/** The sides of a conflict whose linked character (or the driver of its linked vehicle) this user owns. */
+function sidesPlayedBy(conflict, user) {
+  return ["predator", "prey"].filter(side => {
+    const uuid = conflict[side]?.actorUuid || conflict.chase?.[side],
+      actor = uuid ? fromUuidSync(uuid) : null,
+      person = actor?.type === "vehicle" && actor.system.driver ? fromUuidSync(actor.system.driver) : actor;
+    return !!person?.testUserPermission?.(user, "OWNER");
+  });
+}
+
+const unreadPicks = () =>
+  loc`This round's hidden choices are kept by a GC who is not connected. Ask the GC to take this step.`;
+
+/** The answers to re-sent prompts being saved, by conflict: one after another. */
+const answering = new Map();
+/** Strategy prompts sent again and still open, so a second press does not stack a second prompt. */
+const reasking = new Set();
+
+/**
+ * A player closed their Strategy prompt and asks for it again from the Play tab (the GC's side of the request). The
+ * prompt goes to that player alone; their choice is locked in exactly as one made from the first prompt.
+ */
+export async function reaskStrategy({ id, side: wanted = "" } = {}, user) {
+  await syncConflictSecrets(String(id)).catch(() => false);
+  // Picks another GC keeps and this one cannot read are never replaced on a player's request: that is the GC's call.
+  if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
+  const conflict = getConflicts()[String(id)];
+  if (!conflict || conflict.winner) throw new Refusal(loc`That conflict is over.`);
+  if (conflict.step !== "strategies") throw new Refusal(loc`This round's Strategies are already chosen.`);
+  // The side asked for, when the request names one: a player with a character on each side gets the right prompt.
+  const side = sidesPlayedBy(conflict, user).find(key => !conflict[key].strategy && (!wanted || key === wanted));
+  if (!side) throw new Refusal(loc`Your side's Strategy is already chosen, or you play no side of this conflict.`);
+  if (typeof user?.query !== "function") throw new Refusal(loc`The Strategy prompt could not be sent.`);
+  const key = `${id}:${side}:${conflict.round}:${user.id}`;
+  if (reasking.has(key)) throw new Refusal(loc`Your Strategy prompt is already open.`);
+  reasking.add(key);
+  // Answered at once: the player's request does not wait on their own choice.
+  (async () => {
+    try {
+      const list = strategyList(conflict, side);
+      const answer = await user.query(
+        STRATEGY_QUERY,
+        { title: strategyTitle(conflict, side), choices: list, conflictId: String(id), side },
+        { timeout: STRATEGY_TIMEOUT_MS }
+      );
+      if (!answer?.strategy) return;
+      const reason = validateStrategyChoice(list, answer);
+      if (reason) throw new Refusal(reason);
+      // One answer at a time for a conflict: both sides answering together are each read against the latest record.
+      const turn = (answering.get(String(id)) ?? Promise.resolve()).then(async () => {
+        await syncConflictSecrets(String(id)).catch(() => false);
+        if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
+        const current = getConflicts()[String(id)];
+        if (
+          !current ||
+          current.winner ||
+          current.step !== "strategies" ||
+          current.round !== conflict.round ||
+          current[side].strategy ||
+          !sidesPlayedBy(current, user).includes(side)
+        )
+          throw new Refusal(
+            loc`${conflict.name} moved on before ${user.name}'s Strategy arrived. Nothing was changed.`
+          );
+        await lockStrategy(String(id), current, side, answer);
+      });
+      answering.set(
+        String(id),
+        turn.catch(() => {})
+      );
+      await turn;
+    } catch (error) {
+      ui.notifications?.warn?.(error?.message ?? String(error));
+    } finally {
+      reasking.delete(key);
+    }
+  })();
+  return true;
+}
+
 /** Advance the chosen conflict by whatever its current step needs. */
 export async function advanceConflict(id) {
   requireGC();
+  await readHiddenPicks(id);
   const conflict = getConflicts()[id];
   if (!conflict) return refuse(loc`That conflict no longer exists.`);
   const rules = CONFLICT_TYPES[conflict.type];
@@ -356,21 +515,10 @@ export async function advanceConflict(id) {
     }
     if (conflict.step === "strategies") {
       const side = conflict.predator.strategy ? "prey" : "predator";
-      const list = availableStrategies(conflict, side).map(entry => ({
-        ...entry,
-        modifier:
-          entry.modifier === null
-            ? null
-            : strategyModifier(
-                { ...conflict, instinct: null, [side]: { ...conflict[side], strategy: entry.id } },
-                side
-              ),
-        duration:
-          entry.roundDuration && !["—", "**"].includes(entry.roundDuration) ? entry.roundDuration : rules.roundTime
-      }));
-      const title = loc`${conflict.name}: ${sideName(conflict, side)} chooses a Strategy (Lead ${conflict.lead})`;
+      const list = strategyList(conflict, side);
+      const title = strategyTitle(conflict, side);
       const input =
-        (await askPlayerForStrategy(conflict, side, title, list)) ??
+        (await askPlayerForStrategy(conflict, side, title, list, undefined, id)) ??
         (await ask(
           title,
           `
@@ -384,20 +532,14 @@ export async function advanceConflict(id) {
           }
         ));
       if (!input) return null;
-      const next = chooseStrategy(conflict, side, input.strategy, { confirmOther: !!input.confirmOther });
-      // Saved only if the chase is still where this choice found it: another GC may have ended or moved it meanwhile.
-      if (!(await commitTransition(id, foundAt(conflict), next)).ran)
-        return decline(loc`This chase changed while the Strategy was being chosen. Nothing was changed.`);
-      if (next.step === "check")
-        await say(
-          `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round}, Lead ${next.lead}. Strategies revealed: ${esc(sideName(next, "predator"))}`} <b>${esc(strategy(next, "predator").name)}</b> (${signed(strategyModifier(next, "predator"))}); ${esc(sideName(next, "prey"))} <b>${esc(strategy(next, "prey").name)}</b> ${loc`(${signed(strategyModifier(next, "prey"))}). Make the opposed check.`}`
-        );
-      for (const target of ["predator", "prey"])
-        if (instinctPenalty(next, target))
-          await say(
-            `<b>${esc(conflict.name)}</b>: ${loc`Driving Instincts — the guess was right; ${esc(sideName(next, target))} takes −${instinctPenalty(next, target)} on this check (included above).`}`
-          );
-      return next;
+      // The other side's player may have sent a Strategy while this one was chosen: that alone does not refuse this
+      // choice. Any other change (Manage, another GC, this side already chosen) is refused when it is saved.
+      await syncConflictSecrets(id).catch(() => false);
+      const current = getConflicts()[id],
+        other = side === "predator" ? "prey" : "predator",
+        apart = record => JSON.stringify({ ...record, [other]: { ...record[other], strategy: null } });
+      const onlyOtherPick = !!current && !!current[other] && apart(current) === apart(conflict);
+      return lockStrategy(id, onlyOtherPick ? current : conflict, side, input);
     }
     if (conflict.step === "check") {
       const critical = side =>
@@ -1086,7 +1228,7 @@ export function strategyPlayer(conflict, side) {
  * Offer to send a side's Strategy choice to its player, so it stays secret from everyone else at the table. Returns
  * the player's answer, or null when the GC chooses here (or the player cancels or does not answer in time).
  */
-async function askPlayerForStrategy(conflict, side, title, list, confirm = systemDialog.confirm) {
+async function askPlayerForStrategy(conflict, side, title, list, confirm = systemDialog.confirm, id = "") {
   const player = strategyPlayer(conflict, side);
   if (!player?.query) return null;
   const send = await confirm({
@@ -1099,7 +1241,11 @@ async function askPlayerForStrategy(conflict, side, title, list, confirm = syste
   if (send !== true) return null;
   ui.notifications?.info?.(loc`Waiting for ${player.name} to choose a Strategy.`);
   try {
-    const answer = await player.query(STRATEGY_QUERY, { title, choices: list }, { timeout: STRATEGY_TIMEOUT_MS });
+    const answer = await player.query(
+      STRATEGY_QUERY,
+      { title, choices: list, conflictId: String(id ?? ""), side },
+      { timeout: STRATEGY_TIMEOUT_MS }
+    );
     if (answer?.strategy) return answer;
   } catch {
     // The player disconnected or the wait ran out: the GC chooses instead.
@@ -1130,6 +1276,7 @@ const staleManage = () => decline(loc`This conflict changed while the dialog was
 /** Concede, correct the Lead, or delete the record. */
 export async function manageConflict(id) {
   requireGC();
+  await readHiddenPicks(id);
   const conflict = getConflicts()[id];
   if (!conflict) return null;
   const rules = CONFLICT_TYPES[conflict.type];

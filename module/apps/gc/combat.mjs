@@ -53,6 +53,7 @@ import {
   spendAction
 } from "../../rules/action-budget.mjs";
 import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
+import { combatStamp, staleStampReason } from "../turn-guard.mjs";
 export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { gcAsk, gcOptions as options, gcSay as say } from "./ui.mjs";
@@ -1790,6 +1791,7 @@ export async function delayCombatant(combatant, counts = null) {
         : [];
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
+    const stamp = combatStamp(combatant.actor, combatant);
     const input = await formDialog({
       title: loc`${combatantName(combatant)}: delay`,
       ok: loc`Delay to this Count`,
@@ -1806,6 +1808,9 @@ export async function delayCombatant(combatant, counts = null) {
         )
       ],
       validate: values => {
+        // The turn moved on, or the fight ended, while this stayed open: held here with the reason.
+        const stale = staleStampReason(stamp);
+        if (stale) return stale;
         // Each refusal is about the Count typed, so that field is the one marked.
         const field = "count";
         if (values.count === null || values.count === undefined || String(values.count).trim() === "")
@@ -1861,6 +1866,7 @@ export async function readyCombatant(combatant) {
   if (!spend.ok)
     return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
   // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
+  const stamp = combatStamp(combatant.actor, combatant);
   const input = await formDialog({
     title: loc`${combatantName(combatant)}: ready an action`,
     ok: loc`Ready the action`,
@@ -1870,7 +1876,8 @@ export async function readyCombatant(combatant) {
     ],
     // The trigger is what makes it a readied action: without one there is nothing to watch for.
     validate: values =>
-      String(values.trigger ?? "").trim() ? null : loc`Write what sets the action off and what it does.`
+      staleStampReason(stamp) ||
+      (String(values.trigger ?? "").trim() ? null : loc`Write what sets the action off and what it does.`)
   });
   if (!input) return null;
   // The dialog may have stayed open while the turn moved on or a half action was spent elsewhere: check again, and
