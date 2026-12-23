@@ -280,7 +280,12 @@ export function installLateInitiative() {
       }
       // Only the request to move on goes: the GC works out where against its own, current late record, so a debt
       // recorded while this was on its way is kept.
-      const handoff = { from: { round: combat.round, turn: combat.turn }, nonce: foundry.utils.randomID() };
+      // `at` lets a GC who becomes lead afterwards tell a hand-off just made from one left over from earlier.
+      const handoff = {
+        from: { round: combat.round, turn: combat.turn },
+        nonce: foundry.utils.randomID(),
+        at: Date.now()
+      };
       own.update({ "flags.spycraft2.lateHandoff": handoff }).catch(() => null);
       // Whichever control pressed it (the tracker's own included) hears where the change went.
       ui.notifications.info(loc`The GC moves the turn on for the late turn.`);
@@ -318,11 +323,64 @@ export function installLateInitiative() {
     // The update carries only the keys that changed (a hand-off from the same turn as the last one sends just its
     // nonce), so the whole hand-off is read from the combatant as stored.
     if (!changed?.flags?.spycraft2?.lateHandoff || !isLeadGM()) return;
-    const handoff = combatant.flags?.spycraft2?.lateHandoff ?? {};
-    const combat = combatant.parent;
-    // A hand-off made against a turn that has since moved is stale.
-    if (!combat || handoff.from?.round !== combat.round || handoff.from?.turn !== combat.turn) return;
-    // The player's client already ran End turn's checks (and any confirmation) before handing the move over.
-    await combat.nextTurn({ spycraft2Checked: true });
+    await takeLateHandoff(combatant);
   });
+  // A hand-off the lead GC never acted on (its page had stopped answering, then it left) is taken by the GC who
+  // leads next: when a GC leaves, and when a GC's own page starts.
+  const catchUp = () => void takeWaitingHandoffs().catch(() => 0);
+  Hooks.on("userConnected", user => {
+    // After the other handlers of this event, so the lead GC is already the new one.
+    if (user?.isGM) setTimeout(catchUp, 0);
+  });
+  Hooks.once("ready", catchUp);
+}
+
+/** How long a hand-off nobody acted on is still taken by a GC who becomes lead afterwards. */
+export const HANDOFF_FRESH_MS = 2 * 60 * 1000;
+/** Hand-offs being acted on here, by nonce: the hook and the catch-up never move the same turn on twice. */
+const takingHandoffs = new Set();
+
+/**
+ * Move the turn on for a player's hand-off, if it was made on the turn the combat is still on. The hand-off stays
+ * on the combatant until the turn has moved, so a GC who leaves part way leaves it for the next; a hand-off whose
+ * turn has moved is spent and only taken off.
+ * @returns {Promise<boolean>} whether the turn was moved on
+ */
+export async function takeLateHandoff(combatant) {
+  const handoff = combatant?.flags?.spycraft2?.lateHandoff,
+    combat = combatant?.parent;
+  if (!handoff || !combat) return false;
+  const key = handoff.nonce ?? "";
+  if (takingHandoffs.has(key)) return false;
+  takingHandoffs.add(key);
+  try {
+    const current = handoff.from?.round === combat.round && handoff.from?.turn === combat.turn;
+    // The player's client already ran End turn's checks (and any confirmation) before handing the move over.
+    if (current) await combat.nextTurn({ spycraft2Checked: true });
+    // Taken off once dealt with: a turn the GC steps back to later is not ended by an old hand-off.
+    if (combatant.flags?.spycraft2?.lateHandoff?.nonce === handoff.nonce)
+      await combatant.update(Object.fromEntries([deletionEntry("flags.spycraft2.lateHandoff")])).catch(() => null);
+    return current;
+  } finally {
+    takingHandoffs.delete(key);
+  }
+}
+
+/**
+ * On the lead GC: take each hand-off still waiting on the turn it was made on. Only one made in the last two minutes
+ * (by this clock or the player's, whichever reads it as recent): an older one is left for the player to press again.
+ */
+export async function takeWaitingHandoffs({ game = globalThis.game, now = Date.now() } = {}) {
+  if (!isLeadGM(game)) return 0;
+  let taken = 0;
+  for (const combat of game.combats ?? []) {
+    if (!combat?.started) continue;
+    for (const combatant of combat.combatants ?? []) {
+      const handoff = combatant.flags?.spycraft2?.lateHandoff;
+      if (!handoff || !Number.isFinite(handoff.at) || Math.abs(now - handoff.at) > HANDOFF_FRESH_MS) continue;
+      if (handoff.from?.round !== combat.round || handoff.from?.turn !== combat.turn) continue;
+      if (await takeLateHandoff(combatant)) taken += 1;
+    }
+  }
+  return taken;
 }

@@ -2326,6 +2326,42 @@ test("a player's re-request never replaces hidden picks this GC cannot read", as
   }
 });
 
+test("a Strategy that arrives after its GC stopped waiting is locked in by the GC who leads now (#616)", async () => {
+  answer(
+    { type: "chase", name: "Bridge", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  await state.saveConflict(id, { ...started, prey: { ...started.prey, actorUuid: "Actor.runner" } });
+  const { availableStrategies } = await import("../module/rules/gc/conflict.mjs");
+  const pick = availableStrategies(started, "prey").find(entry => entry.available && !entry.confirm).id;
+  const player = { id: "p1", name: "Pat", active: true, isGM: false };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid =>
+    uuid === "Actor.runner" ? { uuid, type: "agent", testUserPermission: user => user.id === "p1" } : null;
+  const late = extra =>
+    conflicts.lateStrategy({ id, side: "prey", round: started.round, strategy: pick, ...extra }, player);
+  try {
+    // The same checks as a choice made in time: the round, the side the player plays, and the Strategy itself.
+    await assert.rejects(late({ round: started.round + 1 }), /already chosen/);
+    await assert.rejects(late({ side: "predator" }), /you play no side/);
+    await assert.rejects(late({ strategy: "no-such-strategy" }), /Choose an available Strategy/);
+    await assert.rejects(
+      conflicts.lateStrategy({ id: "gone", side: "prey", strategy: pick }, player),
+      /conflict is over/
+    );
+    assert.equal(state.getConflicts()[id].prey.strategy, null, "a refused choice changes nothing");
+    assert.equal(await late(), true);
+    assert.equal(state.getConflicts()[id].prey.strategy, pick);
+    // A second arrival for the same side (the first GC had it after all) is refused, not applied over the first.
+    await assert.rejects(late(), /already chosen/);
+  } finally {
+    globalThis.fromUuidSync = previous;
+    await state.saveConflict(id, null);
+  }
+});
+
 test("both sides answering their re-sent Strategy prompts at once are both kept", async () => {
   answer(
     { type: "chase", name: "Docks", predator: "Agents", prey: "Courier" },

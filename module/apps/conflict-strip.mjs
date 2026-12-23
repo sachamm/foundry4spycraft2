@@ -5,7 +5,7 @@
 import { loc } from "../i18n.mjs";
 import { askGC, registerRelay } from "./gc-relay.mjs";
 import { publicConflicts } from "./gc/state.mjs";
-import { strategyPromptOpen } from "./conflict-choice.mjs";
+import { setLateStrategySender, strategyPromptOpen } from "./conflict-choice.mjs";
 
 /** The game's name for each kind of conflict. */
 const typeName = type =>
@@ -78,6 +78,13 @@ export const requestStrategyPrompt = (id, side = "") => askGC("conflictStrategy"
 registerRelay("conflictStrategy", {
   run: (data, user) => import("./gc/conflicts.mjs").then(module => module.reaskStrategy(data, user))
 });
+
+// A Strategy chosen after the GC who asked stopped waiting: the GC who leads now locks it in, with no question put
+// to them (the same checks as a choice made in time).
+registerRelay("conflictStrategyChoice", {
+  run: (data, user) => import("./gc/conflicts.mjs").then(module => module.lateStrategy(data, user))
+});
+setLateStrategySender(choice => askGC("conflictStrategyChoice", choice));
 
 // A conflict moved on, or this player's Strategy prompt opened or closed: each open agent sheet redraws its strip.
 let redraw = null;

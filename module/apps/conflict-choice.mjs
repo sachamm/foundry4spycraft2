@@ -84,18 +84,60 @@ export const strategyPromptOpen = (id = null, side = "") =>
   id === null ? promptsOpen.size > 0 : promptsOpen.has(promptKey(id, side));
 const promptChanged = () => globalThis.Hooks?.callAll?.("spycraft2.conflictsChanged");
 
-/** The player's side of the query: the same choice the GC would see, answered with the Strategy id or null. */
+let lateSender = null;
+/**
+ * How a choice whose GC can no longer take it reaches the GC who leads now (conflict-strip.mjs sets it):
+ * `async ({ id, side, round, strategy, confirmOther }) => true`, throwing with the reason when it is not locked in.
+ */
+export const setLateStrategySender = fn => void (lateSender = typeof fn === "function" ? fn : null);
+
+/**
+ * A choice made after the GC who asked stopped waiting for it: that GC left or reloaded, or the wait ran out. The
+ * answer to the query would go nowhere, so the choice is sent to the GC who leads now, who locks it in under the
+ * same checks. The player is told which way it went: a choice is never dropped without a word.
+ */
+async function sendLateStrategy(choice) {
+  try {
+    if (!lateSender) throw new Error(loc`No GC is connected to do this. Ask again when the GC is here.`);
+    await lateSender(choice);
+    globalThis.ui?.notifications?.info?.(
+      loc`The GC who asked is no longer waiting, so your Strategy went to the GC who leads now. It is locked in.`
+    );
+  } catch (error) {
+    globalThis.ui?.notifications?.warn?.(
+      loc`Your Strategy was not locked in: ${error?.message ?? String(error)} Ask for the prompt again from the Play tab.`
+    );
+  }
+}
+
+/**
+ * The player's side of the query: the same choice the GC would see, answered with the Strategy id or null.
+ * `round` and `waitMs` let the choice outlive the GC who asked (sendLateStrategy).
+ */
 export async function answerStrategyQuery(
-  { title = "", choices = [], conflictId = "", side = "" } = {},
+  { title = "", choices = [], conflictId = "", side = "", round = null, waitMs = STRATEGY_TIMEOUT_MS } = {},
   { user } = {}
 ) {
   if (!user?.isGM || !Array.isArray(choices) || !choices.length) return null;
   const key = promptKey(conflictId, side);
   promptsOpen.set(key, (promptsOpen.get(key) ?? 0) + 1);
   promptChanged();
+  // Foundry does not tell a query's answerer that its asker has gone: this prompt watches for it.
+  const asked = Date.now();
+  let askerLeft = false;
+  const hooks = globalThis.Hooks,
+    listener = hooks?.on?.("userConnected", (who, connected) => {
+      if (who?.id === user.id && connected === false) askerLeft = true;
+    });
   try {
-    return await strategyPrompt(title, choices);
+    const answer = await strategyPrompt(title, choices);
+    if (answer && (askerLeft || Date.now() - asked > (Number(waitMs) || STRATEGY_TIMEOUT_MS))) {
+      await sendLateStrategy({ id: conflictId, side, round, ...answer });
+      return null;
+    }
+    return answer;
   } finally {
+    if (listener !== undefined) hooks?.off?.("userConnected", listener);
     const left = (promptsOpen.get(key) ?? 1) - 1;
     if (left > 0) promptsOpen.set(key, left);
     else promptsOpen.delete(key);
