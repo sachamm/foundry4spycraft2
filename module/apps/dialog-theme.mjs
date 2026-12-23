@@ -92,20 +92,22 @@ async function inputWithCancel({ single = "", ...options }) {
     return result === "cancel" ? null : result;
   }
   const render = themed.render;
-  openDialogs.set(single, null);
+  // This ask's own entry: a later dialog under the same key is never mistaken for it.
+  let mine = null;
+  openDialogs.set(single, mine);
   try {
     const result = await foundry.applications.api.DialogV2.input({
       ...themed,
       render: (event, dialog) => {
         // Foundry hands the dialog itself; an older core handed its element.
         const app = dialog?.element ? dialog : globalThis.foundry?.applications?.instances?.get?.(event?.target?.id);
-        if (app && openDialogs.has(single)) openDialogs.set(single, app);
+        if (app && openDialogs.get(single) === mine) openDialogs.set(single, (mine = app));
         render?.(event, dialog);
       }
     });
     return result === "cancel" ? null : result;
   } finally {
-    openDialogs.delete(single);
+    if (openDialogs.get(single) === mine) openDialogs.delete(single);
   }
 }
 

@@ -78,7 +78,8 @@ export function railDiceCues(actor, options = {}) {
 export function jumpToRoll(messageId, { ui = globalThis.ui } = {}) {
   if (!messageId) return false;
   const popout = ui?.chat?.popout?.rendered ? ui.chat.popout : null;
-  if (!popout) {
+  if (popout) popout.bringToFront?.();
+  else {
     if (ui?.sidebar?.expanded === false) ui.sidebar.toggleExpanded?.(true);
     ui?.sidebar?.changeTab?.("chat", "primary");
   }
@@ -86,7 +87,9 @@ export function jumpToRoll(messageId, { ui = globalThis.ui } = {}) {
     card = (popout ?? ui?.chat)?.element?.querySelector?.(selector) ?? null;
   if (!card) return false;
   card.scrollIntoView?.({ block: "center" });
-  const control = card.querySelector?.("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])");
+  // The roll's own buttons come before any control in the card's header.
+  const pressable = "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
+    control = card.querySelector?.(".message-content")?.querySelector?.(pressable) ?? card.querySelector?.(pressable);
   if (control) control.focus?.({ preventScroll: true });
   else {
     // A card with nothing to press still takes the keyboard, so the jump lands somewhere a reader can follow.

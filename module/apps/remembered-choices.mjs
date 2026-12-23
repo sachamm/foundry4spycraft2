@@ -67,7 +67,10 @@ export const forgetChoices = key => memory.delete(key);
 /** A field's caption: its label's own words, without the control's text or a select's options. */
 function fieldName(field) {
   const label =
-    field.closest("label") ?? field.ownerDocument?.querySelector?.(`label[for="${CSS.escape(field.id || "\u0000")}"]`);
+    field.closest("label") ??
+    (field.id
+      ? field.ownerDocument?.querySelector?.(`label[for="${globalThis.CSS?.escape?.(field.id) ?? field.id}"]`)
+      : null);
   if (!label) return field.getAttribute("aria-label") || field.name;
   const copy = label.cloneNode(true);
   for (const control of copy.querySelectorAll("select, input, textarea, button")) control.remove();
@@ -134,7 +137,11 @@ export function restoreChoices(key, root) {
     memory.delete(key);
     // The fold goes with the button that had the keyboard: the dialog's first field takes it.
     note.remove();
-    form.querySelector("select, input:not([type='hidden']), textarea, button")?.focus?.();
+    form
+      .querySelector(
+        "select:not([disabled]), input:not([type='hidden'], [disabled]), textarea:not([disabled]), button:not([disabled])"
+      )
+      ?.focus?.();
   });
   note.append(summary, list, reset);
   holder.prepend(note);
