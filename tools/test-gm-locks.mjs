@@ -325,6 +325,13 @@ test("a character another client holds is reported busy; document locks are used
   // Another client already holds this character's lock in the GC's table.
   lockTable.acquire([key], "gm:other-client", "p2");
   assert.equal(await queueResourceScope(actor, RULE_RESOURCE_LOCK_ID, async () => "second"), null);
+  // A caller that goes on to further writes asks for the refusal itself, and none of its work runs.
+  await assert.rejects(
+    queueResourceScope(actor, RULE_RESOURCE_LOCK_ID, async () => assert.fail("ran under a held lock"), {
+      throwBusy: true
+    }),
+    error => error.name === "Refusal" && /a resource transaction is in progress/.test(error.message)
+  );
   assert.equal(lockTable.holder(key).userId, "p2");
   lockTable.release([key], "gm:other-client");
   assert.equal(await queueResourceScope(actor, RULE_RESOURCE_LOCK_ID, async () => "second"), "second");
