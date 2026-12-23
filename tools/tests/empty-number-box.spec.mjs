@@ -116,3 +116,24 @@ test("a number that may be empty, and a box drawn empty, are left to save as the
   expect(saved["system.reputation"]).toBeNull();
   expect(await page.evaluate(() => window.warnings)).toEqual([]);
 });
+
+test("the reason stays beside the box, tied to it, until the box is edited again", async ({ page }) => {
+  await open(page);
+  const vitality = page.locator('[name="system.vitality.value"]');
+  await vitality.fill("");
+  await vitality.press("Tab");
+  const said = "Vitality can't be empty, so it stays at 47. Type a number to change it.";
+  const note = page.locator(".sc2-empty-number-note");
+  await expect(note).toHaveText(said);
+  await expect(note).toBeVisible();
+  await expect(vitality).toHaveAttribute("aria-invalid", "true");
+  await expect(vitality).toHaveAccessibleDescription(said);
+  // Emptied twice: still one line.
+  await vitality.fill("");
+  await vitality.press("Tab");
+  await expect(note).toHaveCount(1);
+  await vitality.fill("40");
+  await expect(note).toHaveCount(0);
+  await expect(vitality).not.toHaveAttribute("aria-invalid");
+  await expect(vitality).not.toHaveAttribute("aria-describedby");
+});

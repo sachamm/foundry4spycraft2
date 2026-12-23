@@ -110,9 +110,45 @@ function keepEmptiedNumbers(sheet, form, flat) {
     const message = name
       ? loc`${name} can't be empty, so it stays at ${stored}. Type a number to change it.`
       : loc`This box can't be empty, so it stays at ${stored}. Type a number to change it.`;
+    noteBeside(box, message);
     globalThis.ui?.notifications?.warn?.(message);
     announce(message);
   }
+}
+
+/**
+ * The reason, shown where the user acted (style guide 4.6): a line after the box's label, tied to the box for
+ * assistive technology. It goes when the box is edited again or the sheet is drawn anew.
+ */
+function noteBeside(box, message) {
+  const doc = box.ownerDocument;
+  const anchor = box.closest?.("label, .sc2-pair") ?? box;
+  if (!doc?.createElement || !anchor.after) return;
+  let note = box.sc2EmptyNote;
+  if (!note?.isConnected) {
+    note = doc.createElement("span");
+    note.className = "sc2-field-error sc2-empty-number-note";
+    note.id = `sc2-empty-${Math.random().toString(36).slice(2, 10)}`;
+    anchor.after(note);
+    box.sc2EmptyNote = note;
+  }
+  note.textContent = message;
+  const described = box.getAttribute("aria-describedby");
+  box.setAttribute("aria-invalid", "true");
+  if (!described?.split(" ").includes(note.id))
+    box.setAttribute("aria-describedby", [described, note.id].filter(Boolean).join(" "));
+  const clear = () => {
+    note.remove();
+    box.sc2EmptyNote = null;
+    box.removeAttribute("aria-invalid");
+    const rest = (box.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .filter(id => id && id !== note.id)
+      .join(" ");
+    if (rest) box.setAttribute("aria-describedby", rest);
+    else box.removeAttribute("aria-describedby");
+  };
+  box.addEventListener?.("input", clear, { once: true });
 }
 
 const messages = hasTrackedFailures => ({
