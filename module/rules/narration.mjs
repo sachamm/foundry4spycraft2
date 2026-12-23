@@ -2,6 +2,7 @@ import { checkCandidates, errorDecisionPending, rollEvidence } from "./outcomes.
 import { loc } from "../i18n.mjs";
 import { automaticSkillSuccessSources } from "./class-checks.mjs";
 import { spendOrderApplying, spendOrderOpen } from "./action-dice.mjs";
+import { heldNow, heldTimeLeft } from "./held-clock.mjs";
 
 /** A standing spend order not yet settled: still waiting for the DC, or being applied by the GC now. */
 const spendOrderWaiting = check => spendOrderOpen(check) || spendOrderApplying(check);
@@ -95,11 +96,11 @@ export const secretBoostRequests = check =>
 
 /**
  * The roller has asked the GC to activate their critical (requestCriticalReview in module/apps/gc/npc-card-dice.mjs)
- * and the request is still waiting for the GC's review.
+ * and the request is still waiting for the GC's review. `now` is on the server's clock, as the request's time is.
  */
-export const criticalAsked = (check, now = Date.now()) =>
+export const criticalAsked = (check, now = heldNow()) =>
   check?.criticalRequest?.state === "waiting" &&
-  check.criticalRequest.expiresAt > now &&
+  heldTimeLeft(check.criticalRequest.expiresAt, now) &&
   !check.criticalSuccess &&
   !check.criticalFailure;
 

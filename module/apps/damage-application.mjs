@@ -92,6 +92,7 @@ import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mj
 import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { whileAsking } from "./held-requests.mjs";
+import { heldDeadline } from "../rules/held-clock.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
@@ -681,7 +682,7 @@ async function resolveAttackOnce(message, options = {}) {
         ...(cover ? { coverBonus: cover.bonus } : {}),
         ...byHand
       },
-      expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
+      expiresAt: heldDeadline(askTimeoutSeconds() * 1000 + 10000)
     };
     // With no GC connected the request itself says so: no promise of a ruling then.
     if (game.users?.activeGM)

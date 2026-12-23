@@ -139,10 +139,12 @@ test("a reloaded player's pending cover request refuses a second dispatch and ke
     { resolveAttack } = await import("../module/apps/damage-application.mjs"),
     { checkGuidance } = await import("../module/rolls/chat-guidance.mjs");
   game.user.isGM = false;
+  // A request's time is on the server's clock (#659).
+  game.time = { serverTime: 5000 };
   const restored = JSON.parse(
     JSON.stringify({
       ...ctx.attack.flags.spycraft2,
-      coverRequest: { id: "pending-cover", state: "waiting", expiresAt: Date.now() + 60000 }
+      coverRequest: { id: "pending-cover", state: "waiting", expiresAt: 5000 + 60000 }
     })
   );
   ctx.attack.flags.spycraft2 = restored;

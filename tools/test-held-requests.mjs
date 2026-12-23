@@ -158,3 +158,96 @@ test("a critical-miss mark that no longer stands has its card drawn again", () =
   assert.deepEqual(drawn, [ranOut, left]);
   delete globalThis.ui.chat;
 });
+
+// A request's time is the server's clock, the one every client shares (#659). It counts from the launch of the
+// world, so it is far from any computer's own clock and starts again near zero when the world is launched again.
+const SERVER = 600_000;
+const { criticalAsked } = await import("../module/rules/narration.mjs");
+const { coverRequestPending } = await import("../module/rules/cover-interception.mjs");
+const { HELD_AHEAD_MAX_MS, heldDeadline, heldNow } = await import("../module/rules/held-clock.mjs");
+
+/** Run as a client whose own clock is `skew` ms off, at `server` ms on the server's clock. */
+async function onClient({ skew = 0, server = SERVER, cards = [], me = "gc1", active }, work) {
+  const ownClock = Date.now,
+    prior = globalThis.game;
+  Date.now = () => 1_800_000_000_000 + skew;
+  globalThis.game = { ...table({ me, cards, ...(active ? { active } : {}) }), time: { serverTime: server } };
+  try {
+    return await work(globalThis.game);
+  } finally {
+    Date.now = ownClock;
+    globalThis.game = prior;
+  }
+}
+
+test("a request's time is read on the server's clock, whatever the computer's own clock says", async () => {
+  for (const skew of [-135_000, 0, 135_000]) {
+    const cover = card({ coverRequest: waiting({ expiresAt: SERVER + 120_000 }) });
+    const critical = { criticalRequest: waiting({ expiresAt: SERVER + 300_000 }) };
+    const miss = card({ opponentCriticalAsk: { userId: "player", gcId: "gc1", expiresAt: SERVER + 120_000 } });
+    await onClient({ skew, cards: [cover, miss] }, async game => {
+      assert.deepEqual(
+        await closeHeldRequests({ game }),
+        { closed: 0, next: SERVER + 120_000 + HELD_GRACE_MS },
+        `a clock ${skew} ms off closes nothing early`
+      );
+      assert.equal(coverRequestPending(cover.flags.spycraft2), true);
+      assert.equal(criticalAsked(critical), true);
+      assert.equal(redrawEndedMarks({ game }), 0);
+    });
+    await onClient({ skew, server: SERVER + 120_000 + HELD_GRACE_MS, cards: [cover, miss] }, async game => {
+      assert.equal(coverRequestPending(cover.flags.spycraft2), false);
+      assert.equal(criticalAsked(critical), true, "the longer wait of a critical is still running");
+      assert.equal(redrawEndedMarks({ game }), 1);
+      assert.equal((await closeHeldRequests({ game })).closed, 2, `a clock ${skew} ms off closes nothing late`);
+      assert.equal(cover.updates[0]["flags.spycraft2.coverRequest.endedBy"], "expired");
+    });
+  }
+});
+
+test("a new request's time is the server's clock plus its wait, never more than the longest wait", async () => {
+  await onClient({ skew: -135_000 }, async () => {
+    assert.equal(heldNow(), SERVER);
+    assert.equal(heldDeadline(120_000), SERVER + 120_000);
+    assert.equal(heldDeadline(3_600_000), SERVER + HELD_AHEAD_MAX_MS - HELD_GRACE_MS);
+  });
+});
+
+test("a time no request of this run of the world can have has ended", async () => {
+  // Kept on a card from an earlier run, when the server's clock stood higher, or from a computer's own clock.
+  for (const expiresAt of [SERVER + HELD_AHEAD_MAX_MS + 1, 1_800_000_060_000]) {
+    const cover = card({ coverRequest: waiting({ expiresAt }) });
+    const miss = card({ opponentCriticalAsk: { userId: "player", gcId: "gc1", expiresAt } });
+    await onClient({ cards: [cover, miss] }, async game => {
+      assert.equal(heldRequestEnded(waiting({ expiresAt }), { game, now: SERVER }), "expired");
+      assert.equal(coverRequestPending(cover.flags.spycraft2), false);
+      assert.equal(criticalAsked({ criticalRequest: waiting({ expiresAt }) }), false);
+      assert.equal(redrawEndedMarks({ game }), 1);
+      assert.deepEqual(await closeHeldRequests({ game }), { closed: 2, next: null });
+      assert.equal(cover.updates[0]["flags.spycraft2.coverRequest.endedBy"], "expired");
+    });
+  }
+  // The longest wait there is still stands.
+  const longest = waiting({ expiresAt: SERVER + HELD_AHEAD_MAX_MS });
+  await onClient({}, async game => {
+    assert.equal(heldRequestEnded(longest, { game, now: SERVER }), null);
+    assert.equal(coverRequestPending({ coverRequest: longest }), true);
+  });
+});
+
+test("until the server's time is known nothing is closed for its time, and nothing reads as asked", async () => {
+  for (const time of [undefined, { serverTime: NaN }]) {
+    const late = card({ coverRequest: waiting({ expiresAt: 1 }) });
+    const left = card({ criticalRequest: waiting({ gcId: "gc2" }) });
+    await onClient({ cards: [late, left], active: ["gc1", "player"] }, async game => {
+      game.time = time;
+      assert.ok(Number.isNaN(heldNow(game)), "never this computer's own clock in its place");
+      assert.equal(heldRequestEnded(late.flags.spycraft2.coverRequest, { game }), null);
+      assert.equal(coverRequestPending({ coverRequest: waiting({ expiresAt: 1_800_000_060_000 }) }), false);
+      // A GC who left still ends a request, and the player is still told.
+      assert.equal((await closeHeldRequests({ game })).closed, 1);
+      assert.equal(late.updates.length, 0);
+      assert.ok(left.updates[0]["flags.spycraft2.criticalRequest.endedAt"]);
+    });
+  }
+});
