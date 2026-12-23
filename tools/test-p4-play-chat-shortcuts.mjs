@@ -246,6 +246,19 @@ test("a check request reads who has rolled from the roll cards, and never from a
   game.messages = [];
 });
 
+test("only a recent request that can tell when it is rolled is the shortcut's next step", async () => {
+  const { requestTakesKey, REQUEST_WINDOW_MS } = await import("../module/apps/gc/request-state.mjs");
+  const now = 10 * REQUEST_WINDOW_MS,
+    card = (checkRequest, timestamp) => ({ timestamp, flags: { spycraft2: { checkRequest } } });
+  assert.equal(requestTakesKey(card({ id: "rq", skill: "notice" }, now - 1000), now), true);
+  // Asked more than an hour ago and never rolled: the table has moved on, and the key goes to the real next step.
+  assert.equal(requestTakesKey(card({ id: "rq", skill: "notice" }, now - REQUEST_WINDOW_MS - 1), now), false);
+  // A card from before requests carried an id can never show as rolled, so it never takes the key.
+  assert.equal(requestTakesKey(card({ skill: "notice" }, now - 1000), now), false);
+  assert.equal(requestTakesKey({ flags: { spycraft2: { actorUuid: "Actor.a" } } }, now), false);
+  assert.equal(requestTakesKey(null, now), false);
+});
+
 test("Choose action looks the chosen agent's step up again and never presses another in its place", async () => {
   const alpha = { id: "a1", uuid: "Actor.a1", name: "Alpha", type: "agent", isOwner: true },
     bravo = { id: "a2", uuid: "Actor.a2", name: "Bravo", type: "agent", isOwner: true };

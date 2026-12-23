@@ -308,12 +308,14 @@ export function actionDieVoidRefusal(message, user = globalThis.game?.user) {
   const funding = check.funding ?? {};
   if (funding.bonusPoolId || funding.surcharge || (funding.count ?? 1) !== 1)
     return loc`This die was paid from a bonus grant or with a surcharge: ask the GC to return it.`;
+  if (!user?.isGM) {
+    if (check.rollSession !== periodOf(actor, "session"))
+      return loc`This die is from an earlier session: only the GC can undo it now.`;
+    if (check.storySceneId !== periodOf(actor, "scene"))
+      return loc`The story scene has moved on: only the GC can undo this die now.`;
+  }
+  // Last: it reads every card in the log, and most cards are settled by the cheaper tests above.
   if (usedElsewhere(message)) return loc`This roll is closed: only the GC can undo it now.`;
-  if (user?.isGM) return null;
-  if (check.rollSession !== periodOf(actor, "session"))
-    return loc`This die is from an earlier session: only the GC can undo it now.`;
-  if (check.storySceneId !== periodOf(actor, "scene"))
-    return loc`The story scene has moved on: only the GC can undo this die now.`;
   return null;
 }
 

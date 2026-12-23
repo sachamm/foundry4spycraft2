@@ -12,6 +12,7 @@ import { loc } from "../../i18n.mjs";
 import { teamActors } from "./state.mjs";
 import { announce } from "../../announcements.mjs";
 import { noteAnnouncedCard, shortcutLabel } from "../keybindings.mjs";
+import { REQUEST_WINDOW_MS, requestOf, requestTakesKey } from "./request-state.mjs";
 import { skipDialog } from "../remembered-choices.mjs";
 
 const skills = () =>
@@ -151,10 +152,7 @@ export async function requestSkillCheck() {
 /*  Answering a request                          */
 /* -------------------------------------------- */
 
-/** How long a request that nobody rolled stays on the Play tab: the rest of the hour, as a waiting Defense does. */
-export const REQUEST_WINDOW_MS = 60 * 60 * 1000;
-
-export const requestOf = message => message?.flags?.spycraft2?.checkRequest ?? null;
+export { REQUEST_WINDOW_MS, requestOf, requestTakesKey };
 
 /**
  * Who has rolled for a request, read from the roll cards that name it. The GC wrote the request card, so a player's
@@ -308,11 +306,11 @@ export function renderCheckRequest(message, html) {
     button.dataset.actorUuid = uuid;
     // A player's own button is the card's next step, which the shortcut presses; the GC's key never rolls for an
     // agent, so the GC's copy is an ordinary button.
-    if (!gm) {
+    if (!gm && requestTakesKey(message)) {
       button.dataset.rollControl = "answerCheckRequest";
       button.className = lead ? "sc2-primary-action" : "sc2-action";
       lead = false;
-    }
+    } else if (!gm) button.className = "sc2-action";
     button.addEventListener("click", async event => {
       event.preventDefault();
       button.disabled = true;

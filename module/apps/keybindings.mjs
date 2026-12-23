@@ -10,6 +10,7 @@ import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { settleChatScroll } from "./chat-follow.mjs";
+import { requestTakesKey } from "./gc/request-state.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
 import { settlePendingDamageSave } from "./damage-settlement.mjs";
@@ -644,7 +645,10 @@ export function pressNextStep(selector, { event } = {}) {
   }
   // A check the GC asked one of this player's agents for is theirs to roll, whoever's turn it is.
   if (!globalThis.game?.user?.isGM) {
-    const asked = newestChatButton('button[data-roll-control="answerCheckRequest"]', sinceFightEnded);
+    const asked = newestChatButton(
+      'button[data-roll-control="answerCheckRequest"]',
+      card => sinceFightEnded(card) && requestTakesKey(cardMessage(card))
+    );
     if (asked) {
       ui.notifications.info(loc`Pressed “${asked.textContent.trim()}” on the GC's check request.`);
       showPressed(asked);
@@ -878,7 +882,8 @@ export function agentSteps(
       }
     if (!step)
       for (const { card, message } of facts) {
-        if (!sinceFightEnded(card)) continue;
+        // A request drawn a while ago is no longer the next step, whatever its button still says.
+        if (!sinceFightEnded(card) || !requestTakesKey(message)) continue;
         const button = first(
           card,
           'button[data-roll-control="answerCheckRequest"]',

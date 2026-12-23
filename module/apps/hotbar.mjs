@@ -84,8 +84,13 @@ async function makeMacro(name, img, args, slot) {
 export function onHotbarDrop(bar, data, slot) {
   if (data?.type === SKILL_DRAG) {
     // Named for its character, as a weapon macro is, so two agents' macros for one skill can be told apart.
-    const owner = globalThis.fromUuidSync?.(data.actorUuid)?.name,
-      label = skillName(data.skill) || data.name || data.skill;
+    let owner = "";
+    try {
+      owner = globalThis.fromUuidSync?.(data.actorUuid)?.name ?? "";
+    } catch {
+      // A reference that cannot be read here still makes a macro, named for its skill alone.
+    }
+    const label = skillName(data.skill) || data.name || data.skill;
     makeMacro(
       owner ? `${owner}: ${label}` : label,
       "icons/svg/d20-black.svg",
