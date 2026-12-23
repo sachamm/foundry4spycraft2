@@ -97,8 +97,13 @@ export const setLateStrategySender = fn => void (lateSender = typeof fn === "fun
  * same checks. The player is told which way it went: a choice is never dropped without a word.
  */
 async function sendLateStrategy(choice) {
+  if (!lateSender || !globalThis.game?.users?.activeGM) {
+    globalThis.ui?.notifications?.warn?.(
+      loc`Your Strategy was not locked in: no GC is connected. Ask for the prompt again from the Play tab when a GC is here.`
+    );
+    return;
+  }
   try {
-    if (!lateSender) throw new Error(loc`No GC is connected to do this. Ask again when the GC is here.`);
     await lateSender(choice);
     globalThis.ui?.notifications?.info?.(
       loc`The GC who asked is no longer waiting, so your Strategy went to the GC who leads now. It is locked in.`

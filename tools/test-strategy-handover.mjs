@@ -29,6 +29,7 @@ const { answerStrategyQuery, setLateStrategySender, strategyPromptOpen } =
   await import("../module/apps/conflict-choice.mjs");
 
 const gc = { id: "gc2", isGM: true };
+globalThis.game = { users: { activeGM: { id: "gc1" } } };
 const ask = (extra = {}) =>
   answerStrategyQuery(
     {
@@ -106,4 +107,18 @@ test("a choice made after the GC's wait ran out is sent on the same way", async 
   lockIn("cancel");
   assert.equal(await closed, null);
   assert.equal(sent.length, 1);
+});
+
+test("with no GC connected the player is told the choice was not locked in", async () => {
+  sent.length = notices.length = 0;
+  const answer = ask();
+  await tick();
+  Hooks.callAll("userConnected", gc, false);
+  game.users.activeGM = null;
+  lockIn({ strategy: "redline", confirmOther: false });
+  assert.equal(await answer, null);
+  assert.deepEqual(sent, []);
+  assert.equal(notices[0][0], "warn");
+  assert.match(notices[0][1], /no GC is connected\. Ask for the prompt again from the Play tab when a GC is here\./);
+  game.users.activeGM = { id: "gc1" };
 });
