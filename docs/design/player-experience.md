@@ -340,6 +340,15 @@ Each slice can be tracked as its own focused PR against `main`:
 | **P5 · Combat & Conflicts** | Standardized combatant scoping, half-action cost badges + pip recovery, shared 12s End-turn guard, stale-dialog state stamping, `Boost Defense` relabel & round-start cue, sent vs pending Defense + Damage handoff (`target-response.mjs`), `combat.rollInitiative([combatant.id])`, targeting tip + pan-to-token, non-chase `actorUuid` + whitelisted Play conflict strip + Strategy re-request (`conflicts.mjs`, `conflict-choice.mjs`). |
 | **P6 · Settling, Downtime & Advancement** | Sheet-level pending XP chip + `"Requested — waiting for GC…"` state (`report-card.mjs`), `settleLate({ resettle })` differential corrections, `Continue as <Class>` primary Level-up, aligned `levelUpReady` + off-window §9 exception (`advancement.mjs`), unified 3-route level-up handoff + 4-part resumable vitality banner (`progression.mjs`), Dossier downtime/season summary. |
 
+### Delivered
+
+- **P1 · Advisory exceptions & logging** — storage, guards, settings and the two log views in #581; the prompt itself wired to the agent sheet afterwards (#531, `t3/531-wire-override-prompt`) and checked in live Foundry v14 with separate GC, owner and observer clients.
+  - Edit saves follow attribute base scores, attribute and sheet Misc modifiers, action dice and XP; `Done` reviews what still differs from the standard rule in one dialog, and the **`Unconfirmed rule overrides · Review`** chip stands in Edit and Play until it is answered.
+  - In Play, a vitality or wounds value typed above its maximum asks before it is written.
+  - The attribute base box accepts 1–30 so a score outside 8–18 reaches the review instead of being discarded.
+  - Level-1 skill ranks, and the discrete prompts that belong to P3 (gear), P4 (dice spends and undo) and P6 (off-window level), are not part of this slice.
+- **P2 · Join, setup & recovery** — #584.
+
 ### Live Foundry acceptance gates (required before closing #531)
 
 All #531 council scores to date were simulated reviews. Implementation PRs must verify in **live Foundry v14** across separate GC and Player clients:

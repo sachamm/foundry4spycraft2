@@ -19,6 +19,7 @@ import { registerPlayView } from "./console/play/play.mjs";
 import { registerPrepView } from "./console/prep/prep.mjs";
 import "./console/wrapup/view.mjs";
 import { settleFromCard } from "./console/wrapup/report-card.mjs";
+import { registerPendingReportSync } from "./console/wrapup/pending-reports.mjs";
 import "./today-writes-ops.mjs";
 import { todayWrite } from "./today-writes.mjs";
 import { fightHandoff } from "./plans/fight-handoff.mjs";
@@ -51,7 +52,8 @@ const INIT_STEPS = [
   ["missionMaps", () => registerMissionMaps()],
   ["missionMapsDirectory", () => registerMissionMapsDirectory()],
   ["treatAsFiled", () => registerTreatAsFiled()],
-  ["missionCopyHooks", () => registerMissionCopyHooks()]
+  ["missionCopyHooks", () => registerMissionCopyHooks()],
+  ["pendingReportSync", () => registerPendingReportSync()]
 ];
 
 /** Idempotently register every GC Console view, mission operation, map hook, and dialog. */

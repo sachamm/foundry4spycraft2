@@ -1118,17 +1118,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     // A feat whose prerequisites are not met is asked about first.
     if (doc.type === "feat" && !(await confirmFeatAdd(this.actor, doc, this.filters.acquisitionSource))) return null;
     if (doc.type === "class") {
-      const added = await this.actor.addClassLevel(doc);
+      const added = await this.actor.addClassLevel(doc, { askOverride: true });
       // One class level per press: the browser closes, so a second press cannot add another level by accident.
       if (added === null || added === false || added === undefined) return null;
       ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
-      // As from the sheet's own Add level: the sheet turns to Edit with the To do list open, so the level's
-      // choices (skill points, a feat, class options) are carried on from one place.
-      const sheet = this.actor.sheet;
-      if (sheet?.rendered && sheet.isEditable && "_editMode" in sheet) {
-        sheet._editMode = true;
-        if (sheet._open) sheet._open.todo = true;
-      }
+      // The sheet turns to Edit with the To do list open, as after every way of gaining a level
+      // (sheets/advancement-cues.mjs `afterLevelGained`).
       return this.closeAfterAdd();
     } else {
       // A new talent or specialty replaces the old one only once it is on the sheet, so a failed add loses nothing.

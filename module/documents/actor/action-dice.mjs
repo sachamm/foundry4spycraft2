@@ -42,6 +42,7 @@ import {
 import { actionDieAwardPlan, missionXPPlan } from "../../rules/action-dice.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { same } from "../../rules/equal.mjs";
+import { campaignXP } from "../../rules/campaign-creation.mjs";
 
 export const ActorActionDice = Base =>
   class ActorActionDice extends Base {
@@ -1297,9 +1298,21 @@ export const ActorActionDice = Base =>
           }
         }
         try {
+          // A correction can take XP off: levels already gained stay, and the card says when XP is now short of them.
+          const floor = campaignXP(
+              CONFIG.SPYCRAFT?.tables?.levels?.[this.system.level]?.xp,
+              this.system.campaignEffects
+            ),
+            short =
+              Number.isSafeInteger(plan.record.gainedXP) &&
+              plan.record.gainedXP < 0 &&
+              Number.isFinite(floor) &&
+              plan.xp < floor
+                ? ` ${loc`XP is now ${plan.xp}, below the ${floor} that Career Level ${this.system.level} needs. The level stays; the next one waits for the difference.`}`
+                : "";
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            content: loc`Mission XP: (${plan.record.baseXP} base + ${plan.record.awardBaseBonus} action-die award base XP) × ${plan.record.multiplier}${plan.record.triumphXP ? loc` + ${plan.record.triumphXP} Triumph (${plan.record.triumphPercent}%)` : ""}${plan.record.crossroadsXP ? loc` + ${plan.record.crossroadsXP} Crossroads (${plan.record.crossroads?.percent ?? 0}%)` : ""} + ${plan.record.additionalXP} declared post-multiplier XP = ${plan.record.totalXP} XP.${Number.isSafeInteger(plan.record.gainedXP) ? ` ${loc`${plan.record.previousTotalXP} XP was settled before the mission was resumed, so ${plan.record.gainedXP} XP is added now.`}` : ""} ${foundry.utils.escapeHTML(plan.record.modifierReason)}`,
+            content: loc`Mission XP: (${plan.record.baseXP} base + ${plan.record.awardBaseBonus} action-die award base XP) × ${plan.record.multiplier}${plan.record.triumphXP ? loc` + ${plan.record.triumphXP} Triumph (${plan.record.triumphPercent}%)` : ""}${plan.record.crossroadsXP ? loc` + ${plan.record.crossroadsXP} Crossroads (${plan.record.crossroads?.percent ?? 0}%)` : ""} + ${plan.record.additionalXP} declared post-multiplier XP = ${plan.record.totalXP} XP.${Number.isSafeInteger(plan.record.gainedXP) ? ` ${loc`${plan.record.previousTotalXP} XP was settled before the mission was resumed, so ${plan.record.gainedXP} XP is added now.`}` : ""}${short} ${foundry.utils.escapeHTML(plan.record.modifierReason)}`,
             flags: { spycraft2: { actorUuid: this.uuid, checkKind: "missionXP", ...record, actionDiceAllowed: false } }
           });
         } catch (error) {

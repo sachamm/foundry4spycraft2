@@ -14,8 +14,19 @@ import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs
 import { proficiencyTotals } from "../rules/training.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
-import { actorExceptionLog } from "../exceptions.mjs";
+import { actorExceptionLog, deltaScopedFlags } from "../exceptions.mjs";
+import { advancementCues, downtimeSummary, levelUp, resumeAdvancement, settlePendingXP } from "./advancement-cues.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
+import {
+  confirmPlayEdit,
+  logConfirmedEdit,
+  onlyEditedField,
+  pendingOverrides,
+  playEditOverride,
+  reviewPendingOverrides,
+  submittedValue,
+  trackEditSave
+} from "./rule-overrides.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
@@ -65,6 +76,9 @@ import {
   defenseBoostState,
   flatFootedDefense,
   enhanceAgentSheet,
+  forgetSkillFilterRestore,
+  markPlayTabWaiting,
+  showAllSkills,
   buildCreationTrack,
   scrollWithin
 } from "./agent-ux.mjs";
@@ -184,6 +198,7 @@ import {
 import { conflictStrips, requestStrategyPrompt } from "../apps/conflict-strip.mjs";
 import { giveBackHalfActions } from "../apps/gc/combat.mjs";
 import { rollSheetInitiative } from "../apps/sheet-initiative.mjs";
+import { waitingCheckRequests } from "../apps/gc/request-check.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -247,6 +262,10 @@ const playLabels = () => ({
   stress: loc`Stress damage`,
   subdual: loc`Subdual damage`,
   nextSetup: loc`Next setup step`,
+  allSkills: loc`All skills`,
+  allSkillsHint: loc`Opens Skills with the whole list shown and the search ready.`,
+  restoreSkillFilters: loc`Restore previous filters`,
+  clearSkillFilters: loc`Clear filters`,
   dying: loc`Dying: roll to stabilize`
 });
 
@@ -696,10 +715,37 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   _toolSearch = "";
   _skillSearch = "";
   _trainedOnly = false;
+  /** The Skills filters All skills put aside, until they are restored or the tab is left. */
+  _skillFilterRestore = null;
+  /** The pin just pressed on Skills, so the redraw gives it the focus and the list's place back. */
+  _pinFocus = null;
 
   /** Open where this user last left a agent sheet, or against the left edge, clear of the map's centre and the chat. */
   _initializeApplicationOptions(options) {
     return placeSheet(super._initializeApplicationOptions(options), options, "agent");
+  }
+
+  /**
+   * Review the agent's unconfirmed rule overrides in one dialog (player-experience.md §9.1).
+   * Resolves "none", "back", "revert" or "proceed"; a review already open answers "back".
+   */
+  async reviewRuleOverrides() {
+    if (this._reviewingOverrides) return "back";
+    this._reviewingOverrides = true;
+    try {
+      await this.whenSaved();
+      if (!Object.keys(deltaScopedFlags(this.actor).pendingExceptionBaseline ?? {}).length) return "none";
+      const { confirmRuleExceptions } = await loadSheetActions();
+      return await reviewPendingOverrides(this.actor, { confirm: confirmRuleExceptions });
+    } catch (err) {
+      if (err instanceof Refusal) {
+        refuse(err.message);
+        return "back";
+      }
+      throw err;
+    } finally {
+      this._reviewingOverrides = false;
+    }
   }
 
   /** Remember where the sheet was, so the next one opens there. */
@@ -869,7 +915,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         "reviewAdvancement",
         "reviewExpertEntry",
         "awardActionDice",
-        "rollKnowledge",
         "configureFortuneTeammates",
         "activateMentalLeap",
         "recordFatigueEscalation",
@@ -968,12 +1013,32 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         calculateRecoveryRates: "calculateRecoveryRates"
       }),
       ...SHARED_LAZY_SHEET_ACTIONS,
-      toggleEditMode() {
+      async toggleEditMode() {
         if (!this.isEditable) return;
+        // Done reviews what the build changed past the standard rule, once, before the play view opens.
+        if (this._editMode && (await this.reviewRuleOverrides()) === "back") return this.render();
         this._editMode = !this._editMode;
         // Done returns to the play view, as its hint says, from whichever tab the build ended on.
         if (!this._editMode && this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
         return this.render();
+      },
+      // The chip that stands while overrides wait: the same review, from Play or Edit.
+      async reviewOverrides() {
+        if (!this.isEditable) return null;
+        if ((await this.reviewRuleOverrides()) === "back") this._editMode = true;
+        return this.render();
+      },
+      // The rail's pending XP chip: the same request as the report card's button (player-experience.md 8.2).
+      settlePendingXP(event, target) {
+        if (!this.isEditable) return null;
+        return settlePendingXP(this.actor, {
+          journalId: target.dataset.journalId,
+          periodKey: target.dataset.periodKey
+        });
+      },
+      resumeAdvancement(event, target) {
+        if (!this.isEditable) return null;
+        return resumeAdvancement(this, Number(target.dataset.index));
       },
       toggleAllTools(event, target) {
         if (!game.user.isGM) return;
@@ -1384,6 +1449,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       rollAbility: SpycraftAgentSheet.#onRollAbility,
       rollSave: SpycraftAgentSheet.#onRollSave,
       rollSkill: SpycraftAgentSheet.#onRollSkill,
+      // Shift-click (or the player's swapped setting) reuses the related skill named last time, as a skill does.
+      rollKnowledge(event) {
+        return this.actor.rollKnowledge(skipDialog(event) ? { quick: true } : {});
+      },
+      showAllSkills: SpycraftAgentSheet.#onShowAllSkills,
+      // The same roll as the request card's button, pressed from the sheet's standing line.
+      answerCheckRequest(event, target) {
+        const waiting = waitingCheckRequests(this.actor).find(entry => entry.messageId === target.dataset.messageId);
+        if (!waiting) return refuse(loc`That check request no longer waits for this agent.`);
+        return waiting.run(event);
+      },
       shareTemporaryFeats(event, target) {
         return this.actor.shareTemporaryFeats(target.dataset.ability);
       },
@@ -1912,6 +1988,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Viewing ${actor.name} (read-only)`,
       editModeCue: loc`Play: roll & track · Edit: change build & overrides, saved automatically`,
       interruptedEdit: this._editMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
+      pendingOverrideCount: this.isEditable ? pendingOverrides(actor).length : 0,
+      pendingOverridesLabel: loc`Unconfirmed rule overrides · Review`,
       showStartingPlans: showStartingPlans && startingPlans.length > 0,
       startingPlansOpen: (sys.level ?? 0) === 0,
       startingPlans,
@@ -2368,10 +2446,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       };
     });
     context.xpNext = sys.xpNext;
-    // Enough experience for the next Career Level: the rail offers to add it.
-    // A level-0 agent is still being made: its first class level comes from the Classes step, not from Level up.
-    context.levelUpReady =
-      Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level >= 1 && sys.level < 20;
+    // Enough experience for the next Career Level: the rail offers to add it when the timing allows, and says why
+    // when it does not. A level-0 agent is still being made: its first class level comes from the Classes step.
+    Object.assign(context, advancementCues(actor, { editable: this.isEditable, fighting }));
 
     // Skills
     const lvl = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level));
@@ -2554,6 +2631,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.exceptionLogCount = context.canViewExceptionLog ? actorExceptionLog(actor).length : 0;
     context.exceptionLogHeading = loc`Rule-override history`;
     context.exceptionLogOpenLabel = loc`View rule-override log`;
+    context.downtime = downtimeSummary(actor);
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;
@@ -2887,6 +2965,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // Damage rolled against this character and not yet applied stays in view the same way, so a player who dropped
     // out before applying it finds it again on the sheet.
     context.waitingDamage = waitingDamageHandoffs(actor);
+    // So does a check the GC asked this agent for, until it is rolled (docs/design/player-experience.md §6.3).
+    context.waitingCheckRequests = waitingCheckRequests(actor).map(({ messageId, skillName, label }) => ({
+      messageId,
+      label,
+      line: loc`The GC asks for a ${skillName} check.`,
+      tip: shortcutLabel("cardPrimary") ? loc`Or press ${shortcutLabel("cardPrimary")}.` : ""
+    }));
+    // A step waiting on the Play tab shows on its tab label while another tab is open.
+    context.playWaiting =
+      context.waitingDefenses.length + context.waitingDamage.length + context.waitingCheckRequests.length;
     // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
     context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
       .filter(row => Number.isFinite(row.cost) && row.score >= 8)
@@ -3010,6 +3098,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       });
     }
     enhanceAgentSheet(this.element, context, this);
+    markPlayTabWaiting(this.element, context.playWaiting);
+    // A pin pressed on Skills keeps the keyboard on that pin and the list where it was scrolled to.
+    if (this._pinFocus) {
+      const { skill, scrollTop } = this._pinFocus;
+      this._pinFocus = null;
+      const wrap = this.element.querySelector(".skills-table-wrap");
+      if (wrap && Number.isFinite(scrollTop)) wrap.scrollTop = scrollTop;
+      this.element
+        .querySelector(`[data-action="pinPlaySkill"][data-skill="${globalThis.CSS?.escape?.(skill) ?? skill}"]`)
+        ?.focus({ preventScroll: true });
+    }
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
     installAimRefresh();
@@ -3296,6 +3395,30 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return refuseStep(loc`Use each temporary Depth of Study source to spend its reserved focus/forte picks.`);
       }
     }
+    const miscLabels = globalThis.CONFIG?.SPYCRAFT && globalThis.game?.i18n ? miscModifierLabels(CONFIG.SPYCRAFT) : {};
+    if (this._editMode) {
+      // An Edit save notes where each followed field started; Done reviews what still differs (§4.2).
+      trackEditSave(this.actor, submitData, { miscLabels });
+      options = { ...options, spycraft2: { ...options?.spycraft2, editBatch: true } };
+    } else if (edited) {
+      // In Play a pool typed past its maximum is asked about before anything is written (§9.1).
+      const value = submittedValue(submitData, edited);
+      if (playEditOverride(this.actor, edited, value, { miscLabels })) {
+        const { confirmRuleExceptions } = await loadSheetActions();
+        const { proceed, item } = await confirmPlayEdit(this.actor, edited, value, {
+          confirm: confirmRuleExceptions,
+          miscLabels
+        });
+        if (!proceed) {
+          await this.render();
+          return null;
+        }
+        // The form was read before the prompt: save only the edited pool, not its other fields.
+        submitData = onlyEditedField(edited, value);
+        itemUpdates.length = 0;
+        if (item) logConfirmedEdit(this.actor, submitData, item);
+      }
+    }
     const save = async () => {
       if (careerPlan?.edits.length) {
         if (this.actor.isOwner !== true) throw new Refusal(loc`You must own the character before editing its career.`);
@@ -3313,7 +3436,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   async _onDropItem(event, item) {
     if (!this.actor.isOwner) return null;
     if (item.parent === this.actor) return super._onDropItem(event, item);
-    if (item.type === "class") return this.actor.addClassLevel(item);
+    if (item.type === "class") return this.actor.addClassLevel(item, { askOverride: true });
     if (item.type === "feat") {
       if (
         !item.system.repeatable &&
@@ -3468,7 +3591,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       pinned = new Set(this.actor.getFlag("spycraft2", "playSkills") ?? []);
     if (pinned.has(key)) pinned.delete(key);
     else pinned.add(key);
+    this._pinFocus = { skill: key, scrollTop: this.element?.querySelector(".skills-table-wrap")?.scrollTop ?? 0 };
     return this.actor.setFlag("spycraft2", "playSkills", [...pinned]);
+  }
+  /** All skills on Play: Skills opens with its whole list shown, the search ready and the old filters one press away. */
+  static #onShowAllSkills() {
+    this.changeTab("skills", "primary");
+    const search = showAllSkills(this.element, this);
+    search?.focus?.({ preventScroll: true });
+    search?.scrollIntoView?.({ block: "nearest" });
+  }
+  /** Leaving Skills drops the filters All skills put aside. */
+  changeTab(tab, group, options) {
+    if (group === "primary" && tab !== "skills" && this._skillFilterRestore)
+      forgetSkillFilterRestore(this.element, this);
+    return super.changeTab(tab, group, options);
   }
   static #onRollVitality(event, target) {
     return this.actor.rollVitality(Number(target.dataset.index));
@@ -3587,23 +3724,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollActionDie();
   }
   static #onAddLevel() {
-    const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
-    browser._sc2OpenedAt = Date.now();
-    return browser.render(true);
+    return levelUp(this.actor, () => {
+      const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
+      browser._sc2OpenedAt = Date.now();
+      return browser.render(true);
+    });
   }
   /** Another level in a class the character already has, without opening the class browser. */
   static async #onAddLevelInClass(event, target) {
     const cls = this._item(target);
     if (cls?.type !== "class") return null;
-    const added = await this.actor.addClassLevel(cls);
-    // The level brings choices (skill points, perhaps a feat): the sheet turns to Edit with the list of what is
-    // left open, so the level-up carries on from one place instead of being hunted for tab by tab.
-    if (added !== null && added !== false && this.isEditable) {
-      this._editMode = true;
-      this._open.todo = true;
-      await this.render();
-    }
-    return added;
+    // The level brings choices (skill points, perhaps a feat): the sheet then turns to Edit with the list of what
+    // is left open, as after every way of gaining a level (advancement-cues.mjs `afterLevelGained`).
+    return this.actor.addClassLevel(cls, { askOverride: true });
   }
   static async #onRemoveLevel() {
     const ok = await systemDialog.confirm({

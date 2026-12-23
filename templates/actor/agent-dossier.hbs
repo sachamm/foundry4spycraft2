@@ -2,6 +2,15 @@
   <h2 class="sc2-visually-hidden">{{localize "SPYCRAFT.Tab.Dossier"}}</h2>
   {{> "systems/spycraft2/templates/actor/agent-training.hbs"}}
   {{> "systems/spycraft2/templates/actor/agent-bio.hbs"}}
+  {{#if downtime}}
+  <details class="sc2-dossier-downtime" data-key="dossierDowntime">
+    <summary>{{downtime.heading}}</summary>
+    {{#if downtime.rows.length}}<dl class="sc2-dossier-facts">
+      {{#each downtime.rows}}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{{/each}}
+    </dl>{{else}}<p class="muted">{{downtime.empty}}</p>{{/if}}
+    <p class="hint">{{downtime.note}}</p>
+  </details>
+  {{/if}}
   {{#if canViewExceptionLog}}
   <details class="sc2-dossier-exceptions" data-key="dossierExceptions">
     <summary>{{exceptionLogHeading}}{{#if exceptionLogCount}} ({{exceptionLogCount}}){{/if}}</summary>

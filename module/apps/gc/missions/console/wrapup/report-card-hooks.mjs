@@ -4,15 +4,27 @@
  * button refreshes, and the `missionSettle` relay, while GC settlement itself loads lazily via `gm-bootstrap.mjs`.
  */
 import { loc } from "../../../../../i18n.mjs";
-import { esc } from "../../../../../html.mjs";
 import { Refusal, refuse } from "../../../../../error-notices.mjs";
+import { deletionEntry } from "../../../../../rules/record-patch.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
-import { askGC, registerRelay } from "../../../../gc-relay.mjs";
-import { gcSay } from "../../../ui.mjs";
+import { registerRelay } from "../../../../gc-relay.mjs";
 import { loadGM } from "../../../gm-loader.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionState } from "../../record.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { reportKey } from "../../plans/pending-reports.mjs";
+import {
+  closeSettlePrompt,
+  onSettleControls,
+  openSettlePrompt,
+  promptKey,
+  refreshSettleControls,
+  reportMap,
+  requestMissionSettle,
+  setSettlePrompt,
+  settleRequestState,
+  settleStateLabel
+} from "./settle-request.mjs";
 
 const SYSTEM = "spycraft2";
 
@@ -28,6 +40,7 @@ async function callSettleFromCard(actorId, report) {
   const gm = await loadGM();
   return gm.settleFromCard(actorId, report);
 }
+setSettlePrompt(callSettleFromCard);
 
 /** The mission usage period running now, which a record without its own `periodKey` settles under. */
 const runningPeriod = () => {
@@ -70,18 +83,21 @@ function waivedFor(actor, journalId) {
   return !!record?.settleWaived?.[actor?.id];
 }
 
-/** A button as the card stands now: out of date, settled, won't settle, or ready to press. */
+/** A button as the card stands now: out of date, settled, won't settle, asked for, or ready to press. */
 function drawButton(button, actor, report) {
-  const current = cardCurrent(report),
-    settled = current && settledFor(actor, report.journalId),
-    waived = current && !settled && waivedFor(actor, report.journalId);
+  // A player's client reads the GC-written entry for this mission run when the agent has one.
+  const entry = game.user?.isGM ? null : (reportMap(actor)[reportKey(report?.journalId, report?.periodKey)] ?? null),
+    current = entry ? true : cardCurrent(report),
+    settled = entry ? entry.status === "settled" : current && settledFor(actor, report.journalId),
+    waived = entry ? entry.status === "waived" : current && !settled && waivedFor(actor, report.journalId),
+    waiting = current && !settled && !waived ? settleStateLabel(settleRequestState(actor, report)) : null;
   button.dataset.label ??= button.textContent;
-  button.disabled = !current || settled || waived;
+  button.disabled = !current || settled || waived || !!waiting;
   if (!current) button.textContent = OUT_OF_DATE();
   else if (settled) button.textContent = loc`${characterName(actor)}: settled`;
   else if (waived) button.textContent = loc`${characterName(actor)}: won't settle`;
-  else button.textContent = button.dataset.label;
-  return current && !settled && !waived;
+  else button.textContent = waiting ?? button.dataset.label;
+  return current && !settled && !waived && !waiting;
 }
 
 /** The buttons on a rendered report card (the `renderChatMessageHTML` hook). */
@@ -103,15 +119,7 @@ function renderReportCard(message, html) {
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       try {
-        if (game.user.isGM) await callSettleFromCard(actor.id, report);
-        else {
-          await askGC("missionSettle", {
-            actorId: actor.id,
-            journalId: report.journalId ?? null,
-            periodKey: report.periodKey ?? null
-          });
-          await gcSay(esc(loc`Asked the GC to settle ${characterName(actor)}'s XP.`), { whisper: true });
-        }
+        await requestMissionSettle(actor, report);
       } catch (error) {
         refuse(error?.message ?? String(error));
       } finally {
@@ -134,7 +142,40 @@ registerRelay("missionSettle", {
     if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
     if (record.settleWaived?.[actorId]) throw new Refusal(loc`The GC marked that agent Won't settle for this mission.`);
     if (settledFor(actor, journalId)) throw new Refusal(loc`This mission’s XP was already settled.`);
-    callSettleFromCard(actorId, { journalId, periodKey }).catch(error => refuse(error?.message ?? String(error)));
+    // One prompt per agent and mission: a second press, or a player back after a reload, joins the one that is open.
+    const open = promptKey(actorId, { journalId, periodKey });
+    const mark = `flags.${SYSTEM}.pendingMissionReports.${reportKey(journalId, periodKey)}`;
+    const stamp = () => ({ [`${mark}.requestedAt`]: Date.now(), [`${mark}.requestedBy`]: String(user?.id ?? "") });
+    if (!openSettlePrompt(open)) {
+      // The prompt is still open, so the mark is renewed: the controls keep waiting and no second request is sent.
+      if (reportMap(actor)[reportKey(journalId, periodKey)]?.status === "pending")
+        await actor.update(stamp()).catch(() => {});
+      return { opened: true, already: true };
+    }
+    // The mark is what the asking player's controls read, here and after a reload.
+    await actor
+      .update({
+        [`${mark}.journalId`]: journalId,
+        [`${mark}.periodKey`]: String(periodKey),
+        [`${mark}.missionName`]: String(game.journal?.get(journalId)?.name ?? record.name ?? ""),
+        [`${mark}.status`]: "pending",
+        [`${mark}.order`]: Number.isFinite(record.playedOrder) ? record.playedOrder : 0,
+        ...stamp()
+      })
+      .catch(() => {});
+    callSettleFromCard(actorId, { journalId, periodKey })
+      .catch(error => refuse(error?.message ?? String(error)))
+      .finally(async () => {
+        closeSettlePrompt(open);
+        // Cancelled or refused: the request is over, so the player's controls offer themselves again. A settlement
+        // made is written by the reports' own upkeep (wrapup/pending-reports.mjs).
+        const entry = reportMap(actor)[reportKey(journalId, periodKey)];
+        if (entry?.status === "pending" && entry.requestedAt != null)
+          await actor
+            .update(Object.fromEntries([deletionEntry(`${mark}.requestedAt`), deletionEntry(`${mark}.requestedBy`)]))
+            .catch(() => {});
+        Hooks.callAll("spycraft2.settlePromptClosed", actor);
+      });
     return { opened: true };
   }
 });
@@ -155,8 +196,13 @@ function refreshReportCards() {
     else button.hidden = true;
   }
 }
+onSettleControls(refreshReportCards);
 for (const hook of ["updateActor", "deleteActor", "updateJournalEntry", "deleteJournalEntry"])
   Hooks.on(hook, () => refreshReportCards());
 Hooks.on("updateSetting", setting => {
   if (setting?.key === `${SYSTEM}.mission`) refreshReportCards();
+});
+// A GC arriving or leaving changes whether a request can be sent, and ends one that was waiting.
+Hooks.on("userConnected", user => {
+  if (user?.isGM) refreshSettleControls();
 });

@@ -1401,3 +1401,46 @@
   gap: var(--sc2-space-2);
   margin-top: var(--sc2-space-1);
 }
+/* What a chooser row will do for that agent (Choose action), under its name. */
+.sc2-agent-choice-detail {
+  margin-inline-start: auto;
+  color: var(--sc2-ink-muted);
+  font-size: var(--sc2-text-s);
+  text-align: end;
+}
+
+/* Workstream P6: settling XP, resuming a level-up and the Dossier's season and downtime lines. */
+.sc2-resume-advancement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc2-space-2);
+  margin: 0 0 var(--sc2-space-2);
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+  font-size: var(--sc2-text-s);
+}
+.sc2-dossier-downtime {
+  margin-top: var(--sc2-space-3);
+}
+.sc2-dossier-facts {
+  display: grid;
+  gap: var(--sc2-space-1);
+  margin: var(--sc2-space-2) 0;
+}
+.sc2-dossier-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-2);
+}
+.sc2-dossier-facts dt {
+  color: var(--sc2-ink-muted);
+}
+.sc2-dossier-facts dd {
+  margin: 0;
+}
+.spycraft2.sheet.agent .rail-id .level-up-wait {
+  color: var(--sc2-ink-muted);
+}

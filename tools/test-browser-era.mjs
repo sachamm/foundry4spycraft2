@@ -165,7 +165,7 @@ test("a class Add runs once and closes only after the sheet's replacement contro
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(additions, 1);
     assert.equal(closed, 0);
-    assert.equal(actor.sheet._editMode, true);
+    // Turning the sheet to Edit is the level's own handoff now (sheets/advancement-cues.mjs), not the browser's.
     finishRender();
     await first;
     assert.equal(closed, 1);

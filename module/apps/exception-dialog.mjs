@@ -15,6 +15,7 @@ import {
 } from "../exceptions.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
+import { isFieldRuleValid } from "../rules/exception-fields.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { renderGCConsole } from "./gc/console-refresh.mjs";
@@ -236,7 +237,7 @@ export async function openExceptionLogDialog({ actorUuid = null } = {}) {
 
   let filterCurrent = Boolean(!isGM && targetUuid);
   const { confirmed, unconfirmed } = isGM
-    ? collectAllExceptionEntries({ actorUuid: null })
+    ? collectAllExceptionEntries({ actorUuid: null, isFieldRuleValid })
     : { confirmed: actorExceptionLog(targetActor), unconfirmed: [] };
 
   if (isGM) {
