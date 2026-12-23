@@ -586,7 +586,19 @@ export const ActorProgression = Base =>
       if (!advancement.allowed) {
         if (!advancement.advisory || !askOverride) return refuseStep(advancement.reason);
         overrides.push({ code: advancement.code, reason: advancement.reason });
-      } else if (askOverride && !advancement.creation && this.participatingCombat?.started)
+        // The plan names the first rule in the way. XP short as well is reviewed and noted with it, not asked apart.
+        if (
+          advancement.code !== "xp" &&
+          sys.progression.length >= 1 &&
+          Number.isFinite(sys.xpNext) &&
+          (Number(sys.xp) || 0) < sys.xpNext
+        )
+          overrides.push({
+            code: "xp",
+            reason: loc`Career Level ${advancement.next} requires ${sys.xpNext} XP. The GC can review a specific level grant.`
+          });
+      }
+      if (askOverride && !advancement.creation && this.participatingCombat?.started)
         overrides.push({ code: "combat", reason: loc`Career levels are gained between missions, not during a fight.` });
       const ident = classData.system?.identifier || classData.name;
       let cls = this.items.find(i => i.type === "class" && (i.system.identifier || i.name) === ident);

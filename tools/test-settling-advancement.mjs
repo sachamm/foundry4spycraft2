@@ -290,6 +290,21 @@ test("a level during a mission is refused without the question, and added with a
   );
 });
 
+test("XP short during a mission is reviewed and noted with the timing rule, in one question", async () => {
+  const a = actor({ missionActive: true });
+  a.system.xp = 0;
+  computeAgent(a.system, a.items, cfg, {});
+  await withOverride("proceed", async asked => {
+    assert.equal(await a.addClassLevel(cls, { promptVitality: false, askOverride: true }), cls);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].length, 2);
+    assert.match(asked[0][0].reason, /between missions/);
+    assert.match(asked[0][1].reason, /XP/);
+  });
+  const write = a.writes.find(patch => "system.progression" in patch);
+  assert.equal(Object.keys(write).filter(path => path.startsWith("flags.spycraft2.exceptionLog.")).length, 2);
+});
+
 test("Cancel on the override review writes nothing", async () => {
   const a = actor({ missionActive: true });
   await withOverride("cancel", async asked => {

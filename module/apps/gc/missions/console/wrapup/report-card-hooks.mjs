@@ -144,23 +144,25 @@ registerRelay("missionSettle", {
     if (settledFor(actor, journalId)) throw new Refusal(loc`This mission’s XP was already settled.`);
     // One prompt per agent and mission: a second press, or a player back after a reload, joins the one that is open.
     const open = promptKey(actorId, { journalId, periodKey });
-    if (!openSettlePrompt(open)) return { opened: true, already: true };
     const mark = `flags.${SYSTEM}.pendingMissionReports.${reportKey(journalId, periodKey)}`;
+    const stamp = () => ({ [`${mark}.requestedAt`]: Date.now(), [`${mark}.requestedBy`]: String(user?.id ?? "") });
+    if (!openSettlePrompt(open)) {
+      // The prompt is still open, so the mark is renewed: the controls keep waiting and no second request is sent.
+      if (reportMap(actor)[reportKey(journalId, periodKey)]?.status === "pending")
+        await actor.update(stamp()).catch(() => {});
+      return { opened: true, already: true };
+    }
     // The mark is what the asking player's controls read, here and after a reload.
-    const marked = await actor
+    await actor
       .update({
         [`${mark}.journalId`]: journalId,
         [`${mark}.periodKey`]: String(periodKey),
-        [`${mark}.missionName`]: String(record.name ?? ""),
+        [`${mark}.missionName`]: String(game.journal?.get(journalId)?.name ?? record.name ?? ""),
         [`${mark}.status`]: "pending",
         [`${mark}.order`]: Number.isFinite(record.playedOrder) ? record.playedOrder : 0,
-        [`${mark}.requestedAt`]: Date.now(),
-        [`${mark}.requestedBy`]: String(user?.id ?? "")
+        ...stamp()
       })
-      .then(
-        () => true,
-        () => false
-      );
+      .catch(() => {});
     callSettleFromCard(actorId, { journalId, periodKey })
       .catch(error => refuse(error?.message ?? String(error)))
       .finally(async () => {
@@ -168,7 +170,7 @@ registerRelay("missionSettle", {
         // Cancelled or refused: the request is over, so the player's controls offer themselves again. A settlement
         // made is written by the reports' own upkeep (wrapup/pending-reports.mjs).
         const entry = reportMap(actor)[reportKey(journalId, periodKey)];
-        if (marked && entry?.status === "pending" && entry.requestedAt != null)
+        if (entry?.status === "pending" && entry.requestedAt != null)
           await actor
             .update(Object.fromEntries([deletionEntry(`${mark}.requestedAt`), deletionEntry(`${mark}.requestedBy`)]))
             .catch(() => {});
