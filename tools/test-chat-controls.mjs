@@ -449,7 +449,10 @@ test("one-click boost, Generous and NPC cards: only buttons that can work are sh
     .chatControls({ message: message({}), check: message({}).flags.spycraft2, actor, user: game.user })
     .find(c => c.id === "quickBoostControl")
     .run();
-  assert.deepEqual(actor.calls[0].slice(2), [{ count: 1, bonusPoolId: "", openingRound: false, calculating: false }]);
+  // A press on the card asks before it takes the pool below 0 (`reviewPool`).
+  assert.deepEqual(actor.calls[0].slice(2), [
+    { count: 1, bonusPoolId: "", openingRound: false, calculating: false, reviewPool: true }
+  ]);
   // A Counterterrorist's die doubles in the opening round: the button names both dice it will roll.
   const savedCombat = game.combat;
   game.combat = { started: true, round: 1 };

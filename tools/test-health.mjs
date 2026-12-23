@@ -244,10 +244,8 @@ test("Defense dialog validates the round declaration and dice before it closes o
     assert.match(options.validate({}).reason, /start.*round/i);
     assert.equal(options.validate({ atStartOfRound: true }), null);
     actor.system.actionDice.value = 0;
-    assert.match(
-      String(options.validate({ atStartOfRound: true })?.reason ?? options.validate({ atStartOfRound: true })),
-      /die|dice/i
-    );
+    // With no dice left the dialog still closes: the rule-override review asks before anything is spent.
+    assert.equal(options.validate({ atStartOfRound: true }), null);
     checks++;
     return null;
   };

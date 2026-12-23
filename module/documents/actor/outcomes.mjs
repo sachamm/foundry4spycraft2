@@ -171,7 +171,32 @@ export const ActorOutcomes = Base =>
       // A player's boost pressed while the opponents still decide on the roll's error (p.62) is not refused: it waits
       // on the card the same way and is made once the GC settles the decision.
       const queued = !secret && !game.user?.isGM && errorDecisionOpen(message.flags?.spycraft2);
-      let input = options;
+      // A boost pressed on the card asks before it takes the pool below 0 (player-experience.md §6.2, §9.1). A spend
+      // made for someone on the GC's client never opens that review: a waiting request was answered by its roller
+      // when it was sent (`poolAgreedBy` names them, `poolFloor` is the lowest pool they agreed to), and is noted
+      // here, when the dice are really spent. A request that would go lower than was agreed is not made.
+      const { reviewPool = false, poolAgreedBy = null, poolFloor = null, ...chosen } = options;
+      let input = chosen;
+      const reviewed = (run, { request = false } = {}) =>
+        (reviewPool || poolAgreedBy) && Number.isSafeInteger(Number(input.count ?? 1))
+          ? actorWorkflow(
+              "spendPastPool",
+              this,
+              {
+                purpose: poolAgreedBy ? loc`Boost this roll (asked by ${poolAgreedBy})` : loc`Boost this roll`,
+                baseCost: Number(input.count ?? 1),
+                input: { ...input, ...surchargeFundingInput(input) },
+                ledger: true,
+                // The Shaken surcharge is paid once per roll: what this roll has paid is not counted again.
+                surchargePaid: paidBoostSurcharge(this, message),
+                floor: poolFloor,
+                // Asking is not spending: a request is logged by the client that makes it, if it is made.
+                log: !request,
+                agreed: !reviewPool
+              },
+              run
+            )
+          : run();
       if (secret || queued) {
         const reason = secretBoostRefusal(this, message) ?? (queued ? blocked({ waitForError: true }) : null);
         if (reason) return refuseStep(reason);
@@ -194,7 +219,10 @@ export const ActorOutcomes = Base =>
           if (!input) return null;
           delete input.askOptions;
         }
-        return this.requestSecretBoost(message, input);
+        return reviewed(
+          approved => this.requestSecretBoost(message, input, approved ? approved.left - approved.cost : null),
+          { request: true }
+        );
       }
       if (!Object.keys(input).length || input.askOptions) {
         prepared = rollEvidence(projectedCard(message) ?? {});
@@ -401,7 +429,7 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      return this.applyCardBoost(message, work);
+      return reviewed(() => this.applyCardBoost(message, work));
     }
     async applyCardBoost(message, work, donor = null) {
       const apply = async () => {
@@ -1553,7 +1581,7 @@ export const ActorOutcomes = Base =>
      * whose error decision is still open. Nothing is paid
      * here; the dice are spent when it is applied, and a request that cannot be applied costs nothing.
      */
-    async requestSecretBoost(message, input = {}) {
+    async requestSecretBoost(message, input = {}, poolFloor = null) {
       const reason = secretBoostRefusal(this, message);
       if (reason) return refuse(reason);
       const count = Number(input.count ?? 1);
@@ -1564,6 +1592,8 @@ export const ActorOutcomes = Base =>
           input: secretBoostInput({ ...input, count }),
           userId: game.user?.id ?? "",
           at: Date.now(),
+          // The lowest pool the roller agreed to in the empty-pool review, when one was shown.
+          ...(Number.isSafeInteger(poolFloor) ? { poolFloor } : {}),
           // The Shaken surcharge the roller agreed to: a different one when the GC's client makes it costs nothing.
           shaken: JSON.stringify(shakenRules(this.actionDiceFundingSystem))
         };

@@ -47,6 +47,9 @@ import { qualityReference } from "../rules/vehicle-play-rules.mjs";
 import { loc } from "../i18n.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { itemSheetTips } from "../rules/surface-tips.mjs";
+import { gearTermItems } from "./rule-overrides.mjs";
+import { buildExceptionCommitPatch } from "../exceptions.mjs";
+import { confirmRuleExceptions } from "../apps/exception-dialog.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -588,6 +591,47 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       delete flat.prereqJSON;
     }
     return super._prepareSubmitData(event, form, formData, updateData);
+  }
+
+  /**
+   * A hand edit to the terms of mission gear an agent carries asks first (player-experience.md §9.1): nothing is
+   * written until the owner or GC proceeds, and the override is then noted on the agent.
+   */
+  async _processSubmitData(event, form, submitData, options = {}) {
+    const actor = this.item.parent,
+      judge = () => gearTermItems(this.item, submitData);
+    let items = judge(),
+      asked = false;
+    while (items.length) {
+      asked = true;
+      const { decision } = await confirmRuleExceptions({ actor, items, mode: "discrete" });
+      if (decision !== "proceed") {
+        // Put the fields back to what the item holds.
+        await this.render();
+        return;
+      }
+      // Another save can land while the dialog is open: the answer holds only for the change it showed.
+      const now = judge();
+      if (JSON.stringify(now) === JSON.stringify(items)) break;
+      items = now;
+    }
+    // The form was read before the question: once it has been asked, only the reviewed terms are written, so a
+    // save that landed meanwhile is not undone by the older snapshot.
+    if (asked && !items.length) {
+      // The terms were settled by another save while the question stood: nothing is left to write.
+      await this.render();
+      return;
+    }
+    const result = await super._processSubmitData(
+      event,
+      form,
+      asked ? Object.fromEntries(items.map(row => [row.field, row.value])) : submitData,
+      options
+    );
+    if (!asked) return result;
+    const log = buildExceptionCommitPatch(actor, items);
+    if (Object.keys(log).length) await actor.update(log);
+    return result;
   }
 
   static #onAddBonus() {

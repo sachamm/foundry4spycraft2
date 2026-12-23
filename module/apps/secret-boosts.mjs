@@ -90,7 +90,13 @@ async function drain(message, game) {
     try {
       const current = message.flags?.spycraft2 ?? {};
       if (mine && !current.resolved && !current.superseded && !hiddenMissSettled(current))
-        result = await actor.boostCheck(message, secretBoostInput(request.input));
+        result = await actor.boostCheck(message, {
+          ...secretBoostInput(request.input),
+          // What the roller agreed to in the empty-pool review when asking, if they were asked: a spend that would
+          // take the pool lower is not made. One within it is noted now that it is made.
+          poolAgreedBy: user.name,
+          poolFloor: Number.isSafeInteger(request.poolFloor) ? request.poolFloor : null
+        });
     } catch {
       // A spend that broke part way may already have paid: the roller is not told that nothing was spent.
       failed = true;

@@ -262,7 +262,7 @@ core("requiredBonusControl", 9120, ctx => {
   if (!open(ctx) || boostEnded(ctx) || !check.requiredBonusPoolId || check.requiredBonusSpent || check.criticalFailure)
     return null;
   return card(loc`Spend required class bonus die`, () =>
-    actor.boostCheck(message, { bonusPoolId: check.requiredBonusPoolId, count: 1, askOptions: true })
+    actor.boostCheck(message, { bonusPoolId: check.requiredBonusPoolId, count: 1, askOptions: true, reviewPool: true })
   );
 });
 
@@ -431,7 +431,7 @@ core("quickBoostControl", 9135, ctx => {
   const quick = cachedQuickBoost(ctx);
   if (!quick) return null;
   return card(loc`Spend 1 action die (+${quick.rolls ?? 1}d${quick.die})`, () =>
-    actor.boostCheck(message, quick.input)
+    actor.boostCheck(message, { ...quick.input, reviewPool: true })
   );
 });
 
@@ -440,7 +440,7 @@ core("boostControl", 9140, ctx => {
   // On a secret roll the spend is a request the GC's client makes: offered whatever the hidden result is.
   if (secretView(ctx))
     return secretOpen(ctx) && actor?.type === "agent" && ctx.check.actionDiceAllowed !== false
-      ? card(loc`Spend action dice…`, () => actor.boostCheck(message))
+      ? card(loc`Spend action dice…`, () => actor.boostCheck(message, { reviewPool: true }))
       : null;
   if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
     return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
@@ -452,7 +452,7 @@ core("boostControl", 9140, ctx => {
         label: loc`Spend action dice…`,
         placement: "card",
         hint: loc`The opponents first decide on this error; your spend is made as soon as they have`,
-        run: () => actor.boostCheck(message)
+        run: () => actor.boostCheck(message, { reviewPool: true })
       }
     ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
@@ -461,12 +461,21 @@ core("boostControl", 9140, ctx => {
       {
         label: "▾",
         hint: loc`More ways to spend action dice on this roll`,
-        run: () => actor.boostCheck(message),
+        run: () => actor.boostCheck(message, { reviewPool: true }),
         placement: "card",
         split: true
       }
     ];
-  return card(loc`Spend action dice…`, () => actor.boostCheck(message));
+  // With the pool empty the spend stays open and says it will ask first (player-experience.md §6.2).
+  const empty = (actor.system?.actionDice?.value ?? 0) < 1;
+  return [
+    {
+      label: loc`Spend action dice…`,
+      placement: "card",
+      ...(empty ? { hint: loc`No action dice left: asks before spending` } : {}),
+      run: () => actor.boostCheck(message, { reviewPool: true })
+    }
+  ];
 });
 
 core("generousControl", 9150, ctx => {

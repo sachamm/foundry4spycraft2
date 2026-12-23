@@ -13,6 +13,15 @@ const ABILITY_BASE = /^system\.abilities\.(str|dex|con|int|wis|cha)\.base$/;
 const ABILITY_MISC = /^system\.abilities\.(str|dex|con|int|wis|cha)\.misc$/;
 const SHEET_MISC = /^system\.misc\.([a-zA-Z0-9_]+)$/;
 const POOLS = { "system.vitality.value": "vitality", "system.wounds.value": "wounds" };
+/** Skill points spent at career level 1, by skill: the only career level whose purchases are creation choices. */
+const LEVEL1_SKILL = /^system\.progression\.0\.skills\.([a-zA-Z0-9_]+)$/;
+/** What the rules engine reports about one skill's purchase that makes it stand outside the standard rule. */
+const SKILL_FINDINGS = new Set(["allocation", "point-cost", "rank-limit"]);
+
+/** The skill a followed level-1 purchase path names, or null for any other path. */
+export const level1SkillKey = fieldPath => LEVEL1_SKILL.exec(String(fieldPath ?? ""))?.[1] ?? null;
+/** The followed path of one skill's level-1 purchase. */
+export const level1SkillPath = key => `system.progression.0.skills.${key}`;
 
 const BLOCKED = new Set(["__proto__", "constructor", "prototype"]);
 const read = (object, path) => {
@@ -69,6 +78,13 @@ export function trackedExceptionField(fieldPath, { miscLabels = {} } = {}) {
       label: loc`Experience points`,
       reason: loc`XP is awarded when the GC settles a mission.`
     };
+  if ((m = LEVEL1_SKILL.exec(path)) && !BLOCKED.has(m[1]))
+    return {
+      fieldPath: path,
+      category: "creation",
+      label: loc`${(globalThis.CONFIG?.SPYCRAFT ?? SPYCRAFT).skills?.[m[1]]?.name ?? m[1]} skill points at level 1`,
+      reason: loc`Level 1 skill points must fit the class budget and each skill's rank limit.`
+    };
   if (Object.hasOwn(POOLS, path))
     return {
       fieldPath: path,
@@ -104,6 +120,26 @@ export function isTrackedFieldRuleValid(actor, fieldPath, value) {
     return Math.abs(next) <= 20 && system.abilities?.[m[1]]?.miscGrantedValue === next;
   }
   if ((m = SHEET_MISC.exec(path))) return BLOCKED.has(m[1]) || !Number.isFinite(next) || next === 0;
+  if ((m = LEVEL1_SKILL.exec(path))) {
+    // A skill with nothing spent on it is not stored at all, so a missing value is 0 points.
+    const points = value === "" || value == null ? 0 : next;
+    if (!Number.isInteger(points) || points < 0) return false;
+    const level = system.skillPoints?.[0];
+    if (!level) return true;
+    const stored = number(read(actor?._source ?? actor, path));
+    const current = Number.isFinite(stored) ? stored : 0;
+    // Judged with the rest of the level's purchases as they stand, like a point-buy score: every changed skill of
+    // an overspent level counts until the budget fits again.
+    const remaining = Number(level.remaining);
+    if (Number.isFinite(remaining) && remaining + current - points < 0) return false;
+    // Rank limits and point costs are the engine's to work out; its findings stand for the skill as stored.
+    return (
+      points === 0 ||
+      !(system.skillPurchaseIssues ?? []).some(
+        issue => issue?.level === 1 && issue.skill === m[1] && SKILL_FINDINGS.has(issue.code)
+      )
+    );
+  }
   if (Object.hasOwn(POOLS, path)) {
     const max = Number(system[POOLS[path]]?.max);
     return !Number.isFinite(next) || !Number.isFinite(max) || next <= max;

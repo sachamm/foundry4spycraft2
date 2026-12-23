@@ -699,6 +699,18 @@ export const ActorRolls = Base =>
         input = await actorPrompt("rolls.rollActionDie", this);
         if (!input) return null;
       }
+      // With too few dice left the spend asks first (player-experience.md §6.2, §9.1).
+      const funding = { ...input, ...surchargeFundingInput(input) };
+      return actorWorkflow(
+        "spendPastPool",
+        this,
+        { purpose: loc`Roll a separate die`, baseCost: 1, input: funding },
+        () => this.payAndRollActionDie(input, expectedShaken)
+      );
+    }
+
+    /** The separate die itself, once its funding is chosen. */
+    payAndRollActionDie(input, expectedShaken) {
       return this.spendActionDiceBenefit(
         1,
         async payment => {
