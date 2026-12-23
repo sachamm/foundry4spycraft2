@@ -238,7 +238,9 @@ const APPEARANCE_SKILLS = ["cultures", "impress", "networking", "profession"];
 export function skillBreakdown(system, key, ability, { checkPenalty = true } = {}) {
   const skill = system.skillTotals?.[key];
   if (!skill) return [];
-  const row = skill.totals?.find(total => total.ability === ability) ?? skill.totals?.[0];
+  const row =
+    [...(skill.totals ?? []), ...(skill.checkTotals ?? [])].find(total => total.ability === ability) ??
+    skill.totals?.[0];
   return breakdownRows(
     [
       { label: loc`Ranks`, value: skill.ranks, keep: true },

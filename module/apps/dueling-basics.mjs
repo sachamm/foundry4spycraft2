@@ -10,7 +10,7 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function declareDuelingBasics(actor, options = {}) {
   if (!actor.isOwner) return null;
   const esc = foundry.utils.escapeHTML,
-    choices = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
+    choices = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid);
   let input = options;
   if (!Object.hasOwn(input, "confirmed")) {
     input = await formDialog({

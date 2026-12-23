@@ -9,7 +9,7 @@ import { loc } from "../i18n.mjs";
 export async function applyBlackCat(actor, options = {}) {
   if (!game.user?.isGM) throw new Refusal(loc`The GC applies Black Cat to the opponents the player chooses.`);
   const esc = foundry.utils.escapeHTML,
-    choices = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
+    choices = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid);
   let input = options;
   if (!Object.hasOwn(input, "targetUuids")) {
     input = await foundry.applications.api.DialogV2.input({

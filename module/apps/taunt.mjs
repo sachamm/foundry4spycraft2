@@ -13,7 +13,7 @@ const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeake
 export function tauntContent(key, actor) {
   if (!["manipulate", "senseMotive"].includes(key)) return "";
   const acting = key === "manipulate",
-    options = attackCharacterTargetChoices()
+    options = attackCharacterTargetChoices({ pick: true })
       .filter(a => a.uuid !== actor?.uuid)
       .map(a => [a.uuid, a.name]);
   return fieldsMarkup([

@@ -348,7 +348,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   // Feat and action parts of the plan come from the rules that own them (module/rules/roll-pipeline.mjs, planTerms).
   // They see the attribute the check actually uses, after any substitution.
   const terms = planTerms("skill", { system, skillKey: key, check, method, input, ability: selected });
-  const originalRow = skill.totals.find(t => t.ability === originalAbility),
+  // An action's check can use an attribute the skill's own list lacks: its row is in `checkTotals` (engine, step 9).
+  const originalRow = [...skill.totals, ...(skill.checkTotals ?? [])].find(t => t.ability === originalAbility),
     originalTotal =
       originalRow?.normalSkillBonus ?? originalRow?.total - skillConditionCheckPenalty(system, originalAbility);
   const total =

@@ -135,6 +135,12 @@ import { purchasedSkillRanks, availableSkillPoints } from "./checks.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
+/**
+ * Attributes that a named action's check uses and the skill's own list lacks: Diversion is Bluff with Dex and Joint
+ * Action is Tactics with Int (p.357). Each gets a row in the skill's `checkTotals` so the check can be worked out.
+ * tools/test-skill-check-attributes.mjs fails when a check added at run time needs a row that is missing here.
+ */
+export const ACTION_CHECK_ABILITIES = { bluff: ["dex"], tactics: ["int"] };
 const GEAR = ["R", "T", "V", "S", "G", "W", "E"];
 /** The categories' names, for messages a player reads (a letter alone means nothing to them). */
 const gearName = key =>
@@ -2403,7 +2409,7 @@ function deriveSkillTotals(state) {
       const condEntries = skillConditionEntries(sys, rawMiscEntries);
       condDelta = stackedBonuses(skillPenaltyEntries(sys, condEntries)) - stackedBonuses(condEntries);
     }
-    const totals = sd.abilities.map(a => {
+    const totalFor = a => {
       const normalSkillBonus = ranks + bonus + abil[a].mod - sys.conditionPenalties.skill,
         intrinsicDelta = halveSkillPenalties ? intrinsicSkillPenaltyDelta(sys, a, stored.misc ?? 0, appearanceMod) : 0,
         condition = skillBonusCondition(sys, normalSkillBonus + condDelta + intrinsicDelta),
@@ -2416,7 +2422,11 @@ function deriveSkillTotals(state) {
         checkPenalty,
         total: condition.total + checkPenalty
       };
-    });
+    };
+    const totals = sd.abilities.map(totalFor);
+    // Rows for attributes only an action's own check uses. They stay out of `totals`, so the sheet and the
+    // attribute choice show the skill's own attributes only.
+    const checkTotals = (ACTION_CHECK_ABILITIES[sd.key] ?? []).filter(a => !sd.abilities.includes(a)).map(totalFor);
     const chosen =
       stored.ability && sd.abilities.includes(stored.ability)
         ? totals.find(t => t.ability === stored.ability)
@@ -2445,6 +2455,7 @@ function deriveSkillTotals(state) {
       purchasedRanks: purchasedRanks[sd.key] ?? 0,
       bonus,
       totals,
+      checkTotals,
       ability: chosen.ability,
       total: chosen.total,
       isClass:

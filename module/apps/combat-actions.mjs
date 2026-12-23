@@ -1101,7 +1101,9 @@ export async function settleGrapple(actor, options = {}) {
           raw(recentResultsHint()),
           raw(`</p>`),
           raw(
-            `<label>${loc`Opponent (to set conditions on a character you own)`} <select name="opponentUuid"><option value="">${loc`Not listed`}</option>${attackCharacterTargetChoices()
+            `<label>${loc`Opponent (to set conditions on a character you own)`} <select name="opponentUuid"><option value="">${loc`Not listed`}</option>${attackCharacterTargetChoices(
+              { pick: true }
+            )
               .filter(a => a.uuid !== actor.uuid)
               .map(
                 a =>

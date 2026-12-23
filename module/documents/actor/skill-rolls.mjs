@@ -194,12 +194,17 @@ export function restoreDraft(root, draft) {
       field.checked = String(value) === field.value;
     } else {
       if (value == null || String(field.value) === String(value)) continue;
+      // A choice the chosen check does not allow (Cha for a Diversion's Dex) is not put back over the one it does.
+      if ([...(field.options ?? [])].some(option => option.value === String(value) && option.disabled)) continue;
       field.value = String(value);
     }
     field.closest?.("details")?.setAttribute?.("open", "");
     field.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
 }
+
+/** Whether a check is one side of an opposed action, which names its opponent in the dialog. */
+const needsOpponent = check => check?.role === "attacker" || check?.role === "defender";
 
 export const ActorSkillRolls = Base =>
   class ActorSkillRolls extends Base {
@@ -256,6 +261,10 @@ export const ActorSkillRolls = Base =>
           directedTeaching: options.directedTeaching,
           ability: values.ability ?? ability
         });
+      // A check with no plan at all is a fault in the character's figures, never a silent stop: the player is told
+      // which check and which total, and what to do.
+      const noPlanReason = check =>
+        loc`${check.name} can’t be rolled: ${this.name} has no ${skill.name} total with ${check.attributes.join("/").toUpperCase()}. Close and reopen the sheet, then try again; if it still fails, tell the GC.`;
       const validate = raw => {
         const values = rollPipeline.read({ dialog: "skill", actor: this, key }, raw),
           check = checks.find(c => c.id === values.check),
@@ -295,7 +304,8 @@ export const ActorSkillRolls = Base =>
         }
         try {
           const result = planFor(values, check, gear);
-          return result?.blocked ? result.blockedReason : null;
+          if (!result) return { reason: noPlanReason(check), field: "check" };
+          return result.blocked ? result.blockedReason : null;
         } catch (error) {
           return error.message;
         }
@@ -340,7 +350,9 @@ export const ActorSkillRolls = Base =>
               `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · ${errorLine(check)}`)}"${options.initialCheck === check.id ? " selected" : ""}>${esc(check.name)}${gearSuffix(check)}</option>`
           )
           .join("");
-        const abilities = skill.totals
+        // An attribute only an action's check uses (Dex for a Diversion) is offered too; the dialog allows each
+        // attribute for the checks that use it.
+        const abilities = [...skill.totals, ...(skill.checkTotals ?? [])]
           .map(
             t =>
               `<option value="${t.ability}"${t.ability === (ability ?? skill.ability) ? " selected" : ""}>${t.ability.toUpperCase()}</option>`
@@ -412,17 +424,25 @@ export const ActorSkillRolls = Base =>
         throw new Refusal(loc`The grapple sources changed while choosing this check.`);
       // The check as the rules resolve it for what was entered, with the gear currently in hand.
       const plan = gear => planFor(input, check, gear);
+      // A check asked for by name that this character no longer has (a feat was lost, say) is said, not dropped.
+      if (!check)
+        return refuse(
+          loc`That ${skill.name} check is no longer available to ${this.name}. Open ${skill.name} and choose another check.`
+        );
       let result = plan(gearItem);
-      if (!result) return null;
+      if (!result) return refuse(noPlanReason(check));
       if (result.blocked) {
         const refused = refuse(result.blockedReason);
         // A check refused for what was entered comes back once on the same check, so the missing part can be filled
         // in without starting over from the sheet.
         // A quick roll refused for a missing answer opens the dialog on that check too, with the question in view
         // (XP9-04).
-        // Only the gear question is such an answer: any other refusal stays a refusal.
+        // Only the gear question and one side of an opposed action are such: any other refusal stays a refusal.
+        // A quick roll never knows the opponent (it is not remembered), so the dialog that names one opens whatever
+        // the first reason given was. A quick attack with no single target opens its dialog the same way.
         // A remembered "No" counts too: the gear may be in hand by now, and the dialog is where to say so.
-        const quickAsks = options.quick && input.gearStatus !== "available" && !!gearMark(check);
+        const quickAsks =
+          options.quick && ((input.gearStatus !== "available" && !!gearMark(check)) || needsOpponent(check));
         if ((!askedHere && !quickAsks) || options.reopened || !globalThis.document?.body) return refused;
         return this.rollSkill(key, ability, {
           ...options,

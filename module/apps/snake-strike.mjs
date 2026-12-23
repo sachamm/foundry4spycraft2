@@ -9,7 +9,7 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function declareSnakeStrike(actor, options = {}) {
   if (!actor.isOwner) return null;
   const esc = foundry.utils.escapeHTML,
-    targets = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid),
+    targets = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid),
     weapons = actor.items.filter(i => i.type === "weapon");
   let input = options;
   if (!Object.hasOwn(input, "weaponId")) {

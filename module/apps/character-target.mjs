@@ -4,6 +4,7 @@ import { finesseMeleeWeapon } from "../rules/finesse.mjs";
 import { loc } from "../i18n.mjs";
 import { tokenNumber } from "./token-labels.mjs";
 import { opponentsFirst } from "./target-order.mjs";
+import { sceneSight, sightLimited, tokenSeen } from "./sight.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { formDialog, raw as rawHtml, fieldsMarkup, raw } from "./dialog-kit.mjs";
@@ -31,7 +32,35 @@ const data = a => ({
 export const cleaveTargetRequired = (actor, weapon) =>
   finesseMeleeWeapon(weapon) &&
   ["Cleave Mastery", "Cleave Supremacy"].some(name => actor.system.activeFeatNames?.includes(name));
-export function attackCharacterTargetChoices() {
+/**
+ * A list of characters as a picker offers it: those on the scene on view, in the current combat or targeted.
+ * A player is never offered a character whose tokens they cannot see now, or a hidden combatant; where token vision
+ * limits their view the list can be empty. Elsewhere, with nobody of the list on the scene, it stays whole. The GC
+ * keeps everyone: the scene's characters first, then the rest of the world.
+ * @param {{uuid: string}[]} actors
+ */
+export function scopeToScene(actors) {
+  const { onScene, unseen } = sceneSight(),
+    isGM = globalThis.game?.user?.isGM === true,
+    near = new Set(onScene),
+    held = new Set(unseen);
+  for (const t of game.combat?.turns ?? []) {
+    const uuid = t.actor?.uuid;
+    if (!uuid) continue;
+    if (!isGM && t.hidden === true) held.add(uuid);
+    else near.add(uuid);
+  }
+  for (const token of values(game.user?.targets)) if (token.actor?.uuid) near.add(token.actor.uuid);
+  if (isGM) return [...actors.filter(a => near.has(a.uuid)), ...actors.filter(a => !near.has(a.uuid))];
+  const shown = actors.filter(a => !held.has(a.uuid)),
+    scoped = shown.filter(a => near.has(a.uuid));
+  return scoped.length || sightLimited() ? scoped : shown;
+}
+/**
+ * The characters this user can name. `pick: true` is for a list a dialog offers (see scopeToScene); without it the
+ * whole list answers "is this recorded character still known", which must not change when someone steps out of sight.
+ */
+export function attackCharacterTargetChoices({ pick = false } = {}) {
   const actors = new Map();
   const defeated = defeatedActors();
   const up = a => !actorDamageFinished(a) && (!defeated.has(a?.uuid) || actorOutOfFight(a));
@@ -43,7 +72,8 @@ export function attackCharacterTargetChoices() {
         actors.set(t.actor.uuid, t.actor);
   for (const a of values(game.actors))
     if (["agent", "npc"].includes(a.type) && canRead(a) && up(a)) actors.set(a.uuid, a);
-  return [...actors.values()].sort((a, b) => Number(actorOutOfFight(a)) - Number(actorOutOfFight(b)));
+  const all = [...actors.values()].sort((a, b) => Number(actorOutOfFight(a)) - Number(actorOutOfFight(b)));
+  return pick ? scopeToScene(all) : all;
 }
 export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fixedTargetName } = {}) {
   if (!actor?.system?.activeFeatNames?.some(n => ["Cleave Mastery", "Cleave Supremacy"].includes(n))) return "";
@@ -56,12 +86,14 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
     chosen = attackCharacterTargetChoices().find(a => a.uuid === fixedTargetUuid),
     picker = fixed
       ? `<input name="targetActorUuid" type="hidden" value="${esc(fixedTargetUuid)}" /><p>${loc`Original opponent: ${esc(chosen?.name ?? fixedTargetName ?? "The attacking opponent")}`}</p>`
-      : `<label>${loc`Target`} <select name="targetActorUuid"><option value="">${loc`Unrecorded target`}</option>${attackCharacterTargetChoices()
+      : `<label>${loc`Target`} <select name="targetActorUuid"><option value="">${loc`Unrecorded target`}</option>${attackCharacterTargetChoices(
+          { pick: true }
+        )
           .map(
             a =>
               `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(actorOutOfFight(a) ? loc`${a.name} (down)` : a.name)}</option>`
           )
-          .join("")}</select></label>`;
+          .join("")}</select></label>${sightNote()}`;
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-character-target"><legend>`),
     raw(loc`Target for Cleave bonuses`),
@@ -171,32 +203,44 @@ export function knownCharacterTargetInput(uuid, input = {}, characterType = "") 
  * Who an ordinary attack can name as its target: the targeted token, then the tokens in view on the scene and the
  * combatants. People with no token there are listed only when nobody else can be chosen. The attacker is left out.
  * A token the user can see is listed by its token name even when its sheet cannot be opened.
- * @returns {{uuid: string, name: string}[]}
+ * A player is offered only what they can see now: no token out of sight or hidden, and no hidden combatant, whether
+ * or not its sheet can be opened. Where token vision limits their view, the list can be empty.
+ * `world: true` adds every other character for the GC, after the scene's own, each marked `away: true`.
+ * @returns {{uuid: string, name: string, away?: boolean}[]}
  */
-export function observedAttackTargetChoices(actor) {
+export function observedAttackTargetChoices(actor, { world = false } = {}) {
   const rows = new Map(),
-    isGM = globalThis.game?.user?.isGM === true;
+    isGM = globalThis.game?.user?.isGM === true,
+    { unseen } = sceneSight();
   const defeated = defeatedActors();
-  const add = (a, name, token = null, explicit = false) => {
+  const add = (a, name, token = null, explicit = false, away = false) => {
     if (!a || !["agent", "npc"].includes(a.type) || a.uuid === actor?.uuid || rows.has(a.uuid)) return;
     if (!explicit && (actorDamageFinished(a) || (defeated.has(a.uuid) && !actorOutOfFight(a)))) return;
     rows.set(a.uuid, {
       uuid: a.uuid,
       name: name || a.name || "",
       number: tokenNumber(token ?? a),
-      down: actorOutOfFight(a)
+      down: actorOutOfFight(a),
+      ...(away ? { away: true } : {})
     });
   };
+  // A target kept from before its token went out of sight is not offered again.
   for (const token of values(game.user?.targets))
-    add(token.actor, token.name ?? token.document?.name, token.document ?? token, true);
-  for (const token of values(globalThis.canvas?.scene?.tokens)) {
-    const inView = isGM || (token.hidden !== true && token.object?.visible !== false);
-    if (inView || canRead(token.actor)) add(token.actor, token.name, token);
-  }
-  for (const c of values(game.combats))
+    if (tokenSeen(token)) add(token.actor, token.name ?? token.document?.name, token.document ?? token, true);
+  for (const token of values(globalThis.canvas?.scene?.tokens))
+    if (tokenSeen(token)) add(token.actor, token.name, token);
+  // The GC is offered every fight's combatants; a player those of the current one, less anyone they cannot see.
+  for (const c of isGM ? values(game.combats) : [game.combat].filter(Boolean))
     for (const t of c.turns ?? [])
-      if (isGM || t.hidden !== true || canRead(t.actor)) add(t.actor, t.token?.name ?? t.name, t.token);
-  if (!rows.size) for (const a of values(game.actors)) if (canRead(a)) add(a, a.name);
+      if (isGM || (t.hidden !== true && !unseen.has(t.actor?.uuid))) add(t.actor, t.token?.name ?? t.name, t.token);
+  if (isGM ? world || !rows.size : !rows.size && !sightLimited()) {
+    // The GC's wider list: a character with a token on the scene is already listed by that token, and the others
+    // are marked `away` for the picker to say so; the name stays the character's own, since it is recorded.
+    const placed = new Set(values(globalThis.canvas?.scene?.tokens).map(token => token.actorId ?? token.actor?.id));
+    const mark = isGM && world && rows.size > 0;
+    for (const a of values(game.actors))
+      if (canRead(a) && (isGM || !unseen.has(a.uuid)) && !(mark && placed.has(a.id))) add(a, a.name, null, false, mark);
+  }
   // Identical tokens are numbered so they can be told apart.
   const totals = new Map(),
     seen = new Map();
@@ -217,6 +261,14 @@ export function observedAttackTargetChoices(actor) {
   });
 }
 
+/**
+ * Said under a picker on a scene where a player's sight limits it, so a missing name is no puzzle. It shows whether
+ * or not anyone was left out: a hint that came and went would itself say someone is near. Empty for the GC.
+ */
+export const sightNoteText = () => (sightLimited() ? loc`Only characters you can see on the map are listed.` : "");
+const sightNote = () =>
+  sightNoteText() ? `<p class="hint" data-sc2-sight-note>${foundry.utils.escapeHTML(sightNoteText())}</p>` : "";
+
 /** Optional actual target for attacks that do not require Cleave classification. */
 export function observedAttackTargetContent(actor, input = {}) {
   const esc = foundry.utils.escapeHTML,
@@ -228,7 +280,7 @@ export function observedAttackTargetContent(actor, input = {}) {
     !targeted.length && globalThis.game?.combat?.started === true
       ? `<p class="hint" data-sc2-target-tip>${loc`Tip: hover a token on the map and press T to target it, or roll untargeted.`}</p>`
       : "";
-  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>${tip}`;
+  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>${sightNote()}${tip}`;
 }
 
 /**

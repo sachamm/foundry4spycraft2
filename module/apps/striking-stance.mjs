@@ -297,7 +297,7 @@ export async function takeStrikingAttack(actor, input = {}) {
           raw(loc`Opponent who just entered adjacency`),
           raw(` <select name="opponentUuid">`)
         ]) +
-        attackCharacterTargetChoices()
+        attackCharacterTargetChoices({ pick: true })
           .filter(a => a.uuid !== actor.uuid)
           .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
           .join("") +
