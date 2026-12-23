@@ -38,7 +38,25 @@ export function openSettlePrompt(key) {
   openPrompts.add(key);
   return true;
 }
-export const closeSettlePrompt = key => void openPrompts.delete(key);
+/** Request marks whose prompt this client closed itself, by `actorId|key|requestedAt`: never opened again here. */
+const closedMarks = new Set();
+/** The prompt for `key` closed here; `requestedAt` is the mark it was answering, when it still stands. */
+export function closeSettlePrompt(key, requestedAt = null) {
+  openPrompts.delete(key);
+  if (requestedAt != null) closedMarks.add(`${key}|${requestedAt}`);
+}
+/** Whether this client closed the prompt that request mark was waiting on. */
+export const settlePromptClosedHere = (actorId, key, requestedAt) =>
+  closedMarks.has(`${actorId}|${key}|${requestedAt}`);
+
+let adopter = null;
+/** What opens a request's prompt again on the GC who now leads (report-card-hooks.mjs sets it). */
+export const setSettleAdopter = fn => void (adopter = fn);
+/**
+ * Take over a request whose GC has left: the prompt opens on this console. True when it is now open here, so the
+ * request's mark stays and the asking player's controls keep waiting.
+ */
+export const adoptSettleRequest = (actor, key, entry) => (adopter ? adopter(actor, key, entry) === true : false);
 
 let settler = null;
 const redraws = new Set();
@@ -98,7 +116,8 @@ export function refreshSettleControls(actor = null) {
 
 /**
  * Settle an agent's XP for one mission report. A GC opens the settle prompt; a player asks the GC's client to, and
- * both controls then read "Requested" until the GC answers, the request has had its time or the GC leaves.
+ * both controls then read "Requested" until the GC answers or the request has had its time. When that GC leaves,
+ * the GC who leads next opens the prompt again (wrapup/pending-reports.mjs); with no GC left the controls say so.
  * @param {object} actor
  * @param {{ journalId: string, periodKey: string }} report
  */

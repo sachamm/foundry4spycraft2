@@ -13,9 +13,9 @@
 import { isLeadGM } from "../../../../../writers.mjs";
 import { deletionEntry } from "../../../../../rules/record-patch.mjs";
 import { missionJournals, missionRecordOf } from "../../access.mjs";
-import { projectedReports, reportChanges } from "../../plans/pending-reports.mjs";
+import { projectedReports, reportChanges, requestCarry } from "../../plans/pending-reports.mjs";
 import { runningPeriod } from "./ops.mjs";
-import { settlePromptOpen } from "./settle-request.mjs";
+import { adoptSettleRequest, settlePromptClosedHere, settlePromptOpen } from "./settle-request.mjs";
 
 const SYSTEM = "spycraft2";
 const PATH = `flags.${SYSTEM}.pendingMissionReports`;
@@ -29,13 +29,28 @@ function worldMissions() {
   });
 }
 
+/**
+ * Whether a request's mark stays on the lead's pass: its prompt is open here, another connected GC holds it, or its
+ * GC has left (or this one reloaded) and the prompt is opened here now, so the player is not left with a control
+ * that went back to "Settle XP" unanswered (#613).
+ */
+function requestStands(actor, key, entry) {
+  if (settlePromptOpen(actor.id, key)) return true;
+  const carry = requestCarry(entry, {
+    me: String(game.user?.id ?? ""),
+    activeGC: id => game.users?.get(id)?.active === true && game.users.get(id).isGM === true,
+    closedHere: settlePromptClosedHere(actor.id, key, entry?.requestedAt)
+  });
+  return carry === "keep" || (carry === "adopt" && adoptSettleRequest(actor, key, entry));
+}
+
 /** The update that makes one agent's stored map read as it should, or null when it already does. */
 export function reportPatch(actor, missions, running) {
   const current = actor.flags?.[SYSTEM]?.pendingMissionReports ?? {},
     wanted = projectedReports(
       missions,
       { id: actor.id, rewards: actor.system?.missionXPRewards ?? {} },
-      { current, running, open: key => settlePromptOpen(actor.id, key) }
+      { current, running, open: (key, entry) => requestStands(actor, key, entry) }
     ),
     changes = reportChanges(current, wanted);
   if (!changes) return null;
@@ -44,7 +59,7 @@ export function reportPatch(actor, missions, running) {
     // Field by field, so an update merges into the entry; a request mark that is over is taken off by name.
     for (const [field, value] of Object.entries(entry)) patch[`${PATH}.${key}.${field}`] = value;
     if (current[key])
-      for (const field of ["requestedAt", "requestedBy"])
+      for (const field of ["requestedAt", "requestedBy", "requestedOf"])
         if (current[key][field] != null && entry[field] == null) {
           const [mark, gone] = deletionEntry(`${PATH}.${key}.${field}`);
           patch[mark] = gone;
@@ -108,7 +123,8 @@ export function registerPendingReportSync() {
     Hooks.on(hook, setting => {
       if ([`${SYSTEM}.mission`, `${SYSTEM}.usagePeriods`].includes(setting?.key)) later();
     });
-  // The GC's prompt closed without a settlement, or another GC left and this one now leads.
+  // The GC's prompt closed without a settlement, or another GC left and this one now leads: a request that GC
+  // still held is taken over here.
   Hooks.on("spycraft2.settlePromptClosed", later);
   Hooks.on("userConnected", later);
   if (game.ready) later();

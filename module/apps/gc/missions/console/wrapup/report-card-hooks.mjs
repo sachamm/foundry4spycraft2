@@ -7,6 +7,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { deletionEntry } from "../../../../../rules/record-patch.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
+import { esc } from "../../../../../html.mjs";
 import { registerRelay } from "../../../../gc-relay.mjs";
 import { loadGM } from "../../../gm-loader.mjs";
 import { missionRecordOf } from "../../access.mjs";
@@ -21,7 +22,9 @@ import {
   refreshSettleControls,
   reportMap,
   requestMissionSettle,
+  setSettleAdopter,
   setSettlePrompt,
+  settlePromptOpen,
   settleRequestState,
   settleStateLabel
 } from "./settle-request.mjs";
@@ -137,53 +140,89 @@ export function renderReportCard(message, html) {
   }
 }
 
-// The GC's settle prompt is the question: the relay opens it without an Allow card, and does not wait for it.
-registerRelay("missionSettle", {
-  run: async ({ actorId, journalId, periodKey } = {}, user) => {
-    const actor = game.actors?.get(actorId);
-    if (!actor?.testUserPermission?.(user, "OWNER")) throw new Refusal(loc`Only an owner of that agent can ask.`);
-    // Checked here too, so a player is told at once; the GC's prompt checks them again (`settleFromCard`).
-    if (!cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
-    const record = missionRecordOf(game.journal?.get(journalId));
-    if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
-    if (record.settleWaived?.[actorId]) throw new Refusal(loc`The GC marked that agent Won't settle for this mission.`);
-    if (settledFor(actor, journalId)) throw new Refusal(loc`This mission’s XP was already settled.`);
-    // One prompt per agent and mission: a second press, or a player back after a reload, joins the one that is open.
-    const open = promptKey(actorId, { journalId, periodKey });
-    const mark = `flags.${SYSTEM}.pendingMissionReports.${reportKey(journalId, periodKey)}`;
-    const stamp = () => ({ [`${mark}.requestedAt`]: Date.now(), [`${mark}.requestedBy`]: String(user?.id ?? "") });
-    if (!openSettlePrompt(open)) {
-      // The prompt is still open, so the mark is renewed: the controls keep waiting and no second request is sent.
-      if (reportMap(actor)[reportKey(journalId, periodKey)]?.status === "pending")
-        await actor.update(stamp()).catch(() => {});
-      return { opened: true, already: true };
-    }
-    // The mark is what the asking player's controls read, here and after a reload.
-    await actor
-      .update({
-        [`${mark}.journalId`]: journalId,
-        [`${mark}.periodKey`]: String(periodKey),
-        [`${mark}.missionName`]: String(game.journal?.get(journalId)?.name ?? record.name ?? ""),
-        [`${mark}.status`]: "pending",
-        [`${mark}.order`]: Number.isFinite(record.playedOrder) ? record.playedOrder : 0,
-        ...stamp()
-      })
-      .catch(() => {});
-    callSettleFromCard(actorId, { journalId, periodKey })
-      .catch(error => refuse(error?.message ?? String(error)))
-      .finally(async () => {
-        closeSettlePrompt(open);
-        // Cancelled or refused: the request is over, so the player's controls offer themselves again. A settlement
-        // made is written by the reports' own upkeep (wrapup/pending-reports.mjs).
-        const entry = reportMap(actor)[reportKey(journalId, periodKey)];
-        if (entry?.status === "pending" && entry.requestedAt != null)
-          await actor
-            .update(Object.fromEntries([deletionEntry(`${mark}.requestedAt`), deletionEntry(`${mark}.requestedBy`)]))
-            .catch(() => {});
-        Hooks.callAll("spycraft2.settlePromptClosed", actor);
-      });
-    return { opened: true };
+/**
+ * Open the GC's settle prompt for a player's request, on this GC's console: the relay's answer, and what the GC who
+ * leads next does with a request whose GC left before answering. Returns once the prompt is opening.
+ */
+async function openSettleRequest({ actorId, journalId, periodKey } = {}, user) {
+  const actor = game.actors?.get(actorId);
+  if (!actor?.testUserPermission?.(user, "OWNER")) throw new Refusal(loc`Only an owner of that agent can ask.`);
+  // Checked here too, so a player is told at once; the GC's prompt checks them again (`settleFromCard`).
+  if (!cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
+  const record = missionRecordOf(game.journal?.get(journalId));
+  if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
+  if (record.settleWaived?.[actorId]) throw new Refusal(loc`The GC marked that agent Won't settle for this mission.`);
+  if (settledFor(actor, journalId)) throw new Refusal(loc`This mission’s XP was already settled.`);
+  // One prompt per agent and mission: a second press, or a player back after a reload, joins the one that is open.
+  const open = promptKey(actorId, { journalId, periodKey });
+  const mark = `flags.${SYSTEM}.pendingMissionReports.${reportKey(journalId, periodKey)}`;
+  // Who asked, and whose console holds the prompt: the GC who leads after this one takes it over from the mark.
+  const stamp = () => ({
+    [`${mark}.requestedAt`]: Date.now(),
+    [`${mark}.requestedBy`]: String(user?.id ?? ""),
+    [`${mark}.requestedOf`]: String(game.user?.id ?? "")
+  });
+  if (!openSettlePrompt(open)) {
+    // The prompt is still open, so the mark is renewed: the controls keep waiting and no second request is sent.
+    if (reportMap(actor)[reportKey(journalId, periodKey)]?.status === "pending")
+      await actor.update(stamp()).catch(() => {});
+    return { opened: true, already: true };
   }
+  // The mark is what the asking player's controls read, here and after a reload.
+  await actor
+    .update({
+      [`${mark}.journalId`]: journalId,
+      [`${mark}.periodKey`]: String(periodKey),
+      [`${mark}.missionName`]: String(game.journal?.get(journalId)?.name ?? record.name ?? ""),
+      [`${mark}.status`]: "pending",
+      [`${mark}.order`]: Number.isFinite(record.playedOrder) ? record.playedOrder : 0,
+      ...stamp()
+    })
+    .catch(() => {});
+  callSettleFromCard(actorId, { journalId, periodKey })
+    .catch(error => refuse(error?.message ?? String(error)))
+    .finally(async () => {
+      // Cancelled or refused: the request is over, so the player's controls offer themselves again. A settlement
+      // made is written by the reports' own upkeep (wrapup/pending-reports.mjs).
+      const entry = reportMap(actor)[reportKey(journalId, periodKey)];
+      // Noted as closed here, so the upkeep does not take the mark for one whose GC left and open it again.
+      closeSettlePrompt(open, entry?.requestedAt ?? null);
+      if (entry?.status === "pending" && entry.requestedAt != null)
+        await actor
+          .update(
+            Object.fromEntries(
+              ["requestedAt", "requestedBy", "requestedOf"].map(field => deletionEntry(`${mark}.${field}`))
+            )
+          )
+          .catch(() => {});
+      Hooks.callAll("spycraft2.settlePromptClosed", actor);
+    });
+  return { opened: true };
+}
+
+// The GC's settle prompt is the question: the relay opens it without an Allow card, and does not wait for it.
+registerRelay("missionSettle", { run: openSettleRequest });
+
+// A request whose GC left (or reloaded) before answering, found by the GC who leads now (wrapup/pending-reports.mjs):
+// the prompt opens here, for the player who asked. One that can no longer be asked ends with a line to that player,
+// so a control never goes back to "Settle XP" without a word (#613).
+setSettleAdopter((actor, key, entry) => {
+  const user = game.users?.get(entry?.requestedBy);
+  if (!user || user.isGM) return false;
+  const report = { journalId: entry.journalId, periodKey: entry.periodKey };
+  openSettleRequest({ actorId: actor.id, ...report }, user).catch(error => {
+    Promise.resolve(
+      ChatMessage.create({
+        speaker: { alias: loc`Game Control` },
+        whisper: [user.id],
+        content: `<div class="spycraft2 chat-note"><p>${esc(
+          loc`Your request to settle ${characterName(actor)}'s XP ended when the GC changed: ${error?.message ?? String(error)}`
+        )}</p></div>`
+      })
+    ).catch(() => {});
+  });
+  // Open at once when nothing refused it: the checks and the prompt's own mark run before the first wait.
+  return settlePromptOpen(actor.id, key);
 });
 Hooks.on("renderChatMessageHTML", renderReportCard);
 
