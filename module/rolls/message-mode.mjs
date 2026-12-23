@@ -15,6 +15,26 @@ export function messageModeOption(rollMode, config = globalThis.CONFIG) {
 }
 
 /**
+ * How a roll that follows up on a chat card is posted so that it reaches the people who can see that card, as the
+ * two arguments of Roll#toMessage: `{ data, options }`.
+ *
+ * A card with recipients, or a secret one, gives its recipients as the whisper list and names the "gm" mode, which
+ * keeps a list it is given and fills an empty one with the GMs. The mode has to be named: without one Foundry
+ * applies the poster's own chat mode, and "public", the default, empties the list. A card everyone sees gives
+ * nothing, so its follow-up is posted under the poster's chat mode like any other roll.
+ *
+ * @param {object} message   the card the roll belongs to
+ * @param {string[]} [also]  ids of users to tell as well, such as the card's author
+ */
+export function followUpAudience(message, also = [], config = globalThis.CONFIG) {
+  if (!message?.blind && !message?.whisper?.length) return { data: {}, options: {} };
+  return {
+    data: { whisper: [...new Set([...(message.whisper ?? []), ...also].filter(Boolean))] },
+    options: messageModeOption("gmroll", config)
+  };
+}
+
+/**
  * The visibility of an NPC's roll: one the GC marked "GC only" keeps its attacks, damage and saves to the GC, unless the
  * roll chose its own visibility. Players' rolls and every other check are left as they are.
  */

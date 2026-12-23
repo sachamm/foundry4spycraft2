@@ -4,6 +4,7 @@ import { updateRollCard, applyRollSpend, reconcileRoll, spendOnCard } from "./ro
 import { cardEntries, rollRecord, projectedCard } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
+import { followUpAudience } from "../../rolls/message-mode.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
 import { Refusal, refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
@@ -413,15 +414,20 @@ export const ActorOutcomes = Base =>
           }
         });
         try {
-          await roll.toMessage({
-            ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
-            speaker: ChatMessage.getSpeaker({ actor: this }),
-            flavor: message.blind
-              ? loc`Action dice spent on your secret roll.`
-              : loc`Spent ${plan.count} ${plan.bonusPoolId ? "bonus " : ""}action ${plan.count === 1 ? "die" : "dice"}${plan.bonusPoolId ? ` from ${foundry.utils.escapeHTML(plan.pool.label)}` : ""}; rolled ${plan.rolls} ${plan.rolls === 1 ? "die" : "dice"}. Added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`,
-            // A record of the spend, not a step: the boosted card stays the one Alt+Enter presses.
-            flags: { spycraft2: { boostReceipt: message.id } }
-          });
+          // To the people who can see the boosted card, and to the roller of a secret one.
+          const audience = followUpAudience(message, [message.author?.id, game.user?.id]);
+          await roll.toMessage(
+            {
+              ...audience.data,
+              speaker: ChatMessage.getSpeaker({ actor: this }),
+              flavor: message.blind
+                ? loc`Action dice spent on your secret roll.`
+                : loc`Spent ${plan.count} ${plan.bonusPoolId ? "bonus " : ""}action ${plan.count === 1 ? "die" : "dice"}${plan.bonusPoolId ? ` from ${foundry.utils.escapeHTML(plan.pool.label)}` : ""}; rolled ${plan.rolls} ${plan.rolls === 1 ? "die" : "dice"}. Added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`,
+              // A record of the spend, not a step: the boosted card stays the one Alt+Enter presses.
+              flags: { spycraft2: { boostReceipt: message.id } }
+            },
+            audience.options
+          );
         } catch (error) {
           ui.notifications.warn(
             loc`The boost was applied to the original result, but its follow-up chat message couldn't be posted. The dice stay spent; check the original result before retrying.`

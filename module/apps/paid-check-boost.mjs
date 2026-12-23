@@ -6,6 +6,7 @@ import { rollEvidence } from "../rules/outcomes.mjs";
 import { boostPaymentQuote, boostPaymentSignature } from "../rules/boost-payments.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { assertDamageNotStarted } from "../documents/actor/damage-hits.mjs";
+import { followUpAudience } from "../rolls/message-mode.mjs";
 export { recheckBoostedAttack } from "./damage-application.mjs";
 /** Caller owns the actor/result transaction. Only plan.rolls dice contribute; surcharge dice are payment only. */
 export async function applyPaidCheckBoost(actor, message, { check, expected, input, plan, roll, quote }) {
@@ -98,14 +99,19 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
     }
   );
   try {
-    await roll.toMessage({
-      ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
-      flags: { spycraft2: { boostReceipt: message.id } },
-      speaker: ChatMessage.getSpeaker({ actor }),
-      flavor: message.blind
-        ? loc`Action dice spent on your secret roll.`
-        : loc`Spent ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)}: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
-    });
+    // To the people who can see the boosted card, and to the roller of a secret one.
+    const audience = followUpAudience(message, [message.author?.id, game.user?.id]);
+    await roll.toMessage(
+      {
+        ...audience.data,
+        flags: { spycraft2: { boostReceipt: message.id } },
+        speaker: ChatMessage.getSpeaker({ actor }),
+        flavor: message.blind
+          ? loc`Action dice spent on your secret roll.`
+          : loc`Spent ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)}: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
+      },
+      audience.options
+    );
   } catch {
     ui.notifications.warn(
       loc`The original result contains the paid boost. Its supplementary chat message could not be posted; check the original result before retrying.`
