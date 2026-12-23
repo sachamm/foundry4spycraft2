@@ -72,6 +72,7 @@ import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
+import { vehicleRoundStart } from "../vehicle-play.mjs";
 import "../../rolls/initiative-reminder.mjs";
 import { redrawDrawnCard } from "../../chat-redraw.mjs";
 
@@ -314,6 +315,16 @@ export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
     async startCombat() {
       if (!(await confirmInitiativeBeforeStart(this))) return this;
       return super.startCombat();
+    }
+
+    /**
+     * Foundry's round-start step: it runs on the lead GC's client only, once for each round entered (a round passed
+     * over by a jump included, marked skipped), and not when the round steps back. Foundry waits for it before its
+     * own remaining round and turn steps, so a failure here is logged and does not stop them.
+     */
+    async _onStartRound(context) {
+      await super._onStartRound?.(context);
+      await vehicleRoundStart(this, context).catch(console.error);
     }
 
     _sortCombatants(a, b) {
