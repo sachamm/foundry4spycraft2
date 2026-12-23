@@ -463,19 +463,18 @@ export function actionDicePaymentPlan(
   if (count > funding.balance + allowance)
     return { blocked: true, reason: loc`Not enough dice remain in the selected action-die balance.` };
   const afterBalance = funding.balance - count;
-  if (!allowance || afterBalance >= 0) return { ...funding, count, afterBalance };
-  // What the benefit reads is the pool as if it held the dice being paid, and without the roll's own reading of it.
-  const { rollSpend: _read, ...plain } = funding.system;
+  if (!allowance) return { ...funding, count, afterBalance };
+  // The benefit reads the pool without the roll ledger's reading of it, which was only borrowed to plan this payment.
+  const { rollSpend: _read, ...plain } = funding.system,
+    read = system.rollSpend ? funding.system : plain;
+  if (afterBalance >= 0) return { ...funding, count, afterBalance, system: read };
+  // Past the pool, the benefit reads it as if it held the dice being paid.
   return {
     ...funding,
     count,
     afterBalance,
     overdrawn: true,
-    system: {
-      ...plain,
-      ...(system.rollSpend ? { rollSpend: true } : {}),
-      actionDice: { ...plain.actionDice, value: count }
-    }
+    system: { ...read, actionDice: { ...read.actionDice, value: count } }
   };
 }
 export function actionDicePaymentRefund(system, payment) {

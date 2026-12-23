@@ -243,6 +243,7 @@ test("a payment plan takes the ordinary pool below 0 only by an agreed allowance
   const covered = actionDicePaymentPlan(system(2), { count: 1, overdraw: 1 });
   assert.equal(covered.afterBalance, 1);
   assert.equal(covered.overdrawn, undefined, "an allowance that is not needed marks nothing");
+  assert.equal("rollSpend" in covered.system, false, "nor does it change how the benefit reads the pool");
 
   const plan = actionDicePaymentPlan(system(0), { count: 1, overdraw: 1 });
   assert.equal(plan.blocked, false);
@@ -293,6 +294,14 @@ test("a split payment with a Shaken surcharge takes the same allowance, and a gr
     () => multipartActionDicePlan({ ...system, actionDice: { value: 0, die: 4 } }, parts, { ...options, overdraw: 1 }),
     /Not enough dice remain/
   );
+  // From a pool already below 0, the benefit die and its surcharge are both within the allowance.
+  const below = multipartActionDicePlan({ ...system, actionDice: { value: -1, die: 4 } }, parts, {
+    ...options,
+    overdraw: 3
+  });
+  assert.equal(below.afterBalance, -3);
+  assert.equal(below.payments[0].overdrawn, true);
+  assert.equal("rollSpend" in below.system, false);
   // A bonus grant has a hard limit: no allowance reaches it.
   assert.equal(overdrawAllowance(2), 2);
   assert.equal(overdrawAllowance(2, "grant"), 0);
