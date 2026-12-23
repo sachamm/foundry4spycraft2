@@ -366,7 +366,7 @@ async function diceStep(actor, work) {
   systemDialog.confirm = async options => (asked.push(options), true);
   await withUndo([actor], "Step", work);
   assert.equal(posted.length, 1, "the step leaves one Undo note");
-  return { note: { id: `note-${Math.random()}`, flags: posted[0].flags, async update() {} }, asked };
+  return { note: { id: `note-${Math.random()}`, author: game.user, flags: posted[0].flags, async update() {} }, asked };
 }
 
 test("undoing an action-die spend keeps the dice spent on rolls since (#634)", async () => {
