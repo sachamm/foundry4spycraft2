@@ -141,6 +141,25 @@ export function reserveAllocations(system) {
     PICK_CATEGORIES.map(key => [key, record ? (record.picks?.[key] ?? 0) + (record.spent?.[key] ?? 0) : 0])
   );
 }
+/** How many Common Items one entry is: a printed multi-item bundle is one, however many it holds (pp.213, 217). */
+export const commonItemBundles = item =>
+  Math.ceil(Math.max(0, Number(item.system?.quantity ?? 1)) / Math.max(1, Number(item.system?.bundleSize ?? 1)));
+/**
+ * Common Items chosen against the agent's allowance. The sheet and reserve setup both use this count. Reserve
+ * items, reserve acquisitions and class-granted objects are paid for elsewhere and stay out of it.
+ */
+export function commonItemsUsed(system, items) {
+  return items
+    .filter(
+      i =>
+        i.type === "gear" &&
+        i.system.common &&
+        !i.system.reserve &&
+        !i.system.reserveAcquisition &&
+        !managedClassGearGrant(system, i)
+    )
+    .reduce((n, i) => n + commonItemBundles(i), 0);
+}
 export function reserveInitialization(
   system,
   items,
@@ -193,9 +212,7 @@ export function reserveInitialization(
     throw new Refusal(loc`Assign every reserved Charisma pick to its category during the Intel Phase.`);
   if (!Number.isSafeInteger(common) || common < 0)
     throw new Refusal(loc`Choose a nonnegative whole number of Reserve Common Items.`);
-  const used = items
-    .filter(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.common && !managedClassGearGrant(system, i))
-    .reduce((n, i) => n + (i.system.quantity ?? 1), 0);
+  const used = commonItemsUsed(system, items);
   const available = Math.max(0, (system.commonItems?.count ?? 0) + (system.commonItems?.perMission ?? 0) - used);
   if (common > available) throw new Refusal(loc`Not enough unchosen Common Items remain.`);
   if (procureAtIntel && !hasProcure(system))
