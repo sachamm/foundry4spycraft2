@@ -389,9 +389,10 @@ test("a late roller removed during their late turn: the delete sends the turn on
 });
 
 test("the lead GC settles the record of a late roller removed during their late turn (#638)", async () => {
-  const { installLateInitiative } = await import("../module/apps/gc/late-initiative.mjs");
+  const { installLateInitiative, lateTurnStart } = await import("../module/apps/gc/late-initiative.mjs");
   const previous = { Hooks: globalThis.Hooks, game: globalThis.game };
   const hooks = new Map();
+  lateTurnStart.run = (combat, combatant) => combat.calls.push(["turnStart", combatant?.id]);
   globalThis.Hooks = { on: (name, fn) => hooks.set(name, [...(hooks.get(name) ?? []), fn]), once() {} };
   globalThis.game = {
     user: { id: "gc", isGM: true },
@@ -412,6 +413,9 @@ test("the lead GC settles the record of a late roller removed during their late 
         turns: ["a", "late", "b", "c", "d"].map(id => ({ id })),
         flags: { spycraft2: { late } },
         calls: [],
+        get combatant() {
+          return this.turns[this.turn];
+        },
         async update(patch, options) {
           this.calls.push(["update", patch, options]);
         },
@@ -421,13 +425,16 @@ test("the lead GC settles the record of a late roller removed during their late 
       };
       return combat;
     };
-    // The delete already put the turn on d: only the record is cleared.
+    // The delete already put the turn on d: the record is cleared and d's turn starts.
     let combat = fight(["d"]);
     removed({ id: "late", parent: combat });
     combat.turns = ["a", "b", "c", "d"].map(id => ({ id }));
     combat.turn = 3;
     await flush();
-    assert.deepEqual(combat.calls, [["update", { "flags.spycraft2.late": null }, { spycraft2LateSettled: true }]]);
+    assert.deepEqual(combat.calls, [
+      ["update", { "flags.spycraft2.late": null }, { spycraft2LateSettled: true }],
+      ["turnStart", "d"]
+    ]);
     // d was removed too: nobody is left to act, so the round ends.
     combat = fight(["d"]);
     removed({ id: "late", parent: combat });
@@ -465,4 +472,53 @@ test("one owed a turn who was also still to act is not given a second turn after
   order = ["x", "a", "late", "b", "c"];
   step = lateTurnRedirect({ round: 1, turn: 0, nextTurn: 1, nextRound: 1, order, late: step.late });
   assert.deepEqual(step, { turn: 4, late: null });
+});
+
+test("a late roller deleted while no GC was connected is settled when a GC leads again (#638)", async () => {
+  const { settleLateRemovals, lateTurnStart } = await import("../module/apps/gc/late-initiative.mjs");
+  lateTurnStart.run = (combat, combatant) => combat.calls.push(["turnStart", combatant?.id]);
+  const previous = globalThis.game;
+  const make = (current, present) => {
+    const turns = present.map(id => ({ id }));
+    return {
+      started: true,
+      round: 1,
+      // The delete already moved the turn on to x, who is owed a turn.
+      turn: 0,
+      turns,
+      combatants: new Map(turns.map(entry => [entry.id, entry])),
+      flags: { spycraft2: { late: { round: 1, ids: ["x"], current, resume: "d", still: ["d"] } } },
+      calls: [],
+      get combatant() {
+        return this.turns[this.turn];
+      },
+      async update(patch, options) {
+        this.calls.push([patch, options]);
+      }
+    };
+  };
+  const gone = make("late", ["x", "a", "b", "d"]),
+    acting = make("late", ["x", "a", "late", "b", "d"]);
+  const game = lead => ({
+    user: { id: "gc", isGM: true },
+    users: { activeGM: { id: lead ? "gc" : "other" } },
+    settings: { get: () => ({ skipDefeated: false }) },
+    combats: [gone, acting]
+  });
+  globalThis.game = game(true);
+  try {
+    assert.equal(await settleLateRemovals({ game: game(false) }), 0, "only the lead GC settles");
+    assert.equal(await settleLateRemovals({ game: game(true) }), 1);
+    // x's owed turn is the one under way: x is no longer owed it, and its turn start runs.
+    assert.deepEqual(gone.calls, [
+      [
+        { "flags.spycraft2.late": { round: 1, ids: [], current: "x", resume: "d", still: ["d"] } },
+        { spycraft2LateSettled: true }
+      ],
+      ["turnStart", "x"]
+    ]);
+    assert.deepEqual(acting.calls, [], "a late roller still in the fight is left alone");
+  } finally {
+    globalThis.game = previous;
+  }
 });

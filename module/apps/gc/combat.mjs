@@ -5,7 +5,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
-import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
+import { lateTurnRedirect, lateTurnStart, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
@@ -1190,6 +1190,7 @@ export async function restoreActingTurn(combat, combatantId) {
 }
 
 turnRestorer.run = restoreActingTurn;
+lateTurnStart.run = (combat, combatant) => turnStart(combat, combatant);
 
 export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
   if (!combat?.started || settling.has(combat.id)) return null;

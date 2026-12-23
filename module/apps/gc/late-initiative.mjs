@@ -179,7 +179,8 @@ export const lateCombatantClass = Base =>
 
 /**
  * On the lead GC, once the combatant who was taking a late turn is gone: the record moves on with the turn, and the
- * round ends when nobody is left to act. The turn itself is written only where the delete did not already put it.
+ * round ends when nobody is left to act. A turn the delete already moved reaches no updateCombat, so the system's turn
+ * start is run here for whoever took it.
  */
 async function settleLateRemoval(combat, late) {
   // The record or the round changed in the meantime: whoever changed it has dealt with it.
@@ -198,8 +199,31 @@ async function settleLateRemoval(combat, late) {
   if (next.round && combat.turns?.length) return combat.nextRound();
   if (next.round) return combat.update({ "flags.spycraft2.late": null }, { spycraft2LateSettled: true });
   const update = { "flags.spycraft2.late": next.late };
+  // A turn written here starts through updateCombat, as any other.
   if (Number.isInteger(next.turn) && next.turn !== combat.turn) update.turn = next.turn;
-  return combat.update(update, { spycraft2LateSettled: true });
+  await combat.update(update, { spycraft2LateSettled: true });
+  if (!Object.hasOwn(update, "turn")) await lateTurnStart.run?.(combat, combat.combatant);
+}
+
+/** The system's turn start, which combat.mjs registers here (that module imports this one). */
+export const lateTurnStart = { run: null };
+
+/**
+ * On the lead GC: settle each late record whose acting combatant was deleted while no GC was connected to settle it.
+ * Until a GC is back, nobody can move such a turn on (preUpdateCombat holds it), so the fight is as the delete left it.
+ */
+export async function settleLateRemovals({ game = globalThis.game } = {}) {
+  if (!isLeadGM(game)) return 0;
+  let settled = 0;
+  for (const combat of game.combats ?? []) {
+    const late = combat?.flags?.spycraft2?.late;
+    if (!combat?.started || late?.round !== combat.round || !late.current) continue;
+    if (combat.combatants?.has?.(late.current)) continue;
+    combat.setupTurns?.();
+    await settleLateRemoval(combat, late);
+    settled += 1;
+  }
+  return settled;
 }
 
 /** Characters crossed by the acting character's Count loss still owe their turns this round. */
@@ -437,7 +461,12 @@ export function installLateInitiative() {
   });
   // A hand-off the lead GC never acted on (its page had stopped answering, then it left) is taken by the GC who
   // leads next: when a GC leaves, and when a GC's own page starts.
-  const catchUp = () => void takeWaitingHandoffs().catch(() => 0);
+  const catchUp = () => {
+    void takeWaitingHandoffs().catch(() => 0);
+    void settleLateRemovals().catch(error =>
+      console.warn("Field Agent's Handbook | A removed late turn was not settled.", error)
+    );
+  };
   Hooks.on("userConnected", user => {
     // After the other handlers of this event, so the lead GC is already the new one.
     if (user?.isGM) setTimeout(catchUp, 0);
