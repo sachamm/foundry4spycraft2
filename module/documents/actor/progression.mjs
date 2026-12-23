@@ -10,6 +10,7 @@ import { checkPrerequisites, prerequisitesUseSkills } from "../../rules/prerequi
 import { prerequisiteContext, computeAgent } from "../../rules/engine.mjs";
 import { FEAT_PACK } from "./shared.mjs";
 import { loc } from "../../i18n.mjs";
+import { ruleItem, ruleName } from "../../rules/rule-name.mjs";
 
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { skillPurchasePolicyRecord } from "../../rules/skill-purchase-policy.mjs";
@@ -112,12 +113,7 @@ export const ActorProgression = Base =>
         system: this.system.toObject?.() ?? structuredClone(this.system),
         items: this.items
           .filter(i => !isResourceLock(i))
-          .map(i => ({
-            id: i.id,
-            name: i.name,
-            type: i.type,
-            system: i.system.toObject?.() ?? structuredClone(i.system)
-          })),
+          .map(i => ruleItem(i, { system: i.system.toObject?.() ?? structuredClone(i.system) })),
         effects: currentCampaignRules().effects,
         policy: this.flags?.spycraft2?.creationPolicy ?? null,
         trade: this.flags?.spycraft2?.modularTrade ?? null,
@@ -699,7 +695,7 @@ export const ActorProgression = Base =>
       preview.progression = progression;
       computeAgent(
         preview,
-        this.items.map(item => ({ id: item.id, name: item.name, type: item.type, system: item.system })),
+        this.items.map(item => ruleItem(item)),
         CONFIG.SPYCRAFT,
         {
           campaignEffects: currentCampaignRules().effects,
@@ -891,7 +887,7 @@ export const ActorProgression = Base =>
       for (const spec of required) {
         const copies = feats.filter(
           f =>
-            norm(f.name) === norm(spec.name) &&
+            norm(ruleName(f)) === norm(spec.name) &&
             f.system.featKind !== "temporary" &&
             (!spec.choice || norm(f.system.choice) === norm(spec.choice))
         );
@@ -992,7 +988,7 @@ export const ActorProgression = Base =>
                   ((temporary || item.system.featKind !== "temporary") &&
                     (!classEntry || item.system.featKind !== "virtual")))
             )
-            .map(item => ({ id: item.id, name: item.name, type: item.type, system: item.system })),
+            .map(item => ruleItem(item)),
           CONFIG.SPYCRAFT,
           {
             campaignEffects: currentCampaignRules().effects,

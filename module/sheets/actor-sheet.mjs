@@ -87,7 +87,7 @@ import { formDialog } from "../apps/dialog-kit.mjs";
 import { weaponFacts } from "./play-rows.mjs";
 import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
-import { originRuleName } from "../rules/rule-name.mjs";
+import { originRuleName, ruleItem, sameEntry } from "../rules/rule-name.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
 import { KeepPlace } from "./keep-place.mjs";
 import { installResolutionGuide } from "../apps/resolution-guide.mjs";
@@ -3578,7 +3578,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       Object.assign(system, this.actor.attributeRuleContext);
       computeAgent(
         system,
-        this.actor.items.map(i => ({ id: i.id, name: i.name, type: i.type, system: i.system })),
+        this.actor.items.map(i => ruleItem(i)),
         CONFIG.SPYCRAFT,
         { campaignEffects: currentCampaignRules().effects }
       );
@@ -3660,10 +3660,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (item.parent === this.actor) return super._onDropItem(event, item);
     if (item.type === "class") return this.actor.addClassLevel(item, { askOverride: true });
     if (item.type === "feat") {
-      if (
-        !item.system.repeatable &&
-        this.actor.items.some(i => i.type === "feat" && i.name.trim().toLowerCase() === item.name.trim().toLowerCase())
-      ) {
+      if (!item.system.repeatable && this.actor.items.some(i => sameEntry(i, item))) {
         return refuseStep(loc`${item.name} may only be selected once.`);
       }
       const data = item.toObject?.() ?? foundry.utils.deepClone(item);

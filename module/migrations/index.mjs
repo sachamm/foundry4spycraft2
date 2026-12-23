@@ -8,6 +8,7 @@ import { FEAT_REMINDERS } from "../rules/tables.mjs";
 import { companionRetargets, deltaIsEmpty, isPersonalCharacter } from "../rules/token-delta.mjs";
 import { GEAR_YEARS, PERIOD_ITEMS } from "../data/gear-year-index.mjs";
 import { EARLIER_WEAPON_YEARS } from "../data/earlier-weapon-years.mjs";
+import { RULE_NAMES } from "../data/rule-name-index.mjs";
 import { rescueTokenCharacters } from "../apps/token-links.mjs";
 /**
  * World data migrations.
@@ -28,12 +29,12 @@ import { rescueTokenCharacters } from "../apps/token-links.mjs";
  * safe to run on data that already has the new shape, because a failed run is retried on the next start.
  *
  * Schema version each release writes, so a world from any of them is brought forward by the migrations above it:
- * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8, 0.11.0 → 10. Add the new release here when SCHEMA_VERSION changes
+ * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8, 0.11.0 → 10. Builds after 0.11.0 write 11. Add the new release here when SCHEMA_VERSION changes
  * (tools/test-migrations.mjs checks the list).
  */
 
 /** The data schema version this build of the system writes. */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** The schema version each published release wrote (see above). */
 export const RELEASE_SCHEMAS = Object.freeze({
@@ -163,6 +164,22 @@ export function weaponYearUpdate(source, _parentSource, _context, earlier = EARL
 }
 
 /**
+ * Version 11: the rules know feats, weapons, gear and upgrades by the rule name in `flags.spycraft2.ruleName`, so a
+ * renamed item keeps its effect. Compendium entries carry it; an item a world already holds takes it here, from the
+ * entry it was copied from, or else from its Babele original or its own name when that is a rule name its type knows.
+ * An item with a rule name already, or one made by hand under a name of its own, is left as it is.
+ */
+export function ruleNameUpdate(source, _parentSource, _context, index = RULE_NAMES) {
+  const known = index.names[source?.type];
+  if (!known || source.flags?.spycraft2?.ruleName) return null;
+  const key = compendiumKey(source),
+    fromEntry = key ? index.byId[key] : null,
+    name =
+      fromEntry ?? [source.flags?.babele?.originalName, source.name].find(n => typeof n === "string" && known.has(n));
+  return name ? { "flags.spycraft2.ruleName": name } : null;
+}
+
+/**
  * Also version 6: the house items for period games are in the system's compendiums, where every world sees them.
  * A world that keeps its own copies of a gear compendium (world items imported from it) also gets copies of the new
  * entries, in the folder that holds most of its copies, unless it already has an item of that name.
@@ -253,7 +270,8 @@ export const MIGRATIONS = [
   { version: 9, label: loc`action-die spend records`, actor: migrateRollReceipts, world: clearOldRollLocks },
   // GC Console switch-over (#491): missions move into mission journals (module/apps/gc/missions/migrate-world.mjs,
   // passed in as `world.missions` so this file does not load the console's code).
-  { version: 10, label: loc`missions moved into the Journal`, world: world => world.missions?.() }
+  { version: 10, label: loc`missions moved into the Journal`, world: world => world.missions?.() },
+  { version: 11, label: loc`rule names for renamed items`, item: ruleNameUpdate }
 ];
 
 /** Migrations still to run for a world at version `from`, oldest first. */

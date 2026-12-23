@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { weaponRanges } from "../../module/rules/gear.mjs";
 import { addPeriodGear, dateGear, gearYearIndex, markHouseItems } from "./period-gear.mjs";
+import { ruleNameIndex } from "./rule-name-index.mjs";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -231,8 +232,9 @@ export function buildPacks() {
       folder,
       sort,
       ownership: { default: 0 },
-      // Feats are recognised by name: keep the English name where a rename or translation cannot reach it.
-      flags: type === "feat" ? { spycraft2: { ruleName: name } } : {},
+      // Rules recognise feats, weapons, gear and upgrades by name: keep the English name where a rename or a
+      // translation cannot reach it (module/rules/rule-name.mjs).
+      flags: { spycraft2: { ruleName: name } },
       _stats: stats
     };
   }
@@ -483,7 +485,7 @@ export function buildPacks() {
     );
     if (w.legacyName) {
       packs.weapons.docs.at(-1)._id = id("weapons", "weapon", w.legacyName);
-      packs.weapons.docs.at(-1).flags.spycraft2 = { legacyName: w.legacyName };
+      packs.weapons.docs.at(-1).flags.spycraft2.legacyName = w.legacyName;
     }
   }
 
@@ -1115,7 +1117,11 @@ export function buildPacks() {
       },
       commonFolder._id
     );
-    doc.flags.spycraft2 = { commonItemId: entry.id, weightNeedsReview: entry.weight === undefined };
+    doc.flags.spycraft2 = {
+      ...doc.flags.spycraft2,
+      commonItemId: entry.id,
+      weightNeedsReview: entry.weight === undefined
+    };
     packs.gear.docs.push(doc);
   }
   const iconData = read("compendium-icons.json");
@@ -1151,5 +1157,6 @@ export function buildPacks() {
   packs["glass-wake"] = buildGlassWake(read("glass-wake.json"), packs, { stats });
   markHouseItems(packs, houseNames, periodGear);
   generated["module/data/gear-year-index.mjs"] = gearYearIndex(packs);
+  generated["module/data/rule-name-index.mjs"] = ruleNameIndex(packs);
   return { packs, generated, system, npcPackagesRaw };
 }

@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
+import { ruleName } from "./rule-name.mjs";
 /** Armor types and training feats, pp.172,225,284. Helmets and miscellaneous protective gear are separate. */
 export const ARMOR_TYPES = { P: "Partial", M: "Moderate", F: "Full" };
 export function armorTypeChoice(value) {
@@ -13,7 +14,7 @@ export function armorTypeChoice(value) {
   );
 }
 export function armorTrainingRules(items, active) {
-  const find = name => items.find(i => i.type === "feat" && i.name === name && active.has(i.id)),
+  const find = name => items.find(i => i.type === "feat" && ruleName(i) === name && active.has(i.id)),
     basic = find("Armor Basics"),
     master = find("Armor Mastery"),
     supreme = find("Armor Supremacy"),

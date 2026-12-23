@@ -1,5 +1,6 @@
 import { readiedMeleeWeapons } from "./readied-weapons.mjs";
 import { stable } from "./equal.mjs";
+import { ruleName } from "./rule-name.mjs";
 /** A legal replacement can undo only destruction caused by its original error.
  * Normalize a local view for source checks; never repair inventory before settlement.
  */
@@ -14,7 +15,14 @@ export function readiedItemsForCheck(actor, { rerollOf, disarm, cheapShot } = {}
   const canonical = list =>
     list.map(item =>
       nullUuids.has(item.id ?? item._id)
-        ? { id: item.id ?? item._id, uuid: null, name: item.name, type: item.type, system: item.system }
+        ? {
+            id: item.id ?? item._id,
+            uuid: null,
+            name: item.name,
+            ruleName: ruleName(item),
+            type: item.type,
+            system: item.system
+          }
         : item
     );
   if (typeof rerollOf !== "string" || !rerollOf || typeof globalThis.fromUuidSync !== "function")
@@ -45,6 +53,7 @@ export function readiedItemsForCheck(actor, { rerollOf, disarm, cheapShot } = {}
           id: item.id ?? item._id,
           uuid: item.uuid,
           name: item.name,
+          ruleName: ruleName(item),
           type: item.type,
           system: { ...item.system, destroyed: false }
         }

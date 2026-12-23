@@ -6,6 +6,7 @@ import { simulatorJockey } from "./driving-feats.mjs";
 import { VEHICLE_RULES } from "./tables.mjs";
 import { SIZE_CODES, sizeCode, vehicleClass } from "./vehicles.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { Refusal } from "../error-notices.mjs";
 
 /* ---------------------------------------------------------------------- */
@@ -309,7 +310,8 @@ export const upgradeEffect = name => UPGRADE_EFFECTS[upgradeKey(name)] ?? null;
 const GROUND = new Set(["PGV", "SGV", "HGV"]);
 
 /**
- * A vehicle's statistics with its installed upgrades applied. `upgrades` is a list of {name, cost}.
+ * A vehicle's statistics with its installed upgrades applied. `upgrades` is a list of {name, ruleName, cost}: the
+ * upgrade's effect is found by its rule name, so an upgrade renamed on its sheet keeps it.
  * Returns the adjusted statistics, the qualities label, upgrade points used and notes on what changed.
  */
 export function upgradedStats(base, upgrades = []) {
@@ -327,7 +329,7 @@ export function upgradedStats(base, upgrades = []) {
     topPercent = 0;
   for (const u of upgrades) {
     used += Math.max(0, Number(u.cost) || 0);
-    const effect = upgradeEffect(u.name);
+    const effect = upgradeEffect(ruleName(u));
     if (!effect) continue;
     const num = (key, delta) => {
       if (Number.isSafeInteger(out[key])) out[key] = Math.max(0, out[key] + delta);

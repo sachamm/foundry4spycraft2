@@ -1,5 +1,6 @@
 import { combatStanceState } from "./combat-stance.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 
 /** Table 5.4 weapon states persist until their recovery action or a repair. */
 export function weaponErrorState(weapon = {}) {
@@ -98,7 +99,7 @@ export function weaponUnavailable(weapon) {
   if (error) return error.reason;
   if (weapon.reserve) return loc`Unassigned or reserved gear is not available for an attack.`;
   if (weapon.quantity === 0) return loc`No copies of this weapon remain.`;
-  if (weapon.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(weapon.name))
+  if (weapon.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ruleName(weapon)))
     return loc`This is ammunition. Use it with a matching bow or crossbow; it cannot make an independent attack.`;
   return "";
 }

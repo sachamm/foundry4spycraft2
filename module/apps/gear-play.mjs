@@ -17,6 +17,7 @@ import {
 } from "../rules/gear-play-rules.mjs";
 import { sizeCode } from "../rules/vehicles.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "../rules/rule-name.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 
 /**
@@ -262,7 +263,8 @@ export async function signalCheck(item) {
   );
   if (!input) return null;
   // Bug Basics (p.208): a bug the character plants has double the range increment.
-  const doubled = /\bbugs?\b/i.test(item.name) && item.parent?.system?.activeFeatNames?.includes("Bug Basics") === true,
+  const doubled =
+      /\bbugs?\b/i.test(ruleName(item)) && item.parent?.system?.activeFeatNames?.includes("Bug Basics") === true,
     increments = doubled ? Math.ceil(Number(input.increments) / 2) : Number(input.increments);
   const result = signalDC({
     increments,

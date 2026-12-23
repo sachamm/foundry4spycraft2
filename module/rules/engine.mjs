@@ -540,7 +540,7 @@ function startPass(state) {
       continue;
     const key = norm(ruleName(feat)),
       count = featCounts.get(key) ?? 0;
-    const definition = cfg.tables.featRules?.[feat.name];
+    const definition = cfg.tables.featRules?.[ruleName(feat)];
     const repeatable = feat.system.repeatable || definition?.repeatable;
     const maximum = repeatable ? feat.system.maxSelections || definition?.maxSelections || Infinity : 1;
     featCounts.set(key, count + 1);
@@ -837,21 +837,24 @@ function collectBonusSources(state) {
       linkedSkillPairs.push(
         ...selected.linkedSkills.map(skills => ({ skills, level: featAcquisitionLevel(i.system) }))
       );
+      const known = ruleName(i),
+        contactFeat = Object.hasOwn(CONTACT_FEATS, known);
       sources.push({
         name: i.name,
+        ruleName: known,
         bonuses: [
-          ...(i.system.bonuses ?? []).filter(b => !Object.hasOwn(CONTACT_FEATS, i.name) || b.target !== "contacts"),
-          ...(Object.hasOwn(CONTACT_FEATS, i.name) ? [{ target: "contacts", value: "2" }] : []),
+          ...(i.system.bonuses ?? []).filter(b => !contactFeat || b.target !== "contacts"),
+          ...(contactFeat ? [{ target: "contacts", value: "2" }] : []),
           ...selected.bonuses,
-          ...(["Gorgeous", "Simply Irresistible"].includes(i.name)
+          ...(["Gorgeous", "Simply Irresistible"].includes(known)
             ? [{ target: "abilities.cha", value: "1" }]
-            : ruleName(i) === "The Look"
+            : known === "The Look"
               ? [{ target: "appearance", value: "1" }]
               : [])
         ],
         rank: 1,
         acquiredAtLevel: featAcquisitionLevel(i.system),
-        candidate: ruleName(i) === "Candidate",
+        candidate: known === "Candidate",
         fieldOfExpertise: i.system.choice === "Field of Expertise"
       });
     } else if (i.type === "class") {
@@ -1824,8 +1827,8 @@ function deriveOtherBonuses(state) {
         value += 1;
       if (
         knowledgeTarget &&
-        (cfg.tables.basicSkillFeats?.[s.name] ||
-          ["Advanced Skill Mastery", "Grand Skill Mastery", "Perfect Skill Mastery"].includes(s.name) ||
+        (cfg.tables.basicSkillFeats?.[ruleName(s)] ||
+          ["Advanced Skill Mastery", "Grand Skill Mastery", "Perfect Skill Mastery"].includes(ruleName(s)) ||
           s.fieldOfExpertise)
       )
         for (const focus of s.fieldOfExpertise ? (fieldRestrictions[knowledgeTarget[1]] ?? [""]) : [""])
@@ -2774,11 +2777,12 @@ function deriveProficiencies(state) {
         sys.companionOf?.feat !== PERSONAL_LIEUTENANT &&
         i.type === "feat" &&
         activeFeatIds.has(i.id) &&
-        Object.hasOwn(CONTACT_FEATS, i.name)
+        Object.hasOwn(CONTACT_FEATS, ruleName(i))
     )
     .map(i => ({
       id: i.id,
-      name: i.name,
+      // The contact a Networking grant names this feat by, so it is the rule name and survives a rename.
+      name: ruleName(i),
       primaryName: i.system.choice ?? "",
       theme: i.system.contactTheme ?? "",
       themeConfirmed: i.system.contactThemeConfirmed === true,
@@ -3193,7 +3197,7 @@ function deriveWealthAndGear(state) {
       warnings.push(
         loc`${item.name}: quantity exceeds its paid mission-pick bundles; review pick count or a source-specific extra-quantity grant.`
       );
-    if (item.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(item.name))
+    if (item.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ruleName(item)))
       warnings.push(
         loc`${item.name}: ammunition stockpiles cost upgrades/Common Items and cannot be acquired with an ordinary mission weapon pick.`
       );
