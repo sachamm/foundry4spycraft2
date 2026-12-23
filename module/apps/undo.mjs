@@ -660,6 +660,12 @@ async function undoRecord(message, record) {
     });
     if (!ok) return null;
   }
+  // A Next scene's period goes back before the note is marked: when a busy character refuses that, nothing has
+  // changed and the note can be pressed again. Such a note holds the scene period and nothing to give back twice.
+  if (record.nextScene && game.user.isGM) {
+    const { revertScenePeriod } = await import("../services/periods.mjs");
+    await revertScenePeriod(record.nextScene);
+  }
   // Marked first, so a failure half way cannot lead to dice being given back twice on a retry.
   if (record.damageApplicationUndo) {
     const receipt = record.damageApplicationUndo;
@@ -854,14 +860,13 @@ async function undoRecord(message, record) {
       flavor: before.flavor ?? card.flavor
     });
   }
-  // Next scene: the scene period goes back to the scene before, which brings back that scene's uses, its dramatic
-  // state and the damage its standard NPCs carried; the scene comes off the mission's count within the same mission.
+  // Next scene: the scene period went back to the scene before (above), which brings back that scene's uses and the
+  // damage its standard NPCs carried; here its dramatic state follows, and the scene comes off the mission's count
+  // within the same mission.
   const scene = record.nextScene;
   if (scene && game.user.isGM) {
-    const { revertScenePeriod } = await import("../services/periods.mjs");
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
     const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
-    await revertScenePeriod(scene);
     if (scene.sceneState && scene.sceneState.scene === (scene.before?.scene ?? "initial"))
       await todayWrite("restoreSceneState", { sceneState: scene.sceneState }).catch(error =>
         ui.notifications.warn(loc`The dramatic scene state was not put back: ${error.message}`)

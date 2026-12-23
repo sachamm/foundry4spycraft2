@@ -4,6 +4,7 @@ import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
 import { startOperation } from "../module/apps/gc/missions/plans/start-op.mjs";
 import { startConfirmedLines } from "../module/apps/gc/missions/plans/start.mjs";
+import { installLockedWorld } from "./lib/busy-character-world.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
 
 class Refusal extends Error {
@@ -95,6 +96,8 @@ function table({
     }),
     period: () => server.period,
     async startPeriod() {
+      // The world's own period service, as the real host calls it (start-host.mjs).
+      if (server.startPeriodWith) return void (await server.startPeriodWith());
       if (server.brokenPeriod) throw new Error("the period could not be saved");
       if (server.refusePeriod) throw new Refusal("Review the interrupted start first.");
       server.write("period", {});
@@ -403,6 +406,40 @@ test("the period that will not start abandons the Start with nothing changed", a
   assert.equal(server.settings.mission.missionId, "cold");
   assert.equal(server.journals.get("paper").record.state, "planned");
   assert.deepEqual(server.messages, {});
+});
+
+test("a character busy as the mission period starts abandons the Start with nothing changed", async () => {
+  // The period service itself, with its locks: another client is inside a transaction on one of the characters.
+  const locked = await installLockedWorld();
+  const { startUsagePeriod } = await import("../module/services/periods.mjs");
+  const missionPeriod = () => game.settings.get("spycraft2", "usagePeriods").mission;
+  try {
+    const { server, start } = table();
+    server.startPeriodWith = () => startUsagePeriod("mission");
+    const before = missionPeriod();
+    const free = locked.hold(locked.actors[1]);
+    const result = await start();
+    assert.equal(result.ok, false, JSON.stringify(result));
+    assert.equal(result.status, "refused");
+    assert.equal(
+      result.message,
+      "Paper Moon did not start; nothing changed. Gannet: a resource transaction is in progress. Try again in a moment."
+    );
+    assert.equal(missionPeriod(), before, "no mission period started");
+    assert.equal(server.settings.mission.pending, null);
+    assert.equal(server.settings.mission.missionId, "cold", "the mission before is still the one held");
+    assert.equal(server.journals.get("paper").record.state, "planned");
+    assert.deepEqual(server.messages, {});
+    assert.deepEqual(locked.world.notices, [], "said once, by the Start itself");
+    // Once the character is free, Start can be pressed again and goes through.
+    free();
+    const again = await start();
+    assert.equal(again.ok, true, again.message);
+    assert.notEqual(missionPeriod(), before);
+    assert.equal(server.settings.mission.state, "active");
+  } finally {
+    locked.restore();
+  }
 });
 
 test("another mission in play refuses the Start before anything is written", async () => {
