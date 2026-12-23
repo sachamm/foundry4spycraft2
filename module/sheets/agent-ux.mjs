@@ -472,7 +472,9 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
       available: false,
       reason: loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`
     };
-  if ((system.actionDice?.value ?? 0) < 1) return { available: false, reason: loc`Not now: no action dice left.` };
+  // With no dice left the boost stays open and asks before it spends (player-experience.md §7, §9.1).
+  if ((system.actionDice?.value ?? 0) < 1)
+    return { available: true, roundStart: true, reason: loc`No action dice left: asks before spending.` };
   return { available: true, roundStart: true };
 }
 

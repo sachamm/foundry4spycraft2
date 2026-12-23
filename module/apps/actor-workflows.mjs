@@ -4,6 +4,7 @@ import { queueCriticalActivation } from "./rule-resource-scope.mjs";
  * The system entry point (and `module/apps/actor-prompts/index.mjs` for isolated actor tests) imports this once.
  */
 import { callLazyUIWorkflow } from "./gc/gm-loader.mjs";
+import { spendPastPool } from "./dice-shortfall.mjs";
 import { registerActorWorkflows } from "../documents/actor/workflows.mjs";
 import {
   payActionDieBenefitLocked,
@@ -111,6 +112,13 @@ registerActorWorkflows({
   settleFavoredGearSession: (...args) => callLazyUIWorkflow("settleFavoredGearSession", ...args),
   shakenInitiativeReviews,
   sneakAttackTargetSnapshot,
+  /** A spend the ordinary pool may not cover: asks first, with the rule-override review loaded on first use. */
+  spendPastPool: async (actor, options, spend) =>
+    spendPastPool(
+      actor,
+      { ...options, confirm: (await import("./exception-dialog.mjs")).confirmRuleExceptions },
+      spend
+    ),
   spendWeaponShots,
   stillStandingSaveContent,
   suppressiveFire,

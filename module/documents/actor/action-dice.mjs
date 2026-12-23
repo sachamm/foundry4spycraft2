@@ -8,6 +8,7 @@ import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
 import { undoHook } from "../undo-hook.mjs";
 import { surchargeFundingInput } from "../../rules/funding-input.mjs";
+import { diceShortfall } from "../../rules/dice-shortfall.mjs";
 import {
   getActionDieSettlementReview,
   setPendingActionDieReview,
@@ -475,14 +476,22 @@ export const ActorActionDice = Base =>
     async boostDefenseWithActionDie(options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
       // `roundStart` only says the round has just begun, so the dialog starts with that box ticked.
-      const { roundStart = false, ...given } = options;
+      // `poolCovered` and `declaredRound` come back from the review of a spend the pool cannot cover (below).
+      const { roundStart = false, poolCovered = false, declaredRound = null, ...given } = options;
       let input = given;
       const expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
       const roundSignature = () => {
           const c = this.participatingCombat;
           return JSON.stringify(c ? { id: c.id, round: c.round } : null);
         },
-        expectedRound = roundSignature();
+        expectedRound = declaredRound ?? roundSignature();
+      // With too few dice left the boost is not refused: it asks first (player-experience.md §7, §9.1). The dialog
+      // is checked as if the missing dice were there, and the review follows once its choices are made.
+      const shortfall = values =>
+        diceShortfall(this.actionDiceFundingSystem, {
+          baseCost: 1,
+          input: { ...values, ...surchargeFundingInput(values) }
+        });
       const context = (values = input) => {
         const c = this.participatingCombat;
         return {
@@ -491,10 +500,12 @@ export const ActorActionDice = Base =>
         };
       };
       const validate = values => {
-        const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
-          bonusPoolId: values.bonusPoolId ?? "",
-          periods: this.usagePeriods
-        });
+        const gap = shortfall(values),
+          source = this.actionDiceFundingSystem;
+        const funding = actionDiceFundingContext(
+          gap ? { ...source, actionDice: { ...source.actionDice, value: gap.cost } } : source,
+          { bonusPoolId: values.bonusPoolId ?? "", periods: this.usagePeriods }
+        );
         if (funding.blocked) return funding.reason;
         const now = context(values),
           plan = defenseBoostPlan(funding.system, now.combat, now.options);
@@ -507,6 +518,7 @@ export const ActorActionDice = Base =>
                 ? "replaceExisting"
                 : "bonusPoolId"
           };
+        if (gap) return null;
         try {
           actionDieBenefitQuote(this, {
             baseCost: 1,
@@ -523,6 +535,16 @@ export const ActorActionDice = Base =>
       if (!Object.keys(input).length) {
         input = await actorPrompt("action-dice.boostDefenseWithActionDie", this, { validate, roundStart });
         if (!input) return null;
+      }
+      if (!poolCovered && shortfall(input)) {
+        const cover = {
+          purpose: loc`Boost Defense`,
+          baseCost: 1,
+          input: { ...input, ...surchargeFundingInput(input) }
+        };
+        return actorWorkflow("spendPastPool", this, cover, () =>
+          this.boostDefenseWithActionDie({ ...input, poolCovered: true, declaredRound: expectedRound })
+        );
       }
       const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
         bonusPoolId: input.bonusPoolId ?? "",

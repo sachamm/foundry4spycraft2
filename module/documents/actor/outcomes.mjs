@@ -171,7 +171,24 @@ export const ActorOutcomes = Base =>
       // A player's boost pressed while the opponents still decide on the roll's error (p.62) is not refused: it waits
       // on the card the same way and is made once the GC settles the decision.
       const queued = !secret && !game.user?.isGM && errorDecisionOpen(message.flags?.spycraft2);
-      let input = options;
+      // A boost pressed on the card asks before it takes the pool below 0 (player-experience.md §6.2, §9.1). A spend
+      // made for someone (a waiting request on the GC's client, a spend-to-target run) never opens that review.
+      const { reviewPool = false, ...chosen } = options;
+      let input = chosen;
+      const reviewed = run =>
+        reviewPool && Number.isSafeInteger(Number(input.count ?? 1))
+          ? actorWorkflow(
+              "spendPastPool",
+              this,
+              {
+                purpose: loc`Boost this roll`,
+                baseCost: Number(input.count ?? 1),
+                input: { ...input, ...surchargeFundingInput(input) },
+                ledger: true
+              },
+              run
+            )
+          : run();
       if (secret || queued) {
         const reason = secretBoostRefusal(this, message) ?? (queued ? blocked({ waitForError: true }) : null);
         if (reason) return refuseStep(reason);
@@ -194,7 +211,7 @@ export const ActorOutcomes = Base =>
           if (!input) return null;
           delete input.askOptions;
         }
-        return this.requestSecretBoost(message, input);
+        return reviewed(() => this.requestSecretBoost(message, input));
       }
       if (!Object.keys(input).length || input.askOptions) {
         prepared = rollEvidence(projectedCard(message) ?? {});
@@ -401,7 +418,7 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      return this.applyCardBoost(message, work);
+      return reviewed(() => this.applyCardBoost(message, work));
     }
     async applyCardBoost(message, work, donor = null) {
       const apply = async () => {
