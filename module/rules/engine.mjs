@@ -73,7 +73,8 @@ import {
   attributeDefensePlan,
   conditionRollPenalties,
   conditionSkillPenalty,
-  conditionAbilityPenalty
+  conditionAbilityPenalty,
+  sickenedPenalty
 } from "./attributes.mjs";
 import { assistantGroupStatus } from "./summoned-assistants.mjs";
 import { fleetSpeedPlan, burrowCapabilities } from "./environment.mjs";
@@ -2195,8 +2196,8 @@ function deriveFinalTotals(state) {
         .map(entry => entry.skill)
     ])
   ];
-  sys.knowledgeStandardBonus =
-    level + abil.int.mod + B.get("knowledge") + (misc.knowledge ?? 0) - sys.conditionPenalties.skill;
+  // Sickened is among the Knowledge bonus sources: it comes back out here and is charged on the check instead.
+  sys.knowledgeStandardBonus = level + abil.int.mod + B.get("knowledge") + (misc.knowledge ?? 0) - sickenedPenalty(sys);
   const knowledgeRawEntries = skillConditionEntries(sys, sys.knowledgeBonusEntries);
   sys.knowledgeSkillBonusCondition = skillBonusCondition(
     sys,
@@ -2410,7 +2411,8 @@ function deriveSkillTotals(state) {
       condDelta = stackedBonuses(skillPenaltyEntries(sys, condEntries)) - stackedBonuses(condEntries);
     }
     const totalFor = a => {
-      const normalSkillBonus = ranks + bonus + abil[a].mod - sys.conditionPenalties.skill,
+      // Sickened is among the skill's bonus sources: it comes back out here and is charged on the check instead.
+      const normalSkillBonus = ranks + bonus + abil[a].mod - sickenedPenalty(sys),
         intrinsicDelta = halveSkillPenalties ? intrinsicSkillPenaltyDelta(sys, a, stored.misc ?? 0, appearanceMod) : 0,
         condition = skillBonusCondition(sys, normalSkillBonus + condDelta + intrinsicDelta),
         checkPenalty = checkPenaltyByAbility[a];
