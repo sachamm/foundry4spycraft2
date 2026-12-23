@@ -80,6 +80,10 @@ test("End turn asks for a second press within 12 seconds when half actions are u
   assert.equal(endTurnArmed(combat, acting, 2, 1000 + END_TURN_GUARD_MS - 1), true);
   assert.equal(pressEndTurn(combat, acting, { now: 5000 }).proceed, true, "the second press ends the turn");
   assert.equal(endTurnArmed(combat, acting, 2, 5001), false, "and the guard is spent");
+  // The answer stands for a press that follows another warning on the same turn, then runs out.
+  assert.equal(pressEndTurn(combat, acting, { now: 6000 }).proceed, true, "not asked again right after");
+  assert.equal(pressEndTurn(combat, acting, { now: 5000 + END_TURN_GUARD_MS + 1 }).proceed, false);
+  clearEndTurnGuard();
   // Too late: the offer ran out, so the press arms again.
   pressEndTurn(combat, acting, { now: 10000 });
   assert.equal(pressEndTurn(combat, acting, { now: 10000 + END_TURN_GUARD_MS + 1 }).proceed, false);

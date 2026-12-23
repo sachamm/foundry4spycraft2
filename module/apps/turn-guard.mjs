@@ -68,10 +68,13 @@ export function halfActionsOpen(combatant) {
 }
 
 const armed = new Map();
+// A second press already given: it stands for a further 12 seconds, so a press that answers another warning on the
+// same turn (damage not applied, an attack not resolved) is not asked about the half actions again.
+const answered = new Map();
 const guardKey = (combat, combatant, left) =>
   JSON.stringify([combat?.id ?? "", combatant?.id ?? "", combat?.round ?? 0, combat?.turn ?? 0, left]);
 const sweep = now => {
-  for (const [key, until] of armed) if (until <= now) armed.delete(key);
+  for (const held of [armed, answered]) for (const [key, until] of held) if (until <= now) held.delete(key);
 };
 
 /** Whether End turn is armed for this exact turn and count of unspent half actions. */
@@ -93,19 +96,25 @@ export function pressEndTurn(
 ) {
   sweep(now);
   const key = guardKey(combat, combatant, left);
-  if (bypass || left <= 0 || armed.has(key)) {
+  if (bypass || left <= 0 || answered.has(key)) return { proceed: true, armedNow: false, left, label: "" };
+  if (armed.has(key)) {
     armed.delete(key);
+    answered.set(key, now + END_TURN_GUARD_MS);
     return { proceed: true, armedNow: false, left, label: "" };
   }
   // An offer made for another count of half actions on this turn is withdrawn: only the newest one stands.
   const own = JSON.stringify([combat?.id ?? "", combatant?.id ?? ""]).slice(0, -1);
-  for (const other of [...armed.keys()]) if (other.startsWith(own + ",")) armed.delete(other);
+  for (const held of [armed, answered])
+    for (const other of [...held.keys()]) if (other.startsWith(own + ",")) held.delete(other);
   armed.set(key, now + END_TURN_GUARD_MS);
   return { proceed: false, armedNow: true, left, label: giveUpLabel(left) };
 }
 
 /** Forget every armed press (a fight ended, or a test starts clean). */
-export const clearEndTurnGuard = () => armed.clear();
+export const clearEndTurnGuard = () => {
+  armed.clear();
+  answered.clear();
+};
 
 /** What the armed End turn button says. */
 export const giveUpLabel = left =>
