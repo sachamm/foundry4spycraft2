@@ -270,7 +270,7 @@ export function controlCheckPlan(vehicle, driver, { hazards = null } = {}) {
 
 /**
  * Statistic changes of installed upgrades, keyed by the upgrade's table name (without "kit"/"factory").
- * Percentages apply to the base top MPH; qualities are added to the vehicle's list.
+ * Percentages apply to the vehicle's own top MPH and Damage save, before flat changes; qualities are added to its list.
  */
 const UPGRADE_EFFECTS = {
   "Camouflage paint scheme": { qualities: ["CMF"] },
@@ -315,43 +315,52 @@ const GROUND = new Set(["PGV", "SGV", "HGV"]);
  * Returns the adjusted statistics, the qualities label, upgrade points used and notes on what changed.
  */
 export function upgradedStats(base, upgrades = []) {
-  const out = {
-    acceleration: base.acceleration,
-    turning: base.turning,
-    topMph: base.topMph,
-    cruiseMph: base.cruiseMph,
-    damageSave: base.damageSave,
-    fuelHours: 0
-  };
-  const added = [],
+  // Every change is gathered first and applied once, in a fixed order, so the order of the upgrade items never
+  // matters: percentages of the vehicle's own Damage save and top MPH, then flat changes, then the floor at 0.
+  const flat = { acceleration: 0, turning: 0, damageSave: 0 },
+    params = new Map(),
     notes = [];
   let used = 0,
-    topPercent = 0;
+    topPercent = 0,
+    savePercent = 0,
+    fuelHours = 0,
+    runFlat = false;
   for (const u of upgrades) {
     used += Math.max(0, Number(u.cost) || 0);
     const effect = upgradeEffect(ruleName(u));
     if (!effect) continue;
-    const num = (key, delta) => {
-      if (Number.isSafeInteger(out[key])) out[key] = Math.max(0, out[key] + delta);
-    };
-    if (effect.acceleration) num("acceleration", effect.acceleration);
-    if (effect.turning) num("turning", effect.turning);
-    if (effect.groundTurning && GROUND.has(base.vehicleClass)) num("turning", effect.groundTurning);
-    if (effect.damageSave) num("damageSave", effect.damageSave);
-    if (effect.damageSavePercent && Number.isSafeInteger(out.damageSave))
-      out.damageSave = Math.floor((out.damageSave * (100 + effect.damageSavePercent)) / 100);
-    if (effect.topMphPercent) topPercent += effect.topMphPercent;
-    if (effect.fuelHours) out.fuelHours += effect.fuelHours;
-    if (effect.runFlat) out.runFlat = true;
-    for (const q of effect.qualities ?? [])
-      if (!hasQuality(base.qualities, q.slice(0, 3)) && !added.some(a => a.startsWith(q.slice(0, 3)))) added.push(q);
+    flat.acceleration += effect.acceleration ?? 0;
+    flat.turning += (effect.turning ?? 0) + (GROUND.has(base.vehicleClass) ? (effect.groundTurning ?? 0) : 0);
+    flat.damageSave += effect.damageSave ?? 0;
+    savePercent += effect.damageSavePercent ?? 0;
+    topPercent += effect.topMphPercent ?? 0;
+    fuelHours += effect.fuelHours ?? 0;
+    if (effect.runFlat) runFlat = true;
+    // A quality the vehicle already has is kept as it is; one that several upgrades add is listed once, with the
+    // parameters of all of them ("RDD (crew)" and "RDD (engine, fuel)" make "RDD (crew, engine, fuel)").
+    for (const quality of parseQualities(effect.qualities?.join(", ")))
+      if (quality.code && !hasQuality(base.qualities, quality.code)) {
+        const list = params.get(quality.code) ?? new Set();
+        for (const p of quality.param.split(/,\s*/)) if (p) list.add(p);
+        params.set(quality.code, list);
+      }
     notes.push(u.name);
   }
-  if (topPercent && Number.isSafeInteger(out.topMph))
-    out.topMph =
-      topPercent > 0
-        ? Math.ceil((out.topMph * (100 + topPercent)) / 100)
-        : Math.floor((out.topMph * (100 + topPercent)) / 100);
+  const rated = (value, change) => (Number.isSafeInteger(value) ? Math.max(0, value + change) : value);
+  const percent = (value, change, up = Math.floor) =>
+    change && Number.isSafeInteger(value) ? up((value * (100 + change)) / 100) : value;
+  const out = {
+    acceleration: rated(base.acceleration, flat.acceleration),
+    turning: rated(base.turning, flat.turning),
+    topMph: percent(base.topMph, topPercent, topPercent > 0 ? Math.ceil : Math.floor),
+    cruiseMph: base.cruiseMph,
+    damageSave: rated(percent(base.damageSave, savePercent), flat.damageSave),
+    fuelHours,
+    ...(runFlat ? { runFlat: true } : {})
+  };
+  const added = [...params]
+    .map(([code, list]) => (list.size ? `${code} (${[...list].sort().join(", ")})` : code))
+    .sort();
   const qualities = [String(base.qualities ?? "").trim(), ...added].filter(Boolean).join(", ");
   return {
     ...out,
