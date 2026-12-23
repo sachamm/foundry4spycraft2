@@ -39,7 +39,7 @@
     {{#each abilities}}
       <tr>
         <th>{{label}}</th>
-        <td class="edit-only"><input type="number" name="system.abilities.{{key}}.base" value="{{base}}" min="8" max="18" class="w-2" aria-label="{{localize 'SPYCRAFT.Action.BaseScoreOf' name=label}}" /></td>
+        <td class="edit-only"><input type="number" name="system.abilities.{{key}}.base" value="{{base}}" min="1" max="30" class="w-2" aria-label="{{localize 'SPYCRAFT.Action.BaseScoreOf' name=label}}" /></td>
         <td class="muted edit-only">{{cost}}</td>
         <td class="edit-only">{{#if bonus}}{{sc2signed bonus}}{{/if}}</td>
         <td class="edit-only">{{#if increase}}+{{increase}}{{/if}}</td>

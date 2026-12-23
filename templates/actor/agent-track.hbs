@@ -1,10 +1,15 @@
 {{!-- Single root wrapper for the track part (Foundry v14 HandlebarsApplicationMixin requires one root per part). --}}
-<div class="sc2-sheet-top"{{#unless observerReadOnly}}{{#unless editMode}} hidden{{/unless}}{{/unless}}>
+<div class="sc2-sheet-top"{{#unless observerReadOnly}}{{#unless resumeVitality}}{{#unless editMode}}{{#unless pendingOverrideCount}} hidden{{/unless}}{{/unless}}{{/unless}}{{/unless}}>
   {{#if observerReadOnly}}<p class="sc2-observer-banner" role="note">{{observerReadOnlyLabel}}</p>{{/if}}
+  {{#if resumeVitality}}<p class="sc2-resume-advancement" role="status"><span>{{resumeVitality.text}}</span> <button type="button" class="sc2-action" data-sc2-display="text" data-action="resumeAdvancement" data-index="{{resumeVitality.index}}">{{resumeVitality.button}}</button></p>{{/if}}
   {{#if editMode}}{{#if editable}}<div class="sc2-edit-top-bar edit-only">
     <p class="sc2-edit-mode-cue">{{editModeCue}}</p>
     {{#if interruptedEdit}}<button type="button" class="sc2-quiet-action sc2-resume-edit" data-action="resumeInterruptedEdit">{{interruptedEdit.buttonLabel}}</button>{{/if}}
+    {{#if pendingOverrideCount}}<button type="button" class="sc2-quiet-action sc2-override-review" data-action="reviewOverrides">{{pendingOverridesLabel}}</button>{{/if}}
   </div>{{/if}}{{/if}}
+  {{#unless editMode}}{{#if pendingOverrideCount}}<div class="sc2-edit-top-bar play-only">
+    <button type="button" class="sc2-quiet-action sc2-override-review" data-action="reviewOverrides">{{pendingOverridesLabel}}</button>
+  </div>{{/if}}{{/unless}}
   {{#if editMode}}{{#if editable}}{{#if setupGuide.next}}<div class="sc2-compact-setup-cue edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
     {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}><span class="sc2-next-setup-text">{{text}}</span></button>{{/with}}

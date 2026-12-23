@@ -189,6 +189,8 @@ In Foundry's **Install System** dialog, paste this manifest URL:
 https://github.com/sachamm/foundry4spycraft2/releases/latest/download/system.json
 ```
 
+Seeing high GPU use or a low frame rate? See [troubleshooting](docs/troubleshooting.md).
+
 ## Releasing
 
 1. Bump `version` in `system.json` and turn the `## Unreleased` notes in `CHANGELOG.md` into a `## <version>` entry.

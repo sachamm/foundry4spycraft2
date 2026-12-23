@@ -14,8 +14,19 @@ import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs
 import { proficiencyTotals } from "../rules/training.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
-import { actorExceptionLog } from "../exceptions.mjs";
+import { actorExceptionLog, deltaScopedFlags } from "../exceptions.mjs";
+import { advancementCues, downtimeSummary, levelUp, resumeAdvancement, settlePendingXP } from "./advancement-cues.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
+import {
+  confirmPlayEdit,
+  logConfirmedEdit,
+  onlyEditedField,
+  pendingOverrides,
+  playEditOverride,
+  reviewPendingOverrides,
+  submittedValue,
+  trackEditSave
+} from "./rule-overrides.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
@@ -701,6 +712,29 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return placeSheet(super._initializeApplicationOptions(options), options, "agent");
   }
 
+  /**
+   * Review the agent's unconfirmed rule overrides in one dialog (player-experience.md §9.1).
+   * Resolves "none", "back", "revert" or "proceed"; a review already open answers "back".
+   */
+  async reviewRuleOverrides() {
+    if (this._reviewingOverrides) return "back";
+    this._reviewingOverrides = true;
+    try {
+      await this.whenSaved();
+      if (!Object.keys(deltaScopedFlags(this.actor).pendingExceptionBaseline ?? {}).length) return "none";
+      const { confirmRuleExceptions } = await loadSheetActions();
+      return await reviewPendingOverrides(this.actor, { confirm: confirmRuleExceptions });
+    } catch (err) {
+      if (err instanceof Refusal) {
+        refuse(err.message);
+        return "back";
+      }
+      throw err;
+    } finally {
+      this._reviewingOverrides = false;
+    }
+  }
+
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     this._interruptedEdit = null;
@@ -966,12 +1000,32 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         calculateRecoveryRates: "calculateRecoveryRates"
       }),
       ...SHARED_LAZY_SHEET_ACTIONS,
-      toggleEditMode() {
+      async toggleEditMode() {
         if (!this.isEditable) return;
+        // Done reviews what the build changed past the standard rule, once, before the play view opens.
+        if (this._editMode && (await this.reviewRuleOverrides()) === "back") return this.render();
         this._editMode = !this._editMode;
         // Done returns to the play view, as its hint says, from whichever tab the build ended on.
         if (!this._editMode && this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
         return this.render();
+      },
+      // The chip that stands while overrides wait: the same review, from Play or Edit.
+      async reviewOverrides() {
+        if (!this.isEditable) return null;
+        if ((await this.reviewRuleOverrides()) === "back") this._editMode = true;
+        return this.render();
+      },
+      // The rail's pending XP chip: the same request as the report card's button (player-experience.md 8.2).
+      settlePendingXP(event, target) {
+        if (!this.isEditable) return null;
+        return settlePendingXP(this.actor, {
+          journalId: target.dataset.journalId,
+          periodKey: target.dataset.periodKey
+        });
+      },
+      resumeAdvancement(event, target) {
+        if (!this.isEditable) return null;
+        return resumeAdvancement(this, Number(target.dataset.index));
       },
       toggleAllTools(event, target) {
         if (!game.user.isGM) return;
@@ -1843,6 +1897,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Viewing ${actor.name} (read-only)`,
       editModeCue: loc`Play: roll & track · Edit: change build & overrides, saved automatically`,
       interruptedEdit: this._editMode && this.isEditable ? (this._interruptedEdit ?? null) : null,
+      pendingOverrideCount: this.isEditable ? pendingOverrides(actor).length : 0,
+      pendingOverridesLabel: loc`Unconfirmed rule overrides · Review`,
       showStartingPlans: showStartingPlans && startingPlans.length > 0,
       startingPlansOpen: (sys.level ?? 0) === 0,
       startingPlans,
@@ -2299,10 +2355,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       };
     });
     context.xpNext = sys.xpNext;
-    // Enough experience for the next Career Level: the rail offers to add it.
-    // A level-0 agent is still being made: its first class level comes from the Classes step, not from Level up.
-    context.levelUpReady =
-      Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level >= 1 && sys.level < 20;
+    // Enough experience for the next Career Level: the rail offers to add it when the timing allows, and says why
+    // when it does not. A level-0 agent is still being made: its first class level comes from the Classes step.
+    Object.assign(context, advancementCues(actor, { editable: this.isEditable, fighting }));
 
     // Skills
     const lvl = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level));
@@ -2485,6 +2540,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.exceptionLogCount = context.canViewExceptionLog ? actorExceptionLog(actor).length : 0;
     context.exceptionLogHeading = loc`Rule-override history`;
     context.exceptionLogOpenLabel = loc`View rule-override log`;
+    context.downtime = downtimeSummary(actor);
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;
@@ -3226,6 +3282,30 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return refuseStep(loc`Use each temporary Depth of Study source to spend its reserved focus/forte picks.`);
       }
     }
+    const miscLabels = globalThis.CONFIG?.SPYCRAFT && globalThis.game?.i18n ? miscModifierLabels(CONFIG.SPYCRAFT) : {};
+    if (this._editMode) {
+      // An Edit save notes where each followed field started; Done reviews what still differs (§4.2).
+      trackEditSave(this.actor, submitData, { miscLabels });
+      options = { ...options, spycraft2: { ...options?.spycraft2, editBatch: true } };
+    } else if (edited) {
+      // In Play a pool typed past its maximum is asked about before anything is written (§9.1).
+      const value = submittedValue(submitData, edited);
+      if (playEditOverride(this.actor, edited, value, { miscLabels })) {
+        const { confirmRuleExceptions } = await loadSheetActions();
+        const { proceed, item } = await confirmPlayEdit(this.actor, edited, value, {
+          confirm: confirmRuleExceptions,
+          miscLabels
+        });
+        if (!proceed) {
+          await this.render();
+          return null;
+        }
+        // The form was read before the prompt: save only the edited pool, not its other fields.
+        submitData = onlyEditedField(edited, value);
+        itemUpdates.length = 0;
+        if (item) logConfirmedEdit(this.actor, submitData, item);
+      }
+    }
     const save = async () => {
       if (careerPlan?.edits.length) {
         if (this.actor.isOwner !== true) throw new Refusal(loc`You must own the character before editing its career.`);
@@ -3243,7 +3323,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   async _onDropItem(event, item) {
     if (!this.actor.isOwner) return null;
     if (item.parent === this.actor) return super._onDropItem(event, item);
-    if (item.type === "class") return this.actor.addClassLevel(item);
+    if (item.type === "class") return this.actor.addClassLevel(item, { askOverride: true });
     if (item.type === "feat") {
       if (
         !item.system.repeatable &&
@@ -3531,23 +3611,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollActionDie();
   }
   static #onAddLevel() {
-    const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
-    browser._sc2OpenedAt = Date.now();
-    return browser.render(true);
+    return levelUp(this.actor, () => {
+      const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
+      browser._sc2OpenedAt = Date.now();
+      return browser.render(true);
+    });
   }
   /** Another level in a class the character already has, without opening the class browser. */
   static async #onAddLevelInClass(event, target) {
     const cls = this._item(target);
     if (cls?.type !== "class") return null;
-    const added = await this.actor.addClassLevel(cls);
-    // The level brings choices (skill points, perhaps a feat): the sheet turns to Edit with the list of what is
-    // left open, so the level-up carries on from one place instead of being hunted for tab by tab.
-    if (added !== null && added !== false && this.isEditable) {
-      this._editMode = true;
-      this._open.todo = true;
-      await this.render();
-    }
-    return added;
+    // The level brings choices (skill points, perhaps a feat): the sheet then turns to Edit with the list of what
+    // is left open, as after every way of gaining a level (advancement-cues.mjs `afterLevelGained`).
+    return this.actor.addClassLevel(cls, { askOverride: true });
   }
   static async #onRemoveLevel() {
     const ok = await systemDialog.confirm({
