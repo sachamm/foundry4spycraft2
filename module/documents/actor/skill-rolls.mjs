@@ -645,6 +645,7 @@ export const ActorSkillRolls = Base =>
             skillKey: key,
             checkId: check.id,
             ...(options.combatPersuasion ? { combatPersuasion: options.combatPersuasion } : {}),
+            ...(options.checkRequestId ? { checkRequestId: options.checkRequestId } : {}),
             ...(options.drainedRecovery ? { drainedRecovery: options.drainedRecovery } : {}),
             ...(options.directedTeaching
               ? {
@@ -921,9 +922,25 @@ export const ActorSkillRolls = Base =>
 
     async rollKnowledge(options = {}) {
       let input = options;
+      const memoryKey = actorWorkflow("choiceKey", "knowledge", this, "check");
+      if (!input.skill && input.quick) {
+        // Shift-click: the related skill and focus named last time, rolled straight away. Class abilities, taking
+        // 10 or 20 and the modifier belong to one check each and are never carried into a quick roll.
+        const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
+        if (saved.skill && this.system.skillTotals?.[saved.skill])
+          input = { skill: saved.skill, ...(saved.focus ? { focus: saved.focus } : {}), method: "roll" };
+        else
+          ui.notifications.info(loc`No related skill is remembered for Knowledge yet: the dialog opens to choose one.`);
+      }
       if (!input.skill) {
-        input = await actorPrompt("skill-rolls.rollKnowledge", this, { esc });
+        input = await actorPrompt("skill-rolls.rollKnowledge", this, { esc, memoryKey });
         if (!input) return null;
+        // Only the GC's related skill and its focus stand for the next Knowledge check.
+        if (input.skill)
+          actorWorkflow("rememberChoices", memoryKey, {
+            skill: input.skill,
+            ...(input.focus ? { focus: input.focus } : {})
+          });
       }
       input = rollPipeline.read({ dialog: "knowledge", actor: this }, input);
       const result = resolveKnowledgeCheck(this.system, input);

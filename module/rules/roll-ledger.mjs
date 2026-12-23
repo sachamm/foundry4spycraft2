@@ -44,6 +44,7 @@ export function rollRecord(
         : (globalThis.game?.user?.id ?? ""),
     at: Date.now(),
     session: String(actor.usagePeriods?.session ?? "initial"),
+    storySceneId: String(actor.usagePeriods?.scene ?? "initial"),
     state: "spent",
     purpose,
     ...(purpose === "Critical activation"

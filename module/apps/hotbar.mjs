@@ -9,6 +9,18 @@ import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
 
 const SKILL_DRAG = "spycraft2.skill";
 
+const skillName = key => globalThis.CONFIG?.SPYCRAFT?.skills?.[key]?.name ?? "";
+
+/** A macro's document, or null when it has gone (deleted, or on a scene that no longer holds its token). */
+async function resolveMacroTarget(uuid) {
+  if (!uuid) return null;
+  try {
+    return (await fromUuid(uuid)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Make weapon rows and skill names on a rendered sheet draggable to the hotbar. */
 export function enableHotbarDrag(root, actor) {
   if (!root?.querySelectorAll || !actor) return;
@@ -33,24 +45,31 @@ export function enableHotbarDrag(root, actor) {
           type: SKILL_DRAG,
           actorUuid: actor.uuid,
           skill: link.dataset.skill,
-          name: link.textContent.trim()
+          // The skill's own name: a Play button's text also carries its bonus and error range.
+          name: skillName(link.dataset.skill) || link.textContent.trim()
         })
       );
     });
   }
 }
 
-/** What a macro calls: roll a weapon's attack or a skill, honouring Shift. */
+/**
+ * What a macro calls: roll a weapon's attack or a skill, honouring Shift. A macro always acts for the character it
+ * was dragged from, whichever sheet or token is in front now.
+ */
 export async function rollFromMacro({ itemUuid, actorUuid, skill } = {}, event = globalThis.event) {
+  const gone = () => refuse(loc`That character or item is no longer available on this scene.`);
   if (itemUuid) {
-    const item = await fromUuid(itemUuid),
+    const item = await resolveMacroTarget(itemUuid),
       actor = item?.parent;
-    if (!actor?.isOwner) return refuse(loc`You do not own that character.`);
+    if (!item || !actor) return gone();
+    if (!actor.isOwner) return refuse(loc`You do not own that character.`);
     if (item.type !== "weapon") return item.sheet?.render(true);
     return actor.rollAttack(item, skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true });
   }
-  const actor = actorUuid ? await fromUuid(actorUuid) : null;
-  if (!actor?.isOwner || !skill) return refuse(loc`You do not own that character.`);
+  const actor = await resolveMacroTarget(actorUuid);
+  if (!actor || !skill) return gone();
+  if (!actor.isOwner) return refuse(loc`You do not own that character.`);
   return actor.rollSkill(skill, null, skipDialog(event) ? { quick: true } : {});
 }
 
@@ -64,8 +83,11 @@ async function makeMacro(name, img, args, slot) {
 /** The `hotbarDrop` hook: returns false when this system made the macro. */
 export function onHotbarDrop(bar, data, slot) {
   if (data?.type === SKILL_DRAG) {
+    // Named for its character, as a weapon macro is, so two agents' macros for one skill can be told apart.
+    const owner = globalThis.fromUuidSync?.(data.actorUuid)?.name,
+      label = skillName(data.skill) || data.name || data.skill;
     makeMacro(
-      data.name || data.skill,
+      owner ? `${owner}: ${label}` : label,
       "icons/svg/d20-black.svg",
       { actorUuid: data.actorUuid, skill: data.skill },
       slot

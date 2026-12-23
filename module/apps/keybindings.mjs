@@ -519,6 +519,16 @@ export function pressNextStep(selector, { event } = {}) {
       return true;
     }
   }
+  // A player with steps waiting on two or more of their agents chooses which to take: no card is pressed, and no
+  // save rolled, for an agent they did not mean (docs/design/player-experience.md §6.3).
+  // A request of theirs already with the GC is waited for first, as for a single agent.
+  if (!globalThis.game?.user?.isGM && outgoingRequests() === 0) {
+    const steps = agentSteps(selector);
+    if (steps.length >= 2) {
+      chooseAgentStep(selector, steps).catch(error => ui.notifications.warn(error.message));
+      return true;
+    }
+  }
   // A player just told "Your card is waiting" gets that card pressed.
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   const pressAnnounced = () => {
@@ -606,7 +616,7 @@ export function pressNextStep(selector, { event } = {}) {
           actor.type === "agent" &&
           ![...(game.users ?? [])].some(user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER"))
       )
-    : [myCharacter(game.user, [...(game.actors ?? [])])];
+    : [...(game.actors ?? [])];
   for (const mine of agents.filter(actor => actor?.type === "agent" && actor.isOwner)) {
     // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
     let unrolled,
@@ -629,6 +639,16 @@ export function pressNextStep(selector, { event } = {}) {
     if (unrolled) {
       ui.notifications.info(loc`Opening the save waiting on ${mine.name}'s sheet.`);
       Promise.resolve(rollPendingDamageSave(mine)).catch(error => ui.notifications.warn(error.message));
+      return true;
+    }
+  }
+  // A check the GC asked one of this player's agents for is theirs to roll, whoever's turn it is.
+  if (!globalThis.game?.user?.isGM) {
+    const asked = newestChatButton('button[data-roll-control="answerCheckRequest"]', sinceFightEnded);
+    if (asked) {
+      ui.notifications.info(loc`Pressed “${asked.textContent.trim()}” on the GC's check request.`);
+      showPressed(asked);
+      clickShortcut(asked);
       return true;
     }
   }
@@ -762,6 +782,171 @@ export function pressNextStep(selector, { event } = {}) {
 }
 const FALLBACK_CONFIRM_MS = 12000;
 let fallbackArmed = null;
+
+/** Cards that record something done (a boost, a Count change) and are never a step themselves. */
+const RECEIPT_FLAGS = [
+  "countShiftReceipt",
+  "boostReceipt",
+  "aimReceipt",
+  "postureNote",
+  "tableAgreement",
+  "saveApplied"
+];
+
+/**
+ * The one step waiting on each agent this player owns, in the order the key takes them for a single agent: a save, a
+ * Defense check, a check the GC asked for, then the agent's own newest card. An agent with nothing waiting is left
+ * out. Agents are found among the world's actors and on the cards themselves, so an unlinked token's agent counts.
+ * @returns {{actor: object, actorUuid: string, kind: string, label: string, messageId: string|null,
+ *            button: HTMLElement|null}[]}
+ */
+export function agentSteps(
+  selector,
+  { user = globalThis.game?.user, actors = [...(globalThis.game?.actors ?? [])], cards = chatCards() } = {}
+) {
+  if (!user || user.isGM) return [];
+  const owned = new Map();
+  const add = actor => {
+    if (actor?.type === "agent" && actor.isOwner === true && actor.uuid) owned.set(actor.uuid, actor);
+  };
+  const resolve = uuid => {
+    try {
+      return uuid ? globalThis.fromUuidSync?.(uuid) : null;
+    } catch {
+      return null;
+    }
+  };
+  actors.forEach(add);
+  const facts = cards
+    .map(card => ({ card, message: cardMessage(card) }))
+    .filter(({ message }) => !!message)
+    .map(({ card, message }) => ({ card, message, check: message.flags?.spycraft2 ?? {} }))
+    .reverse();
+  for (const { check } of facts)
+    for (const uuid of [
+      check.actorUuid,
+      check.attackContext?.targetActorUuid,
+      check.coverFire?.targetUuid,
+      ...(check.checkRequest?.actorUuids ?? [])
+    ])
+      if (uuid && uuid !== "GC" && !owned.has(uuid)) add(resolve(uuid));
+  const first = (card, pick, keep = () => true) =>
+    [...(card.querySelectorAll?.(pick) ?? [])].find(button => keep(button) && pressable(button)) ?? null;
+  const authorId = message => message.author?.id ?? message.author;
+  const fighting = !!globalThis.game?.combat?.started;
+  const steps = [];
+  for (const [uuid, actor] of owned) {
+    let step = null;
+    const onCard = (kind, button, message) => ({
+      kind,
+      button,
+      messageId: message.id,
+      label: button.textContent.trim()
+    });
+    for (const { card, message, check } of facts) {
+      const owes =
+        (check.coverFire && !check.coverFire.saveResolved && check.coverFire.targetUuid === uuid) ||
+        (check.actorUuid === uuid &&
+          ((!!check.damageSave && !check.resolved && !check.superseded) ||
+            (!!check.pendingSave && !check.pendingSave.rolled)));
+      const button = owes ? first(card, selector) : null;
+      if (button) {
+        step = onCard("save", button, message);
+        break;
+      }
+    }
+    // A save not yet rolled has no card: it waits on the agent's own sheet.
+    if (!step)
+      try {
+        const record = pendingDamageSave(actor, undefined, { allowSettling: true });
+        const card = record ? currentDamageSaveMessage(actor, record, globalThis.game?.messages ?? []) : null;
+        if (record && !card)
+          step = { kind: "sheetSave", button: null, messageId: null, label: loc`Roll the save waiting on the sheet` };
+        else if (card?.flags?.spycraft2?.resolved === true && !card.blind)
+          step = { kind: "sheetSettle", button: null, messageId: card.id, label: loc`Apply the finished save` };
+      } catch {
+        // A save whose card cannot be read needs a look by hand: it is no step for the key.
+      }
+    if (!step)
+      for (const { card, message, check } of facts) {
+        if (check.attackContext?.targetActorUuid !== uuid || !thisRound(card) || defenseDone(message.id)) continue;
+        const button = first(card, 'button.sc2-primary-action[data-roll-control="targetCheckDefense"]');
+        if (button) {
+          step = onCard("defense", button, message);
+          break;
+        }
+      }
+    if (!step)
+      for (const { card, message } of facts) {
+        if (!sinceFightEnded(card)) continue;
+        const button = first(
+          card,
+          'button[data-roll-control="answerCheckRequest"]',
+          candidate => candidate.dataset?.actorUuid === uuid
+        );
+        if (button) {
+          step = onCard("request", button, message);
+          break;
+        }
+      }
+    if (!step) {
+      // The agent's own newest card only, as for a single agent: an older card's step is not dug up.
+      const own = facts.find(
+        ({ message, check }) =>
+          check.actorUuid === uuid && authorId(message) === user.id && !RECEIPT_FLAGS.some(key => check[key])
+      );
+      const live = own && (fighting ? thisRound(own.card) : sinceFightEnded(own.card));
+      const button = live ? first(own.card, selector) : null;
+      if (button) step = onCard("card", button, own.message);
+    }
+    if (step) steps.push({ actor, actorUuid: uuid, ...step });
+  }
+  return steps;
+}
+
+/** Take one agent's step: press its card's button, or open the save waiting on its sheet. */
+function takeAgentStep(step) {
+  const name = step.actor.name;
+  if (step.kind === "sheetSave") {
+    ui.notifications.info(loc`Opening the save waiting on ${name}'s sheet.`);
+    return Promise.resolve(rollPendingDamageSave(step.actor)).catch(error => ui.notifications.warn(error.message));
+  }
+  if (step.kind === "sheetSettle") {
+    ui.notifications.info(loc`Applying the finished save on ${name}'s sheet.`);
+    return Promise.resolve(settlePendingDamageSave(step.actor)).catch(error => ui.notifications.warn(error.message));
+  }
+  ui.notifications.info(loc`Pressed “${step.label}” for ${name}.`);
+  showPressed(step.button);
+  clickShortcut(step.button);
+  return null;
+}
+
+/**
+ * Choose action: which agent's waiting step the key takes. The step is looked up again once chosen, against the
+ * cards, the agent and its ownership as they stand then, and nothing else is pressed in its place.
+ */
+export async function chooseAgentStep(selector, steps, { find = agentSteps, take = takeAgentStep } = {}) {
+  const preferred = pickPreferredAgent(steps.map(step => step.actor));
+  const key = await chooseAgentRow({
+    title: loc`Choose action`,
+    hint: loc`More than one of your agents has a step waiting. Choose which to take.`,
+    rows: steps.map(step => ({ key: step.actorUuid, name: step.actor.name, img: step.actor.img, detail: step.label })),
+    preferredKey: preferred?.uuid ?? ""
+  });
+  if (!key) return null;
+  const chosen = steps.find(step => step.actorUuid === key);
+  const fresh = find(selector).find(
+    step => step.actorUuid === key && step.kind === chosen?.kind && step.messageId === chosen?.messageId
+  );
+  if (!chosen || !fresh || fresh.actor?.isOwner !== true) {
+    ui.notifications.warn(
+      loc`That step is no longer waiting for ${chosen?.actor?.name ?? loc`that agent`}. Nothing was pressed.`
+    );
+    return null;
+  }
+  await take(fresh);
+  return fresh;
+}
 
 /**
  * Press the next step on the newest card about this combatant: its actor posted it, or the card is about its token.
@@ -1139,6 +1324,81 @@ let activeAgentChooser = null;
 let chooserOpening = false;
 
 /**
+ * The single-instance, keyboard-accessible list both agent choosers use: one button per agent, the preferred one
+ * focused, Enter to confirm, Escape to cancel with the focus put back. A second call while one is open brings that
+ * one forward and answers `undefined`.
+ * @param {{title: string, hint: string, rows: {key: string, name: string, img?: string, detail?: string}[],
+ *          preferredKey?: string, validate?: (key: string) => boolean}} options
+ * @returns {Promise<string|null|undefined>} the chosen row's key, or null when nothing was chosen
+ */
+async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate = () => true }) {
+  if (activeAgentChooser || chooserOpening) {
+    activeAgentChooser?.bringToFront?.();
+    const el = activeAgentChooser?.element;
+    (el?.querySelector?.("[data-sc2-preferred]") ?? el?.querySelector?.(".sc2-agent-choice"))?.focus?.();
+    return undefined;
+  }
+  chooserOpening = true;
+  const priorFocus = globalThis.document?.activeElement;
+  let chosen = null;
+  const list = rows
+    .map(row => {
+      const portrait = row.img
+        ? `<img class="sc2-agent-choice-img" src="${escHtml(row.img)}" alt="" width="32" height="32" />`
+        : "";
+      const detail = row.detail ? `<span class="sc2-agent-choice-detail">${escHtml(row.detail)}</span>` : "";
+      return `<li>
+        <button type="button" class="sc2-action sc2-agent-choice"${row.key === preferredKey ? ' data-sc2-preferred="true"' : ""} data-actor-key="${escHtml(row.key)}">
+          ${portrait}
+          <span class="sc2-agent-choice-name">${escHtml(row.name)}</span>
+          ${detail}
+        </button>
+      </li>`;
+    })
+    .join("");
+  const content = `<div class="sc2-agent-chooser">
+    <p class="sc2-agent-chooser-hint">${escHtml(hint)}</p>
+    <ul class="sc2-agent-chooser-list">
+      ${list}
+    </ul>
+  </div>`;
+  try {
+    await systemDialog.wait({
+      window: { title },
+      position: { width: 420 },
+      content,
+      rejectClose: false,
+      buttons: [{ action: "cancel", label: loc`Cancel` }],
+      render: (_event, dialog) => {
+        activeAgentChooser = dialog;
+        const root = dialog?.element;
+        const choices = [...(root?.querySelectorAll?.(".sc2-agent-choice") ?? [])];
+        (root?.querySelector?.("[data-sc2-preferred]") ?? choices[0])?.focus?.();
+        choices.forEach((button, index) => {
+          button.addEventListener("click", () => {
+            const key = button.dataset.actorKey;
+            if (validate(key)) chosen = key;
+            dialog?.close?.();
+          });
+          // The arrow keys walk the list, as Tab does.
+          button.addEventListener("keydown", event => {
+            const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+            if (!step) return;
+            event.preventDefault();
+            choices[(index + step + choices.length) % choices.length]?.focus?.();
+          });
+        });
+      }
+    });
+  } finally {
+    activeAgentChooser = null;
+    chooserOpening = false;
+  }
+  if (chosen === null && priorFocus && priorFocus.isConnected !== false) priorFocus.focus?.();
+  return chosen;
+}
+
+/**
  * Single-instance, keyboard-accessible chooser when a player owns 2+ agents without an assigned character
  * (docs/design/player-experience.md §3.1). Never overwrites `game.user.character`.
  */
@@ -1154,83 +1414,29 @@ export async function openAgentChooser({
     opener(owned[0]);
     return owned[0];
   }
-  if (activeAgentChooser || chooserOpening) {
-    activeAgentChooser?.bringToFront?.();
-    const el = activeAgentChooser?.element;
-    (el?.querySelector?.("[data-sc2-preferred]") ?? el?.querySelector?.(".sc2-agent-choice"))?.focus?.();
-    return null;
-  }
-  chooserOpening = true;
-
-  const priorFocus = globalThis.document?.activeElement;
+  const keyOf = actor => actor.uuid ?? actor.id ?? "";
   const preferred = pickPreferredAgent(owned, { combat, controlledTokens });
-  const preferredId = preferred?.uuid ?? preferred?.id ?? "";
-  let chosenActor = null;
-
-  const rows = owned
-    .map(actor => {
-      const id = actor.uuid ?? actor.id ?? "";
-      const isPref = id === preferredId;
-      const portrait = actor.img
-        ? `<img class="sc2-agent-choice-img" src="${escHtml(actor.img)}" alt="" width="32" height="32" />`
-        : "";
-      return `<li>
-        <button type="button" class="sc2-action sc2-agent-choice"${isPref ? ' data-sc2-preferred="true"' : ""} data-actor-key="${escHtml(id)}">
-          ${portrait}
-          <span class="sc2-agent-choice-name">${escHtml(actor.name)}</span>
-        </button>
-      </li>`;
-    })
-    .join("");
-
-  const content = `<div class="sc2-agent-chooser">
-    <p class="sc2-agent-chooser-hint">${escHtml(loc`Choose which agent sheet to open.`)}</p>
-    <ul class="sc2-agent-chooser-list">
-      ${rows}
-    </ul>
-  </div>`;
-
-  try {
-    await systemDialog.wait({
-      window: { title: loc`Choose agent` },
-      position: { width: 420 },
-      content,
-      rejectClose: false,
-      buttons: [{ action: "cancel", label: loc`Cancel` }],
-      render: (_event, dialog) => {
-        activeAgentChooser = dialog;
-        const root = dialog?.element;
-        const preferredBtn =
-          root?.querySelector?.("[data-sc2-preferred]") ?? root?.querySelector?.(".sc2-agent-choice");
-        preferredBtn?.focus?.();
-        root?.querySelectorAll?.(".sc2-agent-choice").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const key = btn.dataset.actorKey;
-            const liveActors = globalThis.game?.actors ? [...globalThis.game.actors] : null;
-            const live = liveActors
-              ? liveActors.find(a => (a.uuid ?? a.id) === key)
-              : owned.find(a => (a.uuid ?? a.id) === key);
-            if (!live || live.isOwner !== true) {
-              globalThis.ui?.notifications?.warn?.(loc`You no longer own that agent.`);
-              dialog?.close?.();
-              return;
-            }
-            chosenActor = live;
-            dialog?.close?.();
-          });
-        });
-      }
-    });
-  } finally {
-    activeAgentChooser = null;
-    chooserOpening = false;
-  }
-
-  if (chosenActor && chosenActor.isOwner === true) {
+  // The agent as it stands when chosen: one deleted or handed to someone else meanwhile is not opened.
+  const live = key => {
+    const current = globalThis.game?.actors ? [...globalThis.game.actors] : owned;
+    return current.find(actor => keyOf(actor) === key) ?? null;
+  };
+  const key = await chooseAgentRow({
+    title: loc`Choose agent`,
+    hint: loc`Choose which agent sheet to open.`,
+    rows: owned.map(actor => ({ key: keyOf(actor), name: actor.name, img: actor.img })),
+    preferredKey: preferred ? keyOf(preferred) : "",
+    validate: chosen => {
+      if (live(chosen)?.isOwner === true) return true;
+      globalThis.ui?.notifications?.warn?.(loc`You no longer own that agent.`);
+      return false;
+    }
+  });
+  const chosenActor = key ? live(key) : null;
+  if (chosenActor?.isOwner === true) {
     opener(chosenActor);
     return chosenActor;
   }
-  if (priorFocus && priorFocus.isConnected !== false) priorFocus.focus?.();
   return null;
 }
 

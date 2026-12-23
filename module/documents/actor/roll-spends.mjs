@@ -5,6 +5,8 @@ import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } fro
 import { checkFlavor } from "../../rules/outcomes.mjs";
 import { usedElsewhere } from "../../rules/narration.mjs";
 
+import { actionDicePaymentRefund } from "../../rules/bonus-pools.mjs";
+import { buildExceptionCommitPatch } from "../../exceptions.mjs";
 import { Refusal } from "../../error-notices.mjs";
 import { loc } from "../../i18n.mjs";
 
@@ -124,16 +126,81 @@ export function canVoidSpend(check, entry, rows = []) {
   );
 }
 
-export async function voidCardSpend(message, actorUuid, id) {
-  if (!game.user?.isGM) throw new Refusal(loc`Review the current roll before undoing this spend.`);
+/** Whether a user owns an actor: asked of the user named, so the GC's client can check a player's claim. */
+const ownedBy = (actor, user) =>
+  !!actor &&
+  !!user &&
+  (user.isGM === true ||
+    (typeof actor.testUserPermission === "function"
+      ? actor.testUserPermission(user, "OWNER") === true
+      : actor.isOwner === true));
+const periodOf = (actor, key) => String(actor?.usagePeriods?.[key] ?? "initial");
+/** The wording for a roll its owner can no longer change. */
+const closedToOwner = () => loc`This roll is closed: only the GC can undo a spend on it now.`;
+/** Refused when the user neither wrote the card nor owns its roller: the GC's client has to make the change. */
+export const waitsForGC = () => loc`Undo on another user's roll waits for a connected GC.`;
+
+/**
+ * Why this user may not undo this spend as the one who made it, or null when they may
+ * (docs/design/player-experience.md §6.2). The roll must still be open in every way the GC's own undo asks for, in
+ * the session and story scene it was made in, and the user must own every character whose dice the spend took.
+ */
+export function ownerVoidRefusal(message, actorUuid, id, user = globalThis.game?.user) {
+  const check = message?.flags?.spycraft2;
+  if (!check?.actorUuid || message.blind) return closedToOwner();
+  const rows = cardEntries(message);
+  const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
+  if (!selected || !canVoidSpend(check, selected.entry, rows) || usedElsewhere(message)) return closedToOwner();
+  const group = rows.filter(({ entry }) => entry.state === "spent" && entry.group === selected.entry.group);
+  if (!group.length || !group.every(({ actor }) => ownedBy(actor, user)))
+    return loc`Only the player who spent these dice, or the GC, can undo this spend.`;
+  if (group.some(({ actor, entry }) => entry.session !== periodOf(actor, "session")))
+    return loc`This spend is from an earlier session: only the GC can undo it now.`;
+  const scene = periodOf(selected.actor, "scene");
+  if (check.storySceneId !== scene || group.some(({ entry }) => entry.storySceneId !== scene))
+    return loc`The story scene has moved on: only the GC can undo this spend now.`;
+  return null;
+}
+
+/** Whether this client can make the change itself: it wrote the card and owns the character that rolled. */
+export const ownerVoidsHere = (message, user = globalThis.game?.user) =>
+  user?.isGM === true ||
+  (message?.isAuthor === true && globalThis.fromUuidSync?.(message.flags?.spycraft2?.actorUuid)?.isOwner === true);
+
+/** Note an owner's undo in the character's rule-override log, when the GC keeps that log for action dice (§9). */
+async function logOwnerUndo(actor, user, { label, before, after }) {
+  try {
+    const patch = buildExceptionCommitPatch(actor, [{ category: "dice", label, before, after, reason: "" }], { user });
+    if (Object.keys(patch).length) await actor.update(patch);
+  } catch (error) {
+    console.warn("Field Agent's Handbook | An undone spend was not noted in the rule-override log.", error);
+  }
+}
+
+/**
+ * Undo a spend on a roll card. The GC may undo any spend that is still open. A player may undo their own, while the
+ * roll is open in the same session and story scene (`owner` is that player: on the GC's client, the one who asked).
+ */
+export async function voidCardSpend(message, actorUuid, id, { owner = null } = {}) {
+  const asOwner = owner ?? (game.user?.isGM ? null : game.user);
+  if (asOwner) {
+    const refusal = ownerVoidRefusal(message, actorUuid, id, asOwner);
+    if (refusal) throw new Refusal(refusal);
+    // Refused before any die is returned: a change this client cannot finish is never begun.
+    if (!ownerVoidsHere(message)) throw new Refusal(waitsForGC());
+  }
   return spendOnCard(message, () =>
     withRollCard(fromUuidSync(message.flags.spycraft2.actorUuid), message, async () => {
       requireSettledPeriod();
       const check = message.flags.spycraft2;
       const rows = cardEntries(message);
       const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
-      if (!game.user?.isGM || !selected || !canVoidSpend(check, selected.entry, rows) || usedElsewhere(message))
+      if (!selected || !canVoidSpend(check, selected.entry, rows) || usedElsewhere(message))
         throw new Refusal(loc`Review the current roll before undoing this spend.`);
+      // Checked again on the card and characters as they stand now, inside the card's own turn.
+      const stale = asOwner ? ownerVoidRefusal(message, actorUuid, id, asOwner) : null;
+      if (stale) throw new Refusal(stale);
+      const diceBefore = selected.actor.system.actionDice?.value ?? 0;
       const group = rows.filter(({ entry }) => entry.state === "spent" && entry.group === selected.entry.group);
       const patches = group.map(({ actor, entry }) => {
         if (!actor.isOwner || entry.session !== String(actor.usagePeriods?.session ?? "initial"))
@@ -211,9 +278,82 @@ export async function voidCardSpend(message, actorUuid, id) {
         throw error;
       }
       await rememberDamageBoost(fromUuidSync(check.actorUuid), message, next);
+      if (asOwner)
+        await logOwnerUndo(selected.actor, asOwner, {
+          label: loc`Undid an action-die spend on an open roll`,
+          before: diceBefore,
+          after: selected.actor.system.actionDice?.value ?? 0
+        });
       return next;
     })
   );
+}
+
+/* -------------------------------------------- */
+/*  A die rolled by itself                       */
+/* -------------------------------------------- */
+
+/**
+ * Why this user may not undo a separately rolled action die, or null when they may. Only a single die from the
+ * character's ordinary dice comes back this way: one paid from a bonus grant or with a surcharge has more than one
+ * balance to restore, which is the GC's to review.
+ */
+export function actionDieVoidRefusal(message, user = globalThis.game?.user) {
+  const check = message?.flags?.spycraft2;
+  if (check?.checkKind !== "actionDie" || !check.actorUuid) return loc`This is not a separately rolled action die.`;
+  if (check.voided) return loc`This action die was already undone.`;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  if (!actor) return loc`The character who rolled this die is no longer available.`;
+  if (!ownedBy(actor, user)) return loc`Only the player who spent this die, or the GC, can undo it.`;
+  const funding = check.funding ?? {};
+  if (funding.bonusPoolId || funding.surcharge || (funding.count ?? 1) !== 1)
+    return loc`This die was paid from a bonus grant or with a surcharge: ask the GC to return it.`;
+  if (usedElsewhere(message)) return loc`This roll is closed: only the GC can undo it now.`;
+  if (user?.isGM) return null;
+  if (check.rollSession !== periodOf(actor, "session"))
+    return loc`This die is from an earlier session: only the GC can undo it now.`;
+  if (check.storySceneId !== periodOf(actor, "scene"))
+    return loc`The story scene has moved on: only the GC can undo this die now.`;
+  return null;
+}
+
+/** Take back a die rolled by itself: the card is marked undone, then the die returns to the character. */
+export async function voidActionDieRoll(message, { owner = null } = {}) {
+  const asOwner = owner ?? (game.user?.isGM ? null : game.user);
+  const refusal = actionDieVoidRefusal(message, asOwner ?? game.user);
+  if (refusal) throw new Refusal(refusal);
+  if (asOwner && !ownerVoidsHere(message)) throw new Refusal(waitsForGC());
+  return spendOnCard(message, async () => {
+    requireSettledPeriod();
+    const stale = actionDieVoidRefusal(message, asOwner ?? game.user);
+    if (stale) throw new Refusal(stale);
+    const actor = fromUuidSync(message.flags.spycraft2.actorUuid),
+      before = actor.system.actionDice?.value ?? 0,
+      flavor = message.flavor ?? "";
+    const refund = actionDicePaymentRefund(actor.actionDiceFundingSystem ?? actor.system, {
+      count: 1,
+      bonusPoolId: "",
+      paymentPath: "system.actionDice.value"
+    });
+    // The card first: once it says undone, a second press finds nothing to return.
+    await message.update({
+      "flags.spycraft2.voided": { userId: (asOwner ?? game.user).id, at: Date.now() },
+      flavor: `${flavor} — ${loc`undone, die returned`}`
+    });
+    try {
+      await actor.update(refund);
+    } catch (error) {
+      await message.update({ "flags.spycraft2.voided": null, flavor }).catch(() => null);
+      throw error;
+    }
+    if (asOwner)
+      await logOwnerUndo(actor, asOwner, {
+        label: loc`Undid a separately rolled action die`,
+        before,
+        after: actor.system.actionDice?.value ?? before + 1
+      });
+    return true;
+  });
 }
 
 export function reconcileRoll(message) {

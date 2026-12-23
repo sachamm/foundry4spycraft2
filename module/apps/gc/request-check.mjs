@@ -10,6 +10,9 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
 import { teamActors } from "./state.mjs";
+import { announce } from "../../announcements.mjs";
+import { noteAnnouncedCard, shortcutLabel } from "../keybindings.mjs";
+import { skipDialog } from "../remembered-choices.mjs";
 
 const skills = () =>
   Object.values(globalThis.CONFIG?.SPYCRAFT?.skills ?? {}).sort((a, b) => a.name.localeCompare(b.name));
@@ -132,6 +135,8 @@ export async function requestSkillCheck() {
     flags: {
       spycraft2: {
         checkRequest: {
+          // The request's own id: each answering roll names it, and the card reads who has rolled from those rolls.
+          id: foundry.utils.randomID(),
           skill: skill.key,
           skillName: skill.name,
           actorUuids: rollers.map(roller => roller.uuid),
@@ -142,27 +147,177 @@ export async function requestSkillCheck() {
   });
 }
 
-/** The roll buttons under a request card (the `renderChatMessageHTML` hook). */
+/* -------------------------------------------- */
+/*  Answering a request                          */
+/* -------------------------------------------- */
+
+/** How long a request that nobody rolled stays on the Play tab: the rest of the hour, as a waiting Defense does. */
+export const REQUEST_WINDOW_MS = 60 * 60 * 1000;
+
+export const requestOf = message => message?.flags?.spycraft2?.checkRequest ?? null;
+
+/**
+ * Who has rolled for a request, read from the roll cards that name it. The GC wrote the request card, so a player's
+ * client never changes it: the roll's own card carries the request's id and its agent, with or without a GC
+ * connected (docs/design/player-experience.md §6.3).
+ * @returns {Map<string, object>} the roll card by the agent's uuid
+ */
+export function requestRolls(message, messages = globalThis.game?.messages ?? []) {
+  const request = requestOf(message),
+    rolled = new Map();
+  if (!request?.id) return rolled;
+  const asked = new Set(request.actorUuids ?? []);
+  for (const other of messages) {
+    const check = other?.flags?.spycraft2;
+    if (check?.checkRequestId !== request.id || !asked.has(check.actorUuid)) continue;
+    if (!rolled.has(check.actorUuid)) rolled.set(check.actorUuid, other);
+  }
+  return rolled;
+}
+
+/**
+ * Each requested agent's place on the card: rolled, still asked, or released because a team check has its one roll.
+ * @returns {{uuid: string, actor: object|null, name: string, rolled: boolean, open: boolean}[]}
+ */
+export function requestStatus(
+  message,
+  { messages = globalThis.game?.messages ?? [], actorFor = uuid => globalThis.fromUuidSync?.(uuid) } = {}
+) {
+  const request = requestOf(message);
+  if (!request) return [];
+  const rolls = requestRolls(message, messages),
+    teamDone = !!request.team && rolls.size > 0;
+  return (request.actorUuids ?? []).map(uuid => {
+    let actor;
+    try {
+      actor = actorFor(uuid) ?? null;
+    } catch {
+      actor = null;
+    }
+    const rolled = rolls.has(uuid);
+    return {
+      uuid,
+      actor,
+      name: actor ? characterName(actor) : (rolls.get(uuid)?.speaker?.alias ?? ""),
+      rolled,
+      open: !rolled && !teamDone
+    };
+  });
+}
+
+/** The line that replaces an agent's roll button once that agent has rolled. */
+export const rolledLine = name => loc`✓ Rolled by ${name} — GC reads the result against the DC`;
+
+/** Rolls opened from a request and not yet posted or closed, so a second press does not open a second dialog. */
+const answering = new Set();
+
+/** Open the requested roll for one agent. Shift (or the player's swapped setting) rolls it straight away. */
+export async function answerCheckRequest(message, actor, event = null) {
+  const request = requestOf(message);
+  const row = request ? requestStatus(message).find(entry => entry.uuid === actor?.uuid) : null;
+  if (!row || actor?.type !== "agent" || actor.isOwner !== true)
+    return refuse(loc`That check request no longer waits for this agent.`);
+  if (row.rolled) return refuse(loc`${characterName(actor)} has already rolled this check.`);
+  if (!row.open) return refuse(loc`The team's roll for this check is already made.`);
+  const key = `${request.id ?? message.id}:${actor.uuid}`;
+  if (answering.has(key)) {
+    ui.notifications.info(loc`The roll for this check is already open for ${characterName(actor)}.`);
+    return null;
+  }
+  answering.add(key);
+  try {
+    return await actor.rollSkill(request.skill, null, {
+      ...(skipDialog(event) ? { quick: true } : {}),
+      ...(request.id ? { checkRequestId: request.id } : {})
+    });
+  } finally {
+    answering.delete(key);
+  }
+}
+
+/**
+ * Checks the GC asked this agent for and it has not rolled, newest first, for the sheet's standing line on Play.
+ * @returns {{messageId: string, skillName: string, label: string, run: Function}[]}
+ */
+export function waitingCheckRequests(
+  actor,
+  { user = globalThis.game?.user, messages = globalThis.game?.messages, now = Date.now() } = {}
+) {
+  if (!actor?.uuid || actor.type !== "agent" || !actor.isOwner || user?.isGM) return [];
+  const all = [...(messages ?? [])],
+    waiting = [];
+  for (const message of [...all].reverse()) {
+    const request = requestOf(message);
+    // A card from before requests carried an id cannot tell when it has been rolled: it stays a chat button only.
+    if (!request?.id || !(request.actorUuids ?? []).includes(actor.uuid)) continue;
+    if ((Number(message.timestamp) || now) < now - REQUEST_WINDOW_MS) break;
+    if (message.visible === false) continue;
+    const row = requestStatus(message, { messages: all, actorFor: uuid => (uuid === actor.uuid ? actor : null) }).find(
+      entry => entry.uuid === actor.uuid
+    );
+    if (!row?.open) continue;
+    waiting.push({
+      messageId: message.id,
+      skillName: request.skillName,
+      label: loc`Roll ${request.skillName}`,
+      run: event => answerCheckRequest(message, actor, event)
+    });
+  }
+  return waiting;
+}
+
+/** The notice an owning player gets when a request arrives, or null when none of the agents asked is theirs. */
+export function requestNotice(message, { user = globalThis.game?.user, actorFor, key = "" } = {}) {
+  const request = requestOf(message);
+  if (!request || !user || user.isGM) return null;
+  const mine = requestButtons(request, actorFor ?? (uuid => globalThis.fromUuidSync?.(uuid)));
+  if (!mine.length) return null;
+  const who = mine.map(({ actor }) => characterName(actor)).join(", ");
+  return key
+    ? loc`The GC asks ${who} for a ${request.skillName} check. Press ${key}, or roll it from the card in Chat or the Play tab.`
+    : loc`The GC asks ${who} for a ${request.skillName} check. Roll it from the card in Chat or the Play tab.`;
+}
+
+/** The roll buttons and rolled lines under a request card (the `renderChatMessageHTML` hook). */
 export function renderCheckRequest(message, html) {
-  const request = message.flags?.spycraft2?.checkRequest;
+  const request = requestOf(message);
   if (!request) return;
   const root = html instanceof HTMLElement ? html : html?.[0];
   const content = root?.querySelector(".message-content");
-  if (!content || content.querySelector("[data-spycraft2-check-request]")) return;
-  const buttons = requestButtons(request, uuid => globalThis.fromUuidSync?.(uuid));
-  if (!buttons.length) return;
+  if (!content) return;
+  content.querySelector("[data-spycraft2-check-request]")?.remove();
+  const rows = requestStatus(message);
   const holder = document.createElement("div");
-  holder.className = "spycraft2 chat-note";
+  holder.className = "spycraft2 chat-note sc2-check-request";
   holder.dataset.spycraft2CheckRequest = "";
-  for (const { actor, label } of buttons) {
+  const gm = globalThis.game?.user?.isGM === true;
+  let lead = true;
+  for (const { uuid, actor, name, rolled, open } of rows) {
+    if (rolled) {
+      const line = document.createElement("p");
+      line.className = "sc2-request-rolled";
+      line.textContent = rolledLine(name || loc`an agent`);
+      holder.append(line);
+      continue;
+    }
+    if (!open || actor?.isOwner !== true || actor.type !== "agent") continue;
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label;
+    button.textContent = loc`Roll ${request.skillName}: ${characterName(actor)}`;
+    button.dataset.checkRequestId = request.id ?? "";
+    button.dataset.actorUuid = uuid;
+    // A player's own button is the card's next step, which the shortcut presses; the GC's key never rolls for an
+    // agent, so the GC's copy is an ordinary button.
+    if (!gm) {
+      button.dataset.rollControl = "answerCheckRequest";
+      button.className = lead ? "sc2-primary-action" : "sc2-action";
+      lead = false;
+    }
     button.addEventListener("click", async event => {
       event.preventDefault();
       button.disabled = true;
       try {
-        await actor.rollSkill(request.skill);
+        await answerCheckRequest(message, actor, event);
       } catch (error) {
         refuse(error.message);
       } finally {
@@ -171,9 +326,51 @@ export function renderCheckRequest(message, html) {
     });
     holder.append(button);
   }
-  content.append(holder);
+  if (holder.childElementCount) content.append(holder);
+}
+
+/** Draw a card again where it is shown, without writing to it. */
+function redrawCard(message) {
+  for (const log of [globalThis.ui?.chat, globalThis.ui?.chat?.popout])
+    Promise.resolve(log?.updateMessage?.(message)).catch(() => null);
+}
+
+/** Redraw the open sheets of the agents a request names, so the standing line on Play follows the cards. */
+function redrawSheets(request) {
+  for (const uuid of request?.actorUuids ?? []) {
+    try {
+      const sheet = globalThis.fromUuidSync?.(uuid)?.sheet;
+      if (sheet?.rendered) sheet.render();
+    } catch {
+      // An agent that is gone has no sheet to redraw.
+    }
+  }
 }
 
 export function installCheckRequests() {
   Hooks.on("renderChatMessageHTML", renderCheckRequest);
+  // A request that arrives is said aloud to the players it asks, and its card is the one the shortcut presses.
+  Hooks.on("createChatMessage", message => {
+    const request = requestOf(message);
+    if (!request) return;
+    const text = requestNotice(message, { key: shortcutLabel("cardPrimary") });
+    if (text) {
+      noteAnnouncedCard(message.id);
+      ui.notifications.info(text);
+      announce(text);
+    }
+  });
+  // A roll that answers a request, or one taken back, changes what the request card and the Play tab show.
+  const follow = message => {
+    const request = requestOf(message);
+    if (request) return redrawSheets(request);
+    const id = message?.flags?.spycraft2?.checkRequestId;
+    if (!id) return;
+    const card = [...(globalThis.game?.messages ?? [])].find(other => requestOf(other)?.id === id);
+    if (!card) return;
+    redrawCard(card);
+    redrawSheets(requestOf(card));
+  };
+  Hooks.on("createChatMessage", follow);
+  Hooks.on("deleteChatMessage", follow);
 }
