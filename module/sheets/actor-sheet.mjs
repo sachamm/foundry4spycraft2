@@ -90,6 +90,7 @@ import { formatRange } from "../rules/outcome-labels.mjs";
 import { originRuleName, ruleItem, sameEntry } from "../rules/rule-name.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
 import { KeepPlace } from "./keep-place.mjs";
+import { removeSheetItem } from "./remove-item.mjs";
 import { installResolutionGuide } from "../apps/resolution-guide.mjs";
 import { vehicleClass } from "../rules/vehicles.mjs";
 import {
@@ -662,20 +663,6 @@ function aimUnavailable(actor, combat, cost = "half") {
 
 /** Lapsed readied actions whose player has been told at the Attack button, by fight, character and round. */
 const lapseTold = new Set();
-
-/** Keep Foundry's deletion callback and document guards, with explicit action names on the sheet's question. */
-function removeSheetItem(item) {
-  if (!item) return null;
-  const weapon = item.type === "weapon";
-  return item.deleteDialog({
-    classes: ["spycraft2", "sc2-dialog"],
-    window: { title: loc`Remove ${item.name}` },
-    content: `<p>${foundry.utils.escapeHTML(loc`Remove ${item.name} from this character?`)}</p>`,
-    yes: { label: weapon ? loc`Remove weapon` : loc`Remove item`, default: false },
-    no: { label: weapon ? loc`Keep weapon` : loc`Keep item`, default: true },
-    rejectClose: false
-  });
-}
 
 /** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
 function settledCue(actor, meters) {
