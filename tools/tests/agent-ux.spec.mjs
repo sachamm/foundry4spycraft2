@@ -710,6 +710,7 @@ const inline = source =>
     .replace(/^import \{ (?:countNoun, )?loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/references.mjs"', JSON.stringify(uiModuleUrl("module/rules/references.mjs")))
+    .replace('"../rules/dice-shortfall.mjs"', JSON.stringify(uiModuleUrl("module/rules/dice-shortfall.mjs")))
     .replace('"./agent-layout.mjs"', JSON.stringify(uiModuleUrl("module/sheets/agent-layout.mjs")))
     .replace('"../apps/disclosure-memory.mjs"', JSON.stringify(uiModuleUrl("module/apps/disclosure-memory.mjs")))
     .replace('"../apps/tool-search.mjs"', JSON.stringify(uiModuleUrl("module/apps/tool-search.mjs")))
