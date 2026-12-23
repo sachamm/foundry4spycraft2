@@ -96,6 +96,16 @@ export function combatantName(combatant) {
   return numberedName(combatant?.name ?? "", combatant?.token ?? combatant);
 }
 
+/**
+ * A combatant's name for this user, or "" when the GC keeps that combatant hidden from them. A player's sheet and
+ * notices then say nothing of it, as the Combat tab does not list it.
+ */
+export function shownCombatantName(combatant, user = globalThis.game?.user) {
+  if (!combatant) return "";
+  if (user?.isGM !== true && combatant.hidden === true && combatant.isOwner !== true) return "";
+  return combatantName(combatant);
+}
+
 /** The updates that write each shared-name token's number onto it, for the tokens that do not hold it yet. */
 export function tokenNumberUpdates(token, { newestId = token.id } = {}) {
   const same = sameName(token);

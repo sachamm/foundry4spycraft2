@@ -30,7 +30,7 @@ import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
-import { combatantName, numberedName } from "../apps/token-labels.mjs";
+import { numberedName, shownCombatantName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
 import { proficiencyTotals } from "../rules/training.mjs";
@@ -2948,6 +2948,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ? participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)
       : null;
     const readyNow = triggeredReadied(ownRow, participatingCombat);
+    // A combatant the GC keeps hidden from this user is not named: the strip then reads as it does between turns.
+    const actingName = shownCombatantName(acting);
     context.turnHeading = context.turnUnable
       ? loc`Unable to act`
       : readyNow
@@ -2956,8 +2958,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           ? loc`Turn used up`
           : context.ownTurn
             ? loc`Your turn`
-            : acting
-              ? loc`Now acting: ${combatantName(acting)}`
+            : actingName
+              ? loc`Now acting: ${actingName}`
               : loc`Actions`;
     // A readied action is said on the strip: waiting for its trigger, due now, or used.
     const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
