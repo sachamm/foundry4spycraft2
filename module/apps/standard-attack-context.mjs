@@ -246,7 +246,7 @@ export function quickRangedAimInput(input = {}) {
 
 export function cheapShotTrickContent(actor) {
   const esc = foundry.utils.escapeHTML,
-    targets = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
+    targets = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid);
   return fieldsMarkup([
     raw(`<details><summary>`),
     raw(loc`Optional Cheap Shot trick`),

@@ -16,7 +16,9 @@ export function feintContent(key, actor) {
       note: loc`Choose ${acting ? (key === "impress" ? loc`Feint Action (Impress/CHA through Fan Service, Vision)` : loc`Feint Action (Sleight of Hand/DEX, Hands-On and Vision)`) : loc`Resist Feint (Notice/WIS, Vision)`} above; both checks add error +1. ${acting ? loc`The ordinary action requires one half action during your Initiative Count.` : loc`This rolls only your opposed response.`} Fencing Basics with a readied one-handed FIN sword, or Flail Basics with a flail, gives +2 gear (no stacking).`
     },
     raw(
-      `<label>${loc`Opposing character`} <select name="feintOpponentUuid"><option value="">${loc`Unrecorded opponent (manual outcomes)`}</option>${attackCharacterTargetChoices()
+      `<label>${loc`Opposing character`} <select name="feintOpponentUuid"><option value="">${loc`Unrecorded opponent (manual outcomes)`}</option>${attackCharacterTargetChoices(
+        { pick: true }
+      )
         .filter(a => a.uuid !== actor?.uuid)
         .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
         .join("")}</select></label>`

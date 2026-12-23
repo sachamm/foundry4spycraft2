@@ -11,7 +11,7 @@ export async function rollCheapShot(actor, options = {}) {
   let input = options;
   if (!Object.hasOwn(input, "cheapShotChoice")) {
     const esc = foundry.utils.escapeHTML,
-      opponents = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
+      opponents = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid);
     input = await formDialog({
       title: loc`Cheap Shot Standard Attack`,
       intro:

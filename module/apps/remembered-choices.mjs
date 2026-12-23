@@ -12,6 +12,7 @@
 import { readSetting } from "../settings.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { measureAttack, mapAvailable } from "./map.mjs";
+import { tokenSeen } from "./sight.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../rules/reach.mjs";
 
@@ -192,10 +193,13 @@ export function skipDialog(event) {
  * Options for an attack rolled without its dialog: the remembered choices for this weapon, plus the targeted token
  * and what the map shows (distance, flanking, adjacency). Anything still missing is asked for by the attack itself.
  */
-/** Whether a quick (Shift-click) attack knows whom it is aimed at: exactly one targeted token, not the attacker. */
+/**
+ * Whether a quick (Shift-click) attack knows whom it is aimed at: exactly one targeted token, not the attacker, and
+ * one this user can still see. A target kept from before it went out of sight opens the dialog instead.
+ */
 export function quickAttackHasTarget(actor, targets = globalThis.game?.user?.targets ?? []) {
   const list = [...targets];
-  return list.length === 1 && !!list[0].actor && list[0].actor.uuid !== actor?.uuid;
+  return list.length === 1 && !!list[0].actor && list[0].actor.uuid !== actor?.uuid && tokenSeen(list[0]);
 }
 
 export function quickAttackOptions(actor, item) {
@@ -203,8 +207,7 @@ export function quickAttackOptions(actor, item) {
   const entered = { attackAction: "standard", ...remembered };
   const targeted = [...(game.user?.targets ?? [])];
   // A character is never its own target: a token targeted by mistake under an open sheet is ignored.
-  if (targeted.length === 1 && targeted[0].actor && targeted[0].actor.uuid !== actor?.uuid)
-    entered.targetActorUuid = targeted[0].actor.uuid;
+  if (quickAttackHasTarget(actor, targeted)) entered.targetActorUuid = targeted[0].actor.uuid;
   if (mapAvailable())
     try {
       // A melee weapon flanks only from within its Reach (p.341).

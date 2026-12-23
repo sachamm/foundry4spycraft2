@@ -26,6 +26,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { tokenSeen } from "./sight.mjs";
 
 const SETTING = "mapMeasure";
 
@@ -154,12 +155,14 @@ export function adjacentBetween(attackerActor, targetActor, { tokenId = null } =
 
 /**
  * What the scene shows about an attack by this character on the targeted token.
+ * A player is told nothing about a token they cannot see now: a target out of sight is not measured, and others out
+ * of sight are left out of the flanking partners, the line of fire and the melee around the two.
  * @returns {object|null} null when it cannot be measured
  */
 export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chosen = null) {
   const attacker = actorToken(actor),
     target = chosen ?? targetedToken();
-  if (!attacker || !target || attacker === target) return null;
+  if (!attacker || !target || attacker === target || !tokenSeen(target)) return null;
   const a = boxOf(attacker),
     t = boxOf(target),
     square = gridFacts().distance;
@@ -169,7 +172,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
   // Flanking partners: tokens on the attacker's side, near enough to the target, standing opposite the attacker.
   const cqb = actor.system?.cqbRange ?? 30;
   const partners = canvas.tokens.placeables.filter(token => {
-    if (token === attacker || token === target || token.document.hidden) return false;
+    if (token === attacker || token === target || token.document.hidden || !tokenSeen(token)) return false;
     if (token.document.disposition !== attacker.document.disposition) return false;
     if (tokenUnable(token)) return false;
     const box = boxOf(token);
@@ -188,7 +191,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         a,
         t,
         canvas.tokens.placeables
-          .filter(token => token !== attacker && token !== target && !token.document.hidden)
+          .filter(token => token !== attacker && token !== target && !token.document.hidden && tokenSeen(token))
           .filter(token => !token.actor?.statuses?.has?.("dead") && !token.actor?.statuses?.has?.("prone"))
           .map(token => ({ id: token.id, name: numberedName(token.name, token.document), box: boxOf(token) }))
       );
@@ -211,6 +214,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
       token =>
         token !== attacker &&
         !token.document.hidden &&
+        tokenSeen(token) &&
         // A friendly and a hostile token are opponents; a neutral one is not.
         token.document.disposition * attacker.document.disposition < 0 &&
         !tokenUnable(token) &&
@@ -221,6 +225,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
       token =>
         token !== target &&
         !token.document.hidden &&
+        tokenSeen(token) &&
         token.document.disposition * target.document.disposition < 0 &&
         !tokenUnable(token) &&
         adjacent(boxOf(token), t)
@@ -278,7 +283,8 @@ export function meleeReach(actor, reachFeet = 5, targetActorUuid = "") {
         : (globalThis.canvas?.tokens?.placeables ?? []).find(token => token.actor?.uuid === targetActorUuid)
       : null,
     target = targetActorUuid ? named : mapTarget;
-  return meleeReachBetween(attacker, target, reachFeet);
+  // A player is not told how far off a token out of their sight stands.
+  return target && !tokenSeen(target) ? null : meleeReachBetween(attacker, target, reachFeet);
 }
 
 /** Measure two explicit tokens without changing the user's selection or targets. */
@@ -413,6 +419,7 @@ export function clearMeasurement(element) {
 /**
  * The opponent an attack in a fight most likely means when none is marked: the only standing combatant of the other
  * side next to this character, the only one standing at all, or, with nobody adjacent, the one clearly nearest.
+ * For a player, only opponents whose tokens they can see now count: nobody out of sight is suggested or measured.
  * @returns {string|null} that character's uuid
  */
 export function soleOpponent(actor, combat = globalThis.game?.combat) {
@@ -427,6 +434,7 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
       !row.defeated &&
       !row.isDefeated &&
       row.hidden !== true &&
+      tokenSeen(row.token) &&
       // Down but not yet marked defeated in the tracker: never suggested, still there for a deliberate pick.
       !["unconscious", "dead"].some(status => row.actor.statuses?.has?.(status)) &&
       Number.isFinite(row.token?.disposition) &&

@@ -3,7 +3,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { diversionOutcome } from "../rules/diversion.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
 import { shiftCount } from "./dueling.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -12,13 +12,15 @@ import { fieldsMarkup, formDialog, raw } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
 
+/** The GC may name anyone; a player the characters they can see on the scene or in the current combat. */
+const opponentChoices = actor => observedAttackTargetChoices(actor, { world: true });
+
 export function diversionContent(key, actor) {
   const fan = key === "impress" && actor?.system?.activeFeatNames?.includes("Fan Service");
   if (!["bluff", "senseMotive"].includes(key) && !fan) return "";
   const acting = key !== "senseMotive",
-    options = attackCharacterTargetChoices()
-      .filter(a => a.uuid !== actor?.uuid)
-      .map(a => [a.uuid, a.name]);
+    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
+    options = opponentChoices(actor).map(a => [a.uuid, a.name]);
   return fieldsMarkup([
     {
       details: acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`,
@@ -28,7 +30,8 @@ export function diversionContent(key, actor) {
           label: acting ? loc`Opponent` : loc`The diverting opponent`,
           blank: loc`Choose`,
           options
-        }
+        },
+        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
       ]
     }
   ]);
@@ -41,8 +44,9 @@ rollPipeline.register({
   read: ({ actor }, input) => {
     const uuid = input.diversionOpponentUuid ?? "";
     if (!uuid) return {};
-    const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor?.uuid);
-    if (!target) throw new Refusal(loc`Choose a currently observed opposing character for the Diversion.`);
+    const target = opponentChoices(actor).find(a => a.uuid === uuid);
+    if (!target)
+      throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Diversion.`);
     return { diversionOpponentUuid: target.uuid, diversionOpponentName: target.name };
   }
 });

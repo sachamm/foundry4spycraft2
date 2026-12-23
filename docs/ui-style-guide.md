@@ -170,6 +170,8 @@ Capitalisation: **Defense**, **Initiative**, **Threat Level**, **Caliber**, **Ca
 
 Character names in notices, dialogs and cards use `characterName`: the token's name and persistent number on the scene, otherwise the actor's name. Pickers may append “not on the scene” as context. Visibility checks still decide whether a name may be shown.
 
+A target or opponent picker offers a player only the characters they can see on the scene on view, or that are in the current combat, by token name: never a token out of their sight or hidden by the GC, and never a hidden combatant, whether or not its sheet can be opened. Nothing is measured to a token out of sight. Where token vision narrows the list, one hint under it says so (“Only characters you can see on the map are listed.”); an empty list is not filled from the rest of the world. Without token vision, or with no scene, only hidden tokens are held back. The GC is offered everyone, the scene's characters first (`scopeToScene` and `observedAttackTargetChoices` in `module/apps/character-target.mjs`, `module/apps/sight.mjs`).
+
 ### 4.3 Words that never reach a player
 
 Internal mechanics vocabulary describes how the code works, not what happened at the table. Do not use these in user-facing strings: _receipt, actual, recorded, settlement, candidate, supported, adjudication, RAW, client, relay, lock, flags, record_ (as a noun for game state), _npm_. Write "this attack", "the damage already applied", "the roll on this card" instead. Developer errors (`Roll contributor … flags must return an object`) go to `console.warn`, never to `lang/en.json`.

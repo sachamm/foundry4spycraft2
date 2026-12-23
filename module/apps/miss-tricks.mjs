@@ -66,7 +66,7 @@ export async function takeMissTrick(actor, options = {}) {
           label: loc`Same opponent`,
           options: [["", loc`Choose opponent`]],
           optionsHtml: raw(
-            attackCharacterTargetChoices()
+            attackCharacterTargetChoices({ pick: true })
               .filter(a => a.uuid !== actor.uuid)
               .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
               .join("")

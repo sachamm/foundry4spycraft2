@@ -1,0 +1,302 @@
+/**
+ * Target and opponent pickers offer a player only what they can see on the scene on view, and measure nothing to a
+ * token out of their sight. The GC is offered everyone. With no scene, or without token vision, only tokens the GC
+ * hid are held back (issue #606).
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+
+globalThis.foundry = { utils: { escapeHTML: s => String(s) }, applications: { api: { DialogV2: {} } } };
+globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
+globalThis.CONFIG = { Canvas: { polygonBackends: { sight: { testCollision: () => false } } } };
+
+const { sightLimited, tokenSeen, sceneSight } = await import("../module/apps/sight.mjs");
+const { attackCharacterTargetChoices, observedAttackTargetChoices, observedAttackTargetContent, scopeToScene } =
+  await import("../module/apps/character-target.mjs");
+const { measureAttack, meleeReach, soleOpponent } = await import("../module/apps/map.mjs");
+const { diversionContent } = await import("../module/apps/diversion.mjs");
+const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+
+/** A character with one token on the scene. `seen` is what the canvas shows this user; `readable` their sheet. */
+function piece(id, column, { seen = true, hidden = false, disposition = -1, readable = false, name = id } = {}) {
+  const actor = {
+    id,
+    uuid: `Actor.${id}`,
+    name: `${name} (sheet)`,
+    type: id === "hero" || id === "ally" ? "agent" : "npc",
+    system: {},
+    statuses: new Set(),
+    isOwner: id === "hero",
+    testUserPermission: () => readable
+  };
+  const document = {
+    id: `t-${id}`,
+    actorId: id,
+    name,
+    x: column * 100,
+    y: 0,
+    width: 1,
+    height: 1,
+    elevation: 0,
+    disposition,
+    hidden,
+    actor
+  };
+  const object = { id: document.id, name, document, actor, visible: seen && !hidden, controlled: id === "hero" };
+  document.object = object;
+  actor.getActiveTokens = () => [object];
+  return { actor, document, object };
+}
+
+/** A scene with these pieces, seen by a player or the GC, with or without token vision. */
+function view(pieces, { gm = false, tokenVision = true, combat = null, targets = [], actors = null } = {}) {
+  const scene = { id: "scene", tokenVision, grid: { distance: 5 }, tokens: pieces.map(p => p.document) };
+  for (const p of pieces) p.document.parent = scene;
+  globalThis.canvas = {
+    ready: true,
+    scene,
+    visibility: { tokenVision },
+    grid: { size: 100, distance: 5, diagonals: 0 },
+    tokens: { placeables: pieces.map(p => p.object) }
+  };
+  globalThis.game = {
+    settings: { get: () => true },
+    user: { isGM: gm, targets: new Set(targets.map(p => p.object)) },
+    actors: actors ?? pieces.map(p => p.actor),
+    combat,
+    combats: combat ? [combat] : []
+  };
+}
+const fight = pieces => ({
+  started: true,
+  turns: pieces.map(p => ({ actor: p.actor, token: p.document, name: p.document.name, hidden: p.document.hidden })),
+  get combatants() {
+    return this.turns;
+  }
+});
+const names = rows => rows.map(row => row.name);
+const uuids = rows => rows.map(row => row.uuid);
+
+const cast = () => ({
+  hero: piece("hero", 0, { disposition: 1, readable: true, name: "Hero" }),
+  ally: piece("ally", 12, { disposition: 1, readable: true, seen: false, name: "Ally" }),
+  guard: piece("guard", 3, { name: "Guard" }),
+  sniper: piece("sniper", 8, { seen: false, name: "Sniper" }),
+  lurker: piece("lurker", 2, { hidden: true, name: "Lurker" })
+});
+
+test("sight limits a player only on a scene with token vision; the GC never", () => {
+  const c = cast(),
+    all = Object.values(c);
+  view(all);
+  assert.equal(sightLimited(), true);
+  assert.equal(tokenSeen(c.guard.object), true);
+  assert.equal(tokenSeen(c.guard.document), true, "a token document is read through its drawn token");
+  assert.equal(tokenSeen(c.sniper.object), false);
+  assert.equal(tokenSeen(c.lurker.document), false);
+  assert.deepEqual([...sceneSight().unseen].sort(), ["Actor.ally", "Actor.lurker", "Actor.sniper"]);
+
+  view(all, { gm: true });
+  assert.equal(sightLimited(), false);
+  assert.equal(tokenSeen(c.sniper.object), true);
+  assert.equal(tokenSeen(c.lurker.object), true);
+  assert.equal(sceneSight().unseen.size, 0);
+
+  view(all, { tokenVision: false });
+  assert.equal(sightLimited(), false);
+  assert.equal(tokenSeen(c.sniper.object), true, "without token vision nothing is out of sight");
+  assert.equal(tokenSeen(c.lurker.object), false, "a token the GC hid is still held back");
+
+  globalThis.canvas = { ready: false, scene: null };
+  assert.equal(sightLimited(), false);
+  assert.equal(tokenSeen(c.sniper.object), true);
+  assert.equal(sceneSight().onScene.size, 0);
+});
+
+test("the attack picker offers a player the opponents in sight, not one behind a wall or hidden, in or out of a fight", () => {
+  const c = cast(),
+    all = Object.values(c);
+  view(all);
+  assert.deepEqual(names(observedAttackTargetChoices(c.hero.actor)), ["Guard"]);
+  // The tracker lists the fight; a combatant out of sight is still not offered, nor a hidden one, nor an ally whose
+  // sheet the player can open.
+  view(all, { combat: fight(all) });
+  assert.deepEqual(names(observedAttackTargetChoices(c.hero.actor)), ["Guard"]);
+  // A target kept from before it went out of sight is not offered again.
+  view(all, { combat: fight(all), targets: [c.sniper] });
+  assert.deepEqual(names(observedAttackTargetChoices(c.hero.actor)), ["Guard"]);
+  const content = observedAttackTargetContent(c.hero.actor);
+  assert.doesNotMatch(content, /Sniper|Lurker|Ally/);
+  assert.match(content, /data-sc2-sight-note[^>]*>Only characters you can see on the map are listed\./);
+});
+
+test("with nobody in sight the picker is empty: the world's characters are not offered instead", () => {
+  const c = cast(),
+    all = [c.hero, c.ally, c.sniper, c.lurker];
+  view(all, { actors: [...all.map(p => p.actor), piece("elsewhere", 0, { readable: true }).actor] });
+  assert.deepEqual(observedAttackTargetChoices(c.hero.actor), []);
+  assert.match(observedAttackTargetContent(c.hero.actor), /No target on the map/);
+});
+
+test("the GC is offered every token on the scene and every combatant", () => {
+  const c = cast(),
+    all = Object.values(c);
+  view(all, { gm: true, combat: fight(all) });
+  assert.deepEqual(names(observedAttackTargetChoices(c.hero.actor)).sort(), ["Ally", "Guard", "Lurker", "Sniper"]);
+  assert.doesNotMatch(observedAttackTargetContent(c.hero.actor), /data-sc2-sight-note/);
+});
+
+test("without token vision every token not hidden is offered, and with no scene the list is as before", () => {
+  const c = cast(),
+    all = Object.values(c);
+  view(all, { tokenVision: false });
+  assert.deepEqual(names(observedAttackTargetChoices(c.hero.actor)).sort(), ["Ally", "Guard", "Sniper"]);
+  assert.doesNotMatch(observedAttackTargetContent(c.hero.actor), /data-sc2-sight-note/);
+
+  // No scene: the characters whose sheets the player can open, as before.
+  globalThis.canvas = { ready: false, scene: null };
+  game.actors = all.map(p => p.actor);
+  assert.deepEqual(names(observedAttackTargetChoices(c.hero.actor)), ["Ally (sheet)"]);
+});
+
+test("an opponent list is kept to the scene and the current combat, without anyone a player cannot see", () => {
+  const c = cast(),
+    all = Object.values(c);
+  const away = piece("away", 0, { readable: true, name: "Away" }).actor,
+    readable = p => {
+      p.actor.testUserPermission = () => true;
+      return p;
+    };
+  for (const p of all) readable(p);
+  const world = [...all.map(p => p.actor), away];
+
+  view(all, { actors: world });
+  assert.deepEqual(uuids(attackCharacterTargetChoices({ pick: true })).sort(), ["Actor.guard", "Actor.hero"]);
+  assert.equal(attackCharacterTargetChoices().length, world.length, "a recorded character is still found by uuid");
+
+  // Without token vision: the scene's characters, less the hidden one; nobody from elsewhere in the world.
+  view(all, { tokenVision: false, actors: world });
+  assert.deepEqual(uuids(attackCharacterTargetChoices({ pick: true })).sort(), [
+    "Actor.ally",
+    "Actor.guard",
+    "Actor.hero",
+    "Actor.sniper"
+  ]);
+
+  // A combatant with no token on this scene belongs to the current combat and is offered; a hidden one is not.
+  const offMap = { actor: away, token: null, hidden: false },
+    hiddenRow = { actor: piece("ghost", 0, { readable: true }).actor, token: null, hidden: true };
+  view(all, { actors: [...world, hiddenRow.actor], combat: { started: true, turns: [offMap, hiddenRow] } });
+  assert.deepEqual(uuids(attackCharacterTargetChoices({ pick: true })).sort(), [
+    "Actor.away",
+    "Actor.guard",
+    "Actor.hero"
+  ]);
+
+  // The GC keeps everyone: the scene's characters first, then the rest of the world.
+  view(all, { gm: true, actors: [away, ...all.map(p => p.actor)] });
+  const forGC = uuids(attackCharacterTargetChoices({ pick: true }));
+  assert.equal(forGC.length, world.length);
+  assert.equal(forGC.at(-1), "Actor.away");
+
+  // A scene with none of the listed characters on it, and no token vision: the list stays whole.
+  view([], { tokenVision: false, actors: world });
+  assert.equal(attackCharacterTargetChoices({ pick: true }).length, world.length);
+  assert.deepEqual(scopeToScene([]), []);
+
+  // No scene at all: nothing changes.
+  globalThis.canvas = { ready: false, scene: null };
+  assert.equal(attackCharacterTargetChoices({ pick: true }).length, world.length);
+});
+
+test("nothing is measured for a player to a token out of sight; the GC's measurement is unchanged", () => {
+  const c = cast(),
+    all = Object.values(c);
+  view(all, { targets: [c.sniper] });
+  assert.equal(measureAttack(c.hero.actor), null, "the map's target is out of sight");
+  assert.equal(measureAttack(c.hero.actor, {}, c.sniper.object), null, "so is one named in the dialog");
+  assert.equal(meleeReach(c.hero.actor, 5, c.sniper.actor.uuid), null);
+  assert.equal(measureAttack(c.hero.actor, {}, c.guard.object).distanceFeet, 15);
+  assert.equal(meleeReach(c.hero.actor, 5, c.guard.actor.uuid).distanceFeet, 15);
+
+  view(all, { gm: true, targets: [c.sniper] });
+  assert.equal(measureAttack(c.hero.actor).distanceFeet, 40);
+  assert.equal(meleeReach(c.hero.actor, 5, c.sniper.actor.uuid).distanceFeet, 40);
+});
+
+test("a measured attack names nobody out of the player's sight in the line of fire or among flanking partners", () => {
+  const hero = piece("hero", 0, { disposition: 1, readable: true, name: "Hero" }),
+    guard = piece("guard", 4, { name: "Guard" }),
+    between = piece("between", 2, { seen: false, name: "Unseen Bystander", disposition: 0 }),
+    partner = piece("partner", 5, { seen: false, name: "Unseen Partner", disposition: 1 });
+  view([hero, guard, between, partner]);
+  const shown = measureAttack(hero.actor, {}, guard.object);
+  assert.deepEqual(shown.inLine, []);
+  assert.deepEqual(shown.flankers, []);
+  assert.equal(shown.flanked, false);
+
+  view([hero, guard, between, partner], { gm: true });
+  assert.deepEqual(measureAttack(hero.actor, {}, guard.object).inLine, ["Unseen Bystander"]);
+});
+
+test("the suggested target is never an opponent the player cannot see", () => {
+  const c = cast();
+  // Two opponents standing, one out of sight: the one in sight is the only one it can be for this player.
+  view([c.hero, c.guard, c.sniper]);
+  assert.equal(soleOpponent(c.hero.actor, fight([c.hero, c.guard, c.sniper])), "Actor.guard");
+  // Only the opponent out of sight is standing: nobody is suggested.
+  view([c.hero, c.sniper]);
+  assert.equal(soleOpponent(c.hero.actor, fight([c.hero, c.sniper])), null);
+  // The GC is suggested the nearest of the two, as before.
+  view([c.hero, c.guard, c.sniper], { gm: true });
+  assert.equal(soleOpponent(c.hero.actor, fight([c.hero, c.guard, c.sniper])), "Actor.guard");
+  view([c.hero, c.sniper], { gm: true });
+  assert.equal(soleOpponent(c.hero.actor, fight([c.hero, c.sniper])), "Actor.sniper");
+});
+
+test("the Diversion lists opponents in sight by token name, sheet readable or not, and refuses one out of sight", () => {
+  const c = cast(),
+    all = Object.values(c);
+  view(all, { combat: fight(all) });
+  const content = diversionContent("bluff", c.hero.actor);
+  assert.match(content, /<option value="Actor\.guard">Guard<\/option>/, "by token name, without the sheet");
+  assert.doesNotMatch(content, /Sniper|Lurker|Ally|Hero/);
+  assert.match(content, /Only characters you can see on the map are listed\./);
+
+  const read = uuid =>
+    rollPipeline.read({ dialog: "skill", actor: c.hero.actor, key: "bluff" }, { diversionOpponentUuid: uuid });
+  assert.deepEqual(
+    [read("Actor.guard").diversionOpponentUuid, read("Actor.guard").diversionOpponentName],
+    ["Actor.guard", "Guard"]
+  );
+  assert.throws(() => read("Actor.sniper"), /no longer in view/);
+  assert.throws(() => read("Actor.lurker"), /no longer in view/);
+  assert.throws(() => read("Actor.hero"), /no longer in view/, "never the character itself");
+
+  // The GC may name anyone: the scene's characters, then the rest of the world.
+  const away = piece("away", 0, { name: "Away" }).actor;
+  view(all, { gm: true, actors: [...all.map(p => p.actor), away] });
+  const forGC = diversionContent("bluff", c.hero.actor);
+  for (const name of ["Guard", "Sniper", "Lurker", "Ally", "Away \\(sheet\\) \\(not on the scene\\)"])
+    assert.match(forGC, new RegExp(`>${name}<`));
+  assert.doesNotMatch(forGC, /Guard \(sheet\)/, "a character on the scene is listed once, by its token");
+  assert.doesNotMatch(forGC, /Only characters you can see/);
+  assert.equal(read("Actor.away").diversionOpponentUuid, "Actor.away");
+});
+
+test("a quick attack does not roll at a target that has gone out of the player's sight", async () => {
+  const { quickAttackHasTarget, quickAttackOptions } = await import("../module/apps/remembered-choices.mjs");
+  const c = cast();
+  view([c.hero, c.guard, c.sniper], { targets: [c.guard] });
+  assert.equal(quickAttackHasTarget(c.hero.actor), true);
+  assert.equal(quickAttackOptions(c.hero.actor, { id: "w", system: {} }).quickEntered.targetActorUuid, "Actor.guard");
+
+  view([c.hero, c.guard, c.sniper], { targets: [c.sniper] });
+  assert.equal(quickAttackHasTarget(c.hero.actor), false, "the dialog opens instead");
+  const entered = quickAttackOptions(c.hero.actor, { id: "w", system: {} }).quickEntered;
+  assert.equal(entered.targetActorUuid, undefined);
+  assert.equal(entered.distanceFeet, undefined);
+
+  view([c.hero, c.guard, c.sniper], { gm: true, targets: [c.sniper] });
+  assert.equal(quickAttackHasTarget(c.hero.actor), true, "the GC's quick attack is unchanged");
+});

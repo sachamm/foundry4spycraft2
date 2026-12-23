@@ -23,10 +23,14 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 import { withUndo } from "./undo.mjs";
+import { scopeToScene } from "./character-target.mjs";
 
 const owned = actor => actor?.isOwner === true;
 
-/** Characters a tool may name as the opponent: targeted tokens first, then every visible character. */
+/**
+ * Characters a tool may name as the opponent: targeted tokens first, then every visible character, kept to the scene
+ * and the current combat as the other pickers are (scopeToScene).
+ */
 function opponents(actor) {
   const list = new Map();
   for (const token of game.user?.targets ?? [])
@@ -34,7 +38,7 @@ function opponents(actor) {
   for (const other of game.actors ?? [])
     if (other.uuid !== actor.uuid && ["agent", "npc"].includes(other.type) && (other.visible || game.user.isGM))
       list.set(other.uuid, other);
-  return [...list.values()];
+  return scopeToScene([...list.values()]);
 }
 const opponentOptions = actor =>
   opponents(actor)
