@@ -51,10 +51,12 @@ Any number of missions can be planned; one is in play at a time. A mission is in
 
 | State | Means | How it gets there |
 | --- | --- | --- |
-| **Planned** | Being prepared. | New mission…, Duplicate, or an import. |
+| **Planned** | Being prepared. | New mission…, Duplicate, or a mission brought in by an Adventure or from a compendium. |
 | **Active** | Being played: the Threat Level is fixed and the mission's usage period runs. | Start mission…, or Resume mission from Ended. |
 | **Ended** | The operation is over; the XP report, settling and standing are still to do. | End mission…, or Undo file. |
 | **Filed** | Done and kept. | File mission… |
+
+**Import…** in Campaign is the exception: it keeps the state its file has, so it can lead to any of the four (see [Campaign view](#campaign-view)).
 
 There is no pausing. An Ended mission can be resumed (Resume mission) until it is filed. To run a filed mission again, either duplicate it and start the copy, which keeps the filed one and its results, or make it Planned again in Mission details, which clears its results and keeps its plan (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
@@ -78,9 +80,20 @@ Add any other pages you like. A page you add starts hidden from players.
 ### Campaign view
 
 - **Missions** lists the mission in play, then the Planned ones in planned order, then closed groups for Filed and Deleted missions. Filter by season or decade, and sort by planned order or by in-world date. Drag a Planned row, or press Alt+Up or Alt+Down, to change the planned order.
-- A row's menu has Open in Prep, Edit details…, Start mission… (Planned), Duplicate, Open journal, Open maps folder, Move to top, Undo file (for the mission last filed, until the next Start) and Delete….
+- A row's menu has Open in Prep, Edit details…, Start mission… (Planned), Duplicate, Export JSON…, Open journal, Open maps folder, Move to top, Undo file (for the mission last filed, until the next Start) and Delete….
 - **Delete…** moves the journal to a **Deleted missions** folder, where **Restore** brings it back. Nothing is lost until you empty that folder yourself, and a mission's maps are never deleted. The mission in play, or the one last filed until the next Start, cannot be deleted.
 - **Duplicate** copies a Planned or in-play mission's plan, without any results. For a Filed mission it asks whether to run it again now (the season in force, no date, the last mission's team) or to make an exact copy of the plan as it was.
+- **Export JSON…** saves the mission to a file through your browser, named after the mission (`paper-moon-mission.json`). The file holds the mission as it stands: its state, its plan, what has been played and counted so far, and every journal page except the Mission summary, which is made again on import. For the mission in play it also holds which story scene is being played and whether it is dramatic. Maps, NPCs and agents are not in the file, only the mission's links to them, and an image, PDF or video page keeps the path to its file, not the file itself. A journal with a page of another kind, such as one a module added, is not exported, and the console names the kind.
+- **Import…**, beside New mission…, reads a file that Export JSON… wrote, makes a new mission from it and opens that mission in Prep. It never replaces a mission: a file imported into the world it came from makes a second mission. The new mission keeps its code unless another mission has it, has no maps folder (pick one in Mission details) and has every page hidden from players, whatever was shown where it came from. Its links find the maps, NPCs and agents only in a world that has them; Readiness notes a missing map or season. A file that is damaged or is not such an export is refused, and nothing is made. Import… keeps the state the file has:
+  - A **Planned** file arrives Planned, last in planned order.
+  - A **Filed** file arrives Filed with its results, at its place in the played order or, when that place is taken, after the last one. Nothing changes on the agents. An agent of its team who is in this world and has not settled it counts as still to settle on its row.
+  - An **Active** or **Ended** file becomes the mission in play at once, in that state and at the story scene it was exported in, with no Start dialog. It is refused while another mission is in play: end and file that one first.
+
+  Putting a file in play this way starts a new mission usage period and a new story-scene period, so once-per-mission and once-per-story-scene uses come back and standard NPCs' damage clears, as after Start and Next story scene. The dramatic state comes from the file and replaces the one the world had. Nothing else that Start does happens: no liquidation check and no healing, and the GC action dice, the game clock and the season in force stay as they are. The mission filed before it loses its Undo file, as after a Start.
+
+  Import… leaves no Undo note. To take an import back, use Delete… on its row; one that is in play has to be ended and filed first, and can be deleted after the next Start.
+
+  These two are the console's own, not Foundry's **Export Data** and **Import Data** in a journal's menu in the Journal sidebar: Import… refuses a file that Export Data wrote, and Import Data overwrites the journal it is used on, where Import… always makes a new mission.
 - A Filed row says how many of its agents are still to settle.
 - **Played order and dates…**, in the Filed group's menu, puts missions filed by an older version into the order and dates they were played.
 - **Seasons**, **Agents** (the next team first) and **Organizations** follow.
@@ -252,8 +265,9 @@ The base XP is worked out when the mission ends and can still be changed in Wrap
 ## Sharing and reusing missions
 
 - **A similar mission**: Duplicate on its Campaign row, or Copy from in New mission.
-- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. An imported mission always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
+- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. A mission imported in an Adventure always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
 - **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy, except that a filed mission the world no longer has returns as filed.
+- **As a file**: **Export JSON…** on its Campaign row, then **Import…** in Campaign. The file carries one mission with its state and its pages, without its maps and NPCs (see [Campaign view](#campaign-view)).
 - **An older journal**: **Treat as a filed mission…** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
 ## With more than one GC
