@@ -1,2 +1,11 @@
-{{!-- A gear row's readiness line: Caliber and pick tags, Over Caliber / Over budget badges, its Possession state and the one-click actions that answer them. Hash: status (from gearRowStatus), id (the item's id). --}}
-{{#if status.any}}<span class="sc2-gear-status{{#if status.over}} over{{/if}}" data-item-id="{{id}}">{{#each status.tags}}<span class="sc2-gear-tag">{{this}}</span>{{/each}}{{#each status.badges}}<span class="sc2-gear-badge" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{this}}</span>{{/each}}{{#if status.note}}<span class="sc2-gear-note" role="status">{{status.note}}</span>{{/if}}{{#each status.actions}}<button type="button" class="sc2-action" data-action="{{action}}"{{#if decision}} data-decision="{{decision}}"{{/if}}{{#if requestId}} data-request-id="{{requestId}}"{{/if}} aria-label="{{aria}}">{{label}}</button>{{/each}}</span>{{/if}}
+{{!-- A gear row's readiness line: Caliber and pick tags, Over Caliber / Over budget badges, its Possession
+    state and the one-click actions that answer them. Hash: status (from gearRowStatus), id (the item's id).
+    --}}
+{{#if status.any}}<span class="sc2-gear-status{{#if status.over}} over
+  {{~/if}}" data-item-id="{{id}}">{{#each status.tags}}<span class="sc2-gear-tag">
+  {{~this}}</span>{{/each}}{{#each status.badges}}<span class="sc2-gear-badge" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{this}}</span>
+  {{~/each}}{{#if status.note}}<span class="sc2-gear-note" role="status">
+  {{~status.note}}</span>{{/if}}{{#each status.actions}}<button type="button" class="sc2-action" data-action="
+  {{~action}}"{{#if decision}} data-decision="{{decision}}"{{/if}}{{#if requestId}} data-request-id="
+  {{~requestId}}"{{/if}} aria-label="{{aria}}">{{label}}</button>{{/each}}</span>
+  {{~/if}}
