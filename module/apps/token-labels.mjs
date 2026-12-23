@@ -3,7 +3,14 @@ import { numberedName, tokenNumberUpdates } from "../rules/token-numbers.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { loc } from "../i18n.mjs";
 
-export { combatantName, numberedName, tokenNumber, tokenNumberUpdates, tokenNumbers } from "../rules/token-numbers.mjs";
+export {
+  combatantName,
+  numberedName,
+  shownCombatantName,
+  tokenNumber,
+  tokenNumberUpdates,
+  tokenNumbers
+} from "../rules/token-numbers.mjs";
 
 /** Core redraws take the numbered label too; visibility and ownership remain core decisions. */
 export function numberedTokenClass(Base) {

@@ -7,7 +7,7 @@ import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
-import { combatantName } from "./token-labels.mjs";
+import { combatantName, shownCombatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { settleChatScroll } from "./chat-follow.mjs";
@@ -1278,16 +1278,28 @@ function endMyTurn() {
           return result;
         }
         // The keyboard user hears that the turn ended and who acts now.
-        const next = fight.combatant ? combatantName(fight.combatant) : "";
-        ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
+        ui.notifications.info(turnEndedNotice(fight.combatant));
         return result;
       })
     );
     return true;
   }
   const acting = game.combat?.started ? game.combat.combatant : null;
-  ui.notifications.info(acting ? loc`It is ${combatantName(acting)}'s turn, not yours.` : loc`No fight is running.`);
+  ui.notifications.info(acting ? notYourTurnNotice(acting) : loc`No fight is running.`);
   return true;
+}
+
+/**
+ * What End my turn says once the turn has moved, and when it is another combatant's turn. A combatant the GC keeps
+ * hidden from this user is not named.
+ */
+export function turnEndedNotice(next, user = globalThis.game?.user) {
+  const name = shownCombatantName(next, user);
+  return name ? loc`Turn ended. Next: ${name}.` : loc`Turn ended.`;
+}
+export function notYourTurnNotice(acting, user = globalThis.game?.user) {
+  const name = shownCombatantName(acting, user);
+  return name ? loc`It is ${name}'s turn, not yours.` : loc`It is not your turn.`;
 }
 
 /** The character this user plays: the one chosen in their User Configuration, else the only agent they own. */
@@ -1384,6 +1396,9 @@ async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate =
   chooserOpening = true;
   const priorFocus = globalThis.document?.activeElement;
   let chosen = null;
+  // The row the keyboard starts on. The dialog's own focus pass (dialog-theme.mjs) runs a frame later and would
+  // otherwise put the focus on Cancel, where Enter dismisses the chooser.
+  const firstKey = (rows.find(row => row.key === preferredKey) ?? rows[0])?.key;
   const list = rows
     .map(row => {
       const portrait = row.img
@@ -1391,7 +1406,7 @@ async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate =
         : "";
       const detail = row.detail ? `<span class="sc2-agent-choice-detail">${escHtml(row.detail)}</span>` : "";
       return `<li>
-        <button type="button" class="sc2-action sc2-agent-choice"${row.key === preferredKey ? ' data-sc2-preferred="true"' : ""} data-actor-key="${escHtml(row.key)}">
+        <button type="button" class="sc2-action sc2-agent-choice"${row.key === preferredKey ? ' data-sc2-preferred="true"' : ""}${row.key === firstKey ? " data-sc2-first" : ""} data-actor-key="${escHtml(row.key)}">
           ${portrait}
           <span class="sc2-agent-choice-name">${escHtml(row.name)}</span>
           ${detail}
