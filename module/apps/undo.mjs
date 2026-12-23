@@ -220,6 +220,30 @@ export function poolsGivenBack(entry, actor) {
   return out;
 }
 
+const DICE = "system.actionDice.value",
+  DICE_PAID = "flags.spycraft2.rollDicePaid";
+/**
+ * Action dice a step gained or spent. The balance shown is the stored value plus a paid mark, less what the roll
+ * ledger has charged, and a stored value written alone is read as a new balance, which would hand back every die
+ * spent on a roll since. So Undo moves each of the two stored numbers back by what the step moved it, counted from
+ * where it stands now, and writes both: the ledger's later charges stay charged.
+ * @param {object} entry   One character's part of an Undo note
+ * @param {object} source  The character's stored data as it is now
+ * @returns {object|null}  The two paths to write, or null when the step left the dice alone
+ */
+export function actionDiceGivenBack(entry, source) {
+  const restore = new Map(pairs(entry.restore)),
+    expect = new Map(pairs(entry.expect)),
+    unset = entry.unset ?? [];
+  if (![DICE, DICE_PAID].some(path => restore.has(path) || expect.has(path) || unset.includes(path))) return null;
+  // A paid mark that is missing counts as none, as it does where the balance is worked out.
+  const count = value => (Number.isSafeInteger(value) ? value : 0);
+  const back = path => count(valueAt(source, path)) + count(restore.get(path)) - count(expect.get(path));
+  const value = back(DICE);
+  // The stored value cannot go below zero: dice owed past it are carried on the paid mark.
+  return { [DICE]: Math.max(0, value), [DICE_PAID]: back(DICE_PAID) + Math.min(0, value) };
+}
+
 /** The update that puts one character back. A path that did not exist before is removed. */
 export function restoreUpdate(entry) {
   const update = {};
@@ -722,12 +746,18 @@ async function undoRecord(message, record) {
   if (moved.length) {
     const ok = await systemDialog.confirm({
       window: { title: loc`Undo` },
-      content: `<p>${loc`${esc(moved.map(([entry]) => entry.name).join(", "))} changed again after this step. Undo gives back the vitality and wounds the step took, and sets anything else it changed to its value from before the step.`}</p>`,
+      content: `<p>${loc`${esc(moved.map(([entry]) => entry.name).join(", "))} changed again since this step. Undo gives back the vitality, wounds and action dice it took, and puts anything else it changed back as it was.`}</p>`,
       yes: { label: loc`Undo anyway` },
       no: { label: loc`Cancel` },
       rejectClose: false
     });
     if (!ok) return null;
+  }
+  // A Next scene's period goes back before the note is marked: when a busy character refuses that, nothing has
+  // changed and the note can be pressed again. Such a note holds the scene period and nothing to give back twice.
+  if (record.nextScene && game.user.isGM) {
+    const { revertScenePeriod } = await import("../services/periods.mjs");
+    await revertScenePeriod(record.nextScene);
   }
   // Marked first, so a failure half way cannot lead to dice being given back twice on a retry.
   if (record.damageApplicationUndo) {
@@ -750,6 +780,12 @@ async function undoRecord(message, record) {
   for (const [entry, actor] of targets) {
     const update = restoreUpdate(entry);
     Object.assign(update, poolsGivenBack(entry, actor));
+    const dice = actionDiceGivenBack(entry, actor.toObject?.() ?? actor);
+    if (dice) {
+      // The paid mark is written, so a removal of it from the plain restore is dropped.
+      delete update[deletionEntry(DICE_PAID)[0]];
+      Object.assign(update, dice);
+    }
     if (Object.keys(update).length) await actor.update(update);
     const made = (entry.created ?? []).filter(id => actor.effects?.get?.(id));
     if (made.length) await actor.deleteEmbeddedDocuments("ActiveEffect", made);
@@ -923,14 +959,13 @@ async function undoRecord(message, record) {
       flavor: before.flavor ?? card.flavor
     });
   }
-  // Next scene: the scene period goes back to the scene before, which brings back that scene's uses, its dramatic
-  // state and the damage its standard NPCs carried; the scene comes off the mission's count within the same mission.
+  // Next scene: the scene period went back to the scene before (above), which brings back that scene's uses and the
+  // damage its standard NPCs carried; here its dramatic state follows, and the scene comes off the mission's count
+  // within the same mission.
   const scene = record.nextScene;
   if (scene && game.user.isGM) {
-    const { revertScenePeriod } = await import("../services/periods.mjs");
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
     const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
-    await revertScenePeriod(scene);
     if (scene.sceneState && scene.sceneState.scene === (scene.before?.scene ?? "initial"))
       await todayWrite("restoreSceneState", { sceneState: scene.sceneState }).catch(error =>
         ui.notifications.warn(loc`The dramatic scene state was not put back: ${error.message}`)

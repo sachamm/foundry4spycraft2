@@ -182,13 +182,20 @@ export function attributeDefensePlan(system, { dodgeEntries = [] } = {}) {
   };
 }
 
+/**
+ * Sickened's own penalty. The engine also lists it as a bonus source on every skill and on Knowledge, so this is the
+ * amount to take back out of a skill bonus before the condition is shown as a penalty on the check. Cover Fire is a
+ * penalty on the check only and is never part of it.
+ */
+export const sickenedPenalty = system => (system?.conditionContext?.sickened === true ? -2 : 0);
+
 /** Sickened p.342: a single condition penalty, independent of attribute penalties. */
 export function conditionRollPenalties(system) {
   const shaken = shakenRules(system);
   const sickened = system.conditionContext?.sickened === true,
     bound = system.conditionContext?.bound === true,
     entangled = bound || system.conditionContext?.entangled === true,
-    value = sickened ? -2 : 0,
+    value = sickenedPenalty(system),
     coverFire = system.conditionContext?.coverFire ? -4 : 0;
   // Prone Stance (Submission Basics, p.188): anything that would leave the character sprawled leaves them prone.
   const proneStance = system.combatStance?.key === "prone" && system.activeFeatNames?.includes("Submission Basics"),

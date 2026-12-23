@@ -208,6 +208,12 @@ export function teamActors(mission = getMission()) {
   const listed = (mission.team ?? []).map(id => actors.find(actor => actor.id === id)).filter(Boolean);
   return (mission.team ?? []).length ? listed : actors.filter(actor => actor.hasPlayerOwner);
 }
+/**
+ * Who took part in a started mission, for its record: the agents its team names. None ticked is nobody, as Start
+ * says ("GC dice for 0 agents"). Wrap-up, the XP report card, the standing award, File and the lists of who still
+ * owes a settlement all read this, so they agree; `teamActors` answers who is at the table.
+ */
+export const missionTeam = (mission = getMission()) => ((mission?.team ?? []).length ? teamActors(mission) : []);
 export const teamLevels = mission =>
   teamActors(mission)
     .map(actor => actor.system.level)

@@ -353,6 +353,53 @@ test("Swap trades the chase's participant records with the roles", () => {
   assert.deepEqual([swapped.chase.predator, swapped.chase.prey], ["Actor.bike", "Actor.car"]);
 });
 
+test("Swap takes a participant's used feats and Smash points to their new role", () => {
+  const both = ["Defensive Driving", "Offensive Driving"];
+  // Q, the Prey, uses Defensive Driving and holds 3 Smash points; P, the Predator, has used Offensive Driving.
+  let c = { ...chase(both, both, 5, fast), chase: { room: "open", smash: { side: "prey", points: 3 } } };
+  c = useConflictFeat(c, "prey", "Defensive Driving").next;
+  c = useConflictFeat(c, "predator", "Offensive Driving").next;
+  const swapped = chooseAdvantages(won(c, "quick-reverse", "outfox"), ["swap"]);
+  assert.equal(swapped.predator.name, "Q");
+  assert.deepEqual(swapped.featUses, { predator: ["Defensive Driving"], prey: ["Offensive Driving"] });
+  assert.throws(() => useConflictFeat(swapped, "predator", "Defensive Driving"), /already used/, "Q used it as Prey");
+  assert.doesNotThrow(() => useConflictFeat(swapped, "prey", "Defensive Driving"), "P has not used it");
+  assert.deepEqual(swapped.chase.smash, { side: "predator", points: 3 }, "Q still holds the Smash points");
+  // A second Swap puts everything back.
+  const back = chooseAdvantages(won(nextRound(swapped), "redline", "quick-reverse", "prey"), ["swap"]);
+  assert.equal(back.prey.name, "Q");
+  assert.deepEqual(back.featUses, { predator: ["Offensive Driving"], prey: ["Defensive Driving"] });
+  assert.deepEqual(back.chase.smash, { side: "prey", points: 3 });
+  // Only one side has used a feat: the other side's list stays empty rather than missing.
+  let one = useConflictFeat(chase(both, both, 5, fast), "prey", "Defensive Driving").next;
+  one = chooseAdvantages(won(one, "quick-reverse", "outfox"), ["swap"]);
+  assert.deepEqual(one.featUses.predator, ["Defensive Driving"]);
+  assert.doesNotThrow(() => useConflictFeat(one, "prey", "Defensive Driving"));
+  // A chase nobody has used a feat or held Smash in gains neither record.
+  const plain = chooseAdvantages(
+    won({ ...chase([], [], 5, fast), chase: { room: "open" } }, "quick-reverse", "outfox"),
+    ["swap"]
+  );
+  assert.equal(plain.featUses, undefined);
+  assert.equal(plain.chase.smash, undefined);
+});
+
+test("a Swap round's history entry keeps the roles the round was played in", () => {
+  const c = won(chase([], [], 5, fast), "quick-reverse", "outfox", "predator", 5);
+  const swapped = chooseAdvantages(c, ["swap"]);
+  const entry = swapped.history.at(-1);
+  // P won as the Predator with Quick Reverse, 15 against 10, and is the Prey from now on.
+  assert.equal(swapped.prey.name, "P");
+  assert.equal(entry.winner, "predator");
+  assert.deepEqual(entry.strategies, { predator: "quick-reverse", prey: "outfox" });
+  assert.deepEqual(entry.results, { predator: 15, prey: 10 });
+  assert.equal(entry.swapped, true);
+  assert.equal(entry.lead, 6, "the Lead after the Swap");
+  const kept = chooseAdvantages(c, ["lead"]).history.at(-1);
+  assert.equal(kept.swapped, undefined, "a round without a Swap is not marked");
+  assert.deepEqual(kept.results, { predator: 15, prey: 10 });
+});
+
 test("Bail Out! crashes a Prey whose Long Gone round ends the chase, without changing who won", () => {
   const c = chooseAdvantages(won(chase([], ["Bail Out!"], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
   assert.equal(c.winner, "prey");

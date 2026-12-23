@@ -8,6 +8,7 @@
  * This module is pure: it reads the derived system data and knows nothing about Foundry.
  */
 import { loc } from "../i18n.mjs";
+import { sickenedPenalty } from "./attributes.mjs";
 import { derivedMovementReasons, speedReasonLabel } from "./derived-movement.mjs";
 import { hasQuality, ruggedBonus } from "./vehicle-play-rules.mjs";
 
@@ -248,7 +249,7 @@ export function skillBreakdown(system, key, ability, { checkPenalty = true } = {
       ...recorded(system, `skills.${key}.misc`),
       { label: loc`Appearance`, value: APPEARANCE_SKILLS.includes(key) ? system.lifestyleAppearance : 0 },
       { label: loc`Misc`, value: skill.misc },
-      { label: loc`Conditions`, value: -num(system.conditionPenalties?.skill) },
+      { label: loc`Conditions`, value: -sickenedPenalty(system) },
       { label: loc`Baffled/Incompetent`, value: row?.conditionBonusAdjustment },
       checkPenalty ? { label: loc`Attribute-based condition penalty`, value: row?.checkPenalty } : null
     ],

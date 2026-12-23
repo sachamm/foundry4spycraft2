@@ -21,6 +21,7 @@ import {
   requireGC,
   getMission,
   updateMission,
+  missionTeam,
   teamActors,
   teamLevels,
   currentCampaignEffects,
@@ -272,7 +273,7 @@ export async function awardStanding() {
   const mission = getMission(),
     standing = missionStanding(mission),
     { effects } = currentCampaignEffects(),
-    team = teamActors(mission),
+    team = missionTeam(mission),
     paid = mission.standingPaid ?? {};
   const label = entry =>
     entry.currency === "reputation" ? `Reputation ${signed(entry.amount)}` : `Net Worth +${money(entry.amount)}`;
@@ -318,6 +319,7 @@ export async function awardStanding() {
   // The record is read again: another dialog, or another GC, may have paid while this one was open.
   const paidNow = () => getMission().standingPaid ?? {};
   const due = team.filter(actor => input.again || !paidNow()[actor.id]);
+  if (!team.length) return decline(loc`No agents are on the team, so no standing was paid.`);
   if (!due.length) return decline(loc`Everyone on the team has been paid. Tick the correction box to pay again.`);
   const plans = new Map();
   try {

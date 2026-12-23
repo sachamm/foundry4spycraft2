@@ -41,8 +41,16 @@ export function requireSettledPeriod(allow = false) {
  * `background` is for bookkeeping nobody asked for (a hook that reconciles a derived value after a character
  * changes). When the character is locked by someone's own action, such work waits and tries again instead of
  * putting a warning on screen about a transaction the viewer did not start.
+ *
+ * A busy character is shown as a notice here and the result is null. `throwBusy` is for work whose caller goes on
+ * to further writes when this resolves (a usage period that a mission step waits on): the busy refusal is thrown to
+ * that caller instead, which reports it and stops.
  */
-export function queueResources(actors, work, { messages = [], allowPeriodReview = false, background = false } = {}) {
+export function queueResources(
+  actors,
+  work,
+  { messages = [], allowPeriodReview = false, background = false, throwBusy = false } = {}
+) {
   const unique = [...new Map(actors.filter(Boolean).map(actor => [actor.uuid, actor])).values()].sort((a, b) =>
     a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0
   );
@@ -67,7 +75,7 @@ export function queueResources(actors, work, { messages = [], allowPeriodReview 
         }
     })
     .catch(error => {
-      if (error instanceof ResourceBusyError) {
+      if (error instanceof ResourceBusyError && !throwBusy) {
         if (background && error instanceof ResourceLockedError)
           console.debug(
             "Field Agent's Handbook | Background bookkeeping skipped: the character stayed busy.",
@@ -713,8 +721,11 @@ export function periodRefreshActors() {
   return [...new Map(actors.map(actor => [actor.uuid, actor])).values()];
 }
 
-/** Shared settings use a distinct native mutex on the fixed bookkeeping parent, independent of its own dice. */
-export function queueResourceScope(actor, scope, work) {
+/**
+ * Shared settings use a distinct native mutex on the fixed bookkeeping parent, independent of its own dice.
+ * `throwBusy`: as for queueResources, a held lock is thrown to the caller instead of shown here and resolved as null.
+ */
+export function queueResourceScope(actor, scope, work, { throwBusy = false } = {}) {
   const key = lockKey(actor, scope),
     previous = scopeQueues.get(key) ?? Promise.resolve();
   const pending = previous
@@ -733,7 +744,7 @@ export function queueResourceScope(actor, scope, work) {
       }
     })
     .catch(error => {
-      if (error instanceof ResourceBusyError) {
+      if (error instanceof ResourceBusyError && !throwBusy) {
         ui.notifications.warn(error.message);
         return null;
       }
