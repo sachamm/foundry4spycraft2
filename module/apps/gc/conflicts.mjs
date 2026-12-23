@@ -440,7 +440,14 @@ export async function reaskStrategy({ id, side: wanted = "" } = {}, user) {
       const list = strategyList(conflict, side);
       const answer = await user.query(
         STRATEGY_QUERY,
-        { title: strategyTitle(conflict, side), choices: list, conflictId: String(id), side },
+        {
+          title: strategyTitle(conflict, side),
+          choices: list,
+          conflictId: String(id),
+          side,
+          round: conflict.round,
+          waitMs: STRATEGY_TIMEOUT_MS
+        },
         { timeout: STRATEGY_TIMEOUT_MS }
       );
       if (!answer?.strategy) return;
@@ -470,11 +477,52 @@ export async function reaskStrategy({ id, side: wanted = "" } = {}, user) {
       );
       await turn;
     } catch (error) {
-      ui.notifications?.warn?.(error?.message ?? String(error));
+      const reason = error?.message ?? String(error);
+      ui.notifications?.warn?.(reason);
+      // The player's request was answered long ago: a choice that was not locked in is told to them as well.
+      if (error instanceof Refusal)
+        await ChatMessage.create({
+          whisper: [user.id],
+          content: `<p class="spycraft2">${esc(loc`Your Strategy was not locked in: ${reason}`)}</p>`
+        }).catch(() => null);
     } finally {
       reasking.delete(key);
     }
   })();
+  return true;
+}
+
+/**
+ * A player's Strategy that arrives after the GC who asked for it stopped waiting (that GC left, or the wait ran
+ * out): this GC locks it in, under the checks a choice made in time meets. Throws with the reason when it cannot.
+ */
+export async function lateStrategy({ id, side = "", round = null, strategy = "", confirmOther = false } = {}, user) {
+  const key = String(id);
+  // One answer at a time for a conflict, in the same line as the answers to re-sent prompts.
+  const turn = (answering.get(key) ?? Promise.resolve()).then(async () => {
+    await syncConflictSecrets(key).catch(() => false);
+    if (conflictPicksUnread(key)) throw new Refusal(unreadPicks());
+    const conflict = getConflicts()[key];
+    if (!conflict || conflict.winner) throw new Refusal(loc`That conflict is over.`);
+    if (conflict.step !== "strategies" || (round !== null && conflict.round !== round))
+      throw new Refusal(loc`This round's Strategies are already chosen.`);
+    if (
+      !["predator", "prey"].includes(side) ||
+      conflict[side].strategy ||
+      !sidesPlayedBy(conflict, user).includes(side)
+    )
+      throw new Refusal(loc`Your side's Strategy is already chosen, or you play no side of this conflict.`);
+    const input = { strategy: String(strategy), confirmOther: confirmOther === true },
+      reason = validateStrategyChoice(strategyList(conflict, side), input);
+    if (reason) throw new Refusal(reason);
+    if (!(await lockStrategy(key, conflict, side, input)))
+      throw new Refusal(loc`${conflict.name} changed while the Strategy was being chosen. Nothing was changed.`);
+  });
+  answering.set(
+    key,
+    turn.catch(() => {})
+  );
+  await turn;
   return true;
 }
 
@@ -517,8 +565,11 @@ export async function advanceConflict(id) {
       const side = conflict.predator.strategy ? "prey" : "predator";
       const list = strategyList(conflict, side);
       const title = strategyTitle(conflict, side);
+      const asked = await askPlayerForStrategy(conflict, side, title, list, undefined, id);
+      // The player's choice came in as a late one and is saved already: nothing is left to choose here.
+      if (asked?.saved) return asked.saved;
       const input =
-        (await askPlayerForStrategy(conflict, side, title, list, undefined, id)) ??
+        asked ??
         (await ask(
           title,
           `
@@ -1243,13 +1294,18 @@ async function askPlayerForStrategy(conflict, side, title, list, confirm = syste
   try {
     const answer = await player.query(
       STRATEGY_QUERY,
-      { title, choices: list, conflictId: String(id ?? ""), side },
+      { title, choices: list, conflictId: String(id ?? ""), side, round: conflict.round, waitMs: STRATEGY_TIMEOUT_MS },
       { timeout: STRATEGY_TIMEOUT_MS }
     );
     if (answer?.strategy) return answer;
   } catch {
     // The player disconnected or the wait ran out: the GC chooses instead.
   }
+  // A choice made as the wait ended is sent as a late one (conflict-choice.mjs) and may be saved by now, here or by
+  // the GC who leads: then the player did choose, and the GC is not asked to choose the same side again.
+  await syncConflictSecrets(String(id)).catch(() => false);
+  const now = getConflicts()[String(id)];
+  if (now && now.round === conflict.round && (now[side]?.strategy || now.step !== "strategies")) return { saved: now };
   ui.notifications?.info?.(loc`${player.name} did not choose a Strategy. Choose it here.`);
   return null;
 }

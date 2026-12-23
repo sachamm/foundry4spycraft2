@@ -239,3 +239,66 @@ test("an owned owed turn waits for a GC before consuming its debt", async () => 
     Object.assign(globalThis, previous);
   }
 });
+
+test("a hand-off the lead GC never acted on is taken by the GC who leads next (#616)", async () => {
+  const { HANDOFF_FRESH_MS, takeLateHandoff, takeWaitingHandoffs } =
+    await import("../module/apps/gc/late-initiative.mjs");
+  const NOW = 5_000_000;
+  /** A combat on round 3, turn 1, whose acting combatant handed its owed turn over. */
+  function fight(handoff) {
+    const combat = { started: true, round: 3, turn: 1, moved: 0 };
+    combat.nextTurn = async options => {
+      assert.deepEqual(options, { spycraft2Checked: true });
+      combat.moved += 1;
+      combat.turn += 1;
+    };
+    const combatant = { parent: combat, flags: { spycraft2: { lateHandoff: handoff } }, cleared: 0 };
+    combatant.update = async () => {
+      combatant.cleared += 1;
+      delete combatant.flags.spycraft2.lateHandoff;
+    };
+    combat.combatants = [combatant, { flags: {} }];
+    return { combat, combatant };
+  }
+  const game = (combats, lead = true) => ({
+    user: { id: "gc2", isGM: true },
+    users: { activeGM: { id: lead ? "gc2" : "gc1" } },
+    combats
+  });
+  const made = (extra = {}) => ({ from: { round: 3, turn: 1 }, nonce: "n1", at: NOW - 30000, ...extra });
+
+  // The GC who now leads moves the turn on, once, and the hand-off comes off the combatant.
+  let { combat, combatant } = fight(made());
+  assert.equal(await takeWaitingHandoffs({ game: game([combat]), now: NOW }), 1);
+  assert.equal(combat.moved, 1);
+  assert.equal(combatant.cleared, 1);
+  assert.equal(await takeWaitingHandoffs({ game: game([combat]), now: NOW }), 0);
+  assert.equal(combat.moved, 1);
+
+  // Only the lead GC takes it.
+  ({ combat } = fight(made()));
+  assert.equal(await takeWaitingHandoffs({ game: game([combat], false), now: NOW }), 0);
+  assert.equal(combat.moved, 0);
+
+  // One from before hand-offs carried their time, or made long ago, is left for the player to press again: the GC
+  // may have stepped back to that turn since.
+  for (const handoff of [made({ at: undefined }), made({ at: NOW - HANDOFF_FRESH_MS - 1 })]) {
+    ({ combat, combatant } = fight(handoff));
+    assert.equal(await takeWaitingHandoffs({ game: game([combat]), now: NOW }), 0);
+    assert.equal(combat.moved, 0);
+    assert.equal(combatant.cleared, 0);
+  }
+
+  // A hand-off whose turn has already moved is spent: nothing moves, and it comes off when it is next read.
+  ({ combat, combatant } = fight(made({ from: { round: 3, turn: 0 } })));
+  assert.equal(await takeWaitingHandoffs({ game: game([combat]), now: NOW }), 0);
+  assert.equal(await takeLateHandoff(combatant), false);
+  assert.equal(combat.moved, 0);
+  assert.equal(combatant.cleared, 1);
+
+  // The hook and the catch-up reaching the same hand-off together move the turn once.
+  ({ combat, combatant } = fight(made()));
+  const both = await Promise.all([takeLateHandoff(combatant), takeLateHandoff(combatant)]);
+  assert.deepEqual(both.sort(), [false, true]);
+  assert.equal(combat.moved, 1);
+});
