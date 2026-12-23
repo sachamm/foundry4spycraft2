@@ -927,3 +927,236 @@ test("an Undo note never restores or clears the approval log", () => {
   const update = restoreUpdate(entry);
   assert.deepEqual(update, { "system.possessionApproved": false });
 });
+
+test("two clients press Undo on one note: the step is given back once (#635)", async t => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  const { ResourceLockedError } = await import("../module/services/transactions.mjs");
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const kept = {
+    confirm: systemDialog.confirm,
+    fromUuid: globalThis.fromUuid,
+    fromUuidSync: globalThis.fromUuidSync,
+    ui: globalThis.ui,
+    spycraft2: game.spycraft2,
+    messages: game.messages,
+    combats: game.combats
+  };
+  t.after(() => {
+    globalThis.fromUuid = kept.fromUuid;
+    globalThis.fromUuidSync = kept.fromUuidSync;
+    globalThis.ui = kept.ui;
+    systemDialog.confirm = kept.confirm;
+    game.spycraft2 = kept.spycraft2;
+    game.messages = kept.messages;
+    game.combats = kept.combats;
+  });
+  game.combats = [];
+  game.messages = { get: () => null };
+
+  // The character and the note as the server holds them. Each client works on its own copy of both.
+  const stored = makeActor({ vitality: { value: 12, max: 30 }, wounds: { value: 10, max: 10 } });
+  const before = snapshot(stored);
+  await stored.update({ "system.vitality.value": 7, "system.wounds.value": 9 });
+  const entry = undoEntry(stored, before, snapshot(stored));
+  // The character changed again after the step, so Undo asks before it goes on.
+  await stored.update({ "system.wounds.value": 8 });
+  const storedNote = { done: false };
+
+  const clients = [],
+    here = new AsyncLocalStorage();
+  const join = async name => {
+    // Its own copy of the module too: the "already running" guard is kept per client.
+    const { applyUndo } = await import(`../module/apps/undo.mjs?client=${name}`);
+    const actor = makeActor(structuredClone(stored.system)),
+      writeHere = actor.update;
+    // A change to the character reaches the server and every client.
+    actor.update = async change => {
+      await stored.update(change);
+      for (const client of clients) await writeHere.call(client.actor, change);
+    };
+    const note = {
+      id: "note635",
+      // A player's note: the GC is offered it too.
+      author: player,
+      flags: { spycraft2: { undo: { label: "Rest", entries: [structuredClone(entry)], done: false } } },
+      // The other client is not told yet that the note is done: the worst case for a check made on its own copy.
+      async update(change) {
+        storedNote.done = this.flags.spycraft2.undo.done = change["flags.spycraft2.undo.done"];
+      }
+    };
+    const client = { actor, note, press: () => here.run(client, () => applyUndo(note)) };
+    clients.push(client);
+    return client;
+  };
+  globalThis.fromUuid = async () => here.getStore().actor;
+  const player = { id: "p", isGM: false };
+  globalThis.fromUuidSync = () => ({ testUserPermission: (user, level) => user === player && level === "OWNER" });
+
+  const open = [],
+    notices = [];
+  let asked = 0;
+  let lockedWhileAsked = false;
+  systemDialog.confirm = () => {
+    asked++;
+    lockedWhileAsked ||= held;
+    return new Promise(resolve => open.push(resolve));
+  };
+  globalThis.ui = { notifications: { warn: text => notices.push(text), info: () => null } };
+  // The lock service as the server gives it: one holder for a character, and the note read again under the lock.
+  let held = false;
+  game.spycraft2 = {
+    resourceLocks: {
+      async run(actors, work, { messages = [] } = {}) {
+        if (held) throw new ResourceLockedError("Guard: a resource transaction is in progress.");
+        held = actors.length > 0;
+        try {
+          for (const actor of actors) actor.system = structuredClone(stored.system);
+          for (const message of messages) message.flags.spycraft2.undo.done = storedNote.done;
+          return await work();
+        } finally {
+          held = false;
+        }
+      }
+    }
+  };
+
+  const playerClient = await join("player"),
+    gc = await join("gc");
+  const pause = () => new Promise(resolve => setTimeout(resolve, 5));
+  const first = playerClient.press();
+  await pause();
+  const second = gc.press();
+  await pause();
+  // Both see "changed again", and no character is locked while they decide.
+  assert.equal(asked, 2);
+  assert.equal(lockedWhileAsked, false, "nothing waits on an open dialog");
+  // Both confirm at once.
+  open.shift()(true);
+  open.shift()(true);
+  assert.deepEqual(await first, ["Guard"]);
+  const pools = () => [stored.system.vitality.value, stored.system.wounds.value];
+  assert.deepEqual(pools(), [12, 9], "the step's 5 vitality and 1 wound come back once");
+  assert.equal(await second, null, "the second Undo does nothing");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /in progress/, "the second client is told the character is busy");
+
+  // The issue's order: the GC confirms on a dialog opened before the player's Undo, on a note it still reads as not
+  // undone. The note is read again under the lock.
+  gc.note.flags.spycraft2.undo.done = false;
+  const late = gc.press();
+  await pause();
+  open.shift()(true);
+  assert.equal(await late, null);
+  assert.deepEqual(pools(), [12, 9]);
+  assert.equal(gc.note.flags.spycraft2.undo.done, true, "the note was read again under the lock");
+  assert.equal(lockedWhileAsked, false);
+});
+
+test("a character that changes after Undo was confirmed stops it; nothing is asked under the lock (#635)", async t => {
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const kept = {
+    confirm: systemDialog.confirm,
+    fromUuid: globalThis.fromUuid,
+    ui: globalThis.ui,
+    spycraft2: game.spycraft2,
+    messages: game.messages
+  };
+  t.after(() => {
+    systemDialog.confirm = kept.confirm;
+    globalThis.fromUuid = kept.fromUuid;
+    globalThis.ui = kept.ui;
+    game.spycraft2 = kept.spycraft2;
+    game.messages = kept.messages;
+  });
+  const actor = makeActor({ vitality: { value: 12, max: 30 }, wounds: { value: 10, max: 10 } });
+  const before = snapshot(actor);
+  actor.system.vitality.value = 7;
+  const entry = undoEntry(actor, before, snapshot(actor));
+  globalThis.fromUuid = async () => actor;
+  game.messages = { get: () => null };
+  const notices = [];
+  globalThis.ui = { notifications: { warn: text => notices.push(text), info: () => null } };
+  let asked = 0,
+    locked = false;
+  systemDialog.confirm = async () => (asked++, assert.equal(locked, false), true);
+  // Damage lands between the press and the lock.
+  game.spycraft2 = {
+    resourceLocks: {
+      async run(_actors, work) {
+        actor.system.vitality.value = 4;
+        locked = true;
+        try {
+          return await work();
+        } finally {
+          locked = false;
+        }
+      }
+    }
+  };
+  let marked = 0;
+  const note = {
+    id: "note635c",
+    author: game.user,
+    flags: { spycraft2: { undo: { label: "Rest", entries: [entry], done: false } } },
+    async update() {
+      marked += 1;
+    }
+  };
+  assert.equal(await applyUndo(note), null, "not undone");
+  assert.deepEqual([asked, marked, actor.system.vitality.value], [0, 0, 4]);
+  assert.match(notices[0], /changed again just now/);
+});
+
+test("a busy character leaves the note as it was, to be undone later (#635)", async t => {
+  const kept = { fromUuid: globalThis.fromUuid, ui: globalThis.ui, spycraft2: game.spycraft2, messages: game.messages };
+  t.after(() => {
+    globalThis.fromUuid = kept.fromUuid;
+    globalThis.ui = kept.ui;
+    game.spycraft2 = kept.spycraft2;
+    game.messages = kept.messages;
+  });
+  const { ResourceLockedError } = await import("../module/services/transactions.mjs");
+  const actor = makeActor({ vitality: { value: 12, max: 30 } });
+  const before = snapshot(actor);
+  actor.system.vitality.value = 7;
+  // An item the step changed is locked through the character who carries it.
+  const item = { uuid: "Actor.g.Item.i", name: "Medkit", documentName: "Item", parent: actor, isOwner: true };
+  item.system = { uses: 1 };
+  item.flags = {};
+  item.update = makeActor({}).update;
+  const itemBefore = snapshot(item);
+  item.system.uses = 0;
+  const entries = [undoEntry(actor, before, snapshot(actor)), undoEntry(item, itemBefore, snapshot(item))];
+  globalThis.fromUuid = async uuid => (uuid === item.uuid ? item : actor);
+  game.messages = { get: () => null };
+  const notices = [];
+  globalThis.ui = { notifications: { warn: text => notices.push(text), info: () => null } };
+  let busy = true;
+  const locked = [];
+  game.spycraft2 = {
+    resourceLocks: {
+      async run(actors, work) {
+        locked.push(actors.map(each => each.uuid));
+        if (busy) throw new ResourceLockedError("Guard: a resource transaction is in progress.");
+        return work();
+      }
+    }
+  };
+  let marked = 0;
+  const note = {
+    id: "note635b",
+    author: game.user,
+    flags: { spycraft2: { undo: { label: "First Aid", entries, done: false } } },
+    async update(change) {
+      marked += 1;
+      this.flags.spycraft2.undo.done = change["flags.spycraft2.undo.done"];
+    }
+  };
+  assert.equal(await applyUndo(note), null, "not undone");
+  assert.deepEqual([actor.system.vitality.value, item.system.uses, marked], [7, 0, 0]);
+  assert.equal(notices.length, 1);
+  busy = false;
+  assert.deepEqual(await applyUndo(note), ["Guard", "Medkit"]);
+  assert.deepEqual([actor.system.vitality.value, item.system.uses, marked], [12, 1, 1]);
+  assert.deepEqual(locked, [["Actor.g"], ["Actor.g"]], "one lock, on the character");
+});

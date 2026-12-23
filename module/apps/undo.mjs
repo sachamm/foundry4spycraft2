@@ -1,5 +1,5 @@
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { refuse, Refusal } from "../error-notices.mjs";
+import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 /**
  * Undo for a step that wrote to characters. The step runs between two pictures of each character; what differs is
  * kept on a short note in chat, whispered to whoever did it, with an Undo button that puts the earlier values back.
@@ -569,10 +569,61 @@ export async function applyUndo(message) {
         { messages: [message, attack] }
       );
     }
-    return await undoRecord(message, record);
+    // Taking back a Next scene locks every character itself, so it cannot wait under one of those locks here. Only a
+    // GC's own note carries one, and that note is offered to its author alone.
+    if (trustedRecord(record, message.author).nextScene) return await undoRecord(message, record);
+    // Any other note: a player's is offered to the GC too, and each client read it when its button was pressed. The
+    // characters it puts back are locked and the note is read again from the server, so a note another client undid
+    // meanwhile does nothing here. A busy character answers null: nothing was undone. The GC is asked about later
+    // changes before the lock is taken, so no other step on those characters waits on an open dialog.
+    const moved = await movedTargets(record, message.author);
+    if (moved.length && !(await confirmMoved(moved))) return null;
+    return await queueResources(
+      await lockedForUndo(record, message.author),
+      () => {
+        const fresh = message.flags?.spycraft2?.undo;
+        return !fresh || fresh.done ? null : undoRecord(message, fresh, { asked: moved.map(([entry]) => entry.uuid) });
+      },
+      { messages: [message] }
+    );
   } finally {
     running.delete(key);
   }
+}
+
+/**
+ * The characters a note puts back that this user may change; an item is locked through the character carrying it.
+ * An item that belongs to no character has nothing to lock and is restored without one.
+ */
+async function lockedForUndo(record, author) {
+  const actors = [];
+  for (const entry of trustedRecord(record, author).entries ?? []) {
+    const restored = await fromUuid(entry.uuid),
+      holder = restored?.documentName === "Item" ? restored.parent : restored;
+    if (holder?.isOwner) actors.push(holder);
+  }
+  return actors;
+}
+
+/** The note's characters, as this client sees them, that changed again since the step. */
+async function movedTargets(record, author) {
+  const moved = [];
+  for (const entry of trustedRecord(record, author).entries ?? []) {
+    const actor = await fromUuid(entry.uuid);
+    if (actor?.isOwner && movedSince(entry, actor.toObject?.() ?? actor).length) moved.push([entry, actor]);
+  }
+  return moved;
+}
+
+/** Ask before Undo writes over later changes to these characters. True to go on. */
+function confirmMoved(moved) {
+  return systemDialog.confirm({
+    window: { title: loc`Undo` },
+    content: `<p>${loc`${esc(moved.map(([entry]) => entry.name).join(", "))} changed again since this step. Undo gives back the vitality, wounds and action dice it took, and puts anything else it changed back as it was.`}</p>`,
+    yes: { label: loc`Undo anyway` },
+    no: { label: loc`Cancel` },
+    rejectClose: false
+  });
 }
 
 /** Paths a snapshot can hold: anything else on a note was not written by withUndo. */
@@ -676,7 +727,12 @@ export function trustedRecord(record, author) {
   };
 }
 
-async function undoRecord(message, record) {
+/**
+ * @param {object} [options]
+ * @param {string[]} [options.asked]  Characters the GC already agreed to Undo over, before the lock was taken: no
+ *   dialog opens under the lock, and a character that changed since that answer stops the Undo instead.
+ */
+async function undoRecord(message, record, { asked = null } = {}) {
   // With no author there is nobody whose step this is, so nothing on the note is acted on and it is left as it is.
   if (!message.author)
     return refuse(
@@ -743,16 +799,13 @@ async function undoRecord(message, record) {
     targets.push([entry, actor]);
   }
   const moved = targets.filter(([entry, actor]) => movedSince(entry, actor.toObject?.() ?? actor).length);
-  if (moved.length) {
-    const ok = await systemDialog.confirm({
-      window: { title: loc`Undo` },
-      content: `<p>${loc`${esc(moved.map(([entry]) => entry.name).join(", "))} changed again since this step. Undo gives back the vitality, wounds and action dice it took, and puts anything else it changed back as it was.`}</p>`,
-      yes: { label: loc`Undo anyway` },
-      no: { label: loc`Cancel` },
-      rejectClose: false
-    });
-    if (!ok) return null;
-  }
+  if (asked) {
+    const unasked = moved.filter(([entry]) => !asked.includes(entry.uuid));
+    if (unasked.length)
+      return refuseStep(
+        loc`${unasked.map(([entry]) => entry.name).join(", ")} changed again just now. Nothing was undone; press Undo again.`
+      );
+  } else if (moved.length && !(await confirmMoved(moved))) return null;
   // A Next scene's period goes back before the note is marked: when a busy character refuses that, nothing has
   // changed and the note can be pressed again. Such a note holds the scene period and nothing to give back twice.
   if (record.nextScene && game.user.isGM) {

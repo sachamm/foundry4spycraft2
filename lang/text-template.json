@@ -1955,6 +1955,7 @@
    "ChangedAfterItWasRequestedAsk_0b6d3tm": "{0} changed after it was requested. Ask the player to request it again as it is now.",
    "ChangedAfterTheCrashSoThe_10bgknr": "{0} changed after the crash, so the crash cannot be undone without losing that change. Correct the pairs by hand.",
    "ChangedAgainInTheFightSince_1xfwu9u": "{0} changed again in the fight since, so those later changes were kept.",
+   "ChangedAgainJustNowNothingWas_10u1bgq": "{0} changed again just now. Nothing was undone; press Undo again.",
    "ChangedAgainSinceThisStepUndo_02jfxbr": "{0} changed again since this step. Undo gives back the vitality, wounds and action dice it took, and puts anything else it changed back as it was.",
    "ChangedElsewhere_1rghtwh": "Changed elsewhere: {0}",
    "ChangedSinceThePreviewAndLeft_0kzlyfs": "{0}: {1}, changed since the preview and left as it is.",
