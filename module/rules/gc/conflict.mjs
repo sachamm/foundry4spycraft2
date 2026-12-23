@@ -317,6 +317,12 @@ export function chooseAdvantages(conflict, picks, { leadShift = null, room = nul
     // The chase's own record of who rides or runs as each role trades places with them.
     if (next.chase && ("predator" in next.chase || "prey" in next.chase))
       next.chase = { ...next.chase, predator: next.chase.prey, prey: next.chase.predator };
+    // So does everything else recorded under a role: the once-per-chase feats each participant has used, and the
+    // Smash points one of them holds.
+    if (next.featUses) next.featUses = { predator: next.featUses.prey ?? [], prey: next.featUses.predator ?? [] };
+    const smash = next.chase?.smash;
+    if (smash && SIDES.includes(smash.side))
+      next.chase = { ...next.chase, smash: { ...smash, side: other(smash.side) } };
     next.lead += swap.absoluteLeadChange ?? 0;
     next.swapped = (next.swapped ?? 0) + 1;
   }
@@ -327,16 +333,19 @@ export function chooseAdvantages(conflict, picks, { leadShift = null, room = nul
     else next.room = target;
   }
   if (counts.pause) next.paused = (next.paused ?? 0) + counts.pause;
+  // The round is recorded in the roles it was played in, so its winner, Strategies and results agree; `swapped` marks
+  // a round that ended with those roles traded.
   next.history.push({
     round: next.round,
     lead: next.lead,
     winner,
     margin: next.pending.margin,
     criticalShift: next.pending.criticalShift,
-    strategies: { predator: next.predator.strategy, prey: next.prey.strategy },
-    results: { predator: next.predator.result, prey: next.prey.result },
+    strategies: { predator: conflict.predator.strategy, prey: conflict.prey.strategy },
+    results: { predator: conflict.predator.result, prey: conflict.prey.result },
     advantages: chosen.map(advantage => advantage.id),
-    leadShift: shift
+    leadShift: shift,
+    ...(swap && !victory ? { swapped: true } : {})
   });
   next.pending = null;
   next.step = "outside";

@@ -375,6 +375,7 @@ function appContext() {
     getWhisperRecipients: () => [{ id: "gc" }],
     create: async data => {
       const m = {
+        author: game.user,
         ...structuredClone(data),
         id: `m${++appSerial}`,
         uuid: `ChatMessage.m${appSerial}`,

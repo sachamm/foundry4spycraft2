@@ -352,6 +352,17 @@ function buildChatLog200(rng, actorUuids) {
           resolved: i % 3 === 0,
           actorUuid,
           skillKey: checkKind === "skill" ? "notice" : undefined,
+          // Attack and skill cards rolled in a started fight carry its Count context (combat-12, round 2), so the
+          // cascade budgets count the redraws a combat update causes (#657).
+          countContext:
+            checkKind === "attack" || checkKind === "skill"
+              ? {
+                  combatUuid: "Combat.combat-bench-1",
+                  combatantUuid: `Combat.combat-bench-1.Combatant.comb-${String((i % 12) + 1).padStart(2, "0")}`,
+                  round: 2,
+                  triggerId: `bench-trigger-${String(i).padStart(3, "0")}`
+                }
+              : undefined,
           breakdown: parts,
           pipelineModifiers: [{ label: "Bench situational", value: i % 2 }]
         }

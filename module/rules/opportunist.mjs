@@ -53,7 +53,7 @@ export function opportunistDamageSource(attack, { actorUuid, weaponUuid, message
     c.actorUuid !== actorUuid ||
     c.checkKind !== "attack" ||
     c.finalAttack?.source !== "opportunist" ||
-    c.resolved !== true ||
+    // A recorded hit is enough: the card need not be finished first, as for any other hit's damage.
     c.successConfirmed !== true ||
     c.superseded ||
     c.weaponUuid !== weaponUuid

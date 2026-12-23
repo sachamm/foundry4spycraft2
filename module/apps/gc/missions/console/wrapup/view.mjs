@@ -9,7 +9,7 @@ import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { formDialog } from "../../../../dialog-kit.mjs";
 import * as today from "../../../mission.mjs";
-import { getCampaign, getMission, missionXP, teamActors } from "../../../state.mjs";
+import { getCampaign, getMission, missionTeam, missionXP } from "../../../state.mjs";
 import { gcSay } from "../../../ui.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
@@ -56,7 +56,8 @@ function prepare(shell) {
   return wrapupModel({
     record,
     setting: shell.setting,
-    team: teamActors(record).map(actor => ({
+    journalId: settingJournalId(),
+    team: missionTeam(record).map(actor => ({
       id: actor.id,
       name: characterName(actor),
       rewards: actor.system?.missionXPRewards ?? {},
@@ -75,7 +76,7 @@ function prepare(shell) {
 /** The team's agents holding a reward for the mission in the setting that is not reopened yet. */
 function settledAgents(record = getMission()) {
   const key = rewardKey(settlementPeriod(record, runningPeriod()));
-  return teamActors(record).filter(actor => {
+  return missionTeam(record).filter(actor => {
     const reward = actor.system?.missionXPRewards?.[key];
     return reward && !reward.reopened;
   });
@@ -143,7 +144,9 @@ async function resumeMission() {
     { whisper: true }
   );
   // Threat Level dice taken back by an adjustment made while the mission was ended are returned.
-  if (game.settings.get("spycraft2", "usagePeriods")?.session) await today.applySessionDiceAdjustments({ quiet: true });
+  // To a named team only, as at Start: with none ticked the adjustment would reach every player's agent.
+  if (game.settings.get("spycraft2", "usagePeriods")?.session && (record.team ?? []).length)
+    await today.applySessionDiceAdjustments({ quiet: true });
   return result;
 }
 

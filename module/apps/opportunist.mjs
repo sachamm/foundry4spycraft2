@@ -6,6 +6,7 @@ import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { formDialog, raw, weaponField } from "./dialog-kit.mjs";
+import { cardRollsHitDamage } from "../rules/attack-damage-hits.mjs";
 import { loc } from "../i18n.mjs";
 
 export async function takeOpportunist(actor, options = {}) {
@@ -60,14 +61,28 @@ export async function takeOpportunist(actor, options = {}) {
   });
 }
 
-// The halved damage roll, offered on a resolved Opportunist hit until it has been rolled.
+/** The halved damage roll of an Opportunist hit. */
+const halvedStep = ({ message, check }) =>
+  check.finalAttack?.source === "opportunist"
+    ? {
+        label: loc`Roll Opportunist damage (half)`,
+        options: { opportunistAttackUuid: message.uuid }
+      }
+    : null;
+
 rollPipeline.register({
   id: "opportunistDamageControl",
   kinds: ["attack"],
   order: 9751,
+  // A recorded Opportunist hit: the card's own damage step rolls the halved damage.
+  hitDamage: halvedStep,
+  // A hit with no damage step on the card (confirmed without being resolved, or a Pummel): this is its roll,
+  // offered until it has been made.
   chatControls({ message, check, actor }) {
+    const halved = halvedStep({ message, check });
     if (
-      check.finalAttack?.source !== "opportunist" ||
+      !halved ||
+      cardRollsHitDamage(check) ||
       check.successConfirmed !== true ||
       check.superseded ||
       [...(game.messages ?? [])].some(m => m.flags?.spycraft2?.opportunistDamage?.attackUuid === message.uuid)
@@ -75,12 +90,7 @@ rollPipeline.register({
       return null;
     const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
     return weapon
-      ? [
-          {
-            label: loc`Roll Opportunist damage (half)`,
-            run: () => actor.rollDamage(weapon, { opportunistAttackUuid: message.uuid, includeSneakAttack: false })
-          }
-        ]
+      ? [{ label: halved.label, run: () => actor.rollDamage(weapon, { ...halved.options, includeSneakAttack: false }) }]
       : null;
   }
 });

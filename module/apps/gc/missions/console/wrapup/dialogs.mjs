@@ -10,7 +10,7 @@ import { Refusal, refuse } from "../../../../../error-notices.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { withUndo } from "../../../../undo.mjs";
 import { missionSettlementDefaults } from "../../../mission-defaults.mjs";
-import { getCampaign, getMission, getSceneState, missionEpoch, teamActors } from "../../../state.mjs";
+import { getCampaign, getMission, getSceneState, missionEpoch, missionTeam } from "../../../state.mjs";
 import { gcSay } from "../../../ui.mjs";
 import { clockDate } from "../../dates.mjs";
 import { missionOp } from "../../ops.mjs";
@@ -32,7 +32,7 @@ function endWorldNow(record) {
     seasons: getSeasons(),
     campaign: getCampaign(),
     clock: clockDate(),
-    team: teamActors(record).map(actor => ({
+    team: missionTeam(record).map(actor => ({
       id: actor.id,
       name: characterName(actor),
       downtimeFrom: foundry.utils.getProperty(actor, DOWNTIME_PATH) ?? null
@@ -51,7 +51,7 @@ async function chargeCriticalExposure(same = () => true) {
   const record = getMission(),
     periodKey = record?.periodKey ?? null,
     { dueFor } = criticalExposure(record),
-    team = teamActors(record),
+    team = missionTeam(record),
     recorded = [],
     charged = new Map(),
     accepted = new Set();
@@ -156,7 +156,7 @@ export async function endMissionDialog(app = null) {
   };
   // A critical objective ticked done in "What happened" is no longer charged.
   const after = criticalExposure(getMission());
-  if (input.recordCritical === true && teamActors(getMission()).some(actor => after.dueFor(actor.id).length)) {
+  if (input.recordCritical === true && missionTeam(getMission()).some(actor => after.dueFor(actor.id).length)) {
     if (!stillEnded()) return result;
     // A charge refused is said, and the End goes on: the mission has ended whatever the charge did.
     await chargeCriticalExposure(() => {

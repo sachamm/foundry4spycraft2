@@ -253,7 +253,7 @@ an abandoned lease repaired by the timer.
 
 | Found | Repair |
 | --- | --- |
-| `pending.op` start, period still `beforePeriod` | Start the period, then go on from step 3. If `startUsagePeriod` refuses (its own review), clear `pending` and notify: "Paper Moon did not start; nothing changed. [Start mission…]" |
+| `pending.op` start, period still `beforePeriod` | Start the period, then go on from step 3. If `startUsagePeriod` refuses (its own review, or a character busy in another client's transaction), clear `pending` and notify: "Paper Moon did not start; nothing changed. [Start mission…]" |
 | `pending.op` start, period moved | Go on from the first step not done: 3 if the setting still holds the previous record; else `then`; else step 5 if `effects` is absent; else the agents not in `effects.done` (their stored Rolls and events, never new ones); then dice, notes, mirror |
 | Other `pending` | Do `then`, mirror, clear `pending` |
 | Setting's `rev` ahead of its journal's `mirrorOf` | Mirror |

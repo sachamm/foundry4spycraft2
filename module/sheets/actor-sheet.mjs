@@ -4739,15 +4739,18 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     if (!this.isEditable) return;
     return this.actor.update({ "system.npcProfile.enabled": !ownedNpcProfile(this.actor)?.enabled });
   }
-  static #onAddSkill() {
+  static async #onAddSkill() {
     if (!this.isEditable) return;
+    // A row just edited may still be saving: the new list is built on what that save leaves, not on the old rows.
+    await this.whenSaved();
     const rows = structuredClone(ownedNpcProfile(this.actor).skills);
     const key = Object.keys(CONFIG.SPYCRAFT.skills).find(key => !rows.some(s => s.key === key));
     if (key) rows.push({ key, grade: 1 });
     return this.actor.update({ "system.npcProfile.skills": rows });
   }
-  static #onAddQuality() {
+  static async #onAddQuality() {
     if (!this.isEditable) return;
+    await this.whenSaved();
     return this.actor.update({
       "system.npcProfile.qualities": [
         ...structuredClone(ownedNpcProfile(this.actor).qualities),

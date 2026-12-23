@@ -220,6 +220,30 @@ export function poolsGivenBack(entry, actor) {
   return out;
 }
 
+const DICE = "system.actionDice.value",
+  DICE_PAID = "flags.spycraft2.rollDicePaid";
+/**
+ * Action dice a step gained or spent. The balance shown is the stored value plus a paid mark, less what the roll
+ * ledger has charged, and a stored value written alone is read as a new balance, which would hand back every die
+ * spent on a roll since. So Undo moves each of the two stored numbers back by what the step moved it, counted from
+ * where it stands now, and writes both: the ledger's later charges stay charged.
+ * @param {object} entry   One character's part of an Undo note
+ * @param {object} source  The character's stored data as it is now
+ * @returns {object|null}  The two paths to write, or null when the step left the dice alone
+ */
+export function actionDiceGivenBack(entry, source) {
+  const restore = new Map(pairs(entry.restore)),
+    expect = new Map(pairs(entry.expect)),
+    unset = entry.unset ?? [];
+  if (![DICE, DICE_PAID].some(path => restore.has(path) || expect.has(path) || unset.includes(path))) return null;
+  // A paid mark that is missing counts as none, as it does where the balance is worked out.
+  const count = value => (Number.isSafeInteger(value) ? value : 0);
+  const back = path => count(valueAt(source, path)) + count(restore.get(path)) - count(expect.get(path));
+  const value = back(DICE);
+  // The stored value cannot go below zero: dice owed past it are carried on the paid mark.
+  return { [DICE]: Math.max(0, value), [DICE_PAID]: back(DICE_PAID) + Math.min(0, value) };
+}
+
 /** The update that puts one character back. A path that did not exist before is removed. */
 export function restoreUpdate(entry) {
   const update = {};
@@ -578,31 +602,95 @@ async function lockedForUndo(record, author) {
 /** Paths a snapshot can hold: anything else on a note was not written by withUndo. */
 const restorable = path =>
   typeof path === "string" && (path.startsWith("system.") || path.startsWith("flags.spycraft2."));
+/** The marks a player's own step sets on a card and its Undo clears again. A player's note may name no other. */
+const PLAYER_CARD_MARKS = new Set([
+  "cheapShotSettlement",
+  "criticalDeclined",
+  "feintSettlement",
+  "firstAid",
+  "stabilized",
+  "takedownSettlement",
+  "tripSettlement"
+]);
+const listed = value => (Array.isArray(value) ? value : []);
 /**
- * What a note may ask a GC's client to restore. A note a player posted is only that player's claim: it is held to
- * the characters that player owns and to the character paths a snapshot records, and its mission-wide parts (GC
- * dice, mission rows, placed tokens, scene counts) are left out. A GC's own note is trusted as written.
+ * What a note may ask a GC's client to restore. The server vouches for a note's author and for nothing on the note,
+ * so a note a player posted is only that player's claim. It is held to the characters that player owns and the
+ * character paths a snapshot records, to those characters' own combatants, and to cards the player wrote or that
+ * report on one of those characters. Its mission-wide parts (GC dice, mission rows, placed tokens, scene counts) are
+ * left out. A GC's own note is trusted as written; a note whose author's user is gone is trusted for nothing.
  */
 export function trustedRecord(record, author) {
-  if (!author || author.isGM) return record;
+  if (!author) return { label: record?.label, done: record?.done, entries: [] };
+  if (author.isGM) return record;
+  // Foundry's own test, asked about the note's author: would the server have let this player make the write?
+  const owns = document => !!document?.testUserPermission?.(author, "OWNER");
   const owned = uuid => {
-    const actor = globalThis.fromUuidSync?.(uuid);
-    return !!actor?.testUserPermission?.(author, "OWNER");
+    if (typeof uuid !== "string" || !uuid) return false;
+    try {
+      return owns(globalThis.fromUuidSync?.(uuid));
+    } catch {
+      return false;
+    }
   };
+  const card = id => (typeof id === "string" ? (game.messages?.get?.(id) ?? null) : null);
+  // A card the GC wrote about the player's character is the player's to mark, through the GC, and so to clear.
+  const reportsOnOwn = message => owned(message?.flags?.spycraft2?.actorUuid);
   const clean = entry => ({
     ...entry,
     restore: pairs(entry.restore).filter(([path]) => restorable(path)),
     expect: pairs(entry.expect).filter(([path]) => restorable(path)),
     unset: (entry.unset ?? []).filter(restorable),
-    whole: (entry.whole ?? []).filter(restorable)
+    whole: (entry.whole ?? []).filter(restorable),
+    combatants: listed(entry.combatants).filter(row => {
+      const combatant = game.combats?.get?.(row?.combat)?.combatants?.get?.(row?.id);
+      return owns(combatant) && combatant.actor?.uuid === entry.uuid;
+    })
   });
+  const entries = (record.entries ?? []).filter(entry => owned(entry.uuid)).map(clean),
+    restored = uuid => entries.some(entry => entry.uuid === uuid);
+  const cardMarks = listed(record.cardMarks).flatMap(mark => {
+    const marked = PLAYER_CARD_MARKS.has(mark?.key) ? card(mark.messageId) : null;
+    if (!owns(marked) && !reportsOnOwn(marked)) return [];
+    return [
+      {
+        messageId: mark.messageId,
+        key: mark.key,
+        ...("left" in mark ? { left: mark.left } : {}),
+        ...(mark.whileOpen ? { whileOpen: true } : {}),
+        // The heading line goes back only on a card the player wrote, which the player may rewrite anyway.
+        ...(typeof mark.flavor === "string" && owns(marked) ? { flavor: mark.flavor } : {})
+      }
+    ];
+  });
+  // The applied-damage mark comes off the player's own card, or off any card for a target the player owns. A named
+  // mark that is another target's is not this note's: it is then read as an older note that names none.
+  const damage = record.damageCard,
+    damaged = card(damage?.messageId),
+    applied = damaged?.flags?.spycraft2?.damageAppliedBy ?? {},
+    ownMark =
+      typeof damage?.entryId === "string" &&
+      Object.hasOwn(applied, damage.entryId) &&
+      applied[damage.entryId]?.targetUuid === damage.targetUuid;
+  const damageCard =
+    damaged && typeof damage.targetUuid === "string" && (owns(damaged) || owned(damage.targetUuid))
+      ? { messageId: damage.messageId, targetUuid: damage.targetUuid, ...(ownMark ? { entryId: damage.entryId } : {}) }
+      : null;
+  // The application row on the target follows the Undo, so the same card can be applied to that target again.
+  const receipt = record.damageApplicationUndo;
   return {
     label: record.label,
     done: record.done,
-    entries: (record.entries ?? []).filter(entry => owned(entry.uuid)).map(clean),
-    damageCard: record.damageCard ?? null,
-    cardMarks: record.cardMarks ?? null,
-    closeSaves: record.closeSaves ?? null,
+    entries,
+    damageCard,
+    ...(restored(receipt?.actorUuid)
+      ? { damageApplicationUndo: { actorUuid: receipt.actorUuid, key: receipt.key, attempt: receipt.attempt } }
+      : {}),
+    cardMarks,
+    closeSaves: listed(record.closeSaves).filter(id => {
+      const pending = card(id);
+      return owns(pending) || reportsOnOwn(pending);
+    }),
     resultCards: (record.resultCards ?? []).filter(
       card =>
         owned(card.actorUuid) &&
@@ -613,6 +701,11 @@ export function trustedRecord(record, author) {
 }
 
 async function undoRecord(message, record) {
+  // With no author there is nobody whose step this is, so nothing on the note is acted on and it is left as it is.
+  if (!message.author)
+    return refuse(
+      loc`The user who took this step no longer exists, so its Undo note cannot be trusted. Correct what the step changed by hand.`
+    );
   const delayReason = delayUndoReason(record);
   if (delayReason) return refuse(delayReason);
   record = trustedRecord(record, message.author);
@@ -677,12 +770,18 @@ async function undoRecord(message, record) {
   if (moved.length) {
     const ok = await systemDialog.confirm({
       window: { title: loc`Undo` },
-      content: `<p>${loc`${esc(moved.map(([entry]) => entry.name).join(", "))} changed again after this step. Undo gives back the vitality and wounds the step took, and sets anything else it changed to its value from before the step.`}</p>`,
+      content: `<p>${loc`${esc(moved.map(([entry]) => entry.name).join(", "))} changed again since this step. Undo gives back the vitality, wounds and action dice it took, and puts anything else it changed back as it was.`}</p>`,
       yes: { label: loc`Undo anyway` },
       no: { label: loc`Cancel` },
       rejectClose: false
     });
     if (!ok) return null;
+  }
+  // A Next scene's period goes back before the note is marked: when a busy character refuses that, nothing has
+  // changed and the note can be pressed again. Such a note holds the scene period and nothing to give back twice.
+  if (record.nextScene && game.user.isGM) {
+    const { revertScenePeriod } = await import("../services/periods.mjs");
+    await revertScenePeriod(record.nextScene);
   }
   // Marked first, so a failure half way cannot lead to dice being given back twice on a retry.
   if (record.damageApplicationUndo) {
@@ -705,6 +804,12 @@ async function undoRecord(message, record) {
   for (const [entry, actor] of targets) {
     const update = restoreUpdate(entry);
     Object.assign(update, poolsGivenBack(entry, actor));
+    const dice = actionDiceGivenBack(entry, actor.toObject?.() ?? actor);
+    if (dice) {
+      // The paid mark is written, so a removal of it from the plain restore is dropped.
+      delete update[deletionEntry(DICE_PAID)[0]];
+      Object.assign(update, dice);
+    }
     if (Object.keys(update).length) await actor.update(update);
     const made = (entry.created ?? []).filter(id => actor.effects?.get?.(id));
     if (made.length) await actor.deleteEmbeddedDocuments("ActiveEffect", made);
@@ -878,14 +983,13 @@ async function undoRecord(message, record) {
       flavor: before.flavor ?? card.flavor
     });
   }
-  // Next scene: the scene period goes back to the scene before, which brings back that scene's uses, its dramatic
-  // state and the damage its standard NPCs carried; the scene comes off the mission's count within the same mission.
+  // Next scene: the scene period went back to the scene before (above), which brings back that scene's uses and the
+  // damage its standard NPCs carried; here its dramatic state follows, and the scene comes off the mission's count
+  // within the same mission.
   const scene = record.nextScene;
   if (scene && game.user.isGM) {
-    const { revertScenePeriod } = await import("../services/periods.mjs");
     const { getMission, missionEpoch } = await import("./gc/state.mjs");
     const { todayWriteAsync: todayWrite } = await import("./gc/gm-loader.mjs");
-    await revertScenePeriod(scene);
     if (scene.sceneState && scene.sceneState.scene === (scene.before?.scene ?? "initial"))
       await todayWrite("restoreSceneState", { sceneState: scene.sceneState }).catch(error =>
         ui.notifications.warn(loc`The dramatic scene state was not put back: ${error.message}`)

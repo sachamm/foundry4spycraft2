@@ -288,6 +288,16 @@ class BrowserApplicationV2 {
   _preRender() {}
   _onRender() {}
   _onClose() {}
+  // Once for each frame, as in Foundry: an application adds the listeners of its own window here.
+  _attachFrameListeners() {
+    this.element.addEventListener("click", ev => {
+      const target = ev.target?.closest?.("[data-action]");
+      if (!target) return;
+      const action = target.dataset.action;
+      const fn = this.constructor.DEFAULT_OPTIONS?.actions?.[action];
+      if (typeof fn === "function") fn.call(this, ev, target);
+    });
+  }
   async render(options = {}) {
     const opts = typeof options === "boolean" ? { force: options } : (options ?? {});
     const isFirstRender = !this.rendered;
@@ -305,14 +315,8 @@ class BrowserApplicationV2 {
       const content = document.createElement("section");
       content.className = "window-content";
       root.append(header, content);
-      root.addEventListener("click", ev => {
-        const target = ev.target?.closest?.("[data-action]");
-        if (!target) return;
-        const action = target.dataset.action;
-        const fn = this.constructor.DEFAULT_OPTIONS?.actions?.[action];
-        if (typeof fn === "function") fn.call(this, ev, target);
-      });
       this.element = root;
+      this._attachFrameListeners();
       const mount = document.getElementById("sc2-b1-stage") ?? document.body;
       mount.append(root);
     }
