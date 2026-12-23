@@ -186,7 +186,21 @@ async function settleLateRemoval(combat, late) {
   // The record or the round changed in the meantime: whoever changed it has dealt with it.
   const now = combat.flags?.spycraft2?.late;
   if (!combat.started || combat.round !== late.round || now?.round !== late.round || now.current !== late.current)
-    return null;
+    return false;
+  // The delete hook and a GC's catch-up can reach the same removal together: it is settled once.
+  if (settlingRemovals.has(combat.id)) return false;
+  settlingRemovals.add(combat.id);
+  try {
+    await settleRecord(combat, now);
+    return true;
+  } finally {
+    settlingRemovals.delete(combat.id);
+  }
+}
+/** Combats whose removed late turn is being settled here. */
+const settlingRemovals = new Set();
+
+async function settleRecord(combat, now) {
   const next = afterLateTurn({
     round: combat.round,
     nextTurn: combat.turn,
@@ -220,8 +234,7 @@ export async function settleLateRemovals({ game = globalThis.game } = {}) {
     if (!combat?.started || late?.round !== combat.round || !late.current) continue;
     if (combat.combatants?.has?.(late.current)) continue;
     combat.setupTurns?.();
-    await settleLateRemoval(combat, late);
-    settled += 1;
+    if (await settleLateRemoval(combat, late)) settled += 1;
   }
   return settled;
 }
