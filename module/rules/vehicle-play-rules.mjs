@@ -341,12 +341,12 @@ export function upgradedStats(base, upgrades = []) {
     for (const quality of parseQualities(effect.qualities?.join(", ")))
       if (quality.code && !hasQuality(base.qualities, quality.code)) {
         const list = params.get(quality.code) ?? new Set();
-        for (const p of quality.param.split(/,\s*/)) if (p) list.add(p);
+        for (const p of quality.param.split(",").map(part => part.trim())) if (p) list.add(p);
         params.set(quality.code, list);
       }
     notes.push(u.name);
   }
-  const rated = (value, change) => (Number.isSafeInteger(value) ? Math.max(0, value + change) : value);
+  const rated = (value, change) => (change && Number.isSafeInteger(value) ? Math.max(0, value + change) : value);
   const percent = (value, change, up = Math.floor) =>
     change && Number.isSafeInteger(value) ? up((value * (100 + change)) / 100) : value;
   const out = {
