@@ -77,15 +77,12 @@ export async function reportIncomingDefense(
     const text = loc`${characterName(target)}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
     announce(text);
     // Checked again with the same answer (a reconnect, a second press): the report already in chat stands for it.
-    const reported = [...(globalThis.game?.messages ?? [])].some(entry => {
+    // Only the newest report counts: an answer corrected and then put back is said again.
+    const newest = [...(globalThis.game?.messages ?? [])].reverse().find(entry => {
       const report = entry?.flags?.spycraft2?.defenseReport;
-      return (
-        report?.attackUuid === message.uuid &&
-        report.total === plan.total &&
-        entry.flags.spycraft2.actorUuid === target.uuid
-      );
+      return report?.attackUuid === message.uuid && entry.flags.spycraft2.actorUuid === target.uuid;
     });
-    if (reported) return plan;
+    if (newest?.flags.spycraft2.defenseReport.total === plan.total) return plan;
     await globalThis.ChatMessage?.create?.({
       speaker: globalThis.ChatMessage.getSpeaker({ actor: target }),
       content: `<p>${foundry.utils.escapeHTML(text)}</p>`,

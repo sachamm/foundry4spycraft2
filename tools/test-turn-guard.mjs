@@ -124,6 +124,7 @@ test("a combat dialog is stamped when it opens and held when the fight has moved
     combatantId: "c1",
     round: 1,
     turn: 0,
+    actingId: "c1",
     halfActionsLeft: 2,
     actorUuid: "Actor.a"
   });
@@ -136,6 +137,11 @@ test("a combat dialog is stamped when it opens and held when the fight has moved
   combat.turn = 0;
   combat.round = 2;
   assert.match(staleStampReason(stamp, { combats }), /turn moved on/);
+  // A reordered tracker: the same turn number, another combatant acting.
+  combat.round = 1;
+  combat.combatant = row("c2", { uuid: "Actor.b" });
+  assert.match(staleStampReason(stamp, { combats }), /turn moved on/);
+  combat.combatant = acting;
   combat.round = 1;
   combat.combatants.get = () => undefined;
   assert.match(staleStampReason(stamp, { combats }), /left the fight/);
@@ -148,4 +154,46 @@ test("a combat dialog is stamped when it opens and held when the fight has moved
   assert.equal(combatStamp(actor, null), null);
   assert.equal(combatStamp(actor, { ...acting, parent: { ...combat, started: false } }), null);
   assert.equal(staleStampReason(null, { combats }), "");
+});
+
+test("an offline Defense report is said again only when it differs from the newest one for that attack", async () => {
+  const before = {
+    game: globalThis.game,
+    ChatMessage: globalThis.ChatMessage,
+    foundry: globalThis.foundry,
+    ui: globalThis.ui
+  };
+  try {
+    const messages = [];
+    globalThis.game = { user: { id: "p1", isGM: false }, users: { activeGM: null }, messages };
+    globalThis.foundry = { ...before.foundry, utils: { ...before.foundry?.utils, escapeHTML: text => String(text) } };
+    globalThis.ui = { notifications: { info() {}, warn() {} } };
+    globalThis.ChatMessage = {
+      getSpeaker: () => ({}),
+      create: async data => void messages.push(data)
+    };
+    const { reportIncomingDefense } = await import("../module/apps/target-response.mjs");
+    const attack = { id: "m1", uuid: "ChatMessage.m1", flags: { spycraft2: {} } },
+      target = { uuid: "Actor.a", name: "Agent" };
+    const totals = () => messages.map(entry => entry.flags.spycraft2.defenseReport.total);
+    for (const total of [18, 18, 20, 18, 18]) await reportIncomingDefense(attack, target, { total }, { evidence: "" });
+    assert.deepEqual(totals(), [18, 20, 18], "a repeat is not said twice; a corrected answer put back is");
+    // Another character's report for the same attack is its own.
+    await reportIncomingDefense(attack, { uuid: "Actor.b", name: "Other" }, { total: 18 }, { evidence: "" });
+    assert.equal(messages.length, 4);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
+test("Roll Initiative for an unlinked token never takes a same-id token's combatant on another scene", async () => {
+  const { initiativeCombatants } = await import("../module/apps/sheet-initiative.mjs");
+  const token = { id: "tok", actorLink: false, parent: { id: "s1" } },
+    actor = { uuid: "Scene.s1.Token.tok.Actor.x" };
+  const here = { id: "c1", tokenId: "tok", sceneId: "s1" },
+    there = { id: "c2", tokenId: "tok", sceneId: "s2" };
+  assert.deepEqual(initiativeCombatants(actor, { scene: { id: "s2" }, combatants: [there] }, token), []);
+  assert.deepEqual(initiativeCombatants(actor, { scene: { id: "s1" }, combatants: [here, there] }, token), [here]);
+  // A fight not tied to a scene names the scene on each combatant.
+  assert.deepEqual(initiativeCombatants(actor, { scene: null, combatants: [there, here] }, token), [here]);
 });

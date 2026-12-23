@@ -165,7 +165,7 @@ test("the store keeps picks in the GC's browser and out of the world setting", a
     await state.saveConflict("c1", conflict);
     await state.saveConflict("c1", { ...conflict, predator: { ...conflict.predator, strategy: "redline" } });
     assert.ok(!JSON.stringify([...world]).includes("redline"), "the world setting never holds the pick");
-    assert.equal(browser.get("conflictSecrets").c1.predator, "redline");
+    assert.equal(browser.get("conflictSecrets")[""].c1.predator, "redline");
     assert.equal(state.getConflicts().c1.predator.strategy, "redline");
     assert.equal(state.publicConflicts().c1.predatorStrategySubmitted, true);
     assert.equal(state.conflictPicksUnread("c1"), false);
@@ -222,7 +222,11 @@ test("the store keeps picks in the GC's browser and out of the world setting", a
     globalThis.game = { user: gm1, users, settings: good };
     await state.saveConflict("c2", { ...sealedC2, predator: { ...sealedC2.predator, strategy: "ram" } });
     assert.equal(state.getConflicts().c2.predator.strategy, "ram");
-    assert.equal("prior" in browser.get("conflictSecrets").c2, false, "nothing older is kept once the save is through");
+    assert.equal(
+      "prior" in browser.get("conflictSecrets")[""].c2,
+      false,
+      "nothing older is kept once the save is through"
+    );
     // An answer from another GC that arrives late does not undo a pick recorded here meanwhile.
     const late = new Map();
     globalThis.game = { user: gm2, users, settings: settingsFor(late) };
@@ -232,7 +236,7 @@ test("the store keeps picks in the GC's browser and out of the world setting", a
     const reading = state.syncConflictSecrets("c2");
     await Promise.resolve();
     await state.saveConflict("c3", { ...base(), prey: { ...base().prey, strategy: "vanish" } });
-    release(structuredClone(browser.get("conflictSecrets").c2));
+    release(structuredClone(browser.get("conflictSecrets")[""].c2));
     assert.equal(await reading, true);
     assert.equal(state.getConflicts().c3.prey.strategy, "vanish", "the pick made while asking is kept");
     assert.equal(state.getConflicts().c2.predator.strategy, "ram", "and the answer is kept beside it");
@@ -246,6 +250,45 @@ test("the store keeps picks in the GC's browser and out of the world setting", a
     assert.equal(state.getConflicts().old.prey.strategy, "vanish");
     await state.saveConflict("old", null);
     assert.deepEqual(world.get("conflicts"), {});
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
+test("picks are filed per world: saving in one world leaves another world's picks in the same browser alone", async () => {
+  const before = { game: globalThis.game, foundry: globalThis.foundry, Hooks: globalThis.Hooks };
+  const browser = new Map(),
+    worlds = { a: new Map(), b: new Map() };
+  const gm = { id: "gm1", isGM: true, active: true },
+    users = { get: () => gm, activeGM: gm };
+  const enter = id => {
+    const store = key => (key === "conflictSecrets" ? browser : worlds[id]);
+    globalThis.game = {
+      user: gm,
+      users,
+      world: { id },
+      settings: {
+        get: (_scope, key) => structuredClone(store(key).get(key) ?? {}),
+        set: async (_scope, key, value) => void store(key).set(key, structuredClone(value))
+      }
+    };
+  };
+  try {
+    globalThis.foundry = { utils: { randomID: newToken } };
+    globalThis.Hooks = undefined;
+    const state = await import("../module/apps/gc/state.mjs");
+    enter("a");
+    await state.saveConflict("c1", { ...base(), predator: { ...base().predator, strategy: "redline" } });
+    enter("b");
+    assert.equal(state.getConflicts().c1, undefined);
+    await state.saveConflict("c1", base());
+    await state.saveConflict("c1", { ...base(), prey: { ...base().prey, strategy: "vanish" } });
+    assert.deepEqual(Object.keys(browser.get("conflictSecrets")).sort(), ["a", "b"]);
+    await state.saveConflict("c1", null);
+    assert.deepEqual(Object.keys(browser.get("conflictSecrets")), ["a"]);
+    enter("a");
+    assert.equal(state.getConflicts().c1.predator.strategy, "redline", "the first world still reads its pick");
+    assert.equal(state.conflictPicksUnread("c1"), false);
   } finally {
     Object.assign(globalThis, before);
   }
@@ -275,10 +318,24 @@ test("the Play strip shows an owned agent's running conflict, its state, and the
     // Two conflicts, one prompt open: only that conflict reads as open; the other keeps its way back.
     const two = conflictStrips(agent, { user, conflicts: { c1: view(), c2: view() }, promptOpen: id => id === "c2" });
     assert.deepEqual(
-      two.map(strip => [strip.id, strip.promptOpen, strip.canAsk]),
+      two.map(strip => [strip.id, strip.side, strip.promptOpen, strip.canAsk]),
       [
-        ["c1", false, true],
-        ["c2", true, false]
+        ["c1", "prey", false, true],
+        ["c2", "prey", true, false]
+      ]
+    );
+    // One player with a character on each side: the other side's open prompt leaves this side its own way back.
+    const both = { c1: view({ predator: { name: "Hunter", actorUuid: "Actor.b" } }) },
+      predatorOpen = (id, side) => side === "predator";
+    const hunter = { uuid: "Actor.b", type: "agent", isOwner: true };
+    assert.deepEqual(
+      [agent, hunter].map(own => {
+        const [strip] = conflictStrips(own, { user, conflicts: both, promptOpen: predatorOpen });
+        return [strip.side, strip.promptOpen, strip.canAsk];
+      }),
+      [
+        ["prey", false, true],
+        ["predator", true, false]
       ]
     );
     const { answerStrategyQuery, strategyPromptOpen } = await import("../module/apps/conflict-choice.mjs");

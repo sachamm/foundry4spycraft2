@@ -1617,7 +1617,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       // A Strategy prompt closed by mistake: the GC's client sends it again.
       async askStrategyPrompt(event, target) {
         try {
-          await requestStrategyPrompt(target.dataset.conflictId);
+          await requestStrategyPrompt(target.dataset.conflictId, target.dataset.side ?? "");
           ui.notifications.info(loc`Your Strategy prompt is on its way.`);
         } catch (error) {
           ui.notifications.warn(error.message);

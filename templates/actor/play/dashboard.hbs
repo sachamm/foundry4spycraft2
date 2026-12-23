@@ -6,7 +6,7 @@
 {{/if}}
     {{!-- A Dramatic Conflict this agent is in: read-only, from the player-readable record (no Strategy is in it). --}}
     {{#each conflictStrips}}<div class="conflict-strip" role="group" aria-label="{{heading}}" data-conflict-id="{{id}}">
-      <p class="conflict-line"><b>{{heading}}</b> <span class="conflict-status" role="status">{{status}}</span>{{#if canAsk}} <button type="button" class="sc2-action" data-action="askStrategyPrompt" data-conflict-id="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Play.ConflictAskHint'}}">{{localize "SPYCRAFT.Play.ConflictAsk"}}</button>{{/if}}</p>
+      <p class="conflict-line"><b>{{heading}}</b> <span class="conflict-status" role="status">{{status}}</span>{{#if canAsk}} <button type="button" class="sc2-action" data-action="askStrategyPrompt" data-conflict-id="{{id}}" data-side="{{side}}" data-tooltip="{{localize 'SPYCRAFT.Play.ConflictAskHint'}}">{{localize "SPYCRAFT.Play.ConflictAsk"}}</button>{{/if}}</p>
       <p class="hint conflict-cue">{{cue}}{{#if safety}} <b class="conflict-safety">{{safety}}</b>{{/if}}</p>
     </div>{{/each}}
     {{!-- Your turn sits right under the round tracker, so Attack and End turn are in view when the tab opens. --}}

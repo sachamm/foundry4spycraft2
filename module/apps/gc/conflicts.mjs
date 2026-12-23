@@ -418,14 +418,15 @@ const reasking = new Set();
  * A player closed their Strategy prompt and asks for it again from the Play tab (the GC's side of the request). The
  * prompt goes to that player alone; their choice is locked in exactly as one made from the first prompt.
  */
-export async function reaskStrategy({ id } = {}, user) {
+export async function reaskStrategy({ id, side: wanted = "" } = {}, user) {
   await syncConflictSecrets(String(id)).catch(() => false);
   // Picks another GC keeps and this one cannot read are never replaced on a player's request: that is the GC's call.
   if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
   const conflict = getConflicts()[String(id)];
   if (!conflict || conflict.winner) throw new Refusal(loc`That conflict is over.`);
   if (conflict.step !== "strategies") throw new Refusal(loc`This round's Strategies are already chosen.`);
-  const side = sidesPlayedBy(conflict, user).find(key => !conflict[key].strategy);
+  // The side asked for, when the request names one: a player with a character on each side gets the right prompt.
+  const side = sidesPlayedBy(conflict, user).find(key => !conflict[key].strategy && (!wanted || key === wanted));
   if (!side) throw new Refusal(loc`Your side's Strategy is already chosen, or you play no side of this conflict.`);
   if (typeof user?.query !== "function") throw new Refusal(loc`The Strategy prompt could not be sent.`);
   const key = `${id}:${side}:${conflict.round}:${user.id}`;
@@ -437,7 +438,7 @@ export async function reaskStrategy({ id } = {}, user) {
       const list = strategyList(conflict, side);
       const answer = await user.query(
         STRATEGY_QUERY,
-        { title: strategyTitle(conflict, side), choices: list, conflictId: String(id) },
+        { title: strategyTitle(conflict, side), choices: list, conflictId: String(id), side },
         { timeout: STRATEGY_TIMEOUT_MS }
       );
       if (!answer?.strategy) return;
@@ -1223,7 +1224,7 @@ async function askPlayerForStrategy(conflict, side, title, list, confirm = syste
   try {
     const answer = await player.query(
       STRATEGY_QUERY,
-      { title, choices: list, conflictId: String(id ?? "") },
+      { title, choices: list, conflictId: String(id ?? ""), side },
       { timeout: STRATEGY_TIMEOUT_MS }
     );
     if (answer?.strategy) return answer;

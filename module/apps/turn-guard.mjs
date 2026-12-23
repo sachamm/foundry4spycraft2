@@ -129,6 +129,7 @@ export function combatStamp(actor, combatant = resolveCombatant(actor)) {
     combatantId: combatant.id,
     round: combat.round,
     turn: combat.turn,
+    actingId: combat.combatant?.id ?? null,
     halfActionsLeft: halfActionsOpen(combatant),
     actorUuid: actor.uuid
   };
@@ -145,7 +146,8 @@ export function staleStampReason(stamp, { combats = globalThis.game?.combats } =
   const combatant = combat.combatants?.get?.(stamp.combatantId);
   if (!combatant || combatant.actor?.uuid !== stamp.actorUuid)
     return loc`This character left the fight while this was open. Close it; nothing was changed.`;
-  if (combat.round !== stamp.round || combat.turn !== stamp.turn)
+  const acting = combat.combatant?.id ?? null;
+  if (combat.round !== stamp.round || combat.turn !== stamp.turn || (stamp.actingId ?? acting) !== acting)
     return loc`The turn moved on while this was open. Close it and start again on the current turn.`;
   if (halfActionsOpen(combatant) !== stamp.halfActionsLeft)
     return loc`The half actions left this turn changed while this was open. Close it and start again.`;

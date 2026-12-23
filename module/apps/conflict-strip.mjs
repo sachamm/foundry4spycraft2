@@ -42,13 +42,16 @@ export function conflictStrips(
     if (conflict.winner) continue;
     const side = ["predator", "prey"].find(key => playsSide(conflict[key]?.actorUuid, actor));
     if (!side) continue;
+    // side: the one this agent plays, so a player with an agent on each side is asked for the right one.
     const role = side === "predator" ? loc`Predator` : loc`Prey`,
       choosing = conflict.step === "strategies",
       sent = conflict[`${side}StrategySubmitted`] === true,
       // Only this conflict's own prompt counts: another conflict's open prompt leaves this one its way back.
-      open = choosing && !sent && !user?.isGM && !!(typeof promptOpen === "function" ? promptOpen(id) : promptOpen);
+      open =
+        choosing && !sent && !user?.isGM && !!(typeof promptOpen === "function" ? promptOpen(id, side) : promptOpen);
     strips.push({
       id,
+      side,
       heading: loc`${conflict.name} · ${typeName(conflict.type)} · round ${conflict.round} · Lead ${conflict.lead ?? "?"} · you are the ${role}`,
       status: !choosing
         ? loc`Strategies revealed: the GC resolves this round.`
@@ -69,7 +72,7 @@ export function conflictStrips(
 }
 
 /** Ask the GC's client to send this player's Strategy prompt again. */
-export const requestStrategyPrompt = id => askGC("conflictStrategy", { id });
+export const requestStrategyPrompt = (id, side = "") => askGC("conflictStrategy", { id, side });
 
 // The GC's side loads with the GC's tools; a player's client only needs to know the request exists.
 registerRelay("conflictStrategy", {

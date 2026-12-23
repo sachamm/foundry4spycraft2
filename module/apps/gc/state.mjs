@@ -289,6 +289,10 @@ export async function saveOrganization(id, organization) {
 export const agencyOrganization = () => Object.values(getOrganizations()).find(org => org?.agency) ?? null;
 /** The conflicts as every client receives them: no pick a round still keeps hidden. */
 const sharedConflicts = () => ({ ...read("conflicts", {}) });
+// A browser's settings are shared by every world on the same server, so the picks are filed under their world.
+const worldKey = () => String(globalThis.game?.world?.id ?? "");
+/** This world's picks as the browser stores them, by conflict id. */
+const storedSecrets = () => ({ ...(read("conflictSecrets", {})?.[worldKey()] ?? {}) });
 /**
  * The hidden picks this GC's browser keeps, by conflict id. While a save is under way an entry also carries the picks
  * it replaces (`prior`); whichever of the two the shared record marks is the one read, so a shared save that failed
@@ -298,17 +302,20 @@ const heldSecrets = () => {
   if (!globalThis.game?.user?.isGM) return {};
   const shared = read("conflicts", {});
   return Object.fromEntries(
-    Object.entries(read("conflictSecrets", {})).map(([id, entry]) => {
+    Object.entries(storedSecrets()).map(([id, entry]) => {
       const { prior, ...now } = entry ?? {};
       const marked = shared[id]?.sealed;
       return [id, prior && marked && !holdsSecret(shared[id], now) && holdsSecret(shared[id], prior) ? prior : now];
     })
   );
 };
-/** Write the picks this browser keeps, when they differ from what it has. */
+/** Write this world's picks, when they differ from what the browser has; other worlds' picks are left as they are. */
 const keepSecrets = async secrets => {
-  if (JSON.stringify(secrets) !== JSON.stringify(read("conflictSecrets", {})))
-    await game.settings.set(SYSTEM, "conflictSecrets", secrets);
+  if (JSON.stringify(secrets) === JSON.stringify(storedSecrets())) return;
+  const every = { ...read("conflictSecrets", {}) };
+  if (Object.keys(secrets).length) every[worldKey()] = secrets;
+  else delete every[worldKey()];
+  await game.settings.set(SYSTEM, "conflictSecrets", every);
 };
 /** The conflicts whole, for the GC's tools: the shared records with the picks this GC keeps. */
 export const getConflicts = () => {
@@ -409,7 +416,7 @@ export async function syncConflictSecrets(id = null) {
   }
   // The answers are added to what this browser keeps now, not to what it kept when asking: a pick recorded here
   // while an answer was on its way stays. An answer the record has moved on from is dropped.
-  const latest = { ...read("conflictSecrets", {}) },
+  const latest = storedSecrets(),
     reading = heldSecrets(),
     current = sharedConflicts();
   let changed = false;
@@ -419,7 +426,7 @@ export async function syncConflictSecrets(id = null) {
     latest[key] = secret;
     changed = true;
   }
-  if (changed) await game.settings.set(SYSTEM, "conflictSecrets", latest);
+  if (changed) await keepSecrets(latest);
   // An older world kept the picks in the shared record: the lead GC takes them out of it.
   const legacy = Object.values(shared).some(
     conflict => !conflict.sealed && splitConflict(conflict, { newToken: () => "legacy" }).secret

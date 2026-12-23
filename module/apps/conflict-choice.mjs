@@ -78,14 +78,19 @@ export const STRATEGY_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** Strategy prompts open on this client, so the Play strip says so and does not ask for another. */
 const promptsOpen = new Map();
-/** Whether a Strategy prompt is open here: for one conflict when its id is given, else for any. */
-export const strategyPromptOpen = (id = null) => (id === null ? promptsOpen.size > 0 : promptsOpen.has(String(id)));
+const promptKey = (id, side) => `${id ?? ""}:${side ?? ""}`;
+/** Whether a Strategy prompt is open here: for one side of one conflict when both are given, else for any. */
+export const strategyPromptOpen = (id = null, side = "") =>
+  id === null ? promptsOpen.size > 0 : promptsOpen.has(promptKey(id, side));
 const promptChanged = () => globalThis.Hooks?.callAll?.("spycraft2.conflictsChanged");
 
 /** The player's side of the query: the same choice the GC would see, answered with the Strategy id or null. */
-export async function answerStrategyQuery({ title = "", choices = [], conflictId = "" } = {}, { user } = {}) {
+export async function answerStrategyQuery(
+  { title = "", choices = [], conflictId = "", side = "" } = {},
+  { user } = {}
+) {
   if (!user?.isGM || !Array.isArray(choices) || !choices.length) return null;
-  const key = String(conflictId ?? "");
+  const key = promptKey(conflictId, side);
   promptsOpen.set(key, (promptsOpen.get(key) ?? 0) + 1);
   promptChanged();
   try {

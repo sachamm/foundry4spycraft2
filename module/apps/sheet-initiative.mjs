@@ -10,7 +10,10 @@ import { formDialog } from "./dialog-kit.mjs";
 /** This character's combatants in a fight: its own token's when the sheet is a token's, else those of its actor. */
 export function initiativeCombatants(actor, combat, token = null) {
   const rows = [...(combat?.combatants ?? [])];
-  if (token && token.actorLink !== true) return rows.filter(row => row.tokenId === token.id);
+  // Token ids repeat across copied scenes, so the scene is part of the match.
+  const sceneOf = row => row.sceneId ?? combat?.scene?.id ?? null,
+    sameScene = row => !sceneOf(row) || !token.parent?.id || sceneOf(row) === token.parent.id;
+  if (token && token.actorLink !== true) return rows.filter(row => row.tokenId === token.id && sameScene(row));
   // An unlinked token has an actor of its own, so the world actor never matches a combatant made from a copy.
   return rows.filter(row => row.actor?.uuid === actor.uuid);
 }
