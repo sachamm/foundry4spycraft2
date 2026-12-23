@@ -281,7 +281,8 @@ test("the Diversion lists opponents in sight by token name, sheet readable or no
     assert.match(forGC, new RegExp(`>${name}<`));
   assert.doesNotMatch(forGC, /Guard \(sheet\)/, "a character on the scene is listed once, by its token");
   assert.doesNotMatch(forGC, /Only characters you can see/);
-  assert.equal(read("Actor.away").diversionOpponentUuid, "Actor.away");
+  // The picker's note is not part of the name the roll records.
+  assert.deepEqual(read("Actor.away"), { diversionOpponentUuid: "Actor.away", diversionOpponentName: "Away (sheet)" });
 });
 
 test("a quick attack does not roll at a target that has gone out of the player's sight", async () => {

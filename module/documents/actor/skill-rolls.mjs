@@ -437,8 +437,9 @@ export const ActorSkillRolls = Base =>
         // in without starting over from the sheet.
         // A quick roll refused for a missing answer opens the dialog on that check too, with the question in view
         // (XP9-04).
-        // Only the gear question and the opponent of an opposed action are such answers: any other refusal stays a
-        // refusal. A quick attack with no single target opens its dialog the same way.
+        // Only the gear question and one side of an opposed action are such: any other refusal stays a refusal.
+        // A quick roll never knows the opponent (it is not remembered), so the dialog that names one opens whatever
+        // the first reason given was. A quick attack with no single target opens its dialog the same way.
         // A remembered "No" counts too: the gear may be in hand by now, and the dialog is where to say so.
         const quickAsks =
           options.quick && ((input.gearStatus !== "available" && !!gearMark(check)) || needsOpponent(check));

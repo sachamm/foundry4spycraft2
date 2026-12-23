@@ -93,7 +93,7 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
             a =>
               `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(actorOutOfFight(a) ? loc`${a.name} (down)` : a.name)}</option>`
           )
-          .join("")}</select></label>`;
+          .join("")}</select></label>${sightNote()}`;
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-character-target"><legend>`),
     raw(loc`Target for Cleave bonuses`),
@@ -205,22 +205,23 @@ export function knownCharacterTargetInput(uuid, input = {}, characterType = "") 
  * A token the user can see is listed by its token name even when its sheet cannot be opened.
  * A player is offered only what they can see now: no token out of sight or hidden, and no hidden combatant, whether
  * or not its sheet can be opened. Where token vision limits their view, the list can be empty.
- * `world: true` adds every other character for the GC, after the scene's own.
- * @returns {{uuid: string, name: string}[]}
+ * `world: true` adds every other character for the GC, after the scene's own, each marked `away: true`.
+ * @returns {{uuid: string, name: string, away?: boolean}[]}
  */
 export function observedAttackTargetChoices(actor, { world = false } = {}) {
   const rows = new Map(),
     isGM = globalThis.game?.user?.isGM === true,
     { unseen } = sceneSight();
   const defeated = defeatedActors();
-  const add = (a, name, token = null, explicit = false) => {
+  const add = (a, name, token = null, explicit = false, away = false) => {
     if (!a || !["agent", "npc"].includes(a.type) || a.uuid === actor?.uuid || rows.has(a.uuid)) return;
     if (!explicit && (actorDamageFinished(a) || (defeated.has(a.uuid) && !actorOutOfFight(a)))) return;
     rows.set(a.uuid, {
       uuid: a.uuid,
       name: name || a.name || "",
       number: tokenNumber(token ?? a),
-      down: actorOutOfFight(a)
+      down: actorOutOfFight(a),
+      ...(away ? { away: true } : {})
     });
   };
   // A target kept from before its token went out of sight is not offered again.
@@ -234,12 +235,11 @@ export function observedAttackTargetChoices(actor, { world = false } = {}) {
       if (isGM || (t.hidden !== true && !unseen.has(t.actor?.uuid))) add(t.actor, t.token?.name ?? t.name, t.token);
   if (isGM ? world || !rows.size : !rows.size && !sightLimited()) {
     // The GC's wider list: a character with a token on the scene is already listed by that token, and the others
-    // are marked, so two rows never look alike.
+    // are marked `away` for the picker to say so; the name stays the character's own, since it is recorded.
     const placed = new Set(values(globalThis.canvas?.scene?.tokens).map(token => token.actorId ?? token.actor?.id));
     const mark = isGM && world && rows.size > 0;
     for (const a of values(game.actors))
-      if (canRead(a) && (isGM || !unseen.has(a.uuid)) && !(mark && placed.has(a.id)))
-        add(a, mark ? loc`${a.name} (not on the scene)` : a.name);
+      if (canRead(a) && (isGM || !unseen.has(a.uuid)) && !(mark && placed.has(a.id))) add(a, a.name, null, false, mark);
   }
   // Identical tokens are numbered so they can be told apart.
   const totals = new Map(),
@@ -261,7 +261,10 @@ export function observedAttackTargetChoices(actor, { world = false } = {}) {
   });
 }
 
-/** Said under a picker a player's sight has narrowed, so a missing name is no puzzle. Empty for the GC. */
+/**
+ * Said under a picker on a scene where a player's sight limits it, so a missing name is no puzzle. It shows whether
+ * or not anyone was left out: a hint that came and went would itself say someone is near. Empty for the GC.
+ */
 export const sightNoteText = () => (sightLimited() ? loc`Only characters you can see on the map are listed.` : "");
 const sightNote = () =>
   sightNoteText() ? `<p class="hint" data-sc2-sight-note>${foundry.utils.escapeHTML(sightNoteText())}</p>` : "";

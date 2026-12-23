@@ -114,10 +114,8 @@ test("Diversion is planned with Dex on Bluff, Wis on Sense Motive and Cha on Imp
   const bluffDex = system.skillTotals.bluff.checkTotals.find(row => row.ability === "dex");
   const plain = resolveSkillCheck(system, "bluff", pick("bluff", "diversion"), {});
   assert.equal(plain.total, acting.total, "naming the opponent does not change the bonus");
-  assert.ok(
-    Math.abs(acting.total - bluffDex.normalSkillBonus) <= 20,
-    "the bonus is the Dex row's, with its plan terms"
-  );
+  assert.equal(acting.total, bluffDex.normalSkillBonus, "the bonus is the Dex row's");
+  assert.notEqual(system.abilities.dex.mod, system.abilities.cha.mod, "the sample agent tells the two rows apart");
   assert.equal(
     skillBreakdown(system, "bluff", "dex").some(row => row.label === "DEX"),
     true,

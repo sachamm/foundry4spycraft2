@@ -20,7 +20,7 @@ export function diversionContent(key, actor) {
   if (!["bluff", "senseMotive"].includes(key) && !fan) return "";
   const acting = key !== "senseMotive",
     // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
-    options = opponentChoices(actor).map(a => [a.uuid, a.name]);
+    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
   return fieldsMarkup([
     {
       details: acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`,
