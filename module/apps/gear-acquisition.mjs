@@ -177,6 +177,301 @@ function gearEntryProblem(actor, values, funders) {
   }
 }
 
+/** Fields the dialog shows for one Check only: a Request's, and a Gear check's. */
+const REQUEST_ONLY = "kind=request",
+  GEAR_CHECK_ONLY = "kind=common";
+const REQUEST_FIELDS = [
+    "requestAbility",
+    "politicalOption",
+    "politicalPowerRating",
+    "hourAvailable",
+    "sourcesOption",
+    "originResource",
+    "itemYear",
+    "pick",
+    "category",
+    "caliber",
+    "location",
+    "agencySite",
+    "homeTurf",
+    "rapidCommunication",
+    "minuteAvailable",
+    "useProcure",
+    "requestTake10",
+    "teammatesConfirmed"
+  ],
+  GEAR_CHECK_FIELDS = ["atHome", "usePersonalStash"];
+
+/**
+ * What the dialog's entry means for the Check chosen. A field hidden for the other Check keeps what was typed in it
+ * (conditional-fields.mjs), so those values are left out here: a Gear check is not refused over funding typed for a
+ * Request, nor a Request over a Personal Stash tick.
+ */
+export function gearEntryValues(values = {}) {
+  const common = values.kind === "common",
+    dropped = common ? REQUEST_FIELDS : GEAR_CHECK_FIELDS;
+  return Object.fromEntries(
+    Object.entries(values).filter(([key]) => !dropped.includes(key) && !(common && /^fund(Pool)?_/.test(key)))
+  );
+}
+
+/**
+ * The Request / Gear check dialog's fields (style guide 3.3, player-experience.md 5.2): a field about a feature
+ * shows only to an agent who has it, and a field one Check does not use shows only for the other.
+ */
+export function gearEntryFields(actor, { record, benefits, funders, selectedAbility = "" }) {
+  // A Request needs a minute of rapid communication (p.219); Sources consults for an hour instead.
+  const quickContact = requiredFor(
+      "kind=request",
+      "requestAbility!=",
+      benefits.filter(s => s.consultSources)
+    ),
+    hourNeeded = requiredFor(
+      "kind=request",
+      "requestAbility=",
+      benefits.filter(s => s.hour)
+    );
+  // Progressive (player-experience.md 5.2): a field or note about a feature shows only to an agent who has it.
+  const featNames = actor.system.activeFeatNames ?? [],
+    has = {
+      benefits: benefits.length > 0,
+      political: ["Political Clout", "Political Favors", "Political Immunity"].some(name => featNames.includes(name)),
+      sources: benefits.some(s => s.consultSources),
+      hour: benefits.some(s => s.consultSources || s.hour),
+      origin: (actor.system.limitedUses ?? []).some(s => s.freePick === true),
+      localHero: featNames.includes("Local Hero"),
+      procure: hasProcure(actor.system)
+    };
+  return [
+    raw(`
+   `),
+    raw(
+      record.initialized === false
+        ? `<p>${loc`An earned free origin Resource pick or Personal Stash needs no Reserve. Allocate mission reserves before ordinary Gear checks or Requests.`}</p>`
+        : ""
+    ),
+    raw(`
+   `),
+    raw(
+      `<label>${loc`Check`} <select name="kind"><option value="request">${loc`Request a gear pick`}</option><option value="common">${loc`Gear check for a Common Item`}</option></select></label>`
+    ),
+    raw(`
+   `),
+    raw(
+      has.benefits
+        ? `<label data-when="${REQUEST_ONLY}">${loc`Request benefit`} <select name="requestAbility"><option value="">${loc`Ordinary Request`}</option>${benefits
+            .map(
+              s => `<option value="${esc(s.id)}" ${selectedAbility === s.id ? "selected" : ""}>${esc(s.name)}</option>`
+            )
+            .join("")}</select></label>`
+        : `<input type="hidden" name="requestAbility" value="" />`
+    ),
+    raw(`
+   `),
+    ...(has.political
+      ? [
+          {
+            select: "politicalOption",
+            label: loc`Political feat option`,
+            blank: loc`Select only with a Political Request feat`,
+            when: REQUEST_ONLY,
+            options: [
+              ["invitation", loc`Invitation (Political Clout)`],
+              ["extradition", loc`Extradition (Political Favors)`],
+              ["legalImmunity", loc`Legal immunity (Political Immunity)`]
+            ]
+          },
+          {
+            number: "politicalPowerRating",
+            label: loc`Political Resource Power Rating`,
+            min: 6,
+            max: 6,
+            value: 6,
+            when: REQUEST_ONLY
+          },
+          { note: loc`Only Political Clout waives the base Request action-die cost.`, when: REQUEST_ONLY }
+        ]
+      : []),
+    raw(`
+   `),
+    raw(
+      has.hour
+        ? `<label data-when="${REQUEST_ONLY}"><input type="checkbox" name="hourAvailable"${hourNeeded} /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>`
+        : ""
+    ),
+    raw(`
+   `),
+    raw(
+      !has.sources
+        ? ""
+        : `<label data-when="${REQUEST_ONLY}">${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>`
+    ),
+    raw(`
+   `),
+    raw(
+      !has.origin
+        ? ""
+        : `<label data-when="${REQUEST_ONLY}">${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>`
+    ),
+    raw(`
+   `),
+    ...(has.origin
+      ? [{ note: loc`A free origin Resource works in any mission and uses no Reserve pick.`, when: REQUEST_ONLY }]
+      : []),
+    raw(`
+   `),
+    { text: "name", label: loc`Exact item or option`, required: true },
+    raw(`
+   `),
+    raw(
+      campaignRules().historicalGear
+        ? `<label data-when="${REQUEST_ONLY}">${loc`Year introduced (Historical; leave blank to look it up by name)`} <input name="itemYear" /></label>`
+        : ""
+    ),
+    raw(`
+   `),
+    raw(
+      `<label data-when="${REQUEST_ONLY}">${loc`Reserve pick`} <select name="pick"><option value="">${loc`No Reserve pick (free origin benefit only)`}</option>${PICK_CATEGORIES.map(k => `<option value="${k}">${loc`${k}: ${record.picks[k] ?? 0} remaining`}</option>`).join("")}</select></label>`
+    ),
+    raw(`
+   `),
+    {
+      select: "category",
+      label: loc`Requested category`,
+      when: REQUEST_ONLY,
+      optionsHtml: raw(
+        PICK_CATEGORIES.filter(k => k !== "CHA")
+          .map(k => `<option value="${k}">${k}</option>`)
+          .join("")
+      )
+    },
+    raw(`
+   `),
+    raw(
+      `<label data-when="${REQUEST_ONLY}">${loc`Requested Caliber`} <input type="number" name="caliber" min="1" max="${actor.system.activeFeatNames?.includes("Total Control") ? 5 : 4}" value="1" /></label>`
+    ),
+    raw(`
+   `),
+    {
+      select: "location",
+      label: loc`Location`,
+      when: REQUEST_ONLY,
+      optionsHtml: raw(
+        Object.entries(DELIVERY)
+          .map(([key, d]) => `<option value="${key}">${esc(d.label)}: ${d.formula} ${d.unit}</option>`)
+          .join("")
+      )
+    },
+    raw(`
+   `),
+    { check: "notIntel", label: loc`We are in the field, after the Intel Phase`, required: true },
+    raw(`
+   `),
+    raw(agencySiteSelect().replace("<label>", `<label data-when="${REQUEST_ONLY}">`)),
+    raw(`
+   `),
+    ...(has.localHero
+      ? [
+          {
+            check: "homeTurf",
+            label: loc`Request is within my home turf: five-block urban radius or one-mile wilderness radius of home (Local Hero)`,
+            when: REQUEST_ONLY
+          }
+        ]
+      : []),
+    raw(`
+   `),
+    raw(
+      `<label data-when="${REQUEST_ONLY}"><input type="checkbox" name="rapidCommunication"${quickContact} /> ${loc`Request: rapid communication is available`}</label>`
+    ),
+    raw(`
+   `),
+    raw(
+      `<label data-when="${REQUEST_ONLY}"><input type="checkbox" name="minuteAvailable"${quickContact} /> ${loc`Request: spend one full minute communicating`}</label>`
+    ),
+    raw(`
+   `),
+    ...(has.procure
+      ? [
+          {
+            check: "useProcure",
+            label: loc`Use earned Procure in a qualifying city: Request as mission Caliber +1, maximum IV, and half delivery time`,
+            when: REQUEST_ONLY
+          }
+        ]
+      : []),
+    raw(`
+   `),
+    raw(
+      actor.system.activeFeatNames?.includes("Office Gossip")
+        ? `<label data-when="${REQUEST_ONLY}"><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>`
+        : ""
+    ),
+    raw(`
+   `),
+    raw(
+      actor.system.activeFeatNames?.includes("Personal Stash")
+        ? `<label data-when="${GEAR_CHECK_ONLY}"><input type="checkbox" name="atHome" /> ${loc`This Gear check is made inside my home (Personal Stash; distinct from Home Turf)`}</label><label data-when="${GEAR_CHECK_ONLY}"><input type="checkbox" name="usePersonalStash" /> ${loc`Use Personal Stash: one Gear check per session without spending a Reserve Common Item`}</label>`
+        : ""
+    ),
+    raw(`
+   `),
+    raw(`
+   <details data-when="${REQUEST_ONLY}"><summary>`),
+    raw(loc`Shared Request funding (optional)`),
+    raw(`</summary>`),
+    {
+      note: loc`All at 0: pay from your own dice. Else contributions must total the Request cost after waivers plus the requester's Shaken surcharge; teammates may pay part.`
+    },
+    raw(
+      funders
+        .map(
+          a =>
+            `<label>${loc`${esc(a.name)}: ordinary dice (${a.system.actionDice.value})`} <input type="number" name="fund_${a.id}" min="0" value="0" /></label>${unrestrictedBonusPools(
+              a.actionDiceFundingSystem,
+              a.usagePeriods
+            )
+              .filter(p => p.available)
+              .map(
+                p =>
+                  `<label>${esc(a.name)}: ${esc(p.label)} (${p.available} d${p.die}) <input type="number" name="fundPool_${a.id}_${p.id}" min="0" value="0" /></label>`
+              )
+              .join("")}`
+        )
+        .join("")
+    ),
+    { check: "teammatesConfirmed", label: loc`Other funders are teammates` },
+    raw(`</details>
+   `),
+    ...(has.sources
+      ? [
+          {
+            note: loc`Sources uses one hour consulting contacts in person or by phone, its earned Resource option, and class level in place of Career Level.`,
+            when: REQUEST_ONLY
+          }
+        ]
+      : []),
+    raw(`
+   `),
+    {
+      note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request takes a Reserve pick and dice equal to its Caliber.`,
+      when: REQUEST_ONLY
+    },
+    { note: loc`A Gear check takes one Reserve Common Item.`, when: GEAR_CHECK_ONLY },
+    ...(has.origin
+      ? [
+          {
+            note: loc`Privileged and Rescuer give one Caliber II Resource a mission with no pick or check.`,
+            when: REQUEST_ONLY
+          }
+        ]
+      : []),
+    {
+      note: loc`Boost the check before its result.`
+    }
+  ];
+}
+
 export async function rollGearAcquisition(actor, options = {}) {
   if (!owned(actor)) return null;
   requireSettledReserve(actor);
@@ -195,251 +490,16 @@ export async function rollGearAcquisition(actor, options = {}) {
           )
         : null);
     if (!record) return refuse(loc`Allocate this mission’s unassigned reserves first.`);
-    const benefits = (actor.system.limitedUses ?? []).filter(s => s.workflow === "requestBenefit"),
-      // A Request needs a minute of rapid communication (p.219); Sources consults for an hour instead.
-      quickContact = requiredFor(
-        "kind=request",
-        "requestAbility!=",
-        benefits.filter(s => s.consultSources)
-      ),
-      hourNeeded = requiredFor(
-        "kind=request",
-        "requestAbility=",
-        benefits.filter(s => s.hour)
-      );
-    // Progressive (player-experience.md 5.2): a field or note about a feature shows only to an agent who has it.
-    const featNames = actor.system.activeFeatNames ?? [],
-      has = {
-        benefits: benefits.length > 0,
-        political: ["Political Clout", "Political Favors", "Political Immunity"].some(name => featNames.includes(name)),
-        sources: benefits.some(s => s.consultSources),
-        hour: benefits.some(s => s.consultSources || s.hour),
-        origin: (actor.system.limitedUses ?? []).some(s => s.freePick === true),
-        localHero: featNames.includes("Local Hero"),
-        procure: hasProcure(actor.system)
-      };
+    const benefits = (actor.system.limitedUses ?? []).filter(s => s.workflow === "requestBenefit");
     input = await systemDialog.input({
       window: { title: loc`Request or Gear check` },
       rejectClose: false,
       // A refused entry keeps the dialog open with its reason, so the choices made are not lost.
-      validate: values => gearEntryProblem(actor, values, funders),
-      content: optionsMarkup({
-        fields: [
-          raw(`
-   `),
-          raw(
-            record.initialized === false
-              ? `<p>${loc`An earned free origin Resource pick or Personal Stash needs no Reserve. Allocate mission reserves before ordinary Gear checks or Requests.`}</p>`
-              : ""
-          ),
-          raw(`
-   `),
-          raw(
-            `<label>${loc`Check`} <select name="kind"><option value="request">${loc`Request a gear pick`}</option><option value="common">${loc`Gear check for a Common Item`}</option></select></label>`
-          ),
-          raw(`
-   `),
-          raw(
-            has.benefits
-              ? `<label>${loc`Request benefit`} <select name="requestAbility"><option value="">${loc`Ordinary Request`}</option>${benefits
-                  .map(
-                    s =>
-                      `<option value="${esc(s.id)}" ${selectedAbility === s.id ? "selected" : ""}>${esc(s.name)}</option>`
-                  )
-                  .join("")}</select></label>`
-              : `<input type="hidden" name="requestAbility" value="" />`
-          ),
-          raw(`
-   `),
-          ...(has.political
-            ? [
-                {
-                  select: "politicalOption",
-                  label: loc`Political feat option`,
-                  blank: loc`Select only with a Political Request feat`,
-                  options: [
-                    ["invitation", loc`Invitation (Political Clout)`],
-                    ["extradition", loc`Extradition (Political Favors)`],
-                    ["legalImmunity", loc`Legal immunity (Political Immunity)`]
-                  ]
-                },
-                {
-                  number: "politicalPowerRating",
-                  label: loc`Political Resource Power Rating`,
-                  min: 6,
-                  max: 6,
-                  value: 6
-                },
-                { note: loc`Only Political Clout waives the base Request action-die cost.` }
-              ]
-            : []),
-          raw(`
-   `),
-          raw(
-            has.hour
-              ? `<label><input type="checkbox" name="hourAvailable"${hourNeeded} /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>`
-              : ""
-          ),
-          raw(`
-   `),
-          raw(
-            !has.sources
-              ? ""
-              : `<label>${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>`
-          ),
-          raw(`
-   `),
-          raw(
-            !has.origin
-              ? ""
-              : `<label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>`
-          ),
-          raw(`
-   `),
-          ...(has.origin ? [{ note: loc`A free origin Resource works in any mission and uses no Reserve pick.` }] : []),
-          raw(`
-   `),
-          { text: "name", label: loc`Exact item or option`, required: true },
-          raw(`
-   `),
-          raw(
-            campaignRules().historicalGear
-              ? `<label>${loc`Year introduced (Historical; leave blank to look it up by name)`} <input name="itemYear" /></label>`
-              : ""
-          ),
-          raw(`
-   `),
-          raw(
-            `<label>${loc`Reserve pick`} <select name="pick"><option value="">${loc`No Reserve pick (free origin benefit only)`}</option>${PICK_CATEGORIES.map(k => `<option value="${k}">${loc`${k}: ${record.picks[k] ?? 0} remaining`}</option>`).join("")}</select></label>`
-          ),
-          raw(`
-   `),
-          {
-            select: "category",
-            label: loc`Requested category`,
-            optionsHtml: raw(
-              PICK_CATEGORIES.filter(k => k !== "CHA")
-                .map(k => `<option value="${k}">${k}</option>`)
-                .join("")
-            )
-          },
-          raw(`
-   `),
-          raw(
-            `<label>${loc`Requested Caliber`} <input type="number" name="caliber" min="1" max="${actor.system.activeFeatNames?.includes("Total Control") ? 5 : 4}" value="1" /></label>`
-          ),
-          raw(`
-   `),
-          {
-            select: "location",
-            label: loc`Location`,
-            optionsHtml: raw(
-              Object.entries(DELIVERY)
-                .map(([key, d]) => `<option value="${key}">${esc(d.label)}: ${d.formula} ${d.unit}</option>`)
-                .join("")
-            )
-          },
-          raw(`
-   `),
-          { check: "notIntel", label: loc`We are in the field, after the Intel Phase`, required: true },
-          raw(`
-   `),
-          raw(agencySiteSelect()),
-          raw(`
-   `),
-          ...(has.localHero
-            ? [
-                {
-                  check: "homeTurf",
-                  label: loc`Request is within my home turf: five-block urban radius or one-mile wilderness radius of home (Local Hero)`
-                }
-              ]
-            : []),
-          raw(`
-   `),
-          raw(
-            `<label><input type="checkbox" name="rapidCommunication"${quickContact} /> ${loc`Request: rapid communication is available`}</label>`
-          ),
-          raw(`
-   `),
-          raw(
-            `<label><input type="checkbox" name="minuteAvailable"${quickContact} /> ${loc`Request: spend one full minute communicating`}</label>`
-          ),
-          raw(`
-   `),
-          ...(has.procure
-            ? [
-                {
-                  check: "useProcure",
-                  label: loc`Use earned Procure in a qualifying city: Request as mission Caliber +1, maximum IV, and half delivery time`
-                }
-              ]
-            : []),
-          raw(`
-   `),
-          raw(
-            actor.system.activeFeatNames?.includes("Office Gossip")
-              ? `<label><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>`
-              : ""
-          ),
-          raw(`
-   `),
-          raw(
-            actor.system.activeFeatNames?.includes("Personal Stash")
-              ? `<label><input type="checkbox" name="atHome" /> ${loc`This Gear check is made inside my home (Personal Stash; distinct from Home Turf)`}</label><label><input type="checkbox" name="usePersonalStash" /> ${loc`Use Personal Stash: one Gear check per session without spending a Reserve Common Item`}</label>`
-              : ""
-          ),
-          raw(`
-   `),
-          raw(`
-   <details><summary>`),
-          raw(loc`Shared Request funding (optional)`),
-          raw(`</summary>`),
-          {
-            note: loc`All at 0: pay from your own dice. Else contributions must total the Request cost after waivers plus the requester's Shaken surcharge; teammates may pay part.`
-          },
-          raw(
-            funders
-              .map(
-                a =>
-                  `<label>${loc`${esc(a.name)}: ordinary dice (${a.system.actionDice.value})`} <input type="number" name="fund_${a.id}" min="0" value="0" /></label>${unrestrictedBonusPools(
-                    a.actionDiceFundingSystem,
-                    a.usagePeriods
-                  )
-                    .filter(p => p.available)
-                    .map(
-                      p =>
-                        `<label>${esc(a.name)}: ${esc(p.label)} (${p.available} d${p.die}) <input type="number" name="fundPool_${a.id}_${p.id}" min="0" value="0" /></label>`
-                    )
-                    .join("")}`
-              )
-              .join("")
-          ),
-          { check: "teammatesConfirmed", label: loc`Other funders are teammates` },
-          raw(`</details>
-   `),
-          ...(has.sources
-            ? [
-                {
-                  note: loc`Sources uses one hour consulting contacts in person or by phone, its earned Resource option, and class level in place of Career Level.`
-                }
-              ]
-            : []),
-          raw(`
-   `),
-          {
-            note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request takes a Reserve pick and dice equal to its Caliber; a Gear check a Reserve Common Item.`
-          },
-          ...(has.origin
-            ? [{ note: loc`Privileged and Rescuer give one Caliber II Resource a mission with no pick or check.` }]
-            : []),
-          {
-            note: loc`Boost the check before its result.`
-          }
-        ]
-      })
+      validate: values => gearEntryProblem(actor, gearEntryValues(values), funders),
+      content: optionsMarkup({ fields: gearEntryFields(actor, { record, benefits, funders, selectedAbility }) })
     });
     if (!input) return null;
+    input = gearEntryValues(input);
     input.funding = fundingRows(funders, input);
   }
   // Historical (p.407): an item the campaign year has not reached yet is Requested as a gadget one Caliber higher.
