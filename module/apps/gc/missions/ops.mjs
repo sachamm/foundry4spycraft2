@@ -103,6 +103,19 @@ function notify(kind, data) {
     ui.notifications?.warn(
       loc`A mission journal was deleted while a change to it was being made. That change was left out.`
     );
+  else if (kind === "remadeJournal")
+    // Every GC is told, in chat so it stays: the one who deleted it may not be the lead whose console made it again.
+    Promise.resolve(
+      foundry.documents?.ChatMessage?.implementation?.create({
+        speaker: { alias: loc`Game Control` },
+        content: `<div class="spycraft2 chat-note"><p>${esc(
+          data.state === "filed"
+            ? loc`${data.name}'s journal was deleted while the mission still holds its Undo file, so it was made again. Its notes pages are gone. The mission can be deleted after the next Start.`
+            : loc`${data.name}'s journal was deleted while the mission is in play, so it was made again. Its notes pages are gone. To delete the mission, end and file it first.`
+        )}</p></div>`,
+        whisper: (game.users?.filter?.(user => user.isGM) ?? []).map(user => user.id)
+      })
+    ).catch(error => console.error(loc`Field Agent's Handbook | Mission write path`, error));
   else if (kind === "journalTaken")
     ui.notifications?.warn(
       loc`${name(data.journalId)} was made a mission by something else meanwhile. It was left as it is.`
@@ -303,6 +316,12 @@ export function registerMissionOps() {
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);
+  // Foundry's own Delete of the journal the setting names (style guide 7.11: the directory deletes as it always
+  // does): the lead makes it again. A delete nobody's console saw is put right by the next reconciliation.
+  Hooks.on("deleteJournalEntry", journal => {
+    if (journal?.pack || !journal?.id) return;
+    quietly(engine.journalDeleted(journal.id));
+  });
   // Foundry's own Rename: the record's copy of the name follows, by the `rename` operation on the lead.
   Hooks.on("updateJournalEntry", (journal, change, options) => {
     if (!("name" in (change ?? {})) || options?.[SYSTEM]?.missionOp) return;
