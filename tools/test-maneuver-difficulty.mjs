@@ -53,10 +53,40 @@ test("collision damage by Size and speed; Demolition Derby and Bail Out! reduce 
   });
   assert.deepEqual(crashOccupantPlan({ activeFeatNames: ["Bail Out!"] }, 21, 4), {
     dc: 10,
-    onSuccess: 4,
+    onSuccess: 0,
     onFailure: 6,
     bailOut: true
   });
+});
+
+test("Bail Out! never makes a crash cost more than it costs without the feat (#630)", async () => {
+  const { crashOccupantPlan } = await import("../module/rules/collision.mjs");
+  const plain = (damage, dice) => crashOccupantPlan({ activeFeatNames: [] }, damage, dice),
+    feat = (damage, dice) => crashOccupantPlan({ activeFeatNames: ["Bail Out!"] }, damage, dice),
+    costs = plan => [plan.onSuccess, plan.onFailure];
+  // Vehicle damage and dice, then the passed and failed save: without the feat, and with it.
+  for (const [damage, dice, without, withFeat] of [
+    [21, 4, [0, 10], [0, 6]],
+    [6, 4, [0, 3], [0, 3]],
+    [10, 6, [0, 5], [0, 5]],
+    [40, 4, [0, 20], [0, 16]],
+    [14, 4, [0, 7], [0, 4]],
+    [9, 4, [0, 4], [0, 4]],
+    [1, 1, [0, 0], [0, 0]]
+  ]) {
+    assert.deepEqual(costs(plain(damage, dice)), without, `no feat: ${damage} damage on ${dice} dice`);
+    assert.deepEqual(costs(feat(damage, dice)), withFeat, `Bail Out!: ${damage} damage on ${dice} dice`);
+  }
+  // Every damage total that a number of dice can produce, from all ones up to all twelves.
+  for (let dice = 1; dice <= 20; dice++)
+    for (let damage = dice; damage <= dice * 12; damage++) {
+      const a = plain(damage, dice),
+        b = feat(damage, dice);
+      assert.equal(b.dc, a.dc);
+      assert.ok(b.onSuccess <= a.onSuccess, `passed save: ${damage} damage on ${dice} dice`);
+      assert.ok(b.onFailure <= a.onFailure, `failed save: ${damage} damage on ${dice} dice`);
+      assert.ok(b.onSuccess >= 0 && b.onFailure >= 0);
+    }
 });
 
 test("Mount Up: a ridden mount uses the rider's higher Defense and Reflex", async () => {
