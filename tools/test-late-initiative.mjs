@@ -302,3 +302,144 @@ test("a hand-off the lead GC never acted on is taken by the GC who leads next (#
   assert.deepEqual(both.sort(), [false, true]);
   assert.equal(combat.moved, 1);
 });
+
+test("a resume point removed from the fight hands on to whoever had still to act, or ends the round (#638)", () => {
+  const granted = full => {
+    // a, b and c have acted; c ends its turn and the late roller, owed a turn, takes it before d.
+    const step = lateTurnRedirect({
+      round: 1,
+      turn: 3,
+      nextTurn: 4,
+      nextRound: 1,
+      order: full,
+      late: lateEntry(null, { round: 1, id: "late" })
+    });
+    assert.equal(full[step.turn], "late");
+    assert.equal(step.late.resume, "d");
+    return step.late;
+  };
+  // d leaves the fight during the late turn. Nobody else had still to act: the round ends.
+  let late = granted(["a", "late", "b", "c", "d"]);
+  let order = ["a", "late", "b", "c"];
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late }), {
+    turn: 0,
+    round: 2,
+    late: null
+  });
+  // With e waiting after d, play goes on to e, not back to b.
+  late = granted(["a", "late", "b", "c", "d", "e"]);
+  order = ["a", "late", "b", "c", "e"];
+  const step = lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late });
+  assert.equal(order[step.turn], "e");
+  assert.equal(step.late, null);
+  // e is still there but the tracker skips it: the round ends.
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late, skip: ["e"] }), {
+    turn: 0,
+    round: 2,
+    late: null
+  });
+});
+
+test("a late roller removed during their late turn: the delete sends the turn on to whoever had still to act (#638)", async () => {
+  const { lateCombatantClass } = await import("../module/apps/gc/late-initiative.mjs");
+  const previous = globalThis.game;
+  globalThis.game = { settings: { get: () => ({ skipDefeated: false }) } };
+  try {
+    class Base {
+      // What Foundry core does: the turn goes to the next survivor by position.
+      static async _preDeleteOperation(documents, operation) {
+        operation.combatTurn = 1;
+        operation.turnEvents = true;
+      }
+    }
+    const Late = lateCombatantClass(Base);
+    const turns = ["a", "late", "b", "c", "d", "e"].map(id => ({ id }));
+    const combat = {
+      started: true,
+      round: 1,
+      turn: 1,
+      turns,
+      combatant: turns[1],
+      flags: { spycraft2: { late: { round: 1, ids: [], current: "late", resume: "d", still: ["d", "e"] } } }
+    };
+    const operation = { parent: combat, ids: ["late"] };
+    await Late._preDeleteOperation([], operation, {});
+    assert.equal(operation.combatTurn, 3, "d, in the order without the late roller");
+    assert.equal(operation.turnEvents, true);
+
+    // Nobody left to act: the delete cannot end the round, so the turn stays where core put it, with no turn start.
+    combat.flags.spycraft2.late.still = [];
+    const ending = { parent: combat, ids: ["late"] };
+    await Late._preDeleteOperation([], ending, {});
+    assert.equal(ending.combatTurn, 1);
+    assert.equal(ending.turnEvents, false);
+
+    // Someone else removed, or no late turn under way: core's choice stands.
+    for (const [ids, late] of [
+      [["b"], combat.flags.spycraft2.late],
+      [["late"], { round: 1, ids: ["late"] }]
+    ]) {
+      const other = { parent: { ...combat, flags: { spycraft2: { late } } }, ids };
+      await Late._preDeleteOperation([], other, {});
+      assert.deepEqual([other.combatTurn, other.turnEvents], [1, true]);
+    }
+  } finally {
+    globalThis.game = previous;
+  }
+});
+
+test("the lead GC settles the record of a late roller removed during their late turn (#638)", async () => {
+  const { installLateInitiative } = await import("../module/apps/gc/late-initiative.mjs");
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game };
+  const hooks = new Map();
+  globalThis.Hooks = { on: (name, fn) => hooks.set(name, [...(hooks.get(name) ?? []), fn]), once() {} };
+  globalThis.game = {
+    user: { id: "gc", isGM: true },
+    users: { activeGM: { id: "gc" } },
+    settings: { get: () => ({ skipDefeated: false }) }
+  };
+  try {
+    installLateInitiative();
+    const removed = hooks.get("deleteCombatant")[0];
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+    const fight = still => {
+      const late = { round: 1, ids: [], current: "late", resume: still[0] ?? null, still };
+      const combat = {
+        started: true,
+        round: 1,
+        turn: 1,
+        current: { combatantId: "late" },
+        turns: ["a", "late", "b", "c", "d"].map(id => ({ id })),
+        flags: { spycraft2: { late } },
+        calls: [],
+        async update(patch, options) {
+          this.calls.push(["update", patch, options]);
+        },
+        async nextRound() {
+          this.calls.push(["nextRound"]);
+        }
+      };
+      return combat;
+    };
+    // The delete already put the turn on d: only the record is cleared.
+    let combat = fight(["d"]);
+    removed({ id: "late", parent: combat });
+    combat.turns = ["a", "b", "c", "d"].map(id => ({ id }));
+    combat.turn = 3;
+    await flush();
+    assert.deepEqual(combat.calls, [["update", { "flags.spycraft2.late": null }, { spycraft2LateSettled: true }]]);
+    // d was removed too: nobody is left to act, so the round ends.
+    combat = fight(["d"]);
+    removed({ id: "late", parent: combat });
+    combat.turns = ["a", "b", "c"].map(id => ({ id }));
+    await flush();
+    assert.deepEqual(combat.calls, [["nextRound"]]);
+    // A combatant who was not acting leaves: nothing to settle.
+    combat = fight(["d"]);
+    removed({ id: "b", parent: combat });
+    await flush();
+    assert.deepEqual(combat.calls, []);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

@@ -3,8 +3,9 @@
  * lose the round. Such a late roller takes the next turn instead, once this round; the order then carries on from
  * where it was.
  *
- * The record lives on the combat (flags.spycraft2.late = { round, ids, resume }), so whoever presses Next turn, GC or
- * player, reads the same state.
+ * The record lives on the combat (flags.spycraft2.late = { round, ids, current, resume, still }), so whoever presses
+ * Next turn, GC or player, reads the same state. The still list names who had yet to act when the late turn was
+ * granted, so play can go on to the right one even when the resume point has left the fight by then.
  */
 import { isLeadGM } from "../../writers.mjs";
 import { loc } from "../../i18n.mjs";
@@ -17,31 +18,9 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
  */
 export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late, skip = [] }) {
   if (!late || late.round !== round) return null;
-  // A combatant the tracker passes over (defeated, when it skips them) is owed nothing and does not open a round.
-  const opening = Math.max(
-    0,
-    order.findIndex(id => !skip.includes(id))
-  );
-  const acting = order[turn];
-  // A turn kept inside this round: when the change would have ended the round, the round is held.
-  const stay = (to, rest) => (nextRound !== round ? { turn: to, round, late: rest } : { turn: to, late: rest });
+  if (late.current && late.current === order[turn])
+    return afterLateTurn({ round, nextTurn, nextRound, order, late, skip });
   const pending = (late.ids ?? []).filter(id => order.includes(id) && !skip.includes(id));
-  // A late turn just ended: the next owed one, else back to where play stood, else the round ends.
-  if (late.current && late.current === acting) {
-    if (pending.length) {
-      const [first, ...others] = pending;
-      return stay(order.indexOf(first), { ...late, ids: others, current: first });
-    }
-    // A resume point the tracker now skips hands on to the next combatant after it who is not skipped.
-    let index = late.resume ? order.indexOf(late.resume) : -1;
-    while (index >= 0 && index < order.length && skip.includes(order[index])) index += 1;
-    // Everyone from the resume point on is skipped: nobody is left to act, so the round ends.
-    if (index >= order.length) return { turn: opening, round: round + 1, late: null };
-    if (index >= 0) return stay(index, null);
-    // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
-    if (late.afterOwn || late.endRound) return { turn: opening, round: round + 1, late: null };
-    return { turn: nextTurn, late: null };
-  }
   // The round would end with turns still owed: they come first, then the round ends.
   if (nextRound !== round) {
     if (!pending.length) return { turn: nextTurn, late: null };
@@ -55,15 +34,65 @@ export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late
   const owed = pending.filter(id => order.indexOf(id) < nextTurn);
   if (!owed.length) return null;
   const [first, ...others] = owed;
+  // Everyone from the one who would have been next has still to act. A resume point already on the record keeps the
+  // list recorded with it.
+  const still = late.resume ? late.still : order.slice(nextTurn);
   return {
     turn: order.indexOf(first),
     late: {
       round,
       ids: [...others, ...pending.filter(id => !owed.includes(id))],
       current: first,
-      resume: late.resume ?? order[nextTurn] ?? null
+      resume: late.resume ?? order[nextTurn] ?? null,
+      ...(still ? { still } : {})
     }
   };
+}
+
+/**
+ * Where play goes once the late turn on the record is over: the next owed turn, else on to whoever had still to act
+ * when the late turn was granted, else the round ends. nextTurn is where the turn would go by the order alone.
+ */
+function afterLateTurn({ round, nextTurn, nextRound, order, late, skip }) {
+  const present = id => order.includes(id) && !skip.includes(id);
+  // A combatant the tracker passes over (defeated, when it skips them) is owed nothing and does not open a round.
+  const endRound = { turn: Math.max(0, order.findIndex(present)), round: round + 1, late: null };
+  // A turn kept inside this round: when the change would have ended the round, the round is held.
+  const stay = (to, rest) => (nextRound !== round ? { turn: to, round, late: rest } : { turn: to, late: rest });
+  const pending = (late.ids ?? []).filter(present);
+  if (pending.length) {
+    const [first, ...others] = pending;
+    return stay(order.indexOf(first), { ...late, ids: others, current: first });
+  }
+  // Of those who had still to act, the first in the order who is still in the fight and not passed over. With none
+  // left, as when the resume point was removed during the late turn, the round ends.
+  if (Array.isArray(late.still)) {
+    const left = late.still.filter(present).map(id => order.indexOf(id));
+    return left.length ? stay(Math.min(...left), null) : endRound;
+  }
+  // A record written before the list was kept has only its resume point. One the tracker now skips hands on to the
+  // next combatant after it who is not skipped.
+  let index = late.resume ? order.indexOf(late.resume) : -1;
+  while (index >= 0 && index < order.length && skip.includes(order[index])) index += 1;
+  // Everyone from the resume point on is skipped: nobody is left to act, so the round ends.
+  if (index >= order.length) return endRound;
+  if (index >= 0) return stay(index, null);
+  // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
+  if (late.afterOwn || late.endRound) return endRound;
+  return { turn: nextTurn, late: null };
+}
+
+/**
+ * Where the turn goes when the combatant taking a late turn leaves the fight during it: on as if that turn had ended.
+ * order and skip describe the fight without those removed, and turn is where the turn would otherwise stand.
+ * null when the acting combatant was not removed, or was not taking a late turn.
+ * @param {{round:number, acting:string|null, removed:string[], turn:number, order:string[], late:object|null}} state
+ * @returns {{turn:number, round?:number, late:object|null}|null}
+ */
+export function lateTurnAfterRemoval({ round, acting, removed, turn, order, late, skip = [] }) {
+  if (!late || late.round !== round || !late.current || late.current !== acting || !removed.includes(acting))
+    return null;
+  return afterLateTurn({ round, nextTurn: turn, nextRound: round, order, late, skip });
 }
 
 /** Record that a combatant rolled late on a Count already passed this round. */
@@ -106,6 +135,67 @@ export function skippedIds(combat) {
     skip = false;
   }
   return skip ? combat.turns.filter(entry => entry.isDefeated).map(entry => entry.id) : [];
+}
+
+/**
+ * The Combatant class with the one turn change Foundry makes that no Combat update carries. When the acting combatant
+ * is deleted, Foundry picks the next in the order and saves that turn with the delete itself. For a late roller
+ * deleted during their late turn, the next in the order has already acted, so the turn is sent on as if the late turn
+ * had ended. This runs on the client that deletes; the lead GC settles the record afterwards (deleteCombatant below).
+ * A factory, so this module loads in Node tests without Foundry's classes.
+ */
+export const lateCombatantClass = Base =>
+  class extends Base {
+    static async _preDeleteOperation(documents, operation, user) {
+      const allowed = await super._preDeleteOperation(documents, operation, user);
+      if (allowed === false) return false;
+      const combat = operation.parent,
+        late = combat?.flags?.spycraft2?.late ?? null,
+        removed = operation.ids ?? [];
+      if (!combat?.started || !late) return allowed;
+      const order = (combat.turns ?? []).map(entry => entry.id).filter(id => !removed.includes(id));
+      const next = lateTurnAfterRemoval({
+        round: combat.round,
+        acting: combat.combatant?.id ?? null,
+        removed,
+        turn: operation.combatTurn,
+        order,
+        late,
+        skip: skippedIds(combat).filter(id => !removed.includes(id))
+      });
+      if (next && !next.round && Number.isInteger(next.turn)) {
+        operation.combatTurn = next.turn;
+        operation.turnEvents = true;
+      }
+      // A delete can move the turn but not end the round: the lead GC ends it. Meanwhile the one Foundry moves the
+      // turn to, who has already acted, does not have a turn start.
+      else if (next?.round) operation.turnEvents = false;
+      return allowed;
+    }
+  };
+
+/**
+ * On the lead GC, once the combatant who was taking a late turn is gone: the record moves on with the turn, and the
+ * round ends when nobody is left to act. The turn itself is written only where the delete did not already put it.
+ */
+async function settleLateRemoval(combat, late) {
+  // The record or the round changed in the meantime: whoever changed it has dealt with it.
+  const now = combat.flags?.spycraft2?.late;
+  if (!combat.started || combat.round !== late.round || now?.round !== late.round || now.current !== late.current)
+    return null;
+  const next = afterLateTurn({
+    round: combat.round,
+    nextTurn: combat.turn,
+    nextRound: combat.round,
+    order: (combat.turns ?? []).map(entry => entry.id),
+    late: now,
+    skip: skippedIds(combat)
+  });
+  // Next round clears the record on its way through preUpdateCombat.
+  if (next.round) return combat.nextRound();
+  const update = { "flags.spycraft2.late": next.late };
+  if (Number.isInteger(next.turn) && next.turn !== combat.turn) update.turn = next.turn;
+  return combat.update(update, { spycraft2LateSettled: true });
 }
 
 /** Characters crossed by the acting character's Count loss still owe their turns this round. */
@@ -230,7 +320,9 @@ export function installLateInitiative() {
     if (ownTurn) {
       // Only an unrolled combatant after this one in the order as it stood has still to act.
       const still = context?.still ?? [];
-      const waiting = combat.turns.find(entry => entry.id !== combatant.id && still.includes(entry.id));
+      const waiting = combat.turns
+        .filter(entry => entry.id !== combatant.id && still.includes(entry.id))
+        .map(entry => entry.id);
       // Turns already owed this round stay owed.
       const prior = combat.flags?.spycraft2?.late;
       await combat.update({
@@ -238,7 +330,8 @@ export function installLateInitiative() {
           round: combat.round,
           ids: prior?.round === combat.round ? (prior.ids ?? []).filter(id => id !== combatant.id) : [],
           current: combatant.id,
-          resume: waiting?.id ?? null,
+          resume: waiting[0] ?? null,
+          still: waiting,
           afterOwn: true
         }
       });
@@ -255,7 +348,8 @@ export function installLateInitiative() {
     ui.notifications.info(game.i18n.format("SPYCRAFT.Console.LateTurn", { name: combatant.name }));
   });
   Hooks.on("preUpdateCombat", (combat, changed, options) => {
-    if (!combat.started || options?.direction < 0 || options?.spycraft2KeepTurn) return;
+    if (!combat.started || options?.direction < 0 || options?.spycraft2KeepTurn || options?.spycraft2LateSettled)
+      return;
     if (!Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round")) return;
     const late = combat.flags?.spycraft2?.late ?? null;
     if (!late) return;
@@ -295,6 +389,17 @@ export function installLateInitiative() {
     changed.turn = redirect.turn;
     if (redirect.round) changed.round = redirect.round;
     if (game.user?.isGM) foundry.utils.setProperty(changed, "flags.spycraft2.late", redirect.late);
+  });
+  // The combatant taking a late turn was deleted. Foundry applies the turn the delete carries right after this hook,
+  // so who was acting is read now and the record is settled once that is done.
+  Hooks.on("deleteCombatant", combatant => {
+    const combat = combatant.parent,
+      late = combat?.flags?.spycraft2?.late;
+    if (!isLeadGM() || !combat?.started || late?.round !== combat.round || late.current !== combatant.id) return;
+    if ((combat.current?.combatantId ?? combat.combatant?.id) !== combatant.id) return;
+    Promise.resolve()
+      .then(() => settleLateRemoval(combat, late))
+      .catch(error => console.warn("Field Agent's Handbook | A removed late turn was not settled.", error));
   });
   // A late roll made while no GC was connected is caught up when the lead GC joins: the flag the roll wrote says so.
   Hooks.once("ready", async () => {
