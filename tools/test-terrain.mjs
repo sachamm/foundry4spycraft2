@@ -434,7 +434,8 @@ test("Local Hero opposition workflow records its target scope and rejects unavai
     false
   );
   a.system.activeFeatNames = [];
-  assert.equal(await a.rollSkill("networking", "cha", { gearStatus: "available", ...input }), null);
+  // The feat is gone, and so is its check: refused with a reason, never dropped without a word.
+  assert.equal(await a.rollSkill("networking", "cha", { gearStatus: "available", ...input }), false);
 });
 
 import { terrainSavePlan } from "../module/rules/terrain.mjs";

@@ -35,6 +35,9 @@ const CHECK_SECTIONS = {
   balanceSurface: ["balance"]
 };
 
+/** Folds whose pick the check cannot be rolled without: shown open when their check is chosen. */
+const REQUIRED_PICKS = ["diversionOpponentUuid"];
+
 const focusWarning = () => loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
 
 /**
@@ -185,6 +188,10 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
       // Opened when it first applies, so a fold the user then closes stays closed.
       if (needsGear && "open" in section && section.dataset.gearOpened !== "1") section.open = true;
       if ("open" in section) section.dataset.gearOpened = needsGear ? "1" : "";
+      // The same for a pick the check needs (the Diversion's opponent): open when it first applies.
+      const needsPick = !!relevant && REQUIRED_PICKS.includes(rule?.[0]);
+      if (needsPick && "open" in section && section.dataset.pickOpened !== "1") section.open = true;
+      if ("open" in section) section.dataset.pickOpened = needsPick ? "1" : "";
     }
     const name = check.selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "check";
     const method = root.querySelector('[name="method"]')?.value ?? "roll";
