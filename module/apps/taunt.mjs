@@ -3,19 +3,21 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { formDialog, raw, fieldsMarkup } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
 
+/** The GC may name anyone; a player the characters they can see on the scene or in the current combat. */
+const opponentChoices = actor => observedAttackTargetChoices(actor, { world: true });
+
 export function tauntContent(key, actor) {
   if (!["manipulate", "senseMotive"].includes(key)) return "";
   const acting = key === "manipulate",
-    options = attackCharacterTargetChoices({ pick: true })
-      .filter(a => a.uuid !== actor?.uuid)
-      .map(a => [a.uuid, a.name]);
+    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
+    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
   return fieldsMarkup([
     {
       details: acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`,
@@ -30,7 +32,8 @@ export function tauntContent(key, actor) {
           label: acting ? loc`Opponent` : loc`The taunting opponent`,
           blank: loc`Choose`,
           options
-        }
+        },
+        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
       ]
     }
   ]);
@@ -39,8 +42,9 @@ export function tauntContent(key, actor) {
 export function tauntInput(input = {}, actor = null) {
   const uuid = input.tauntOpponentUuid ?? "";
   if (!uuid) return {};
-  const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor?.uuid);
-  if (!target) throw new Refusal(loc`Choose a currently observed opposing character for the Taunt.`);
+  const target = opponentChoices(actor).find(a => a.uuid === uuid);
+  if (!target)
+    throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Taunt.`);
   return { tauntOpponentUuid: target.uuid, tauntOpponentName: target.name };
 }
 
