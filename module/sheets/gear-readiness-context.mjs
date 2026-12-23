@@ -62,7 +62,7 @@ export function gearRowStatus(actor, item, { pools, requests, allowance, gm, app
   if (issued && (pools[item.system.pick]?.remaining ?? 0) < 0) badges.push(loc`Over budget`);
   const actions = [];
   // Not for an approved item (Make personal is its way out) nor one a Request brought (no pick would come back).
-  if (owner && badges.length && item.system?.possessionApproved !== true && (!issued || canBecomePersonal(item)))
+  if (owner && badges.length && item.system?.possessionApproved !== true && canBecomePersonal(item))
     actions.push({ action: "returnGearItem", label: loc`Return`, aria: loc`Return ${item.name}` });
   const state = possessionState(item, requests);
   const entry = requests?.[item.id];
