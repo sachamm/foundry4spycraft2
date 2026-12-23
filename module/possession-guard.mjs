@@ -6,23 +6,21 @@
 import { loc } from "./i18n.mjs";
 import { canApprove } from "./approvals.mjs";
 import { deltaScopedFlags } from "./exceptions.mjs";
-import { boundTermChanged, canBecomePersonal, gearCategoryOf } from "./rules/gear-readiness.mjs";
+import {
+  boundTermChanged,
+  canBecomePersonal,
+  deletionMark,
+  gearCategoryOf,
+  termGiven as given
+} from "./rules/gear-readiness.mjs";
 import { Refusal } from "./error-notices.mjs";
 
 export const GEAR_TYPES = ["weapon", "armor", "gear", "vehicle"];
-/** Read a key an update gives either dotted or nested. */
-const given = (changed, path) => {
-  if (Object.hasOwn(changed, path)) return { found: true, value: changed[path] };
-  let at = changed;
-  for (const key of path.split(".")) {
-    if (!at || typeof at !== "object" || !Object.hasOwn(at, key)) return { found: false };
-    at = at[key];
-  }
-  return { found: true, value: at };
-};
-/** Write a key the way the update already spells that part of the document. */
+/** Write a key the way the update already spells that part of the document, in place of any deletion of it. */
 const put = (changed, path, value) => {
   const [head, key] = path.split(".");
+  delete changed[deletionMark(path)];
+  if (changed[head] && typeof changed[head] === "object") delete changed[head][`-=${key}`];
   if (changed[head] && typeof changed[head] === "object") changed[head][key] = value;
   else changed[path] = value;
 };
@@ -50,11 +48,12 @@ export function possessionTermGuard(item, changed, user) {
     throw new Refusal(loc`The GC declined this Possession. Only the GC can reopen the decision.`);
   if (item.system.possessionApproved !== true || canApprove(item, user)) return;
   // Giving the approval up outright ends the grant like a changed term does, whatever else the update changes.
-  const givenUp = (approval.found && approval.value !== true) || given(changed, "system.-=possessionApproved").found;
+  const givenUp = approval.found && approval.value !== true;
   const source = given(changed, "system.possessionSource"),
     pick = given(changed, "system.pick");
   // Where the item comes from is part of what was approved: a new source alone ends the approval too.
-  const sourceChanged = source.found && String(source.value ?? "") !== String(item.system.possessionSource ?? "");
+  const sourceChanged =
+    source.found && (source.deleted || String(source.value ?? "") !== String(item.system.possessionSource ?? ""));
   if (!givenUp && !sourceChanged && !boundTermChanged(item, changed)) return;
   const makesPersonal =
     canBecomePersonal(item) &&
@@ -65,7 +64,9 @@ export function possessionTermGuard(item, changed, user) {
     !["name", "system.streetValue", "system.caliber", "system.pickCount"].some(path => {
       const next = given(changed, path);
       return (
-        next.found && String(next.value ?? "") !== String(path.split(".").reduce((at, key) => at?.[key], item) ?? "")
+        next.found &&
+        (next.deleted ||
+          String(next.value ?? "") !== String(path.split(".").reduce((at, key) => at?.[key], item) ?? ""))
       );
     });
   if (makesPersonal && !givenUp) return;
@@ -74,7 +75,7 @@ export function possessionTermGuard(item, changed, user) {
   // changes its terms goes back to being mission-issued, with a pick to pay for it.
   // A grant whose source is cleared in the same update is no different: it must not end up neither personal nor
   // paid for.
-  const nextSource = source.found ? source.value : item.system.possessionSource;
+  const nextSource = source.found ? (source.deleted ? "" : source.value) : item.system.possessionSource;
   if (nextSource === "gcGrant" || (item.system.possessionSource === "gcGrant" && !nextSource)) {
     put(changed, "system.possessionSource", "");
     if (!String((pick.found ? pick.value : item.system.pick) ?? ""))

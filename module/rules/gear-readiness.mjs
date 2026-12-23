@@ -517,21 +517,43 @@ const termsOfRequest = terms => ({
   pickCount: Number(terms.pickCount ?? 1)
 });
 
-/** True when an update changes one of an item's bound terms. `changed` may be dotted or nested. */
-export function boundTermChanged(item, changed = {}) {
-  const read = path => {
-    if (Object.hasOwn(changed, path)) return { found: true, value: changed[path] };
+/** The `-=key` spelling of a path: the mark older cores and plain updates use to delete a key. */
+export const deletionMark = path => {
+  const cut = path.lastIndexOf(".");
+  return `${path.slice(0, cut + 1)}-=${path.slice(cut + 1)}`;
+};
+/**
+ * What an update says about one key. `changed` may be dotted or nested, and may delete the key (a `-=key` mark or
+ * Foundry 14's deletion operator): `{ found, value }`, with `deleted: true` and no value for a deletion.
+ */
+export function termGiven(changed, path) {
+  const Deletion = globalThis.foundry?.data?.operators?.ForcedDeletion;
+  const read = spelt => {
+    if (Object.hasOwn(changed, spelt)) return { found: true, value: changed[spelt] };
     let at = changed;
-    for (const key of path.split(".")) {
+    for (const key of spelt.split(".")) {
       if (!at || typeof at !== "object" || !Object.hasOwn(at, key)) return { found: false };
       at = at[key];
     }
     return { found: true, value: at };
   };
+  if (!changed || typeof changed !== "object") return { found: false };
+  if (read(deletionMark(path)).found) return { found: true, deleted: true, value: undefined };
+  const plain = read(path);
+  if (plain.found && Deletion && plain.value instanceof Deletion)
+    return { found: true, deleted: true, value: undefined };
+  return plain;
+}
+
+/**
+ * True when an update changes one of an item's bound terms. Deleting a term counts: it resets the term to its
+ * default, which is not what was approved.
+ */
+export function boundTermChanged(item, changed = {}) {
   const now = path => path.split(".").reduce((at, key) => at?.[key], item);
   return BOUND_TERMS.some(path => {
-    const next = read(path);
-    return next.found && String(next.value ?? "") !== String(now(path) ?? "");
+    const next = termGiven(changed, path);
+    return next.found && (next.deleted || String(next.value ?? "") !== String(now(path) ?? ""));
   });
 }
 

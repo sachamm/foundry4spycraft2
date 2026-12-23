@@ -450,6 +450,19 @@ test("only a bound term counts as a change of terms", () => {
   assert.equal(boundTermChanged(item, { system: { pick: "W" } }), true);
   assert.equal(boundTermChanged(item, { name: "GPS mk II" }), true);
   assert.equal(boundTermChanged(item, { "system.streetValue": "$1" }), true);
+  // Deleting a term resets it to its default, so it counts in either spelling and as Foundry 14's operator.
+  assert.equal(boundTermChanged(item, { "system.-=pickCount": null }), true);
+  assert.equal(boundTermChanged(item, { system: { "-=caliber": null } }), true);
+  assert.equal(boundTermChanged(item, { "system.-=equipped": null }), false);
+  class ForcedDeletion {}
+  const before = globalThis.foundry;
+  globalThis.foundry = { data: { operators: { ForcedDeletion } } };
+  try {
+    assert.equal(boundTermChanged(item, { "system.caliber": new ForcedDeletion() }), true);
+    assert.equal(boundTermChanged(item, { "system.equipped": new ForcedDeletion() }), false);
+  } finally {
+    globalThis.foundry = before;
+  }
 });
 
 test("an approval is withdrawn when someone who may not approve changes the item's terms", async () => {
@@ -498,6 +511,31 @@ test("an approval is withdrawn when someone who may not approve changes the item
     const nested = { system: { caliber: 4 } };
     possessionTermGuard(granted, nested, player);
     assert.deepEqual(nested.system, { caliber: 4, possessionApproved: false, possessionSource: "", pick: "E" });
+    // Deleting a term is a change of terms like any other, in either spelling.
+    const cut = { "system.-=pickCount": null };
+    possessionTermGuard(granted, cut, player);
+    assert.deepEqual(cut, {
+      "system.-=pickCount": null,
+      "system.possessionApproved": false,
+      "system.possessionSource": "",
+      "system.pick": "E"
+    });
+    const cutNested = { system: { "-=caliber": null } };
+    possessionTermGuard(granted, cutNested, player);
+    assert.deepEqual(cutNested.system, {
+      "-=caliber": null,
+      possessionApproved: false,
+      possessionSource: "",
+      pick: "E"
+    });
+    // Deleting the source of a grant ends it too, and the deletion gives way to the written value.
+    const noSource = { "system.-=possessionSource": null };
+    possessionTermGuard(granted, noSource, player);
+    assert.deepEqual(noSource, {
+      "system.possessionApproved": false,
+      "system.possessionSource": "",
+      "system.pick": "E"
+    });
     // A Wealth possession loses the approval but stays personal.
     const wealth = make("w", { possessionSource: "wealth", possessionApproved: true, caliber: 1 });
     const edit = { name: "GPS deluxe" };
