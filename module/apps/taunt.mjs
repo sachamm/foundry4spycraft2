@@ -82,7 +82,10 @@ export async function settleTaunt(message) {
     target = fromUuidSync(check.taunt.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Taunt participants must still exist.`);
   const paired = pairedResponse(message, check),
-    venomous = actor.system.activeFeatNames?.includes("Venomous Dialogue");
+    // Listed only while the feat is active; with the scene's use spent it is shown disabled, with the reason.
+    venomousUse = actor.limitedUseStatus?.find(s => s.id === "venomousDialogue"),
+    venomous = (venomousUse?.remaining ?? 0) > 0,
+    venomousSpent = loc`Venomous Dialogue was used this scene; it is available again next scene.`;
   const input = await formDialog({
     title: loc`Settle the Taunt`,
     fields: [
@@ -109,7 +112,9 @@ export async function settleTaunt(message) {
       raw(
         venomous
           ? `<label><input name="venomous" type="checkbox" /> ${loc`On a win, use Venomous Dialogue instead of the standard result (once per scene)`}</label>`
-          : ""
+          : venomousUse
+            ? `<label data-tooltip="${esc(venomousSpent)}"><input name="venomous" type="checkbox" disabled /> ${loc`On a win, use Venomous Dialogue instead of the standard result (once per scene)`}</label><p class="hint">${esc(venomousSpent)}</p>`
+            : ""
       )
     ]
   });
@@ -120,7 +125,9 @@ export async function settleTaunt(message) {
   } catch (error) {
     return refuseOrThrow(error);
   }
-  await message.update({ "flags.spycraft2.tauntOutcome": { ...outcome, responseUuid: paired?.m.uuid ?? null } });
+  // The card is settled last, so one whose result could not be applied still offers "Settle the Taunt".
+  const settle = () =>
+    message.update({ "flags.spycraft2.tauntOutcome": { ...outcome, responseUuid: paired?.m.uuid ?? null } });
   if (!outcome.attackerWon) {
     const rows = [...(target.system.tauntBonuses ?? [])];
     if (!rows.some(r => r.sourceMessage === message.uuid))
@@ -132,19 +139,24 @@ export async function settleTaunt(message) {
         bonus: outcome.bonus
       });
     await target.update({ "system.tauntBonuses": rows });
-    return say(
+    const posted = await say(
       target,
       loc`Taunt fails: ${target.name} gains +${outcome.bonus} on their next attack check against ${characterName(actor)}, until used or the combat ends (p.361).`
     );
+    await settle();
+    return posted;
   }
-  if (input.venomous === true && venomous)
-    await actor.useLimitedAbility("venomousDialogue", () =>
+  // A refused use (none left by now, say) answers null after its own warning; the Taunt then has its usual result.
+  const usedVenomous =
+    input.venomous === true &&
+    venomous &&
+    (await actor.useLimitedAbility("venomousDialogue", () =>
       say(
         actor,
         loc`Venomous Dialogue: instead of the Taunt’s usual result, ${target.name} makes no attacks until attacked or until the scene ends (p.205).`
       )
-    );
-  else {
+    )) !== null;
+  if (!usedVenomous) {
     await say(
       actor,
       loc`Taunt succeeds: ${target.name} must attack ${characterName(actor)} with their next available action, unless physically unable (p.361).`
@@ -165,6 +177,7 @@ export async function settleTaunt(message) {
       loc`Undermine: ${target.name} cannot spend action dice and takes −${undermine.penalty} morale on Initiative and skill checks for ${undermine.rounds} ${countNoun(undermine.rounds, loc`round`, loc`rounds`)} (p.205).`
     );
   }
+  await settle();
   return outcome;
 }
 
