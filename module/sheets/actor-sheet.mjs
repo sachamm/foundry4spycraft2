@@ -4291,7 +4291,10 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         "reviewShakenApplication",
         "applyBaffled",
         "reviewBaffledApplication",
-        "manageCheapShots"
+        "manageCheapShots",
+        // The GC reviews in the builder, as on the agent sheet.
+        "reviewCreationPolicy",
+        "reviewStartingAttributes"
       ),
       // Buttons that hand the actor to a workflow.
       ...actorWorkflows({
@@ -4316,6 +4319,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       ...lazyWorkflows({
         recordUncontrolledFall: "recordUncontrolledFall",
         npcPackages: "manageNpcPackages",
+        reviewTriggeredAttacks: "reviewTriggeredAttacks",
         restAndRecover: "restAndRecover",
         rollDying: "rollDying",
         sufferTypedDamage: "sufferTypedDamage",
