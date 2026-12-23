@@ -1082,7 +1082,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       });
     // Wait until this first render has completed before requesting a results-only redraw.
     setTimeout(
-      () => this._replayOpeningInput(search, applySearch, choose).catch(error => ui.notifications.warn(error.message)),
+      () =>
+        this._replayOpeningInput(search, applySearch, choose).catch(error => {
+          ui.notifications.warn(error.message);
+        }),
       0
     );
   }

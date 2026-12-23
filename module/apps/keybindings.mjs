@@ -931,11 +931,15 @@ function takeAgentStep(step) {
   const name = step.actor.name;
   if (step.kind === "sheetSave") {
     ui.notifications.info(loc`Opening the save waiting on ${name}'s sheet.`);
-    return Promise.resolve(rollPendingDamageSave(step.actor)).catch(error => ui.notifications.warn(error.message));
+    return Promise.resolve(rollPendingDamageSave(step.actor)).catch(error => {
+      ui.notifications.warn(error.message);
+    });
   }
   if (step.kind === "sheetSettle") {
     ui.notifications.info(loc`Applying the finished save on ${name}'s sheet.`);
-    return Promise.resolve(settlePendingDamageSave(step.actor)).catch(error => ui.notifications.warn(error.message));
+    return Promise.resolve(settlePendingDamageSave(step.actor)).catch(error => {
+      ui.notifications.warn(error.message);
+    });
   }
   ui.notifications.info(loc`Pressed “${step.label}” for ${name}.`);
   showPressed(step.button);

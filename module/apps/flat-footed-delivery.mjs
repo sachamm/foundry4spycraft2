@@ -135,7 +135,10 @@ export async function flushFlatFootedEnds() {
       })
   );
 }
-const resume = () => flushFlatFootedEnds().catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+const resume = () =>
+  flushFlatFootedEnds().catch(error => {
+    globalThis.ui?.notifications?.warn?.(error.message);
+  });
 for (const hook of ["ready", "userConnected", "canvasReady"]) globalThis.Hooks?.on?.(hook, resume);
 globalThis.Hooks?.on?.("updateChatMessage", message => {
   if (isLeadGM() && pendingOf(message)?.state === "waiting") resume();

@@ -1502,9 +1502,9 @@ export function installFluidInitiativeHooks() {
     diceOffered.add(combat.id);
     // One short dialog: the two numbers, the count they give and Set up GC action dice; closing it means not now.
     const mission = getMission();
-    return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error =>
-      ui.notifications.warn(error.message)
-    );
+    return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error => {
+      ui.notifications.warn(error.message);
+    });
   });
   Hooks.on("createCombatant", combatant => {
     if (combatant.combat?.started) faced([combatant]);

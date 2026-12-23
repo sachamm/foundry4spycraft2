@@ -50,7 +50,12 @@ export function placementMoved(opened, now) {
 }
 
 /** Keep unavailable actions reachable and explain them beside their row, without allowing their handler to run. */
-export function explainUnavailableControls(root, notify = reason => globalThis.ui?.notifications?.info?.(reason)) {
+export function explainUnavailableControls(
+  root,
+  notify = reason => {
+    globalThis.ui?.notifications?.info?.(reason);
+  }
+) {
   for (const note of root?.querySelectorAll?.(".gc-unavailable-reason") ?? []) note.remove();
   const rows = new Map();
   for (const button of root?.querySelectorAll?.(

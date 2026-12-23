@@ -329,9 +329,9 @@ export const shakenCombatantClass = Base =>
     }
   };
 export function installShakenInitiativeHooks() {
-  const queue = writerQueue(reconcileShakenInitiative, error =>
-    ui.notifications.warn(loc`Shaken Initiative Count needs review: ${error.message}`)
-  );
+  const queue = writerQueue(reconcileShakenInitiative, error => {
+    ui.notifications.warn(loc`Shaken Initiative Count needs review: ${error.message}`);
+  });
   const schedule = actor => {
     if (!actor || !["agent", "npc"].includes(actor.type) || !actor.isOwner || !combatants(actor).length) return;
     if (primaryWriterFor(actor)?.id !== game.user.id) return;
