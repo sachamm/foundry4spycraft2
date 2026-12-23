@@ -1,0 +1,193 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { SPYCRAFT } from "../module/config.mjs";
+import {
+  GEAR_PICK_KEYS,
+  PLAIN_BONUS_TARGETS,
+  SKILL_BONUS_KINDS,
+  UNREAD_CATALOGUE_TARGETS,
+  bonusTargetChecker
+} from "./lib/bonus-targets.mjs";
+
+const here = path => fileURLToPath(new URL(path, import.meta.url));
+const focusSkills = Object.values(SPYCRAFT.skills)
+  .filter(skill => skill.focus)
+  .map(skill => skill.key);
+const problem = bonusTargetChecker({
+  skills: Object.keys(SPYCRAFT.skills),
+  focusSkills,
+  attributes: Object.keys(SPYCRAFT.abilities),
+  proficiencies: Object.keys(SPYCRAFT.proficiencies),
+  featTrees: Object.keys(SPYCRAFT.featTrees)
+});
+
+/**
+ * Every bonus target the rules code reads, taken from its source text: totals read from the tally (`B.get`,
+ * `B.entries.get`, `B.sources.get`), historical totals (`.bonus(...)`), the training helpers' `bonus(...)` and
+ * direct comparisons with a bonus's target. `${...}` in a template is kept as written.
+ */
+const engine = (() => {
+  const dir = here("../module/rules/");
+  const reads = new Set(),
+    suffixes = new Set();
+  for (const file of readdirSync(dir)) {
+    // tables.mjs is data generated from src/data, not code that reads bonuses.
+    if (!file.endsWith(".mjs") || file === "tables.mjs") continue;
+    const source = readFileSync(join(dir, file), "utf8");
+    for (const pattern of [
+      /\bB\.(?:get|entries\.get|sources\.get)\(\s*(["`])(.+?)\1/g,
+      /\bbonus\(\s*(["`])(.+?)\1/g,
+      /\b(?:b|bonus)\??\.target\s*===?\s*(["`])(.+?)\1/g
+    ])
+      for (const match of source.matchAll(pattern)) reads.add(match[2]);
+    for (const match of source.matchAll(/\btarget\.endsWith\(\s*"\.([a-zA-Z]+)"\s*\)/g)) suffixes.add(match[1]);
+  }
+  return { reads, suffixes };
+})();
+
+/** A real key to stand in for `${...}` in a templated target, by the target's first part. */
+const stand = {
+  skills: "sneak",
+  featSlots: "chance",
+  prof: "handgun",
+  forte: "handgun",
+  focus: "drive",
+  focusForte: "drive",
+  gear: "R",
+  saves: "fort"
+};
+const filled = target => target.replace(/\$\{[^}]+\}/g, stand[target.split(".")[0]] ?? "noStandIn");
+
+test("the validator accepts every bonus target the engine reads", () => {
+  const { reads, suffixes } = engine;
+  // The scan must keep finding the engine's reads; if the engine is rewritten, rewrite the scan with it.
+  assert.ok(reads.size > 50, `only ${reads.size} reads found in module/rules`);
+  for (const target of reads) assert.equal(problem(filled(target)), null, `the engine reads ${target}`);
+  for (const kind of suffixes) assert.equal(problem(`skills.sneak.${kind}`), null, `the engine reads .${kind}`);
+});
+
+test("the validator accepts no plain target or skill bonus kind that the engine does not read", () => {
+  const { reads, suffixes } = engine;
+  for (const target of PLAIN_BONUS_TARGETS) assert.ok(reads.has(target), `nothing reads ${target}`);
+  const kinds = new Set(suffixes);
+  for (const target of reads) {
+    const kind = target.match(/^skills\.\$\{[^}]+\}\.([a-zA-Z]+)$/)?.[1];
+    if (kind) kinds.add(kind);
+  }
+  assert.deepEqual([...SKILL_BONUS_KINDS].sort(), [...kinds].sort());
+  for (const pick of GEAR_PICK_KEYS) assert.ok(Object.hasOwn(SPYCRAFT.gearPicks, pick), `gear pick ${pick}`);
+});
+
+test("the item sheet's label list is accepted, apart from the labels nothing reads", () => {
+  const { reads } = engine;
+  for (const target of UNREAD_CATALOGUE_TARGETS) {
+    assert.ok(Object.hasOwn(SPYCRAFT.bonusTargets, target), `${target} is no longer in the label list`);
+    assert.ok(!reads.has(target), `the engine now reads ${target}: accept it`);
+    assert.match(problem(target), /nothing reads/);
+  }
+  for (const target of Object.keys(SPYCRAFT.bonusTargets))
+    if (!UNREAD_CATALOGUE_TARGETS.includes(target)) assert.equal(problem(target), null, target);
+});
+
+test("targets the label list lacks but the engine reads are accepted", () => {
+  for (const target of [
+    "appearance",
+    "unarmedAttack",
+    "unarmedExtraDice",
+    "unarmedDamage",
+    "unarmedDie",
+    "unarmedBaseThreat",
+    "focusForte.profession",
+    "focusForte.drive",
+    "forte.handgun",
+    "gear.W",
+    "skills.sneak.errorFloor"
+  ]) {
+    assert.equal(problem(target), null, target);
+    assert.ok(!Object.hasOwn(SPYCRAFT.bonusTargets, target), `${target} has a label now`);
+  }
+});
+
+test("a misspelled target is refused, with the part that is wrong", () => {
+  const refused = {
+    interestsZz: /interestsZz/,
+    Interests: /Interests/,
+    "skills.zzTypo.threat": /skill zzTypo/,
+    "skills.sneak.zzTypo": /zzTypo/,
+    "skills.sneak": /skills\.<skill>\.<kind>/,
+    "skills.sneak.misc.extra": /skills\.<skill>\.<kind>/,
+    "focus.zzTypo": /zzTypo/,
+    "focus.sneak": /sneak/,
+    "focusForte.generic": /generic/,
+    "prof.zzTypo": /zzTypo/,
+    "forte.generic": /generic/,
+    "featSlots.zzTypo": /zzTypo/,
+    "abilities.luck": /luck/,
+    "saves.zzTypo": /zzTypo/,
+    "baseSave.reflex": /reflex/,
+    "actionDice.size": /size/,
+    "gear.X": /X/,
+    "zzGroup.any": /zzGroup/,
+    "defense.total": /defense/,
+    "interests ": /interests /,
+    "": /no target/
+  };
+  for (const [target, reason] of Object.entries(refused)) assert.match(problem(target) ?? "accepted", reason, target);
+  for (const target of [undefined, null, 7, {}]) assert.match(problem(target), /no target/);
+});
+
+test("npm run validate fails on a misspelled bonus target and names it", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "spycraft-validate-"));
+  const validate = () =>
+    spawnSync(process.execPath, [here("./validate-data.mjs"), scratch], { encoding: "utf8", timeout: 60_000 });
+  try {
+    cpSync(here("../src/data/"), scratch, { recursive: true });
+    const clean = validate();
+    assert.equal(clean.status, 0, clean.stderr);
+
+    // The three mutations of issue #665, and one in each place bonuses sit below the top level of a record.
+    const origin = (name, target) => data => ({
+      owner: name,
+      bonus: [...data.talents, ...data.specialties].find(o => o.name === name).bonuses.find(b => b.target === target)
+    });
+    const classOption = data => {
+      const cls = data.find(c => c.choiceLists?.some(list => list.options.some(o => o.bonuses?.length))),
+        list = cls.choiceLists.find(l => l.options.some(o => o.bonuses?.length)),
+        option = list.options.find(o => o.bonuses?.length);
+      return { owner: `${cls.name}: ${list.name}: ${option.name}`, bonus: option.bonuses[0] };
+    };
+    const subjectQuality = data => {
+      const quality = data.tables.testSubjectQualities.hulking;
+      return { owner: `core: ${quality.label}`, bonus: quality.bonuses[0] };
+    };
+    const mutations = [
+      ["origins", origin("Adaptable", "interests"), "interestsZz"],
+      ["origins", origin("Caustic", "skills.manipulate.threat"), "skills.zzTypo.threat"],
+      ["origins", origin("Disciplined", "focus.generic"), "focus.zzTypo"],
+      ["classes", classOption, "contactsZz"],
+      ["core", subjectQuality, "largeSizeZz"]
+    ];
+    for (const [file, pick, typo] of mutations) {
+      const path = join(scratch, `${file}.json`),
+        original = readFileSync(path, "utf8"),
+        data = JSON.parse(original),
+        { owner, bonus } = pick(data);
+      bonus.target = typo;
+      writeFileSync(path, JSON.stringify(data));
+      const result = validate();
+      writeFileSync(path, original);
+      assert.notEqual(result.status, 0, `${typo} passed validation`);
+      assert.ok(
+        result.stderr.includes(`${owner}: unknown bonus target ${typo} (`),
+        `${owner}, ${typo}: ${result.stderr.split("\n").find(line => line.includes("Error")) ?? result.stderr}`
+      );
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { bonusTargetChecker } from "./lib/bonus-targets.mjs";
 
-const read = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)));
+// The data folder to check: src/data, or the folder given as the first argument (a scratch copy, in tests).
+const dataDir = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL("../src/data/", import.meta.url));
+const read = name => JSON.parse(readFileSync(join(dataDir, `${name}.json`)));
 const core = read("core"),
   classes = read("classes"),
   origins = read("origins"),
@@ -89,15 +94,27 @@ function checkReq(node, context) {
   if (node.type === "proficiency")
     assert.ok(proficiencies.has(node.key), `${context}: unknown proficiency ${node.key}`);
 }
+const bonusTargetProblem = bonusTargetChecker({
+  skills,
+  focusSkills: core.skills.filter(s => s.focus).map(s => s.key),
+  attributes,
+  proficiencies,
+  featTrees
+});
 function checkBonus(b, context) {
-  assert.equal(typeof b.target, "string", `${context}: bonus target`);
-  assert.ok(
-    /^(abilities\.(str|dex|con|int|wis|cha)|skills\.[a-zA-Z]+\.(misc|threat|baseThreat|cap|classSkill|errorReduction|maxRanks)|(?:saves|baseSave)\.(fort|ref|will)|featSlots\.[a-zA-Z]+|(?:focus|focusForte)\.[a-zA-Z]+|prof\.[a-zA-Z]+|actionDice\.(count|bonus)|[a-zA-Z]+)$/.test(
-      b.target
-    ),
-    `${context}: malformed bonus target ${b.target}`
-  );
+  const problem = bonusTargetProblem(b?.target);
+  assert.equal(problem, null, `${context}: unknown bonus target ${b?.target} (${problem})`);
   assert.ok(typeof b.value === "string" || typeof b.value === "number", `${context}: bonus value`);
+}
+/** Check every `bonuses` list in a record, at any depth. Each named or labelled record on the way is in the message. */
+function checkBonuses(node, context = "") {
+  if (Array.isArray(node)) return node.forEach(child => checkBonuses(child, context));
+  if (!node || typeof node !== "object") return;
+  const name = node.name ?? node.label,
+    here = typeof name === "string" ? (context ? `${context}: ${name}` : name) : context;
+  for (const [key, child] of Object.entries(node))
+    if (key === "bonuses" && Array.isArray(child)) child.forEach(b => checkBonus(b, here));
+    else checkBonuses(child, here);
 }
 
 unique(
@@ -120,7 +137,7 @@ for (const cls of classes) {
   assert.ok(cls.table?.length, `${cls.name}: empty class table`);
   cls.table.forEach((r, i) => assert.equal(r.level, i + 1, `${cls.name}: class table skips level ${i + 1}`));
   (cls.classSkills ?? []).forEach(k => assert.ok(skills.has(k), `${cls.name}: class skill ${k}`));
-  (cls.bonuses ?? []).forEach(b => checkBonus(b, cls.name));
+  checkBonuses(cls);
   checkReq(cls.requirements, `class ${cls.name}`);
   const choices = new Set((cls.choiceLists ?? []).map(c => c.key));
   for (const slot of cls.choiceSchedule ?? [])
@@ -130,13 +147,14 @@ for (const cls of classes) {
 }
 for (const feat of feats) {
   checkReq(feat.prerequisites, `feat ${feat.name}`);
-  (feat.bonuses ?? []).forEach(b => checkBonus(b, feat.name));
+  checkBonuses(feat);
 }
 for (const origin of allOrigins) {
   for (const grant of origin.grants ?? [])
     assert.ok(featNames.has(grant.feat), `${origin.name}: unknown grant ${grant.feat}`);
-  (origin.bonuses ?? []).forEach(b => checkBonus(b, origin.name));
+  checkBonuses(origin);
 }
+checkBonuses(core, "core");
 assert.ok(equipment.weapons.length > 0 && equipment.armor.length > 0);
 console.log(
   `Data integrity: ${classes.length} classes, ${feats.length} feats, ${allOrigins.length} origins, ${equipment.weapons.length} weapons, ${equipment.armor.length} armor.`
