@@ -372,6 +372,9 @@ async function returnActionDie(message, actor, asOwner) {
         // back stops here, with nothing changed and the card still open to another undo.
         if (returnNoted(actor, message) !== mark.at) throw error;
       }
+      // A change turned away without an error returned nothing: the card stays open and is not marked.
+      if (returnNoted(actor, message) !== mark.at)
+        throw new Refusal(loc`The die was not returned, so the card was left as it was. Try the undo again.`);
     }
     try {
       await message.update({

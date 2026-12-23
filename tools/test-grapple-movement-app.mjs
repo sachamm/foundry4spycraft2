@@ -46,9 +46,11 @@ const makeScene = (id, tokens = []) => {
       for (const u of updates) {
         const t = this.tokens.find(tok => tok.id === u._id);
         if (!t) continue;
-        Object.assign(t, { x: u.x, y: u.y });
-        if (u.flags?.spycraft2?.grappleMove) t.flags = { spycraft2: { grappleMove: u.flags.spycraft2.grappleMove } };
-        if ("flags.spycraft2.-=grappleMove" in u) delete t.flags?.spycraft2?.grappleMove;
+        if (u.x !== undefined) Object.assign(t, { x: u.x, y: u.y });
+        const moves = ((t.flags ??= {}).spycraft2 ??= {}).grappleMoves ?? {};
+        Object.assign(moves, u.flags?.spycraft2?.grappleMoves ?? {});
+        for (const k of Object.keys(u)) if (k.startsWith("flags.spycraft2.grappleMoves.-=")) delete moves[k.slice(31)];
+        t.flags.spycraft2.grappleMoves = moves;
       }
     }
   };
@@ -603,7 +605,11 @@ test("a repeat after the tokens moved but the card was never marked marks the ca
   msg.update = update;
   assert.equal(t.x, 700);
   assert.equal(msg.flags.spycraft2.grappleMoved, undefined);
-  assert.equal(t.flags.spycraft2.grappleMove.slot, "ChatMessage.m30:benefit-0");
+  assert.deepEqual(Object.keys(t.flags.spycraft2.grappleMoves), ["m30_benefit-0"]);
+  // Another entry moving the same token meanwhile keeps its own record and leaves this one standing.
+  await scene.updateEmbeddedDocuments("Token", [
+    { _id: t.id, flags: { spycraft2: { grappleMoves: { "other_benefit-0": { kind: "escape", dx: 1, dy: 0 } } } } }
+  ]);
 
   // The repeat moves nothing and marks the card with the first movement. It is settled before any planning: this
   // one names a square the token could never reach from where it now stands.
@@ -612,17 +618,26 @@ test("a repeat after the tokens moved but the card was never marked marks the ca
   const mark = msg.flags.spycraft2.grappleMoved["benefit-0"];
   assert.deepEqual(mark.moves, [{ uuid: t.uuid, name: "Skylark", from: { x: 600, y: 500 }, to: { x: 700, y: 500 } }]);
   assert.equal(mark.kind, "escape");
+  // Once the card says so, the token's record of this entry has done its work; the other entry's stays.
+  assert.deepEqual(Object.keys(t.flags.spycraft2.grappleMoves), ["other_benefit-0"]);
   await assert.rejects(() => askGC("grappleMove", data), /already been made/);
 
-  // Undo puts the token back and takes the entry's record off it, so the reopened entry moves it again.
+  // Undo puts the token back, and the reopened entry moves it again, leaving no record once the card is marked.
   assert.equal(await undoGrappleMove(msg, "benefit-0"), true);
   assert.equal(t.x, 600);
-  assert.equal(t.flags.spycraft2.grappleMove, undefined);
   await askGC("grappleMove", data);
   assert.equal(t.x, 700);
+  assert.deepEqual(Object.keys(t.flags.spycraft2.grappleMoves), ["other_benefit-0"]);
 
-  // The card's own button settles it the same way, before it looks for squares.
+  // The card's own button settles a stopped movement the same way, before it looks for squares.
   delete msg.flags.spycraft2.grappleMoved["benefit-0"];
+  t.flags.spycraft2.grappleMoves["m30_benefit-0"] = {
+    kind: "escape",
+    dx: 1,
+    dy: 0,
+    from: { x: 600, y: 500 },
+    to: { x: 700, y: 500 }
+  };
   const prevScene = canvas.scene;
   canvas.scene = scene;
   try {
@@ -634,11 +649,37 @@ test("a repeat after the tokens moved but the card was never marked marks the ca
   assert.equal(t.x, 700);
   assert.equal(msg.flags.spycraft2.grappleMoved["benefit-0"].moves[0].to.x, 700);
 
-  // Undo of this entry leaves alone a record another entry put on the token since.
-  t.flags.spycraft2.grappleMove = { ...t.flags.spycraft2.grappleMove, slot: "ChatMessage.other:benefit-0" };
+  // A player who cannot mark the card asks the GC's client to settle it.
+  delete msg.flags.spycraft2.grappleMoved["benefit-0"];
+  t.flags.spycraft2.grappleMoves["m30_benefit-0"] = {
+    kind: "escape",
+    dx: 1,
+    dy: 0,
+    from: { x: 600, y: 500 },
+    to: { x: 700, y: 500 }
+  };
+  const prevUser = game.user;
+  game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+  msg.isOwner = false;
+  relayCalls = [];
+  canvas.scene = scene;
+  try {
+    await armGrappleMove(msg, "benefit-0");
+  } finally {
+    canvas.scene = prevScene;
+    disarmGrappleMove();
+    game.user = prevUser;
+    msg.isOwner = true;
+  }
+  assert.deepEqual(relayCalls[0].data, { messageUuid: msg.uuid, key: "benefit-0", sceneUuid: scene.uuid });
+  assert.equal(t.x, 700);
+
+  // Undo of this entry takes its own record off the token and leaves another entry's alone.
+  await assert.rejects(() => askGC("grappleMove", data), /tokens already moved/);
+  t.flags.spycraft2.grappleMoves["m30_benefit-0"] = { kind: "escape" };
   assert.equal(await undoGrappleMove(msg, "benefit-0"), true);
   assert.equal(t.x, 600);
-  assert.equal(t.flags.spycraft2.grappleMove.slot, "ChatMessage.other:benefit-0");
+  assert.deepEqual(Object.keys(t.flags.spycraft2.grappleMoves), ["other_benefit-0"]);
 });
 
 test("buttons and relay requests follow the character who moves, not the card's actor; Undo refuses a token moved since", async () => {

@@ -89,6 +89,11 @@ export class LockTable {
     return lock ? { ...lock } : null;
   }
 
+  /** Drop every lock (another GC arbitrates now). */
+  reset() {
+    this.#locks.clear();
+  }
+
   /** Force a key free (GC recovery). */
   clear(key) {
     return this.#locks.delete(key);
@@ -236,5 +241,9 @@ export function registerGmLocks() {
   CONFIG.queries[LOCK_QUERY] = networkLockQueryHandler();
   Hooks.on("userConnected", (user, connected) => {
     if (!connected) lockTable.releaseUser(user.id);
+    // Another GC arbitrates now: locks kept here are named again to that GC by their holders, and given back
+    // there. Kept, they would still stand, long given back, if this GC came to arbitrate again.
+    const lead = game.users?.activeGM;
+    if (user?.isGM && lead && !lead.isSelf) lockTable.reset();
   });
 }

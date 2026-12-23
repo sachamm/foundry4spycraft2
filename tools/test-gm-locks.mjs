@@ -465,6 +465,18 @@ test("registerGmLocks keeps per-actor item locks as the default and releases loc
     lockTable.acquire(["Actor.dc:lock"], "gm:dc-1", "player-dc");
     hooks.get("userConnected")({ id: "player-dc" }, false);
     assert.equal(lockTable.holder("Actor.dc:lock"), null);
+    // A GC who stops arbitrating (another GC leads now) keeps none of its locks: their holders name them again.
+    lockTable.acquire(["Actor.dc:lock"], "gm:dc-2", "player-dc");
+    hooks.get("userConnected")({ id: "gc-other", isGM: true }, true);
+    assert.equal(lockTable.size, 1);
+    const users = Object.getOwnPropertyDescriptor(game, "users");
+    Object.defineProperty(game, "users", { configurable: true, get: () => ({ activeGM: { isSelf: false } }) });
+    try {
+      hooks.get("userConnected")({ id: "gc-other", isGM: true }, true);
+    } finally {
+      Object.defineProperty(game, "users", users);
+    }
+    assert.equal(lockTable.size, 0);
   } finally {
     game.settings.register = prevRegister;
     globalThis.CONFIG = prevConfig;
