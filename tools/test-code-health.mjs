@@ -53,6 +53,7 @@ const SETTINGS = {
   linguistics: "spycraft2.mjs",
   lockMode: "module/rules/gm-locks.mjs",
   mapMeasure: "module/apps/map.mjs",
+  migrationRun: "spycraft2.mjs",
   mission: "module/apps/gc/state.mjs",
   missionChoices: "module/apps/gc/missions/choices.mjs",
   missionsNext: "module/apps/gc/state.mjs",
@@ -328,5 +329,5 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
     "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 271, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 272, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });

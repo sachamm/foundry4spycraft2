@@ -49,17 +49,10 @@ jobs:
       - name: Build compendium packs
         run: npm ci && npm run build
 
-      - name: Bundle the JavaScript into one file
-        run: |
-          npm run bundle
-          cp dist/spycraft2.mjs spycraft2.mjs
-          cp dist/spycraft2.mjs.map spycraft2.mjs.map
-
       - name: Package and verify archive
-        run: |
-          find module -type f ! -name '*.mjs' > module-data.txt
-          zip -r "$ARCHIVE" system.json spycraft2.mjs spycraft2.mjs.map $(cat module-data.txt) templates styles lang packs assets README.md LICENSING.md LICENSES CHANGELOG.md docs/sample-agents.md docs/sample-cast.md -x lang/text-template.json
-          unzip -t "$ARCHIVE"
+        # The script release.yml uses: it bundles, zips, unpacks the archive again and loads the entry from it. It
+        # writes the archive and the system.json inside it to dist/release.
+        run: node tools/package.mjs dist/release "$ARCHIVE"
 
       - name: Publish the archive, then the manifest
         run: |
@@ -70,8 +63,8 @@ jobs:
               --notes-file release-notes.md --prerelease --latest=false
           fi
           # The archive goes up first, so a manifest never points at a file that is not there yet.
-          gh release upload "$TEST_TAG" "$ARCHIVE"
-          gh release upload "$TEST_TAG" system.json --clobber
+          gh release upload "$TEST_TAG" "dist/release/$ARCHIVE"
+          gh release upload "$TEST_TAG" dist/release/system.json --clobber
           gh release edit "$TEST_TAG" --prerelease --latest=false --title 'Test builds' --notes-file release-notes.md
           printf '### Foundry test install\n\nManifest URL: https://github.com/%s/releases/download/%s/system.json\n\nVersion: %s\n' \
             "$GITHUB_REPOSITORY" "$TEST_TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"

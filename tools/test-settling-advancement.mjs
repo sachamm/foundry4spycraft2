@@ -1,6 +1,7 @@
 // Settling, downtime and advancement on the agent sheet (docs/design/player-experience.md 8.1 to 8.3).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   REQUEST_TTL_MS,
   pendingReportsOf,
@@ -12,6 +13,8 @@ import {
 } from "../module/apps/gc/missions/plans/pending-reports.mjs";
 import { advancementPlan, pendingVitalityLevels } from "../module/rules/advancement.mjs";
 import { ActorProgression } from "../module/documents/actor/progression.mjs";
+import { advancementCues } from "../module/sheets/advancement-cues.mjs";
+import { REPO_ROOT } from "./bench/fixtures.mjs";
 import { registerActorPrompts, registeredActorPrompt } from "../module/documents/actor/prompts.mjs";
 import "../module/apps/actor-prompts/index.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
@@ -430,6 +433,177 @@ test("Resume advancement rolls once: a stale button, or a roll made while the qu
     async () => assert.equal(await b.resumeVitality(1), "rolled")
   );
   assert.deepEqual([b.rolled, b.pendingVitality], [[1], []]);
+});
+
+/* -------------------------------------------- */
+/*  The Level up cue on a Drained agent (#663)   */
+/* -------------------------------------------- */
+
+/**
+ * A Drained agent as its GC's sheet reads it. `computed` counts each computation of the complete saved career, and
+ * `prepare()` stands for a data preparation, which opens and empties the place that computation is kept in.
+ */
+function drainedAgent(level) {
+  const a = actor();
+  game.user.isGM = true;
+  game.time = { worldTime: 0 };
+  const settings = game.settings.get;
+  game.settings.get = (id, key) => (key === "campaign" ? a.campaign : settings(id, key));
+  Object.defineProperty(a, "attributeRuleContext", { get: () => ({ worldTime: game.time.worldTime }) });
+  return Object.assign(a, {
+    campaign: { qualities: [] },
+    flags: { spycraft2: { drained: { levels: 1 } } },
+    computed: 0,
+    system: Object.assign(computeAgent(source(level), [cls], cfg), {
+      toObject() {
+        a.computed += 1;
+        return source(this.progression.length, this.xp);
+      }
+    }),
+    prepare() {
+      this.system.ownedCareerMemo = null;
+    }
+  });
+}
+
+test("a Drained agent with a full career is told of the cap without computing that career", () => {
+  const a = drainedAgent(20);
+  a.prepare();
+  assert.deepEqual(a.advancementStatus, advancementPlan(source(20), cfg, context()));
+  assert.equal(a.advancementStatus.code, "cap");
+  assert.equal(a.computed, 0);
+});
+
+test("a Drained agent's complete career is computed once for each preparation, world time and campaign", () => {
+  const a = drainedAgent(3),
+    read = () => [a.advancementStatus.code, a.computed];
+  a.prepare();
+  assert.deepEqual(
+    [read(), read()],
+    [
+      ["limit", 1],
+      ["limit", 1]
+    ]
+  );
+  // Neither of these prepares the agent again, and the career is computed from both.
+  game.time.worldTime = 60;
+  assert.deepEqual(
+    [read(), read()],
+    [
+      ["limit", 2],
+      ["limit", 2]
+    ]
+  );
+  a.campaign = { qualities: ["fast-growth"] };
+  assert.deepEqual(
+    [read(), read()],
+    [
+      ["limit", 3],
+      ["limit", 3]
+    ]
+  );
+  a.prepare();
+  assert.deepEqual(read(), ["limit", 4]);
+  // A player is answered before the career is read at all.
+  game.user.isGM = false;
+  assert.deepEqual(read(), ["drained", 4]);
+});
+
+test("nothing is kept for an agent whose data no preparation looks after", () => {
+  const a = drainedAgent(3);
+  assert.deepEqual([a.advancementStatus.code, a.advancementStatus.code, a.computed], ["limit", "limit", 2]);
+  assert.equal("ownedCareerMemo" in a.system, false);
+});
+
+test("preparing a Drained agent's data again drops the career kept for its Level up cue", () => {
+  // The bench's actor keeps one system object across preparations, as the sheet benchmark does.
+  const probe = `
+    import { withEngineCallCounter } from "./tools/bench/lib/engine-counter-hook.mjs";
+    import { installSheetShim } from "./tools/bench/sheet-shim.mjs";
+    import { buildFixtureBundle } from "./tools/bench/fixtures.mjs";
+    const shim = await installSheetShim({ foundryAppPath: null });
+    const models = await import("./module/data/_module.mjs");
+    const { SpycraftActor } = await import("./module/documents/actor.mjs");
+    const fixtures = buildFixtureBundle();
+    const world = { ActorCtor: SpycraftActor, models, CollectionCtor: shim.FoundryCollection };
+    const agent = shim.seedCombatWorld(fixtures, world).actors.get(fixtures["agent-l20-stress"].id);
+    const read = () => {
+      let status;
+      const { counters } = withEngineCallCounter(() => (status = agent.advancementStatus));
+      return [status.code ?? "allowed", counters.computeAgentCalls > 0];
+    };
+    const out = { full: read() };
+    // One level short of a full career, so that the answer needs the whole career.
+    agent.system.progression.pop();
+    const system = agent.system;
+    agent.reset();
+    out.first = read();
+    out.again = read();
+    agent.reset();
+    out.prepared = read();
+    out.sameSystem = agent.system === system;
+    game.time.worldTime += 6;
+    out.later = read();
+    out.laterAgain = read();
+    console.log(JSON.stringify(out));
+    process.exit(0);`;
+  const out = JSON.parse(
+    execFileSync(
+      process.execPath,
+      ["--import", "./tools/bench/lib/register-engine-counter.mjs", "--input-type=module", "-e", probe],
+      { cwd: REPO_ROOT, encoding: "utf8" }
+    )
+      .trim()
+      .split(/\r?\n/)
+      .pop()
+  );
+  assert.deepEqual(out, {
+    full: ["cap", false],
+    first: ["allowed", true],
+    again: ["allowed", false],
+    prepared: ["allowed", true],
+    sameSystem: true,
+    later: ["allowed", true],
+    laterAgain: ["allowed", false]
+  });
+});
+
+test("the rail asks whether a level may be gained only when it can show the answer", () => {
+  let asked = 0;
+  const agent = (status, { reports = {}, xp = 5000 } = {}) => ({
+    type: "agent",
+    name: "Kestrel",
+    flags: { spycraft2: { pendingMissionReports: reports } },
+    system: { xp, xpNext: 1000, level: 3 },
+    get advancementStatus() {
+      asked += 1;
+      return status;
+    }
+  });
+  const allowed = { allowed: true },
+    waiting = { allowed: false, code: "limit", reason: "After the next mission." },
+    reports = { "j1|p1": { status: "pending", journalId: "j1", periodKey: "p1", missionName: "Night Train" } };
+  actor();
+
+  assert.equal(advancementCues(agent(allowed), { editable: true }).levelUpReady, true);
+  assert.equal(advancementCues(agent(waiting), { editable: true }).levelUpWait.tip, "After the next mission.");
+  // A sheet that cannot be edited still says why the level waits, and offers nothing to press.
+  const readOnly = advancementCues(agent(waiting, { reports }));
+  assert.deepEqual(
+    [readOnly.levelUpReady, readOnly.levelUpWait.tip, readOnly.pendingXP],
+    [false, "After the next mission.", null]
+  );
+  assert.equal(advancementCues(agent(allowed)).levelUpReady, false);
+  assert.equal(asked, 4);
+
+  // A fight's own controls come first, and XP still to settle takes the cue's place on the rail.
+  const fighting = advancementCues(agent(allowed), { editable: true, fighting: true });
+  assert.deepEqual([fighting.levelUpReady, fighting.levelUpWait], [false, null]);
+  const settling = advancementCues(agent(allowed, { reports }), { editable: true });
+  assert.deepEqual([settling.levelUpReady, settling.levelUpWait, settling.pendingXP.journalId], [false, null, "j1"]);
+  // Nor is it asked before the XP for the next level is earned.
+  advancementCues(agent(allowed, { xp: 0 }), { editable: true });
+  assert.equal(asked, 4);
 });
 
 /* -------------------------------------------- */

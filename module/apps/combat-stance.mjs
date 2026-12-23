@@ -161,9 +161,9 @@ export function installCombatStanceHooks() {
     if (actor?.documentName !== "Actor" || !actor.isOwner || !actor.system.combatStance?.id) return;
     const record = actor.system.combatStance;
     if (stanceForcedExit(actor.system) || !combatStanceState(actor.system))
-      return endCombatStance(actor, record.id).catch(error =>
-        ui.notifications.error(loc`Combat stance exit needs review: ${error.message}`)
-      );
+      return endCombatStance(actor, record.id).catch(error => {
+        ui.notifications.error(loc`Combat stance exit needs review: ${error.message}`);
+      });
   };
   for (const name of [
     "updateActor",

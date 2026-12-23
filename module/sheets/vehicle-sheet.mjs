@@ -5,6 +5,7 @@ import { refuse } from "../error-notices.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
 import { KeepPlace } from "./keep-place.mjs";
+import { removeSheetItem } from "./remove-item.mjs";
 import { enrich } from "./enrich.mjs";
 import { installToolSearch } from "../apps/tool-search.mjs";
 import { installResolutionGuide } from "../apps/resolution-guide.mjs";
@@ -161,7 +162,7 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
         return fireMountedWeapon(this.actor, target.dataset.itemId);
       },
       removeItem(event, target) {
-        return this.actor.items.get(target.dataset.itemId)?.delete();
+        return removeSheetItem(this.actor.items.get(target.dataset.itemId));
       },
       openItem(event, target) {
         return this.actor.items.get(target.dataset.itemId)?.sheet.render(true);

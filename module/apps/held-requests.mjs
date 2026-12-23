@@ -9,15 +9,18 @@
  * it reloaded, and with no GC connected the card's own player does. A closed request says why, the card offers the
  * step again (to the GC who leads now), and the player who asked is told.
  *
+ * A request's time is on the server's clock, the one every client shares (module/rules/held-clock.mjs): the client
+ * that times it and the clients that read it need not agree on the time of day.
+ *
  * Nothing is sent on to another GC by itself: the first GC may have begun the review, which the player checks on
  * the card before asking again.
  */
 import { isLeadGM } from "../writers.mjs";
 import { loc } from "../i18n.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
+import { HELD_AHEAD_MAX_MS, HELD_GRACE_MS, heldNow, heldTimeOver } from "../rules/held-clock.mjs";
 
-/** How long past its time a request is left to its own asker and GC before another client closes it. */
-export const HELD_GRACE_MS = 15000;
+export { HELD_GRACE_MS };
 /** Requests that carry a `state`: closed by setting it. */
 const STATED = ["criticalRequest", "coverRequest"];
 /** A bare mark, written by the GC who was asked: closed by taking it off. */
@@ -32,12 +35,13 @@ export const heldRequestGcGone = (request, game = globalThis.game) =>
 /**
  * Why a request can no longer be answered: "gcLeft", "expired", or null while it still can be.
  * `reloaded` is true on a GC's page as it starts: whatever that GC held went with the page it left.
+ * `now` is on the server's clock, as the request's time is.
  */
-export function heldRequestEnded(request, { game = globalThis.game, now = Date.now(), reloaded = false } = {}) {
+export function heldRequestEnded(request, { game = globalThis.game, now = heldNow(game), reloaded = false } = {}) {
   if (!request) return null;
   if (heldRequestGcGone(request, game)) return "gcLeft";
   if (reloaded && !!request.gcId && request.gcId === game?.user?.id) return "gcLeft";
-  if (Number.isFinite(request.expiresAt) && request.expiresAt + HELD_GRACE_MS <= now) return "expired";
+  if (heldTimeOver(request.expiresAt, now, HELD_GRACE_MS)) return "expired";
   return null;
 }
 
@@ -63,7 +67,7 @@ function endNotice(key, ended) {
  * @returns {Promise<{closed: number, next: number|null}>} how many cards changed, and when the next waiting request
  *   runs out of time
  */
-export async function closeHeldRequests({ game = globalThis.game, now = Date.now(), reloaded = false } = {}) {
+export async function closeHeldRequests({ game = globalThis.game, now = heldNow(game), reloaded = false } = {}) {
   const user = game?.user;
   if (!user) return { closed: 0, next: null };
   const lead = isLeadGM(game),
@@ -95,7 +99,8 @@ export async function closeHeldRequests({ game = globalThis.game, now = Date.now
       patch[`flags.spycraft2.${key}.reason`] = endReason(ended);
       patch[`flags.spycraft2.${key}.endedBy`] = ended;
       // New with every closing, so the change always carries it, whatever an earlier request left on the card.
-      patch[`flags.spycraft2.${key}.endedAt`] = now;
+      // This computer's own clock: it only marks the closing as new, and is compared with no other time.
+      patch[`flags.spycraft2.${key}.endedAt`] = Date.now();
     }
     const mark = check[MARKED];
     if (mark && user.isGM) {
@@ -135,12 +140,11 @@ export function redrawCardCopies(message) {
  * Cards whose critical-miss mark no longer stands are drawn again, so their button comes back. Nothing else draws
  * them: the mark running out of time changes no document, and with no GC connected nobody can take it off.
  */
-export function redrawEndedMarks({ game = globalThis.game, now = Date.now() } = {}) {
+export function redrawEndedMarks({ game = globalThis.game, now = heldNow(game) } = {}) {
   let drawn = 0;
   for (const message of game?.messages ?? []) {
     const mark = message.flags?.spycraft2?.[MARKED];
-    if (!mark || (!heldRequestGcGone(mark, game) && !(Number.isFinite(mark.expiresAt) && mark.expiresAt <= now)))
-      continue;
+    if (!mark || (!heldRequestGcGone(mark, game) && !heldTimeOver(mark.expiresAt, now))) continue;
     redrawCardCopies(message);
     drawn += 1;
   }
@@ -190,8 +194,10 @@ export function installHeldRequests() {
   // One timer for each moment a request runs out; a request closed before then makes its pass a quiet one.
   function watch(at) {
     if (!Number.isFinite(at) || timers.has(at)) return;
-    const delay = at - Date.now();
-    if (delay > 60 * 60 * 1000) return;
+    // How long from now, both on the server's clock. Nothing to wait for while that clock is unknown, or for a
+    // time no request made in this launch of the world can have.
+    const delay = at - heldNow();
+    if (!Number.isFinite(delay) || delay > HELD_AHEAD_MAX_MS + HELD_GRACE_MS) return;
     timers.add(at);
     setTimeout(
       () => {

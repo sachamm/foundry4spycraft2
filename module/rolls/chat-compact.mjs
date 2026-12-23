@@ -7,6 +7,7 @@
 import { loc } from "../i18n.mjs";
 import { resolutionGuide } from "./resolution-text.mjs";
 import { spendProfile } from "../rules/gc/npc-state.mjs";
+import { resultHiddenFrom } from "./card-visibility.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
 
@@ -91,12 +92,12 @@ export function compactChatCard(message, html) {
   if (!CHECK_KINDS.has(check.checkKind)) return;
   const content = html.querySelector(".message-content");
   // A boosted result shows its new total where the dice total stands, with the roll's own total beside it, so the
-  // card and its Apply button give the same number. A secret roll keeps both from everyone but the GC: Foundry draws
-  // "?" there, and a boost made on it must not put the numbers back.
+  // card and its Apply button give the same number. A roll kept from this viewer (blind, or whispered to others)
+  // keeps both: Foundry draws "?" there, and nothing here may put a number or a label beside it.
   const total = content?.querySelector?.(".dice-total"),
     rolledTotal = message.rolls?.[0]?.total,
     effective = check.effectiveTotal,
-    secret = !!message.blind && !globalThis.game?.user?.isGM;
+    secret = resultHiddenFrom(message);
   if (
     !secret &&
     total &&
@@ -112,7 +113,7 @@ export function compactChatCard(message, html) {
     was.textContent = ` ${loc`(rolled ${rolledTotal})`}`;
     total.append(was);
   }
-  if (check.checkKind === "damage" && total && !total.dataset.sc2DamageBasis) {
+  if (!secret && check.checkKind === "damage" && total && !total.dataset.sc2DamageBasis) {
     total.dataset.sc2DamageBasis = "true";
     const basis = total.ownerDocument.createElement("small");
     basis.className = "sc2-rolled-total";

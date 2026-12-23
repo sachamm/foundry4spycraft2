@@ -224,6 +224,36 @@ for (const width of [480, 300])
     await shot(page, `wrapup-settled-other-${width}`);
   });
 
+for (const width of [480, 300])
+  test(`Wrap-up at ${width}px with no team ticked: the Settle step says so and offers the team's field`, async ({
+    page
+  }) => {
+    const model = wrapupModel({
+      record: ended({ team: [], reportPosted: true }),
+      journalId: "j1",
+      setting: "ended",
+      team: [],
+      running: "p7",
+      baseXP: 1325
+    });
+    const view = await openView(page, model, { width });
+    const step = view.locator('.gc-wrapup-step[data-step="settle"]');
+    await expect(step.locator(".gc-wrapup-agent")).toHaveCount(1);
+    await expect(step.locator(".gc-wrapup-state")).toHaveText(
+      "No team ticked: nobody settles XP or is paid standing until you tick one."
+    );
+    const edit = step.locator('button[data-action="editDetails"]');
+    await expect(edit).toHaveText("Edit details…");
+    await expect(edit).toHaveAttribute("aria-label", "Edit details: team");
+    await expect(edit).toHaveAttribute("data-key", "j1");
+    await expect(edit).toHaveAttribute("data-field", "team");
+    // The whole sentence shows: it wraps, and nothing is cut off or pushed out of the view.
+    const text = step.locator(".gc-wrapup-state");
+    expect(await text.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await overflow(view)).toEqual([]);
+    await shot(page, `wrapup-no-team-${width}`);
+  });
+
 test("Wrap-up's sections open to each row's count, its override and the ignored ticks", async ({ page }) => {
   const record = ended();
   record.objectives[0].scenesOverride = 2;

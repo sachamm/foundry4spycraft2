@@ -196,14 +196,29 @@ export async function createMission(given, world, { maps = null } = {}) {
 }
 
 /**
+ * The answers to `adoptImportedMission` that say it never began (the statuses are in ops-core.mjs's header). The
+ * rest leave it open: an uncertain `noAnswer`, `leadLeft` and `lost` may still be run by the lead, and `takenOver`
+ * was begun. A `failed` is an earlier operation's step, or this one's own; its own leaves `pending` naming the
+ * journal, which the caller checks before it deletes anything.
+ */
+const NOT_BEGUN = new Set(["refused", "busy", "moved", "pending", "failed"]);
+const adoptionNotBegun = answer =>
+  NOT_BEGUN.has(answer?.status) || (answer?.status === "noAnswer" && answer.uncertain !== true);
+
+/**
  * Import a mission from an exported JSON string or object, preserving its mission state and pages.
  * Live (`active`/`ended`) imports are created as Planned first and then adopted atomically via the lead-GC
  * `adoptImportedMission` operation so concurrent GCs cannot race and any outgoing Filed mission is mirrored first.
+ * That Planned journal carries the whole imported record, so when the adoption did not begin it is deleted again:
+ * the GC is told to try again, and a second try must not leave two copies. It is kept while the lead may still
+ * adopt it, and whenever the setting already names it.
  * @param {string|object} payload
  * @param {object} world  `campaignWorld()`
+ * @param {object} [options]
+ * @param {{ missionOp: Function }} [options.ops]  the write path to use instead of ops.mjs (tests)
  * @returns {Promise<JournalEntry>}
  */
-export async function importMission(payload, world) {
+export async function importMission(payload, world, { ops = null } = {}) {
   const prepared = prepareMissionImport(payload, {
     missions: world?.missions ?? [],
     newId,
@@ -220,7 +235,7 @@ export async function importMission(payload, world) {
   }
   const folder = await ensureMissionsFolder();
   const Journal = foundry.documents.JournalEntry.implementation;
-  // Create live imports initially as Planned so no stray active/ended journal exists if adoption is refused.
+  // Create live imports initially as Planned so no stray active/ended journal exists if adoption does not happen.
   const initialRecord = isLive ? { ...prepared.record, ...stateFields("planned") } : prepared.record;
   const journal = await Journal.create(
     {
@@ -240,7 +255,7 @@ export async function importMission(payload, world) {
       return current?.missionId === journal.id || current?.pending?.journalId === journal.id;
     };
     try {
-      const { missionOp } = await import("../../ops.mjs");
+      const { missionOp } = ops ?? (await import("../../ops.mjs"));
       adopted = await missionOp("adoptImportedMission", {
         journalId: journal.id,
         record: prepared.record,
@@ -251,10 +266,9 @@ export async function importMission(payload, world) {
       throw error;
     }
     if (!adopted?.ok) {
-      if (adopted?.status === "refused" && !isAdoptedOrPending()) {
-        await journal.delete?.().catch(() => null);
-      }
-      throw new Refusal(adopted?.message ?? loc`The imported mission could not be put in play.`);
+      if (adoptionNotBegun(adopted) && !isAdoptedOrPending()) await journal.delete?.().catch(() => null);
+      // An answer can come without words of its own: the write path gives some refusals an empty message.
+      throw new Refusal(adopted?.message || loc`The imported mission could not be put in play.`);
     }
   }
   return journal;

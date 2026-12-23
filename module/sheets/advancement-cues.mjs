@@ -37,21 +37,23 @@ function waitLabel(code) {
 export function advancementCues(actor, { editable = false, fighting = false } = {}) {
   const sys = actor.system,
     earned = Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level >= 1 && sys.level < 20;
-  const status = earned ? actor.advancementStatus : null;
+  // One chip, for the earliest mission still to settle: the next one shows once that is settled.
+  const [report, ...more] = editable ? pendingMissionReports(actor) : [];
+  // Whether the level may be gained is asked only when the rail can show the answer, since asking can be costly
+  // (a Drained agent's whole career). A fight's own controls come first: the cue returns when the fight is over.
+  // One slot on the rail (2.1): XP is settled first, and the level cue takes the slot once it is.
+  const status = earned && !fighting && !report ? actor.advancementStatus : null;
   const out = {
-    // A fight's own controls come first: the cue returns when the fight is over.
-    levelUpReady: earned && !fighting && status?.allowed === true,
+    levelUpReady: editable && status?.allowed === true,
     levelUpWait:
-      earned && !fighting && status && !status.allowed && status.code !== "cap"
+      status && !status.allowed && status.code !== "cap"
         ? { label: waitLabel(status.code), tip: status.reason ?? "" }
         : null,
     pendingXP: null,
     resumeVitality: null
   };
-  if (!editable) return { ...out, levelUpReady: false };
+  if (!editable) return out;
 
-  // One chip, for the earliest mission still to settle: the next one shows once that is settled.
-  const [report, ...more] = pendingMissionReports(actor);
   if (report) {
     const state = settleRequestState(actor, report),
       waiting = settleStateLabel(state),
@@ -65,9 +67,6 @@ export function advancementCues(actor, { editable = false, fighting = false } = 
         ? loc`Settle ${characterName(actor)}'s XP for ${mission}. ${more.length} more ${countNoun(more.length, loc`mission`, loc`missions`)} to settle after it.`
         : loc`Settle ${characterName(actor)}'s XP for ${mission}. The GC confirms it.`
     };
-    // One slot on the rail (2.1): XP is settled first, and the level cue takes the slot once it is.
-    out.levelUpReady = false;
-    out.levelUpWait = null;
   }
 
   const [index] = actor.pendingVitality ?? [];

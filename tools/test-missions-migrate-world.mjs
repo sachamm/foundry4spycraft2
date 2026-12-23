@@ -190,14 +190,18 @@ test("the lead moves the mission in play, a draft and an old filed record, then 
   assert.equal(calls.folders[0].data[0].flags.spycraft2.missionsRoot, true);
   assert.deepEqual(calls.folders[0].options, { keepId: true });
   // Marked as the system's own, so the summary and ownership hooks leave them to step 7 (inherit "entry").
-  assert.deepEqual(calls.creates[0].options, { keepId: true, spycraft2: { keepRecord: true, ensure: true } });
+  for (const { options } of calls.creates)
+    assert.deepEqual(options, { keepId: true, spycraft2: { keepRecord: true, ensure: true } });
+  // One journal a request, so a journal another GC client made first refuses only itself (#636).
+  const created = calls.creates.flatMap(({ data }) => data);
+  assert.ok(calls.creates.every(({ data }) => data.length === 1));
   assert.deepEqual(calls.updates[0].options, { spycraft2: { ensure: true } });
   assert.deepEqual(
-    calls.creates[0].data.map(entry => entry.name),
+    created.map(entry => entry.name),
     ["Cold Lantern", "Paper Moon"]
   );
   assert.equal(journal.get("old").flags.spycraft2.mission.state, "filed");
-  assert.equal(stored.mission.missionId, calls.creates[0].data[0]._id);
+  assert.equal(stored.mission.missionId, created[0]._id);
   assert.equal(stored.mission.recordId, "run1");
   assert.equal(stored.campaign.seasonId, "s1");
   assert.deepEqual(stored.missionsMigration, "done");
@@ -208,7 +212,7 @@ test("the lead moves the mission in play, a draft and an old filed record, then 
   // Each made or filed journal gets its Mission summary after the ownership step.
   assert.deepEqual(
     calls.pages.map(({ journal: id, pages }) => [id, pages.map(page => page.type)]),
-    ["old", ...calls.creates[0].data.map(entry => entry._id)].map(id => [id, ["mission"]])
+    ["old", ...created.map(entry => entry._id)].map(id => [id, ["mission"]])
   );
   assert.match(calls.notices.at(-1)[1], /Campaign view/);
   // A second run (the next load, or another lead) makes nothing.

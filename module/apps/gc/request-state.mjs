@@ -6,7 +6,13 @@
 /** How long a request stays a standing step for the player: an hour, about one scene of play. */
 export const REQUEST_WINDOW_MS = 60 * 60 * 1000;
 
-export const requestOf = message => message?.flags?.spycraft2?.checkRequest ?? null;
+/**
+ * The request a card carries, or null. Only a GC asks for checks, and any player can post a card with the same flag,
+ * so the card counts by its author: Foundry sets that on the server, and a player can neither write nor change a
+ * GC's card. A card whose author is gone, or is not a GC, is an ordinary chat message to every reader.
+ */
+export const requestOf = message =>
+  message?.author?.isGM === true ? (message.flags?.spycraft2?.checkRequest ?? null) : null;
 
 /**
  * Whether a request is still the player's next step, for the shortcut and the card's main button: it can tell when

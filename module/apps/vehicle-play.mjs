@@ -66,6 +66,9 @@ const saveBonusOf = doc => {
   return Number.isSafeInteger(own) && motherHenItem(doc, doc.parent) ? own + MOTHER_HEN_SAVE : own;
 };
 
+/** Whether a document has a Damage save bonus to roll with. A blank one is not recorded, which is not a bonus of 0. */
+export const hasDamageSaveBonus = doc => Number.isSafeInteger(saveBonusOf(doc));
+
 async function damageInput(title, { vehicle = false, flammable = false, motherHen = false } = {}) {
   const input = await ask(
     title,

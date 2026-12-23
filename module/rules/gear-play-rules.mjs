@@ -5,6 +5,7 @@
 import { GEAR_RULES } from "./tables.mjs";
 import { breakState, sizeCode } from "./vehicles.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 
 /* ---------------------------------------------------------------------- */
 /*  Battery life (p.223)                                                   */
@@ -186,7 +187,7 @@ export function gearUsePlan(skillKey, checkId, item) {
   const none = { applies: false, capIncrease: 0, bonuses: [], notes: [], blockedReason: "" };
   if (!item?.system || item.system.kitType) return none;
   const s = item.system,
-    use = GEAR_RULES.skillUses?.[baseName(item.name)];
+    use = GEAR_RULES.skillUses?.[baseName(ruleName(item))];
   const state = breakState(s.size || sizeCode(s.sizeHands) || "M", s.failedSaves ?? 0);
   if (state.state !== "intact")
     return {
@@ -223,7 +224,7 @@ export function repairPlan(item) {
     return { possible: false, reason: loc`${item.name} is destroyed and cannot be repaired.` };
   if (state.state === "intact") return { possible: false, reason: loc`${item.name} is not broken.` };
   const skillKey =
-    ["E", "G"].includes(s.gearCategory) || /computer|radio|bug|sensor|scanner|camera|recorder/i.test(item.name)
+    ["E", "G"].includes(s.gearCategory) || /computer|radio|bug|sensor|scanner|camera|recorder/i.test(ruleName(item))
       ? "electronics"
       : "mechanics";
   const dc = Number(String(s.complexity ?? "").match(/^\d+/)?.[0]) || 15;

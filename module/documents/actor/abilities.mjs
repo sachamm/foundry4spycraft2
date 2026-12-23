@@ -4,7 +4,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Limited-use class and feat abilities, analysis tasks, temporary feats and assistants. */
 import { refuse, refuseStep, refuseStepOrThrow, Refusal } from "../../error-notices.mjs";
-import { ruleName } from "../../rules/rule-name.mjs";
+import { ruleItem, ruleName } from "../../rules/rule-name.mjs";
 import { shareFeats, restoreShareCard, recoverShare, withdrawShare } from "./shared-feats.mjs";
 import { improvisedMasterySpec } from "../../rules/improvised-weapons.mjs";
 import { featFreeActionPlan, FREE_ACTION_FEATS, ROUND_ACTION_FEATS } from "../../rules/feat-free-actions.mjs";
@@ -905,15 +905,14 @@ export const ActorAbilities = Base =>
         const system = this.system.toObject?.() ?? foundry.utils.deepClone(this.system);
         system.usagePeriods = this.usagePeriods;
         Object.assign(system, this.attributeRuleContext);
-        const items = this.items.map(i => ({
-          id: i.id,
-          name: i.name,
-          type: i.type,
-          system: {
-            ...(i.system.toObject?.() ?? foundry.utils.deepClone(i.system)),
-            ...(i.id === feat.id ? { focusChoices: [] } : {})
-          }
-        }));
+        const items = this.items.map(i =>
+          ruleItem(i, {
+            system: {
+              ...(i.system.toObject?.() ?? foundry.utils.deepClone(i.system)),
+              ...(i.id === feat.id ? { focusChoices: [] } : {})
+            }
+          })
+        );
         computeAgent(system, items, CONFIG.SPYCRAFT);
         const current = this.items.get(feat.id),
           next = temporaryFocusPlan(
@@ -1752,12 +1751,7 @@ export const ActorAbilities = Base =>
         Object.assign(current, this.attributeRuleContext);
         const items = this.items
             .filter(i => !isResourceLock(i))
-            .map(i => ({
-              id: i.id,
-              name: i.name,
-              type: i.type,
-              system: i.system.toObject?.() ?? foundry.utils.deepClone(i.system)
-            })),
+            .map(i => ruleItem(i, { system: i.system.toObject?.() ?? foundry.utils.deepClone(i.system) })),
           plan = deferredSkillPlan(
             {
               ...current,

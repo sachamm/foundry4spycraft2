@@ -100,7 +100,7 @@ import {
 } from "./module/apps/gc/antagonist-lookup.mjs";
 import { setGMLoader, setLazyUILoader } from "./module/apps/gc/gm-loader.mjs";
 import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
-import { installLateInitiative } from "./module/apps/gc/late-initiative.mjs";
+import { installLateInitiative, lateCombatantClass } from "./module/apps/gc/late-initiative.mjs";
 import { registerKeybindings } from "./module/apps/keybindings.mjs";
 import {
   installFluidInitiativeHooks,
@@ -406,6 +406,8 @@ Hooks.once("init", () => {
     default: false
   });
   game.settings.register("spycraft2", "schemaVersion", { scope: "world", config: false, type: Number, default: 0 });
+  // The client running the world migration, so a second GC client waits for it (module/migrations/exclusive.mjs).
+  game.settings.register("spycraft2", "migrationRun", { scope: "world", config: false, type: Object, default: {} });
   registerGmLocks();
   registerLockRecovery();
   registerStrategyQuery();
@@ -465,7 +467,7 @@ Hooks.once("init", () => {
   installOpenRollCue();
   installTargetNotices();
   installAnnouncements();
-  CONFIG.Combatant.documentClass = shakenCombatantClass(CONFIG.Combatant.documentClass);
+  CONFIG.Combatant.documentClass = lateCombatantClass(shakenCombatantClass(CONFIG.Combatant.documentClass));
   installShakenInitiativeHooks();
   installCombatStanceHooks();
   installFallingTimeHooks();

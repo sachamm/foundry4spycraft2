@@ -1,23 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { PACKAGE_CONTENT } from "./package.mjs";
 
-const workflows = fileURLToPath(new URL("../.github/workflows/", import.meta.url));
-
+// Every publishing workflow packages through tools/package.mjs (tools/test-bundle.mjs checks that).
 test("every release archive includes the licensing scope and license texts", () => {
-  let archives = 0;
-  for (const file of readdirSync(workflows)) {
-    if (!file.endsWith(".yml")) continue;
-    const source = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
-    for (const line of source.split(/\r?\n/).filter(value => /\bzip -r\b/.test(value))) {
-      archives += 1;
-      const argumentsList = line.trim().split(/\s+/);
-      assert.ok(argumentsList.includes("LICENSING.md"), `${file} omits LICENSING.md`);
-      assert.ok(argumentsList.includes("LICENSES"), `${file} omits LICENSES`);
-    }
-  }
-  assert.ok(archives > 0, "no release archive commands were checked");
+  assert.ok(PACKAGE_CONTENT.includes("LICENSING.md"), "tools/package.mjs omits LICENSING.md");
+  assert.ok(PACKAGE_CONTENT.includes("LICENSES"), "tools/package.mjs omits LICENSES");
 });
 
 test("the OGL copy carries the rulebook's section 15 and this project's notice", () => {

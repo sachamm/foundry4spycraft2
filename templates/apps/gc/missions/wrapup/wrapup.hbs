@@ -27,6 +27,12 @@
       {{/each}}
     </ul>
     {{/if}}
+    {{#if note}}
+    <ul class="gc-wrapup-agents">
+      <li class="gc-wrapup-row gc-wrapup-agent"><span class="gc-note gc-wrapup-state">{{note.text}}</span>{{#each note.buttons}}<button
+        type="button" data-action="{{action}}" data-key="{{key}}" data-field="{{field}}" aria-label="{{label2}}">{{label}}</button>{{/each}}</li>
+    </ul>
+    {{/if}}
   </li>
   {{/each}}
 </ol>

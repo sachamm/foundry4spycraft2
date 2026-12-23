@@ -116,13 +116,16 @@ export class SpycraftItem extends Item {
     // A feat copied from a token's own copy to its character (module/apps/token-links.mjs) brings its state as it was:
     // its GC approvals and acquisition check are kept, not reset as they would be for an edit.
     const moved = options.spycraft2TokenLink === true;
+    // The feat the rules will see after this update: a new name changes it only for an item with no stored rule name.
+    const knownBefore = ruleName(this),
+      knownAfter = ruleName({ flags: this.flags, name: changed.name ?? this.name });
     if (
       !moved &&
       this.type === "feat" &&
-      (changed.name ?? this.name) === "Candidate" &&
+      knownAfter === "Candidate" &&
       this.parent?.type === "agent" &&
       this.parent.system.level === 1 &&
-      (changed.name === "Candidate" ||
+      (knownBefore !== knownAfter ||
         Object.hasOwn(changed, "system.choice") ||
         Object.hasOwn(changed.system ?? {}, "choice"))
     ) {
@@ -135,14 +138,13 @@ export class SpycraftItem extends Item {
     if (
       !moved &&
       this.type === "feat" &&
-      (Object.hasOwn(CONTACT_FEATS, this.name) || Object.hasOwn(CONTACT_FEATS, changed.name ?? ""))
+      (Object.hasOwn(CONTACT_FEATS, knownBefore) || Object.hasOwn(CONTACT_FEATS, knownAfter))
     ) {
       const bindingChanged =
         ["choice", "contactGrantMode", "contactTheme"].some(key => {
           const present = Object.hasOwn(changed, `system.${key}`) || Object.hasOwn(changed.system ?? {}, key);
           return present && (changed[`system.${key}`] ?? changed.system?.[key]) !== this.system[key];
-        }) ||
-        (Object.hasOwn(changed, "name") && changed.name !== this.name);
+        }) || knownAfter !== knownBefore;
       if (bindingChanged) {
         if (changed.system) changed.system.contactThemeConfirmed = false;
         changed["system.contactThemeConfirmed"] = false;

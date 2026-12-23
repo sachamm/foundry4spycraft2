@@ -15,7 +15,13 @@ import { RollPipeline } from "../module/rules/roll-pipeline.mjs";
 import { rollPipeline } from "../module/rolls/index.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { FEAT_REMINDERS } from "../module/rules/tables.mjs";
-import { MIGRATIONS, SCHEMA_VERSION, featReminderUpdate, migrateWorld } from "../module/migrations/index.mjs";
+import {
+  MIGRATIONS,
+  SCHEMA_VERSION,
+  applyUpdate,
+  featReminderUpdate,
+  migrateWorld
+} from "../module/migrations/index.mjs";
 
 globalThis.foundry ??= { utils: { escapeHTML: String } };
 globalThis.game ??= { user: { isGM: true, targets: new Set() }, actors: [], combats: [], i18n: { localize: String } };
@@ -196,7 +202,7 @@ test("version 2 gives feats already in a world their reminder, once, and leaves 
     },
     async update(update) {
       this.updates += 1;
-      this.source.system.reminder = update["system.reminder"];
+      this.source = applyUpdate(this.source, update);
     }
   });
   const name = Object.keys(FEAT_REMINDERS)[0];

@@ -260,6 +260,60 @@ test("a skill rule's usual plan becomes a term with its evidence, bonuses, block
   assert.equal(skillPlanTerm("empty", {}).plan, null);
 });
 
+test("the rules of an attack are gathered into one damage roll for its hit", async () => {
+  const pipeline = new RollPipeline(),
+    ran = [];
+  assert.equal(pipeline.hitDamage({ checkKind: "attack", check: {} }), null, "no rule speaks");
+  pipeline.register({ id: "quiet", kinds: ["attack"], hitDamage: () => null });
+  pipeline.register({
+    id: "second",
+    kinds: ["attack"],
+    order: 2,
+    hitDamage: () => ({ label: "Second", hint: "Second hint", options: { shared: 2, two: true } })
+  });
+  pipeline.register({
+    id: "first",
+    kinds: ["attack"],
+    order: 1,
+    hitDamage: ({ check }) => ({
+      label: "First",
+      options: { shared: 1, one: check.one },
+      after: damage => ran.push(["first", damage])
+    })
+  });
+  pipeline.register({
+    id: "unnamed",
+    kinds: ["attack"],
+    order: 3,
+    hitDamage: () => ({ after: d => ran.push(["unnamed", d]) })
+  });
+  pipeline.register({
+    id: "skillOnly",
+    kinds: ["skill"],
+    hitDamage: () => ({ label: "Skill", options: { skill: true } })
+  });
+  assert.equal(pipeline.hitDamage({ checkKind: "skill", check: {} }).label, "Skill");
+  const rule = pipeline.hitDamage({ checkKind: "attack", check: { one: "yes" } });
+  assert.equal(rule.label, "First", "the first rule in order names the roll");
+  assert.equal(rule.hint, "", "with its own hint, not a later rule's");
+  assert.deepEqual(rule.options, { shared: 2, one: "yes", two: true }, "every rule's options, later ones last");
+  await rule.after("damage card");
+  assert.deepEqual(ran, [
+    ["first", "damage card"],
+    ["unnamed", "damage card"]
+  ]);
+  pipeline.register({ id: "bad", kinds: ["attack"], hitDamage: () => ["not an object"] });
+  const warn = console.warn,
+    warned = [];
+  console.warn = message => warned.push(message);
+  try {
+    assert.equal(pipeline.hitDamage({ checkKind: "attack", check: {} }).label, "First");
+  } finally {
+    console.warn = warn;
+  }
+  assert.match(warned[0], /"bad": hitDamage must return an object/);
+});
+
 test("flags merge, chat controls are collected and named checks are threaded through", () => {
   const pipeline = new RollPipeline();
   pipeline.register({

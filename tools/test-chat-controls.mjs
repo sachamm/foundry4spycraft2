@@ -1384,6 +1384,25 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
   renderCheckControls(message({}, { blind: true, isAuthor: false }), other);
   assert.equal(other.children.length, 0);
   assert.equal(other.content, undefined);
+  // Nor does a whispered roll that is not blind, for a player outside the whisper who owns the character.
+  const whispered = () => message({}, { isAuthor: false, whisper: ["gc"], isContentVisible: false });
+  const outside = new Element("li");
+  renderCheckControls(whispered(), outside);
+  assert.equal(outside.children.length, 0);
+  assert.equal(outside.content, undefined);
+  // The GC follows Foundry's answer too: steps on a whispered card sent to the GC, none on one that is not.
+  const player = game.user;
+  game.user = { id: "gc", isGM: true };
+  try {
+    const sent = new Element("li");
+    renderCheckControls(message({}, { isAuthor: false, whisper: ["gc"], isContentVisible: true }), sent);
+    assert.ok(sent.children.length > 0);
+    const notSent = new Element("li");
+    renderCheckControls(message({}, { isAuthor: false, whisper: ["p1"], isContentVisible: false }), notSent);
+    assert.equal(notSent.children.length, 0);
+  } finally {
+    game.user = player;
+  }
 });
 
 // Foundry's update merges an object written over an object; these cards do the same, so a state that relied on
@@ -1640,9 +1659,12 @@ test("the roller can request a paid threat activation from an empty ordinary bal
     const msg = message({ rawTotal: 25, naturalDie: 20, threatConfirmed: true });
     const ctx = { actor, check: msg.flags.spycraft2, message: msg, user: { isGM: false } };
     assert.equal(playerCriticalControls(ctx)[0].disabled, undefined);
-    ctx.check.criticalRequest = { state: "waiting", expiresAt: Date.now() + 5000 };
+    // A request's time is on the server's clock (#659).
+    game.time = { serverTime: 5000 };
+    ctx.check.criticalRequest = { state: "waiting", expiresAt: 5000 + 5000 };
     assert.match(playerCriticalControls(ctx)[0].disabled, /reviewing/);
   } finally {
     game.users = prior;
+    delete game.time;
   }
 });

@@ -10,6 +10,7 @@ import { checkPrerequisites, prerequisitesUseSkills } from "../../rules/prerequi
 import { prerequisiteContext, computeAgent } from "../../rules/engine.mjs";
 import { FEAT_PACK } from "./shared.mjs";
 import { loc } from "../../i18n.mjs";
+import { ruleItem, ruleName } from "../../rules/rule-name.mjs";
 
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { skillPurchasePolicyRecord } from "../../rules/skill-purchase-policy.mjs";
@@ -36,17 +37,37 @@ import {
   characterCampaignPolicy
 } from "../../rules/creation-policy.mjs";
 
-/** Advancement uses the complete saved career; the actor's active Drained projection stays in place. */
-function ownedAdvancementSystem(actor) {
+/**
+ * Advancement uses the complete saved career; the actor's active Drained projection stays in place. Each call
+ * computes that career afresh, which is what the checks made before a level is saved want.
+ */
+function ownedAdvancementSystem(actor, effects = currentCampaignRules().effects) {
   const system = actor.system.toObject?.() ?? foundry.utils.deepClone(actor.system);
   Object.assign(system, actor.attributeRuleContext);
   return computeAgent(system, [...actor.items], CONFIG.SPYCRAFT, {
-    campaignEffects: currentCampaignRules().effects,
+    campaignEffects: effects,
     featPurchases: actor.flags?.spycraft2?.featPurchases,
     creationAttributes: actor.flags?.spycraft2?.creationAttributes,
     creationPolicy: actor.flags?.spycraft2?.creationPolicy,
     modularTrade: actor.flags?.spycraft2?.modularTrade
   });
+}
+
+/**
+ * The same career for the sheet's Level up cue, which asks on every render: computed on the first read and kept on
+ * the system data until the agent is next prepared (AgentData#prepareDerivedData empties `ownedCareerMemo`). World
+ * time and the campaign's effects feed the computation and prepare nothing when they change, so the kept career is
+ * used only while both are what they were. Data that no preparation looks after has nowhere to keep it. The result
+ * is shared between reads: read it, never write to it.
+ */
+function keptAdvancementSystem(actor) {
+  const kept = actor.system.ownedCareerMemo,
+    effects = currentCampaignRules().effects,
+    worldTime = actor.attributeRuleContext.worldTime;
+  if (kept && kept.worldTime === worldTime && same(kept.effects, effects)) return kept.system;
+  const system = ownedAdvancementSystem(actor, effects);
+  if (kept !== undefined) actor.system.ownedCareerMemo = { worldTime, effects, system };
+  return system;
 }
 
 export const ActorProgression = Base =>
@@ -112,12 +133,7 @@ export const ActorProgression = Base =>
         system: this.system.toObject?.() ?? structuredClone(this.system),
         items: this.items
           .filter(i => !isResourceLock(i))
-          .map(i => ({
-            id: i.id,
-            name: i.name,
-            type: i.type,
-            system: i.system.toObject?.() ?? structuredClone(i.system)
-          })),
+          .map(i => ruleItem(i, { system: i.system.toObject?.() ?? structuredClone(i.system) })),
         effects: currentCampaignRules().effects,
         policy: this.flags?.spycraft2?.creationPolicy ?? null,
         trade: this.flags?.spycraft2?.modularTrade ?? null,
@@ -421,7 +437,17 @@ export const ActorProgression = Base =>
           advisory: false,
           reason: loc`The GC must review advancement while Drained.`
         };
-      const sys = drained ? ownedAdvancementSystem(this) : this.system;
+      const context = () => ({
+        actorUuid: this.uuid,
+        periods: game.settings?.get("spycraft2", "usagePeriods") ?? {},
+        missionActive: game.settings?.get("spycraft2", "mission")?.active === true,
+        effects: currentCampaignRules().effects,
+        review: this.flags?.spycraft2?.advancementReview
+      });
+      // A full career has no next level whatever else is pending, and the saved career says so by its length alone:
+      // the plan answers with the cap before it reads anything a Drained agent's complete career would supply.
+      if (this.system.progression.length >= 20) return advancementPlan(this.system, CONFIG.SPYCRAFT, context());
+      const sys = drained ? keptAdvancementSystem(this) : this.system;
       const deferred = deferredSkillDeadline(sys, [...this.items]);
       if (deferred.length)
         return {
@@ -430,13 +456,7 @@ export const ActorProgression = Base =>
           advisory: false,
           reason: loc`Spend all deferred skill points before gaining another level (I Can Swim, p.200): ${deferred.join("; ")}.`
         };
-      const plan = advancementPlan(sys, CONFIG.SPYCRAFT, {
-        actorUuid: this.uuid,
-        periods: game.settings?.get("spycraft2", "usagePeriods") ?? {},
-        missionActive: game.settings?.get("spycraft2", "mission")?.active === true,
-        effects: currentCampaignRules().effects,
-        review: this.flags?.spycraft2?.advancementReview
-      });
+      const plan = advancementPlan(sys, CONFIG.SPYCRAFT, context());
       if (!plan.allowed) return plan;
       if (!plan.creation && this.participatingCombat?.started)
         return {
@@ -699,7 +719,7 @@ export const ActorProgression = Base =>
       preview.progression = progression;
       computeAgent(
         preview,
-        this.items.map(item => ({ id: item.id, name: item.name, type: item.type, system: item.system })),
+        this.items.map(item => ruleItem(item)),
         CONFIG.SPYCRAFT,
         {
           campaignEffects: currentCampaignRules().effects,
@@ -891,7 +911,7 @@ export const ActorProgression = Base =>
       for (const spec of required) {
         const copies = feats.filter(
           f =>
-            norm(f.name) === norm(spec.name) &&
+            norm(ruleName(f)) === norm(spec.name) &&
             f.system.featKind !== "temporary" &&
             (!spec.choice || norm(f.system.choice) === norm(spec.choice))
         );
@@ -992,7 +1012,7 @@ export const ActorProgression = Base =>
                   ((temporary || item.system.featKind !== "temporary") &&
                     (!classEntry || item.system.featKind !== "virtual")))
             )
-            .map(item => ({ id: item.id, name: item.name, type: item.type, system: item.system })),
+            .map(item => ruleItem(item)),
           CONFIG.SPYCRAFT,
           {
             campaignEffects: currentCampaignRules().effects,

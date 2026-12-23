@@ -3,6 +3,7 @@ import { setConditionStatus } from "../rules/condition-status.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 import { withUndo } from "./undo.mjs";
 
 const pendingOf = message => message?.flags?.spycraft2?.flatFootedEnd;
@@ -75,9 +76,38 @@ export async function queueFlatFootedEnd(message, target) {
   return true;
 }
 
-export async function deliverFlatFootedEnd(message) {
-  if (!globalThis.game?.user?.isGM || pendingOf(message)?.state !== "waiting") return false;
-  const target = await fromUuid(pendingOf(message).targetUuid);
+/**
+ * Whether the user plays the attacker a card names: Foundry's own ownership test, which a GC always passes. Only a
+ * world actor (or a token's actor) counts; a player owns other documents too, such as the cards they post.
+ */
+async function playsAttacker(user, attackerUuid) {
+  const named = typeof attackerUuid === "string" && attackerUuid ? await fromUuid(attackerUuid) : null,
+    attacker = named?.documentName === "Token" ? named.actor : named;
+  return attacker?.documentName === "Actor" && !attacker.pack && attacker.testUserPermission?.(user, "OWNER") === true;
+}
+
+/**
+ * Whether the card may speak for its attacker. A card's flags are whatever its author wrote, and any player may
+ * post a card; the author is the one part Foundry's server vouches for. So the card counts when a GC wrote it or its
+ * author plays the attacker it names. A card whose author is gone counts for nobody.
+ */
+async function postedForAttacker(message, attackerUuid) {
+  const author = message?.author;
+  if (!author) return false;
+  return author.isGM === true || (await playsAttacker(author, attackerUuid));
+}
+
+/**
+ * End the target's flat-footedness for a waiting hit, on a GC's client. `sender` is the player a relayed request
+ * came from: a request is answered only for the card's author or the attacker's player. The card itself is checked
+ * whoever asks, so the lead GC's own sweep of waiting cards holds to the same rule.
+ */
+export async function deliverFlatFootedEnd(message, { sender = null } = {}) {
+  const asked = pendingOf(message);
+  if (!globalThis.game?.user?.isGM || asked?.state !== "waiting") return false;
+  if (sender && !sender.isGM && message.author?.id !== sender.id && !(await playsAttacker(sender, asked.attackerUuid)))
+    throw new Refusal(loc`Only the attacker's own player can ask the GC to end this condition.`);
+  const target = await fromUuid(asked.targetUuid);
   const actor = target?.actor ?? target;
   return queueResources(
     [actor],
@@ -86,6 +116,8 @@ export async function deliverFlatFootedEnd(message) {
         check = message?.flags?.spycraft2;
       if (pending?.state !== "waiting") return false;
       const combat = pending.combat && [...(game.combats ?? [])].find(row => row.uuid === pending.combat.uuid);
+      // Asked before anything the card says about the hit: a card that fails this is left for the GC.
+      const trusted = check?.checkKind === "attack" && (await postedForAttacker(message, pending.attackerUuid));
       const valid =
         !check?.superseded &&
         check?.attackResolution?.hit &&
@@ -93,12 +125,14 @@ export async function deliverFlatFootedEnd(message) {
         check.actorUuid === pending.attackerUuid &&
         actor &&
         (!pending.combat || (combat?.started && combat.round === pending.combat.round));
-      if (!valid || (flatFooted(actor) && sourcesOf(actor) !== pending.sources)) {
+      if (!trusted || !valid || (flatFooted(actor) && sourcesOf(actor) !== pending.sources)) {
         await message.update({
           "flags.spycraft2.flatFootedEnd": {
             ...pending,
             state: "review",
-            reason: loc`The original hit, round or flat-footed source changed. The GC must review this condition.`
+            reason: trusted
+              ? loc`The original hit, round or flat-footed source changed. The GC must review this condition.`
+              : loc`This card is not an attack posted by its attacker's own player. If the hit stands, the GC clears flat-footed on the target.`
           }
         });
         return false;
@@ -135,7 +169,10 @@ export async function flushFlatFootedEnds() {
       })
   );
 }
-const resume = () => flushFlatFootedEnds().catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+const resume = () =>
+  flushFlatFootedEnds().catch(error => {
+    globalThis.ui?.notifications?.warn?.(error.message);
+  });
 for (const hook of ["ready", "userConnected", "canvasReady"]) globalThis.Hooks?.on?.(hook, resume);
 globalThis.Hooks?.on?.("updateChatMessage", message => {
   if (isLeadGM() && pendingOf(message)?.state === "waiting") resume();

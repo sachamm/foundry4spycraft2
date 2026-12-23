@@ -11,7 +11,7 @@ import { combatantName, shownCombatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { settleChatScroll } from "./chat-follow.mjs";
-import { requestTakesKey } from "./gc/request-state.mjs";
+import { requestOf, requestTakesKey } from "./gc/request-state.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
 import { settlePendingDamageSave } from "./damage-settlement.mjs";
@@ -841,12 +841,12 @@ export function agentSteps(
     .filter(({ message }) => !!message)
     .map(({ card, message }) => ({ card, message, check: message.flags?.spycraft2 ?? {} }))
     .reverse();
-  for (const { check } of facts)
+  for (const { message, check } of facts)
     for (const uuid of [
       check.actorUuid,
       check.attackContext?.targetActorUuid,
       check.coverFire?.targetUuid,
-      ...(check.checkRequest?.actorUuids ?? [])
+      ...(requestOf(message)?.actorUuids ?? [])
     ])
       if (uuid && uuid !== "GC" && !owned.has(uuid)) add(resolve(uuid));
   const first = (card, pick, keep = () => true) =>
@@ -931,11 +931,15 @@ function takeAgentStep(step) {
   const name = step.actor.name;
   if (step.kind === "sheetSave") {
     ui.notifications.info(loc`Opening the save waiting on ${name}'s sheet.`);
-    return Promise.resolve(rollPendingDamageSave(step.actor)).catch(error => ui.notifications.warn(error.message));
+    return Promise.resolve(rollPendingDamageSave(step.actor)).catch(error => {
+      ui.notifications.warn(error.message);
+    });
   }
   if (step.kind === "sheetSettle") {
     ui.notifications.info(loc`Applying the finished save on ${name}'s sheet.`);
-    return Promise.resolve(settlePendingDamageSave(step.actor)).catch(error => ui.notifications.warn(error.message));
+    return Promise.resolve(settlePendingDamageSave(step.actor)).catch(error => {
+      ui.notifications.warn(error.message);
+    });
   }
   ui.notifications.info(loc`Pressed “${step.label}” for ${name}.`);
   showPressed(step.button);

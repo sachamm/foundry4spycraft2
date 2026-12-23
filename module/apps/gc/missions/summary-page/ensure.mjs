@@ -12,7 +12,10 @@ import { ensureOptions, ensureOwnership } from "../ownership.mjs";
 import { MISSION_PAGE_TYPE } from "./constants.mjs";
 import { inWorldJournal } from "./model.mjs";
 import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
+import { withoutExpectedServerError } from "../../../../error-notices.mjs";
 
+/** The server's refusal of a summary another GC client created first under the same fixed id (#636). */
+const TAKEN = /_id \[[^\]]+\] already exists within the parent collection/;
 const queues = new Map();
 
 /** The journal as `missionPageRepairs` reads it. */
@@ -50,8 +53,14 @@ export function ensureMissionPage(journal, { ownership = "always", restore = nul
     if (!repairsEmpty(repairs)) {
       if (repairs.delete.length)
         await journal.deleteEmbeddedDocuments("JournalEntryPage", repairs.delete, ensureOptions());
+      // The summary has a fixed id, so the server keeps one when two GC clients add it at once; this client's copy
+      // being refused means the summary is there.
       if (repairs.create.length)
-        await journal.createEmbeddedDocuments("JournalEntryPage", repairs.create, { ...ensureOptions(), keepId: true });
+        await withoutExpectedServerError(TAKEN, () =>
+          journal.createEmbeddedDocuments("JournalEntryPage", repairs.create, { ...ensureOptions(), keepId: true })
+        ).catch(error => {
+          if (!TAKEN.test(String(error?.message ?? error))) throw error;
+        });
       if (repairs.update.length)
         await journal.updateEmbeddedDocuments("JournalEntryPage", repairs.update, ensureOptions());
     }

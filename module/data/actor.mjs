@@ -6,7 +6,7 @@ import { npcQualityEffects } from "../rules/npc-qualities.mjs";
 import { npcFeatEffects, npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
 import { limitedUseAbilities, skillFeatRules } from "../rules/limited-uses.mjs";
 import { TABLES } from "../rules/tables.mjs";
-import { ruleName } from "../rules/rule-name.mjs";
+import { ruleItem, ruleName } from "../rules/rule-name.mjs";
 import { cheapShotPenalty, cheapShotRecords, cheapShotSpeedPenalty } from "../rules/cheap-shot-effects.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
 import { shakenStateFromActor, shakenRules } from "../rules/shaken.mjs";
@@ -490,7 +490,7 @@ export class NpcData extends BaseActorData {
     );
     this.npcBuiltIn = npcBuiltInPlan(this.npcProfile, items);
     const effects = npcFeatEffects(
-      items.map(item => ({ type: item.type, name: item.name, system: item.system })),
+      items.map(item => ruleItem(item)),
       {
         level: this.effectiveThreatLevel ?? this.threatLevel,
         base: Object.fromEntries(Object.entries(this.saves).map(([key, save]) => [key, save.base]))
@@ -814,6 +814,11 @@ export class AgentData extends foundry.abstract.TypeDataModel {
   }
 
   prepareDerivedData() {
+    // A Drained agent's complete career, computed when its GC's sheet first asks whether a level may be gained
+    // (documents/actor/progression.mjs), is good for one preparation. It is emptied here and not left to a new
+    // instance of this model, since a preparation may run again on the same one. Nothing is computed here: that
+    // would cost every client on every preparation.
+    this.ownedCareerMemo = null;
     // The fight this character is in is the same for the whole pass, so it is looked up once (each lookup scans
     // every combat) and only if something below asks.
     let foundCombat;
@@ -834,9 +839,7 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.pendingRestraintMoves = getPendingRestraintMoves(this.parent);
     this.reserveTransactionReview = getReserveReview(this.parent);
     this.baffledApplicationReview = getBaffledReview(this.parent);
-    const items = this.parent.items
-      .filter(i => !isResourceLock(i))
-      .map(i => ({ id: i.id, uuid: i.uuid, name: i.name, type: i.type, system: i.system }));
+    const items = this.parent.items.filter(i => !isResourceLock(i)).map(i => ruleItem(i, { uuid: i.uuid }));
     const combat = this.defenseBoost?.combatId
       ? globalThis.game?.combats?.get?.(this.defenseBoost.combatId)
       : globalThis.game?.combat;
@@ -1035,6 +1038,7 @@ export class VehicleActorData extends foundry.abstract.TypeDataModel {
       .map(item => ({
         id: item.id,
         name: item.name,
+        ruleName: ruleName(item),
         cost: Number(item.system.stats?.find(s => s.label === "Upgrade cost")?.value) || 0,
         weapon: item.system.sourceTable === "Table 4.29"
       }));

@@ -253,7 +253,7 @@ an abandoned lease repaired by the timer.
 
 | Found | Repair |
 | --- | --- |
-| `pending.op` start, period still `beforePeriod` | Start the period, then go on from step 3. If `startUsagePeriod` refuses (its own review), clear `pending` and notify: "Paper Moon did not start; nothing changed. [Start mission…]" |
+| `pending.op` start, period still `beforePeriod` | Start the period, then go on from step 3. If `startUsagePeriod` refuses (its own review, or a character busy in another client's transaction), clear `pending` and notify: "Paper Moon did not start; nothing changed. [Start mission…]" |
 | `pending.op` start, period moved | Go on from the first step not done: 3 if the setting still holds the previous record; else `then`; else step 5 if `effects` is absent; else the agents not in `effects.done` (their stored Rolls and events, never new ones); then dice, notes, mirror |
 | Other `pending` | Do `then`, mirror, clear `pending` |
 | Setting's `rev` ahead of its journal's `mirrorOf` | Mirror |
@@ -1425,6 +1425,8 @@ the documents it writes (4.1). Examples: `addObjective`, `setRowState`, `setFace
 One step in `migrations/index.mjs` (`SCHEMA_VERSION` 8 → 9), run by the lead GC in `migrateWorld`: a pure function
 from (settings, journal index) to creations and updates, tested in Node. Each creation stores `source: { kind, key }`,
 so a re-run skips what exists; `missionsMigration` (`done`/`failed`) drives the 6.1 messages.
+Ids are worked out from the world and what each creation is for, and each is created alone with `keepId`, so a
+second GC client that runs the step at the same time is refused by the server and makes no second copy (#636).
 
 1. Create the Missions journal folder if none is flagged `missionsRoot`.
 2. **Season 1** from `campaign.qualities`, Historical year "each mission's date" (a migrated date is filled from the

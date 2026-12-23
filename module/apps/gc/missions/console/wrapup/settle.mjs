@@ -11,6 +11,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
+import { missionTeam } from "../../../state.mjs";
 import { missionJournals, missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { recordBaseXP } from "../../plans/end.mjs";
@@ -23,10 +24,11 @@ allowMissionUndo("undoWontSettle");
 
 /** The team's agents still in the world (a deleted agent never owes), with their reward ledgers. */
 export function teamLedgers(record) {
-  return (record?.team ?? [])
-    .map(id => game.actors?.get(id))
-    .filter(actor => actor?.type === "agent")
-    .map(actor => ({ id: actor.id, name: characterName(actor), rewards: actor.system?.missionXPRewards ?? {} }));
+  return missionTeam(record ?? {}).map(actor => ({
+    id: actor.id,
+    name: characterName(actor),
+    rewards: actor.system?.missionXPRewards ?? {}
+  }));
 }
 
 export const standingOf = record => settlementStanding(record, teamLedgers(record), runningPeriod());

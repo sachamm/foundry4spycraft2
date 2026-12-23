@@ -2,6 +2,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
 import { coverRequestPending, coveredAttackOutcome } from "../rules/cover-interception.mjs";
+import { heldTimeLeft } from "../rules/held-clock.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
 export function checkGuidance(check, { afterCover, closedTarget } = {}) {
@@ -34,7 +35,7 @@ export function checkGuidance(check, { afterCover, closedTarget } = {}) {
     !check.criticalSuccess &&
     !check.criticalFailure &&
     check.criticalRequest?.state === "waiting" &&
-    check.criticalRequest.expiresAt > Date.now()
+    heldTimeLeft(check.criticalRequest.expiresAt)
   )
     return {
       tone: "pending",

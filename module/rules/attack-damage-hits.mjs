@@ -6,6 +6,14 @@ import { Refusal } from "../error-notices.mjs";
 const identity = value => typeof value === "string" && value.length > 0;
 const STATES = new Set(["reserved", "started", "rolled", "posted", "needsReview", "consumed", "cancelled"]);
 
+/**
+ * Whether an attack card's own damage step rolls the damage of its hit: a hit recorded by Resolve, except a Pummel,
+ * whose doubled damage has its own button. Where it does, the step carries the attack's rule (rollPipeline.hitDamage)
+ * and a move's separate damage button stands aside.
+ */
+export const cardRollsHitDamage = check =>
+  check?.attackResolution?.hit === true && check.successConfirmed === true && !check.attackContext?.pummel;
+
 /** The attack facts a damage roll cannot change after its hit was reserved. Critical activation is separate. */
 export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
   const pending = check?.coverAwaiting;

@@ -1,14 +1,27 @@
 name: Release
 
-# Publish a GitHub release with a tag like v0.6.1 (or v0.6.1-rc.1 as a prerelease). This workflow runs every
-# validation check, confirms the tag, CHANGELOG.md and system.json agree, then attaches system.json, spycraft2.zip
-# and checksums so Foundry can install or update from the manifest URL.
+# Push a tag like v0.6.1 (or v0.6.1-rc.1 for a prerelease; a suffix after the version is what makes it one). This
+# workflow runs every validation check, confirms the tag, CHANGELOG.md and system.json agree, builds system.json,
+# spycraft2.zip and checksums, attaches them to a draft release for the tag, and publishes that draft as its last step.
+#
+# Until that last step nothing public changes. The stable manifest URL is releases/latest/download/system.json, and a
+# draft is never "latest", so Foundry keeps getting the previous release while this one is checked and built. A run
+# that fails leaves a draft (or no release at all), never a public release without a manifest and an archive.
+#
+# A draft saved by hand for the tag is the one published, with its title and notes. With no draft, the workflow makes
+# one from the changelog entry.
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - "v[0-9]*"
 
 permissions:
   contents: read
+
+# One run per tag at a time, so two runs never make two drafts or publish while the other is still uploading.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -21,7 +34,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      PRERELEASE: ${{ github.event.release.prerelease }}
+      PRERELEASE: ${{ contains(github.ref_name, '-') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -45,25 +58,53 @@ jobs:
       - name: Build compendium packs
         run: npm ci && npm run build
 
-      - name: Bundle the JavaScript and CSS
-        # The archive carries the minified entry + lazy chunks + source maps, one minified CSS file, and no module/*.mjs.
-        run: |
-          npm run bundle
-          cp dist/spycraft2.mjs spycraft2.mjs
-          cp dist/spycraft2.mjs.map spycraft2.mjs.map
-          if [ -d dist/chunks ]; then cp -r dist/chunks chunks; fi
-          cp dist/styles/spycraft2.bundle.css styles/spycraft2.bundle.css
-          jq '.styles = ["styles/spycraft2.bundle.css"]' system.json > system.tmp && mv system.tmp system.json
-
       - name: Package and verify archive
-        run: |
-          # Data files the code fetches at run time are the only part of module/ that still ships.
-          find module -type f ! -name '*.mjs' > module-data.txt
-          CHUNKS_ARG=""
-          if [ -d chunks ]; then CHUNKS_ARG="chunks"; fi
-          zip -r spycraft2.zip system.json spycraft2.mjs spycraft2.mjs.map $CHUNKS_ARG $(cat module-data.txt) templates styles/spycraft2.bundle.css lang packs assets README.md LICENSING.md LICENSES CHANGELOG.md docs/sample-agents.md docs/sample-cast.md -x lang/text-template.json
-          unzip -t spycraft2.zip
-          sha256sum spycraft2.zip system.json > SHA256SUMS.txt
+        # The archive carries the minified entry + lazy chunks + source maps, one minified CSS file, and no module/*.mjs.
+        # The script test-build.yml uses: it bundles, zips, unpacks the archive again and loads the entry from it. It
+        # writes the archive and the system.json inside it to dist/release.
+        run: node tools/package.mjs dist/release spycraft2.zip
 
-      - name: Upload release assets
-        run: gh release upload "$GITHUB_REF_NAME" system.json spycraft2.zip SHA256SUMS.txt --clobber
+      - name: Attach the assets to a draft release
+        run: |
+          # The tag passed the check above, so it is safe inside the filter. A lookup that fails stops the run here
+          # rather than being taken for "no release yet".
+          FOUND="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${GITHUB_REF_NAME}\") | if .draft then \"draft\" else \"published\" end")"
+          case "$FOUND" in
+            "")
+              node tools/check-release.mjs --notes "$GITHUB_REF_NAME" > release-notes.md
+              gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file release-notes.md
+              ;;
+            draft) echo "Using the draft release saved for $GITHUB_REF_NAME." ;;
+            published)
+              echo "::warning::$GITHUB_REF_NAME was published by hand, so it was public without a manifest and an archive until this step. Push the tag and let this workflow publish the release."
+              ;;
+            *)
+              echo "::error::More than one release uses the tag $GITHUB_REF_NAME. Delete the extra drafts and run this again."
+              exit 1
+              ;;
+          esac
+          # The archive goes up before the manifest that points at it.
+          (cd dist/release && sha256sum spycraft2.zip system.json > SHA256SUMS.txt)
+          gh release upload "$GITHUB_REF_NAME" dist/release/spycraft2.zip dist/release/SHA256SUMS.txt --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/release/system.json --clobber
+
+      - name: Publish the release, now that it has its assets
+        run: |
+          MISSING="$(gh release view "$GITHUB_REF_NAME" --json assets \
+            --jq '["system.json", "spycraft2.zip", "SHA256SUMS.txt"] - [.assets[] | select(.state == "uploaded") | .name] | join(", ")')"
+          if [ -n "$MISSING" ]; then
+            echo "::error::$GITHUB_REF_NAME is missing $MISSING, so it stays a draft."
+            exit 1
+          fi
+          # Latest moves the stable manifest URL. A prerelease never takes it, and a stable tag takes it only when no
+          # newer stable release is published, so a re-run of an older tag, or two tags finishing out of order, never
+          # moves the manifest back. A failed lookup stops the run here, leaving the draft unpublished.
+          LATEST=false
+          if [ "$PRERELEASE" != "true" ]; then
+            PUBLISHED="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+            NEWEST="$(printf '%s\n%s\n' "$PUBLISHED" "$GITHUB_REF_NAME" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            if [ "$NEWEST" = "$GITHUB_REF_NAME" ]; then LATEST=true; else echo "::notice::$NEWEST is newer, so it stays latest."; fi
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"

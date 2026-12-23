@@ -5,7 +5,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
-import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
+import { lateTurnRedirect, lateTurnStart, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
@@ -73,6 +73,7 @@ import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
 import "../../rolls/initiative-reminder.mjs";
+import { redrawDrawnCard } from "../../chat-redraw.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   gcAsk(title, content, ok, { validate, dialog });
@@ -1190,6 +1191,7 @@ export async function restoreActingTurn(combat, combatantId) {
 }
 
 turnRestorer.run = restoreActingTurn;
+lateTurnStart.run = (combat, combatant) => turnStart(combat, combatant);
 
 export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
   if (!combat?.started || settling.has(combat.id)) return null;
@@ -1357,7 +1359,10 @@ async function clearOnFirstAction(combatant) {
 /** Fights whose start has already made everyone flat-footed: the pass runs once per fight. */
 const flatFootedFights = new Set();
 
-/** Recover a paid error's Count loss from its durable card, including after a GC reconnects. */
+/**
+ * Recover a paid error's Count loss from its durable card, including after a GC reconnects. The lead GC runs this
+ * for cards other users wrote, so the card's author has to be someone who could cost that combatant Count.
+ */
 export async function catchUpCriticalMiss(message) {
   const check = message?.flags?.spycraft2,
     activation = check?.criticalActivation;
@@ -1368,6 +1373,9 @@ export async function catchUpCriticalMiss(message) {
   if (!combat || combat.round !== context.round) return false;
   const combatant = [...combat.combatants].find(entry => entry.actor?.uuid === check.actorUuid);
   if (!combatant || (!message.uuid && !message.id)) return false;
+  // A card's flags only claim whose error it was; its author is who vouches for it. A GC or an owner of this
+  // combatant's actor must have written it. A card whose author is gone counts for nothing.
+  if (!message.author || !combatant.testUserPermission(message.author, "OWNER")) return false;
   return recordFluidEvent(combatant, "criticalMiss", {
     times: activation.cost,
     sourceUuid: message.uuid ?? message.id
@@ -1495,9 +1503,9 @@ export function installFluidInitiativeHooks() {
     diceOffered.add(combat.id);
     // One short dialog: the two numbers, the count they give and Set up GC action dice; closing it means not now.
     const mission = getMission();
-    return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error =>
-      ui.notifications.warn(error.message)
-    );
+    return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error => {
+      ui.notifications.warn(error.message);
+    });
   });
   Hooks.on("createCombatant", combatant => {
     if (combatant.combat?.started) faced([combatant]);
@@ -1595,7 +1603,7 @@ export function installFluidInitiativeHooks() {
           message.flags?.spycraft2?.initiativeReminder?.combatantId === combatant.id &&
           message.flags.spycraft2.initiativeReminder.combatUuid === combatant.parent?.uuid
         )
-          globalThis.ui?.chat?.updateMessage?.(message);
+          redrawDrawnCard(message);
     // The sheet's half-action pips read the same record as the tracker's menu.
     if (changed.flags?.spycraft2?.actions && combatant.actor?.sheet?.rendered) combatant.actor.sheet.render();
     if (!isLeadGM()) return;

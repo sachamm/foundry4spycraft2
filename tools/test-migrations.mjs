@@ -60,7 +60,9 @@ test("a world from every published release is brought forward by each later migr
       pendingMigrations(8).map(m => m.version),
       [9, 10]
     );
-  } else assert.equal(RELEASE_SCHEMAS[version], SCHEMA_VERSION, `add ${version} to RELEASE_SCHEMAS`);
+  } else if (!(Object.hasOwn(RELEASE_SCHEMAS, version) && RELEASE_SCHEMAS[version] < SCHEMA_VERSION))
+    // A build after a release may write a newer schema until the next release is numbered and added.
+    assert.equal(RELEASE_SCHEMAS[version], SCHEMA_VERSION, `add ${version} to RELEASE_SCHEMAS`);
   for (const [release, schema] of Object.entries(RELEASE_SCHEMAS)) {
     const expected = [];
     for (let v = Math.max(schema, 1) + 1; v <= SCHEMA_VERSION; v++) expected.push(v);

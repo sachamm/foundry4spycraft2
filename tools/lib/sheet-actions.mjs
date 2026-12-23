@@ -65,3 +65,15 @@ export function registeredActions(...dirs) {
   }
   return names;
 }
+
+/**
+ * The action names one sheet class answers to, read from the loaded class: every `DEFAULT_OPTIONS.actions` up its
+ * class chain, which is what Foundry merges into the `options.actions` it looks a pressed button up in.
+ */
+export function sheetActions(sheet) {
+  const names = new Set();
+  for (let cls = sheet; typeof cls === "function" && cls !== Function.prototype; cls = Object.getPrototypeOf(cls))
+    if (Object.hasOwn(cls, "DEFAULT_OPTIONS"))
+      for (const name of Object.keys(cls.DEFAULT_OPTIONS?.actions ?? {})) names.add(name);
+  return names;
+}
