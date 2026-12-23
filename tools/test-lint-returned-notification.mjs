@@ -49,6 +49,10 @@ const REJECTED = {
     "function step(work) {\n  const done = work().catch(error =>\n    ui.notifications.warn(error.message));\n  return done;\n}",
   "a method of the chain handed on":
     "function step(work, keep) {\n  keep(work().catch(error =>\n    ui.notifications.warn(error.message)).then);\n}",
+  "a notification kept by ||=":
+    "function step(notice, other) {\n  notice = ui.notifications.warn('no');\n  return (notice ||= other);\n}",
+  "an awaited chain that is stored":
+    "async function step(work) {\n  const done = await work().catch(error =>\n    ui.notifications.warn(error.message));\n  return done;\n}",
   "a variable": "function step() {\n  const notice = ui.notifications.warn('no');\n  return notice;\n}",
   "a variable assigned later":
     "function step(bad) {\n  let result = true;\n  if (bad) result = ui.notifications?.warn('no');\n  return result;\n}",
@@ -74,6 +78,10 @@ const ALLOWED = {
     "function step(work) {\n  work()\n    .then(line => line && ui.notifications.info(line))\n    .catch(() => null);\n}",
   "a catch handler on a chain discarded with void":
     "const step = work => void work().catch(error => ui.notifications.warn(error.message));",
+  "a finally handler on a dropped chain":
+    "function step(work) {\n  work().finally(() => ui.notifications.info('done'));\n}",
+  "a catch handler on a dropped optional chain":
+    "function step(work) {\n  work?.().catch(error => ui.notifications.warn(error.message));\n}",
   "a helper from error-notices.mjs": "function step(refuse) {\n  return refuse('no');\n}",
   "an arrow with a block body": "const step = () => {\n  ui.notifications.warn('no');\n};",
   "a notification discarded with void": "const step = () => void ui.notifications.warn('no');",

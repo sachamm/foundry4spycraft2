@@ -11,6 +11,7 @@
  * dropped (the chain is a statement on its own, possibly awaited, or follows `void`). No caller can read that value.
  *
  * It does not follow a notification through a property, a function call or an alias of `ui.notifications` itself.
+ * A variable counts as a notification if any write gives it one, whatever the order of the writes.
  */
 const MESSAGE =
   "A notification is truthy, so the caller reads this as done. Return refuse(…), refuseStep(…) or decline(…) from error-notices.mjs.";
@@ -93,8 +94,12 @@ export default {
           return [...(node.operator === "&&" ? [] : carriers(node.left, seen)), ...carriers(node.right, seen)];
         case "SequenceExpression":
           return carriers(node.expressions.at(-1), seen);
-        case "AssignmentExpression":
-          return ["=", "||=", "&&=", "??="].includes(node.operator) ? carriers(node.right, seen) : [];
+        case "AssignmentExpression": {
+          if (!["=", "||=", "&&=", "??="].includes(node.operator)) return [];
+          // `x ||= y` and `x ??= y` keep x when it already holds a notification.
+          const kept = ["||=", "??="].includes(node.operator) ? carriers(node.left, seen) : [];
+          return [...kept, ...carriers(node.right, seen)];
+        }
         case "Identifier":
           return holdsNotification(node, seen) ? [node] : [];
         default:
