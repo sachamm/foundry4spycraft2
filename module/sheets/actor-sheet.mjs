@@ -224,7 +224,7 @@ import {
 import { conflictStrips, requestStrategyPrompt } from "../apps/conflict-strip.mjs";
 import { giveBackHalfActions } from "../apps/gc/combat.mjs";
 import { rollSheetInitiative } from "../apps/sheet-initiative.mjs";
-import { waitingCheckRequests } from "../apps/gc/request-check.mjs";
+import { requestLineExpiry, waitingCheckRequests } from "../apps/gc/request-check.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -776,6 +776,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
+    clearTimeout(this._requestLineTimer);
+    this._requestLineTimer = null;
     this._interruptedEdit = null;
     this._stopGearWatch?.();
     this._stopGearWatch = null;
@@ -3065,7 +3067,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // out before applying it finds it again on the sheet.
     context.waitingDamage = waitingDamageHandoffs(actor);
     // So does a check the GC asked this agent for, until it is rolled (docs/design/player-experience.md §6.3).
-    context.waitingCheckRequests = waitingCheckRequests(actor).map(({ messageId, skillName, label }) => ({
+    const askedChecks = waitingCheckRequests(actor);
+    // A request stops being a standing step after an hour. Nothing else redraws an idle sheet then, so the line
+    // would stay past its time: one timer, set again by each draw, takes it off.
+    clearTimeout(this._requestLineTimer);
+    const lineEnds = requestLineExpiry(askedChecks);
+    this._requestLineTimer =
+      lineEnds === null ? null : setTimeout(() => this.rendered && this.render(), lineEnds + 1000);
+    context.waitingCheckRequests = askedChecks.map(({ messageId, skillName, label }) => ({
       messageId,
       label,
       line: loc`The GC asks for a ${skillName} check.`,

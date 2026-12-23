@@ -69,7 +69,7 @@ Each mission is a journal entry in the **Missions** journal folder, which the co
 
 Add any other pages you like. A page you add starts hidden from players.
 
-**Showing pages to players.** Use **Show to players** on the Briefing or on a handout, from the Intel Phase's editor in Prep or its rows in Play. Foundry's own ownership controls on a page work too, for everyone or for one player. The journal entry's own ownership follows its pages and cannot be set by hand: it is listed in a player's Journal sidebar only while that player has been shown at least one page.
+**Showing pages to players.** Use **Show to players** on the Briefing or on a handout, from the Intel Phase's editor in Prep or its rows in Play. Foundry's own ownership controls on a page work too, for everyone or for one player. The journal entry's own ownership follows its pages and cannot be set by hand: it is listed in a player's Journal sidebar only while that player has been shown at least one page. So hiding the whole entry from players while one of its pages is shown does not hold: the system sets the entry back to Observer and says so in a warning. To take a mission out of the players' Journal, hide each shown page (its own ownership, or **Hide its shown pages from players** when you file the mission); the entry follows.
 
 **Linking and embedding the summary.** Drag the Mission summary page into the text of any journal page to make a link; the link is labelled with the mission's name and code. Change `@UUID` to `@Embed` in that text to show a three-line card instead: state, team, Caliber, Threat Level and the base XP. Both are for GCs; a player who follows one sees only "This page is for the GC."
 

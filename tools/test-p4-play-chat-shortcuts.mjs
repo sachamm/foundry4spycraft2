@@ -25,8 +25,16 @@ globalThis.Hooks = { on() {}, once() {}, callAll() {} };
 
 const { focusChatForRoll, isOwnCharacterRoll } = await import("../module/apps/chat-focus.mjs");
 const { rollFromMacro, onHotbarDrop } = await import("../module/apps/hotbar.mjs");
-const { requestRolls, requestStatus, waitingCheckRequests, requestNotice, answerCheckRequest, rolledLine } =
-  await import("../module/apps/gc/request-check.mjs");
+const {
+  requestRolls,
+  requestStatus,
+  waitingCheckRequests,
+  requestLineExpiry,
+  supersededTeamRoll,
+  requestNotice,
+  answerCheckRequest,
+  rolledLine
+} = await import("../module/apps/gc/request-check.mjs");
 const { skillFilterActive, showAllSkills, forgetSkillFilterRestore, markPlayTabWaiting } =
   await import("../module/sheets/agent-ux.mjs");
 const { chooseAgentStep, playsAgent, agentSteps } = await import("../module/apps/keybindings.mjs");
@@ -198,6 +206,13 @@ test("a check request reads who has rolled from the roll cards, and never from a
   assert.deepEqual(waitingCheckRequests(ben, { user, messages, now: 2000 }), []);
   assert.deepEqual(waitingCheckRequests(ana, { user: { isGM: true }, messages, now: 2000 }), []);
   assert.deepEqual(waitingCheckRequests(ana, { user, messages, now: 1000 + 61 * 60 * 1000 }), []);
+  // An idle sheet is redrawn when the hour is up: the line says when that is, counted from the request's own time.
+  const [standing] = waitingCheckRequests(ana, { user, messages, now: 2000 });
+  assert.equal(standing.expiresAt, request.timestamp + 60 * 60 * 1000);
+  assert.equal(requestLineExpiry([standing], 2000), standing.expiresAt - 2000);
+  assert.equal(requestLineExpiry([standing, { expiresAt: 2500 }], 2000), 500, "the first to end sets the timer");
+  assert.equal(requestLineExpiry([standing], standing.expiresAt + 5), 0, "never a negative wait");
+  assert.equal(requestLineExpiry([], 2000), null);
 
   // Ana's roll card names the request; one for another request, or by an agent not asked, does not count.
   const anaRoll = { id: "r1", flags: { spycraft2: { actorUuid: ana.uuid, checkRequestId: "rq", checkKind: "skill" } } };
@@ -229,6 +244,16 @@ test("a check request reads who has rolled from the roll cards, and never from a
       [false, false]
     ]
   );
+
+  // Two tied members can each post a roll in the same instant. The first in the log stands, and the later one is
+  // told which: on an ordinary request each agent's own roll counts, so none is marked.
+  const benRoll = { id: "r3", flags: { spycraft2: { actorUuid: ben.uuid, checkRequestId: "rq", checkKind: "skill" } } };
+  assert.equal(supersededTeamRoll(benRoll, [team, anaRoll, benRoll]), anaRoll);
+  assert.equal(supersededTeamRoll(anaRoll, [team, anaRoll, benRoll]), null, "the first roll is the team's");
+  assert.equal(supersededTeamRoll(benRoll, [team, benRoll]), null, "the only roll left stands once the other is gone");
+  assert.equal(supersededTeamRoll(benRoll, [request, anaRoll, benRoll]), null, "not a team check");
+  assert.equal(supersededTeamRoll(benRoll, [anaRoll, benRoll]), null, "the request card is gone");
+  assert.equal(supersededTeamRoll(request, [team, anaRoll, benRoll]), null);
 
   // Answering stamps the request's id on the roll, honours Shift, and refuses a second roll for the same agent.
   const rolled = [];

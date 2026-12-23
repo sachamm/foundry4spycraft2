@@ -170,10 +170,25 @@ export function requestRolls(message, messages = globalThis.game?.messages ?? []
     if (check?.checkRequestId !== request.id || !asked.has(check.actorUuid)) continue;
     if (!rolled.has(check.actorUuid)) rolled.set(check.actorUuid, other);
     // A team check has one roll. Should two tied members post at the same moment, the first card in the log is the
-    // team's on every client, and the other is an ordinary roll the GC can disregard.
+    // team's on every client, and the other says under its result that it does not count (supersededTeamRoll).
     if (request.team) break;
   }
   return rolled;
+}
+
+/**
+ * A team check's second roll: two tied members on different clients can each post one in the same instant, before
+ * either has the other's card. The first in the log is the team's; this returns that card when `message` is a later
+ * roll for the same team request, so the later one can say that it does not count. Null for any other card.
+ */
+export function supersededTeamRoll(message, messages = globalThis.game?.messages ?? []) {
+  const id = message?.flags?.spycraft2?.checkRequestId;
+  if (!id) return null;
+  const all = [...messages],
+    card = all.find(other => requestOf(other)?.id === id);
+  if (!requestOf(card)?.team) return null;
+  const first = [...requestRolls(card, all).values()][0];
+  return first && first !== message && first.id !== message.id ? first : null;
 }
 
 /**
@@ -277,12 +292,23 @@ export function waitingCheckRequests(
     if (!row?.open) continue;
     waiting.push({
       messageId: message.id,
+      // When the hour is up and this stops being a standing step: a sheet left idle redraws then (requestLineExpiry).
+      expiresAt: (Number(message.timestamp) || now) + REQUEST_WINDOW_MS,
       skillName: request.skillName,
       label: loc`Roll ${request.skillName}`,
       run: event => answerCheckRequest(message, actor, event)
     });
   }
   return waiting;
+}
+
+/**
+ * How long until the first of these standing request lines has had its hour, in milliseconds, or null with none
+ * waiting. A sheet nobody touches is not redrawn by anything else, so it sets one timer from this.
+ */
+export function requestLineExpiry(waiting = [], now = Date.now()) {
+  const ends = waiting.map(entry => Number(entry?.expiresAt)).filter(Number.isFinite);
+  return ends.length ? Math.max(0, Math.min(...ends) - now) : null;
 }
 
 /** The notice an owning player gets when a request arrives, or null when none of the agents asked is theirs. */
@@ -347,6 +373,32 @@ export function renderCheckRequest(message, html) {
   if (holder.childElementCount) content.append(holder);
 }
 
+/** The line under a team check's second roll, naming the roll that stands (the `renderChatMessageHTML` hook). */
+export function renderSupersededTeamRoll(message, html) {
+  const root = html instanceof HTMLElement ? html : html?.[0];
+  const content = root?.querySelector(".message-content");
+  if (!content) return;
+  content.querySelector("[data-spycraft2-team-extra]")?.remove();
+  const first = supersededTeamRoll(message);
+  if (!first) return;
+  const line = document.createElement("p");
+  line.className = "spycraft2 chat-note sc2-request-extra";
+  line.dataset.spycraft2TeamExtra = "";
+  // Named as the request card names who rolled.
+  let roller;
+  try {
+    roller = globalThis.fromUuidSync?.(first.flags?.spycraft2?.actorUuid) ?? null;
+  } catch {
+    // An agent that is gone is named as its card names it.
+    roller = null;
+  }
+  const who = roller ? characterName(roller) : (first.speaker?.alias ?? "");
+  line.textContent = who
+    ? loc`The team's roll for this check was already made by ${who}. This roll does not count.`
+    : loc`The team's roll for this check was already made. This roll does not count.`;
+  content.append(line);
+}
+
 /** Draw a card again where it is shown, without writing to it. */
 function redrawCard(message) {
   for (const log of [globalThis.ui?.chat, globalThis.ui?.chat?.popout])
@@ -367,6 +419,7 @@ function redrawSheets(request) {
 
 export function installCheckRequests() {
   Hooks.on("renderChatMessageHTML", renderCheckRequest);
+  Hooks.on("renderChatMessageHTML", renderSupersededTeamRoll);
   // A request that arrives is said aloud to the players it asks, and its card is the one the shortcut presses.
   Hooks.on("createChatMessage", message => {
     const request = requestOf(message);
@@ -387,6 +440,10 @@ export function installCheckRequests() {
     const card = [...(globalThis.game?.messages ?? [])].find(other => requestOf(other)?.id === id);
     if (!card) return;
     redrawCard(card);
+    // A team check's other rolls say which of them stands, and that changes when one arrives or is taken back.
+    if (requestOf(card).team)
+      for (const other of globalThis.game?.messages ?? [])
+        if (other !== message && other?.flags?.spycraft2?.checkRequestId === id) redrawCard(other);
     redrawSheets(requestOf(card));
   };
   Hooks.on("createChatMessage", follow);

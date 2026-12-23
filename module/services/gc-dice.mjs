@@ -563,9 +563,13 @@ export async function setUpGCDice(defaults = {}) {
   if (status.current) return null;
   const players = Math.max(0, Math.trunc(Number(defaults.playersPresent ?? status.playersPresent ?? 1)) || 0),
     caliber = Math.min(5, Math.max(1, Math.trunc(Number(defaults.caliber ?? status.caliber ?? 1)) || 1));
+  // A roll dialog opens centred and as wide as this one. Standing left of centre, this offer still shows when the
+  // GC opens an NPC's roll before answering it; in the centre the roll's dialog covered it whole.
+  const viewport = Number(globalThis.window?.innerWidth) || 0,
+    left = viewport ? { left: Math.max(16, Math.round((viewport - 560) / 2) - 320) } : {};
   const input = await systemDialog.input({
     window: { title: loc`Set up the GC's action dice` },
-    position: { width: 560 },
+    position: { width: 560, ...left },
     rejectClose: false,
     ok: { label: loc`Set up GC action dice` },
     render: (_event, dialog) => {
