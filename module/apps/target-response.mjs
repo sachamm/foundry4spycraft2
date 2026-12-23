@@ -376,6 +376,22 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   return text;
 }
 
+/** The open sheet of a damage card's target, so its standing "damage is waiting" line follows the card. */
+export function damageTargetSheet(message, target = damageCardTarget) {
+  const check = message?.flags?.spycraft2;
+  if (check?.checkKind !== "damage") return null;
+  try {
+    const sheet = target(check)?.sheet;
+    return sheet?.rendered ? sheet : null;
+  } catch {
+    // A target that is gone has no sheet to redraw.
+    return null;
+  }
+}
+
 export function installTargetNotices() {
   Hooks.on("createChatMessage", message => notifyAttackTarget(message));
+  // Damage rolled, applied, superseded or deleted: the target's Play tab says so without waiting for another redraw.
+  for (const hook of ["createChatMessage", "updateChatMessage", "deleteChatMessage"])
+    Hooks.on(hook, message => damageTargetSheet(message)?.render());
 }

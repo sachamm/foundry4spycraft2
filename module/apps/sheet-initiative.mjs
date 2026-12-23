@@ -6,6 +6,7 @@
 import { loc } from "../i18n.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { formDialog } from "./dialog-kit.mjs";
+import { preferredInitiativeRoll } from "./initiative-choice.mjs";
 
 /** This character's combatants in a fight: its own token's when the sheet is a token's, else those of its actor. */
 export function initiativeCombatants(actor, combat, token = null) {
@@ -52,7 +53,12 @@ async function chooseCombatant(actor, rows) {
 /** An Initiative roll posted to chat for narrated play: no combatant is made and no Count is set. */
 async function narratedInitiative(actor, why) {
   const bonus = Number(actor.system?.initiative?.total) || 0;
-  const roll = await new Roll("1d20 + @bonus", { bonus }).evaluate();
+  const plain = new Roll("1d20 + @bonus", { bonus });
+  // Lightning Reflexes rolls twice and keeps the preferred result here too, as it does for a combatant.
+  const roll = actor.system?.activeFeatNames?.includes("Lightning Reflexes")
+    ? preferredInitiativeRoll(plain, { actorUuid: actor.uuid })
+    : plain;
+  await roll.evaluate();
   await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
     flavor: foundry.utils.escapeHTML(loc`Initiative: ${characterName(actor)}. ${why}`)

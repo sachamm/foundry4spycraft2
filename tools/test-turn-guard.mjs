@@ -201,3 +201,42 @@ test("Roll Initiative for an unlinked token never takes a same-id token's combat
   // A fight not tied to a scene names the scene on each combatant.
   assert.deepEqual(initiativeCombatants(actor, { scene: null, combatants: [there, here] }, token), [here]);
 });
+
+test("a damage card's target sheet is found for a redraw, and nothing else is", async () => {
+  const before = { game: globalThis.game };
+  try {
+    globalThis.game = { user: { id: "p1", isGM: false }, users: { activeGM: null }, messages: [] };
+    const { damageTargetSheet } = await import("../module/apps/target-response.mjs");
+    const sheet = { rendered: true },
+      damage = { flags: { spycraft2: { checkKind: "damage" } } };
+    assert.equal(
+      damageTargetSheet(damage, () => ({ sheet })),
+      sheet
+    );
+    assert.equal(
+      damageTargetSheet(damage, () => ({ sheet: { rendered: false } })),
+      null,
+      "a closed sheet is left"
+    );
+    assert.equal(
+      damageTargetSheet(damage, () => null),
+      null
+    );
+    assert.equal(
+      damageTargetSheet({ flags: { spycraft2: { checkKind: "attack" } } }, () => ({ sheet })),
+      null
+    );
+    assert.equal(
+      damageTargetSheet(null, () => ({ sheet })),
+      null
+    );
+    assert.equal(
+      damageTargetSheet(damage, () => {
+        throw new Error("gone");
+      }),
+      null
+    );
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});

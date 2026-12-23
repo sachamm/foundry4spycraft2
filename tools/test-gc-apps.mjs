@@ -2326,6 +2326,50 @@ test("a player's re-request never replaces hidden picks this GC cannot read", as
   }
 });
 
+test("both sides answering their re-sent Strategy prompts at once are both kept", async () => {
+  answer(
+    { type: "chase", name: "Docks", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  await state.saveConflict(id, {
+    ...started,
+    predator: { ...started.predator, actorUuid: "Actor.hunter" },
+    prey: { ...started.prey, actorUuid: "Actor.runner" }
+  });
+  const { availableStrategies } = await import("../module/rules/gc/conflict.mjs");
+  const preyPick = availableStrategies(started, "prey").find(entry => entry.available && !entry.confirm).id;
+  const owners = { "Actor.hunter": "p1", "Actor.runner": "p2" };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid =>
+    owners[uuid] ? { uuid, type: "agent", testUserPermission: user => user.id === owners[uuid] } : null;
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  const player = (userId, strategy) => ({
+    id: userId,
+    name: userId,
+    active: true,
+    isGM: false,
+    query: async () => {
+      await gate;
+      return { strategy, confirmOther: false };
+    }
+  });
+  try {
+    await conflicts.reaskStrategy({ id, side: "predator" }, player("p1", "redline"));
+    await conflicts.reaskStrategy({ id, side: "prey" }, player("p2", preyPick));
+    release();
+    for (let i = 0; i < 50 && state.getConflicts()[id].step !== "check"; i++)
+      await new Promise(resolve => setTimeout(resolve, 5));
+    const both = state.getConflicts()[id];
+    assert.deepEqual([both.step, both.predator.strategy, both.prey.strategy], ["check", "redline", preyPick]);
+  } finally {
+    globalThis.fromUuidSync = previous;
+    await state.saveConflict(id, null);
+  }
+});
+
 test("a GC's Strategy choice is locked into the conflict as it stands, not as it was when the dialog opened", async () => {
   answer(
     { type: "chase", name: "Tunnel", predator: "Agents", prey: "Courier" },

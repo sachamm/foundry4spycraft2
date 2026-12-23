@@ -411,6 +411,8 @@ function sidesPlayedBy(conflict, user) {
 const unreadPicks = () =>
   loc`This round's hidden choices are kept by a GC who is not connected. Ask the GC to take this step.`;
 
+/** The answers to re-sent prompts being saved, by conflict: one after another. */
+const answering = new Map();
 /** Strategy prompts sent again and still open, so a second press does not stack a second prompt. */
 const reasking = new Set();
 
@@ -444,19 +446,29 @@ export async function reaskStrategy({ id, side: wanted = "" } = {}, user) {
       if (!answer?.strategy) return;
       const reason = validateStrategyChoice(list, answer);
       if (reason) throw new Refusal(reason);
-      await syncConflictSecrets(String(id)).catch(() => false);
-      if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
-      const current = getConflicts()[String(id)];
-      if (
-        !current ||
-        current.winner ||
-        current.step !== "strategies" ||
-        current.round !== conflict.round ||
-        current[side].strategy ||
-        !sidesPlayedBy(current, user).includes(side)
-      )
-        throw new Refusal(loc`${conflict.name} moved on before ${user.name}'s Strategy arrived. Nothing was changed.`);
-      await lockStrategy(String(id), current, side, answer);
+      // One answer at a time for a conflict: both sides answering together are each read against the latest record.
+      const turn = (answering.get(String(id)) ?? Promise.resolve()).then(async () => {
+        await syncConflictSecrets(String(id)).catch(() => false);
+        if (conflictPicksUnread(String(id))) throw new Refusal(unreadPicks());
+        const current = getConflicts()[String(id)];
+        if (
+          !current ||
+          current.winner ||
+          current.step !== "strategies" ||
+          current.round !== conflict.round ||
+          current[side].strategy ||
+          !sidesPlayedBy(current, user).includes(side)
+        )
+          throw new Refusal(
+            loc`${conflict.name} moved on before ${user.name}'s Strategy arrived. Nothing was changed.`
+          );
+        await lockStrategy(String(id), current, side, answer);
+      });
+      answering.set(
+        String(id),
+        turn.catch(() => {})
+      );
+      await turn;
     } catch (error) {
       ui.notifications?.warn?.(error?.message ?? String(error));
     } finally {
