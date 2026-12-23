@@ -114,6 +114,8 @@ export function claimedElsewhere(claim, { token, now, userActive }) {
  * @param {() => boolean} env.done  whether the world is already at the schema version this run would write
  * @param {() => boolean} env.isLead  whether this client is the lead GC's
  * @param {(id: string) => boolean} env.userActive
+ * @param {() => boolean} [env.othersConnected]  whether another GC is connected; with none, no claim can arrive
+ *   while this one settles, so the pause is skipped
  * @param {() => number} env.now  server time, in milliseconds
  * @param {(ms: number) => Promise} [env.wait]
  * @param {() => void} [env.waiting]  called once when this client starts to wait for another's run
@@ -145,7 +147,8 @@ export function migrationClaim(env) {
         if (env.done() || !env.isLead()) return false;
         await mark();
         // Two clients that claimed together both see the claim written last, so one of them goes back to waiting.
-        await wait(CLAIM_SETTLE_MS);
+        // A GC who connects later finds this claim before claiming.
+        if (env.othersConnected?.() !== false) await wait(CLAIM_SETTLE_MS);
         if (!mine()) continue;
         // The world may have been brought up to date, or the lead moved, while the claim settled.
         if (!env.done() && env.isLead()) break;

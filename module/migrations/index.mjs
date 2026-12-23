@@ -503,6 +503,7 @@ export async function runWorldMigrations({ missions = null, wait } = {}) {
     done: () => version() >= SCHEMA_VERSION,
     isLead: () => game.users?.activeGM?.isSelf === true,
     userActive: id => game.users?.get(id)?.active === true,
+    othersConnected: () => [...(game.users ?? [])].some(user => user.isGM && user.active && user.id !== game.user?.id),
     now: () => game.time.serverTime,
     wait,
     waiting: () => {
