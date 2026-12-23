@@ -87,6 +87,8 @@ test("a GC who does not lead leaves the closing to the lead, except for what it 
   const mark = card({ opponentCriticalAsk: { userId: "player", gcId: "gc2", expiresAt: NOW + 60000 } });
   const game = table({ me: "gc2", cards: [theirs, mine, mark] });
   assert.equal((await closeHeldRequests({ game, now: NOW })).closed, 0);
+  // Out of time while this GC is still here: the lead alone closes it, so the player is told once.
+  assert.equal((await closeHeldRequests({ game, now: NOW + 60000 + HELD_GRACE_MS })).closed, 0);
   // As this GC's page starts, nothing it was asked before is still held.
   assert.equal((await closeHeldRequests({ game, now: NOW, reloaded: true })).closed, 2);
   assert.equal(theirs.updates.length, 0);

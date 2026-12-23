@@ -86,7 +86,8 @@ export async function closeHeldRequests({ game = globalThis.game, now = Date.now
         later(request);
         continue;
       }
-      const mine = user.isGM ? lead || request.gcId === user.id : !anyGC && message.isAuthor === true;
+      // One closer for each request: the lead GC, or the GC who held it as that GC's client starts again.
+      const mine = user.isGM ? lead || (reloaded && request.gcId === user.id) : !anyGC && message.isAuthor === true;
       if (!mine) continue;
       // A lowered cover the GC did not allow leaves the card ready to resolve again, as a declined one does.
       patch[`flags.spycraft2.${key}.state`] =
@@ -98,7 +99,7 @@ export async function closeHeldRequests({ game = globalThis.game, now = Date.now
     if (mark && user.isGM) {
       const ended = heldRequestEnded(mark, { game, now, reloaded });
       if (!ended) later(mark);
-      else if (lead || mark.gcId === user.id)
+      else if (lead || (reloaded && mark.gcId === user.id))
         Object.assign(patch, Object.fromEntries([deletionEntry(`flags.spycraft2.${MARKED}`)]));
     }
     if (!Object.keys(patch).length) continue;

@@ -355,7 +355,8 @@ export async function requestCriticalReview(message, actor) {
     // The GC it goes to: when that GC leaves, the request is closed and offered again (held-requests.mjs).
     gcId: game.users?.activeGM?.id ?? null,
     state: "waiting",
-    expiresAt: Date.now() + 5 * 60 * 1000,
+    // Never shorter than the time the GC has to answer, so a request is not closed while the GC still can.
+    expiresAt: Date.now() + Math.max(5 * 60, askTimeoutSeconds() + 10) * 1000,
     evidence: rollEvidence(check)
   };
   await message.update({ "flags.spycraft2.criticalRequest": request });
