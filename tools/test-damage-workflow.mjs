@@ -4385,3 +4385,102 @@ test("the GC's damage request repeats cover the player set by hand (NG1-16)", as
     globalThis.fromUuidSync = before;
   }
 });
+
+/* A vehicle on the map, with a Roll that reads its bonus: the Damage save is "1d20 + @bonus" and every die shows 5. */
+function vehicle(name, system) {
+  return character(
+    name,
+    { vehicleClass: "SGV", size: "L", failedSaves: 0, damage: {}, occupants: [], ...system },
+    { type: "vehicle", documentName: "Actor" }
+  );
+}
+async function withBonusRolls(run) {
+  const before = globalThis.Roll;
+  globalThis.Roll = class extends before {
+    constructor(formula, data = {}) {
+      super(String(formula).replace(/@(\w+)/g, (_, key) => String(data[key] ?? 0)));
+    }
+  };
+  try {
+    return await run();
+  } finally {
+    globalThis.Roll = before;
+  }
+}
+const vehicleDamageCard = (id, rolled) =>
+  card(id, { checkKind: "damage", effectiveTotal: rolled, damageProfile: { kind: "lethal", armorPiercing: 0 } });
+
+test("damage to a vehicle with no Damage save bonus is refused, and applies once the bonus is filled in (#645)", async () => {
+  reset();
+  undoNotes.length = 0;
+  // A mount whose NPC is not linked, or a vehicle whose Damage save was left blank.
+  const mount = vehicle("Mount645", { vehicleClass: "M/AD", damageSave: null, damageSaveNow: null });
+  const damage = vehicleDamageCard("vehicle-no-save", 14);
+  assert.equal(await applyDamage(damage, { targetUuid: mount.uuid, damage: 14 }), false);
+  assert.match(warnings.at(-1), /Mount645 has no Damage save bonus/);
+  assert.equal(damage.flags.spycraft2.damageApplicationStarted, undefined, "the card is not marked as started");
+  assert.deepEqual(appliedDamageEntries(damage.flags.spycraft2), [], "the card shows nothing applied");
+  assert.equal(mount.flags.spycraft2?.damageApplications, undefined, "no application record is opened");
+  assert.equal(mount.system.failedSaves, 0);
+  assert.deepEqual([posted.length, undoNotes.length], [0, 0]);
+
+  mount.system.damageSave = 8;
+  mount.system.damageSaveNow = 8;
+  await withBonusRolls(async () => {
+    // 5 + 8 = 13 against DC 17 for 14 damage: one failed save.
+    assert.ok(await applyDamage(damage, { targetUuid: mount.uuid, damage: 14 }));
+  });
+  assert.equal(mount.system.failedSaves, 1);
+  assert.equal(Object.values(mount.flags.spycraft2.damageApplications)[0].state, "complete");
+  const [entry] = appliedDamageEntries(damage.flags.spycraft2);
+  assert.equal(entry.targetUuid, mount.uuid);
+  assert.match(entry.summary, /14 lethal damage applied to Mount645/);
+  assert.equal(undoNotes.length, 1, "the applied hit leaves its Undo note");
+});
+
+test("0 damage to a vehicle is refused without locking it against the next hit (#645)", async () => {
+  reset();
+  undoNotes.length = 0;
+  const car = vehicle("Car645", { damageSave: 8, damageSaveNow: 8 });
+  const nothing = vehicleDamageCard("vehicle-zero", 0);
+  assert.equal(await applyDamage(nothing, { targetUuid: car.uuid, damage: 0 }), false);
+  assert.match(warnings.at(-1), /at least 1 point of damage/);
+  assert.equal(nothing.flags.spycraft2.damageApplicationStarted, undefined, "the card is not marked as started");
+  assert.deepEqual(appliedDamageEntries(nothing.flags.spycraft2), []);
+  assert.equal(car.flags.spycraft2?.damageApplications, undefined, "no application record is left for GC review");
+  assert.deepEqual([posted.length, undoNotes.length], [0, 0]);
+
+  // The next hit on the same vehicle, from another card, goes through.
+  const hit = vehicleDamageCard("vehicle-after-zero", 14);
+  await withBonusRolls(async () => {
+    assert.ok(await applyDamage(hit, { targetUuid: car.uuid, damage: 14 }));
+  });
+  assert.equal(car.system.failedSaves, 1);
+  assert.deepEqual(
+    Object.values(car.flags.spycraft2.damageApplications).map(row => row.state),
+    ["complete"]
+  );
+  assert.equal(appliedDamageEntries(hit.flags.spycraft2).length, 1);
+  // So does the first card, once it carries damage.
+  await withBonusRolls(async () => {
+    assert.ok(await applyDamage(nothing, { targetUuid: car.uuid, damage: 3 }));
+  });
+  assert.equal(appliedDamageEntries(nothing.flags.spycraft2).length, 1);
+});
+
+test("a vehicle's Damage save that is refused after the application began marks nothing as applied (#645)", async () => {
+  reset();
+  undoNotes.length = 0;
+  // The bonus is there when Apply is pressed and gone when the save is rolled, as when a mount's NPC is unlinked.
+  const car = vehicle("Unlinked645", { damageSave: null });
+  let reads = 0;
+  Object.defineProperty(car.system, "damageSaveNow", { get: () => (++reads === 1 ? 8 : null), enumerable: true });
+  const damage = vehicleDamageCard("vehicle-save-refused", 14);
+  assert.equal(await applyDamage(damage, { targetUuid: car.uuid, damage: 14 }), null);
+  assert.match(warnings.at(-1), /no Damage save bonus/);
+  assert.deepEqual(appliedDamageEntries(damage.flags.spycraft2), [], "the card shows nothing applied");
+  assert.equal(car.system.failedSaves, 0);
+  assert.deepEqual([posted.length, undoNotes.length], [0, 0]);
+  // As with any other interrupted application, the opened record is left for the GC to review.
+  assert.equal(Object.values(car.flags.spycraft2.damageApplications)[0].state, "needsReview");
+});
