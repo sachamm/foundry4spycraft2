@@ -53,6 +53,10 @@ const REJECTED = {
     "function step(notice, other) {\n  notice = ui.notifications.warn('no');\n  return (notice ||= other);\n}",
   "an awaited chain that is stored":
     "async function step(work) {\n  const done = await work().catch(error =>\n    ui.notifications.warn(error.message));\n  return done;\n}",
+  "a catch handler whose value a later then reads":
+    "function step(work, record) {\n  work()\n    .catch(error => ui.notifications.warn(error.message))\n    .then(result => record(Boolean(result)));\n}",
+  "a catch handler followed by another method":
+    "function step(work) {\n  work()\n    .catch(error => ui.notifications.warn(error.message))\n    .finally(() => null)\n    .then(String);\n}",
   "a variable": "function step() {\n  const notice = ui.notifications.warn('no');\n  return notice;\n}",
   "a variable assigned later":
     "function step(bad) {\n  let result = true;\n  if (bad) result = ui.notifications?.warn('no');\n  return result;\n}",
@@ -82,6 +86,12 @@ const ALLOWED = {
     "function step(work) {\n  work().finally(() => ui.notifications.info('done'));\n}",
   "a catch handler on a dropped optional chain":
     "function step(work) {\n  work?.().catch(error => ui.notifications.warn(error.message));\n}",
+  "a returned finally handler":
+    "function step(work) {\n  return work().finally(() => ui.notifications.info('done'));\n}",
+  "a stored finally handler":
+    "function step(work) {\n  const done = work().finally(() => ui.notifications.info('done'));\n  return done;\n}",
+  "a catch handler followed by finally on a dropped chain":
+    "function step(work) {\n  work()\n    .catch(error => ui.notifications.warn(error.message))\n    .finally(() => null);\n}",
   "a helper from error-notices.mjs": "function step(refuse) {\n  return refuse('no');\n}",
   "an arrow with a block body": "const step = () => {\n  ui.notifications.warn('no');\n};",
   "a notification discarded with void": "const step = () => void ui.notifications.warn('no');",

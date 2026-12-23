@@ -7,8 +7,10 @@
  * through optional chains, `await`, conditional and logical operands, the last part of a sequence, an assignment and
  * a variable that was given a notification.
  *
- * One shape is left alone: a concise arrow handed to a promise's then, catch or finally when the chain's own result is
- * dropped (the chain is a statement on its own, possibly awaited, or follows `void`). No caller can read that value.
+ * Two shapes are left alone, since no caller can read the value: a concise arrow handed to a promise's finally, which
+ * discards what its callback returns; and one handed to then or catch when the value cannot travel on. That means
+ * nothing after it in the chain but catch or finally (a later then would receive it), and the chain's own result is
+ * dropped: a statement on its own, possibly awaited, or after `void`.
  *
  * It does not follow a notification through a property, a function call or an alias of `ui.notifications` itself.
  * A variable counts as a notification if any write gives it one, whatever the order of the writes.
@@ -32,6 +34,8 @@ function showsNotification(node) {
 }
 
 const PROMISE_METHODS = new Set(["then", "catch", "finally"]);
+/** Promise methods that hand a fulfilled value on without reading it. */
+const PASS_THROUGH = new Set(["catch", "finally"]);
 
 /** Whether an arrow is a callback of a promise chain whose result nobody reads. */
 function droppedPromiseCallback(arrow) {
@@ -39,7 +43,9 @@ function droppedPromiseCallback(arrow) {
   if (node?.type !== "CallExpression" || !node.arguments.includes(arrow)) return false;
   const callee = unchained(node.callee);
   if (callee.type !== "MemberExpression" || callee.computed || !PROMISE_METHODS.has(callee.property.name)) return false;
-  // Climb the rest of the chain: `.catch(…).then(…)`, optional calls and an `await` of it.
+  if (callee.property.name === "finally") return true;
+  // Climb the rest of the chain through optional calls, an `await` of it, and later catch or finally calls, which pass
+  // a fulfilled value along untouched. Any other later call (then above all) may read the value.
   for (;;) {
     const parent = node.parent;
     if (parent.type === "ChainExpression" || parent.type === "AwaitExpression") node = parent;
@@ -47,7 +53,9 @@ function droppedPromiseCallback(arrow) {
       parent.type === "MemberExpression" &&
       parent.object === node &&
       parent.parent.type === "CallExpression" &&
-      parent.parent.callee === parent
+      parent.parent.callee === parent &&
+      !parent.computed &&
+      PASS_THROUGH.has(parent.property.name)
     )
       node = parent.parent;
     else
