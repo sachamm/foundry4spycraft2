@@ -505,8 +505,9 @@ export async function runWorldMigrations({ missions = null, wait } = {}) {
     userActive: id => game.users?.get(id)?.active === true,
     now: () => game.time.serverTime,
     wait,
-    waiting: () =>
-      ui.notifications?.info(loc`Another GC's client is updating this world's data. Waiting for it to finish…`)
+    waiting: () => {
+      ui.notifications?.info(loc`Another GC's client is updating this world's data. Waiting for it to finish…`);
+    }
   });
   if (!(await claim.begin())) return null;
   try {
