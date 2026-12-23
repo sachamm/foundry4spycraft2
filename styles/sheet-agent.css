@@ -1081,6 +1081,142 @@
   padding-inline-end: calc(var(--sc2-banner-actions-width, 0px) + var(--sc2-space-2));
 }
 
+/* Mission readiness on the Gear tab and Play's mission strip (docs/design/player-experience.md 5). */
+.spycraft2.sheet.agent .sc2-mission-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc2-space-2);
+  box-sizing: border-box;
+  /* One row, 28 to 36px: the Play rail and dashboard keep their height. */
+  min-height: 28px;
+  max-height: 36px;
+  margin: 0 0 var(--sc2-space-1);
+  padding: 0 var(--sc2-space-2);
+  border: 1px solid var(--sc2-border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.spycraft2.sheet.agent .sc2-mission-strip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-mission-strip > button {
+  flex: none;
+  min-height: 24px;
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-mission-gear {
+  margin: 0 0 var(--sc2-space-2);
+}
+.spycraft2.sheet.agent .sc2-mission-gear p {
+  margin: 0;
+}
+.spycraft2.sheet.agent .sc2-mission-line {
+  overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .sc2-gear-undo {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 var(--sc2-space-2);
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+  border: 1px solid var(--sc2-border);
+  border-radius: 4px;
+}
+.spycraft2.sheet.agent .gear-loadout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+  margin: var(--sc2-space-1) 0 var(--sc2-space-2);
+}
+.spycraft2.sheet.agent .gear-loadout-bar > button {
+  flex: none;
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-pack-preview {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+}
+.spycraft2.sheet.agent ul.gear-picks {
+  list-style: none;
+  margin: 0 0 var(--sc2-space-1);
+  padding: 0;
+}
+/* Over a pool's picks: a danger border, an icon and the words "over by N", never colour alone (style guide 5.6). */
+.spycraft2.sheet.agent .gear-picks .slot.sc2-over {
+  border-color: var(--sc2-danger);
+}
+.spycraft2.sheet.agent .sc2-over-note,
+.spycraft2.sheet.agent .sc2-gear-badge {
+  color: var(--sc2-danger);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-gear-reserves {
+  margin: var(--sc2-space-2) 0;
+}
+.spycraft2.sheet.agent .sc2-gear-reserves h4 {
+  margin: 0;
+  font: 600 13px/1.4 var(--font-primary, sans-serif);
+}
+.spycraft2.sheet.agent .sc2-gear-reserves p {
+  margin: 0 0 var(--sc2-space-1);
+}
+.spycraft2.sheet.agent .sc2-gear-saved > summary {
+  min-height: 28px;
+  cursor: pointer;
+}
+.spycraft2.sheet.agent .sc2-loadouts {
+  list-style: none;
+  margin: var(--sc2-space-1) 0;
+  padding: 0;
+}
+.spycraft2.sheet.agent .sc2-loadouts > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+  padding: var(--sc2-space-1) 0;
+  border-top: 1px solid var(--sc2-border);
+}
+.spycraft2.sheet.agent .sc2-loadout-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .sc2-gear-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  max-width: 100%;
+  font-size: 0.85em;
+  vertical-align: middle;
+}
+.spycraft2.sheet.agent .inventory-weapon > .sc2-gear-status {
+  display: flex;
+}
+.spycraft2.sheet.agent .sc2-gear-tag,
+.spycraft2.sheet.agent .sc2-gear-badge,
+.spycraft2.sheet.agent .sc2-gear-note {
+  border: 1px solid var(--sc2-border);
+  border-radius: 4px;
+  padding: 0 var(--sc2-space-1);
+}
+.spycraft2.sheet.agent .sc2-gear-badge {
+  border-color: var(--sc2-danger);
+}
+.spycraft2.sheet.agent .sc2-gear-status > button {
+  min-height: 24px;
+}
+
 /* A step waiting on Play (a Defense check, a check the GC asked for) marks the Play tab's own label while another tab
    is open: a dot inside the label, so the tab row and the rail keep their height (player-experience.md §2.1, §6.3). */
 .spycraft2.sheet.agent .sheet-tabs a.sc2-tab-waiting:not(.active)::after {

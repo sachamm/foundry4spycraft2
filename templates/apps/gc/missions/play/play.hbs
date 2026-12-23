@@ -100,5 +100,6 @@
     <button type="button" data-action="npcKnowledge">{{t.npcKnowledge}}</button>
     <button type="button" data-action="combatReference">{{t.combatReference}}</button>
     <button type="button" data-action="openGlossary">{{t.glossary}}</button>
-    <button type="button" data-action="openExceptionLog">{{t.exceptionLog}}</button></p>
+    <button type="button" data-action="openExceptionLog">{{t.exceptionLog}}</button>{{#if possessionRequests}}
+    <button type="button" data-action="reviewPossessionRequests">{{possessionRequests.label}}</button>{{/if}}</p>
 </details>

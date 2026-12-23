@@ -3,7 +3,29 @@ import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { compareByLabelThenName, compareByName, compareText, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
-import { requestPossessionApproval, pendingPossessions, gearApprovalWaiting } from "../apps/gear-approval.mjs";
+import {
+  decidePossessionRequest,
+  makePersonal,
+  reopenPossessionDecision,
+  requestPossessionApproval,
+  pendingPossessions,
+  gearApprovalWaiting,
+  withdrawPossessionRequest
+} from "../apps/gear-approval.mjs";
+import { missionContext, openBriefing, watchMissionContext } from "../apps/mission-context.mjs";
+import {
+  GEAR_ACTION,
+  GEAR_DONE,
+  returnGearItem,
+  deleteLoadout,
+  packLoadout,
+  packSuggested,
+  returnIssued,
+  reuseCommonItems,
+  saveLoadout,
+  undoGearAction
+} from "../apps/gear-loadouts.mjs";
+import { gearReadinessContext } from "./gear-readiness-context.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
@@ -754,6 +776,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     this._interruptedEdit = null;
+    this._stopGearWatch?.();
+    this._stopGearWatch = null;
+    this._gearUndo = null;
     super._onClose(options);
     rememberSheetPlacement("agent", this.position, undefined, { minimized: this.minimized === true });
   }
@@ -1749,6 +1774,67 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       openGlossary: () => loadSheetActions().then(mod => mod.openGlossary()),
       requestPossessionApproval() {
         return requestPossessionApproval(this.actor);
+      },
+      openBriefing: () => openBriefing(),
+      packSuggested() {
+        return this._gearAction(() => packSuggested(this.actor));
+      },
+      packLoadout(event, target) {
+        return this._gearAction(() => packLoadout(this.actor, target.dataset.loadout));
+      },
+      reuseCommonItems(event, target) {
+        return this._gearAction(() => reuseCommonItems(this.actor, target.dataset.loadout));
+      },
+      returnIssued() {
+        return this._gearAction(() => returnIssued(this.actor));
+      },
+      saveLoadout() {
+        return saveLoadout(this.actor);
+      },
+      deleteLoadout(event, target) {
+        return deleteLoadout(this.actor, target.dataset.loadout);
+      },
+      /** One click on an over-Caliber or over-budget row: the item goes back, and Undo brings it back. */
+      returnGearItem(event, target) {
+        const item = this._item(target);
+        if (!item || !this.isEditable) return null;
+        return this._gearAction(() => returnGearItem(this.actor, item.id));
+      },
+      async undoGear() {
+        const undo = this._gearUndo;
+        if (!undo) return null;
+        // Kept while another gear action is still open: an Undo that did not run is still on offer.
+        if (!(await undoGearAction(this.actor, undo))) return null;
+        if (this._gearUndo === undo) this._gearUndo = null;
+        await this.render({ parts: ["gear"] });
+        return this._focusGearBar();
+      },
+      requestItemPossession(event, target) {
+        const id = this._item(target)?.id;
+        return id ? requestPossessionApproval(this.actor, { itemId: id }) : null;
+      },
+      withdrawPossession(event, target) {
+        const id = this._item(target)?.id;
+        return id ? withdrawPossessionRequest(this.actor, id) : null;
+      },
+      decidePossession(event, target) {
+        const id = this._item(target)?.id;
+        return id
+          ? decidePossessionRequest({
+              actorUuid: this.actor.uuid,
+              itemId: id,
+              requestId: target.dataset.requestId,
+              decision: target.dataset.decision
+            })
+          : null;
+      },
+      reopenPossession(event, target) {
+        const id = this._item(target)?.id;
+        return id ? reopenPossessionDecision(this.actor, id) : null;
+      },
+      makePersonal(event, target) {
+        const id = this._item(target)?.id;
+        return id ? makePersonal(this.actor, id) : null;
       }
     }
   };
@@ -1792,7 +1878,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     skills: { template: `${TPL}/agent-skills.hbs`, scrollable: [""] },
     gear: {
       template: `${TPL}/agent-gear.hbs`,
-      templates: [`${TPL}/parts/gear-heading.hbs`, `${TPL}/parts/gear-row-controls.hbs`],
+      templates: [
+        `${TPL}/parts/gear-heading.hbs`,
+        `${TPL}/parts/gear-row-controls.hbs`,
+        `${TPL}/parts/gear-row-status.hbs`
+      ],
       scrollable: [""]
     },
     abilities: {
@@ -3062,6 +3152,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
+    // Mission readiness (player-experience.md 5): the Gear tab's header and row states, and Play's mission strip.
+    if (wantPart("gear")) Object.assign(context, await gearReadinessContext(this, context));
+    else if (wantPart("play")) context.missionGear = missionContext(game.user);
     const itemRowsToEnrich = wantPart("gear")
       ? [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles]
       : wantPart("play")
@@ -3083,12 +3176,95 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return context;
   }
 
+  /** The last gear action this sheet can take back (player-experience.md 5.2): kept here, gone when it closes. */
+  _gearUndo = null;
+  _stopGearWatch = null;
+
+  /**
+   * Run a packing action and keep its Undo. An action that changed nothing (null) leaves the earlier Undo alone;
+   * one that changed the gear and cannot be undone (`GEAR_DONE`) takes the earlier Undo away with it.
+   */
+  async _gearAction(work) {
+    const undo = await work();
+    if (undo && typeof undo === "object") {
+      this._gearUndo = undo === GEAR_DONE ? null : undo;
+      await this.render({ parts: ["gear"] });
+      this._focusGearBar();
+    }
+    return undo;
+  }
+
+  /** After an Undo or a pack the row that had the focus may be gone: the keyboard goes to the Gear action bar. */
+  _focusGearBar() {
+    setTimeout(() => {
+      const root = this.element;
+      if (!root?.isConnected) return;
+      const place = root.querySelector(
+        ".tab.gear .sc2-gear-undo button, .tab.gear .gear-loadout-bar button, .tab.gear .gear-loadout summary"
+      );
+      place?.focus?.({ preventScroll: true });
+    }, 50);
+    return null;
+  }
+
+  /**
+   * While the sheet is open: the mission line and Briefing link follow what the GC shows and hides, and the Undo
+   * is dropped when someone else changes this character's items, the Caliber changes or another mission starts.
+   */
+  _watchGear() {
+    if (this._stopGearWatch || !globalThis.Hooks?.on) return;
+    const redraw = () => this.rendered && this.render({ parts: ["play", "gear"] });
+    const dropUndo = () => {
+      if (!this._gearUndo) return;
+      this._gearUndo = null;
+      if (this.rendered) this.render({ parts: ["gear"] });
+    };
+    const stopMission = watchMissionContext(reason => {
+      if (reason !== "briefing") this._gearUndo = null;
+      redraw();
+    });
+    const mine = (options, userId) => userId === game.user.id && options?.[GEAR_ACTION] === true;
+    // A resource lock is an Item on the character too, but it is bookkeeping and not a change to the gear.
+    const here = item => item?.parent?.uuid === this.actor.uuid && !isResourceLock(item);
+    const ids = [
+      [
+        "createItem",
+        Hooks.on("createItem", (item, options, userId) => here(item) && !mine(options, userId) && dropUndo())
+      ],
+      [
+        "deleteItem",
+        Hooks.on("deleteItem", (item, options, userId) => here(item) && !mine(options, userId) && dropUndo())
+      ],
+      [
+        "updateItem",
+        // The viewer's own pins, equipping and ammunition keep the Undo; a change to what an item is, costs or is
+        // approved as does not, and nor does anyone else's change.
+        Hooks.on(
+          "updateItem",
+          (item, changed, options, userId) =>
+            here(item) &&
+            (userId !== game.user.id ||
+              "name" in (changed ?? {}) ||
+              ["pick", "pickCount", "caliber", "streetValue", "possessionSource", "possessionApproved"].some(
+                key => key in (changed?.system ?? {})
+              )) &&
+            dropUndo()
+        )
+      ]
+    ];
+    this._stopGearWatch = () => {
+      stopMission();
+      for (const [name, id] of ids) Hooks.off(name, id);
+    };
+  }
+
   /** Remember which header panels the player has opened or closed. */
   _onRender(context, options) {
     super._onRender(context, options);
     // A sheet reopened after a collapsed restore draws at a usable height.
     repairCollapsedSheet(this, "agent");
     installEscapeClose(this);
+    this._watchGear();
     if (this._setupWasReady === false && context.track?.ready)
       announce(loc`${characterName(this.actor)}: Ready to play.`);
     this._setupWasReady = context.track?.ready;

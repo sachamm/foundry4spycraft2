@@ -15,6 +15,7 @@ import { refuse } from "../../../../../error-notices.mjs";
 import { countUnreadExceptions } from "../../../../../exceptions.mjs";
 import { isFieldRuleValid } from "../../../../../rules/exception-fields.mjs";
 import { openExceptionLogDialog } from "../../../../exception-dialog.mjs";
+import { allPendingPossessionRequests, openPossessionRequestsDialog } from "../../../../gear-approval.mjs";
 import { consoleContext } from "../../../console.mjs";
 import { renderGCConsole } from "../../../console-refresh.mjs";
 import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
@@ -281,6 +282,7 @@ async function prepare(shell) {
     happenedKind: rememberedChoice("addHappened", "kind", "objective")
   });
   const running = (today.conflicts ?? []).filter(row => !row.winner).length;
+  const waitingRequests = allPendingPossessionRequests().length;
   // A map made active that another story scene lists (4.6); nothing shows during a fight.
   // Only while the story scene it was offered under is still the one being played.
   const offer =
@@ -317,8 +319,23 @@ async function prepare(shell) {
       : null,
     clockTitle: (() => {
       const unread = countUnreadExceptions({ isFieldRuleValid });
-      return unread ? loc`Reference · ${unread} unread` : loc`Reference`;
+      return [
+        loc`Reference`,
+        unread ? loc`${unread} unread` : "",
+        waitingRequests === 1 ? loc`1 request` : waitingRequests ? loc`${waitingRequests} requests` : ""
+      ]
+        .filter(Boolean)
+        .join(" · ");
     })(),
+    // Possession requests left for the GC (asked while away, or not answered on their card): shown only when any wait.
+    possessionRequests: waitingRequests
+      ? {
+          label:
+            waitingRequests === 1
+              ? loc`Possession requests · 1 waiting`
+              : loc`Possession requests · ${waitingRequests} waiting`
+        }
+      : null,
     open: openSections()
   };
 }
@@ -743,6 +760,10 @@ registerConsoleView("play", {
     openMissionJournal: () => {
       const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
       return journal ? journal.sheet.render(true) : refuse(loc`The mission's journal is gone.`);
+    },
+    reviewPossessionRequests: async (_event, _target, app) => {
+      await openPossessionRequestsDialog();
+      return app?.render?.();
     },
     openExceptionLog: async (_event, _target, app) => {
       await openExceptionLogDialog();
