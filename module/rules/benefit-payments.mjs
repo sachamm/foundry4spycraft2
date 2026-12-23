@@ -14,7 +14,9 @@ export function actionDieBenefitQuote(
     allocations,
     surchargeAllocations,
     benefit = "",
-    message = null
+    message = null,
+    // Dice the ordinary pool may fall below 0 by, agreed in the rule-override review (overdrawAllowance).
+    overdraw = 0
   } = {}
 ) {
   if (!Number.isSafeInteger(baseCost) || baseCost < 0)
@@ -61,7 +63,8 @@ export function actionDieBenefitQuote(
         actorUuid: actor.uuid,
         periods: actor.usagePeriods,
         message,
-        purpose
+        purpose,
+        overdraw
       });
     return { ...cost, allocations: parts, payments: payment.payments };
   }
@@ -96,7 +99,8 @@ export function actionDieBenefitQuote(
     actorUuid: actor.uuid,
     periods: actor.usagePeriods,
     message,
-    purpose
+    purpose,
+    overdraw
   });
   return { ...cost, allocations: selected, payments: payment.payments };
 }

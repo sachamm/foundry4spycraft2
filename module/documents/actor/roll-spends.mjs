@@ -340,10 +340,13 @@ async function returnActionDie(message, actor, asOwner) {
     if (stale) throw new Refusal(stale);
     const before = actor.system.actionDice?.value ?? 0,
       flavor = message.flavor ?? "";
+    // The pool can stand below 0, by this die itself when it was rolled past the pool, or by a boost made since:
+    // the die comes back to it all the same.
     const refund = actionDicePaymentRefund(actor.actionDiceFundingSystem ?? actor.system, {
       count: 1,
       bonusPoolId: "",
-      paymentPath: "system.actionDice.value"
+      paymentPath: "system.actionDice.value",
+      overdrawn: true
     });
     // The card first: once it says undone, a second press finds nothing to return.
     const mark = { userId: (asOwner ?? game.user).id, at: Date.now() };

@@ -1,6 +1,7 @@
 import { underminedSpendBlock } from "./taunt.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import {
+  overdrawAllowance,
   actionDiceFundingContext,
   actionDicePoolFingerprint,
   bonusPoolForCheck,
@@ -98,8 +99,10 @@ export function* pendingReviews(actor, includeCards = true) {
 export function multipartActionDicePlan(
   system,
   allocations,
-  { id, actorUuid, message = null, periods = system.usagePeriods, purpose = "Action-die use" } = {}
+  { id, actorUuid, message = null, periods = system.usagePeriods, purpose = "Action-die use", overdraw = 0 } = {}
 ) {
+  // An agreed allowance lets the ordinary pool end below 0 by that many dice (overdrawAllowance); a grant never does.
+  const allowance = overdrawAllowance(overdraw);
   const shaken = shakenRules(system);
   if (shaken.needsReview || system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
     throw new Refusal(loc`Review the interrupted action-die or condition records before spending.`);
@@ -160,7 +163,7 @@ export function multipartActionDicePlan(
         funding = actionDiceFundingContext(system, { periods });
       }
     } else
-      funding = actionDiceFundingContext(system, {
+      funding = actionDiceFundingContext(allowance && !bonusPoolId ? { ...system, rollSpend: true } : system, {
         bonusPoolId,
         periods,
         ...(scope === "threat" ? { message, purpose: "threat" } : {})
@@ -168,12 +171,17 @@ export function multipartActionDicePlan(
     if (funding.blocked) throw new Refusal(funding.reason);
     const existing = groups.get(bonusPoolId),
       total = (existing?.count ?? 0) + count;
-    if (!Number.isSafeInteger(total) || ((bonusPoolId || !system.rollSpend) && total > funding.balance))
+    if (
+      !Number.isSafeInteger(total) ||
+      ((bonusPoolId || !system.rollSpend) && total > funding.balance + (bonusPoolId ? 0 : allowance))
+    )
       throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
     groups.set(bonusPoolId, {
       ...funding,
       count: total,
       afterBalance: funding.balance - total,
+      // Marked so that its refund is given back to a pool that may still be below 0 (actionDicePaymentRefund).
+      overdrawn: !bonusPoolId && allowance > 0 && funding.balance - total < 0,
       poolFingerprint: funding.poolFingerprint ?? null
     });
     parts.push({ bonusPoolId, count, scope });
@@ -182,7 +190,7 @@ export function multipartActionDicePlan(
     total = prepared.reduce((sum, row) => sum + row.count, 0);
   if (!Number.isSafeInteger(total)) throw new Refusal(loc`The total action-die payment is unsafe.`);
   const payments = prepared.map(
-      ({ bonusPoolId, label, paymentPath, balance, die, poolFingerprint, count, afterBalance }) => ({
+      ({ bonusPoolId, label, paymentPath, balance, die, poolFingerprint, count, afterBalance, overdrawn }) => ({
         bonusPoolId,
         label,
         paymentPath,
@@ -190,10 +198,14 @@ export function multipartActionDicePlan(
         die,
         poolFingerprint,
         count,
-        afterBalance
+        afterBalance,
+        ...(overdrawn ? { overdrawn: true } : {})
       })
     ),
-    primary = prepared[0];
+    primary = prepared[0],
+    // The benefit reads the pool as its roller's sheet does: the allowance's own reading of it is not passed on.
+    { rollSpend: _read, ...plain } = primary.system,
+    read = system.rollSpend ? primary.system : plain;
   return {
     id,
     actorUuid,
@@ -209,7 +221,7 @@ export function multipartActionDicePlan(
     afterBalance: primary.afterBalance,
     die: primary.die,
     poolFingerprint: primary.poolFingerprint,
-    system: { ...primary.system, actionDice: { ...primary.system.actionDice, value: Math.max(primary.balance, total) } }
+    system: { ...read, actionDice: { ...read.actionDice, value: Math.max(primary.balance, total) } }
   };
 }
 export function multipartPaymentRecord(plan, { lockToken = null, at = 0, details = {} } = {}) {

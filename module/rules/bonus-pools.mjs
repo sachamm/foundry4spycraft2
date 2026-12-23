@@ -427,7 +427,22 @@ export function actionDiceFundingContext(
     system: { ...system, actionDice: { ...ad, value: pool.remaining, die, explodeAt: threshold } }
   };
 }
-export function actionDicePaymentPlan(system, { count, bonusPoolId = "", periods = system.usagePeriods } = {}) {
+/**
+ * How far below 0 a payment may take the ordinary pool: a whole number of dice the owner or GC agreed to in the
+ * rule-override review (module/apps/dice-shortfall.mjs), else 0. A bonus grant has a hard limit and is never overdrawn.
+ */
+export const overdrawAllowance = (overdraw, bonusPoolId = "") =>
+  !bonusPoolId && Number.isSafeInteger(overdraw) && overdraw > 0 ? overdraw : 0;
+
+/**
+ * One payment from one balance. `overdraw` is the allowance above: with it the ordinary pool may start or end below
+ * 0, by no more than that many dice. The plan is made and paid inside the character's resource queue, so the pool
+ * never holds dice it does not have and no other spend can use the allowance.
+ */
+export function actionDicePaymentPlan(
+  system,
+  { count, bonusPoolId = "", periods = system.usagePeriods, overdraw = 0 } = {}
+) {
   const shaken = shakenRules(system);
   if (shaken.needsReview || shaken.spendingForbidden)
     return {
@@ -438,11 +453,30 @@ export function actionDicePaymentPlan(system, { count, bonusPoolId = "", periods
     };
   if (underminedSpendBlock(system)) return { blocked: true, reason: underminedSpendBlock(system) };
   if (!Number.isSafeInteger(count) || count < 1) throw new Refusal(loc`Spend a positive whole number of action dice.`);
-  const funding = actionDiceFundingContext(system, { bonusPoolId, periods });
+  const allowance = overdrawAllowance(overdraw, bonusPoolId);
+  // A pool already below 0 is read as it stands when an allowance was agreed, as a roll's own spend reads it.
+  const funding = actionDiceFundingContext(allowance ? { ...system, rollSpend: true } : system, {
+    bonusPoolId,
+    periods
+  });
   if (funding.blocked) return funding;
-  if (count > funding.balance)
+  if (count > funding.balance + allowance)
     return { blocked: true, reason: loc`Not enough dice remain in the selected action-die balance.` };
-  return { ...funding, count, afterBalance: funding.balance - count };
+  const afterBalance = funding.balance - count;
+  if (!allowance || afterBalance >= 0) return { ...funding, count, afterBalance };
+  // What the benefit reads is the pool as if it held the dice being paid, and without the roll's own reading of it.
+  const { rollSpend: _read, ...plain } = funding.system;
+  return {
+    ...funding,
+    count,
+    afterBalance,
+    overdrawn: true,
+    system: {
+      ...plain,
+      ...(system.rollSpend ? { rollSpend: true } : {}),
+      actionDice: { ...plain.actionDice, value: count }
+    }
+  };
 }
 export function actionDicePaymentRefund(system, payment) {
   if (
@@ -460,11 +494,13 @@ export function actionDicePaymentRefund(system, payment) {
   if (payment.bonusPoolId && actionDicePoolFingerprint(current) !== payment.poolFingerprint)
     throw new Refusal(loc`The bonus grant changed; do not refund a different source.`);
   const restored = balance + payment.count;
+  // A payment that took the ordinary pool below 0 with leave is given back to a pool that may still be below 0.
+  const belowZero = payment.overdrawn === true && !payment.bonusPoolId;
   if (
     !Number.isSafeInteger(balance) ||
-    balance < 0 ||
+    (balance < 0 && !belowZero) ||
     !Number.isSafeInteger(restored) ||
-    restored < 0 ||
+    (restored < 0 && !belowZero) ||
     (payment.bonusPoolId && restored > current.granted)
   )
     throw new Refusal(loc`The selected action-die balance cannot be safely restored.`);

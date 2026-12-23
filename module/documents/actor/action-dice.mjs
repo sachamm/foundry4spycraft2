@@ -476,8 +476,9 @@ export const ActorActionDice = Base =>
     async boostDefenseWithActionDie(options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
       // `roundStart` only says the round has just begun, so the dialog starts with that box ticked.
-      // `poolCovered` and `declaredRound` come back from the review of a spend the pool cannot cover (below).
-      const { roundStart = false, poolCovered = false, declaredRound = null, ...given } = options;
+      // `poolCovered`, `declaredRound` and `overdraw` come back from the review of a spend the pool cannot cover
+      // (below): `overdraw` is the number of dice the payment may take the ordinary pool below 0 by.
+      const { roundStart = false, poolCovered = false, declaredRound = null, overdraw = 0, ...given } = options;
       let input = given;
       const expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
       const roundSignature = () => {
@@ -542,14 +543,23 @@ export const ActorActionDice = Base =>
           baseCost: 1,
           input: { ...input, ...surchargeFundingInput(input) }
         };
-        return actorWorkflow("spendPastPool", this, cover, () =>
-          this.boostDefenseWithActionDie({ ...input, poolCovered: true, declaredRound: expectedRound })
+        return actorWorkflow("spendPastPool", this, cover, (_shortfall, agreed) =>
+          this.boostDefenseWithActionDie({
+            ...input,
+            poolCovered: true,
+            declaredRound: expectedRound,
+            overdraw: agreed
+          })
         );
       }
-      const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
-        bonusPoolId: input.bonusPoolId ?? "",
-        periods: this.usagePeriods
-      });
+      // With an allowance the boost is planned as its dialog was checked: as if the missing dice were there. The
+      // payment below is what holds the pool to the allowance.
+      const source = this.actionDiceFundingSystem,
+        gap = overdraw > 0 ? shortfall(input) : null;
+      const funding = actionDiceFundingContext(
+        gap ? { ...source, actionDice: { ...source.actionDice, value: gap.cost } } : source,
+        { bonusPoolId: input.bonusPoolId ?? "", periods: this.usagePeriods }
+      );
       if (funding.blocked) return refuse(funding.reason);
       const first = context(),
         plan = defenseBoostPlan(funding.system, first.combat, first.options);
@@ -656,7 +666,8 @@ export const ActorActionDice = Base =>
           ...surchargeFundingInput(input),
           purpose: "Defense boost",
           benefit: "defenseBoost",
-          expectedShaken
+          expectedShaken,
+          overdraw
         }
       );
     }
@@ -865,12 +876,13 @@ export const ActorActionDice = Base =>
     }
 
     /** Caller must already hold this actor's resource transaction. */
-    async payActionDiceLocked(count, perform, { bonusPoolId = "" } = {}) {
+    async payActionDiceLocked(count, perform, { bonusPoolId = "", overdraw = 0 } = {}) {
       if (!this.isOwner) throw new Refusal(loc`You must own the actor spending action dice.`);
       const payment = actionDicePaymentPlan(this.actionDiceFundingSystem, {
         count,
         bonusPoolId,
-        periods: this.usagePeriods
+        periods: this.usagePeriods,
+        overdraw
       });
       if (payment.blocked) return refuse(payment.reason);
       try {
