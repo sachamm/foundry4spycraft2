@@ -545,10 +545,34 @@ export async function applyUndo(message) {
         { messages: [message, attack] }
       );
     }
-    return await undoRecord(message, record);
+    // Taking back a Next scene locks every character itself, so it cannot wait under one of those locks here. Only a
+    // GC's own note carries one, and that note is offered to its author alone.
+    if (trustedRecord(record, message.author).nextScene) return await undoRecord(message, record);
+    // Any other note: a player's is offered to the GC too, and each client read it when its button was pressed. The
+    // characters it puts back are locked and the note is read again from the server, so a note another client undid
+    // meanwhile does nothing here. A busy character answers null: nothing was undone.
+    return await queueResources(
+      await lockedForUndo(record, message.author),
+      () => {
+        const fresh = message.flags?.spycraft2?.undo;
+        return !fresh || fresh.done ? null : undoRecord(message, fresh);
+      },
+      { messages: [message] }
+    );
   } finally {
     running.delete(key);
   }
+}
+
+/** The characters a note puts back that this user may change; an item is locked through the character carrying it. */
+async function lockedForUndo(record, author) {
+  const actors = [];
+  for (const entry of trustedRecord(record, author).entries ?? []) {
+    const restored = await fromUuid(entry.uuid),
+      holder = restored?.documentName === "Item" ? restored.parent : restored;
+    if (holder?.isOwner) actors.push(holder);
+  }
+  return actors;
 }
 
 /** Paths a snapshot can hold: anything else on a note was not written by withUndo. */
