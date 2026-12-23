@@ -6,7 +6,14 @@ const workflow = fs.readFileSync(require.resolve("../workflows/auto-merge.yml"),
 const base = workflow.match(/base\.ref == '([^']+)'/)[1];
 let nextId = 0;
 function state(extra = {}) {
-  return { commit_sha: 'current', base_ref: base, base_sha: 'base-current', status: "completed", has_unresolved_findings: false, ...extra };
+  return {
+    commit_sha: "current",
+    base_ref: base,
+    base_sha: "base-current",
+    status: "completed",
+    has_unresolved_findings: false,
+    ...extra
+  };
 }
 function comment(kind = "agent", extra = {}, options = {}) {
   const id = ++nextId;
@@ -23,13 +30,13 @@ function comment(kind = "agent", extra = {}, options = {}) {
     body: `<!-- ${kind}-review-state:v1 ${JSON.stringify(raw)} -->`
   };
 }
-const { evaluate } = require('./consumer-fixture.cjs');
+const { evaluate } = require("./consumer-fixture.cjs");
 
 test("a current clean review permits merging", async () => {
   assert.equal(await evaluate([comment()]), true);
 });
-test("local clean review cannot override Codex findings", async () => {
-  assert.equal(await evaluate([comment("codex", { has_unresolved_findings: true }), comment()]), false);
+test("hosted Codex markers are ignored by default when local review is clean", async () => {
+  assert.equal(await evaluate([comment("codex", { has_unresolved_findings: true }), comment()]), true);
 });
 test("Codex clean review cannot override local findings", async () => {
   assert.equal(await evaluate([comment("agent", { has_unresolved_findings: true }), comment("codex")]), false);
@@ -88,7 +95,11 @@ test("pending local review blocks a clean Codex result", async () => {
 test("security findings cannot be overridden by a clean local result", async () => {
   assert.equal(
     await evaluate([
-      comment("codex", {}, { raw: { security_review: state({ has_unresolved_findings: true }) } }),
+      comment(
+        "agent",
+        {},
+        { raw: { code_review: state(), security_review: state({ has_unresolved_findings: true }) } }
+      ),
       comment()
     ]),
     false
@@ -97,7 +108,11 @@ test("security findings cannot be overridden by a clean local result", async () 
 test("security review uses its own commit even when code review is stale", async () => {
   assert.equal(
     await evaluate([
-      comment("codex", { commit_sha: "old" }, { raw: { security_review: state({ status: "in_progress" }) } }),
+      comment(
+        "agent",
+        { commit_sha: "old" },
+        { raw: { code_review: state({ commit_sha: "old" }), security_review: state({ status: "in_progress" }) } }
+      ),
       comment()
     ]),
     false
@@ -120,7 +135,11 @@ test("prior reviewers must re-review a new head before another reviewer can auth
   );
   assert.equal(
     await evaluate([
-      comment("codex", { commit_sha: "old" }, { raw: { security_review: state({ commit_sha: "old" }) } }),
+      comment(
+        "agent",
+        { commit_sha: "old" },
+        { raw: { code_review: state({ commit_sha: "old" }), security_review: state({ commit_sha: "old" }) } }
+      ),
       comment()
     ]),
     false
@@ -148,4 +167,4 @@ test("author allowlist, fork, hold, draft, CI and conversation gates remain enfo
   assert.equal(await evaluate([comment()], { threads: [{ isResolved: false }] }), false);
 });
 
-require('./consumer-regressions.cjs');
+require("./consumer-regressions.cjs");
