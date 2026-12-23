@@ -51,9 +51,11 @@ export function possessionTermGuard(item, changed, user) {
   if (item.system.possessionApproved !== true || canApprove(item, user)) return;
   // Giving the approval up outright ends the grant like a changed term does, whatever else the update changes.
   const givenUp = (approval.found && approval.value !== true) || given(changed, "system.-=possessionApproved").found;
-  if (!givenUp && !boundTermChanged(item, changed)) return;
   const source = given(changed, "system.possessionSource"),
     pick = given(changed, "system.pick");
+  // Where the item comes from is part of what was approved: a new source alone ends the approval too.
+  const sourceChanged = source.found && String(source.value ?? "") !== String(item.system.possessionSource ?? "");
+  if (!givenUp && !sourceChanged && !boundTermChanged(item, changed)) return;
   const makesPersonal =
     canBecomePersonal(item) &&
     source.found &&

@@ -55,6 +55,8 @@ const pools = values =>
     })
   );
 const gear = (id, name, system = {}, type = "gear") => ({ id, name, type, system: { caliber: 1, ...system } });
+/** A written patch as the stored state it leaves: removed keys gone. */
+const clean = patch => Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
 const withGlobals = async (values, work) => {
   const before = Object.fromEntries(Object.keys(values).map(key => [key, globalThis[key]]));
   Object.assign(globalThis, values);
@@ -648,4 +650,95 @@ test("a waiting request is read by its own fields only; a claimed Request item i
   assert.equal(makePersonalPlan(system, claimed), null);
   const plain = gear("p", "Plain", { pick: "W", possessionApproved: true }, "weapon");
   assert.ok(makePersonalPlan(system, plain));
+});
+
+test("a new source alone ends an approval; a loadout weapon off the mission's list is a conflict", () => {
+  const player = { id: "p1", isGM: false };
+  const actor = { documentName: "Actor", type: "agent", flags: {}, testUserPermission: () => true };
+  const make = system => ({ id: "s", name: "GPS", type: "gear", documentName: "Item", parent: actor, system });
+  const before = globalThis.game;
+  globalThis.game = { user: player, settings: { get: () => false } };
+  try {
+    // Issued and approved: naming it a grant without paying back the pick is not Make personal.
+    for (const extra of [{}, { reserveAcquisition: { epoch: "m1" } }]) {
+      const only = { "system.possessionSource": "gcGrant" };
+      possessionTermGuard(
+        make({ pick: "E", possessionApproved: true, caliber: 1, gearCategory: "E", possessionSource: "", ...extra }),
+        only,
+        player
+      );
+      assert.deepEqual(only, { "system.possessionSource": "", "system.possessionApproved": false });
+    }
+  } finally {
+    globalThis.game = before;
+  }
+  const system = {
+    missionCaliber: 2,
+    gearPicks: pools({ W: [0, 2] }),
+    gearRestriction: { lists: [{ category: "weapons", names: ["Small pistol"] }] }
+  };
+  const rifle = { name: "Big rifle", type: "weapon", system: { caliber: 2, pick: "W" } };
+  const pistol = { name: "small PISTOL", type: "weapon", system: { caliber: 1, pick: "W" } };
+  assert.deepEqual(packConflicts(system, [rifle, pistol], NAMES), [
+    { kind: "restricted", name: "Big rifle", before: 0, after: 1 }
+  ]);
+});
+
+test("a second Raise put back gives the first Raise's mark back; a failed log write does not cost the others theirs", async () => {
+  const start = {
+    record: { caliber: 2, recordId: "r1" },
+    sceneState: { scene: "7", dramatic: false },
+    sceneEpoch: "7"
+  };
+  const first = TODAY_OPS.setCaliber.apply(start, { caliber: 3, expect: 2, rose: true });
+  const at3 = { ...start, record: { caliber: 3, recordId: "r1" }, sceneState: clean(first.sceneState) };
+  const second = TODAY_OPS.setCaliber.apply(at3, { caliber: 4, expect: 3, rose: true });
+  assert.equal(second.sceneState.caliberRoseInScene, 4);
+  assert.equal(second.sceneState.caliberRoseBefore, 3);
+  const at4 = { ...start, record: { caliber: 4, recordId: "r1" }, sceneState: clean(second.sceneState) };
+  const back = TODAY_OPS.setCaliber.apply(at4, { caliber: 3, expect: 4 });
+  assert.equal(back.sceneState.caliberRoseInScene, 3);
+  assert.equal(back.sceneState.caliberRoseBefore, undefined);
+  // Put back past both Raises: no mark is left.
+  const gone = TODAY_OPS.setCaliber.apply(at4, { caliber: 2, expect: 4 });
+  assert.equal(gone.sceneState.caliberRoseInScene, undefined);
+
+  const written = [];
+  const actor = (name, fail) => ({
+    uuid: `Actor.${name}`,
+    name,
+    system: {},
+    items: [gear(name, "Cannon", { pick: "W", caliber: 3 }, "weapon")],
+    update: async patch => {
+      if (fail) throw new Error("locked");
+      written.push([name, patch]);
+    }
+  });
+  const warned = [];
+  await withGlobals(
+    {
+      game: { user: { id: "gc", name: "GC", isGM: true }, settings: { get: () => true } },
+      ui: { notifications: { warn: text => warned.push(text) } }
+    },
+    async () => {
+      const note = await confirmCaliberDrop({
+        before: 3,
+        after: 2,
+        actors: [actor("Ada", true), actor("Ben", false)],
+        confirm: async () => ({ decision: "proceed" })
+      });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        assert.deepEqual(await note(), ["Ada"]);
+      } finally {
+        console.error = errors;
+      }
+    }
+  );
+  assert.deepEqual(
+    written.map(([name]) => name),
+    ["Ben"]
+  );
+  assert.match(warned[0], /Ada/);
 });

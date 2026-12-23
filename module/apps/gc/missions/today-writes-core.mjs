@@ -178,19 +178,30 @@ export const TODAY_OPS = Object.freeze({
       if (expect !== undefined && record.caliber !== expect)
         throw new Refusal(loc`The mission Caliber has changed since, so it was left as it is.`);
       if (!rose) {
-        // Any other Caliber write (an Undo, a Raise put back after its dice failed, an edit) ends the mark: the
-        // Caliber no longer stands where the Raise left it.
-        if (current.sceneState?.caliberRoseInScene === undefined) return { record: { caliber } };
-        const { caliberRoseInScene: _ended, ...rest } = current.sceneState;
-        return { record: { caliber }, sceneState: replacing(current.sceneState, rest) };
+        // Any other Caliber write (an Undo, a Raise put back after its dice failed, an edit) ends the mark, since
+        // the Caliber no longer stands where that Raise left it. A second Raise put back to where the first one
+        // left the Caliber gives the first one's mark back.
+        const { caliberRoseInScene: mark, caliberRoseBefore: earlier, ...rest } = current.sceneState ?? {};
+        if (mark === undefined && earlier === undefined) return { record: { caliber } };
+        const kept = mark === caliber ? { caliberRoseInScene: mark, caliberRoseBefore: earlier } : {};
+        const back = mark !== caliber && earlier === caliber ? { caliberRoseInScene: earlier } : kept;
+        const next = Object.fromEntries(
+          Object.entries({ ...rest, ...back }).filter(([, value]) => value !== undefined)
+        );
+        return { record: { caliber }, sceneState: replacing(current.sceneState, next) };
       }
       const scene = String(current.sceneEpoch ?? current.sceneState?.scene ?? "initial");
+      const within = sceneFor(current.sceneState, scene);
+      // The mark an earlier Raise of this scene left, kept so putting this Raise back can restore it.
+      const before = current.sceneState?.scene === scene ? current.sceneState.caliberRoseInScene : undefined;
+      const { caliberRoseBefore: _old, ...clean } = within;
       return {
         record: { caliber },
         sceneState: replacing(current.sceneState, {
-          ...sceneFor(current.sceneState, scene),
+          ...clean,
           scene,
-          caliberRoseInScene: caliber
+          caliberRoseInScene: caliber,
+          ...(Number.isSafeInteger(before) && before !== caliber ? { caliberRoseBefore: before } : {})
         })
       };
     }

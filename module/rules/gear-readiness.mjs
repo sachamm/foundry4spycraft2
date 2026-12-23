@@ -137,6 +137,14 @@ const sameName = (a, b) =>
     .trim()
     .toLowerCase();
 
+/** False for a weapon the mission's own list of allowed weapons leaves out (Gear Restriction); true otherwise. */
+export function weaponAllowed(system, entry) {
+  if (entry?.type !== "weapon") return true;
+  return (system?.gearRestriction?.lists ?? [])
+    .filter(list => list?.category === "weapons" && list.names?.length)
+    .every(list => list.names.some(name => sameName(name, entry.name)));
+}
+
 /**
  * Catalog gear that fits the picks left and the mission's Caliber: for each pool with picks left, the entries of its
  * category at the highest Caliber allowed, a weapon the agent is trained with first (one of a kind they already
@@ -153,11 +161,7 @@ export function suggestedPack(system, items = [], catalog = []) {
   const trained = entry => (proficiencies[entry.system?.proficiency]?.proficient ? 1 : 0);
   const carried = items.filter(item => GEAR_TYPES.includes(item.type)).map(item => item.name);
   // A mission that allows only listed weapons: nothing off the list is suggested.
-  const listed = (system?.gearRestriction?.lists ?? [])
-    .filter(list => list?.category === "weapons" && list.names?.length)
-    .map(list => new Set(list.names.map(name => String(name).toLowerCase())));
-  const allowedHere = entry =>
-    entry.type !== "weapon" || listed.every(names => names.has(String(entry.name).toLowerCase()));
+  const allowedHere = entry => weaponAllowed(system, entry);
   // A weapon of a kind the agent already carries is the likelier pick among those they are trained with.
   const used = new Set(items.filter(item => item.type === "weapon").map(item => item.system?.proficiency));
   const familiar = entry => (entry.type === "weapon" && used.has(entry.system?.proficiency) ? 1 : 0);
@@ -379,6 +383,8 @@ export function packConflicts(system, entries = [], names = {}) {
     const caliber = historicalCaliber(entry.system).caliber ?? 6;
     if (Number.isSafeInteger(allowance) && caliber > allowance)
       out.push({ kind: "caliber", name: entry.name, before: romanCaliber(allowance), after: romanCaliber(caliber) });
+    // A loadout saved on another mission may hold a weapon this mission's list leaves out.
+    if (!weaponAllowed(system, entry)) out.push({ kind: "restricted", name: entry.name, before: 0, after: 1 });
   }
   const cost = {};
   for (const entry of entries)

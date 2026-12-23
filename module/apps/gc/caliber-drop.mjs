@@ -42,10 +42,23 @@ export async function confirmCaliberDrop({ before, after, actors = [], confirm =
     title: loc`Lower the mission to Caliber ${romanCaliber(after)}`
   });
   if (answer?.decision !== "proceed") return null;
+  // Every agent's entry is tried: one sheet that cannot be written does not cost the others their entries, and
+  // the Caliber, already lowered, stays saved. The GC is told who was missed.
   return async () => {
+    const missed = [];
     for (const item of items) {
-      const patch = buildExceptionCommitPatch(item.actor, [item]);
-      if (Object.keys(patch).length) await item.actor.update(patch);
+      try {
+        const patch = buildExceptionCommitPatch(item.actor, [item]);
+        if (Object.keys(patch).length) await item.actor.update(patch);
+      } catch (error) {
+        console.error("Field Agent's Handbook | A Caliber-drop log entry was not written.", error);
+        missed.push(item.actor?.name ?? "");
+      }
     }
+    if (missed.length)
+      globalThis.ui?.notifications?.warn(
+        loc`The Caliber was lowered, but the rule-override log was not written for: ${missed.join(", ")}.`
+      );
+    return missed;
   };
 }
