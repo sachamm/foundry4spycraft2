@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { hitCard } from "./fixtures/hit-card.mjs";
 import {
   duelingBasicsPlan,
   duelingBasicsState,
@@ -43,4 +44,15 @@ test("the extra Reach applies to melee attacks once per round", () => {
   assert.ok(duelingReachPlan(sys, {}, { duelingReach: true, ranged: true }).blocked);
   assert.ok(duelingReachPlan(sys, {}, { duelingReach: true, usedThisRound: true }).blocked);
   assert.ok(duelingReachPlan({ activeFeatNames: [] }, {}, { duelingReach: true }).blocked);
+});
+
+test("a recorded No Quarter hit has one damage step: it gives up the recorded sneak dice and answers the hit", async () => {
+  const card = hitCard({ noQuarter: { version: 1, dice: 2 } }, { armed: true });
+  assert.deepEqual(card.damageButtons(), [["Roll damage (No Quarter)", "primary", "rollDamage"]]);
+  assert.equal(card.controls().find(c => c.key === "rollDamage").hint, "Roll damage (No Quarter: 2 fewer sneak dice)");
+  assert.deepEqual(card.ruleOptions(), { noQuarterDice: 2 });
+  assert.deepEqual((await card.rollStep()).flags.spycraft2.sourceAttack, card.link);
+  assert.deepEqual(card.damageButtons(), []);
+  const unresolved = hitCard({ noQuarter: { version: 1, dice: 2 } }, { armed: true, recorded: false });
+  assert.deepEqual(unresolved.damageButtons(), [["Roll damage (No Quarter)", "", ""]]);
 });

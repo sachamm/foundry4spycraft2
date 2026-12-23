@@ -1452,8 +1452,15 @@ rollPipeline.register({
       // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
       // the critical up.
       const threatOpen = threatStillOpen(check, actor, rolled);
+      // A Kick, a trick, Brush or a halved final attack names this step. Its rule reaches the roll through the link
+      // to this card, as it does for a roll from the sheet.
+      const rule = rollPipeline.hitDamage({ checkKind: "attack", message, check, actor });
       controls.push({
-        label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
+        label:
+          resolution.hits > 1
+            ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})`
+            : rule?.label || loc`Roll damage`,
+        ...(rule?.hint && !(resolution.hits > 1) ? { hint: rule.hint } : {}),
         placement: "card",
         key: "rollDamage",
         ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),

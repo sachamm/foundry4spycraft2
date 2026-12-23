@@ -846,6 +846,18 @@ export const ActorAttackRolls = Base =>
     }
 
     async rollDamage(item, options = {}) {
+      // A roll that answers a recorded hit takes that attack's own rule from its card (a Kick, a trick, Brush, a
+      // halved final attack): the card's damage step and a roll from the sheet then deal the same damage.
+      const hitMessage = options.sourceAttack?.uuid ? fromUuidSync(options.sourceAttack.uuid) : null,
+        hitRule = hitMessage?.flags?.spycraft2
+          ? rollPipeline.hitDamage({
+              checkKind: "attack",
+              message: hitMessage,
+              check: hitMessage.flags.spycraft2,
+              actor: this
+            })
+          : null;
+      if (hitRule) options = { ...hitRule.options, ...options };
       if (options.underwater === undefined && options.sourceAttack?.uuid) {
         const source = fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2;
         if (source?.attackContext?.underwater === true) options = { ...options, underwater: true };
@@ -1151,7 +1163,7 @@ export const ActorAttackRolls = Base =>
           })
         : null;
       if (opportunistDamage) formula = halvedFormula(formula);
-      return this.rollCheck(formula, this.getRollData(), {
+      const rolled = await this.rollCheck(formula, this.getRollData(), {
         breakdown: damage?.bonusRows,
         underwaterDamage: damage.underwaterDamage,
         featReminders: options.featReminders,
@@ -1191,6 +1203,10 @@ export const ActorAttackRolls = Base =>
         unarmed: item.system.proficiency === "unarmed" || /\bNKL\b/.test(item.system.qualities ?? ""),
         improvised: !!item.system.improvised
       });
+      // What the attack's rule does with its damage: a trick's note, Brush's drop in the target's Count. A shot the
+      // cover took has not reached its target, so nothing follows that roll.
+      if (rolled && hitRule && !hitMessage.flags.spycraft2.coverAwaiting) await hitRule.after(rolled);
+      return rolled;
     }
 
     /** Spend and roll the selected action die, retaining the granted die type. */
