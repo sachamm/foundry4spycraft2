@@ -45,7 +45,10 @@ const makeScene = (id, tokens = []) => {
       assert.equal(type, "Token");
       for (const u of updates) {
         const t = this.tokens.find(tok => tok.id === u._id);
-        if (t) Object.assign(t, { x: u.x, y: u.y });
+        if (!t) continue;
+        Object.assign(t, { x: u.x, y: u.y });
+        if (u.flags?.spycraft2?.grappleMove) t.flags = { spycraft2: { grappleMove: u.flags.spycraft2.grappleMove } };
+        if ("flags.spycraft2.-=grappleMove" in u) delete t.flags?.spycraft2?.grappleMove;
       }
     }
   };
@@ -572,6 +575,50 @@ test("a card entry is applied once even when two requests for it overlap on the 
   } finally {
     game.user = prevUser;
   }
+});
+
+test("a repeat after the tokens moved but the card was never marked marks the card and moves nothing", async () => {
+  const winner = makeActor("Actor.w30", "Skylark");
+  const t = makeToken("s30", "tw30", winner, 600, 500);
+  const scene = makeScene("s30", [t]);
+  const msg = makeMessage("m30", {
+    actorUuid: winner.uuid,
+    checkKind: "grappleBenefits",
+    grappleBenefits: {
+      version: 1,
+      winnerUuid: winner.uuid,
+      loserUuid: "Actor.other",
+      winnerTokenUuid: t.uuid,
+      benefits: ["escape"],
+      eligibility: [{ heldTarget: false, pinnedTarget: false }]
+    }
+  });
+  const data = { messageUuid: msg.uuid, key: "benefit-0", kind: "escape", dx: 1, dy: 0, sceneUuid: scene.uuid };
+  // The first try stops after the tokens' write: the card's write never lands.
+  const update = msg.update;
+  msg.update = async () => {
+    throw new Error("connection closed");
+  };
+  await assert.rejects(() => askGC("grappleMove", data));
+  msg.update = update;
+  assert.equal(t.x, 700);
+  assert.equal(msg.flags.spycraft2.grappleMoved, undefined);
+  assert.equal(t.flags.spycraft2.grappleMove.slot, "ChatMessage.m30:benefit-0");
+
+  // The repeat, planned from where the token now stands, moves nothing and marks the card with the first movement.
+  await assert.rejects(() => askGC("grappleMove", data), /tokens already moved/);
+  assert.equal(t.x, 700);
+  const mark = msg.flags.spycraft2.grappleMoved["benefit-0"];
+  assert.deepEqual(mark.moves, [{ uuid: t.uuid, name: "Skylark", from: { x: 600, y: 500 }, to: { x: 700, y: 500 } }]);
+  assert.equal(mark.kind, "escape");
+  await assert.rejects(() => askGC("grappleMove", data), /already been made/);
+
+  // Undo puts the token back and takes the entry's record off it, so the reopened entry moves it again.
+  assert.equal(await undoGrappleMove(msg, "benefit-0"), true);
+  assert.equal(t.x, 600);
+  assert.equal(t.flags.spycraft2.grappleMove, undefined);
+  await askGC("grappleMove", data);
+  assert.equal(t.x, 700);
 });
 
 test("buttons and relay requests follow the character who moves, not the card's actor; Undo refuses a token moved since", async () => {

@@ -392,17 +392,53 @@ async function applyGrappleMove({ plan, scene, message, stanceRound }, key, user
     throw new Refusal(loc`This grapple movement has already been made.`);
   applying.add(slot);
   try {
-    return await applyOnce({ plan, scene, message, stanceRound }, key, user);
+    // The tokens carry this entry's slot when an earlier try moved them and stopped before the card was marked: mark
+    // the card from what they carry, and never move them a second time.
+    const carried = scene.tokens.filter(t => t.flags?.spycraft2?.grappleMove?.slot === slot);
+    if (carried.length) {
+      await message.update({ [`flags.spycraft2.grappleMoved.${key}`]: markFromTokens(carried, scene, user) });
+      throw new Refusal(
+        loc`The tokens already moved for this grapple movement, so the card now shows it. The GC can undo it from the card.`
+      );
+    }
+    return await applyOnce({ plan, scene, message, stanceRound }, key, user, slot);
   } finally {
     applying.delete(slot);
   }
 }
 const applying = new Set();
 
-async function applyOnce({ plan, scene, message, stanceRound }, key, user) {
+/**
+ * The card mark for a movement whose tokens moved but whose card was never marked. The stance movement is left out:
+ * whether it was counted before the stop is not known, so Undo gives none back.
+ */
+function markFromTokens(tokens, scene, user) {
+  const first = tokens[0].flags.spycraft2.grappleMove;
+  return {
+    kind: first.kind,
+    dx: first.dx,
+    dy: first.dy,
+    sceneUuid: scene.uuid,
+    moves: tokens.map(t => {
+      const { from, to } = t.flags.spycraft2.grappleMove;
+      return { uuid: t.uuid, name: t.name, from, to };
+    }),
+    userId: user?.id ?? "",
+    at: game.time?.worldTime ?? 0
+  };
+}
+
+async function applyOnce({ plan, scene, message, stanceRound }, key, user, slot) {
+  // Each token records the card entry that moved it in the same write as the move, so a repeat after a stop between
+  // this write and the card's finds the movement already made.
   await scene.updateEmbeddedDocuments(
     "Token",
-    plan.moves.map(m => ({ _id: scene.tokens.find(t => t.uuid === m.uuid).id, x: m.to.x, y: m.to.y }))
+    plan.moves.map(m => ({
+      _id: scene.tokens.find(t => t.uuid === m.uuid).id,
+      x: m.to.x,
+      y: m.to.y,
+      flags: { spycraft2: { grappleMove: { slot, kind: plan.kind, dx: plan.dx, dy: plan.dy, from: m.from, to: m.to } } }
+    }))
   );
   // The mover's own movement counts toward a capped stance's round total; a throw moves only the opponent.
   let stance = null;
@@ -451,7 +487,13 @@ export async function undoGrappleMove(message, key) {
       // A token moved again since would lose that later movement: the GC moves it back by hand instead.
       if (move.to && (token.x !== move.to.x || token.y !== move.to.y))
         throw new Refusal(loc`${token.name} has moved since this grapple movement. Move the tokens back by hand.`);
-      updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
+      // The entry's record on the token goes with the move back, so the reopened entry can be used again.
+      updates.push({
+        _id: token.id,
+        x: move.from.x,
+        y: move.from.y,
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.grappleMove")])
+      });
     }
     if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
     // Give back the stance movement this entry counted, only while it is still the same round: the key names the

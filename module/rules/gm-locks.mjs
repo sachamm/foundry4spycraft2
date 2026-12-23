@@ -23,6 +23,9 @@ import { isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LO
  * Limit: the table lives in one client. If the active GM is signed in from two browsers, each has its own table and
  * their own actions are not excluded from one another. The document lock has no such limit, which is why it stays
  * the default.
+ *
+ * When the arbitrating GC leaves, the next GC's table starts empty: each client then names the locks it still holds
+ * to that GC (reassertGmLocks in module/services/transactions.mjs).
  */
 
 export const LOCK_QUERY = "spycraft2.resourceLock";

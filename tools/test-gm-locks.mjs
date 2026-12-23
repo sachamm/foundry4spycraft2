@@ -287,7 +287,8 @@ globalThis.game = {
     return { activeGM: gmPresent ? { isSelf: true } : null, get: () => null };
   }
 };
-const { queueResourceScope, RULE_RESOURCE_LOCK_ID } = await import("../module/services/transactions.mjs");
+const { queueResourceScope, reassertGmLocks, RULE_RESOURCE_LOCK_ID } =
+  await import("../module/services/transactions.mjs");
 const { lockTable } = await import("../module/rules/gm-locks.mjs");
 
 test("an arbitrated transaction writes nothing to the character and frees its lock, even on failure", async () => {
@@ -338,6 +339,42 @@ test("a character another client holds is reported busy; document locks are used
   await queueResourceScope(actorFor("Actor.items"), RULE_RESOURCE_LOCK_ID, async () => "native");
   assert.equal(created.length, 1);
   mode = "gm";
+});
+
+test("a lock held while the GC who kept it leaves is named to the GC who leads next, and given back there", async () => {
+  const actor = actorFor("Actor.handover");
+  const key = `Actor.handover:${RULE_RESOURCE_LOCK_ID}`;
+  const tables = { first: new LockTable(), second: new LockTable() };
+  const gcFor = name => ({
+    id: name,
+    isSelf: false,
+    query: async (_query, request) => lockQueryHandler(tables[name], { resolve: () => null })(request)
+  });
+  let lead = gcFor("first");
+  const users = Object.getOwnPropertyDescriptor(game, "users");
+  Object.defineProperty(game, "users", { configurable: true, get: () => ({ activeGM: lead, get: () => null }) });
+  try {
+    let during = null;
+    const result = await queueResourceScope(actor, RULE_RESOURCE_LOCK_ID, async () => {
+      const token = tables.first.holder(key).token;
+      // The first GC leaves mid-spend: the second leads with an empty table until this client names its lock.
+      lead = gcFor("second");
+      assert.equal(tables.second.holder(key), null);
+      assert.equal(await reassertGmLocks(), 1);
+      during = tables.second.holder(key);
+      assert.equal(during.token, token);
+      // Another client's spend on the same character is refused by the second GC, as the first would have.
+      assert.equal(tables.second.acquire([key], "gm:other", "p2").ok, false);
+      return "done";
+    });
+    assert.equal(result, "done");
+    assert.equal(during.userId, "gc");
+    assert.equal(tables.second.size, 0);
+    // With nothing held, there is nothing to name.
+    assert.equal(await reassertGmLocks(), 0);
+  } finally {
+    Object.defineProperty(game, "users", users);
+  }
 });
 
 test("registerGmLocks keeps per-actor item locks as the default and releases locks on disconnect", () => {

@@ -386,9 +386,29 @@ async function requestLockClear(actor, scope) {
     return false;
   }
 }
+/**
+ * The GC who kept this client's locks left, and the GC who leads now starts with none of them: name the ones still
+ * held here to that GC, so a second spend on the same character waits for the first as before. Asking again with
+ * the same token takes nothing twice. A lock given back while this ran is given back to the new GC too.
+ */
+export async function reassertGmLocks() {
+  if (!gmLockingActive()) return 0;
+  let kept = 0;
+  for (const [key, token] of [...held]) {
+    if (!String(token).startsWith(GM_TOKEN_PREFIX) || held.get(key) !== token) continue;
+    const answer = await requestLock("acquire", [key], token, { notify: () => {} });
+    if (!answer?.ok) continue;
+    if (held.get(key) === token) kept += 1;
+    else await requestLock("release", [key], token);
+  }
+  return kept;
+}
 /** Answer other clients' requests to clear an abandoned bookkeeping lock. Call during `init`. */
 export function registerLockRecovery() {
   installLockFence();
+  globalThis.Hooks?.on?.("userConnected", (user, connected) => {
+    if (!connected && user?.isGM) reassertGmLocks().catch(error => console.error(error));
+  });
   CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
     if (!user?.id) return false;
     if (!resourceScope(scope)) return false;
