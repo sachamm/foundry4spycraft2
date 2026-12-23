@@ -42,7 +42,9 @@ export async function payActionDieBenefitLocked(
     message = null,
     details = {},
     allocations,
-    surchargeAllocations
+    surchargeAllocations,
+    // Dice the ordinary pool may fall below 0 by: the answer to the rule-override review (dice-shortfall.mjs).
+    overdraw = 0
   } = {}
 ) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the character spending action dice.`);
@@ -60,7 +62,8 @@ export async function payActionDieBenefitLocked(
       allocations,
       surchargeAllocations,
       benefit,
-      message
+      message,
+      overdraw
     });
   } catch (error) {
     return refuseOrThrow(error);
@@ -69,10 +72,11 @@ export async function payActionDieBenefitLocked(
   const run = payment =>
     perform({ ...payment, baseCost, benefitCount, surcharge: quote.surcharge, cost: quote.cost, shakenSignature });
   if (!quote.surcharge && !allocations?.length && !quote.allocations.some(p => p.scope === "threat"))
-    return actor.payActionDiceLocked(baseCost, run, { bonusPoolId });
+    return actor.payActionDiceLocked(baseCost, run, { bonusPoolId, overdraw });
   return actor.payMultipartActionDiceLocked(quote.allocations, run, {
     message,
     purpose,
+    overdraw,
     details: { ...details, benefit, baseCost, benefitCount, surcharge: quote.surcharge, conditionGrade: quote.grade }
   });
 }

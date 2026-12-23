@@ -6,6 +6,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { diceShortfall } from "../module/rules/dice-shortfall.mjs";
+import { actionDicePaymentPlan, actionDicePaymentRefund, overdrawAllowance } from "../module/rules/bonus-pools.mjs";
+import {
+  multipartActionDicePlan,
+  multipartPaymentRecord,
+  multipartRefundPatch
+} from "../module/rules/action-die-payments.mjs";
 import { shortfallItem, spendPastPool } from "../module/apps/dice-shortfall.mjs";
 import { defenseBoostState } from "../module/sheets/agent-ux.mjs";
 
@@ -34,11 +40,14 @@ const answer = decision => {
   const confirm = async request => (asked.push(request), { decision });
   return { asked, confirm };
 };
-/** The usual payment: takes its cost from the pool and refuses a pool that cannot cover it. */
+/**
+ * The usual payment: takes its cost from the pool in one write, and refuses a pool that cannot cover it with the
+ * dice it was allowed to go below 0 by.
+ */
 const pay =
   (actor, cost = 1) =>
-  async () => {
-    if (actor.system.actionDice.value < cost) throw new Error("not enough dice");
+  async (_shortfall, overdraw = 0) => {
+    if (actor.system.actionDice.value + overdraw < cost) throw new Error("not enough dice");
     await actor.update({ [POOL]: actor.system.actionDice.value - cost });
     return { paid: cost };
   };
@@ -106,18 +115,56 @@ test("a spend of several dice is short only by what is missing", async () => {
   assert.equal(actor.system.actionDice.value, -2);
 });
 
-test("a spend that is not made after all puts the pool back and logs nothing", async () => {
+test("a spend that is not made after all writes nothing", async () => {
   for (const outcome of [null, undefined, false]) {
     const actor = agent(0),
       { confirm } = answer("proceed");
     const result = await spendPastPool(actor, { purpose: "x", confirm }, async () => outcome);
     assert.equal(result, outcome);
     assert.equal(actor.system.actionDice.value, 0);
-    assert.equal(logged(actor).length, 0);
+    assert.equal(actor.writes.length, 0);
   }
 });
 
-test("a spend that fails puts the pool back and passes the failure on", async () => {
+test("the pool never holds dice it does not have: the payment is given an allowance instead", async () => {
+  // The payment sees the true pool and the number of dice it may go below 0 by. Nothing is written before it, so a
+  // second spend pressed meanwhile reads the same pool, and a client that drops here leaves nothing to take back.
+  const actor = agent(-1),
+    { confirm } = answer("proceed"),
+    seen = [];
+  await spendPastPool(actor, { purpose: "x", baseCost: 2, confirm }, async (shortfall, overdraw) => {
+    seen.push({ pool: actor.system.actionDice.value, writes: actor.writes.length, shortfall, overdraw });
+    return pay(actor, 2)(shortfall, overdraw);
+  });
+  assert.deepEqual(seen, [{ pool: -1, writes: 0, shortfall: { cost: 2, left: -1, short: 3 }, overdraw: 3 }]);
+  assert.equal(actor.system.actionDice.value, -3);
+  // One write for the payment, one for the note in the GC's log.
+  assert.equal(actor.writes.length, 2);
+  assert.equal(logged(actor).length, 1);
+
+  // A spend the pool covers is given no allowance.
+  const rich = agent(2);
+  let allowance = null;
+  await spendPastPool(rich, { purpose: "x", confirm: never }, async (_shortfall, overdraw) => (allowance = overdraw));
+  assert.equal(allowance, 0);
+});
+
+test("a pool that fell further after the answer is not taken lower than was agreed", async () => {
+  // The dialog showed 0 going to -1. A die is spent elsewhere between the answer's last check and the payment.
+  const actor = agent(0),
+    { confirm } = answer("proceed");
+  await assert.rejects(
+    spendPastPool(actor, { purpose: "x", confirm }, async (shortfall, overdraw) => {
+      actor.system.actionDice.value = -1;
+      return pay(actor)(shortfall, overdraw);
+    }),
+    /not enough dice/
+  );
+  assert.equal(actor.system.actionDice.value, -1);
+  assert.equal(actor.writes.length, 0);
+});
+
+test("a spend that fails writes nothing and passes the failure on", async () => {
   const actor = agent(0),
     { confirm } = answer("proceed");
   await assert.rejects(
@@ -127,17 +174,22 @@ test("a spend that fails puts the pool back and passes the failure on", async ()
     /broke/
   );
   assert.equal(actor.system.actionDice.value, 0);
-  assert.equal(logged(actor).length, 0);
+  assert.equal(actor.writes.length, 0);
 });
 
-test("a card boost is reviewed but nothing is lent: the roll ledger carries it", async () => {
+test("a card boost is reviewed but given no allowance: the roll ledger carries it", async () => {
   const actor = agent(0),
     { asked, confirm } = answer("proceed");
   const seen = [];
-  const result = await spendPastPool(actor, { purpose: "Boost this roll", ledger: true, confirm }, async () => {
-    seen.push(actor.system.actionDice.value);
-    return { boosted: true };
-  });
+  const result = await spendPastPool(
+    actor,
+    { purpose: "Boost this roll", ledger: true, confirm },
+    async (_shortfall, overdraw) => {
+      seen.push(actor.system.actionDice.value);
+      assert.equal(overdraw, 0);
+      return { boosted: true };
+    }
+  );
   assert.deepEqual(result, { boosted: true });
   assert.equal(asked.length, 1);
   assert.deepEqual(seen, [0]);
@@ -171,6 +223,92 @@ test("the Defense boost stays open with no dice left and says it will ask", () =
   assert.equal(state.available, true);
   assert.match(state.reason, /asks before spending/);
   assert.equal(defenseBoostState({ actionDice: { value: 1 } }, { started: true, turn: 0 }, true).reason, undefined);
+  // The button measures the spend as the review does: a Shaken surcharge the pool cannot cover is said as well.
+  const shaken = { conditionContext: { shakenGrade: 2 }, actionDice: { value: 1 } };
+  assert.deepEqual(diceShortfall(shaken, { baseCost: 1 }), { cost: 2, left: 1, short: 1 });
+  const surcharged = defenseBoostState(shaken, { started: true, round: 1, turn: 0 }, true);
+  assert.equal(surcharged.available, true);
+  assert.match(surcharged.reason, /Costs 2 action dice with the Shaken surcharge, 1 left: asks before spending/);
+  assert.equal(
+    defenseBoostState({ ...shaken, actionDice: { value: 2 } }, { started: true, turn: 0 }, true).reason,
+    undefined
+  );
+});
+
+test("a payment plan takes the ordinary pool below 0 only by an agreed allowance", () => {
+  const system = value => ({ actionDice: { value, die: 6 } });
+  // No allowance: the pool is never overdrawn, and a pool already below 0 is a balance to review.
+  assert.equal(actionDicePaymentPlan(system(0), { count: 1 }).blocked, true);
+  assert.equal(actionDicePaymentPlan(system(-1), { count: 1 }).blocked, true);
+  const covered = actionDicePaymentPlan(system(2), { count: 1, overdraw: 1 });
+  assert.equal(covered.afterBalance, 1);
+  assert.equal(covered.overdrawn, undefined, "an allowance that is not needed marks nothing");
+  assert.equal("rollSpend" in covered.system, false, "nor does it change how the benefit reads the pool");
+
+  const plan = actionDicePaymentPlan(system(0), { count: 1, overdraw: 1 });
+  assert.equal(plan.blocked, false);
+  assert.equal(plan.balance, 0);
+  assert.equal(plan.afterBalance, -1);
+  assert.equal(plan.overdrawn, true);
+  // The benefit reads a pool that holds the dice being paid, and none of the roll ledger's own reading of it.
+  assert.equal(plan.system.actionDice.value, 1);
+  assert.equal(plan.system.actionDice.die, 6);
+  assert.equal("rollSpend" in plan.system, false);
+
+  // From a pool already below 0, by no more than the allowance.
+  assert.equal(actionDicePaymentPlan(system(-1), { count: 1, overdraw: 2 }).afterBalance, -2);
+  assert.equal(actionDicePaymentPlan(system(-1), { count: 1, overdraw: 1 }).blocked, true);
+  assert.equal(actionDicePaymentPlan(system(1), { count: 3, overdraw: 1 }).blocked, true);
+  for (const bad of [-1, 0.5, "2", null, Infinity])
+    assert.equal(actionDicePaymentPlan(system(0), { count: 1, overdraw: bad }).blocked, true, String(bad));
+
+  // Given back to a pool that may still be below 0; an ordinary payment keeps the old guard.
+  assert.deepEqual(actionDicePaymentRefund(system(-1), plan), { [POOL]: 0 });
+  assert.deepEqual(actionDicePaymentRefund(system(-3), plan), { [POOL]: -2 });
+  const ordinary = actionDicePaymentPlan(system(2), { count: 1 });
+  assert.throws(() => actionDicePaymentRefund(system(-1), ordinary), /cannot be safely restored/);
+});
+
+test("a split payment with a Shaken surcharge takes the same allowance, and a grant never does", () => {
+  const system = {
+    conditionContext: { shakenGrade: 2 },
+    actionDice: { value: 1, die: 4 },
+    usagePeriods: {}
+  };
+  const parts = [
+    { bonusPoolId: "", count: 1, scope: "general" },
+    { bonusPoolId: "", count: 1, scope: "surcharge" }
+  ];
+  const options = { id: "pay1", actorUuid: "Actor.a1", purpose: "Roll a separate die" };
+  assert.throws(() => multipartActionDicePlan(system, parts, options), /Not enough dice remain/);
+  const plan = multipartActionDicePlan(system, parts, { ...options, overdraw: 1 });
+  assert.equal(plan.count, 2);
+  assert.equal(plan.afterBalance, -1);
+  assert.deepEqual(
+    plan.payments.map(({ balance, count, afterBalance, overdrawn }) => ({ balance, count, afterBalance, overdrawn })),
+    [{ balance: 1, count: 2, afterBalance: -1, overdrawn: true }]
+  );
+  assert.equal(plan.system.actionDice.value, 2);
+  assert.equal("rollSpend" in plan.system, false);
+  assert.throws(
+    () => multipartActionDicePlan({ ...system, actionDice: { value: 0, die: 4 } }, parts, { ...options, overdraw: 1 }),
+    /Not enough dice remain/
+  );
+  // From a pool already below 0, the benefit die and its surcharge are both within the allowance.
+  const below = multipartActionDicePlan({ ...system, actionDice: { value: -1, die: 4 } }, parts, {
+    ...options,
+    overdraw: 3
+  });
+  assert.equal(below.afterBalance, -3);
+  assert.equal(below.payments[0].overdrawn, true);
+  assert.equal("rollSpend" in below.system, false);
+  // A bonus grant has a hard limit: no allowance reaches it.
+  assert.equal(overdrawAllowance(2), 2);
+  assert.equal(overdrawAllowance(2, "grant"), 0);
+  // Its refund is made from the pool as the payment left it.
+  const record = multipartPaymentRecord(plan, { at: 0 });
+  const refund = multipartRefundPatch({ ...system, actionDice: { value: -1, die: 4 } }, record);
+  assert.equal(refund[POOL], 1);
 });
 
 test("a boost that is only asked for is reviewed but not logged; the client that makes it keeps to the answer", async () => {

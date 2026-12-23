@@ -89,7 +89,7 @@ export async function payMultipartActionDiceLocked(
   actor,
   allocations,
   perform,
-  { id = foundry.utils.randomID(), message = null, purpose = "Action-die use", details = {} } = {}
+  { id = foundry.utils.randomID(), message = null, purpose = "Action-die use", details = {}, overdraw = 0 } = {}
 ) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the character spending action dice.`);
   await confirmLockHeld(actor);
@@ -102,7 +102,8 @@ export async function payMultipartActionDiceLocked(
       actorUuid: actor.uuid,
       message,
       periods: actor.usagePeriods,
-      purpose
+      purpose,
+      overdraw
     }),
     record = multipartPaymentRecord(plan, {
       lockToken: paymentLockToken(actor),

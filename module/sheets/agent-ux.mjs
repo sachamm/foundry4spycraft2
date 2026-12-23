@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
+import { diceShortfall } from "../rules/dice-shortfall.mjs";
 import { searchMatches } from "../apps/tool-search.mjs";
 import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
@@ -472,9 +473,18 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
       available: false,
       reason: loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`
     };
-  // With no dice left the boost stays open and asks before it spends (player-experience.md §7, §9.1).
-  if ((system.actionDice?.value ?? 0) < 1)
-    return { available: true, roundStart: true, reason: loc`No action dice left: asks before spending.` };
+  // With too few dice left the boost stays open and asks before it spends (player-experience.md §7, §9.1). Measured
+  // as the spend itself measures it, so a Shaken surcharge the pool cannot cover is said here too.
+  const short = diceShortfall(system, { baseCost: 1 });
+  if (short)
+    return {
+      available: true,
+      roundStart: true,
+      reason:
+        short.left < 1
+          ? loc`No action dice left: asks before spending.`
+          : loc`Costs ${short.cost} action dice with the Shaken surcharge, ${short.left} left: asks before spending.`
+    };
   return { available: true, roundStart: true };
 }
 

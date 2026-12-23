@@ -705,12 +705,15 @@ export const ActorRolls = Base =>
         "spendPastPool",
         this,
         { purpose: loc`Roll a separate die`, baseCost: 1, input: funding },
-        () => this.payAndRollActionDie(input, expectedShaken)
+        (_shortfall, overdraw) => this.payAndRollActionDie(input, expectedShaken, overdraw)
       );
     }
 
-    /** The separate die itself, once its funding is chosen. */
-    payAndRollActionDie(input, expectedShaken) {
+    /**
+     * The separate die itself, once its funding is chosen. `overdraw`: dice its payment may take the ordinary pool
+     * below 0 by, as the owner or GC agreed in the review above.
+     */
+    payAndRollActionDie(input, expectedShaken, overdraw = 0) {
       return this.spendActionDiceBenefit(
         1,
         async payment => {
@@ -770,7 +773,8 @@ export const ActorRolls = Base =>
           ...surchargeFundingInput(input),
           purpose: loc`Manual action-die benefit`,
           benefit: "manualDie",
-          expectedShaken
+          expectedShaken,
+          overdraw
         }
       );
     }
