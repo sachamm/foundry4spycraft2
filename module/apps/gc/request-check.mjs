@@ -169,6 +169,9 @@ export function requestRolls(message, messages = globalThis.game?.messages ?? []
     const check = other?.flags?.spycraft2;
     if (check?.checkRequestId !== request.id || !asked.has(check.actorUuid)) continue;
     if (!rolled.has(check.actorUuid)) rolled.set(check.actorUuid, other);
+    // A team check has one roll. Should two tied members post at the same moment, the first card in the log is the
+    // team's on every client, and the other is an ordinary roll the GC can disregard.
+    if (request.team) break;
   }
   return rolled;
 }
@@ -223,9 +226,14 @@ export async function answerCheckRequest(message, actor, event = null) {
   };
   const closed = refusal();
   if (closed) return refuse(closed);
-  const key = `${request.id ?? message.id}:${actor.uuid}`;
+  // One answer at a time: for each agent, and for a team check for the whole team, since it has a single roll.
+  const key = `${request.id ?? message.id}:${request.team ? "team" : actor.uuid}`;
   if (answering.has(key)) {
-    ui.notifications.info(loc`The roll for this check is already open for ${characterName(actor)}.`);
+    ui.notifications.info(
+      request.team
+        ? loc`The team's roll for this check is already open.`
+        : loc`The roll for this check is already open for ${characterName(actor)}.`
+    );
     return null;
   }
   answering.add(key);

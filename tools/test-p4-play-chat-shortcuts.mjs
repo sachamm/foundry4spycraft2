@@ -264,18 +264,47 @@ test("a check request reads who has rolled from the roll cards, and never from a
     }
   };
   const open = [];
-  ana.rollSkill = bea.rollSkill = async (skill, ability, options) => (open.push(options.checkRequestRefusal), null);
+  let release;
+  const held = new Promise(resolve => (release = resolve));
+  ana.rollSkill = bea.rollSkill = async (skill, ability, options) => {
+    open.push(options.checkRequestRefusal);
+    await held;
+    return null;
+  };
   game.messages = [tied];
-  await Promise.all([answerCheckRequest(tied, ana, {}), answerCheckRequest(tied, bea, {})]);
+  notices.length = 0;
+  const first = answerCheckRequest(tied, ana, {});
+  // On one client the team's roll is one dialog: the tied teammate's press is told so and opens nothing.
+  assert.equal(await answerCheckRequest(tied, bea, {}), null);
+  assert.equal(notices.at(-1)[1], "The team's roll for this check is already open.");
+  assert.equal(open.length, 1);
+  assert.equal(open[0](), null);
+  // On another client the teammate's dialog is open too: once one roll is among the cards, theirs is refused.
+  const anaRolled = {
+      id: "t1",
+      speaker: { alias: "Ana" },
+      flags: { spycraft2: { actorUuid: ana.uuid, checkRequestId: "tq" } }
+    },
+    beaRolled = {
+      id: "t2",
+      speaker: { alias: "Bea" },
+      flags: { spycraft2: { actorUuid: bea.uuid, checkRequestId: "tq" } }
+    };
+  game.messages = [tied, anaRolled];
+  assert.equal(open[0](), "Ana has already rolled this check.");
+  release();
+  await first;
+  await answerCheckRequest(tied, bea, {});
+  assert.equal(notices.at(-1)[1], "The team's roll for this check is already made.");
+  // Both posted in the same moment after all: the first card in the log is the team's roll for everyone.
+  assert.deepEqual([...requestRolls(tied, [tied, anaRolled, beaRolled]).keys()], [ana.uuid]);
   assert.deepEqual(
-    open.map(ask => ask()),
-    [null, null]
+    requestStatus(tied, { messages: [tied, beaRolled, anaRolled] }).map(({ rolled, open }) => [rolled, open]),
+    [
+      [false, false],
+      [true, false]
+    ]
   );
-  game.messages = [
-    tied,
-    { id: "t1", speaker: { alias: "Ana" }, flags: { spycraft2: { actorUuid: ana.uuid, checkRequestId: "tq" } } }
-  ];
-  assert.equal(open[1](), "The team's roll for this check is already made.");
   globalThis.fromUuidSync = actorFor;
   ana.rollSkill = async (...args) => (rolled.push(args), { id: "new" });
   game.messages = messages;
