@@ -47,6 +47,16 @@ test("publishing is the last step, after the assets are attached and confirmed",
   for (const step of steps.slice(0, publish)) assert.doesNotMatch(step, /gh release edit|--latest\b/);
 });
 
+test("a stable tag is marked latest only when no newer stable release is published", () => {
+  const publish = steps[stepWith(/--draft=false/)];
+  assert.match(publish, /--latest="\$LATEST"/);
+  assert.doesNotMatch(publish, /--latest(=true)?\b(?!=)/, "never forced to latest without the comparison");
+  assert.match(publish, /LATEST=false\n/, "latest starts off false");
+  assert.match(publish, /select\(\.draft == false and \.prerelease == false\)/);
+  assert.match(publish, /sort -V \| tail -n 1/);
+  assert.ok(publish.indexOf("sort -V") < publish.indexOf("--draft=false"));
+});
+
 test("the archive is uploaded before the manifest that points at it", () => {
   const uploads = withoutComments.split("\n").filter(line => /gh release upload/.test(line));
   const archive = uploads.findIndex(line => line.includes("spycraft2.zip"));

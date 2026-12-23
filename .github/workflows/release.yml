@@ -110,6 +110,14 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is missing $MISSING, so it stays a draft."
             exit 1
           fi
-          # A stable release becomes "latest", which moves the stable manifest URL to it; a prerelease never does.
-          if [ "$PRERELEASE" = "true" ]; then LATEST=false; else LATEST=true; fi
+          # Latest moves the stable manifest URL. A prerelease never takes it, and a stable tag takes it only when no
+          # newer stable release is published, so a re-run of an older tag, or two tags finishing out of order, never
+          # moves the manifest back. A failed lookup stops the run here, leaving the draft unpublished.
+          LATEST=false
+          if [ "$PRERELEASE" != "true" ]; then
+            PUBLISHED="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+            NEWEST="$(printf '%s\n%s\n' "$PUBLISHED" "$GITHUB_REF_NAME" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            if [ "$NEWEST" = "$GITHUB_REF_NAME" ]; then LATEST=true; else echo "::notice::$NEWEST is newer, so it stays latest."; fi
+          fi
           gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
