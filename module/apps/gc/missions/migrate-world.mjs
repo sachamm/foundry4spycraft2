@@ -10,6 +10,10 @@
  * gives (folders, ownership, journals, settings, summary pages). A run that fails half-way throws, so the world keeps its old
  * schema version and the step runs again at the next load; the plan skips what a run already made.
  *
+ * Two GC clients can run it at once (#636). The plan's ids are worked out from the world and what each document is
+ * for, so both ask for the same folders and journals; each is created alone with `keepId`, and one the server
+ * refuses because the other client made it first counts as made once it is seen to be the same document.
+ *
  * `missionsMigration` (world, hidden): "" before, "running" while it runs, "done", or "failed". Other GCs see a line
  * while it runs; the lead sees what moved, or the failure.
  */
@@ -19,6 +23,7 @@ import { ensureOptions, ensureOwnership, inheritingPageChanges, ownershipRepairs
 import { ensureMissionPages } from "./summary-page/ensure.mjs";
 import { clockDate } from "./dates.mjs";
 import { same } from "./ops-core.mjs";
+import { createOnce, stableId } from "../../../migrations/exclusive.mjs";
 
 const SYSTEM = "spycraft2";
 const STATUS = "missionsMigration";
@@ -105,7 +110,7 @@ export async function migrateMissions() {
     if (game.settings.get(SYSTEM, "missionsNext") !== true) await setChecked("missionsNext", true);
     const settings = Object.fromEntries(READS.map(key => [key, structuredClone(game.settings.get(SYSTEM, key) ?? {})]));
     plan = missionsMigrationPlan(settings, journalIndex(), {
-      newId: () => foundry.utils.randomID(),
+      newId: (...parts) => stableId("missionsMigration", game.world?.id ?? "", ...parts),
       clockDate: clockDate(),
       sceneEpoch: String(game.settings.get(SYSTEM, "usagePeriods")?.scene ?? "initial"),
       missionPeriod: game.settings.get(SYSTEM, "usagePeriods")?.mission ?? null,
@@ -137,10 +142,28 @@ export async function migrateMissions() {
   return plan.counts;
 }
 
+/**
+ * A document found under a planned id must be the one planned (another client's copy of it), never some other
+ * document that happens to hold the id. A create cancelled without an error (null) is left to the checks after it.
+ */
+function sameDocument(kind, planned, made, isPlanned) {
+  mustExist(`${kind} (its id is held by another document)`, made && !isPlanned(made) ? [planned._id] : []);
+}
+
 /** The plan's writes, in order; throws at the first one that did not land. */
 async function carryOut(plan) {
-  if (plan.folders.length)
-    await foundry.documents.Folder.implementation.createDocuments(plan.folders, { keepId: true });
+  const Folder = foundry.documents.Folder.implementation;
+  for (const folder of plan.folders)
+    sameDocument(
+      "folder",
+      folder,
+      await createOnce(
+        folder._id,
+        () => Folder.createDocuments([folder], { keepId: true }),
+        id => game.folders?.get(id)
+      ),
+      made => made.flags?.spycraft2?.missionsRoot === true
+    );
   mustExist(
     "folders",
     plan.folders.filter(folder => !game.folders?.get(folder._id)).map(folder => folder._id)
@@ -164,11 +187,18 @@ async function carryOut(plan) {
   );
   // The record is meant: the copy hook leaves it as it is (copies.mjs). The journal writes carry the system's
   // own mark, so neither the summary hooks nor the ownership hooks act on them while the migration runs.
-  if (plan.journals.create.length)
-    await foundry.documents.JournalEntry.implementation.createDocuments(plan.journals.create, {
-      keepId: true,
-      spycraft2: { keepRecord: true, ensure: true }
-    });
+  const JournalEntry = foundry.documents.JournalEntry.implementation;
+  for (const entry of plan.journals.create)
+    sameDocument(
+      "journal",
+      entry,
+      await createOnce(
+        entry._id,
+        () => JournalEntry.createDocuments([entry], { keepId: true, spycraft2: { keepRecord: true, ensure: true } }),
+        id => game.journal?.get(id)
+      ),
+      made => same(made.flags?.spycraft2?.missionSource, entry.flags.spycraft2.missionSource)
+    );
   if (plan.journals.update.length)
     await foundry.documents.JournalEntry.implementation.updateDocuments(plan.journals.update, ensureOptions());
   // The settings are cleared only once every journal holds its record, so a cancelled write fails the run and it
