@@ -145,11 +145,15 @@ registerActorPrompts({
         ]
       })
     }),
-  "skill-rolls.rollKnowledge": async (actor, { esc }) => {
+  "skill-rolls.rollKnowledge": async (actor, { esc, memoryKey }) => {
     await loadRollDialogTemplate("knowledge");
     return systemDialog.input({
       window: { title: loc`Knowledge` },
       rejectClose: false,
+      // The related skill and focus named last time come back, as a skill's check and focus do.
+      render: (event, dialog) => {
+        if (memoryKey) restoreChoices(memoryKey, dialog?.element ?? event?.target);
+      },
       content: rollPipeline.dialog({ dialog: "knowledge", actor: actor, esc })
     });
   }

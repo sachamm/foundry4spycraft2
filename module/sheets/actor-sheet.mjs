@@ -76,6 +76,9 @@ import {
   defenseBoostState,
   flatFootedDefense,
   enhanceAgentSheet,
+  forgetSkillFilterRestore,
+  markPlayTabWaiting,
+  showAllSkills,
   buildCreationTrack,
   scrollWithin
 } from "./agent-ux.mjs";
@@ -182,6 +185,7 @@ import {
 } from "../apps/gc/npc-play.mjs";
 import { endTurnState, outsideFightLine, primaryAttackId } from "../apps/fight-presence.mjs";
 import { waitingDefenseChecks } from "../apps/target-response.mjs";
+import { waitingCheckRequests } from "../apps/gc/request-check.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -245,6 +249,10 @@ const playLabels = () => ({
   stress: loc`Stress damage`,
   subdual: loc`Subdual damage`,
   nextSetup: loc`Next setup step`,
+  allSkills: loc`All skills`,
+  allSkillsHint: loc`Opens Skills with the whole list shown and the search ready.`,
+  restoreSkillFilters: loc`Restore previous filters`,
+  clearSkillFilters: loc`Clear filters`,
   dying: loc`Dying: roll to stabilize`
 });
 
@@ -694,6 +702,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   _toolSearch = "";
   _skillSearch = "";
   _trainedOnly = false;
+  /** The Skills filters All skills put aside, until they are restored or the tab is left. */
+  _skillFilterRestore = null;
+  /** The pin just pressed on Skills, so the redraw gives it the focus and the list's place back. */
+  _pinFocus = null;
 
   /** Open where this user last left a agent sheet, or against the left edge, clear of the map's centre and the chat. */
   _initializeApplicationOptions(options) {
@@ -890,7 +902,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         "reviewAdvancement",
         "reviewExpertEntry",
         "awardActionDice",
-        "rollKnowledge",
         "configureFortuneTeammates",
         "activateMentalLeap",
         "recordFatigueEscalation",
@@ -1416,6 +1427,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       rollAbility: SpycraftAgentSheet.#onRollAbility,
       rollSave: SpycraftAgentSheet.#onRollSave,
       rollSkill: SpycraftAgentSheet.#onRollSkill,
+      // Shift-click (or the player's swapped setting) reuses the related skill named last time, as a skill does.
+      rollKnowledge(event) {
+        return this.actor.rollKnowledge(skipDialog(event) ? { quick: true } : {});
+      },
+      showAllSkills: SpycraftAgentSheet.#onShowAllSkills,
+      // The same roll as the request card's button, pressed from the sheet's standing line.
+      answerCheckRequest(event, target) {
+        const waiting = waitingCheckRequests(this.actor).find(entry => entry.messageId === target.dataset.messageId);
+        if (!waiting) return refuse(loc`That check request no longer waits for this agent.`);
+        return waiting.run(event);
+      },
       shareTemporaryFeats(event, target) {
         return this.actor.shareTemporaryFeats(target.dataset.ability);
       },
@@ -2831,6 +2853,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       messageId,
       line: loc`${attacker} is attacking you.`
     }));
+    // So does a check the GC asked this agent for, until it is rolled (docs/design/player-experience.md §6.3).
+    context.waitingCheckRequests = waitingCheckRequests(actor).map(({ messageId, skillName, label }) => ({
+      messageId,
+      label,
+      line: loc`The GC asks for a ${skillName} check.`,
+      tip: shortcutLabel("cardPrimary") ? loc`Or press ${shortcutLabel("cardPrimary")}.` : ""
+    }));
+    // A step waiting on the Play tab shows on its tab label while another tab is open.
+    context.playWaiting = context.waitingDefenses.length + context.waitingCheckRequests.length;
     // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
     context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
       .filter(row => Number.isFinite(row.cost) && row.score >= 8)
@@ -2954,6 +2985,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       });
     }
     enhanceAgentSheet(this.element, context, this);
+    markPlayTabWaiting(this.element, context.playWaiting);
+    // A pin pressed on Skills keeps the keyboard on that pin and the list where it was scrolled to.
+    if (this._pinFocus) {
+      const { skill, scrollTop } = this._pinFocus;
+      this._pinFocus = null;
+      const wrap = this.element.querySelector(".skills-table-wrap");
+      if (wrap && Number.isFinite(scrollTop)) wrap.scrollTop = scrollTop;
+      this.element
+        .querySelector(`[data-action="pinPlaySkill"][data-skill="${globalThis.CSS?.escape?.(skill) ?? skill}"]`)
+        ?.focus({ preventScroll: true });
+    }
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
     installAimRefresh();
@@ -3436,7 +3478,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       pinned = new Set(this.actor.getFlag("spycraft2", "playSkills") ?? []);
     if (pinned.has(key)) pinned.delete(key);
     else pinned.add(key);
+    this._pinFocus = { skill: key, scrollTop: this.element?.querySelector(".skills-table-wrap")?.scrollTop ?? 0 };
     return this.actor.setFlag("spycraft2", "playSkills", [...pinned]);
+  }
+  /** All skills on Play: Skills opens with its whole list shown, the search ready and the old filters one press away. */
+  static #onShowAllSkills() {
+    this.changeTab("skills", "primary");
+    const search = showAllSkills(this.element, this);
+    search?.focus?.({ preventScroll: true });
+    search?.scrollIntoView?.({ block: "nearest" });
+  }
+  /** Leaving Skills drops the filters All skills put aside. */
+  changeTab(tab, group, options) {
+    if (group === "primary" && tab !== "skills" && this._skillFilterRestore)
+      forgetSkillFilterRestore(this.element, this);
+    return super.changeTab(tab, group, options);
   }
   static #onRollVitality(event, target) {
     return this.actor.rollVitality(Number(target.dataset.index));
