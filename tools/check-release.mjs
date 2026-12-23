@@ -4,6 +4,7 @@
  *
  *   node tools/check-release.mjs v0.6.1            (the release workflow runs this with the pushed tag)
  *   npm run release:check -- v0.6.1                (run it yourself before tagging)
+ *   node tools/check-release.mjs --notes v0.6.1    (prints the changelog entry; the workflow's notes for a new draft)
  *
  * A stable tag vX.Y.Z needs system.json at version X.Y.Z and a "## X.Y.Z" changelog heading. A prerelease tag
  * vX.Y.Z-rc.1 needs a "## X.Y.Z" heading or an "## Unreleased" section, since its notes are still being written.
@@ -38,10 +39,28 @@ export function releaseProblems(tag, { changelog, manifest }) {
   return problems;
 }
 
+/**
+ * The changelog entry for `tag` without its heading: the notes of a release nobody drafted by hand. A prerelease
+ * with no entry of its own takes the Unreleased section. Empty when there is neither.
+ */
+export function releaseNotes(tag, changelog) {
+  const [, version, pre] = /^v(\d+\.\d+\.\d+)(-[0-9A-Za-z.-]+)?$/.exec(tag ?? "") ?? [];
+  const entries = changelog.replace(/\r\n/g, "\n").split(/^(?=## )/m);
+  const entry = heading => entries.find(text => /^## (\S+)/.exec(text)?.[1] === heading);
+  const found = (version && entry(version)) ?? (pre ? entry("Unreleased") : undefined);
+  return found ? found.replace(/^.*\n?/, "").trim() : "";
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const tag = process.argv[2] ?? process.env.GITHUB_REF_NAME;
+  const notesOnly = process.argv[2] === "--notes";
+  const tag = (notesOnly ? process.argv[3] : process.argv[2]) ?? process.env.GITHUB_REF_NAME;
+  const changelog = readFileSync(new URL("CHANGELOG.md", `file://${root}`), "utf8");
+  if (notesOnly) {
+    console.log(releaseNotes(tag, changelog));
+    process.exit(0);
+  }
   const problems = releaseProblems(tag, {
-    changelog: readFileSync(new URL("CHANGELOG.md", `file://${root}`), "utf8"),
+    changelog,
     manifest: JSON.parse(readFileSync(new URL("system.json", `file://${root}`), "utf8"))
   });
   for (const problem of problems) console.error(`✖ ${problem}`);

@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+// The stable manifest URL is releases/latest/download/system.json, so a release must not become public (and with
+// that "latest") before it has its manifest and archive. These read the workflow as text: nothing here runs it.
+const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8").replace(
+  /\r\n/g,
+  "\n"
+);
+const withoutComments = workflow.replace(/^[ \t]*#.*$/gm, "");
+const triggers = withoutComments.slice(withoutComments.indexOf("\non:"), withoutComments.indexOf("\npermissions:"));
+const steps = withoutComments
+  .slice(withoutComments.indexOf("    steps:"))
+  .split(/\n(?= {6}- )/)
+  .slice(1);
+const stepWith = pattern => steps.findIndex(step => pattern.test(step));
+
+test("the release workflow starts from a pushed tag, not from a release that is already public", () => {
+  assert.match(triggers, /\n {2}push:\n {4}tags:\n {6}- "v\[0-9\]\*"\n/);
+  assert.doesNotMatch(triggers, /release:|published/);
+  assert.doesNotMatch(withoutComments, /github\.event\.release/, "nothing may depend on a published release's event");
+});
+
+test("a release is only ever created as a draft", () => {
+  const creates = withoutComments.split("\n").filter(line => /gh release create/.test(line));
+  assert.ok(creates.length > 0, "expected the workflow to create the draft when none was saved by hand");
+  for (const line of creates) assert.match(line, /--draft\b(?!=)/, line.trim());
+});
+
+test("publishing is the last step, after the assets are attached and confirmed", () => {
+  const publishing = steps.filter(step => /--draft=false/.test(step));
+  assert.equal(publishing.length, 1, "exactly one step makes the release public");
+  const publish = stepWith(/--draft=false/);
+  assert.equal(publish, steps.length - 1, "no step runs after the one that publishes");
+  const upload = stepWith(/gh release upload/);
+  assert.ok(upload >= 0 && upload < publish, "the assets go up in an earlier step");
+  for (const asset of ["system.json", "spycraft2.zip", "SHA256SUMS.txt"]) {
+    assert.match(steps[upload], new RegExp(`gh release upload[^\\n]*${asset.replace(".", "\\.")}`), asset);
+    assert.ok(steps[publish].includes(asset), `the publishing step confirms ${asset} before it publishes`);
+  }
+  // Within the publishing step, the check for missing assets comes before the edit that publishes.
+  assert.ok(
+    steps[publish].indexOf("exit 1") >= 0 && steps[publish].indexOf("exit 1") < steps[publish].indexOf("--draft=false")
+  );
+  // Every earlier step leaves the release a draft: none of them publishes, marks latest, or edits the release.
+  for (const step of steps.slice(0, publish)) assert.doesNotMatch(step, /gh release edit|--latest\b/);
+});
+
+test("the archive is uploaded before the manifest that points at it", () => {
+  const uploads = withoutComments.split("\n").filter(line => /gh release upload/.test(line));
+  const archive = uploads.findIndex(line => line.includes("spycraft2.zip"));
+  const manifest = uploads.findIndex(line => line.includes("system.json"));
+  assert.ok(archive >= 0 && manifest > archive);
+});
