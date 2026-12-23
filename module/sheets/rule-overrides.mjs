@@ -344,3 +344,39 @@ export async function confirmDiscreteEdit(actor, judge, { confirm, title = null 
   }
   return { proceed: true, items: [] };
 }
+
+const GEAR_TYPES = new Set(["gear", "weapon", "armor", "vehicle"]);
+const ROMAN = ["0", "I", "II", "III", "IV", "V"];
+const GEAR_TERMS = [
+  ["caliber", () => loc`Caliber`, value => ROMAN[Number(value)] ?? String(value ?? 0), 0],
+  ["pick", () => loc`pick`, value => String(value || loc`none`), ""],
+  ["pickCount", () => loc`picks paid`, value => String(value ?? 1), 1]
+];
+
+/**
+ * Review rows for a hand edit to the terms of mission gear an agent carries (player-experience.md §9.1): its
+ * Caliber, its pick, or the picks paid for it. Those come with the item when it is issued; a personal possession's
+ * terms are covered by its approval instead. `submitted` is the item sheet's save, flat or nested.
+ */
+export function gearTermItems(item, submitted = {}) {
+  const actor = item?.parent;
+  if (actor?.type !== "agent" || !GEAR_TYPES.has(item.type)) return [];
+  const system = item.system ?? {},
+    sent = key => (Object.hasOwn(submitted, `system.${key}`) ? submitted[`system.${key}`] : submitted.system?.[key]),
+    next = (key, empty) => (sent(key) === undefined ? (system[key] ?? empty) : (sent(key) ?? empty));
+  if (!(system.pick || next("pick", ""))) return [];
+  const rows = [];
+  for (const [key, name, show, empty] of GEAR_TERMS) {
+    const before = system[key] ?? empty,
+      after = next(key, empty);
+    if (String(before) === String(after)) continue;
+    rows.push({
+      category: "gear",
+      label: loc`${item.name}: ${name()}`,
+      before: show(before),
+      after: show(after),
+      reason: loc`Mission gear keeps the terms it was issued with.`
+    });
+  }
+  return rows;
+}

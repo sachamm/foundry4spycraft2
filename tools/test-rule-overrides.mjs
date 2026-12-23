@@ -13,6 +13,7 @@ import {
   clearSettledOverrides,
   confirmDiscreteEdit,
   confirmPlayEdit,
+  gearTermItems,
   isPickAllowanceField,
   pickAllowanceItems,
   logConfirmedEdit,
@@ -782,4 +783,36 @@ test("an edit that asks first is judged again once answered, and asked again if 
     await confirmDiscreteEdit(actor, () => settled.shift(), { confirm: async () => ({ decision: "proceed" }) }),
     { proceed: true, items: [] }
   );
+});
+
+test("a hand edit to the terms of mission gear is reviewed; other edits and personal gear are not", () => {
+  const agent = { type: "agent", name: "Agent" };
+  const issued = { name: "Field kit", type: "gear", parent: agent, system: { caliber: 2, pick: "G", pickCount: 1 } };
+  assert.deepEqual(gearTermItems(issued, { name: "Kit", "system.weight": 3 }), []);
+  assert.deepEqual(gearTermItems(issued, { "system.caliber": 2, "system.pick": "G", "system.pickCount": 1 }), []);
+  const [row] = gearTermItems(issued, { "system.caliber": 1 });
+  assert.equal(row.category, "gear");
+  assert.equal(row.before, "II");
+  assert.equal(row.after, "I");
+  assert.match(row.label, /Field kit: Caliber/);
+  // A nested save reads the same, and each changed term gets its own row.
+  assert.equal(gearTermItems(issued, { system: { caliber: 3, pick: "", pickCount: 2 } }).length, 3);
+  // A personal possession has no pick: its terms are bound by its approval, not reviewed here.
+  const personal = { name: "Watch", type: "gear", parent: agent, system: { caliber: 1, pick: "" } };
+  assert.deepEqual(gearTermItems(personal, { "system.caliber": 4 }), []);
+  // Turning it into mission gear by hand is a term edit.
+  assert.equal(gearTermItems(personal, { "system.pick": "G" }).length, 1);
+  // Items outside an agent (the world list, a compendium, an NPC) and other item types are left alone.
+  assert.deepEqual(gearTermItems({ ...issued, parent: null }, { "system.caliber": 1 }), []);
+  assert.deepEqual(gearTermItems({ ...issued, parent: { type: "npc" } }, { "system.caliber": 1 }), []);
+  assert.deepEqual(gearTermItems({ ...issued, type: "feat" }, { "system.caliber": 1 }), []);
+});
+
+test("the item sheet asks before it writes a gear-term edit, and logs only after the write", () => {
+  const src = readFileSync(new URL("../module/sheets/item-sheet.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("async _processSubmitData("), src.indexOf("static #onAddBonus"));
+  assert.match(body, /gearTermItems\(this\.item, submitData\)/);
+  assert.match(body, /decision !== "proceed"[\s\S]*?this\.render\(\);\s*return;/);
+  assert.ok(body.indexOf("confirmRuleExceptions(") < body.indexOf("super._processSubmitData("));
+  assert.ok(body.indexOf("super._processSubmitData(") < body.indexOf("buildExceptionCommitPatch("));
 });

@@ -47,6 +47,9 @@ import { qualityReference } from "../rules/vehicle-play-rules.mjs";
 import { loc } from "../i18n.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { itemSheetTips } from "../rules/surface-tips.mjs";
+import { gearTermItems } from "./rule-overrides.mjs";
+import { buildExceptionCommitPatch } from "../exceptions.mjs";
+import { confirmRuleExceptions } from "../apps/exception-dialog.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -588,6 +591,32 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       delete flat.prereqJSON;
     }
     return super._prepareSubmitData(event, form, formData, updateData);
+  }
+
+  /**
+   * A hand edit to the terms of mission gear an agent carries asks first (player-experience.md §9.1): nothing is
+   * written until the owner or GC proceeds, and the override is then noted on the agent.
+   */
+  async _processSubmitData(event, form, submitData, options = {}) {
+    const actor = this.item.parent,
+      judge = () => gearTermItems(this.item, submitData);
+    let items = judge();
+    while (items.length) {
+      const { decision } = await confirmRuleExceptions({ actor, items, mode: "discrete" });
+      if (decision !== "proceed") {
+        // Put the fields back to what the item holds.
+        await this.render();
+        return;
+      }
+      // Another save can land while the dialog is open: the answer holds only for the change it showed.
+      const now = judge();
+      if (JSON.stringify(now) === JSON.stringify(items)) break;
+      items = now;
+    }
+    await super._processSubmitData(event, form, submitData, options);
+    if (!items.length) return;
+    const log = buildExceptionCommitPatch(actor, items);
+    if (Object.keys(log).length) await actor.update(log);
   }
 
   static #onAddBonus() {
