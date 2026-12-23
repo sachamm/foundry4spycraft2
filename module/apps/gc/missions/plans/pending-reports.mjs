@@ -1,0 +1,124 @@
+/**
+ * Which mission XP reports an agent still has to settle, as a player's client can read it (player-experience.md 8.2).
+ * Pure functions over plain objects.
+ *
+ * A mission's record is the GC's: a player's client cannot rely on reading it. The lead GC's client therefore keeps
+ * a small map on each agent, `flags.spycraft2.pendingMissionReports.<key>`:
+ *
+ *   { journalId, periodKey, missionName, status: "pending" | "settled" | "waived", order,
+ *     requestedAt?, requestedBy? }
+ *
+ * - An entry exists for a mission that has ended (with its XP report posted) or been filed, was played under a
+ *   period of its own, and has the agent on its team. A mission resumed, made Planned again or deleted has none.
+ * - `pending` entries are kept for every such mission, so several missions settle one after another. A `settled` or
+ *   `waived` entry is kept only for the mission the `mission` setting holds (the one whose report card is still in
+ *   the chat), so the map does not grow with the campaign.
+ * - `requestedAt` / `requestedBy` stand while the GC's settle prompt for that agent is open after a player asked.
+ *
+ * Only a GC writes the map (`guardProtectedFlagsUpdate`, exceptions.mjs).
+ */
+import { missionState } from "../record.mjs";
+import { settledUnder, settlementPeriod } from "./settle.mjs";
+
+/** How long a request reads as "waiting for the GC" before the control offers itself again. */
+export const REQUEST_TTL_MS = 10 * 60 * 1000;
+
+/** The map key of one mission run: opaque and safe inside a dotted update path. */
+const keyPart = value =>
+  encodeURIComponent(String(value ?? ""))
+    .replaceAll(".", "%2E")
+    .replaceAll("~", "%7E");
+export const reportKey = (journalId, periodKey) => `${keyPart(journalId)}~${keyPart(periodKey)}`;
+
+/**
+ * The entries an agent's map should hold.
+ * @param {{ journalId: string, name: string, record: object, held?: boolean }[]} missions  the world's missions
+ * @param {{ id: string, rewards: object }} agent
+ * @param {{ current?: object, running?: string, open?: (key: string) => boolean }} [more]  the map as stored (a
+ * request mark is carried over while `open(key)` says its prompt is still up) and the period running now
+ */
+export function projectedReports(missions = [], agent, { current = {}, running = "initial", open = () => false } = {}) {
+  const out = {};
+  for (const mission of missions ?? []) {
+    const { journalId, record } = mission ?? {};
+    if (!journalId || !record || record.periodKey == null) continue;
+    const state = missionState(record);
+    if (state !== "ended" && state !== "filed") continue;
+    if (state === "ended" && record.reportPosted !== true) continue;
+    if (!(record.team ?? []).includes(agent?.id)) continue;
+    const periodKey = settlementPeriod(record, running),
+      key = reportKey(journalId, periodKey);
+    const status = settledUnder(agent.rewards, periodKey)
+      ? "settled"
+      : record.settleWaived?.[agent.id]
+        ? "waived"
+        : "pending";
+    if (status !== "pending" && !mission.held) continue;
+    const before = current?.[key],
+      asked = status === "pending" && Number.isFinite(before?.requestedAt) && open(key);
+    out[key] = {
+      journalId,
+      periodKey,
+      missionName: String(mission.name ?? record.name ?? ""),
+      status,
+      order: Number.isFinite(record.playedOrder) ? record.playedOrder : 0,
+      ...(asked ? { requestedAt: before.requestedAt, requestedBy: String(before.requestedBy ?? "") } : {})
+    };
+  }
+  return out;
+}
+
+const sameEntry = (a, b) =>
+  !!a &&
+  !!b &&
+  ["journalId", "periodKey", "missionName", "status", "order", "requestedAt", "requestedBy"].every(
+    field => (a[field] ?? null) === (b[field] ?? null)
+  );
+
+/** What to write so the stored map reads as `wanted`: `{ set: { [key]: entry }, remove: [key] }`, or null. */
+export function reportChanges(current = {}, wanted = {}) {
+  const set = {},
+    remove = [];
+  for (const [key, entry] of Object.entries(wanted)) if (!sameEntry(current?.[key], entry)) set[key] = entry;
+  for (const key of Object.keys(current ?? {})) if (!Object.hasOwn(wanted, key)) remove.push(key);
+  return Object.keys(set).length || remove.length ? { set, remove } : null;
+}
+
+/** An agent's reports still to settle, the earliest mission first. A malformed entry is never read as owed. */
+export function pendingReportsOf(map) {
+  return Object.entries(map ?? {})
+    .filter(
+      ([, entry]) =>
+        entry &&
+        typeof entry === "object" &&
+        entry.status === "pending" &&
+        typeof entry.journalId === "string" &&
+        !!entry.journalId &&
+        typeof entry.periodKey === "string" &&
+        !!entry.periodKey
+    )
+    .map(([key, entry]) => ({ key, ...entry }))
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+/**
+ * How a settle control stands for one pending entry: "sending" (this client's request is on its way), "requested"
+ * (the GC's prompt is open), "noGC" (nobody to ask) or "ready".
+ */
+/** Milliseconds until a request mark has had its time, or null when the entry carries no live mark. */
+export function requestExpiresIn(entry, now = Date.now()) {
+  const age = now - Number(entry?.requestedAt);
+  return Number.isFinite(age) && age >= 0 && age < REQUEST_TTL_MS ? REQUEST_TTL_MS - age : null;
+}
+
+export function settleControlState(
+  entry,
+  { gcConnected = true, isGM = false, sending = false, now = Date.now() } = {}
+) {
+  if (sending) return "sending";
+  const age = now - Number(entry?.requestedAt);
+  const asked = Number.isFinite(age) && age >= 0 && age < REQUEST_TTL_MS;
+  if (isGM) return "ready";
+  if (!gcConnected) return "noGC";
+  return asked ? "requested" : "ready";
+}

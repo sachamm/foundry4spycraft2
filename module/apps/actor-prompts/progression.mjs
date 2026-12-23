@@ -10,6 +10,7 @@ import { esc } from "../../html.mjs";
 import { CREATION_QUALITIES, creationRole } from "../../rules/creation-policy.mjs";
 import { CREATION_ABILITIES } from "../../rules/starting-attributes.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
+import { confirmRuleExceptions } from "../exception-dialog.mjs";
 
 registerActorPrompts({
   "progression.reviewAdvancement": (actor, { level }) =>
@@ -184,6 +185,25 @@ registerActorPrompts({
       // Rolling is the usual answer, so Enter rolls.
       yes: { default: true },
       no: { default: false }
+    }),
+  // A level outside the standard timing or an expert class's entry rules: the shared rule-override review (9.1).
+  "progression.levelOverride": (actor, { items }) =>
+    confirmRuleExceptions({ actor, items, mode: "discrete", title: loc`Review level override` }),
+  // Level up on an agent with a career: carry on in the latest class, or look for another.
+  "progression.levelUpChoice": (actor, { cls, careerLevel }) =>
+    systemDialog.wait({
+      window: { title: loc`Level up: ${characterName(actor)}` },
+      position: { width: 420 },
+      rejectClose: false,
+      content: `<p>${esc(loc`Career Level ${careerLevel} can go in the class this agent last advanced in, or in another class.`)}</p>`,
+      buttons: [
+        {
+          action: "continue",
+          label: loc`Continue as ${cls.name} (Career Level ${careerLevel})`,
+          default: true
+        },
+        { action: "browse", label: loc`Browse classes (multiclass)` }
+      ]
     }),
   "progression._addClassLevel": (actor, { sys }) =>
     systemDialog.confirm({
