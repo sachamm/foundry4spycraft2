@@ -504,7 +504,8 @@ test("uncertain GC hint restoration holds the balance for review without posting
 test("GC setup explains attendance, retains the entered count and does not offer an initialized session again", async () => {
   const { setUpGCDice, manageGCDice } = await import("../module/services/gc-dice.mjs");
   settings = { usagePeriods: { session: "attendance" }, gcActionDice: {} };
-  const previous = { foundry: globalThis.foundry, ui: globalThis.ui };
+  const previous = { foundry: globalThis.foundry, ui: globalThis.ui, window: globalThis.window };
+  globalThis.window = { innerWidth: 1280 };
   const shown = [];
   globalThis.foundry = {
     applications: {
@@ -523,6 +524,9 @@ test("GC setup explains attendance, retains the entered count and does not offer
     await setUpGCDice({ playersPresent: 4, caliber: 3 });
     assert.match(shown[0].content, /data-tooltip="[^"]*Token owners and duplicates/);
     assert.match(shown[0].content, /name="playersPresent"[^>]*value="4"/);
+    // Left of the centre a roll dialog takes (360 to 920 at this width), so a roll opened meanwhile leaves it showing.
+    assert.equal(shown[0].position.width, 560);
+    assert.equal(shown[0].position.left, 40);
     assert.equal(gcDiceStatus().playersPresent, 2);
     assert.equal(gcDiceStatus().value, 8);
     assert.equal(await setUpGCDice({ playersPresent: 9, caliber: 5 }), null);

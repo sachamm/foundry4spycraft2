@@ -891,7 +891,7 @@
     "Language"
    ],
    "preySkillTags": [],
-   "roundTime": "4 hours (mental approach) or 2 days (physical approach); see brainwashingApproaches table",
+   "roundTime": "4 hours (mental approach) or 2 days (physical approach); see Table 6.4 (p.368)",
    "powerRatings": [
     "Base Will save bonus",
     "Base Will/Fortitude save bonus"
@@ -1501,7 +1501,7 @@
     "Hands-On",
     "Vision"
    ],
-   "roundTime": "Variable: set by current Lead, External vs. Internal Access and relative computer Power Ratings (see hackTiming tables)",
+   "roundTime": "Variable: set by current Lead, External vs. Internal Access and relative computer Power Ratings (Table 6.6, p.371)",
    "powerRatings": [
     "Computer Power Rating",
     "Security Power Rating"
@@ -2217,7 +2217,7 @@
     "Language"
    ],
    "preySkillTags": [],
-   "roundTime": "4 hours (high profile approach) or 2 days (low profile approach); see infiltrationApproaches table",
+   "roundTime": "4 hours (high profile approach) or 2 days (low profile approach); see Table 6.8 (p.375)",
    "powerRatings": [
     "Cover Identity Power Rating",
     "Organization Goals Rating"
@@ -3054,7 +3054,7 @@
     "Language"
    ],
    "preySkillTags": [],
-   "roundTime": "Per Predator Strategy (5 minutes-1 hour) x situation factor from interrogationModifiers",
+   "roundTime": "Per Predator Strategy (5 minutes-1 hour) × situation factor (Table 6.11, p.381)",
    "powerRatings": [
     "Base Will Save"
    ],

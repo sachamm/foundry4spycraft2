@@ -623,6 +623,10 @@ test("conflict data: seven types with consistent strategies and advantages", () 
       type.advantages.some(a => a.id === "lead" && a.leadShift === 1),
       `${id}: Lead advantage`
     );
+    // The round's length is read to the GC as written: it names a table by its number, never by its data key.
+    for (const key of Object.values(CONFLICT_TYPES).flatMap(other => Object.keys(other.tables ?? {})))
+      assert.ok(!type.roundTime.includes(key), `${id}: round time shows the data key ${key}`);
+    assert.doesNotMatch(type.roundTime, /\b[a-z]+[A-Z][A-Za-z]*\b/, `${id}: round time shows an identifier`);
   }
   const chase = CONFLICT_TYPES.chase.strategies;
   assert.equal(chase.find(s => s.name === "Cut Off").modifier, -12);

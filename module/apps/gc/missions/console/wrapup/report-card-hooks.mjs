@@ -100,21 +100,27 @@ function drawButton(button, actor, report) {
   return current && !settled && !waived && !waiting;
 }
 
+/** Only an agent's owners and the GCs are offered its button. */
+const settles = actor => !!actor && (game.user?.isGM === true || actor.isOwner === true);
+/** A button this user is not offered: out of sight, and not pressable by any other route either. */
+function withhold(button) {
+  button.hidden = true;
+  button.disabled = true;
+}
+
 /** The buttons on a rendered report card (the `renderChatMessageHTML` hook). */
-function renderReportCard(message, html) {
+export function renderReportCard(message, html) {
   const report = message.flags?.[SYSTEM]?.missionReport;
   if (!report) return;
   for (const button of html.querySelectorAll?.("[data-sc2-settle]") ?? []) {
-    const actor = game.actors?.get(button.dataset.sc2Settle);
-    // Only the agent's owners and the GCs see its button.
-    if (!actor || !(game.user?.isGM || actor.isOwner)) {
-      button.hidden = true;
-      continue;
-    }
-    drawButton(button, actor, report);
-    // Every button listens, so one drawn out of date can be pressed once the card is current again; a press
-    // checks the card first.
+    const agent = () => game.actors?.get(button.dataset.sc2Settle);
+    if (settles(agent())) drawButton(button, agent(), report);
+    else withhold(button);
+    // Every button listens, so one drawn out of date, or one for an agent this user comes to own later, can be
+    // pressed once it is offered; a press checks the owner and the card first.
     button.addEventListener("click", async () => {
+      const actor = agent();
+      if (!settles(actor)) return void withhold(button);
       if (!drawButton(button, actor, report)) return;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
@@ -190,10 +196,15 @@ function refreshReportCards() {
     const id = button.closest("[data-message-id]")?.dataset?.messageId,
       report = game.messages?.get(id)?.flags?.[SYSTEM]?.missionReport,
       actor = game.actors?.get(button.dataset.sc2Settle);
-    if (!report || button.hidden || button.getAttribute("aria-busy") === "true") continue;
-    // An agent deleted since the card was posted has nothing to settle: the button goes.
-    if (actor) drawButton(button, actor, report);
-    else button.hidden = true;
+    if (!report || button.getAttribute("aria-busy") === "true") continue;
+    // An agent deleted since the card was posted has nothing to settle, and one this user no longer owns is not
+    // theirs to settle: the button goes. One they have come to own is offered.
+    if (!settles(actor)) {
+      withhold(button);
+      continue;
+    }
+    button.hidden = false;
+    drawButton(button, actor, report);
   }
 }
 onSettleControls(refreshReportCards);
