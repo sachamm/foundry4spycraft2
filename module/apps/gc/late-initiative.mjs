@@ -284,7 +284,8 @@ export function installLateInitiative() {
       const handoff = {
         from: { round: combat.round, turn: combat.turn },
         nonce: foundry.utils.randomID(),
-        at: Date.now()
+        // The server's clock where the client has it, so a player's own clock being off does not age the hand-off.
+        at: game.time?.serverTime ?? Date.now()
       };
       own.update({ "flags.spycraft2.lateHandoff": handoff }).catch(() => null);
       // Whichever control pressed it (the tracker's own included) hears where the change went.
@@ -350,7 +351,8 @@ export async function takeLateHandoff(combatant) {
   const handoff = combatant?.flags?.spycraft2?.lateHandoff,
     combat = combatant?.parent;
   if (!handoff || !combat) return false;
-  const key = handoff.nonce ?? "";
+  // One taking for a turn, whichever hand-off asks: a second written for the same turn meanwhile moves nothing more.
+  const key = `${combat.id ?? ""}:${handoff.from?.round}:${handoff.from?.turn}`;
   if (takingHandoffs.has(key)) return false;
   takingHandoffs.add(key);
   try {
@@ -370,7 +372,7 @@ export async function takeLateHandoff(combatant) {
  * On the lead GC: take each hand-off still waiting on the turn it was made on. Only one made in the last two minutes
  * (by this clock or the player's, whichever reads it as recent): an older one is left for the player to press again.
  */
-export async function takeWaitingHandoffs({ game = globalThis.game, now = Date.now() } = {}) {
+export async function takeWaitingHandoffs({ game = globalThis.game, now = game?.time?.serverTime ?? Date.now() } = {}) {
   if (!isLeadGM(game)) return 0;
   let taken = 0;
   for (const combat of game.combats ?? []) {

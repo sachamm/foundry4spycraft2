@@ -115,6 +115,8 @@ async function sendLateStrategy(choice) {
   }
 }
 
+/** How near the end of the GC's wait a choice is sent as a late one. */
+const LATE_MARGIN_MS = 3000;
 /**
  * The player's side of the query: the same choice the GC would see, answered with the Strategy id or null.
  * `round` and `waitMs` let the choice outlive the GC who asked (sendLateStrategy).
@@ -136,7 +138,10 @@ export async function answerStrategyQuery(
     });
   try {
     const answer = await strategyPrompt(title, choices);
-    if (answer && (askerLeft || Date.now() - asked > (Number(waitMs) || STRATEGY_TIMEOUT_MS))) {
+    // The GC's wait began before this prompt opened, so a choice made in its last seconds counts as late too: sent
+    // twice it locks in once, where an answer to a GC who has stopped waiting would be dropped without a word.
+    const wait = (Number(waitMs) || STRATEGY_TIMEOUT_MS) - LATE_MARGIN_MS;
+    if (answer && (askerLeft || Date.now() - asked > wait)) {
       await sendLateStrategy({ id: conflictId, side, round, ...answer });
       return null;
     }
