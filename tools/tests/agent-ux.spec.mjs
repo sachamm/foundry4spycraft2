@@ -295,10 +295,7 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
         tip: "Fatigue penalties affect Strength and Dexterity."
       }
     ],
-    damageReduction: {
-      tip: "No damage reduction",
-      byAttack: { meleeWeapon: 0, unarmed: 0, hurledWeapon: 0, rangedWeapon: 0, other: 0 }
-    },
+    damageReduction: { tip: "No damage reduction", line: "Damage reduction (DR): 0", short: "DR 0" },
     nonLethalMeters: [
       {
         label: "Stress",
@@ -341,8 +338,8 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   );
   for (const value of await sidebar.locator(".sc2-meter-value").all())
     expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
-  // At the narrow Play width the rail's content is taller than the sheet: the part above the action dice scrolls by
-  // itself, and the dice block keeps its place in view without covering it.
+  // At the narrow Play width the part above the action dice is the only part that may scroll; the dice block keeps
+  // its place in view without covering it. The compact rail holds this state with no scrolling at all.
   await page
     .locator(".application")
     .first()
@@ -359,7 +356,7 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
       diceTop: dice.top
     };
   });
-  expect(narrow.scrolls).toBe(true);
+  expect(narrow.scrolls).toBe(false);
   expect(narrow.boost).toBeLessThanOrEqual(narrow.foot);
   expect(narrow.upperEnd).toBeLessThanOrEqual(narrow.diceTop + 1);
   // The three saves share one row there, and no caption is cut.
@@ -380,6 +377,149 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   expect(saves.cut).toBe(0);
   if (process.env.SC2_SHOT) await page.screenshot({ path: process.env.SC2_SHOT });
 });
+
+// The sheet opens for Play at 640×648 beside an open sidebar at 1280×720 (sheet-placement.mjs, agent-layout.mjs). The
+// upper rail must not scroll there in its usual state, with everything the rail can show at once (style guide 6.3,
+// player-experience.md 2.1): the setup chip, the one advancement cue and the way to an open roll.
+for (const theme of ["light", "dark"])
+  for (const cue of ["settle", "requested", "levelUp"])
+    test(`the compact Play rail does not scroll with its chips and the open-roll link (${cue}) in ${theme}`, async ({
+      page
+    }) => {
+      const context = {
+        editable: true,
+        editMode: false,
+        actor: { name: "Noor Al-Masri" },
+        system: {
+          codename: "Skylark",
+          level: 1,
+          xp: 1000,
+          vitality: { value: 11, max: 11 },
+          wounds: { value: 12, max: 12 },
+          speed: 30,
+          defense: { total: 13 },
+          initiative: { total: 5 },
+          actionDice: { die: 4, value: 3 }
+        },
+        talent: { id: "talent", name: "Graceful" },
+        specialty: { id: "specialty", name: "Grifter" },
+        xpNext: 3000,
+        setupGuide: { count: 1, next: { text: "Review a build choice", tab: "feats", order: 42 } },
+        warnings: ["One build warning"],
+        playLabels: { nextSetup: "Next setup step" },
+        damageReduction: {
+          tip: "Melee: DR 1",
+          line: "Damage reduction (DR): 1 melee, 1 unarmed, 1 hurled, 2 ranged, 2 other",
+          short: "DR 1 melee, 1 unarmed, 1 hurled, 2 ranged, 2 other"
+        },
+        flatFootedDefense: 10,
+        // In a fight on the map: the token finder over the portrait, and Boost Defense with its round-start cost.
+        hasSceneToken: true,
+        defenseBoost: { available: true, roundStart: true },
+        saves: ["fort", "ref", "will"].map(key => ({
+          key,
+          label: { fort: "Fortitude", ref: "Reflex", will: "Will" }[key],
+          total: 2
+        })),
+        actionDicePips: [true, true, true],
+        railDice: { separateCost: "1 die", separateTip: "Costs 1 action die.", openRoll: { messageId: "m1" } },
+        ...(cue === "levelUp"
+          ? { levelUpReady: true }
+          : {
+              pendingXP: {
+                journalId: "j",
+                periodKey: "p",
+                tip: "Settle XP for the mission.",
+                label: cue === "settle" ? "Settle XP" : "Requested — waiting for GC…",
+                disabled: cue !== "settle"
+              }
+            })
+      };
+      const rail = createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", context, {
+        root: context
+      });
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.setContent(
+        `<style>*{box-sizing:border-box}body{margin:0}.application{width:640px;height:648px;display:flex;flex-direction:column;container-type:inline-size}.window-header{height:38px;flex:0 0 38px}.window-content{flex:1;min-height:0;margin:0}button{font:inherit}${css}</style><body class="theme-${theme}"><div class="application spycraft2 sheet actor agent play-mode"><header class="window-header">Agent</header><form class="window-content">${rail}<nav class="sheet-tabs">Play</nav><section class="tab active">Actions</section></form></div></body>`
+      );
+      const sidebar = page.locator(".sheet-rail");
+      const fit = await sidebar.evaluate(el => {
+        const upper = el.querySelector(".rail-scroll"),
+          top = name => Math.round(el.querySelector(name).getBoundingClientRect().top);
+        return {
+          width: el.getBoundingClientRect().width,
+          upper: [upper.scrollHeight, upper.clientHeight],
+          sideways: el.scrollWidth - el.clientWidth,
+          foot: el.querySelector(".rail-block.action-dice").getBoundingClientRect().bottom,
+          end: el.getBoundingClientRect().bottom,
+          sameRow: top(".dice-line") - top(".rail-more > summary"),
+          footHeight: el.querySelector(".rail-block.action-dice").getBoundingClientRect().height,
+          moreClear:
+            el.querySelector(".rail-more > summary").getBoundingClientRect().left -
+            el.querySelector(".dice-line > :last-child").getBoundingClientRect().right,
+          headRow: Math.abs(top(".dice-head .sc2-caption") - top('[data-action="jumpToOpenRoll"]'))
+        };
+      });
+      if (process.env.SC2_SHOT) await page.screenshot({ path: `${process.env.SC2_SHOT}-${cue}-${theme}.png` });
+      expect(fit.width).toBe(192);
+      expect(fit.upper[0]).toBeLessThanOrEqual(fit.upper[1]);
+      expect(fit.sideways).toBeLessThanOrEqual(0);
+      expect(fit.foot).toBeLessThanOrEqual(fit.end);
+      // The link sits in the action dice heading and More ends the dice count's line, clear of the count: the foot
+      // stays three lines tall with Boost Defense showing its cost.
+      expect(Math.abs(fit.sameRow)).toBeLessThan(12);
+      expect(fit.moreClear).toBeGreaterThanOrEqual(0);
+      expect(fit.footHeight).toBeLessThanOrEqual(112);
+      expect(fit.headRow).toBeLessThan(12);
+      // The short labels are drawn; the controls keep their full names, and nothing interactive is under 28px.
+      const edit = page.getByRole("button", { name: "Edit character", exact: true }),
+        jump = page.getByRole("button", { name: "Jump to last open roll", exact: true });
+      for (const control of [edit, jump]) {
+        await expect(control).toBeVisible();
+        expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(28);
+      }
+      expect(await edit.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"Edit"');
+      expect(await jump.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"Open roll"');
+      await expect(sidebar.locator(".rail-defense-note .note-short")).toBeVisible();
+      // The level chip reads "Level 1", which leaves room for the XP beside it; its full name is still read out.
+      await expect(sidebar.locator(".summary .level .note-short")).toHaveText("Level 1");
+      await expect(sidebar.locator(".summary .level .note-full")).toHaveText("Career Level 1");
+      await expect(sidebar.locator(".setup-chip")).toBeVisible();
+      // More opens by keyboard under Boost Defense, across the rail, and stays inside the sheet.
+      const more = sidebar.locator(".rail-more > summary");
+      expect((await more.boundingBox()).height).toBeGreaterThanOrEqual(28);
+      await more.focus();
+      await page.keyboard.press("Enter");
+      const separate = page.getByRole("button", { name: /Roll a separate die|Spend/ });
+      await expect(separate).toBeVisible();
+      const opened = await sidebar.evaluate(el => ({
+        under:
+          el.querySelector('[data-action="spendActionDie"]').getBoundingClientRect().top -
+          el.querySelector('[data-action="boostDefense"]').getBoundingClientRect().bottom,
+        foot: el.querySelector(".rail-block.action-dice").getBoundingClientRect().bottom,
+        end: el.getBoundingClientRect().bottom,
+        sideways: el.scrollWidth - el.clientWidth
+      }));
+      expect(opened.under).toBeGreaterThanOrEqual(0);
+      expect(opened.foot).toBeLessThanOrEqual(opened.end);
+      expect(opened.sideways).toBeLessThanOrEqual(0);
+      if (process.env.SC2_SHOT) await page.screenshot({ path: `${process.env.SC2_SHOT}-${cue}-${theme}-more.png` });
+      await page.keyboard.press("Enter");
+      await expect(sidebar.locator(".setup-chip-warnings")).toBeHidden();
+      // At the wide rail everything is written out, and the link still shares the heading's line.
+      await page.locator(".application").evaluate(el => (el.style.width = "860px"));
+      expect(await jump.evaluate(el => getComputedStyle(el, "::after").content)).toBe("none");
+      expect(await edit.evaluate(el => getComputedStyle(el, "::after").content)).toBe("none");
+      await expect(sidebar.locator(".setup-chip-warnings")).toBeVisible();
+      await expect(sidebar.locator(".rail-defense-note .note-full")).toBeVisible();
+      await expect(sidebar.locator(".rail-defense-note .note-short")).toBeHidden();
+      await expect(sidebar.locator(".summary .level .note-short")).toBeHidden();
+      const headRow = await sidebar.evaluate(el => {
+        const top = name => Math.round(el.querySelector(name).getBoundingClientRect().top);
+        return Math.abs(top(".dice-head .sc2-caption") - top('[data-action="jumpToOpenRoll"]'));
+      });
+      expect(headRow).toBeLessThan(12);
+    });
 
 for (const theme of ["light", "dark"])
   test(`weapon Aim buttons identify their own cost and weapon by keyboard in ${theme}`, async ({ page }) => {

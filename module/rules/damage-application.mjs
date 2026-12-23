@@ -390,6 +390,7 @@ export function damageReductionBreakdown(system = {}, attackKind = "other", prof
   return { total, parts };
 }
 
+const ORDER = ["meleeWeapon", "unarmed", "hurledWeapon", "rangedWeapon", "other"];
 /** All five attack categories; the rail must not fall back to the pre-training armor columns. */
 export function damageReductionSummary(system = {}) {
   const labels = {
@@ -404,7 +405,17 @@ export function damageReductionSummary(system = {}) {
     label,
     ...damageReductionBreakdown(system, kind)
   }));
+  // The rail's one line: a single figure when every kind of attack meets the same DR, otherwise only the kinds that
+  // meet any. The tooltip keeps every kind with its parts.
+  const same = entries.every(entry => entry.total === entries[0].total),
+    met = entries.filter(entry => entry.total).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  const figures = same
+    ? String(entries[0].total)
+    : met.map(entry => `${entry.total} ${entry.label.toLowerCase()}`).join(", ");
   return {
+    line: loc`Damage reduction (DR): ${figures}`,
+    // The same figures under the abbreviation alone, for the narrow rail.
+    short: loc`DR ${figures}`,
     byAttack: Object.fromEntries(entries.map(entry => [entry.kind, entry.total])),
     tip: entries
       .map(

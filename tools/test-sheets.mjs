@@ -766,3 +766,51 @@ test("skill pin actions persist the selected skill and preserve other pins", asy
   await action.call(sheet, {}, target);
   assert.deepEqual(saved, ["notice"]);
 });
+
+// The rule-override review's place on the sheet (docs/design/player-experience.md §9), run rather than read: Done
+// and the chip each ask it once, and its "back" answer keeps or reopens Edit.
+test("Done and the override chip run the review, and Back keeps the sheet in Edit", async () => {
+  const { toggleEditMode, reviewOverrides, jumpToOpenRoll } = SpycraftAgentSheet.DEFAULT_OPTIONS.actions;
+  const sheet = (answer, state = {}) => ({
+    isEditable: true,
+    _editMode: true,
+    tabGroups: { primary: "skills" },
+    reviews: 0,
+    renders: 0,
+    async reviewRuleOverrides() {
+      this.reviews += 1;
+      return answer;
+    },
+    render() {
+      this.renders += 1;
+      return this;
+    },
+    ...state
+  });
+  // Done, with Back to Edit: still editing, on the same tab, drawn again.
+  const back = sheet("back");
+  await toggleEditMode.call(back);
+  assert.deepEqual([back.reviews, back._editMode, back.tabGroups.primary, back.renders], [1, true, "skills", 1]);
+  // Done, review passed: Play opens on its own tab.
+  const done = sheet("proceed");
+  await toggleEditMode.call(done);
+  assert.deepEqual([done.reviews, done._editMode, done.tabGroups.primary, done.renders], [1, false, "play", 1]);
+  // Entering Edit asks nothing.
+  const entering = sheet("back", { _editMode: false });
+  await toggleEditMode.call(entering);
+  assert.deepEqual([entering.reviews, entering._editMode], [0, true]);
+  // The chip from Play: the review runs, and Back opens Edit; any other answer leaves the mode alone.
+  const chipBack = sheet("back", { _editMode: false });
+  await reviewOverrides.call(chipBack);
+  assert.deepEqual([chipBack.reviews, chipBack._editMode, chipBack.renders], [1, true, 1]);
+  const chipDone = sheet("proceed", { _editMode: false });
+  await reviewOverrides.call(chipDone);
+  assert.deepEqual([chipDone.reviews, chipDone._editMode, chipDone.renders], [1, false, 1]);
+  // A sheet that cannot be edited does neither.
+  const locked = sheet("back", { isEditable: false });
+  await toggleEditMode.call(locked);
+  assert.equal(await reviewOverrides.call(locked), null);
+  assert.deepEqual([locked.reviews, locked._editMode, locked.renders], [0, true, 0]);
+  // The rail's open-roll link is an action of the same sheet.
+  assert.equal(typeof jumpToOpenRoll, "function");
+});

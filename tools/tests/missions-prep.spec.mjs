@@ -1200,7 +1200,8 @@ test("in the story scene being played, unticking a row that still counts asks be
   await openPrep(page, { records: { cl: record }, inPlay: "cl", storySceneId: "a" });
   await openEditor(page, "a");
   await expect(editor(page).locator(".gc-editor-live")).toHaveText("Being played: changes here also change At stake.");
-  await editor(page).locator('input[data-list="objectives"][data-key="o1"]').uncheck();
+  // A click, not uncheck(): the editor puts the tick back while it asks, and uncheck() fails when it sees that.
+  await editor(page).locator('input[data-list="objectives"][data-key="o1"]').click();
   const ask = editor(page).locator(".gc-editor-ask");
   await expect(ask.locator("span")).toHaveText(
     "Photograph the ledger still counts in this story scene. Also stop counting it here?"

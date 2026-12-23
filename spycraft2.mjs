@@ -10,6 +10,7 @@ import { installTokenMovement } from "./module/apps/token-movement.mjs";
 import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
+import { installOpenRollCue } from "./module/sheets/rail-dice.mjs";
 import { renderOpenSheet, readyRefreshActors } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
 import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
@@ -459,6 +460,7 @@ Hooks.once("init", () => {
   installTokenMovement();
   installNpcImport();
   installCheckRequests();
+  installOpenRollCue();
   installTargetNotices();
   installAnnouncements();
   CONFIG.Combatant.documentClass = shakenCombatantClass(CONFIG.Combatant.documentClass);

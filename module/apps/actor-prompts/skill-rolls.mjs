@@ -3,12 +3,12 @@
  * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
  */
 import { optionsMarkup, raw } from "../dialog-kit.mjs";
-import { systemDialog } from "../dialog-theme.mjs";
+import { rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
-import { rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
+import { addQuickRollCue, rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
 import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
 
@@ -19,6 +19,7 @@ registerActorPrompts({
   ) => {
     await loadRollDialogTemplate("skill");
     return systemDialog.input({
+      single: rollDialogKey("skill", actor, key, options),
       window: { title: skill.name },
       position: { width: 560 },
       rejectClose: false,
@@ -26,6 +27,7 @@ registerActorPrompts({
       ok: { label: loc`Roll check` },
       render: (event, dialog) => {
         if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
+        addQuickRollCue(dialog?.element ?? event?.target);
         // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
         const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
         enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen });
@@ -148,11 +150,13 @@ registerActorPrompts({
   "skill-rolls.rollKnowledge": async (actor, { esc, memoryKey }) => {
     await loadRollDialogTemplate("knowledge");
     return systemDialog.input({
+      single: rollDialogKey("knowledge", actor),
       window: { title: loc`Knowledge` },
       rejectClose: false,
       // The related skill and focus named last time come back, as a skill's check and focus do.
       render: (event, dialog) => {
         if (memoryKey) restoreChoices(memoryKey, dialog?.element ?? event?.target);
+        addQuickRollCue(dialog?.element ?? event?.target);
       },
       content: rollPipeline.dialog({ dialog: "knowledge", actor: actor, esc })
     });

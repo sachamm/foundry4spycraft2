@@ -770,6 +770,19 @@
   margin-top: -2px;
   margin-bottom: 12px;
 }
+/* What a roll dialog carried over from the last roll: the count is the summary, the choices and Reset fold under it. */
+.spycraft2 details.sc2-remembered > summary {
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+}
+.spycraft2 details.sc2-remembered > ul {
+  margin: 0 0 var(--sc2-space-1);
+  padding-left: var(--sc2-space-4);
+  font-size: var(--sc2-text-s);
+}
+.spycraft2 .sc2-quick-cue {
+  margin: var(--sc2-space-2) 0 0;
+}
 .spycraft2 .hint,
 .spycraft2 .carry,
 .spycraft2 .tag,
