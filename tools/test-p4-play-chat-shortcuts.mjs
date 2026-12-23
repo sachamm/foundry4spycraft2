@@ -570,6 +570,21 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
   assert.equal(second.flavor, "Spend action die");
   roller.update = update;
 
+  // Two of the agent's dice undone at once each return: the second reads the balance the first left.
+  const [third, fourth] = [card({ bonusPoolId: "", die: 6, count: 1 }), card({ bonusPoolId: "", die: 6, count: 1 })];
+  third.id = "die3";
+  fourth.id = "die4";
+  const slow = roller.update;
+  roller.update = async function (patch) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return slow.call(this, patch);
+  };
+  const start = roller.system.actionDice.value;
+  await Promise.all([voidActionDieRoll(third), voidActionDieRoll(fourth)]);
+  roller.update = slow;
+  assert.equal(roller.system.actionDice.value, start + 2);
+  assert.ok(third.flags.spycraft2.voided && fourth.flags.spycraft2.voided);
+
   // Someone else's card for this player's agent waits for the GC, and is refused with none connected.
   const theirs = card({ bonusPoolId: "", die: 6, count: 1 });
   theirs.isAuthor = false;

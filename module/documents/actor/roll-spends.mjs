@@ -1,5 +1,5 @@
 import { activeRollPayments, needsRollReview, pendingReviews } from "../../rules/action-die-payments.mjs";
-import { requireSettledPeriod, withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
+import { queueResources, requireSettledPeriod, withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
@@ -325,12 +325,18 @@ export async function voidActionDieRoll(message, { owner = null } = {}) {
   const refusal = actionDieVoidRefusal(message, asOwner ?? game.user);
   if (refusal) throw new Refusal(refusal);
   if (asOwner && !ownerVoidsHere(message)) throw new Refusal(waitsForGC());
-  return spendOnCard(message, async () => {
-    requireSettledPeriod();
+  const actor = fromUuidSync(message.flags.spycraft2.actorUuid);
+  // In the character's own queue, as every spend is: two undos at once (two of its cards, or a spend made
+  // meanwhile) each read the balance the one before left, and none overwrites another.
+  const inQueue = work => queueResources([actor], work, { messages: [message] });
+  return spendOnCard(message, () => inQueue(() => returnActionDie(message, actor, asOwner)));
+}
+
+async function returnActionDie(message, actor, asOwner) {
+  {
     const stale = actionDieVoidRefusal(message, asOwner ?? game.user);
     if (stale) throw new Refusal(stale);
-    const actor = fromUuidSync(message.flags.spycraft2.actorUuid),
-      before = actor.system.actionDice?.value ?? 0,
+    const before = actor.system.actionDice?.value ?? 0,
       flavor = message.flavor ?? "";
     const refund = actionDicePaymentRefund(actor.actionDiceFundingSystem ?? actor.system, {
       count: 1,
@@ -355,7 +361,7 @@ export async function voidActionDieRoll(message, { owner = null } = {}) {
         after: actor.system.actionDice?.value ?? before + 1
       });
     return true;
-  });
+  }
 }
 
 export function reconcileRoll(message) {
