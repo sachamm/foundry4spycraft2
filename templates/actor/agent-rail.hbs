@@ -5,7 +5,7 @@
   <div class="rail-scroll">
   <div class="rail-id">
     <img class="portrait" src="{{actor.img}}" data-edit="img" data-action="editImage" alt="{{actor.name}}" />
-    {{#if editable}}<button type="button" class="mode-toggle" data-sc2-display="both" data-action="toggleEditMode" aria-pressed="{{editMode}}" data-tooltip="{{#if editMode}}{{localize 'SPYCRAFT.Rail.DoneHint'}}{{else}}{{localize 'SPYCRAFT.Rail.EditHint'}}{{/if}}">{{#if editMode}}{{localize "SPYCRAFT.Rail.Done"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentHeader.EditCharacter"}}{{/if}}</button>{{/if}}
+    {{#if editable}}<button type="button" class="mode-toggle" data-sc2-display="both" data-action="toggleEditMode" aria-pressed="{{editMode}}"{{#unless editMode}} aria-label="{{localize 'SPYCRAFT.Template.ActorAgentHeader.EditCharacter'}}" data-short="{{localize 'SPYCRAFT.Rail.EditShort'}}"{{/unless}} data-tooltip="{{#if editMode}}{{localize 'SPYCRAFT.Rail.DoneHint'}}{{else}}{{localize 'SPYCRAFT.Rail.EditHint'}}{{/if}}">{{#if editMode}}{{localize "SPYCRAFT.Rail.Done"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentHeader.EditCharacter"}}{{/if}}</button>{{/if}}
     {{#if editMode}}<input class="name" name="name" type="text" value="{{actor.name}}" placeholder="{{localize 'Name'}}" aria-label="{{localize 'Name'}}" />
     <input
       class="codename"
@@ -82,14 +82,25 @@
       class="rail-defense-note"
       tabindex="0"
       {{sc2tip tips.flatFootedDefense}}>{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
-      <p class="rail-defense-note" tabindex="0" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
+      <p class="rail-defense-note" tabindex="0" data-tooltip="{{damageReduction.tip}}"><span class="note-full">{{damageReduction.line}}</span><span class="note-short" aria-hidden="true">{{damageReduction.short}}</span></p>
     {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption"{{#if (sc2eq key "fort")}} data-short="{{localize 'SPYCRAFT.Rail.FortitudeShort'}}"{{/if}}>{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
   </div>
 
   {{#unless @root.editMode}}{{> "systems/spycraft2/templates/actor/agent-rail-tail.hbs"}}{{/unless}}
   </div>
   <div class="rail-block action-dice" data-sc2-display="both">
-    <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.ActionDice.What'}}">{{localize "SPYCRAFT.ActionDice.Label"}} <i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span class="die" {{sc2tip tips.actionDice}}>d{{system.actionDice.die}}{{#if system.actionDice.bonus}}{{sc2signed system.actionDice.bonus}}{{/if}}</span></span>
+    {{!-- The heading, and beside it the way to a roll that can still take an action die: its card is one press away,
+         where the spend is made. At the compact width the link shows its short form and keeps its full name. --}}
+    <div class="dice-head">
+      <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.ActionDice.What'}}">{{localize "SPYCRAFT.ActionDice.Label"}} <i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span class="die" {{sc2tip tips.actionDice}}>d{{system.actionDice.die}}{{#if system.actionDice.bonus}}{{sc2signed system.actionDice.bonus}}{{/if}}</span></span>
+      {{#if railDice.openRoll}}<button type="button"
+        class="sc2-text-action rail-open-roll"
+        data-action="jumpToOpenRoll"
+        data-message-id="{{railDice.openRoll.messageId}}"
+        aria-label="{{localize 'SPYCRAFT.Rail.JumpToOpenRoll'}}"
+        data-short="{{localize 'SPYCRAFT.Rail.JumpToOpenRollShort'}}"
+        data-tooltip="{{localize 'SPYCRAFT.Rail.JumpToOpenRollHint'}}">{{localize "SPYCRAFT.Rail.JumpToOpenRoll"}}</button>{{/if}}
+    </div>
     <div class="dice-line">
       <b class="sc2-value play-only">{{system.actionDice.value}}</b>
       {{#if @root.editMode}}<input class="edit-only" type="number" name="system.actionDice.value" aria-label="{{localize 'SPYCRAFT.ActionDice.Label'}}" value="{{system.actionDice.value}}" />{{/if}}
@@ -116,7 +127,8 @@
           class="sc2-action"
           data-sc2-display="both"
           data-action="spendActionDie"
-          data-tooltip="{{localize 'SPYCRAFT.ActionDice.Spend'}}">{{localize "SPYCRAFT.Template.ActorAgentHeader.Spend"}}</button>
+          data-sc2-cost="{{railDice.separateCost}}"
+          data-tooltip="{{railDice.separateTip}}">{{localize "SPYCRAFT.Template.ActorAgentHeader.Spend"}}</button>
         <button type="button"
           class="sc2-action"
           data-sc2-display="both"
@@ -127,6 +139,7 @@
           data-sc2-display="both"
           data-action="refreshAction"
           data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentHeader.BeginOrCompleteAFullRound'}}">{{localize "SPYCRAFT.Template.ActorAgentHeader.Refresh"}}</button>
+        <p class="hint rail-more-cue">{{localize "SPYCRAFT.Rail.SeparateDieCue"}}</p>
       </details>
     </div>
   </div>

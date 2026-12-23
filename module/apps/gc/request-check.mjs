@@ -6,7 +6,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
  * skill roll. The DC stays with the GC: the card asks for the roll and the GC reads the totals.
  */
 import { refuse } from "../../error-notices.mjs";
-import { systemDialog } from "../dialog-theme.mjs";
+import { raiseOpenDialog, rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
 import { teamActors } from "./state.mjs";
@@ -209,8 +209,11 @@ export function requestStatus(
 /** The line that replaces an agent's roll button once that agent has rolled. */
 export const rolledLine = name => loc`✓ Rolled by ${name} — GC reads the result against the DC`;
 
-/** Rolls opened from a request and not yet posted or closed, so a second press does not open a second dialog. */
-const answering = new Set();
+/**
+ * Rolls opened from a request and not yet posted or closed, each with the key of its dialog: a second press brings
+ * that dialog to the front instead of opening another.
+ */
+const answering = new Map();
 
 /** Open the requested roll for one agent. Shift (or the player's swapped setting) rolls it straight away. */
 export async function answerCheckRequest(message, actor, event = null) {
@@ -229,20 +232,23 @@ export async function answerCheckRequest(message, actor, event = null) {
   // One answer at a time: for each agent, and for a team check for the whole team, since it has a single roll.
   const key = `${request.id ?? message.id}:${request.team ? "team" : actor.uuid}`;
   if (answering.has(key)) {
-    ui.notifications.info(
-      request.team
-        ? loc`The team's roll for this check is already open.`
-        : loc`The roll for this check is already open for ${characterName(actor)}.`
-    );
+    // The open dialog comes forward. With none to show (the roll is on its way to the chat), a line says so.
+    if (!raiseOpenDialog(answering.get(key)))
+      ui.notifications.info(
+        request.team
+          ? loc`The team's roll for this check is already open.`
+          : loc`The roll for this check is already open for ${characterName(actor)}.`
+      );
     return null;
   }
-  answering.add(key);
+  const options = {
+    ...(skipDialog(event) ? { quick: true } : {}),
+    // Asked again once the dialog is answered: a tied teammate may have made the team's one roll meanwhile.
+    ...(request.id ? { checkRequestId: request.id, checkRequestRefusal: refusal } : {})
+  };
+  answering.set(key, options.quick ? "" : rollDialogKey("skill", actor, request.skill, options));
   try {
-    return await actor.rollSkill(request.skill, null, {
-      ...(skipDialog(event) ? { quick: true } : {}),
-      // Asked again once the dialog is answered: a tied teammate may have made the team's one roll meanwhile.
-      ...(request.id ? { checkRequestId: request.id, checkRequestRefusal: refusal } : {})
-    });
+    return await actor.rollSkill(request.skill, null, options);
   } finally {
     answering.delete(key);
   }
@@ -328,13 +334,12 @@ export function renderCheckRequest(message, html) {
     } else if (!gm) button.className = "sc2-action";
     button.addEventListener("click", async event => {
       event.preventDefault();
-      button.disabled = true;
+      // The button stays live while its roll is open: a second press brings that dialog back to the front, and
+      // answerCheckRequest lets only one answer through.
       try {
         await answerCheckRequest(message, actor, event);
       } catch (error) {
         refuse(error.message);
-      } finally {
-        button.disabled = false;
       }
     });
     holder.append(button);

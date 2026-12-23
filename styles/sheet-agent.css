@@ -226,6 +226,31 @@
   font-size: var(--sc2-text-s);
   color: var(--sc2-ink-muted);
 }
+/* The action dice heading, with the way to the roll that can still take a die at its far end: a text button at
+   the compact height, so it adds no line to the rail's foot. */
+.spycraft2.sheet.agent .action-dice .dice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--sc2-space-2);
+  min-width: 0;
+}
+.spycraft2.sheet.agent .action-dice .rail-open-roll {
+  min-height: var(--sc2-control-compact);
+  font-size: var(--sc2-text-s);
+  white-space: nowrap;
+  text-decoration: underline;
+  color: var(--sc2-action);
+}
+/* The DR note's short form belongs to the compact rail. */
+.spycraft2.sheet.agent .rail-defense-note .note-short {
+  display: none;
+}
+.spycraft2.sheet.agent .res-actions .rail-more-cue {
+  flex: 1 1 100%;
+  margin: 0;
+}
 .spycraft2.sheet.agent .action-dice .dice-line .sc2-value {
   font: 700 var(--sc2-value-size, 20px) / 1 var(--sc2-num);
 }
@@ -559,6 +584,8 @@
   .spycraft2.sheet.agent.play-mode .window-content {
     display: grid;
     grid-template-columns: 192px minmax(0, 1fr);
+    /* The tighter edge gives the rail and the tab eight more pixels each way. */
+    padding: var(--sc2-space-2);
     overflow: hidden;
   }
   .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
@@ -578,8 +605,9 @@
     gap: 2px;
   }
   .spycraft2.sheet.agent.play-mode .rail-fields .sc2-field {
-    padding: 4px 2px;
+    gap: 0;
     min-width: 0;
+    padding: 1px 2px;
   }
   /* The notes follow the saves here, so the figures that get rolled are the last thing to leave the view. */
   .spycraft2.sheet.agent.play-mode .rail-fields .rail-defense-note {
@@ -603,12 +631,84 @@
   .spycraft2.sheet.agent.play-mode .sc2-nonlethal {
     grid-template-columns: minmax(0, 1fr);
   }
-  .spycraft2.sheet.agent.play-mode .rail-id {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
   .spycraft2.sheet.agent.play-mode .rail-id .portrait {
-    width: 56px;
-    height: 56px;
+    width: 44px;
+    height: 44px;
+  }
+  /* The rail keeps to the sheet's height here (style guide 6.3): the name sits beside the portrait, and the code
+     name and Edit share the line under it. */
+  .spycraft2.sheet.agent.play-mode .rail-id {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .agent-name {
+    flex: 0 0 calc(100% - 44px - var(--sc2-space-2));
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .summary {
+    flex: 0 0 100%;
+    order: 3;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .agent-codename {
+    order: 1;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .mode-toggle {
+    order: 2;
+  }
+  /* Edit shows its short label; the button's name stays "Edit character". */
+  .spycraft2.sheet.agent.play-mode .rail-id .mode-toggle[data-short] {
+    min-height: var(--sc2-control-compact);
+    padding-block: 0;
+    font-size: 0;
+    white-space: nowrap;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .mode-toggle[data-short] > i {
+    font-size: var(--sc2-text-m);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .mode-toggle[data-short]::after {
+    content: attr(data-short);
+    font-size: var(--sc2-text-m);
+  }
+  /* The chip says how many setup steps are left; the warnings are counted where it leads, in Edit. */
+  .spycraft2.sheet.agent.play-mode .sheet-rail .setup-chip-warnings {
+    display: none;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-value {
+    line-height: 1;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-block.action-dice {
+    gap: var(--sc2-space-1);
+  }
+  .spycraft2.sheet.agent.play-mode .action-dice .rail-open-roll[data-short] {
+    font-size: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .action-dice .rail-open-roll[data-short]::after {
+    content: attr(data-short);
+    font-size: var(--sc2-text-s);
+    text-decoration: underline;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-defense-note {
+    position: relative;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-defense-note .note-short {
+    display: inline;
+  }
+  /* Read out in full; drawn in its short form. */
+  .spycraft2.sheet.agent.play-mode .rail-defense-note .note-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .level-up {
+    min-height: var(--sc2-control-compact);
+    margin-top: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .action-dice .dice-line > button {
+    min-height: var(--sc2-control-compact);
+    height: var(--sc2-control-compact);
   }
 }
 .spycraft2.sheet.agent .sc2-weapon .name {

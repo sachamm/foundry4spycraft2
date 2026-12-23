@@ -19,6 +19,8 @@
   {{sc2slot 40 90}}
   <label>{{localize "SPYCRAFT.RollDialog.Knowledge.Focus"}} <input name="focus" /></label>
   <label>{{localize "SPYCRAFT.RollDialog.Knowledge.Modifier"}} <input type="number" name="modifier" value="0" /></label>
+  {{!-- Taking 10 or 20 and an active check need Photographic Memory: without the feat the check is a plain roll. --}}
+  {{#if own.photographicMemory}}
   <label>{{localize "SPYCRAFT.RollDialog.Knowledge.Method"}} <select name="method">
     <option value="roll">{{localize "SPYCRAFT.RollDialog.Knowledge.Roll"}}</option>
     <option value="take10">{{localize "SPYCRAFT.RollDialog.Knowledge.Take10"}}</option>
@@ -26,20 +28,35 @@
   </select></label>
   <label><input type="checkbox" name="active" /> {{localize "SPYCRAFT.RollDialog.Knowledge.Active"}}</label>
   <label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Knowledge.SafeToTake"}}</label>
-  <label><input type="checkbox" name="breakthrough" /> {{localize "SPYCRAFT.RollDialog.Knowledge.Breakthrough"}}</label>
-  <label>{{localize "SPYCRAFT.RollDialog.Knowledge.KeyAttribute"}} <select name="breakthroughAbility">
-    <option value="">{{localize "SPYCRAFT.RollDialog.Knowledge.KeyDefault"}}</option>
-    {{#each abilities}}<option value="{{key}}">{{label}}</option>{{/each}}
-  </select></label>
-  <label>{{localize "SPYCRAFT.RollDialog.Knowledge.BrightIdeaSource"}} <select name="brightIdeaSource">
-    <option value="">{{localize "SPYCRAFT.RollDialog.Knowledge.AutomaticSource"}}</option>
-    {{#each brightIdeaSources}}<option value="{{id}}">{{localize "SPYCRAFT.RollDialog.Knowledge.SourceRemaining" name=name remaining=remaining}}</option>{{/each}}
-  </select></label>
-  <label><input type="checkbox" name="brightIdea" /> {{localize "SPYCRAFT.RollDialog.Knowledge.BrightIdea"}}</label>
-  <label><input type="checkbox" name="tenSecondSolution" /> {{localize "SPYCRAFT.RollDialog.Knowledge.TenSecond"}}</label>
-  <label><input type="checkbox" name="standaloneCheckConfirmed" data-sc2-required="tenSecondSolution=on" /> {{localize "SPYCRAFT.RollDialog.Knowledge.Standalone"}}</label>
-  <label><input type="checkbox" name="cunningPlan" /> {{localize "SPYCRAFT.RollDialog.Knowledge.CunningPlan"}}</label>
-  <p>{{localize "SPYCRAFT.RollDialog.Knowledge.PassiveNote"}}</p>
+  {{/if}}
+  {{!-- Only the class abilities this character has, in one closed group. --}}
+  {{#if classAbilities}}
+  <details>
+    <summary>{{localize "SPYCRAFT.RollDialog.Knowledge.ClassAbilities"}}</summary>
+    {{#if own.breakthrough}}
+    <label><input type="checkbox" name="breakthrough" /> {{localize "SPYCRAFT.RollDialog.Knowledge.Breakthrough"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Knowledge.KeyAttribute"}} <select name="breakthroughAbility">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Knowledge.KeyDefault"}}</option>
+      {{#each abilities}}<option value="{{key}}">{{label}}</option>{{/each}}
+    </select></label>
+    {{/if}}
+    {{#if own.brightIdea}}
+    <label>{{localize "SPYCRAFT.RollDialog.Knowledge.BrightIdeaSource"}} <select name="brightIdeaSource">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Knowledge.AutomaticSource"}}</option>
+      {{#each brightIdeaSources}}<option value="{{id}}">{{localize "SPYCRAFT.RollDialog.Knowledge.SourceRemaining" name=name remaining=remaining}}</option>{{/each}}
+    </select></label>
+    <label><input type="checkbox" name="brightIdea" /> {{localize "SPYCRAFT.RollDialog.Knowledge.BrightIdea"}}</label>
+    {{/if}}
+    {{#if own.tenSecondSolution}}
+    <label><input type="checkbox" name="tenSecondSolution" /> {{localize "SPYCRAFT.RollDialog.Knowledge.TenSecond"}}</label>
+    <label><input type="checkbox" name="standaloneCheckConfirmed" data-sc2-required="tenSecondSolution=on" /> {{localize "SPYCRAFT.RollDialog.Knowledge.Standalone"}}</label>
+    {{/if}}
+    {{#if own.cunningPlan}}
+    <label><input type="checkbox" name="cunningPlan" /> {{localize "SPYCRAFT.RollDialog.Knowledge.CunningPlan"}}</label>
+    {{/if}}
+    <p>{{localize "SPYCRAFT.RollDialog.Knowledge.PassiveNote"}}</p>
+  </details>
+  {{/if}}
 </div>
 {{!-- Pieces placed after the form (All or Nothing, 95) stay outside the options wrapper, as before. --}}
 {{sc2slot 90}}

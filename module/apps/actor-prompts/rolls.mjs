@@ -2,7 +2,7 @@
  * Dialogs the rolls actor methods open when called without input. They live in the app layer and register
  * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
  */
-import { systemDialog } from "../dialog-theme.mjs";
+import { rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
@@ -17,6 +17,7 @@ registerActorPrompts({
     }),
   "rolls.rollAbility": (actor, { key }) =>
     systemDialog.input({
+      single: rollDialogKey("ability", actor, key),
       window: { title: game.i18n.localize(CONFIG.SPYCRAFT.abilities[key]) },
       rejectClose: false,
       ok: { label: loc`Roll the check` },
@@ -25,6 +26,7 @@ registerActorPrompts({
   "rolls.rollSave": async (actor, { key, feats, stillStandingContent, options }) => {
     await loadRollDialogTemplate("save");
     return systemDialog.input({
+      single: rollDialogKey("save", actor, key, options),
       window: { title: game.i18n.localize(CONFIG.SPYCRAFT.saves[key].label) },
       rejectClose: false,
       content: rollPipeline.dialog({ dialog: "save", actor: actor, feats, key, stillStandingContent, options })

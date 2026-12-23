@@ -85,10 +85,13 @@ test("the Knowledge dialog lists skills, Bright Idea sources and its fields, wit
   globalThis.CONFIG = { SPYCRAFT: { skills: { science: { name: "Science <x>" }, sneak: { name: "Sneak" } } } };
   try {
     const actor = {
-      system: { activeFeatNames: ["Card Shark"] },
+      system: { activeFeatNames: ["Card Shark", "Photographic Memory"] },
       limitedUseStatus: [
         { id: "a1", name: "Bright Idea", remaining: 2, workflow: "brightIdea" },
-        { id: "b1", name: "Other", remaining: 1, workflow: "other" }
+        { id: "b1", name: "Other", remaining: 1, workflow: "other" },
+        { id: "c1", name: "Breakthrough", remaining: 1, workflow: "breakthrough" },
+        { id: "d1", name: "Cunning Plan", remaining: 1, workflow: "cunningPlan" },
+        { id: "e1", name: "10-Second Solution", remaining: 1, workflow: "tenSecondSolution" }
       ]
     };
     const html = rollPipeline.dialog({ dialog: "knowledge", actor, esc: String });
@@ -104,6 +107,34 @@ test("the Knowledge dialog lists skills, Bright Idea sources and its fields, wit
       esc: String
     });
     assert.ok(!names(plain).includes("gamblingKnowledge"));
+    // A character without the feat or the class abilities is asked only what any Knowledge check needs.
+    assert.deepEqual(
+      names(plain).filter(name => name !== "allOrNothing"),
+      ["topic", "underwater", "skill", "focus", "modifier"]
+    );
+    assert.doesNotMatch(plain, /<details/);
+    // Each ability shows by itself: Bright Idea alone brings its two fields and nothing of the others.
+    const bright = rollPipeline.dialog({
+      dialog: "knowledge",
+      actor: {
+        system: {},
+        limitedUseStatus: [{ id: "a1", name: "Bright Idea", remaining: 1, workflow: "brightIdea" }]
+      },
+      esc: String
+    });
+    assert.deepEqual(
+      names(bright).filter(name => name !== "allOrNothing"),
+      ["topic", "underwater", "skill", "focus", "modifier", "brightIdeaSource", "brightIdea"]
+    );
+    assert.match(bright, /<details>\s*<summary>Class abilities<\/summary>/);
+    // The abilities the first character has sit in that one closed group; the feat's fields stay above it.
+    const group = html.slice(html.indexOf("<details>"), html.indexOf("</details>"));
+    for (const name of ["breakthrough", "brightIdea", "tenSecondSolution", "standaloneCheckConfirmed", "cunningPlan"])
+      assert.ok(names(group).includes(name), name);
+    for (const name of ["method", "active", "safeToTake"]) {
+      assert.ok(names(html).includes(name), name);
+      assert.ok(!names(group).includes(name), name);
+    }
   } finally {
     globalThis.CONFIG = prior;
   }

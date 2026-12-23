@@ -16,6 +16,7 @@ import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { actorExceptionLog, deltaScopedFlags } from "../exceptions.mjs";
 import { advancementCues, downtimeSummary, levelUp, resumeAdvancement, settlePendingXP } from "./advancement-cues.mjs";
+import { jumpToRoll, railDiceCues } from "./rail-dice.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
 import {
   confirmPlayEdit,
@@ -1647,6 +1648,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.actor.update({ "system.actionDice.value": value });
       },
       spendActionDie: SpycraftAgentSheet.#onSpendActionDie,
+      jumpToOpenRoll: (_event, target) => jumpToRoll(target.dataset.messageId),
       addLevel: SpycraftAgentSheet.#onAddLevel,
       addLevelInClass: SpycraftAgentSheet.#onAddLevelInClass,
       removeLevel: SpycraftAgentSheet.#onRemoveLevel,
@@ -2853,6 +2855,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       messageId,
       line: loc`${attacker} is attacking you.`
     }));
+    // The rail's action-dice cues: what a die rolled by itself costs, and the roll that can still take one (§6.2).
+    context.railDice = railDiceCues(actor);
     // So does a check the GC asked this agent for, until it is rolled (docs/design/player-experience.md §6.3).
     context.waitingCheckRequests = waitingCheckRequests(actor).map(({ messageId, skillName, label }) => ({
       messageId,

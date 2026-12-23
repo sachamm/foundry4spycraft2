@@ -64,6 +64,23 @@ export function quickAssumptions(entered = {}, { targetName = "", reused = 0 } =
 }
 export const forgetChoices = key => memory.delete(key);
 
+/** A field's caption: its label's own words, without the control's text or a select's options. */
+function fieldName(field) {
+  const label =
+    field.closest("label") ?? field.ownerDocument?.querySelector?.(`label[for="${CSS.escape(field.id || "\u0000")}"]`);
+  if (!label) return field.getAttribute("aria-label") || field.name;
+  const copy = label.cloneNode(true);
+  for (const control of copy.querySelectorAll("select, input, textarea, button")) control.remove();
+  return copy.textContent.replace(/\s+/g, " ").trim() || field.getAttribute("aria-label") || field.name;
+}
+/** A field's value as the dialog shows it. */
+function fieldValue(field) {
+  if (field.type === "checkbox") return field.checked ? loc`on` : loc`off`;
+  if (field.tagName === "SELECT")
+    return field.selectedOptions?.[0]?.textContent.replace(/\s+/g, " ").trim() ?? field.value;
+  return field.value;
+}
+
 /**
  * Put remembered values back into an open dialog. Values that differ from the dialog's defaults are counted and a
  * note offers to clear them. Returns the number carried over.
@@ -89,10 +106,21 @@ export function restoreChoices(key, root) {
     field.dispatchEvent(new Event("change", { bubbles: true }));
   }
   if (!changed.length) return 0;
+  // A choice put back inside a folded group opens the group: nothing carried over rolls unseen.
+  for (const [field] of changed)
+    for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
   const holder = form.querySelector(".spycraft2-roll-options") ?? form;
-  const note = document.createElement("p");
-  note.className = "hint sc2-remembered";
-  note.textContent = loc`${changed.length} ${countNoun(changed.length, loc`choice`, loc`choices`)} carried over from your last roll. `;
+  // The count is the summary; which choices they are, and Reset, wait folded under it (player-experience.md 6.1).
+  const note = document.createElement("details");
+  note.className = "sc2-remembered";
+  const summary = document.createElement("summary");
+  summary.textContent = loc`${changed.length} ${countNoun(changed.length, loc`choice`, loc`choices`)} carried over from your last roll`;
+  const list = document.createElement("ul");
+  for (const [field] of changed) {
+    const row = document.createElement("li");
+    row.textContent = loc`${fieldName(field)}: ${fieldValue(field)}`;
+    list.append(row);
+  }
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "sc2-quiet-action";
@@ -104,9 +132,11 @@ export function restoreChoices(key, root) {
       field.dispatchEvent(new Event("change", { bubbles: true }));
     }
     memory.delete(key);
+    // The fold goes with the button that had the keyboard: the dialog's first field takes it.
     note.remove();
+    form.querySelector("select, input:not([type='hidden']), textarea, button")?.focus?.();
   });
-  note.append(reset);
+  note.append(summary, list, reset);
   holder.prepend(note);
   return changed.length;
 }
@@ -125,6 +155,24 @@ export function registerFastPathSetting() {
     type: Boolean,
     default: false
   });
+}
+
+/**
+ * One quiet line at the foot of a roll dialog that says how to roll without it next time, in the words of the
+ * player's own setting. Added once per dialog.
+ */
+export function addQuickRollCue(root) {
+  const form = root?.querySelector?.("form") ?? root,
+    holder = form?.querySelector?.(".spycraft2-roll-options");
+  if (!holder || holder.querySelector(".sc2-quick-cue")) return null;
+  const cue = document.createElement("p");
+  cue.className = "hint sc2-quick-cue";
+  cue.textContent =
+    readSetting("skipRollDialogs", false) === true
+      ? loc`A click rolls with your last choices; Shift-click opened this dialog.`
+      : loc`Shift-click rolls with your last choices and skips this dialog.`;
+  holder.append(cue);
+  return cue;
 }
 
 /** Whether this click should roll straight away. */

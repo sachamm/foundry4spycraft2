@@ -3,14 +3,14 @@
  * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
  */
 import { optionsMarkup, raw } from "../dialog-kit.mjs";
-import { systemDialog } from "../dialog-theme.mjs";
+import { rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
 import { characterName, numberedName } from "../../rules/token-numbers.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
-import { restoreChoices, choiceKey } from "../remembered-choices.mjs";
+import { addQuickRollCue, restoreChoices, choiceKey } from "../remembered-choices.mjs";
 import { measureInto } from "../map.mjs";
 import { cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
@@ -52,6 +52,7 @@ registerActorPrompts({
       ...(Number(item?.system?.range) > 0 ? [loadRollDialogTemplate("rangedAttack")] : [])
     ]);
     return systemDialog.input({
+      single: rollDialogKey("attack", actor, item.id, options),
       // The dialog names the attack it rolls, in its title and on its main button.
       window: { title: loc`${numberedName(characterName(actor), actor)}: ${item.name} attack` },
       position: { width: 560 },
@@ -59,6 +60,7 @@ registerActorPrompts({
       ok: { label: loc`Roll ${item.name} attack` },
       render: (event, dialog) => {
         restoreChoices(choiceKey("attack", actor, item.id), dialog?.element ?? event?.target);
+        addQuickRollCue(dialog?.element ?? event?.target);
         measureInto(actor, {
           melee: !cqbRangedWeapon(item.system),
           reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)

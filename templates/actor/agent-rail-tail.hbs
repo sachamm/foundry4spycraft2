@@ -5,7 +5,7 @@
 {{#if setupGuide.next}}{{#if editable}}<button type="button"
   class="sc2-chip setup-chip play-only"
   data-action="toggleEditMode"
-  data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}{{#if warnings.length}} · {{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}{{/if}}</button>{{/if}}{{/if}}
+  data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}{{#if warnings.length}}<span class="setup-chip-warnings"> · {{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}</span>{{/if}}</button>{{/if}}{{/if}}
 {{#if setupGuide.next}}
 {{#if @root.editMode}}<details class="todo edit-only" data-key="todo" {{#if open.todo}}open{{/if}}>
   <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i> {{setupChecklistLabel}}</summary>

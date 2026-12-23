@@ -194,6 +194,23 @@ test("the rail and damage application use the same trained DR with named parts t
   assert.deepEqual(summary.byAttack, system.armorDRByAttack);
   assert.match(summary.tip, /Superior Cover: 2/);
   assert.match(summary.tip, /Not the Face: 1/);
+  // The rail's line names only what differs: every kind that meets DR, or one figure when they all meet the same.
+  assert.equal(summary.line, "Damage reduction (DR): 12 melee, 10 unarmed, 10 hurled, 7 ranged, 6 other");
+  assert.equal(summary.short, "DR 12 melee, 10 unarmed, 10 hurled, 7 ranged, 6 other");
+  assert.equal(damageReductionSummary({}).line, "Damage reduction (DR): 0");
+  assert.equal(damageReductionSummary({}).short, "DR 0");
+  assert.equal(
+    damageReductionSummary({
+      armorDRByAttack: { unarmed: 1, meleeWeapon: 1, hurledWeapon: 1, rangedWeapon: 0, other: 0 }
+    }).line,
+    "Damage reduction (DR): 1 melee, 1 unarmed, 1 hurled"
+  );
+  assert.equal(
+    damageReductionSummary({
+      armorDRByAttack: { unarmed: 2, meleeWeapon: 2, hurledWeapon: 2, rangedWeapon: 2, other: 2 }
+    }).line,
+    "Damage reduction (DR): 2"
+  );
   for (const kind of Object.keys(summary.byAttack)) {
     const breakdown = damageReductionBreakdown(system, kind);
     assert.equal(breakdown.total, drForAttack(system, kind));
