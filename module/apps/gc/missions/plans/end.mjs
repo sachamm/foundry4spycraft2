@@ -194,6 +194,20 @@ export function figuresDiffer(record, actorId, reward) {
   return { then, now, shown: { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null } };
 }
 
+/**
+ * What settling an agent again at the mission's figures now would change, in XP (new less old): the base and award
+ * XP times the multiplier, as the agent's kept settlement recorded them. Bonuses added after the multiplier are the
+ * GC's to enter again in the prompt, so they are left as they were. null when the kept record cannot say.
+ */
+export function resettleDelta(reward, now) {
+  const whole = value => Number.isSafeInteger(value) && value >= 0;
+  if (!reward || !now || !whole(reward.coreXP) || !whole(reward.level) || !whole(now.baseXP)) return null;
+  const awards = whole(reward.awardBaseBonus) ? reward.awardBaseBonus : 0,
+    threatLevel = whole(now.threatLevel) && now.threatLevel >= 1 ? now.threatLevel : reward.level,
+    core = (now.baseXP + awards) * Math.min(reward.level, threatLevel);
+  return Number.isSafeInteger(core) ? core - reward.coreXP : null;
+}
+
 /** Scripted dramatic story scenes that did not run dramatic, with the choice End records for each. */
 function dramaticRows(record, choices) {
   return storyScenesOf(record)

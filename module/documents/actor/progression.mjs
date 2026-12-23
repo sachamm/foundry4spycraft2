@@ -13,11 +13,12 @@ import { loc } from "../../i18n.mjs";
 
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { skillPurchasePolicyRecord } from "../../rules/skill-purchase-policy.mjs";
-import { campaignVitalityDie, campaignCharacterEffects } from "../../rules/campaign-creation.mjs";
+import { campaignCharacterEffects } from "../../rules/campaign-creation.mjs";
 import { featPurchasePlan } from "../../rules/feat-purchase.mjs";
 import { sameValues as same } from "../../rules/equal.mjs";
 import { modularCreationPlan } from "../../rules/modular-creation.mjs";
-import { advancementPlan } from "../../rules/advancement.mjs";
+import { advancementPlan, pendingVitalityLevels } from "../../rules/advancement.mjs";
+import { buildExceptionCommitPatch } from "../../exceptions.mjs";
 import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { retainedVitality, removedVitalityKey, removedVitalityRecord } from "../../rules/retained-vitality.mjs";
 import { drainedBuildSignature, drainedState } from "../../rules/drained.mjs";
@@ -405,7 +406,58 @@ export const ActorProgression = Base =>
      * Add a career level in a class. Creates the class item on the actor if needed.
      * @param {Item|object} classData  a class Item (world/compendium/embedded) or its data
      */
-    async addClassLevel(classData, { promptVitality = true, drainedAdvancementConfirmed = false } = {}) {
+    /**
+     * Whether the next career level may be gained now, as the Level up cue reads it (player-experience.md 8.3):
+     * `{ allowed, reason?, code?, advisory? }`. `advisory` marks a rule an owner or the GC may deliberately set
+     * aside when adding the level (`addClassLevel(..., { askOverride: true })`); the rest are fixed.
+     */
+    get advancementStatus() {
+      if (this.type !== "agent") return { allowed: false, code: "type", advisory: false };
+      const drained = !!this.flags?.spycraft2?.drained?.levels;
+      if (drained && !game.user?.isGM)
+        return {
+          allowed: false,
+          code: "drained",
+          advisory: false,
+          reason: loc`The GC must review advancement while Drained.`
+        };
+      const sys = drained ? ownedAdvancementSystem(this) : this.system;
+      const deferred = deferredSkillDeadline(sys, [...this.items]);
+      if (deferred.length)
+        return {
+          allowed: false,
+          code: "deferred",
+          advisory: false,
+          reason: loc`Spend all deferred skill points before gaining another level (I Can Swim, p.200): ${deferred.join("; ")}.`
+        };
+      const plan = advancementPlan(sys, CONFIG.SPYCRAFT, {
+        actorUuid: this.uuid,
+        periods: game.settings?.get("spycraft2", "usagePeriods") ?? {},
+        missionActive: game.settings?.get("spycraft2", "mission")?.active === true,
+        effects: currentCampaignRules().effects,
+        review: this.flags?.spycraft2?.advancementReview
+      });
+      if (!plan.allowed) return plan;
+      if (!plan.creation && this.participatingCombat?.started)
+        return {
+          allowed: false,
+          code: "combat",
+          advisory: true,
+          reason: loc`Career levels are gained between missions, not during a fight.`
+        };
+      return plan;
+    }
+
+    /** Career levels (zero-based indices) whose vitality is still to be rolled. */
+    get pendingVitality() {
+      if (this.type !== "agent") return [];
+      return pendingVitalityLevels(this.system, [...this.items], currentCampaignRules().effects);
+    }
+
+    async addClassLevel(
+      classData,
+      { promptVitality = true, drainedAdvancementConfirmed = false, askOverride = false } = {}
+    ) {
       if (this.type !== "agent" || !this.isOwner) return null;
       let drainedApproval = null;
       if (this.flags?.spycraft2?.drained?.levels) {
@@ -425,23 +477,35 @@ export const ActorProgression = Base =>
       let level;
       const cls = await queueResources([this], async () => {
         const before = this.system.progression.length,
-          result = await this._addClassLevel(classData, { drainedApproval });
+          result = await this._addClassLevel(classData, { drainedApproval, askOverride });
         if (this.system.progression.length > before) level = this.system.progression.length;
         return result;
       });
-      if (
-        level &&
-        promptVitality &&
-        level > 1 &&
-        !this.system.progression[level - 1].vitality &&
-        !this.system.progression[level - 1].vitalityHistoryId &&
-        cls?.system.vitalityDie &&
-        campaignVitalityDie(cls.system.vitalityDie, currentCampaignRules().effects) === null
-      ) {
+      if (level && promptVitality && this.pendingVitality.includes(level - 1)) {
         const roll = await actorPrompt("progression.addClassLevel2", this, { level, cls });
         if (roll) await this.rollVitality(level - 1);
       }
+      // Every way of gaining a level ends the same way on an open sheet (8.3).
+      if (level) globalThis.Hooks?.callAll?.("spycraft2.levelGained", this, level);
       return cls;
+    }
+
+    /**
+     * Roll vitality for a career level saved without it (the sheet's Resume advancement). The saved career is read
+     * again here and again once the question is answered, so a button drawn before another owner rolled never
+     * rolls a second time. Resolves "rolled", "kept" (the question was closed) or "done" (nothing was waiting).
+     */
+    async resumeVitality(index) {
+      if (this.type !== "agent" || !this.isOwner) return null;
+      const waiting = () => this.pendingVitality.includes(index);
+      if (!waiting()) return "done";
+      const entry = this.system.progression[index],
+        cls = this.items.find(i => i.type === "class" && (i.system.identifier || i.name) === entry.classId);
+      const roll = await actorPrompt("progression.addClassLevel2", this, { level: index + 1, cls });
+      if (!roll) return "kept";
+      if (!waiting()) return "done";
+      await this.rollVitality(index);
+      return "rolled";
     }
 
     refreshCurrentFeatAcquisitions() {
@@ -479,7 +543,7 @@ export const ActorProgression = Base =>
       return repaired;
     }
 
-    async _addClassLevel(classData, { drainedApproval = null } = {}) {
+    async _addClassLevel(classData, { drainedApproval = null, askOverride = false } = {}) {
       const drained = this.flags?.spycraft2?.drained?.levels;
       if (
         drained &&
@@ -510,7 +574,14 @@ export const ActorProgression = Base =>
         review: this.flags?.spycraft2?.advancementReview
       });
       const advancement = advancementPlan(sys, CONFIG.SPYCRAFT, advancementContext());
-      if (!advancement.allowed) return refuseStep(advancement.reason);
+      // A timing rule is advisory: an owner or the GC may set it aside in the review below (8.3, 9.1). Without that
+      // question (a macro, a test) it refuses as before; the fixed limits always refuse.
+      const overrides = [];
+      if (!advancement.allowed) {
+        if (!advancement.advisory || !askOverride) return refuseStep(advancement.reason);
+        overrides.push({ code: advancement.code, reason: advancement.reason });
+      } else if (askOverride && !advancement.creation && this.participatingCombat?.started)
+        overrides.push({ code: "combat", reason: loc`Career levels are gained between missions, not during a fight.` });
       const ident = classData.system?.identifier || classData.name;
       let cls = this.items.find(i => i.type === "class" && (i.system.identifier || i.name) === ident);
       const definition = cls?.system ?? classData.system;
@@ -519,17 +590,42 @@ export const ActorProgression = Base =>
       if ((sys.classLevels?.[ident] ?? 0) >= classMax)
         return refuseStep(loc`${classData.name} has only ${classMax} levels; choose another class.`);
       const firstExpertLevel = definition.expert && !sys.classLevels?.[ident];
-      if (firstExpertLevel && (drained ? this.system.level : sys.level) < 4)
-        return refuseStep(game.i18n.format("SPYCRAFT.Class.ExpertTooEarly", { name: classData.name }));
+      if (firstExpertLevel && (drained ? this.system.level : sys.level) < 4) {
+        const reason = game.i18n.format("SPYCRAFT.Class.ExpertTooEarly", { name: classData.name });
+        if (!askOverride) return refuseStep(reason);
+        overrides.push({ code: "expertLevel", reason });
+      }
       const expertEntry =
         firstExpertLevel && definition.requirements
           ? this.checkPrerequisites(definition.requirements, { classEntry: true })
           : null;
-      if (expertEntry && !expertEntry.ok)
-        return refuseStep(loc`Expert-class entry requirements are not met: ${expertEntry.unmet.join("; ")}.`);
+      if (expertEntry && !expertEntry.ok) {
+        const reason = loc`Expert-class entry requirements are not met: ${expertEntry.unmet.join("; ")}.`;
+        if (!askOverride) return refuseStep(reason);
+        overrides.push({ code: "expertEntry", reason });
+      }
+      // Nothing is written until the override is confirmed; Cancel leaves the career as it was.
+      const overrideItems = overrides.map(entry => ({
+        category: "level",
+        label: ["expertLevel", "expertEntry"].includes(entry.code)
+          ? loc`Expert class entry: ${classData.name}`
+          : loc`Career Level`,
+        before: sys.progression.length,
+        after: sys.progression.length + 1,
+        reason: entry.reason
+      }));
+      if (overrideItems.length) {
+        const answer = await actorPrompt("progression.levelOverride", this, { items: overrideItems });
+        if (answer?.decision !== "proceed") return null;
+      }
       // Levels follow XP (p.27), but the GC may grant one early: a level the XP has not reached is asked about, so a
       // second click on Add class does not quietly make a new agent Career Level 2.
-      if (sys.progression.length >= 1 && Number.isFinite(sys.xpNext) && (Number(sys.xp) || 0) < sys.xpNext) {
+      if (
+        !overrides.some(entry => entry.code === "xp") &&
+        sys.progression.length >= 1 &&
+        Number.isFinite(sys.xpNext) &&
+        (Number(sys.xp) || 0) < sys.xpNext
+      ) {
         const early = await actorPrompt("progression._addClassLevel", this, { sys });
         if (!early) return null;
       }
@@ -613,7 +709,8 @@ export const ActorProgression = Base =>
         return refuseStep(loc`The mission, XP or advancement permission changed. Review the level again.`);
       // Seal repairs to this level's selections before it becomes historical.
       await this._refreshCurrentFeatAcquisitions();
-      await this.update({ "system.progression": progression });
+      // A confirmed override is noted in the same write as the level it allowed (9.3).
+      await this.update({ "system.progression": progression, ...buildExceptionCommitPatch(this, overrideItems) });
       await this.syncGrantedFeats();
       for (const feat of this.items.filter(
         item =>
