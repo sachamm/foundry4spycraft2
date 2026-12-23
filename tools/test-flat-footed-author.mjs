@@ -60,13 +60,17 @@ let made = 0;
  * A waiting removal on an attack card: `author` wrote the card, `owner` plays its attacker, and the target is a
  * flat-footed character neither of the two players owns.
  */
-async function waitingHit({ author, checkKind = "attack", attackerType = "agent" }) {
+async function waitingHit({ author, checkKind = "attack", attackerType = "agent", attackerDocument = "Actor" }) {
   const n = ++made;
   const attacker = document({
-    uuid: `Actor.attacker${n}`,
+    uuid: `${attackerDocument}.attacker${n}`,
+    documentName: attackerDocument,
     name: `Attacker ${n}`,
     type: attackerType,
-    testUserPermission: user => user.isGM === true || (attackerType === "agent" && user.id === owner.id)
+    // A document other than an actor is owned by whoever wrote it, as a player's own chat card is.
+    testUserPermission: user =>
+      user.isGM === true ||
+      (attackerDocument === "Actor" ? attackerType === "agent" && user.id === owner.id : user.id === author?.id)
   });
   const target = document({
     uuid: `Actor.target${n}`,
@@ -116,22 +120,26 @@ test("a card whose author does not play its attacker waits for the GC and leaves
     ["another player's character", { author: other }],
     ["an NPC attacker", { author: owner, attackerType: "npc" }],
     ["no author left", { author: null }],
-    ["not an attack card", { author: owner, checkKind: "skill" }]
+    ["not an attack card", { author: owner, checkKind: "skill" }],
+    ["an attacker that is not an actor", { author: other, attackerDocument: "ChatMessage" }]
   ]) {
-    const hit = await waitingHit(options);
-    assert.equal(await deliverFlatFootedEnd(hit.message), false, label);
-    assert.equal(hit.target.removals, 0, label);
-    assert.equal(hit.target.statuses.has("flat-footed"), true, label);
-    assert.equal(hit.state(), "review", label);
-    assert.match(
-      hit.message.flags.spycraft2.flatFootedEnd.reason,
-      /not an attack posted by its attacker's own player/,
-      label
-    );
-    // The lead GC's own sweep of waiting cards reaches the same answer and does not try the card again.
-    await flushFlatFootedEnds();
-    assert.equal(hit.target.removals, 0, label);
-    assert.equal(hit.state(), "review", label);
+    // The lead GC's sweep of waiting cards holds to the same rule as a direct delivery.
+    for (const deliver of [hit => deliverFlatFootedEnd(hit.message), () => flushFlatFootedEnds()]) {
+      const hit = await waitingHit(options);
+      await deliver(hit);
+      assert.equal(hit.target.removals, 0, label);
+      assert.equal(hit.target.statuses.has("flat-footed"), true, label);
+      assert.equal(hit.state(), "review", label);
+      assert.match(
+        hit.message.flags.spycraft2.flatFootedEnd.reason,
+        /not an attack posted by its attacker's own player/,
+        label
+      );
+      // A card already set for review is not tried again.
+      await flushFlatFootedEnds();
+      assert.equal(hit.target.removals, 0, label);
+      assert.equal(hit.state(), "review", label);
+    }
   }
 });
 
@@ -149,6 +157,11 @@ test("the relay answers only the card's author or its attacker's player", async 
   assert.deepEqual(await ask(allowed, owner), { value: true });
   assert.equal(allowed.target.removals, 1);
   assert.equal(allowed.state(), "complete");
+
+  // A GC-written card about the player's character: the player may ask for it.
+  const gcCard = await waitingHit({ author: gc });
+  assert.deepEqual(await ask(gcCard, owner), { value: true });
+  assert.equal(gcCard.target.removals, 1);
 
   // The author asking does not vouch for a card about a character that author does not play.
   const foreign = await waitingHit({ author: other });

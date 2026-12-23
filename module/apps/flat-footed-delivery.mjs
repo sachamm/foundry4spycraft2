@@ -76,11 +76,14 @@ export async function queueFlatFootedEnd(message, target) {
   return true;
 }
 
-/** Whether the user plays the attacker a card names: Foundry's own ownership test, which a GC always passes. */
+/**
+ * Whether the user plays the attacker a card names: Foundry's own ownership test, which a GC always passes. Only a
+ * world actor (or a token's actor) counts; a player owns other documents too, such as the cards they post.
+ */
 async function playsAttacker(user, attackerUuid) {
   const named = typeof attackerUuid === "string" && attackerUuid ? await fromUuid(attackerUuid) : null,
-    attacker = named?.actor ?? named;
-  return attacker?.testUserPermission?.(user, "OWNER") === true;
+    attacker = named?.documentName === "Token" ? named.actor : named;
+  return attacker?.documentName === "Actor" && !attacker.pack && attacker.testUserPermission?.(user, "OWNER") === true;
 }
 
 /**
@@ -100,15 +103,11 @@ async function postedForAttacker(message, attackerUuid) {
  * whoever asks, so the lead GC's own sweep of waiting cards holds to the same rule.
  */
 export async function deliverFlatFootedEnd(message, { sender = null } = {}) {
-  if (!globalThis.game?.user?.isGM || pendingOf(message)?.state !== "waiting") return false;
-  if (
-    sender &&
-    !sender.isGM &&
-    message.author?.id !== sender.id &&
-    !(await playsAttacker(sender, pendingOf(message).attackerUuid))
-  )
+  const asked = pendingOf(message);
+  if (!globalThis.game?.user?.isGM || asked?.state !== "waiting") return false;
+  if (sender && !sender.isGM && message.author?.id !== sender.id && !(await playsAttacker(sender, asked.attackerUuid)))
     throw new Refusal(loc`Only the attacker's own player can ask the GC to end this condition.`);
-  const target = await fromUuid(pendingOf(message).targetUuid);
+  const target = await fromUuid(asked.targetUuid);
   const actor = target?.actor ?? target;
   return queueResources(
     [actor],
