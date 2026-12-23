@@ -335,6 +335,18 @@ function findSubmittedField(changed, targetPath) {
         continue;
       }
       if (nextParts.length < targetParts.length && nextParts.every((p, i) => cleanSeg(p) === targetParts[i])) {
+        if (Array.isArray(unwrapped) && !isForcedDeletion(v)) {
+          // A list is always written whole: the followed value is read from its place in the new list. A value
+          // the new list no longer holds reads as undefined, which a caller compares with the start value.
+          let at = unwrapped;
+          for (const part of targetParts.slice(nextParts.length))
+            at = at != null && typeof at === "object" && !BLOCKED_PROPS.has(part) ? at[part] : undefined;
+          found = true;
+          matchCount += 1;
+          value = at;
+          if (sawOp || segOp || hasNestedOperator(at)) usedOperator = true;
+          continue;
+        }
         if (isForcedDeletion(v) || !isPlainObject(unwrapped)) {
           found = true;
           matchCount += 1;
@@ -444,6 +456,12 @@ function valuesEqual(a, b) {
   if (keysA.length !== keysB.length) return false;
   return keysA.every(k => Object.hasOwn(b, k) && valuesEqual(a[k], b[k]));
 }
+
+/**
+ * Whether two values of a followed field are the same. Every followed field is a number, and one that is not
+ * stored (a skill with no points spent, a field with no start on record) reads as 0.
+ */
+const sameTracked = (a, b) => valuesEqual(a ?? 0, b ?? 0);
 
 /** Materialize a nested map at `mapPath` when `changed` already carries a nested ancestor without dotted-key collisions. */
 function ensureNestedMap(changed, mapPath) {
@@ -572,7 +590,7 @@ export function stripProtectedFlagsOnCreate(
 /** Check whether a pending baseline entry represents an active rule conflict (§4.2, §9.3). */
 export function isBaselineActiveConflict(entry, preValue, resolvedActor, isFieldRuleValid, changed = null) {
   if (!entry) return false;
-  if (valuesEqual(preValue, entry.baselineValue)) return false;
+  if (sameTracked(preValue, entry.baselineValue)) return false;
   const meta = Object.hasOwn(EXCEPTION_CATEGORIES, entry.category) ? EXCEPTION_CATEGORIES[entry.category] : null;
   if (meta?.manualDelta) return true;
   if (typeof isFieldRuleValid === "function") {
@@ -580,6 +598,16 @@ export function isBaselineActiveConflict(entry, preValue, resolvedActor, isField
   }
   return true;
 }
+
+/** The log reason when someone other than the author of a change confirms it: the change stays the author's. */
+export const confirmedByReason = (reason, user) =>
+  [reason, user?.isGM ? loc`Confirmed by ${user?.name ?? ""} (GC).` : loc`Confirmed by ${user?.name ?? ""}.`]
+    .filter(Boolean)
+    .join(" ");
+
+/** The log reason when another owner put a change back: the entry shows what was undone, and by whom. */
+const revertedByReason = (reason, user) =>
+  [reason, loc`Put back to the standard value by ${user?.name ?? ""}.`].filter(Boolean).join(" ");
 
 /** Construct a flushed `exceptionLog` record directly from a verified stored baseline entry. */
 function makeFlushedEntry(entry, resolvedActor, preValue, reason) {
@@ -819,7 +847,7 @@ export function guardProtectedFlagsUpdate(
               category: value.category,
               label: value.label ?? "",
               reason: value.reason ?? "",
-              baselineValue: preVal,
+              baselineValue: preVal ?? 0,
               userId: user?.id ?? "",
               userName: user?.name ?? "",
               role: "Owner",
@@ -835,7 +863,7 @@ export function guardProtectedFlagsUpdate(
               category: prev.category,
               label: prev.label ?? "",
               reason: value.reason ?? prev.reason ?? "",
-              baselineValue: preVal,
+              baselineValue: preVal ?? 0,
               userId: user.id,
               userName: user.name ?? "",
               role: "Owner",
@@ -855,19 +883,24 @@ export function guardProtectedFlagsUpdate(
           const sameAuthor = Boolean(user?.id && user.id === prev.userId);
           const explicitRevert = (isEditBatch || isRevertToStandard) && sameAuthor;
           const condA =
-            valuesEqual(postVal, prev.baselineValue) && (valuesEqual(preVal, prev.baselineValue) || explicitRevert);
+            sameTracked(postVal, prev.baselineValue) && (sameTracked(preVal, prev.baselineValue) || explicitRevert);
           const matchedLogKey = [...appendedLogKeys].find(k => {
             if (usedCondBKeys.has(k)) return false;
             const rec = getAtPath(changed, `${logPath}.${k}`);
             return (
               rec &&
               rec.category === prev.category &&
-              valuesEqual(rec.before, prev.baselineValue) &&
-              valuesEqual(rec.after, postVal)
+              sameTracked(rec.before, prev.baselineValue) &&
+              sameTracked(rec.after, postVal)
             );
           });
+          const flushNamed = options?.spycraft2?.flushBaselineKeys?.includes?.(key) === true;
+          // Another owner's Revert to standard puts the field back where it started. The override it undoes is
+          // still noted under its author's name, so one owner cannot quietly erase what another did.
+          const revertedByOther =
+            flushNamed && isRevertToStandard && !sameAuthor && hit.found && sameTracked(postVal, prev.baselineValue);
           const canFlushBaseline = Boolean(
-            options?.spycraft2?.flushBaselineKeys?.includes?.(key) && (!hit.found || valuesEqual(postVal, preVal))
+            (flushNamed && (!hit.found || sameTracked(postVal, preVal))) || revertedByOther
           );
           const condB = Boolean(canFlushBaseline || matchedLogKey);
           if (matchedLogKey) usedCondBKeys.add(matchedLogKey);
@@ -886,7 +919,11 @@ export function guardProtectedFlagsUpdate(
             canFlushBaseline &&
             isBaselineActiveConflict(prev, preVal, resolvedActor, isFieldRuleValid, changed)
           ) {
-            appendFlushed(prev, preVal);
+            appendFlushed(
+              prev,
+              preVal,
+              sameAuthor ? undefined : (revertedByOther ? revertedByReason : confirmedByReason)(prev.reason, user)
+            );
           }
         }
       } else if (
@@ -907,7 +944,7 @@ export function guardProtectedFlagsUpdate(
           fieldPath: prev.fieldPath,
           category: prev.category,
           label: prev.label,
-          baselineValue: preVal,
+          baselineValue: preVal ?? 0,
           userId: user.id,
           userName: user.name ?? "",
           role: "GC",
@@ -936,15 +973,15 @@ export function guardProtectedFlagsUpdate(
       !isAbsoluteReset &&
       !hit.usedOperator &&
       !hit.conflict &&
-      valuesEqual(submittedVal, preVal) &&
-      !valuesEqual(submittedVal, entry.baselineValue)
+      sameTracked(submittedVal, preVal) &&
+      !sameTracked(submittedVal, entry.baselineValue)
     )
       continue;
 
     if (isEditBatch) {
       if (user?.id && user.id === entry.userId) {
         // Same-author Edit save: clear immediately if returned to baselineValue; otherwise preserve baseline.
-        if (valuesEqual(submittedVal, entry.baselineValue)) {
+        if (sameTracked(submittedVal, entry.baselineValue)) {
           setMapDeletion(changed, basePath, key);
         }
       } else {
@@ -954,7 +991,7 @@ export function guardProtectedFlagsUpdate(
         }
         writeStampedEntry(changed, basePath, key, {
           ...entry,
-          baselineValue: preVal,
+          baselineValue: preVal ?? 0,
           userId: user?.id ?? "",
           userName: user?.name ?? "",
           role: isGM ? "GC" : "Owner",
@@ -971,7 +1008,7 @@ export function guardProtectedFlagsUpdate(
           appendFlushed(entry, preVal);
         }
         setMapDeletion(changed, basePath, key);
-      } else if (isAbsoluteReset || valuesEqual(submittedVal, entry.baselineValue)) {
+      } else if (isAbsoluteReset || sameTracked(submittedVal, entry.baselineValue)) {
         setMapDeletion(changed, basePath, key);
       } else {
         if (isBaselineActiveConflict(entry, preVal, resolvedActor, isFieldRuleValid, changed)) {
@@ -1010,18 +1047,21 @@ export function buildExceptionCommitPatch(
   for (const item of items) {
     if (!item || !isExceptionLoggingEnabled(item.category)) continue;
     const id = randomEntryId();
+    // `item.author` is the stored author of a change that someone else confirms: the entry stays theirs and names
+    // who confirmed it. Only the GC's write keeps it; the update guard stamps a player's entry as that player's.
+    const author = item.author?.userId && item.author.userId !== user?.id ? item.author : null;
     patch[`flags.spycraft2.exceptionLog.${id}`] = {
       actorUuid: actor?.uuid ?? actor?.id ?? "",
       actorName: actor?.name ?? "",
-      userId: user?.id ?? "",
-      userName: user?.name ?? "",
-      role,
+      userId: author ? author.userId : (user?.id ?? ""),
+      userName: author ? (author.userName ?? "") : (user?.name ?? ""),
+      role: author ? (author.role === "GC" ? "GC" : "Owner") : role,
       at: Date.now(),
       category: item.category,
       label: item.label ?? "",
       before: item.before,
       after: item.after,
-      reason: item.reason ?? ""
+      reason: author ? confirmedByReason(item.reason ?? "", user) : (item.reason ?? "")
     };
   }
   for (const key of clearBaselineKeys) {

@@ -17,7 +17,14 @@ import {
 } from "../exceptions.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
-import { isFieldRuleValid, isTrackedFieldRuleValid, trackedExceptionField } from "../rules/exception-fields.mjs";
+import { loc } from "../i18n.mjs";
+import {
+  isFieldRuleValid,
+  isTrackedFieldRuleValid,
+  level1SkillKey,
+  level1SkillPath,
+  trackedExceptionField
+} from "../rules/exception-fields.mjs";
 
 const BASELINE_PATH = "flags.spycraft2.pendingExceptionBaseline";
 const LOG_PATH = "flags.spycraft2.exceptionLog";
@@ -65,6 +72,19 @@ export const submittedValue = (submitData, path) => flatLeaves(submitData).get(p
 
 const savedValue = (actor, path) => readPath(actor?._source ?? {}, path) ?? readPath(actor, path);
 
+/** The career is one list, always saved whole; the skill points of its first level are followed one skill at a time. */
+const PROGRESSION_PATH = "system.progression";
+const points = value => Number(value) || 0;
+/** The level-1 skills whose points a career save changes, as `[skill, points]`; none when level 1 comes or goes. */
+function level1SkillEdits(actor, rows) {
+  const before = savedValue(actor, PROGRESSION_PATH)?.[0],
+    after = Array.isArray(rows) ? rows[0] : null;
+  if (!before || !after) return [];
+  return [...new Set([...Object.keys(before.skills ?? {}), ...Object.keys(after.skills ?? {})])]
+    .filter(key => points(before.skills?.[key]) !== points(after.skills?.[key]))
+    .map(key => [key, points(after.skills?.[key])]);
+}
+
 /**
  * Before an Edit-mode save is sent: for each followed field it changes that has no record yet, note the value
  * it started from. Returns the number of records added. The update guard stamps the author for a player.
@@ -73,13 +93,14 @@ export function trackEditSave(actor, submitData, { user = globalThis.game?.user,
   if (!actor || !isPlain(submitData)) return 0;
   const pending = deltaScopedFlags(actor).pendingExceptionBaseline ?? {};
   let added = 0;
-  for (const [path, value] of flatLeaves(submitData)) {
+  const follow = (path, value) => {
     const field = trackedExceptionField(path, { miscLabels });
-    if (!field) continue;
-    const before = savedValue(actor, path);
-    if (sameValue(before, value)) continue;
+    if (!field) return;
+    // A field with nothing stored yet starts from 0, so its record can always be put back.
+    const before = savedValue(actor, path) ?? 0;
+    if (sameValue(before, value ?? 0)) return;
     const key = encodeFieldKey(path);
-    if (pending[key]) continue;
+    if (pending[key]) return;
     writeMapEntry(submitData, BASELINE_PATH, key, {
       fieldPath: path,
       category: field.category,
@@ -92,6 +113,11 @@ export function trackEditSave(actor, submitData, { user = globalThis.game?.user,
       at: Date.now()
     });
     added += 1;
+  };
+  for (const [path, value] of flatLeaves(submitData)) {
+    if (path === PROGRESSION_PATH)
+      for (const [key, points] of level1SkillEdits(actor, value)) follow(level1SkillPath(key), points);
+    else follow(path, value);
   }
   return added;
 }
@@ -187,6 +213,57 @@ const reviewItem = row => ({
 const sameRecord = (shown, now) =>
   ["userId", "at", "baselineValue", "current"].every(key => Object.is(shown[key], now[key]));
 
+/** Who made the change a record stands for, when that is not the user now confirming it. */
+const authorOf = (row, user) =>
+  row.userId && row.userId !== user?.id ? { userId: row.userId, userName: row.userName, role: row.role } : null;
+
+/**
+ * Proceed: log each shown override and drop its record, in one write. A change someone else made stays theirs in
+ * the log, with who confirmed it. The GC writes that entry; for a player the update guard builds it from the stored
+ * record, so a player can never write an entry in another's name.
+ */
+async function commitRows(actor, rows, user) {
+  const clearBaselineKeys = rows.map(row => row.keyId);
+  if (user?.isGM) {
+    const items = rows.map(row => ({ ...reviewItem(row), author: authorOf(row, user) }));
+    return actor.update(buildExceptionCommitPatch(actor, items, { user, clearBaselineKeys }));
+  }
+  const own = rows.filter(row => !authorOf(row, user)),
+    others = rows.filter(row => authorOf(row, user)).map(row => row.keyId);
+  return actor.update(
+    buildExceptionCommitPatch(actor, own.map(reviewItem), { user, clearBaselineKeys }),
+    others.length ? { spycraft2: { flushBaselineKeys: others } } : {}
+  );
+}
+
+/**
+ * Revert to standard: put each shown field back where it started and drop its record, in one write. Nothing is
+ * logged for the user's own change or for the GC's revert. A player who puts back another owner's change has that
+ * change noted under its author's name by the update guard. Level-1 skill points go back inside the career list,
+ * which is saved whole.
+ */
+async function revertRows(actor, rows, user) {
+  const patch = {};
+  let career = null;
+  for (const row of rows) {
+    const skill = level1SkillKey(row.fieldPath),
+      start = row.baselineValue ?? 0;
+    if (!skill) patch[row.fieldPath] = start;
+    else {
+      career ??= (savedValue(actor, PROGRESSION_PATH) ?? []).map(level => ({ ...level, skills: { ...level.skills } }));
+      if (!career[0]) continue;
+      if (points(start)) career[0].skills[skill] = start;
+      else delete career[0].skills[skill];
+    }
+    Object.assign(patch, Object.fromEntries([deletionEntry(`${BASELINE_PATH}.${row.keyId}`)]));
+  }
+  if (career) patch[PROGRESSION_PATH] = career;
+  const others = user?.isGM ? [] : rows.filter(row => authorOf(row, user)).map(row => row.keyId);
+  return actor.update(patch, {
+    spycraft2: { editBatch: true, revertToStandard: true, ...(others.length ? { flushBaselineKeys: others } : {}) }
+  });
+}
+
 /**
  * Review an agent's unconfirmed overrides in one dialog.
  * Resolves "none" (nothing to review), "back" (keep editing), "revert" or "proceed".
@@ -194,46 +271,76 @@ const sameRecord = (shown, now) =>
  */
 export async function reviewPendingOverrides(actor, { confirm, user = globalThis.game?.user } = {}) {
   if (!actor || (!user?.isGM && !actor.isOwner)) return "none";
-  let decision = "none";
-  let rows;
+  let outcome = "none";
   for (;;) {
     // Records of fields that are within the rules are kept until the review ends: Back to Edit
     // may yet push the build over budget, and then every changed attribute is reviewed.
     const shown = pendingOverrides(actor);
     if (!shown.length) {
       await clearSettledOverrides(actor);
-      return decision;
+      return outcome;
     }
-    ({ decision } = await confirm({ actor, items: shown.map(reviewItem), mode: "editBatch" }));
+    const { decision } = await confirm({ actor, items: shown.map(reviewItem), mode: "editBatch" });
     if (decision !== "proceed" && decision !== "revert") return "back";
     // The dialog can stay open through other saves. Act only on what was shown: if a record
     // was replaced or its field moved on meanwhile, show the review again with the new values.
     const fresh = new Map(pendingOverrides(actor).map(row => [row.keyId, row]));
     if (shown.some(row => fresh.has(row.keyId) && !sameRecord(row, fresh.get(row.keyId)))) continue;
-    rows = shown.filter(row => fresh.has(row.keyId));
-    break;
+    const rows = shown.filter(row => fresh.has(row.keyId));
+    outcome = decision;
+    if (rows.length) await (decision === "proceed" ? commitRows(actor, rows, user) : revertRows(actor, rows, user));
+    // Putting one value back can leave other changed fields over a budget they share (an attribute set out of
+    // range costs nothing until it returns to the range). The loop reviews those before the review ends.
   }
-  if (!rows.length) {
-    await clearSettledOverrides(actor);
-    return decision;
+}
+
+/* ---- Edits that ask before they are written, in Edit or Play (§9.1 "Immediate discrete commits") ---- */
+
+const PICK_ALLOWANCE = /^system\.(?:gearPickLosses|gearRestrictionLosses)\.[A-Za-z]+$/;
+/** True for a Gear tab box that takes mission picks away from a pool. */
+export const isPickAllowanceField = fieldPath => PICK_ALLOWANCE.test(String(fieldPath ?? ""));
+
+const shortBy = pool => Math.max(0, -(Number(pool?.remaining) || 0));
+/**
+ * The review rows for a change to the pick pools: one for each pool the change leaves short, or shorter than it
+ * was, of the picks its carried gear has used (§5.3). `before` and `after` are `system.gearPicks` either side of
+ * the change; `labels` names the pools. A pool that is no worse off asks nothing.
+ */
+export function pickAllowanceItems(before = {}, after = {}, labels = {}) {
+  return Object.keys(after ?? {}).flatMap(key => {
+    const was = shortBy(before?.[key]),
+      now = shortBy(after[key]);
+    if (now <= was) return [];
+    return [
+      {
+        category: "gear",
+        label: loc`${labels[key] ?? key} picks short`,
+        before: was,
+        after: now,
+        reason: loc`Carried mission gear has used more picks than this allowance leaves. The gear stays on the sheet.`
+      }
+    ];
+  });
+}
+
+const sameItems = (a, b) =>
+  a.length === b.length &&
+  a.every((item, at) => ["label", "before", "after"].every(key => Object.is(item[key], b[at][key])));
+
+/**
+ * Ask about an edit that breaks a rule before it is written. `judge()` returns the review rows for the edit
+ * against the agent as it stands; it is run again once the dialog is answered, because other saves can land while
+ * it is open, and the question is asked again if the rows changed.
+ * Resolves `{ proceed, items }`: `items` are the rows to log, empty when nothing needed asking.
+ */
+export async function confirmDiscreteEdit(actor, judge, { confirm, title = null } = {}) {
+  let items = judge();
+  while (items.length) {
+    const { decision } = await confirm({ actor, items, mode: "discrete", title });
+    if (decision !== "proceed") return { proceed: false, items: [] };
+    const now = judge();
+    if (sameItems(now, items)) return { proceed: true, items: now };
+    items = now;
   }
-  if (decision === "proceed") {
-    await actor.update(
-      buildExceptionCommitPatch(actor, rows.map(reviewItem), { user, clearBaselineKeys: rows.map(row => row.keyId) })
-    );
-    await clearSettledOverrides(actor);
-    return "proceed";
-  }
-  const restore = Object.fromEntries(rows.map(row => [row.fieldPath, row.baselineValue]));
-  if (user?.isGM) {
-    // The GC puts each value back and drops its record in one write, whoever made the change.
-    for (const row of rows)
-      Object.assign(restore, Object.fromEntries([deletionEntry(`${BASELINE_PATH}.${row.keyId}`)]));
-    await actor.update(restore);
-    await clearSettledOverrides(actor);
-  } else {
-    await actor.update(restore, { spycraft2: { editBatch: true, revertToStandard: true } });
-    await clearSettledOverrides(actor);
-  }
-  return "revert";
+  return { proceed: true, items: [] };
 }

@@ -18,10 +18,13 @@ import { actorExceptionLog, deltaScopedFlags } from "../exceptions.mjs";
 import { advancementCues, downtimeSummary, levelUp, resumeAdvancement, settlePendingXP } from "./advancement-cues.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
 import {
+  confirmDiscreteEdit,
   confirmPlayEdit,
+  isPickAllowanceField,
   logConfirmedEdit,
   onlyEditedField,
   pendingOverrides,
+  pickAllowanceItems,
   playEditOverride,
   reviewPendingOverrides,
   submittedValue,
@@ -3218,10 +3221,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         for (const key of keys.slice(0, -1)) parent = parent?.[key];
         if (parent) delete parent[keys.at(-1)];
       }
-    if (this.actor.system?.focusPicks?.generic.reservedAvailable) {
+    // The agent's numbers as a save would leave them, worked out without writing anything.
+    const afterSave = data => {
       const system = foundry.utils.mergeObject(
         this.actor.system.toObject(),
-        foundry.utils.expandObject(submitData).system ?? {},
+        foundry.utils.expandObject(data).system ?? {},
         { inplace: false }
       );
       system.usagePeriods = this.actor.usagePeriods;
@@ -3232,6 +3236,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         CONFIG.SPYCRAFT,
         { campaignEffects: currentCampaignRules().effects }
       );
+      return system;
+    };
+    if (this.actor.system?.focusPicks?.generic.reservedAvailable) {
+      const system = afterSave(submitData);
       if (
         system.focusPicks.generic.unscopedRemaining <
         Math.min(0, this.actor.system.focusPicks.generic.unscopedRemaining)
@@ -3241,9 +3249,29 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
     }
     const miscLabels = globalThis.CONFIG?.SPYCRAFT && globalThis.game?.i18n ? miscModifierLabels(CONFIG.SPYCRAFT) : {};
-    if (this._editMode) {
-      // An Edit save notes where each followed field started; Done reviews what still differs (§4.2).
-      trackEditSave(this.actor, submitData, { miscLabels });
+    const editing = this._editMode;
+    if (isPickAllowanceField(edited)) {
+      // Taking picks from a pool that carried gear has already used asks first, in Edit or Play (§5.3, §9.1).
+      // The form was read before the prompt, so only the edited box is judged and saved.
+      const only = onlyEditedField(edited, submittedValue(submitData, edited));
+      const { confirmRuleExceptions } = await loadSheetActions();
+      const { proceed, items } = await confirmDiscreteEdit(
+        this.actor,
+        () => pickAllowanceItems(this.actor.system.gearPicks, afterSave(only).gearPicks, CONFIG.SPYCRAFT.gearPicks),
+        { confirm: confirmRuleExceptions }
+      );
+      if (!proceed) {
+        await this.render();
+        return null;
+      }
+      if (items.length) {
+        submitData = only;
+        itemUpdates.length = 0;
+        for (const item of items) logConfirmedEdit(this.actor, submitData, item);
+      }
+    }
+    if (editing) {
+      // An Edit save is marked so Done can review what still differs from the standard rule (§4.2).
       options = { ...options, spycraft2: { ...options?.spycraft2, editBatch: true } };
     } else if (edited) {
       // In Play a pool typed past its maximum is asked about before anything is written (§9.1).
@@ -3272,6 +3300,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       if (itemUpdates.length) await this.actor.updateEmbeddedDocuments("Item", itemUpdates);
       if (careerPlan?.edits.length)
         submitData["system.progression"] = mergeCareerForm(this.actor.system.progression, careerPlan);
+      // Where each followed field started is noted here, inside the save: a save waiting its turn behind another
+      // then sees the record the first one left, and does not send a second start for the same field.
+      if (editing) trackEditSave(this.actor, submitData, { miscLabels });
       return super._processSubmitData(event, form, submitData, options);
     };
     return resources.includes(edited) || careerPlan?.edits.length ? queueResources([this.actor], save) : save();
