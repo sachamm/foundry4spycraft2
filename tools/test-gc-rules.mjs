@@ -625,7 +625,7 @@ test("conflict data: seven types with consistent strategies and advantages", () 
     );
     // The round's length is read to the GC as written: it names a table by its number, never by its data key.
     for (const key of Object.values(CONFLICT_TYPES).flatMap(other => Object.keys(other.tables ?? {})))
-      assert.ok(!type.roundTime.includes(key), `${id}: round time shows the data key ${key}`);
+      assert.doesNotMatch(type.roundTime, new RegExp(`\\b${key}\\b`), `${id}: round time shows the data key ${key}`);
     assert.doesNotMatch(type.roundTime, /\b[a-z]+[A-Z][A-Za-z]*\b/, `${id}: round time shows an identifier`);
   }
   const chase = CONFLICT_TYPES.chase.strategies;

@@ -11,7 +11,8 @@ globalThis.Hooks = {
 const actors = new Map();
 globalThis.game = {
   user: { isGM: false, id: "pat" },
-  users: [],
+  // A GC is connected, so a button that is offered can be pressed.
+  users: Object.assign([], { activeGM: { id: "gc", isGM: true } }),
   actors,
   journal: new Map(),
   messages: new Map(),
@@ -58,6 +59,7 @@ test("a player is offered a Settle button only for an agent they own", async () 
   const html = { querySelectorAll: () => [mine, theirs, gone] };
   renderReportCard(message, html);
   assert.equal(mine.hidden, false);
+  assert.equal(mine.disabled, false);
   // Out of sight is not enough: a button that is withheld cannot be pressed by any other route either.
   for (const withheld of [theirs, gone]) {
     assert.equal(withheld.hidden, true);
@@ -77,6 +79,7 @@ test("a player is offered a Settle button only for an agent they own", async () 
   try {
     for (const refresh of hooks.get("updateActor") ?? []) refresh();
     assert.equal(theirs.hidden, false, "an agent the user came to own is offered");
+    assert.equal(theirs.disabled, false, "and can be pressed");
     assert.equal(mine.hidden, true, "an agent the user no longer owns is withheld");
     assert.equal(mine.disabled, true);
     assert.equal(gone.hidden, true);
