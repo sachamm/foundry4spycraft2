@@ -10,6 +10,8 @@ import { actorUnableToAct, actorConditionContext } from "../../rules/condition-c
 import { actingCombatantFor } from "../../rules/action-budget.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
+import { damageProfile } from "../../rules/damage-application.mjs";
+import { conversionChoice, convertedDamageNote, convertedDamageProfile } from "../../rules/damage-conversion.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { calledShotTargetArmor } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
@@ -1045,6 +1047,22 @@ export const ActorAttackRolls = Base =>
       };
       const damage = weaponDamage(this.system, damageWeaponSource(item), damageWeaponContext(item), this.type);
       if (damage?.blocked) return refuse(damage.blockedReason);
+      // A conversion declared at the attack (p.345) decides the kind of this hit's damage. Pummel damage is never
+      // lethal (p.358), whatever was declared.
+      const declaredConversion =
+          options.pummel === true ? null : (sourceCheck?.attackContext?.damageConversion ?? null),
+        convertedProfile = convertedDamageProfile(
+          damageProfile(damage?.damageText ?? item.system.damage, damage?.effectiveQualities),
+          declaredConversion
+        );
+      // The conversion paid for at the attack binds the damage, and it counts towards the sneak attack limit
+      // whatever the damage dialog or the caller says.
+      if (convertedProfile.convertedFrom)
+        options = {
+          ...options,
+          damageConversion: conversionChoice(declaredConversion),
+          damageType: convertedProfile.kind
+        };
       const finesseDamage = {
         meleeArmorPiercing: damage?.meleeArmorPiercing?.evidence,
         formula: damage?.formula,
@@ -1169,6 +1187,7 @@ export const ActorAttackRolls = Base =>
         featReminders: options.featReminders,
         sourceAttack: options.sourceAttack ?? null,
         weaponDamageText: damage.damageText ?? item.system.damage,
+        declaredConversion,
         pummelDamage: pummel,
         styleOverCaliber: options.styleOverCaliber === true,
         kick: options.kick === true,
@@ -1185,7 +1204,7 @@ export const ActorAttackRolls = Base =>
         finesseDamage,
         validateAttackContext: validateFinesseDamage,
         weaponQualities: damage.effectiveQualities,
-        flavor: `${damage.laserDamage ? loc`Laser: range increment ${damage.laserDamage.increment}, ${damage.laserDamage.removed} base damage dice removed (p.338).` + " " : ""}${damage.underwaterDamage ? loc`Underwater melee: half standard damage, rounded up (p.349).` + " " : ""}${game.i18n.localize("SPYCRAFT.Damage")}: ${foundry.utils.escapeHTML(item.name)} (${foundry.utils.escapeHTML(damage.damageText ?? item.system.damage)})${damage.ammunition ? ` — ${foundry.utils.escapeHTML(damage.ammunition)}` : ""}${damage.meleeArmorPiercing.evidence ? `<br><small>${foundry.utils.escapeHTML(damage.meleeArmorPiercing.notes.join(" "))}</small>` : ""}${attackDamageBenefit ? `<br><small>${loc`${foundry.utils.escapeHTML(attackDamageBenefit.source)}: logged attack damage +${attackDamageBenefit.bonus}, once against ${foundry.utils.escapeHTML(attackDamageBenefit.manualTargetName ?? loc`the target`)}.${attackDamageBenefit.sneakDice ? loc` ${attackDamageBenefit.sneakSource}: its hit supplies ${attackDamageBenefit.sneakDice} die of sneak attack damage when the sneak attack conditions are met.` : ""}${attackDamageBenefit.grantedQuality === "TKD" ? loc` Takedown: if a character suffers damage, resolve Fortitude at pre-DR damage (+10 DC if wounds were lost); failure causes sprawled.` : ""}`}</small>` : ""}${sneak.active ? `<br><small>${foundry.utils.escapeHTML(sneak.notes)}</small>` : ""}${damage.cqbRange?.active ? `<br><small>${foundry.utils.escapeHTML(damage.cqbRange.notes.join(" "))}</small>` : ""}${damage.markDamage?.active ? `<br><small>${foundry.utils.escapeHTML(damage.markDamage.note)}</small>` : ""}${pummel ? loc` — Pummel: double subdual damage, never lethal` : ""}${options.styleOverCaliber === true ? loc` — Style Over Caliber: 1d10+2 standard damage` : ""}${options.kick === true ? loc` — Kick: Strength modifier added twice` : ""}${options.kickTrick === "powerKick" ? loc` — Power Kick: armor-piercing (2), takedown` : ""}${options.doubleJab === true ? loc` — Double Jab: 2 fewer damage per die (minimum 1)` : ""}${options.brush === true ? loc` — Brush: 1d6 subdual; the target’s Initiative Count drops by this amount` : ""}${sneakHalved ? loc` — Dirty Fighting Basics: the target takes half the sneak attack damage, rounded up` : ""}${options.hordeSupremacy === true ? loc` — Horde Supremacy: +2 morale damage` : ""}${options.closedStanceTarget === true ? loc` — Closed Stance: +2 against the opponent in my square` : ""}${options.kickTrick === "guillotine" ? loc` — Guillotine Kick: the target makes a Fortitude save (DC 10 + this damage) or is sent reeling` : ""}${opportunistDamage ? loc` — Opportunist: half damage, rounded up` : ""}`,
+        flavor: `${damage.laserDamage ? loc`Laser: range increment ${damage.laserDamage.increment}, ${damage.laserDamage.removed} base damage dice removed (p.338).` + " " : ""}${damage.underwaterDamage ? loc`Underwater melee: half standard damage, rounded up (p.349).` + " " : ""}${game.i18n.localize("SPYCRAFT.Damage")}: ${foundry.utils.escapeHTML(item.name)} (${foundry.utils.escapeHTML(damage.damageText ?? item.system.damage)})${damage.ammunition ? ` — ${foundry.utils.escapeHTML(damage.ammunition)}` : ""}${damage.meleeArmorPiercing.evidence ? `<br><small>${foundry.utils.escapeHTML(damage.meleeArmorPiercing.notes.join(" "))}</small>` : ""}${convertedProfile.convertedFrom ? `<br><small>${foundry.utils.escapeHTML(convertedDamageNote(convertedProfile))}</small>` : ""}${attackDamageBenefit ? `<br><small>${loc`${foundry.utils.escapeHTML(attackDamageBenefit.source)}: logged attack damage +${attackDamageBenefit.bonus}, once against ${foundry.utils.escapeHTML(attackDamageBenefit.manualTargetName ?? loc`the target`)}.${attackDamageBenefit.sneakDice ? loc` ${attackDamageBenefit.sneakSource}: its hit supplies ${attackDamageBenefit.sneakDice} die of sneak attack damage when the sneak attack conditions are met.` : ""}${attackDamageBenefit.grantedQuality === "TKD" ? loc` Takedown: if a character suffers damage, resolve Fortitude at pre-DR damage (+10 DC if wounds were lost); failure causes sprawled.` : ""}`}</small>` : ""}${sneak.active ? `<br><small>${foundry.utils.escapeHTML(sneak.notes)}</small>` : ""}${damage.cqbRange?.active ? `<br><small>${foundry.utils.escapeHTML(damage.cqbRange.notes.join(" "))}</small>` : ""}${damage.markDamage?.active ? `<br><small>${foundry.utils.escapeHTML(damage.markDamage.note)}</small>` : ""}${pummel ? loc` — Pummel: double subdual damage, never lethal` : ""}${options.styleOverCaliber === true ? loc` — Style Over Caliber: 1d10+2 standard damage` : ""}${options.kick === true ? loc` — Kick: Strength modifier added twice` : ""}${options.kickTrick === "powerKick" ? loc` — Power Kick: armor-piercing (2), takedown` : ""}${options.doubleJab === true ? loc` — Double Jab: 2 fewer damage per die (minimum 1)` : ""}${options.brush === true ? loc` — Brush: 1d6 subdual; the target’s Initiative Count drops by this amount` : ""}${sneakHalved ? loc` — Dirty Fighting Basics: the target takes half the sneak attack damage, rounded up` : ""}${options.hordeSupremacy === true ? loc` — Horde Supremacy: +2 morale damage` : ""}${options.closedStanceTarget === true ? loc` — Closed Stance: +2 against the opponent in my square` : ""}${options.kickTrick === "guillotine" ? loc` — Guillotine Kick: the target makes a Fortitude save (DC 10 + this damage) or is sent reeling` : ""}${opportunistDamage ? loc` — Opportunist: half damage, rounded up` : ""}`,
         validateCQBRange,
         cqbRange: damage.cqbRange?.active ? damage.cqbRange : null,
         mortarOperation: damage.mortarOperation?.applicable ? damage.mortarOperation : null,

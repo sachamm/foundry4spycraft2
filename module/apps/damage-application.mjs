@@ -50,6 +50,7 @@ import {
   reducedDamage,
   woundState
 } from "../rules/damage-application.mjs";
+import { convertedDamageProfile } from "../rules/damage-conversion.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
 import { incomingDefensePlan } from "../rules/defense.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
@@ -1105,7 +1106,14 @@ rollPipeline.register({
           countContext: options.rerollOf ? (options.countContext ?? null) : countContextFor(actor)
         }
       : checkKind === "damage" && options.weaponDamageText
-        ? { damageProfile: damageProfile(options.weaponDamageText, weaponQualities) }
+        ? {
+            // The kind a conversion declared at the attack gives this damage is kept on the damage card itself:
+            // the attack card may be deleted before the damage is applied.
+            damageProfile: convertedDamageProfile(
+              damageProfile(options.weaponDamageText, weaponQualities),
+              options.declaredConversion
+            )
+          }
         : checkKind === "skill"
           ? { countContext: options.rerollOf ? (options.countContext ?? null) : countContextFor(actor) }
           : {}
@@ -1908,8 +1916,13 @@ const damageFacts = message => {
           campaignStressAdjusted: check.fallingDamage.campaignStressAdjusted === true,
           blast: false
         }
-      : (check.damageProfile ??
-        damageProfile(weapon?.system?.damage, check.weaponQualities ?? weapon?.system?.qualities));
+      : convertedDamageProfile(
+          check.damageProfile ??
+            damageProfile(weapon?.system?.damage, check.weaponQualities ?? weapon?.system?.qualities),
+          // A card rolled before the converted kind was kept on it reads the attack's record while that card
+          // exists. A profile already converted is left as it is. Pummel damage is never lethal (p.358).
+          check.pummelDamage ? null : attack?.attackContext?.damageConversion
+        );
   return {
     check,
     weapon,

@@ -110,6 +110,10 @@ test("damage conversion is open to unarmed, melee and hurled attacks only, and f
     assert.equal(conversionEligible({ proficiency: p }), false);
   assert.equal(normalDamageType({ damage: "1d4 subdual" }), "subdual");
   assert.equal(normalDamageType({ damage: "1d6" }), "lethal");
+  // The Shield and the two stun guns, as the gear data prints their damage.
+  assert.equal(normalDamageType({ damage: "1d4 sub" }), "subdual");
+  assert.equal(normalDamageType({ damage: "5d4 electrical" }), "subdual");
+  assert.equal(normalDamageType({ damage: "3d8 electrical" }), "subdual");
   const sys = { activeFeatNames: [] };
   assert.equal(damageConversionPlan(sys, { proficiency: "blunt" }, { id: "w" }, {}), null);
   assert.deepEqual(damageConversionPlan(sys, { proficiency: "blunt", damage: "1d6" }, { id: "w" }, { convert: true }), {
