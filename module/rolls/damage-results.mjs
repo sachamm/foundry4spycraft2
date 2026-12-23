@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
+import { resultHiddenFrom } from "./card-visibility.mjs";
 
 /**
  * What applying a damage card did, above its rolled total: one summary per target followed by its report.
@@ -32,4 +33,26 @@ export function renderDamageResults(check, html) {
   }
   const content = html.querySelector(".message-content") ?? html;
   content.prepend(section);
+}
+
+/**
+ * Once the cover review has settled what gets through, a damage card's headline says it beside the rolled total, so
+ * the number the eye lands on is the one applied. `outcomeOf` reads the review from the card's attack. A roll kept
+ * from this viewer shows "?" there and gains nothing.
+ */
+export function renderAfterCover(message, html, outcomeOf, user = globalThis.game?.user) {
+  const check = message.flags?.spycraft2;
+  if (check?.checkKind !== "damage" || resultHiddenFrom(message, user)) return;
+  const outcome = outcomeOf(message),
+    total = html?.querySelector?.(".dice-total");
+  if (!outcome?.settled || !total || total.querySelector(".sc2-after-cover")) return;
+  const rolled = Math.max(
+    0,
+    Math.trunc(Number(Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total) || 0)
+  );
+  if (outcome.amount === rolled) return;
+  const note = (total.ownerDocument ?? document).createElement("span");
+  note.className = "sc2-after-cover";
+  note.textContent = loc` → ${outcome.amount} after cover`;
+  total.append(note);
 }

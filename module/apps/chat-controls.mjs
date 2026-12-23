@@ -8,6 +8,7 @@ import {
 } from "../documents/actor/roll-spends.mjs";
 import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
+import { resultHiddenFrom } from "../rolls/card-visibility.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
  * Buttons under a posted check: the core outcome workflow (boost, confirm, critical, reroll, resolve) and the two
@@ -884,7 +885,9 @@ export function renderCheckControls(message, html) {
         ])
       );
   }
-  if (message.blind && !game.user.isGM) {
+  // A roll kept from this viewer keeps Foundry's private drawing: no check name, notes, applied damage or buttons
+  // that follow from its result. That is a blind roll for every player, and a whispered one for a player outside it.
+  if (resultHiddenFrom(message, game.user)) {
     // A secret or passive check hides its result from the player who made it: say where it went.
     if (message.isAuthor && !html.querySelector(".sc2-secret-note")) {
       const note = document.createElement("p");
