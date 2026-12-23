@@ -331,18 +331,21 @@ const sameItems = (a, b) =>
  * Ask about an edit that breaks a rule before it is written. `judge()` returns the review rows for the edit
  * against the agent as it stands; it is run again once the dialog is answered, because other saves can land while
  * it is open, and the question is asked again if the rows changed.
- * Resolves `{ proceed, items }`: `items` are the rows to log, empty when nothing needed asking.
+ * Resolves `{ proceed, items, asked }`: `items` are the rows to log, empty when nothing needs logging; `asked`
+ * says a dialog was shown, so the caller's snapshot of the form is older than the answer.
  */
 export async function confirmDiscreteEdit(actor, judge, { confirm, title = null } = {}) {
-  let items = judge();
+  let items = judge(),
+    asked = false;
   while (items.length) {
+    asked = true;
     const { decision } = await confirm({ actor, items, mode: "discrete", title });
-    if (decision !== "proceed") return { proceed: false, items: [] };
+    if (decision !== "proceed") return { proceed: false, items: [], asked };
     const now = judge();
-    if (sameItems(now, items)) return { proceed: true, items: now };
+    if (sameItems(now, items)) return { proceed: true, items: now, asked };
     items = now;
   }
-  return { proceed: true, items: [] };
+  return { proceed: true, items: [], asked };
 }
 
 const GEAR_TYPES = new Set(["gear", "weapon", "armor", "vehicle"]);
@@ -371,6 +374,8 @@ export function gearTermItems(item, submitted = {}) {
       after = next(key, empty);
     if (String(before) === String(after)) continue;
     rows.push({
+      field: `system.${key}`,
+      value: after,
       category: "gear",
       label: loc`${item.name}: ${name()}`,
       before: show(before),

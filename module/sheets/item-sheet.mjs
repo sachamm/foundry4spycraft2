@@ -600,8 +600,10 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
   async _processSubmitData(event, form, submitData, options = {}) {
     const actor = this.item.parent,
       judge = () => gearTermItems(this.item, submitData);
-    let items = judge();
+    let items = judge(),
+      asked = false;
     while (items.length) {
+      asked = true;
       const { decision } = await confirmRuleExceptions({ actor, items, mode: "discrete" });
       if (decision !== "proceed") {
         // Put the fields back to what the item holds.
@@ -613,8 +615,20 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       if (JSON.stringify(now) === JSON.stringify(items)) break;
       items = now;
     }
-    await super._processSubmitData(event, form, submitData, options);
-    if (!items.length) return;
+    // The form was read before the question: once it has been asked, only the reviewed terms are written, so a
+    // save that landed meanwhile is not undone by the older snapshot.
+    if (asked && !items.length) {
+      // The terms were settled by another save while the question stood: nothing is left to write.
+      await this.render();
+      return;
+    }
+    await super._processSubmitData(
+      event,
+      form,
+      asked ? Object.fromEntries(items.map(row => [row.field, row.value])) : submitData,
+      options
+    );
+    if (!asked) return;
     const log = buildExceptionCommitPatch(actor, items);
     if (Object.keys(log).length) await actor.update(log);
   }

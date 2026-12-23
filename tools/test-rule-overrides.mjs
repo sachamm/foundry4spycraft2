@@ -757,11 +757,15 @@ test("an edit that asks first is judged again once answered, and asked again if 
   const actor = makeAgent();
   const row = (before, after) => ({ category: "gear", label: "Weapons picks short", before, after, reason: "r" });
   // Nothing to ask.
-  assert.deepEqual(await confirmDiscreteEdit(actor, () => [], { confirm: never }), { proceed: true, items: [] });
+  assert.deepEqual(await confirmDiscreteEdit(actor, () => [], { confirm: never }), {
+    proceed: true,
+    items: [],
+    asked: false
+  });
   // Cancel writes nothing.
   assert.deepEqual(
     await confirmDiscreteEdit(actor, () => [row(0, 1)], { confirm: async () => ({ decision: "cancel" }) }),
-    { proceed: false, items: [] }
+    { proceed: false, items: [], asked: true }
   );
   // The pool moved while the dialog was open: the new figures are shown before anything is written.
   const verdicts = [[row(0, 1)], [row(0, 2)], [row(0, 2)]];
@@ -776,12 +780,33 @@ test("an edit that asks first is judged again once answered, and asked again if 
     ["discrete", 1],
     ["discrete", 2]
   ]);
-  assert.deepEqual(answer, { proceed: true, items: [row(0, 2)] });
-  // The edit became legal while the dialog was open: it goes through with nothing to log.
+  assert.deepEqual(answer, { proceed: true, items: [row(0, 2)], asked: true });
+  // The edit became legal while the dialog was open: it goes through with nothing to log, and the caller is told a
+  // question stood meanwhile, so it writes the edited box alone and not the older form.
   const settled = [[row(0, 1)], []];
   assert.deepEqual(
     await confirmDiscreteEdit(actor, () => settled.shift(), { confirm: async () => ({ decision: "proceed" }) }),
-    { proceed: true, items: [] }
+    { proceed: true, items: [], asked: true }
+  );
+});
+
+test("a co-owner confirms their own override beside another owner's with the same figures", async () => {
+  useWorld(PLAYER);
+  const actor = makeAgent();
+  await editSave(actor, { system: { misc: { defense: 2 } } });
+  useWorld(OTHER);
+  await editSave(actor, { system: { abilities: { str: { misc: 2 } } } });
+  assert.equal(await reviewPendingOverrides(actor, { confirm: async () => ({ decision: "proceed" }) }), "proceed");
+  assert.deepEqual(baselines(actor), {});
+  // Each override has its own entry, under its own author.
+  assert.deepEqual(
+    logRows(actor)
+      .map(row => [row.userName, row.before, row.after])
+      .sort(),
+    [
+      ["Pat", 0, 2],
+      ["Robin", 0, 2]
+    ]
   );
 });
 
@@ -794,6 +819,7 @@ test("a hand edit to the terms of mission gear is reviewed; other edits and pers
   assert.equal(row.category, "gear");
   assert.equal(row.before, "II");
   assert.equal(row.after, "I");
+  assert.deepEqual([row.field, row.value], ["system.caliber", 1]);
   assert.match(row.label, /Field kit: Caliber/);
   // A nested save reads the same, and each changed term gets its own row.
   assert.equal(gearTermItems(issued, { system: { caliber: 3, pick: "", pickCount: 2 } }).length, 3);
@@ -815,4 +841,6 @@ test("the item sheet asks before it writes a gear-term edit, and logs only after
   assert.match(body, /decision !== "proceed"[\s\S]*?this\.render\(\);\s*return;/);
   assert.ok(body.indexOf("confirmRuleExceptions(") < body.indexOf("super._processSubmitData("));
   assert.ok(body.indexOf("super._processSubmitData(") < body.indexOf("buildExceptionCommitPatch("));
+  // Once asked, only the reviewed terms are written, not the form as it was read before the question.
+  assert.match(body, /asked \? Object\.fromEntries\(items\.map\(row => \[row\.field, row\.value\]\)\) : submitData/);
 });

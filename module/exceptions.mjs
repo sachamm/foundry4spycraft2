@@ -884,8 +884,11 @@ export function guardProtectedFlagsUpdate(
           const explicitRevert = (isEditBatch || isRevertToStandard) && sameAuthor;
           const condA =
             sameTracked(postVal, prev.baselineValue) && (sameTracked(preVal, prev.baselineValue) || explicitRevert);
+          const flushNamed = options?.spycraft2?.flushBaselineKeys?.includes?.(key) === true;
+          // A log entry a player submits is always stamped as theirs, so it never settles another owner's record
+          // that this save hands over to be flushed: that one gets its own entry, under its author.
           const matchedLogKey = [...appendedLogKeys].find(k => {
-            if (usedCondBKeys.has(k)) return false;
+            if (usedCondBKeys.has(k) || (flushNamed && !sameAuthor)) return false;
             const rec = getAtPath(changed, `${logPath}.${k}`);
             return (
               rec &&
@@ -894,7 +897,6 @@ export function guardProtectedFlagsUpdate(
               sameTracked(rec.after, postVal)
             );
           });
-          const flushNamed = options?.spycraft2?.flushBaselineKeys?.includes?.(key) === true;
           // Another owner's Revert to standard puts the field back where it started. The override it undoes is
           // still noted under its author's name, so one owner cannot quietly erase what another did.
           const revertedByOther =

@@ -700,8 +700,12 @@ export const ActorRolls = Base =>
         if (!input) return null;
       }
       // With too few dice left the spend asks first (player-experience.md §6.2, §9.1).
-      return actorWorkflow("spendPastPool", this, { purpose: loc`Roll a separate die`, baseCost: 1, input }, () =>
-        this.payAndRollActionDie(input, expectedShaken)
+      const funding = { ...input, ...surchargeFundingInput(input) };
+      return actorWorkflow(
+        "spendPastPool",
+        this,
+        { purpose: loc`Roll a separate die`, baseCost: 1, input: funding },
+        () => this.payAndRollActionDie(input, expectedShaken)
       );
     }
 

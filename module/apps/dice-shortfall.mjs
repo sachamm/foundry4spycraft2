@@ -13,7 +13,9 @@
  *   - any other spend (a separate die, a Defense boost) is paid by a path that refuses a pool it would empty past 0.
  *     On Proceed the missing dice are lent to the pool, the usual payment takes the whole cost, and the loan is then
  *     taken out again, which leaves the pool below 0 by what was missing. If the spend is not made after all, taking
- *     the loan out puts the pool back where it was.
+ *     the loan out puts the pool back where it was. The loan and the payment are separate writes: a second spend
+ *     pressed for the same agent in between sees the lent dice, and a client that drops mid-spend leaves them.
+ *     Both are rare and visible in the pool; the cure is a payment path that takes an allowance, not a loan.
  */
 import { buildExceptionCommitPatch } from "../exceptions.mjs";
 import { loc } from "../i18n.mjs";

@@ -3410,7 +3410,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       // The form was read before the prompt, so only the edited box is judged and saved.
       const only = onlyEditedField(edited, submittedValue(submitData, edited));
       const { confirmRuleExceptions } = await loadSheetActions();
-      const { proceed, items } = await confirmDiscreteEdit(
+      const { proceed, items, asked } = await confirmDiscreteEdit(
         this.actor,
         () => pickAllowanceItems(this.actor.system.gearPicks, afterSave(only).gearPicks, CONFIG.SPYCRAFT.gearPicks),
         { confirm: confirmRuleExceptions }
@@ -3419,7 +3419,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         await this.render();
         return null;
       }
-      if (items.length) {
+      if (asked) {
         submitData = only;
         itemUpdates.length = 0;
         for (const item of items) logConfirmedEdit(this.actor, submitData, item);
