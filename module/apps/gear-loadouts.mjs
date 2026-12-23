@@ -421,7 +421,8 @@ async function undoGearActionNow(actor, undo) {
       if (!ids.length) return true;
       // A request made for a packed item since goes with the item it asked about.
       const requests = deltaScopedFlags(actor).gearApprovalRequests ?? {};
-      const asked = ids.filter(id => requests[id]);
+      // A declined request stays: the decision is the GC's record, and only the GC may remove it.
+      const asked = ids.filter(id => requests[id]?.status === "pending");
       await actor.deleteEmbeddedDocuments("Item", ids, ours());
       if (asked.length)
         await actor.update(

@@ -3221,7 +3221,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       redraw();
     });
     const mine = (options, userId) => userId === game.user.id && options?.[GEAR_ACTION] === true;
-    const here = item => item?.parent?.uuid === this.actor.uuid;
+    // A resource lock is an Item on the character too, but it is bookkeeping and not a change to the gear.
+    const here = item => item?.parent?.uuid === this.actor.uuid && !isResourceLock(item);
     const ids = [
       [
         "createItem",

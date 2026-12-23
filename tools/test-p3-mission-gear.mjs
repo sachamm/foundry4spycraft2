@@ -174,6 +174,12 @@ test("Undo of a pack takes a request made for a packed item with it", async () =
     assert.equal(await undoGearAction(actor, { kind: "pack", ids: ["a"] }), true);
     assert.equal(actor.items.length, 0);
     assert.deepEqual(actor.flags.spycraft2.gearApprovalRequests, {});
+    // A declined request is the GC's record: the item goes, the decision stays.
+    actor.items.push(gear("b", "Rope", { pick: "T", gearCategory: "T" }));
+    actor.flags.spycraft2.gearApprovalRequests = { b: { status: "denied", requestId: "r2" } };
+    assert.equal(await undoGearAction(actor, { kind: "pack", ids: ["b"] }), true);
+    assert.equal(actor.items.length, 0);
+    assert.equal(actor.flags.spycraft2.gearApprovalRequests.b.status, "denied");
   });
 });
 
