@@ -39,6 +39,7 @@ import {
 import { loc } from "../i18n.mjs";
 import { refuse, decline } from "../error-notices.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
+import { isLeadGM } from "../writers.mjs";
 
 const speakerFor = doc => ChatMessage.getSpeaker({ actor: doc.documentName === "Actor" ? doc : doc.parent });
 const isVehicleActor = doc => doc?.documentName === "Actor" && doc.type === "vehicle";
@@ -515,13 +516,35 @@ export function driverInitiative(combat, vehicleCombatant) {
 }
 
 /**
+ * A round of a fight begins: every moving vehicle in it uses a minute of fuel (p.225), and one on ground that damages
+ * it at speed gets its reminder. The fight calls this from its round-start step (fluidCombatClass in gc/combat.mjs),
+ * which Foundry runs on the lead GC's client only, once for each round entered and never when the round steps back.
+ * The round a fight opens with is not charged. A round passed over by a jump is charged but not reminded about.
+ */
+export async function vehicleRoundStart(combat, { round, skipped = false } = {}) {
+  if (!isLeadGM() || !(round > 1)) return;
+  for (const c of combat.combatants) {
+    const vehicle = c.actor;
+    if (vehicle?.type !== "vehicle" || !vehicle.system.moving) continue;
+    if (vehicle.system.fuel) await spendFuel(vehicle, { hours: 0, rounds: 1 });
+    // Broken ground damages an off-road or tracked vehicle each round it goes faster than half its cruising speed (Table 4.76).
+    if (vehicle.system.hazardEffect?.damagePerRound && !skipped)
+      await ChatMessage.create({
+        speaker: speakerFor(vehicle),
+        whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id),
+        content: `<strong>${esc(vehicle.name)}</strong>${loc`: if it is going faster than half its cruising MPH over this ground, roll one Vehicle Damage result this round.`}`
+      });
+  }
+}
+
+/**
  * Vehicles act on their driver's Initiative Count (p.289): a vehicle combatant copies its driver's result whenever
- * either is rolled. Each combat round uses a minute of fuel for every moving vehicle in the fight (p.225).
+ * either is rolled. The lead GC's client makes the copy, so two connected GCs do not both write it.
  */
 export function installVehicleCombatHooks(hooks = globalThis.Hooks) {
   if (!hooks?.on) return;
   hooks.on("updateCombatant", async (combatant, changes) => {
-    if (!game.user.isGM || !("initiative" in changes)) return;
+    if (!isLeadGM() || !("initiative" in changes)) return;
     const combat = combatant.combat;
     if (combatant.actor?.type === "vehicle") {
       const shared = driverInitiative(combat, combatant);
@@ -535,21 +558,6 @@ export function installVehicleCombatHooks(hooks = globalThis.Hooks) {
         other.initiative !== combatant.initiative
       )
         await other.update({ initiative: combatant.initiative });
-    }
-  });
-  hooks.on("updateCombat", async (combat, changes) => {
-    if (!game.user.isGM || !("round" in changes) || !(changes.round > 1)) return;
-    for (const c of combat.combatants) {
-      const vehicle = c.actor;
-      if (vehicle?.type !== "vehicle" || !vehicle.system.moving) continue;
-      if (vehicle.system.fuel) await spendFuel(vehicle, { hours: 0, rounds: 1 });
-      // Broken ground damages an off-road or tracked vehicle each round it goes faster than half its cruising speed (Table 4.76).
-      if (vehicle.system.hazardEffect?.damagePerRound)
-        await ChatMessage.create({
-          speaker: speakerFor(vehicle),
-          whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id),
-          content: `<strong>${esc(vehicle.name)}</strong>${loc`: if it is going faster than half its cruising MPH over this ground, roll one Vehicle Damage result this round.`}`
-        });
     }
   });
 }

@@ -370,7 +370,14 @@ globalThis.foundry = {
     )
   }
 };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  getWhisperRecipients: () => [{ id: "gc-lead" }],
+  create: async data => {
+    posts.push(data);
+    return data;
+  }
+};
 globalThis.ui = {
   notifications: {
     warn: message => {
@@ -407,8 +414,11 @@ const {
   repairVehicle,
   deployVehicle,
   loadVehicleStats,
-  objectSize
+  objectSize,
+  installVehicleCombatHooks,
+  vehicleRoundStart
 } = await import("../module/apps/vehicle-play.mjs");
+const { fluidCombatClass } = await import("../module/apps/gc/combat.mjs");
 
 const document = (documentName, type, system) => ({
   documentName,
@@ -529,6 +539,197 @@ test("a vehicle pick can be placed on a scene and can refresh an existing vehicl
   assert.equal(onScene.system.failedSaves, 2);
   assert.equal(onScene.system.damage.engine, 1);
   assert.equal(await deployVehicle(document("Item", "gear", {})), null);
+});
+
+/* ---------------------------------------------------------------------- */
+/*  Combat: the driver's initiative and each round's fuel                  */
+/* ---------------------------------------------------------------------- */
+
+/** The handlers installVehicleCombatHooks registers, run by event name as Foundry would on one client. */
+function vehicleCombatHooks() {
+  const handlers = [];
+  installVehicleCombatHooks({ on: (event, handler) => handlers.push([event, handler]) });
+  return (event, ...args) =>
+    Promise.all(handlers.filter(([name]) => name === event).map(([, handler]) => handler(...args)));
+}
+
+/** Run a test on a GC's client: the one Foundry has chosen to lead, or a second GC connected beside it. */
+async function asGC(lead, work) {
+  const before = globalThis.game;
+  globalThis.game = {
+    user: { id: lead ? "gc-lead" : "gc-second", isGM: true, can: () => true },
+    users: { activeGM: { id: "gc-lead" } }
+  };
+  try {
+    return await work();
+  } finally {
+    globalThis.game = before;
+  }
+}
+
+/** A vehicle with a tank of four hours, on ground that damages it at speed. */
+const fuelledVehicle = ({ moving = true } = {}) =>
+  document("Actor", "vehicle", {
+    moving,
+    fuelUsed: 0,
+    hazardEffect: { damagePerRound: true },
+    get fuel() {
+      return { empty: this.fuelUsed >= 4 };
+    }
+  });
+
+/** A fight of the given actors, each with an initiative, recording what is written to its combatants. */
+function fightOf(...entries) {
+  const fight = { writes: [], combatants: [] };
+  for (const [actor, initiative] of entries)
+    fight.combatants.push({
+      actor,
+      initiative,
+      combat: fight,
+      async update(changes) {
+        fight.writes.push(changes);
+        Object.assign(this, changes);
+      }
+    });
+  return fight;
+}
+
+/** How many combat rounds of fuel a vehicle has been charged: it records hours, and a round is a minute. */
+const roundsCharged = vehicle => Math.round(vehicle.system.fuelUsed * 60);
+
+test("a vehicle takes its driver's initiative from the lead GC's client only", async () => {
+  const emit = vehicleCombatHooks();
+  const driver = { type: "agent", uuid: "Actor.ada" };
+  const fight = fightOf([driver, 17], [document("Actor", "vehicle", { driver: "Actor.ada" }), null]);
+  const [driving, ride] = fight.combatants;
+
+  await asGC(false, () => emit("updateCombatant", driving, { initiative: 17 }));
+  assert.deepEqual(fight.writes, [], "a second GC's client leaves the write to the lead GC");
+  await asGC(true, () => emit("updateCombatant", driving, { initiative: 17 }));
+  assert.deepEqual(fight.writes, [{ initiative: 17 }]);
+  assert.equal(ride.initiative, 17);
+
+  // The vehicle's own roll gives way to its driver's result, again from one client.
+  fight.writes.length = 0;
+  ride.initiative = 4;
+  await asGC(false, () => emit("updateCombatant", ride, { initiative: 4 }));
+  assert.deepEqual(fight.writes, []);
+  await asGC(true, () => emit("updateCombatant", ride, { initiative: 4 }));
+  assert.deepEqual(fight.writes, [{ initiative: 17 }]);
+});
+
+test("a combat update by itself spends no fuel: not on a second GC's client, and not when the round steps back", async () => {
+  const emit = vehicleCombatHooks();
+  const car = fuelledVehicle();
+  const fight = fightOf([car, 12]);
+  posts.length = 0;
+  await asGC(false, () => emit("updateCombat", fight, { round: 3 }, { direction: 1 }));
+  assert.equal(roundsCharged(car), 0, "a second GC's client spends nothing");
+  await asGC(true, () => emit("updateCombat", fight, { round: 2 }, { direction: -1 }));
+  assert.equal(roundsCharged(car), 0, "Previous round spends nothing");
+  await asGC(true, () => emit("updateCombat", fight, { round: 2, turn: 1 }, { direction: -1 }));
+  assert.equal(roundsCharged(car), 0, "Previous turn from the top of a round spends nothing");
+  // A round that begins is charged by the fight's own round-start step, so the update hook has nothing left to do.
+  await asGC(true, () => emit("updateCombat", fight, { round: 3 }, { direction: 1 }));
+  assert.equal(roundsCharged(car), 0);
+  assert.deepEqual(posts, []);
+});
+
+test("each round after the first costs a moving vehicle a minute of fuel and repeats the broken-ground reminder", async () => {
+  const car = fuelledVehicle(),
+    parked = fuelledVehicle({ moving: false });
+  const fight = fightOf([car, 12], [parked, 8], [{ type: "agent", uuid: "Actor.ada" }, 17]);
+  posts.length = 0;
+
+  await asGC(true, () => vehicleRoundStart(fight, { round: 1, skipped: false }));
+  assert.equal(roundsCharged(car), 0, "the round the fight opens with is not charged");
+  assert.deepEqual(posts, []);
+
+  await asGC(true, () => vehicleRoundStart(fight, { round: 2, skipped: false }));
+  assert.equal(roundsCharged(car), 1);
+  assert.equal(roundsCharged(parked), 0, "a vehicle that is not moving uses none");
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].whisper, ["gc-lead"]);
+  assert.match(posts[0].content, /roll one Vehicle Damage result this round/);
+
+  // A round passed over by a jump still used its fuel, but nobody plays it, so it has no reminder.
+  await asGC(true, () => vehicleRoundStart(fight, { round: 3, skipped: true }));
+  assert.equal(roundsCharged(car), 2);
+  assert.equal(posts.length, 1);
+
+  await asGC(false, () => vehicleRoundStart(fight, { round: 4, skipped: false }));
+  assert.equal(roundsCharged(car), 2, "only the lead GC's client writes");
+  assert.equal(posts.length, 1);
+});
+
+/**
+ * A stand-in for the part of Foundry's Combat the fight relies on: the round-start step runs on the lead GC's client
+ * only, once for each round entered, and not at all when the round goes back.
+ */
+class CoreRounds {
+  round = 0;
+  started = [];
+  async toRound(round) {
+    const before = this.round;
+    this.round = round;
+    if (game.users.activeGM.id !== game.user.id) return;
+    for (let entered = before + 1; entered <= round; entered++)
+      await this._onStartRound({ round: entered, skipped: entered !== round });
+  }
+  async _onStartRound(context) {
+    this.started.push(context.round);
+  }
+}
+
+test("the fight charges fuel as each round begins: once, on the lead GC's client, and never for a step back", async () => {
+  const Fight = fluidCombatClass(CoreRounds);
+  const car = fuelledVehicle();
+  const fight = Object.assign(new Fight(), fightOf([car, 12]));
+  posts.length = 0;
+
+  await asGC(true, async () => {
+    await fight.toRound(1);
+    await fight.toRound(2);
+    await fight.toRound(3);
+  });
+  assert.deepEqual(fight.started, [1, 2, 3], "Foundry's own round-start step still runs");
+  assert.equal(roundsCharged(car), 2);
+  assert.equal(posts.length, 2);
+
+  await asGC(true, () => fight.toRound(2));
+  assert.equal(roundsCharged(car), 2, "Previous round spends nothing");
+  assert.equal(posts.length, 2);
+
+  await asGC(false, () => fight.toRound(3));
+  assert.equal(roundsCharged(car), 2, "a second GC's client spends nothing");
+  assert.equal(posts.length, 2);
+
+  // A round written directly, past two others: three minutes of fuel, one reminder for the round now played.
+  await asGC(true, () => fight.toRound(6));
+  assert.equal(roundsCharged(car), 5);
+  assert.equal(posts.length, 3);
+});
+
+test("a fuel write that fails is logged and leaves the rest of the round start to run", async () => {
+  const Fight = fluidCombatClass(CoreRounds);
+  const car = fuelledVehicle();
+  car.update = async () => {
+    throw new Error("write refused");
+  };
+  const fight = Object.assign(new Fight(), fightOf([car, 12]));
+  const logged = [],
+    log = console.error;
+  console.error = error => logged.push(error.message);
+  try {
+    await asGC(true, async () => {
+      await fight.toRound(1);
+      await fight.toRound(2);
+    });
+  } finally {
+    console.error = log;
+  }
+  assert.deepEqual(logged, ["write refused"]);
+  assert.deepEqual(fight.started, [1, 2]);
 });
 
 /* ---------------------------------------------------------------------- */
