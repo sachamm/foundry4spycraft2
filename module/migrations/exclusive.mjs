@@ -100,8 +100,8 @@ export const CLAIM_SETTLE_MS = 1000;
 export function claimedElsewhere(claim, { token, now, userActive }) {
   if (!claim?.token || claim.token === token) return false;
   if (!userActive(claim.userId)) return false;
-  const at = Number(claim.at);
-  return Number.isFinite(at) && at - now < CLAIM_STALE_MS && now - at < CLAIM_STALE_MS;
+  const at = claim.at;
+  return typeof at === "number" && Number.isFinite(at) && at - now < CLAIM_STALE_MS && now - at < CLAIM_STALE_MS;
 }
 
 /**
@@ -146,7 +146,11 @@ export function migrationClaim(env) {
         await mark();
         // Two clients that claimed together both see the claim written last, so one of them goes back to waiting.
         await wait(CLAIM_SETTLE_MS);
-        if (mine()) break;
+        if (!mine()) continue;
+        // The world may have been brought up to date, or the lead moved, while the claim settled.
+        if (!env.done() && env.isLead()) break;
+        await this.end();
+        return false;
       }
       timer = setInterval(() => {
         if (mine()) Promise.resolve(mark()).catch(() => null);

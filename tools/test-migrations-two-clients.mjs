@@ -185,7 +185,8 @@ test("a client that stops being the lead mid-run hands over before its next worl
   // A is alone at first; B connects, outranks A and reaches `ready` while A is updating documents.
   world.b.lead = "gcA";
   const first = migrate(world.a);
-  await hop();
+  // B connects once A holds the run and has started making documents.
+  while (!world.admitted.length) await hop();
   world.a.lead = world.b.lead = "gcB";
   const [handed, finished] = await Promise.all([first, migrate(world.b)]);
   assert.equal(handed.yielded, true);
