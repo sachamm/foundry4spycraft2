@@ -194,7 +194,9 @@ export async function requestLock(
     game = globalThis.game,
     table = lockTable,
     now = Date.now(),
-    notify = message => globalThis.ui?.notifications?.info(message),
+    notify = message => {
+      globalThis.ui?.notifications?.info(message);
+    },
     // A lock named again to a GC who has just taken over: a GC not answering yet is neither told to the user nor
     // remembered as unreachable, since nothing falls back on it.
     renaming = false

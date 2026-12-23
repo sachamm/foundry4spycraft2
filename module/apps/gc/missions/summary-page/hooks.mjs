@@ -24,7 +24,9 @@ export function summaryPageHooks({
   needsRepair = journal => !repairsEmpty(missionPageRepairs(plainSummaryJournal(journal))),
   hasSummary = journal => journal?.pages?.get?.(MISSION_PAGE_ID)?.type === MISSION_PAGE_TYPE,
   me = () => globalThis.game?.user?.id ?? null,
-  notify = text => globalThis.ui?.notifications?.info(text)
+  notify = text => {
+    globalThis.ui?.notifications?.info(text);
+  }
 } = {}) {
   const ours = options => options?.spycraft2?.ensure === true;
   const repair = (journal, restore = null) => {

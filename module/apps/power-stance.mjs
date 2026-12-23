@@ -347,9 +347,9 @@ export function guardPowerStanceInitiativeUpdate(c, changed, options = {}) {
   };
 }
 export function installPowerStanceInitiativeHooks() {
-  const queue = writerQueue(reconcilePowerStanceInitiative, error =>
-    ui.notifications.warn(loc`Power Stance Count needs review: ${error.message}`)
-  );
+  const queue = writerQueue(reconcilePowerStanceInitiative, error => {
+    ui.notifications.warn(loc`Power Stance Count needs review: ${error.message}`);
+  });
   const schedule = actor => {
     if (!actor || actor.type !== "agent" || !actor.isOwner || !combatants(actor).length) return;
     if (primaryWriterFor(actor)?.id !== game.user.id) return;

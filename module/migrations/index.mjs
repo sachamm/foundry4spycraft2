@@ -502,7 +502,10 @@ export async function runWorldMigrations({ missions = null } = {}) {
     },
     setVersion: version => game.settings.set("spycraft2", "schemaVersion", version),
     notify: message => {
-      if (bar) return ui.notifications?.info(message);
+      if (bar) {
+        ui.notifications?.info(message);
+        return;
+      }
       bar = ui.notifications?.info(message, { progress: true }) ?? null;
     },
     progress: (done, total) => {
