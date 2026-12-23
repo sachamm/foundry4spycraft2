@@ -80,7 +80,10 @@ function fixture(npcType = "standard") {
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
-  globalThis.ChatMessage = { create: async data => (notes.push(data), data), getSpeaker: () => ({}) };
+  globalThis.ChatMessage = {
+    create: async data => ((data.author ??= game.user), notes.push(data), data),
+    getSpeaker: () => ({})
+  };
   globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
   globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : null);
   const input = {

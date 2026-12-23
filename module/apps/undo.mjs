@@ -554,31 +554,95 @@ export async function applyUndo(message) {
 /** Paths a snapshot can hold: anything else on a note was not written by withUndo. */
 const restorable = path =>
   typeof path === "string" && (path.startsWith("system.") || path.startsWith("flags.spycraft2."));
+/** The marks a player's own step sets on a card and its Undo clears again. A player's note may name no other. */
+const PLAYER_CARD_MARKS = new Set([
+  "cheapShotSettlement",
+  "criticalDeclined",
+  "feintSettlement",
+  "firstAid",
+  "stabilized",
+  "takedownSettlement",
+  "tripSettlement"
+]);
+const listed = value => (Array.isArray(value) ? value : []);
 /**
- * What a note may ask a GC's client to restore. A note a player posted is only that player's claim: it is held to
- * the characters that player owns and to the character paths a snapshot records, and its mission-wide parts (GC
- * dice, mission rows, placed tokens, scene counts) are left out. A GC's own note is trusted as written.
+ * What a note may ask a GC's client to restore. The server vouches for a note's author and for nothing on the note,
+ * so a note a player posted is only that player's claim. It is held to the characters that player owns and the
+ * character paths a snapshot records, to those characters' own combatants, and to cards the player wrote or that
+ * report on one of those characters. Its mission-wide parts (GC dice, mission rows, placed tokens, scene counts) are
+ * left out. A GC's own note is trusted as written; a note whose author's user is gone is trusted for nothing.
  */
 export function trustedRecord(record, author) {
-  if (!author || author.isGM) return record;
+  if (!author) return { label: record?.label, done: record?.done, entries: [] };
+  if (author.isGM) return record;
+  // Foundry's own test, asked about the note's author: would the server have let this player make the write?
+  const owns = document => !!document?.testUserPermission?.(author, "OWNER");
   const owned = uuid => {
-    const actor = globalThis.fromUuidSync?.(uuid);
-    return !!actor?.testUserPermission?.(author, "OWNER");
+    if (typeof uuid !== "string" || !uuid) return false;
+    try {
+      return owns(globalThis.fromUuidSync?.(uuid));
+    } catch {
+      return false;
+    }
   };
+  const card = id => (typeof id === "string" ? (game.messages?.get?.(id) ?? null) : null);
+  // A card the GC wrote about the player's character is the player's to mark, through the GC, and so to clear.
+  const reportsOnOwn = message => owned(message?.flags?.spycraft2?.actorUuid);
   const clean = entry => ({
     ...entry,
     restore: pairs(entry.restore).filter(([path]) => restorable(path)),
     expect: pairs(entry.expect).filter(([path]) => restorable(path)),
     unset: (entry.unset ?? []).filter(restorable),
-    whole: (entry.whole ?? []).filter(restorable)
+    whole: (entry.whole ?? []).filter(restorable),
+    combatants: listed(entry.combatants).filter(row => {
+      const combatant = game.combats?.get?.(row?.combat)?.combatants?.get?.(row?.id);
+      return owns(combatant) && combatant.actor?.uuid === entry.uuid;
+    })
   });
+  const entries = (record.entries ?? []).filter(entry => owned(entry.uuid)).map(clean),
+    restored = uuid => entries.some(entry => entry.uuid === uuid);
+  const cardMarks = listed(record.cardMarks).flatMap(mark => {
+    const marked = PLAYER_CARD_MARKS.has(mark?.key) ? card(mark.messageId) : null;
+    if (!owns(marked) && !reportsOnOwn(marked)) return [];
+    return [
+      {
+        messageId: mark.messageId,
+        key: mark.key,
+        ...("left" in mark ? { left: mark.left } : {}),
+        ...(mark.whileOpen ? { whileOpen: true } : {}),
+        // The heading line goes back only on a card the player wrote, which the player may rewrite anyway.
+        ...(typeof mark.flavor === "string" && owns(marked) ? { flavor: mark.flavor } : {})
+      }
+    ];
+  });
+  // The applied-damage mark comes off the player's own card, or off any card for a target the player owns. A named
+  // mark that is another target's is not this note's: it is then read as an older note that names none.
+  const damage = record.damageCard,
+    damaged = card(damage?.messageId),
+    applied = damaged?.flags?.spycraft2?.damageAppliedBy ?? {},
+    ownMark =
+      typeof damage?.entryId === "string" &&
+      Object.hasOwn(applied, damage.entryId) &&
+      applied[damage.entryId]?.targetUuid === damage.targetUuid;
+  const damageCard =
+    damaged && typeof damage.targetUuid === "string" && (owns(damaged) || owned(damage.targetUuid))
+      ? { messageId: damage.messageId, targetUuid: damage.targetUuid, ...(ownMark ? { entryId: damage.entryId } : {}) }
+      : null;
+  // The application row on the target follows the Undo, so the same card can be applied to that target again.
+  const receipt = record.damageApplicationUndo;
   return {
     label: record.label,
     done: record.done,
-    entries: (record.entries ?? []).filter(entry => owned(entry.uuid)).map(clean),
-    damageCard: record.damageCard ?? null,
-    cardMarks: record.cardMarks ?? null,
-    closeSaves: record.closeSaves ?? null,
+    entries,
+    damageCard,
+    ...(restored(receipt?.actorUuid)
+      ? { damageApplicationUndo: { actorUuid: receipt.actorUuid, key: receipt.key, attempt: receipt.attempt } }
+      : {}),
+    cardMarks,
+    closeSaves: listed(record.closeSaves).filter(id => {
+      const pending = card(id);
+      return owns(pending) || reportsOnOwn(pending);
+    }),
     resultCards: (record.resultCards ?? []).filter(
       card =>
         owned(card.actorUuid) &&
@@ -589,6 +653,11 @@ export function trustedRecord(record, author) {
 }
 
 async function undoRecord(message, record) {
+  // With no author there is nobody whose step this is, so nothing on the note is acted on and it is left as it is.
+  if (!message.author)
+    return refuse(
+      loc`The user who took this step no longer exists, so its Undo note cannot be trusted. Correct what the step changed by hand.`
+    );
   const delayReason = delayUndoReason(record);
   if (delayReason) return refuse(delayReason);
   record = trustedRecord(record, message.author);

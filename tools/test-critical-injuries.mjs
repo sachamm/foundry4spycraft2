@@ -346,12 +346,12 @@ test("a rolled injury is a sheet row with its name, effect, healing time and Sur
     "flags.spycraft2.criticalInjuryCare.injury": { healingTotal: 4, missions: 2, surgeries: 1, healed: true }
   });
   for (const note of notes.filter(entry => /mission's start/.test(entry.flags?.spycraft2?.undo?.label ?? "")).reverse())
-    await applyUndo({ id: "m", flags: structuredClone(note.flags), update: async () => null });
+    await applyUndo({ id: "m", author: game.user, flags: structuredClone(note.flags), update: async () => null });
   assert.match(criticalInjuryRows(a)[0].facts, /healing 2 of 4/, "Undo takes both mission steps back");
   globalThis.Roll = InjuryRoll;
   const undo = notes.find(note => note.flags?.spycraft2?.undo);
   assert.equal(undo.flags.spycraft2.undo.label, "Surgery on Internal rupture: Latch");
-  await applyUndo({ id: "u1", flags: structuredClone(undo.flags), update: async () => null });
+  await applyUndo({ id: "u1", author: game.user, flags: structuredClone(undo.flags), update: async () => null });
   assert.equal(criticalInjuryRows(a)[0].surgery, "", "Undo takes the Surgery back");
 
   await markInjuryHealed(a, "injury");

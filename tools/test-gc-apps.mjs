@@ -138,6 +138,7 @@ globalThis.Roll = Roll;
 globalThis.ChatMessage = {
   create: async data => {
     const message = {
+      author: game.user,
       ...data,
       id: `message${++idCounter}`,
       uuid: `ChatMessage.message${idCounter}`,
@@ -512,7 +513,7 @@ test("dice that could not be taken at 0 are not handed back when the change goes
   const note = messages.findLast(message => message.flags?.spycraft2?.undo);
   assert.equal(note.flags.spycraft2.undo.label, "Starting action dice adjusted");
   const { applyUndo } = await import("../module/apps/undo.mjs");
-  await applyUndo({ id: "dice-undo", flags: structuredClone(note.flags), update: async () => null });
+  await applyUndo({ id: "dice-undo", author: game.user, flags: structuredClone(note.flags), update: async () => null });
   assert.equal(a1.system.actionDice.value, 1);
   assert.equal(a1.flags.spycraft2.sessionDiceAdjusted, undefined);
   await state.setCampaign({ qualities: [] });
@@ -1041,7 +1042,12 @@ test("GC action dice: die type, cost, dramatic scene, promotion and healing", as
       rowsBefore = structuredClone(state.getMission().antagonists);
     await game.settings.set("spycraft2", "usagePeriods", { ...periods, mission: "a-later-run" });
     const stale = structuredClone({ ...promoteNote, entries: [], gcDice: 0 });
-    await applyUndo({ id: "stale-promotion", flags: { spycraft2: { undo: stale } }, update: async () => null });
+    await applyUndo({
+      id: "stale-promotion",
+      author: game.user,
+      flags: { spycraft2: { undo: stale } },
+      update: async () => null
+    });
     assert.deepEqual(state.getMission().antagonists, rowsBefore);
     assert.match(warnings.at(-1), /later mission has begun/);
     await game.settings.set("spycraft2", "usagePeriods", periods);
@@ -2859,7 +2865,7 @@ test("Undo after Add NPC takes the placed tokens and their combatants off, and n
         }
       }
     };
-    await applyUndo({ id: "placed", flags, update: async () => null });
+    await applyUndo({ id: "placed", author: game.user, flags, update: async () => null });
     assert.deepEqual(deleted, [
       ["Combatant", ["c1"]],
       ["Token", ["t1", "t2"]]

@@ -13238,6 +13238,7 @@
    "TheUnusedMissTrickReservationNeeds_1iwahv1": "The unused miss-trick reservation needs GC review.",
    "TheUnusedTripFinalAttackNeeds_1dhxoqq": "The unused Trip final attack needs GC review.",
    "TheUseFails_0m1acf5": "({0} ≤ {1}); the use fails",
+   "TheUserWhoTookThisStep_08x4x86": "The user who took this step no longer exists, so its Undo note cannot be trusted. Correct what the step changed by hand.",
    "TheUsualTargetedResponseBothCharacters_1py72xr": "The usual targeted response, both characters on foot. The GC settles the opposed result, push distance, obstacles, damage, sprawling and final attacks.",
    "TheVehicleOnFireItsRemaining_1lur6pr": "The vehicle {0} on fire: its remaining fuel explodes (Table {1}).",
    "TheVehicleTakesCollisionDamageAt_18y6p4q": "The vehicle takes collision damage at its own Size for its speed; each occupant saves against half of it.",
