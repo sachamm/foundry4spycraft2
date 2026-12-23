@@ -392,6 +392,7 @@ async function applyGrappleMove({ plan, scene, message, stanceRound }, key, user
     throw new Refusal(loc`This grapple movement has already been made.`);
   applying.add(slot);
   try {
+    await settleStoppedMove(message, key, scene, user, { claimed: true });
     return await applyOnce({ plan, scene, message, stanceRound }, key, user);
   } finally {
     applying.delete(slot);
@@ -399,10 +400,93 @@ async function applyGrappleMove({ plan, scene, message, stanceRound }, key, user
 }
 const applying = new Set();
 
+/** The tokens on a scene that carry a card entry's record: the ones an earlier try at that entry moved. */
+const movedFor = (message, key, scene) =>
+  (scene?.tokens ?? []).filter(t => t.flags?.spycraft2?.grappleMoves?.[entryOf(message, key)]);
+/**
+ * A card entry's name in a token's record of unsettled movements. Each entry has its own, so a later movement of
+ * the same token never writes over one whose card is still unmarked.
+ */
+const entryOf = (message, key) => `${message.id}_${key}`;
+/** Take a card entry's record off its tokens, once the card says the movement was made or it was undone. */
+async function forgetMoved(message, key, scene) {
+  const updates = movedFor(message, key, scene).map(t => ({
+    _id: t.id,
+    ...Object.fromEntries([deletionEntry(`flags.spycraft2.grappleMoves.${entryOf(message, key)}`)])
+  }));
+  // Left behind, a record only matters if the card's own mark goes too, and Undo takes both off.
+  if (updates.length) await scene.updateEmbeddedDocuments("Token", updates).catch(() => null);
+}
+
+/**
+ * An earlier try at this entry moved its tokens and stopped before the card was marked: mark the card from what the
+ * tokens carry and refuse, so they never move a second time. Checked before any planning, since the tokens may have
+ * no legal square left from where they now stand. Does nothing for an entry already marked or being applied here.
+ */
+async function settleStoppedMove(message, key, scene, user, { claimed = false } = {}) {
+  const slot = `${message.uuid}:${key}`;
+  if ((!claimed && applying.has(slot)) || record(message).grappleMoved?.[key]) return;
+  const moved = movedFor(message, key, scene);
+  if (!moved.length) return;
+  // `claimed`: the caller already holds this entry's slot.
+  if (!claimed) applying.add(slot);
+  try {
+    await message.update({
+      [`flags.spycraft2.grappleMoved.${key}`]: markFromTokens(moved, scene, user, entryOf(message, key))
+    });
+    await forgetMoved(message, key, scene);
+  } finally {
+    if (!claimed) applying.delete(slot);
+  }
+  throw new Refusal(
+    loc`The tokens already moved for this grapple movement, so the card now shows it. The GC can undo it from the card.`
+  );
+}
+
+/** The same check from a relayed request's data. */
+async function settleStoppedRequest(data, user) {
+  const message = await fromUuid(data.messageUuid),
+    scene = (data.sceneUuid ? await fromUuid(data.sceneUuid) : null) ?? globalThis.canvas?.scene;
+  if (message && scene) await settleStoppedMove(message, data.key, scene, user);
+}
+
+/**
+ * The card mark for a movement whose tokens moved but whose card was never marked. The stance movement is left out:
+ * whether it was counted before the stop is not known, so Undo gives none back.
+ */
+function markFromTokens(tokens, scene, user, entry) {
+  const first = tokens[0].flags.spycraft2.grappleMoves[entry];
+  return {
+    kind: first.kind,
+    dx: first.dx,
+    dy: first.dy,
+    sceneUuid: scene.uuid,
+    moves: tokens.map(t => {
+      const { from, to } = t.flags.spycraft2.grappleMoves[entry];
+      return { uuid: t.uuid, name: t.name, from, to };
+    }),
+    userId: user?.id ?? "",
+    at: game.time?.worldTime ?? 0
+  };
+}
+
 async function applyOnce({ plan, scene, message, stanceRound }, key, user) {
+  // Each token records the card entry that moved it in the same write as the move, so a repeat after a stop between
+  // this write and the card's finds the movement already made.
   await scene.updateEmbeddedDocuments(
     "Token",
-    plan.moves.map(m => ({ _id: scene.tokens.find(t => t.uuid === m.uuid).id, x: m.to.x, y: m.to.y }))
+    plan.moves.map(m => ({
+      _id: scene.tokens.find(t => t.uuid === m.uuid).id,
+      x: m.to.x,
+      y: m.to.y,
+      flags: {
+        spycraft2: {
+          grappleMoves: {
+            [entryOf(message, key)]: { kind: plan.kind, dx: plan.dx, dy: plan.dy, from: m.from, to: m.to }
+          }
+        }
+      }
+    }))
   );
   // The mover's own movement counts toward a capped stance's round total; a throw moves only the opponent.
   let stance = null;
@@ -428,6 +512,7 @@ async function applyOnce({ plan, scene, message, stanceRound }, key, user) {
     ...(stance ? { stance } : {})
   };
   await message.update({ [`flags.spycraft2.grappleMoved.${key}`]: mark });
+  await forgetMoved(message, key, scene);
   return mark;
 }
 
@@ -451,7 +536,14 @@ export async function undoGrappleMove(message, key) {
       // A token moved again since would lose that later movement: the GC moves it back by hand instead.
       if (move.to && (token.x !== move.to.x || token.y !== move.to.y))
         throw new Refusal(loc`${token.name} has moved since this grapple movement. Move the tokens back by hand.`);
-      updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
+      // A record of this entry still on the token goes with the move back, so the reopened entry can be used again.
+      const own = token.flags?.spycraft2?.grappleMoves?.[entryOf(message, key)];
+      updates.push({
+        _id: token.id,
+        x: move.from.x,
+        y: move.from.y,
+        ...(own ? Object.fromEntries([deletionEntry(`flags.spycraft2.grappleMoves.${entryOf(message, key)}`)]) : {})
+      });
     }
     if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
     // Give back the stance movement this entry counted, only while it is still the same round: the key names the
@@ -499,11 +591,13 @@ async function assertRequester(data, user) {
 registerRelay("grappleMove", {
   async describe(data, user) {
     await assertRequester(data, user);
+    await settleStoppedRequest(data, user);
     const { plan } = await planGrappleMove(data);
     return loc`${esc(user.name)}'s grapple: ${grappleMoveLine(plan)} Allow it?`;
   },
   async run(data, user) {
     await assertRequester(data, user);
+    await settleStoppedRequest(data, user);
     const planned = await planGrappleMove(data);
     await applyGrappleMove(planned, data.key, user);
     return true;
@@ -666,6 +760,14 @@ export async function armGrappleMove(message, key) {
   try {
     disarmGrappleMove();
     if (!globalThis.canvas?.ready || !canvas.scene) throw new Refusal(loc`Show the grapple's scene first.`);
+    // A movement already made whose card was never marked is settled first, on the client that can mark the card.
+    if (!record(message).grappleMoved?.[key] && movedFor(message, key, canvas.scene).length) {
+      if (message.isOwner === true || game.user?.isGM === true)
+        await settleStoppedMove(message, key, canvas.scene, game.user);
+      else if (gcAvailable())
+        await askGC("grappleMove", { messageUuid: message.uuid, key, sceneUuid: canvas.scene.uuid });
+      else throw new Refusal(loc`No GC is online to record this grapple movement. Move the tokens by hand.`);
+    }
     const context = await grappleContext(message.uuid, key, canvas.scene.uuid);
     const stanceBlocks = context.who.kinds.map(k => grappleStanceRefusal(k, context.input.stanceKey));
     if (stanceBlocks.every(Boolean)) throw new Refusal(stanceBlocks[0]);

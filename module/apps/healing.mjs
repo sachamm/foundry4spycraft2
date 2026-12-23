@@ -322,6 +322,9 @@ export async function applyFirstAid(message, options = {}) {
 async function treatFirstAid(message, check, patient, scene) {
   const lines = [],
     rolls = [];
+  // "Treated this scene" goes on the patient in the same change as the healing itself. A treatment cut short after
+  // that change (the GC's page closing before the card is marked) is then refused when asked again, not applied twice.
+  const treated = { "flags.spycraft2.firstAidScene": scene };
   if (isSpecial(patient)) {
     const woundRoll = await new Roll("1d4 + 1").evaluate(),
       subdualRoll = await new Roll("1d4 + 1").evaluate();
@@ -335,7 +338,7 @@ async function treatFirstAid(message, check, patient, scene) {
       },
       { wounds: woundRoll.total, subdual: subdualRoll.total }
     );
-    await patient.update({ "system.vitality.value": plan.vitality, "system.wounds.value": plan.wounds });
+    await patient.update({ "system.vitality.value": plan.vitality, "system.wounds.value": plan.wounds, ...treated });
     lines.push(
       loc`First Aid on ${esc(patient.name)}: wounds +${plan.woundGain} (now ${plan.wounds}), vitality +${plan.vitalityGain} (now ${plan.vitality}).`
     );
@@ -355,7 +358,7 @@ async function treatFirstAid(message, check, patient, scene) {
   } else {
     const state = damageSaveState(patient),
       plan = firstAidStandard(state.track.accumulated);
-    await resetDamageTrack(patient, { heal: plan.healed });
+    await resetDamageTrack(patient, { heal: plan.healed, also: treated });
     lines.push(
       loc`First Aid on ${esc(patient.name)}: accumulated damage ${state.track.accumulated} → ${plan.accumulated}.`
     );
@@ -363,7 +366,6 @@ async function treatFirstAid(message, check, patient, scene) {
   // The same check at DC 20 also stops bleeding (p.340), a DC the campaign's qualities move.
   if (Number(check.effectiveTotal) >= campaignMedicineDC(20))
     lines.push(await clear(patient, "bleeding", loc`Bleeding`));
-  await patient.update({ "flags.spycraft2.firstAidScene": scene });
   await post(patient, lines, rolls);
   await markCard(message, "firstAid", { patientUuid: patient.uuid, name: patient.name });
   return true;

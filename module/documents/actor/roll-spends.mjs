@@ -8,6 +8,7 @@ import { usedElsewhere } from "../../rules/narration.mjs";
 import { actionDicePaymentRefund } from "../../rules/bonus-pools.mjs";
 import { buildExceptionCommitPatch } from "../../exceptions.mjs";
 import { Refusal } from "../../error-notices.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import { loc } from "../../i18n.mjs";
 
 const pending = new WeakSet();
@@ -321,7 +322,14 @@ export function actionDieVoidRefusal(message, user = globalThis.game?.user) {
   return null;
 }
 
-/** Take back a die rolled by itself: the card is marked undone, then the die returns to the character. */
+/**
+ * Take back a die rolled by itself: the die returns to the character, then the card is marked undone.
+ *
+ * The character keeps a note of each card whose die has come back, written in the same change as the die itself.
+ * An undo cut short between the two writes (the GC's page closing, a lost connection) therefore leaves a card that
+ * can still be undone and a character that knows its die is already back: asking again only marks the card. The die
+ * is never lost and never returned twice. The note comes off once the card says undone.
+ */
 export async function voidActionDieRoll(message, { owner = null } = {}) {
   const asOwner = owner ?? (game.user?.isGM ? null : game.user);
   const refusal = actionDieVoidRefusal(message, asOwner ?? game.user);
@@ -334,42 +342,54 @@ export async function voidActionDieRoll(message, { owner = null } = {}) {
   return spendOnCard(message, () => inQueue(() => returnActionDie(message, actor, asOwner)));
 }
 
+/** Where a character notes the cards whose separately rolled die has come back: { [message id]: time }. */
+const RETURNS = "flags.spycraft2.actionDieReturns";
+const returnNoted = (actor, message) => actor.flags?.spycraft2?.actionDieReturns?.[message.id] ?? null;
+
 async function returnActionDie(message, actor, asOwner) {
   {
     const stale = actionDieVoidRefusal(message, asOwner ?? game.user);
     if (stale) throw new Refusal(stale);
-    const before = actor.system.actionDice?.value ?? 0,
-      flavor = message.flavor ?? "";
-    // The pool can stand below 0, by this die itself when it was rolled past the pool, or by a boost made since:
-    // the die comes back to it all the same.
-    const refund = actionDicePaymentRefund(actor.actionDiceFundingSystem ?? actor.system, {
-      count: 1,
-      bonusPoolId: "",
-      paymentPath: "system.actionDice.value",
-      overdrawn: true
-    });
-    // The card first: once it says undone, a second press finds nothing to return.
-    const mark = { userId: (asOwner ?? game.user).id, at: Date.now() };
+    const flavor = message.flavor ?? "";
+    // An earlier undo of this card that returned the die and went no further: only the card is left to mark.
+    const earlier = returnNoted(actor, message);
+    const before = (actor.system.actionDice?.value ?? 0) - (earlier ? 1 : 0);
+    const mark = { userId: (asOwner ?? game.user).id, at: earlier ?? Date.now() };
+    if (!earlier) {
+      // The pool can stand below 0, by this die itself when it was rolled past the pool, or by a boost made since:
+      // the die comes back to it all the same.
+      const refund = actionDicePaymentRefund(actor.actionDiceFundingSystem ?? actor.system, {
+        count: 1,
+        bonusPoolId: "",
+        paymentPath: "system.actionDice.value",
+        overdrawn: true
+      });
+      try {
+        // The die and the note that it is back, in one change: neither can be saved without the other.
+        await actor.update({ ...refund, [`${RETURNS}.${message.id}`]: mark.at });
+      } catch (error) {
+        // A write that reports a failure may still have been saved: the note says so. Only a die that did not come
+        // back stops here, with nothing changed and the card still open to another undo.
+        if (returnNoted(actor, message) !== mark.at) throw error;
+      }
+      // A change turned away without an error returned nothing: the card stays open and is not marked.
+      if (returnNoted(actor, message) !== mark.at)
+        throw new Refusal(loc`The die was not returned, so the card was left as it was. Try the undo again.`);
+    }
     try {
       await message.update({
         "flags.spycraft2.voided": mark,
         flavor: `${flavor} — ${loc`undone, die returned`}`
       });
     } catch (error) {
-      // As with the character below: a mark that was saved although the write reported a failure still owes its
-      // die, so the undo goes on. Only a card left unmarked stops here, with nothing changed.
+      // As with the character: a mark that was saved although the write reported a failure counts. A card left
+      // unmarked keeps the character's note, so the next undo of it marks the card and returns nothing more.
       if (message.flags?.spycraft2?.voided?.at !== mark.at) throw error;
     }
-    try {
-      await actor.update(refund);
-    } catch (error) {
-      // A write that reports a failure may still have been saved. Only a die that did not come back leaves the
-      // card open to another undo; one that did keeps it marked, so it is never returned twice.
-      if ((actor.system.actionDice?.value ?? 0) !== refund["system.actionDice.value"]) {
-        await message.update({ "flags.spycraft2.voided": null, flavor }).catch(() => null);
-        throw error;
-      }
-    }
+    // The card now says undone, which is what refuses a second undo: the note has done its work. A card whose mark
+    // was not saved after all (a write turned away without an error) keeps the note.
+    if (message.flags?.spycraft2?.voided?.at === mark.at)
+      await actor.update(Object.fromEntries([deletionEntry(`${RETURNS}.${message.id}`)])).catch(() => null);
     if (asOwner)
       await logOwnerUndo(actor, asOwner, {
         label: loc`Undid a separately rolled action die`,

@@ -515,7 +515,10 @@ function spendFixture({ author = true, rollerOwned = true, spenderOwned = true }
         for (const [key, data] of Object.entries(patch)) {
           const path = key.split("."),
             field = path.pop();
-          path.reduce((obj, part) => (obj[part] ??= {}), this)[field] = data;
+          const holder = path.reduce((obj, part) => (obj[part] ??= {}), this);
+          // Foundry's "-=" key takes the named key off.
+          if (field.startsWith("-=")) delete holder[field.slice(2)];
+          else holder[field] = data;
         }
         this.system.actionDice.value = rollBalance(this, value);
       }
@@ -696,6 +699,8 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
     }
   });
   const message = card({ bonusPoolId: "", die: 6, count: 1 });
+  /** The character's note that a card's die has come back (kept only until the card is marked). */
+  const noted = (actor, id) => actor.flags.spycraft2.actionDieReturns?.[id] ?? undefined;
   game.messages = [message];
   roller.system.actionDice.value = 1;
   assert.equal(actionDieVoidRefusal(message, pat), null);
@@ -712,7 +717,12 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
   periods.scene = "sc1";
 
   await undoOwnActionDie(message);
-  assert.equal(roller.updates.at(-2)["system.actionDice.value"], 2);
+  // The die and the note that this card's die is back reach the character in one change, before the card is marked;
+  // the note comes off once the card says undone.
+  const returned = roller.updates.find(patch => "flags.spycraft2.actionDieReturns.die1" in patch);
+  assert.equal(returned["system.actionDice.value"], 2);
+  assert.equal(typeof returned["flags.spycraft2.actionDieReturns.die1"], "number");
+  assert.equal(noted(roller, "die1"), undefined);
   assert.equal(message.flags.spycraft2.voided.userId, "pat");
   assert.match(message.flavor, /undone, die returned$/);
   const logged = Object.values(roller.flags.spycraft2.exceptionLog ?? {});
@@ -726,7 +736,7 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
     throw new Error("offline");
   };
   await assert.rejects(voidActionDieRoll(second), /offline/);
-  assert.equal(second.flags.spycraft2.voided, null);
+  assert.equal(second.flags.spycraft2.voided, undefined);
   assert.equal(second.flavor, "Spend action die");
   roller.update = update;
 
@@ -757,14 +767,24 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
   await voidActionDieRoll(marked);
   assert.equal(roller.system.actionDice.value, owed + 1);
   assert.ok(marked.flags.spycraft2.voided);
-  // A card that was not marked at all stops the undo before any die moves.
+  // An undo cut short after the die came back and before the card was marked (#616): the card can still be undone,
+  // and undoing it again marks the card without returning a second die.
   const unmarked = card({ bonusPoolId: "", die: 6, count: 1 });
   unmarked.id = "die6";
+  const marking = unmarked.update;
   unmarked.update = async () => {
     throw new Error("offline");
   };
   await assert.rejects(voidActionDieRoll(unmarked), /offline/);
-  assert.equal(roller.system.actionDice.value, owed + 1);
+  assert.equal(roller.system.actionDice.value, owed + 2, "the die is back");
+  assert.equal(unmarked.flags.spycraft2.voided, undefined);
+  assert.equal(typeof noted(roller, "die6"), "number", "and the character knows it");
+  unmarked.update = marking;
+  await voidActionDieRoll(unmarked);
+  assert.equal(roller.system.actionDice.value, owed + 2, "no second die");
+  assert.ok(unmarked.flags.spycraft2.voided);
+  assert.equal(noted(roller, "die6"), undefined);
+  await assert.rejects(voidActionDieRoll(unmarked), /already undone/);
 
   // Two of the agent's dice undone at once each return: the second reads the balance the first left.
   const [third, fourth] = [card({ bonusPoolId: "", die: 6, count: 1 }), card({ bonusPoolId: "", die: 6, count: 1 })];

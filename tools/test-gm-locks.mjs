@@ -287,7 +287,14 @@ globalThis.game = {
     return { activeGM: gmPresent ? { isSelf: true } : null, get: () => null };
   }
 };
-const { queueResourceScope, RULE_RESOURCE_LOCK_ID } = await import("../module/services/transactions.mjs");
+const {
+  queueResourceScope,
+  reassertGmLocks,
+  handOverGmLocks,
+  registerLockRecovery,
+  REASSERT_TRIES,
+  RULE_RESOURCE_LOCK_ID
+} = await import("../module/services/transactions.mjs");
 const { lockTable } = await import("../module/rules/gm-locks.mjs");
 
 test("an arbitrated transaction writes nothing to the character and frees its lock, even on failure", async () => {
@@ -340,6 +347,106 @@ test("a character another client holds is reported busy; document locks are used
   mode = "gm";
 });
 
+test("a lock held while the GC who kept it leaves is named to the GC who leads next, and given back there", async () => {
+  const actor = actorFor("Actor.handover");
+  const key = `Actor.handover:${RULE_RESOURCE_LOCK_ID}`;
+  const tables = { first: new LockTable(), second: new LockTable() };
+  const gcFor = name => ({
+    id: name,
+    isSelf: false,
+    query: async (_query, request) => lockQueryHandler(tables[name], { resolve: () => null })(request)
+  });
+  let lead = gcFor("first");
+  const users = Object.getOwnPropertyDescriptor(game, "users");
+  Object.defineProperty(game, "users", { configurable: true, get: () => ({ activeGM: lead, get: () => null }) });
+  try {
+    let during = null;
+    const result = await queueResourceScope(actor, RULE_RESOURCE_LOCK_ID, async () => {
+      const token = tables.first.holder(key).token;
+      // The first GC leaves mid-spend: the second leads with an empty table until this client names its lock.
+      lead = gcFor("second");
+      assert.equal(tables.second.holder(key), null);
+      assert.deepEqual(await reassertGmLocks(), { kept: 1, unanswered: 0 });
+      during = tables.second.holder(key);
+      assert.equal(during.token, token);
+      // Another client's spend on the same character is refused by the second GC, as the first would have.
+      assert.equal(tables.second.acquire([key], "gm:other", "p2").ok, false);
+      return "done";
+    });
+    assert.equal(result, "done");
+    assert.equal(during.userId, "gc");
+    assert.equal(tables.second.size, 0);
+    // With nothing held, there is nothing to name.
+    assert.deepEqual(await reassertGmLocks(), { kept: 0, unanswered: 0 });
+  } finally {
+    Object.defineProperty(game, "users", users);
+  }
+});
+
+test("locks are named again when a GC joins as well as when one leaves, and until a GC still starting answers", async () => {
+  const actor = actorFor("Actor.rejoin");
+  const key = `Actor.rejoin:${RULE_RESOURCE_LOCK_ID}`;
+  const tables = { first: new LockTable(), second: new LockTable() };
+  let starting = 0;
+  const gcFor = name => ({
+    id: name,
+    isSelf: false,
+    query: async (_query, request) => {
+      // A GC whose page is still starting answers nothing.
+      if (name === "first" && starting > 0) return (starting--, null);
+      return lockQueryHandler(tables[name], { resolve: () => null })(request);
+    }
+  });
+  let lead = gcFor("second");
+  const users = Object.getOwnPropertyDescriptor(game, "users");
+  Object.defineProperty(game, "users", { configurable: true, get: () => ({ activeGM: lead, get: () => null }) });
+  const prior = { Hooks: globalThis.Hooks, CONFIG: globalThis.CONFIG };
+  const hooks = new Map();
+  globalThis.Hooks = { on: (event, fn) => hooks.set(event, fn) };
+  globalThis.CONFIG = { queries: {}, DatabaseBackend: null };
+  const notices = [];
+  const info = ui.notifications.info;
+  ui.notifications.info = text => notices.push(text);
+  try {
+    registerLockRecovery();
+    const waits = [];
+    await queueResourceScope(actor, RULE_RESOURCE_LOCK_ID, async () => {
+      // The GC who leads ahead of the second comes back: its page does not answer for two tries.
+      lead = gcFor("first");
+      starting = 2;
+      assert.equal(await handOverGmLocks({ wait: async ms => void waits.push(ms) }), true);
+      assert.equal(waits.length, 2);
+      assert.equal(tables.first.holder(key).userId, "gc");
+      // Nothing was said to the user, and the GC is not remembered as one that does not answer.
+      assert.deepEqual(notices, []);
+      // A GC who never answers is given up on after a fixed number of tries.
+      tables.first.release([key], tables.first.holder(key).token);
+      starting = Infinity;
+      waits.length = 0;
+      assert.equal(await handOverGmLocks({ wait: async ms => void waits.push(ms) }), false);
+      assert.equal(waits.length, REASSERT_TRIES);
+      starting = 0;
+      // The hook runs it for a GC joining and for one leaving, and not for a player.
+      hooks.get("userConnected")({ id: "p9", isGM: false }, true);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(tables.first.holder(key), null);
+      hooks.get("userConnected")({ id: "first", isGM: true }, true);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(tables.first.holder(key).userId, "gc");
+      tables.first.release([key], tables.first.holder(key).token);
+      hooks.get("userConnected")({ id: "second", isGM: true }, false);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      assert.equal(tables.first.holder(key).userId, "gc");
+    });
+    assert.equal(tables.first.size, 0);
+  } finally {
+    ui.notifications.info = info;
+    globalThis.Hooks = prior.Hooks;
+    globalThis.CONFIG = prior.CONFIG;
+    Object.defineProperty(game, "users", users);
+  }
+});
+
 test("registerGmLocks keeps per-actor item locks as the default and releases locks on disconnect", () => {
   const registered = new Map();
   const hooks = new Map();
@@ -358,6 +465,18 @@ test("registerGmLocks keeps per-actor item locks as the default and releases loc
     lockTable.acquire(["Actor.dc:lock"], "gm:dc-1", "player-dc");
     hooks.get("userConnected")({ id: "player-dc" }, false);
     assert.equal(lockTable.holder("Actor.dc:lock"), null);
+    // A GC who stops arbitrating (another GC leads now) keeps none of its locks: their holders name them again.
+    lockTable.acquire(["Actor.dc:lock"], "gm:dc-2", "player-dc");
+    hooks.get("userConnected")({ id: "gc-other", isGM: true }, true);
+    assert.equal(lockTable.size, 1);
+    const users = Object.getOwnPropertyDescriptor(game, "users");
+    Object.defineProperty(game, "users", { configurable: true, get: () => ({ activeGM: { isSelf: false } }) });
+    try {
+      hooks.get("userConnected")({ id: "gc-other", isGM: true }, true);
+    } finally {
+      Object.defineProperty(game, "users", users);
+    }
+    assert.equal(lockTable.size, 0);
   } finally {
     game.settings.register = prevRegister;
     globalThis.CONFIG = prevConfig;

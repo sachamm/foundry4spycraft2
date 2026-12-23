@@ -645,11 +645,12 @@ export async function npcDamageSaveWithUndo(actor, input = null) {
   );
 }
 
-export async function resetDamageTrack(actor, { heal = null } = {}) {
+export async function resetDamageTrack(actor, { heal = null, also = {} } = {}) {
   if (!actor.isOwner) return null;
   const state = damageSaveState(actor);
   const track = heal === null ? { ...currentDamageTrack(null, sceneEpoch()) } : healDamageTrack(state.track, heal);
-  await actor.update({ "system.damageTrack": track });
+  // `also`: what the caller needs saved in the same change as the track (First Aid's "treated this scene").
+  await actor.update({ "system.damageTrack": track, ...also });
   if (track.state === "active")
     // Clear only the defeat a failed Damage save set; a defeat the GC marked by hand stays.
     for (const combat of game.combats ?? [])
