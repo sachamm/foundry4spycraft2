@@ -8,16 +8,31 @@ import { renderRollDialog } from "../dialog-templates.mjs";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
 
-/** What the template shows, from the acting character. */
+/**
+ * What the template shows, from the acting character. A class ability or feat the character does not have is left
+ * out (player-experience.md 6.1), so a new agent sees the question, the skill and the modifier; what is left of the
+ * abilities sits in one closed group.
+ */
 export function knowledgeDialogContext({ actor }) {
+  const uses = actor?.limitedUseStatus ?? [],
+    has = workflow => uses.some(use => use.workflow === workflow),
+    own = {
+      photographicMemory: actor?.system?.activeFeatNames?.includes("Photographic Memory") === true,
+      breakthrough: has("breakthrough"),
+      brightIdea: has("brightIdea"),
+      tenSecondSolution: has("tenSecondSolution"),
+      cunningPlan: has("cunningPlan")
+    };
   return {
+    own,
+    classAbilities: own.breakthrough || own.brightIdea || own.tenSecondSolution || own.cunningPlan,
     skills: Object.entries(globalThis.CONFIG?.SPYCRAFT?.skills ?? {}).map(([key, skill]) => ({
       key,
       name: skill.name
     })),
     cardShark: actor?.system?.activeFeatNames?.includes("Card Shark") === true,
     abilities: ABILITIES.map(key => ({ key, label: key.toUpperCase() })),
-    brightIdeaSources: (actor?.limitedUseStatus ?? [])
+    brightIdeaSources: uses
       .filter(s => s.workflow === "brightIdea")
       .map(s => ({ id: s.id, name: s.name, remaining: s.remaining }))
   };

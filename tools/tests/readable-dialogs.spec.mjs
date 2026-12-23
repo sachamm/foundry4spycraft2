@@ -336,3 +336,59 @@ test("a themed dialog opened without formDialog still hides data-when fields and
   await expect(field).toBeVisible();
   expect(await page.locator('[name="gcMax"]').getAttribute("max")).toBe("7");
 });
+
+test("choices carried over fold under their count with Reset, open the group that holds one, and the quick-roll cue follows the form", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open class="spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
+    <label>GC-selected relevant skill <select name="skill"><option value="analysis">Analysis</option><option value="science">Science</option></select></label>
+    <label>Relevant focus <input name="focus" /></label>
+    <details><summary>Class abilities</summary>
+      <label><input type="checkbox" name="cunningPlan" /> Cunning Plan</label>
+    </details>
+    </div><footer><button type="button" data-action="ok">Roll</button></footer></form></dialog>`);
+  const result = await page.evaluate(async url => {
+    globalThis.game = { settings: { get: () => false }, i18n: { lang: "en" } };
+    const { rememberChoices, restoreChoices, addQuickRollCue, rememberedChoices } = await import(url);
+    const root = document.querySelector("dialog");
+    rememberChoices("knowledge:Actor.a:", { skill: "science", focus: "Chemistry", cunningPlan: true, modifier: 2 });
+    const carried = restoreChoices("knowledge:Actor.a:", root);
+    addQuickRollCue(root);
+    addQuickRollCue(root);
+    globalThis.kept = () => rememberedChoices("knowledge:Actor.a:");
+    return carried;
+  }, uiModuleUrl("module/apps/remembered-choices.mjs"));
+  expect(result).toBe(3);
+  const note = page.locator("details.sc2-remembered");
+  // Closed at first: the count alone, and the group that holds a carried choice is open so it is seen.
+  await expect(note).toHaveJSProperty("open", false);
+  await expect(note.locator("summary")).toHaveText("3 choices carried over from your last roll");
+  await expect(page.locator("details:not(.sc2-remembered)")).toHaveJSProperty("open", true);
+  await expect(page.getByLabel("Cunning Plan")).toBeChecked();
+  await expect(page.locator(".sc2-quick-cue")).toHaveCount(1);
+  await expect(page.locator(".sc2-quick-cue")).toHaveText(
+    "Shift-click rolls with your last choices and skips this dialog."
+  );
+  expect(
+    await page
+      .locator(".spycraft2-roll-options")
+      .evaluate(el => el.lastElementChild.classList.contains("sc2-quick-cue"))
+  ).toBe(true);
+  // Opened by keyboard, it lists each choice by its caption and value, and Reset puts the dialog's own values back.
+  await note.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(note.locator("li")).toHaveText([
+    "GC-selected relevant skill: Science",
+    "Relevant focus: Chemistry",
+    "Cunning Plan: on"
+  ]);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Reset" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('[name="skill"]')).toHaveValue("analysis");
+  await expect(page.locator('[name="focus"]')).toHaveValue("");
+  await expect(page.getByLabel("Cunning Plan")).not.toBeChecked();
+  await expect(page.locator('[name="skill"]')).toBeFocused();
+  expect(await page.evaluate(() => globalThis.kept())).toBeNull();
+});

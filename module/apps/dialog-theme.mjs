@@ -43,9 +43,72 @@ function withValidation({ validate, ...options }) {
     }
   };
 }
-async function inputWithCancel(options) {
-  const result = await foundry.applications.api.DialogV2.input(themedOptions(withCancel(withValidation(options))));
-  return result === "cancel" ? null : result;
+/**
+ * Roll dialogs open now, by `single` key. Asked for again while it is open, the same roll brings its dialog to the
+ * front instead of opening a second one (player-experience.md 6.1); that second ask answers null, as a closed
+ * dialog does. A key stands from the ask to the dialog's close, so a press made before the dialog has drawn is not
+ * a second dialog either.
+ */
+const openDialogs = new Map();
+
+/** The key of one roll's dialog: the same actor, roll and options asked for make the same dialog. */
+export function rollDialogKey(kind, actor, id = "", options = null) {
+  let asked = "";
+  if (options && typeof options === "object") {
+    try {
+      asked = JSON.stringify(options, (name, value) =>
+        typeof value === "function" ? "fn" : typeof value?.uuid === "string" && value.documentName ? value.uuid : value
+      );
+    } catch {
+      // Options that cannot be compared are never taken for the same ask.
+      return "";
+    }
+  }
+  return `${kind}:${actor?.uuid ?? ""}:${id ?? ""}:${asked}`;
+}
+
+/** Bring the dialog open under this key to the front and give it the keyboard. False when none is open. */
+export function raiseOpenDialog(key) {
+  if (!key || !openDialogs.has(key)) return false;
+  const dialog = openDialogs.get(key),
+    element = dialog?.element;
+  // Asked for and not drawn yet: it is on its way, and comes up in front by itself.
+  if (!dialog) return true;
+  if (!element?.isConnected) {
+    openDialogs.delete(key);
+    return false;
+  }
+  dialog.bringToFront?.();
+  if (!element.contains(element.ownerDocument?.activeElement))
+    (element.querySelector('button[data-action="ok"]') ?? element.querySelector("button, input, select"))?.focus?.();
+  return true;
+}
+
+async function inputWithCancel({ single = "", ...options }) {
+  if (single && raiseOpenDialog(single)) return null;
+  const themed = themedOptions(withCancel(withValidation(options)));
+  if (!single) {
+    const result = await foundry.applications.api.DialogV2.input(themed);
+    return result === "cancel" ? null : result;
+  }
+  const render = themed.render;
+  // This ask's own entry: a later dialog under the same key is never mistaken for it.
+  let mine = null;
+  openDialogs.set(single, mine);
+  try {
+    const result = await foundry.applications.api.DialogV2.input({
+      ...themed,
+      render: (event, dialog) => {
+        // Foundry hands the dialog itself; an older core handed its element.
+        const app = dialog?.element ? dialog : globalThis.foundry?.applications?.instances?.get?.(event?.target?.id);
+        if (app && openDialogs.get(single) === mine) openDialogs.set(single, (mine = app));
+        render?.(event, dialog);
+      }
+    });
+    return result === "cancel" ? null : result;
+  } finally {
+    if (openDialogs.get(single) === mine) openDialogs.delete(single);
+  }
 }
 
 export const systemDialog = {
