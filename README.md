@@ -197,10 +197,17 @@ Seeing high GPU use or a low frame rate? See [troubleshooting](docs/troubleshoot
 2. Run `SPYCRAFT_RULEBOOK_TEXT=/path/to/your/rulebook.md npm run release:check -- v<version>`. It confirms the tag,
    changelog and manifest agree, and scans the data and strings for wording copied from the book (the book never
    goes in the repository, so CI cannot run that scan).
-3. Commit and push, then publish a GitHub release tagged `v<version>` (e.g. `v0.6.1`). Mark it as a prerelease for a
-   release candidate (`v0.6.1-rc.1`); its manifest then points at itself and does not replace the stable one.
-4. The **Release** workflow runs every validation check, repeats the tag check, and attaches `system.json`,
-   `spycraft2.zip` and `SHA256SUMS.txt` to the release.
+3. Commit and push. To write the release notes yourself, save a **draft** GitHub release for the tag `v<version>`
+   and do not publish it. Without a draft, the notes are the changelog entry.
+4. Push the tag: `git tag v<version> && git push origin v<version>` (e.g. `v0.6.1`). A suffix makes it a
+   prerelease (`v0.6.1-rc.1`); its manifest then points at itself and does not replace the stable one.
+5. The **Release** workflow runs every validation check, repeats the tag check, attaches `system.json`,
+   `spycraft2.zip` and `SHA256SUMS.txt` to the draft, and publishes it as its last step. Until then the install
+   and update URL keeps serving the previous release. If the run fails, nothing was published: fix the cause and
+   re-run it, or delete the tag and push it again from the corrected commit.
+
+Do not press **Publish release** yourself. The release would be public, and the one Foundry installs from, for the
+minutes it takes the workflow to build and attach the files.
 
 ## Gear catalog and vehicles
 
