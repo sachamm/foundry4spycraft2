@@ -59,7 +59,8 @@ function prepare(shell) {
     team: teamActors(record).map(actor => ({
       id: actor.id,
       name: characterName(actor),
-      rewards: actor.system?.missionXPRewards ?? {}
+      rewards: actor.system?.missionXPRewards ?? {},
+      level: actor.system?.level ?? null
     })),
     running: runningPeriod(),
     baseXP: Number.isSafeInteger(kept) ? kept : missionXP().total,

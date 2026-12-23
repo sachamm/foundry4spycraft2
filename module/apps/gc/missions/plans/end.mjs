@@ -196,12 +196,19 @@ export function figuresDiffer(record, actorId, reward) {
 
 /**
  * What settling an agent again at the mission's figures now would change, in XP (new less old): the base and award
- * XP times the multiplier, as the agent's kept settlement recorded them. Bonuses added after the multiplier are the
- * GC's to enter again in the prompt, so they are left as they were. null when the kept record cannot say.
+ * XP times the multiplier, as the agent's kept settlement recorded them. A settlement is worked out at the agent's
+ * level when it is made and takes its later bonuses from the prompt, so the difference is given only where it is
+ * sure: the agent is still at the level settled at, and that settlement held no bonus past the multiplier.
+ * null when it cannot be said.
+ * @param {object} reward  the agent's kept settlement for the mission
+ * @param {{ baseXP: number, threatLevel: number|null }} now  the mission's figures now
+ * @param {{ level?: number }} [agent]  the agent's Career Level now
  */
-export function resettleDelta(reward, now) {
+export function resettleDelta(reward, now, { level = null } = {}) {
   const whole = value => Number.isSafeInteger(value) && value >= 0;
   if (!reward || !now || !whole(reward.coreXP) || !whole(reward.level) || !whole(now.baseXP)) return null;
+  if (level !== reward.level) return null;
+  if (["triumphXP", "crossroadsXP", "additionalXP"].some(key => Number(reward[key]) > 0)) return null;
   const awards = whole(reward.awardBaseBonus) ? reward.awardBaseBonus : 0,
     threatLevel = whole(now.threatLevel) && now.threatLevel >= 1 ? now.threatLevel : reward.level,
     core = (now.baseXP + awards) * Math.min(reward.level, threatLevel);

@@ -437,12 +437,19 @@ test("Resume advancement rolls once: a stale button, or a roll made while the qu
 test("settling again shows the difference at the mission's figures now, up or down", async () => {
   const { resettleDelta } = await import("../module/apps/gc/missions/plans/end.mjs");
   const reward = { level: 3, threatLevel: 3, baseXP: 400, awardBaseBonus: 50, coreXP: 1350 };
-  assert.equal(resettleDelta(reward, { baseXP: 500, threatLevel: 3 }), 300);
-  assert.equal(resettleDelta(reward, { baseXP: 300, threatLevel: 3 }), -300);
+  const same = { level: 3 };
+  assert.equal(resettleDelta(reward, { baseXP: 500, threatLevel: 3 }, same), 300);
+  assert.equal(resettleDelta(reward, { baseXP: 300, threatLevel: 3 }, same), -300);
   // A Threat Level under the agent's level cuts the multiplier; none kept settles at the agent's level.
-  assert.equal(resettleDelta(reward, { baseXP: 400, threatLevel: 2 }), -450);
-  assert.equal(resettleDelta(reward, { baseXP: 400, threatLevel: null }), 0);
+  assert.equal(resettleDelta(reward, { baseXP: 400, threatLevel: 2 }, same), -450);
+  assert.equal(resettleDelta(reward, { baseXP: 400, threatLevel: null }, same), 0);
   // A record from an older build that kept no multiplied total cannot say.
-  assert.equal(resettleDelta({ level: 3, baseXP: 400 }, { baseXP: 500, threatLevel: 3 }), null);
-  assert.equal(resettleDelta(null, { baseXP: 500 }), null);
+  assert.equal(resettleDelta({ level: 3, baseXP: 400 }, { baseXP: 500, threatLevel: 3 }, same), null);
+  assert.equal(resettleDelta(null, { baseXP: 500 }, same), null);
+  // The settlement is worked out at the agent's level now, so a level gained since leaves no sure figure.
+  assert.equal(resettleDelta(reward, { baseXP: 500, threatLevel: 5 }, { level: 4 }), null);
+  assert.equal(resettleDelta(reward, { baseXP: 500, threatLevel: 3 }), null);
+  // Nor does a settlement that held a bonus past the multiplier, which the prompt asks for again.
+  for (const key of ["triumphXP", "crossroadsXP", "additionalXP"])
+    assert.equal(resettleDelta({ ...reward, [key]: 50 }, { baseXP: 500, threatLevel: 3 }, same), null);
 });

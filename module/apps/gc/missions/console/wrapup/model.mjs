@@ -6,7 +6,8 @@
  * `wrapupModel(input)`:
  *   record    the `mission` setting's record, or null
  *   setting   none | active | ended | filed (shell-view.mjs `settingState`)
- *   team      `[{ id, name, rewards }]`: the team's agents still in the world, with their reward ledgers
+ *   team      `[{ id, name, rewards, level }]`: the team's agents still in the world, with their reward ledgers
+ *             and Career Level now
  *   running   the mission usage period running now
  *   baseXP    the base XP earned as the record reads now (the GC's own figure when set)
  *   rulesXP   the rules' base XP, for the value button's tooltip (defaults to `baseXP`)
@@ -161,8 +162,8 @@ export function wrapupModel({
     const differ = active ? null : figuresDiffer(record, agent.id, rewardOf(agent.id));
     if (!differ) return { ...agent, state: loc`settled`, buttons: [] };
     const tl = differ.now.threatLevel !== null && differ.then.threatLevel !== differ.now.threatLevel;
-    // What settling again would add or take off, before bonuses the GC enters in the prompt.
-    const delta = resettleDelta(rewardOf(agent.id), differ.now);
+    // What settling again would add or take off, where that is sure (`resettleDelta`).
+    const delta = resettleDelta(rewardOf(agent.id), differ.now, { level: agent.level });
     return {
       ...agent,
       state: tl
