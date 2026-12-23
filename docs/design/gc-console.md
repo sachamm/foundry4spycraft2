@@ -1319,8 +1319,8 @@ the last Begin session (6.5).
 - Journal of the setting's mission deleted (Foundry's own Delete, a script, a module): the directory deletes as it
   always does (style guide 7.11), the mission stays in the setting, and the lead GC's console makes the journal again
   at once under the same id (a new mirror), so reports to settle and the Mission summary keep working. Every GC gets a
-  chat line: "Cold Lantern's journal was deleted while the mission is in play, so it was made again. Its notes pages
-  are gone. To delete the mission, end and file it first." A delete no console saw is put right by the next
+  chat line: "Cold Lantern's journal was made again: the mission is in play. Its notes pages are gone. To delete the
+  mission, end and file it first." A delete no console saw is put right by the next
   reconciliation. Moved into Deleted missions by hand: 4.2.
 - Linked map or NPC deleted: "map deleted" or "NPC deleted" with Remove; recorded XP stays. Damaged record: "This
   record has missing parts. [Fill them in]" (model defaults).

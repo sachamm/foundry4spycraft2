@@ -360,6 +360,8 @@ export function requesterConcern(message, user) {
 /** Whether a GC is connected to take a request. */
 export const gcAvailable = () => game.user?.isGM === true || !!game.users?.activeGM;
 
+/** What a query is ended with when its GC leaves: not a fault, so not an Error. */
+const GC_LEFT = Object.freeze({ gcLeft: true });
 /**
  * A query's answer, or a refusal as soon as the GC it was sent to is seen to leave (a reload counts: the request
  * that GC held is gone with the page). Without this the asker waits out the query's whole time for an answer that
@@ -371,7 +373,7 @@ function untilGCLeaves(gm, query) {
   let listener = null;
   const left = new Promise((_, reject) => {
     listener = hooks.on("userConnected", (user, connected) => {
-      if (user?.id === gm.id && connected === false) reject(Object.assign(new Error("GC left"), { gcLeft: true }));
+      if (user?.id === gm.id && connected === false) reject(GC_LEFT);
     });
   });
   return Promise.race([query, left]).finally(() => hooks.off("userConnected", listener));

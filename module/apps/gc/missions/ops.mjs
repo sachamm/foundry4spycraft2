@@ -110,8 +110,8 @@ function notify(kind, data) {
         speaker: { alias: loc`Game Control` },
         content: `<div class="spycraft2 chat-note"><p>${esc(
           data.state === "filed"
-            ? loc`${data.name}'s journal was deleted while the mission still holds its Undo file, so it was made again. Its notes pages are gone. The mission can be deleted after the next Start.`
-            : loc`${data.name}'s journal was deleted while the mission is in play, so it was made again. Its notes pages are gone. To delete the mission, end and file it first.`
+            ? loc`${data.name}'s journal was made again: the mission still holds its Undo file. Its notes pages are gone. Delete the mission after the next Start.`
+            : loc`${data.name}'s journal was made again: the mission is in play. Its notes pages are gone. To delete the mission, end and file it first.`
         )}</p></div>`,
         whisper: (game.users?.filter?.(user => user.isGM) ?? []).map(user => user.id)
       })
