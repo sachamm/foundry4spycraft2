@@ -685,10 +685,13 @@ export async function advanceConflict(id) {
       });
       let smashNote = null;
       if (canSpend && input.spendSmash && !next.winner) {
-        const spent = spendSmash(next.chase.smash, next.lead);
+        // The point is spent in the role that won the check, which is the effect the dialog offered. A Swap chosen
+        // with it has already moved the holder's record to their new role, so the points left stay there.
+        const spent = spendSmash(smashNow, next.lead),
+          holder = smashState(next.chase.smash).side;
         if (spent.lead !== next.lead) next = adjustLead(next, spent.lead);
-        next.chase = { ...next.chase, smash: spent.smash };
-        smashNote = `<b>${esc(conflict.name)}</b>: ${esc(sideName(next, smashNow.side))} — ${esc(spent.note)}`;
+        next.chase = { ...next.chase, smash: spent.smash && { ...spent.smash, side: holder } };
+        smashNote = `<b>${esc(conflict.name)}</b>: ${esc(sideName(next, holder))} — ${esc(spent.note)}`;
       }
       // Bail Out! still owes its crash when the chase ends this round: record it with the result, so a failure below
       // can be resumed.

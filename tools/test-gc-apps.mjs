@@ -1947,6 +1947,75 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
   await conflicts.manageConflict("bail-caught");
 });
 
+test("a winner who swaps roles and spends Smash in one round keeps the points and the effect they chose", async () => {
+  const rules = await import("../module/rules/gc/conflict.mjs");
+  const fast = { Acceleration: 10, Turning: 10 };
+  const atAdvantages = (holder, winner) => {
+    let c = rules.startConflict("chase", {
+      lead: 5,
+      predator: { name: "Hunters", ratings: fast, feats: [] },
+      prey: { name: "Runner", ratings: fast, feats: [] }
+    });
+    c = rules.chooseStrategy(c, "predator", winner === "predator" ? "quick-reverse" : "redline");
+    c = rules.chooseStrategy(c, "prey", winner === "prey" ? "quick-reverse" : "outfox");
+    c = rules.resolveCheck(c, {
+      predator: { result: winner === "predator" ? 12 : 10 },
+      prey: { result: winner === "prey" ? 12 : 10 }
+    });
+    return { ...c, name: "Skyline", chase: { room: "open", smash: { side: holder, points: 3 } } };
+  };
+  const run = async (key, holder, winner, input) => {
+    const id = `swap-smash-${key}`;
+    await state.saveConflict(id, atAdvantages(holder, winner));
+    const from = messages.length;
+    let content = "";
+    answer(async dialog => {
+      content = JSON.stringify(dialog ?? {});
+      return { "pick-swap": 1, leadShift: "", ...input };
+    });
+    await conflicts.advanceConflict(id);
+    const saved = state.getConflicts()[id],
+      said = messages
+        .slice(from)
+        .map(message => message.content)
+        .join("\n");
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+    return { saved, said, content };
+  };
+  // The Predator holds the Smash points, wins, swaps and spends 1: the Lead is cut as the dialog offered, and the
+  // remaining points stay with that participant, who is now the Prey.
+  const hunter = await run("predator", "predator", "predator", { spendSmash: true });
+  assert.match(hunter.content, /cut the Lead by 1 more/);
+  assert.equal(hunter.saved.prey.name, "Hunters");
+  assert.equal(hunter.saved.lead, 5, "Swap +1, Smash −1");
+  assert.deepEqual(hunter.saved.chase.smash, { side: "prey", points: 2 });
+  assert.match(hunter.said, /Hunters — Smash spent: Lead −1\./);
+  // The Prey holds them, wins, swaps and spends 1: the Defense bonus as offered, and the points go with them.
+  const runner = await run("prey", "prey", "prey", { spendSmash: true });
+  assert.match(runner.content, /gain \+4 Defense/);
+  assert.equal(runner.saved.predator.name, "Runner");
+  assert.equal(runner.saved.lead, 6, "Swap +1 only");
+  assert.deepEqual(runner.saved.chase.smash, { side: "predator", points: 2 });
+  assert.match(runner.said, /Runner — Smash spent: \+4 Defense until the start of their next Initiative Count\./);
+  // The loser holds them: nothing to spend, and the points still follow their holder across the Swap.
+  const loser = await run("loser", "prey", "predator", {});
+  assert.doesNotMatch(loser.content, /spendSmash/);
+  assert.equal(loser.saved.predator.name, "Runner");
+  assert.deepEqual(loser.saved.chase.smash, { side: "predator", points: 3 });
+  // The last point spent in a Swap round leaves nobody holding Smash.
+  const id = "swap-smash-last";
+  await state.saveConflict(id, {
+    ...atAdvantages("predator", "predator"),
+    chase: { room: "open", smash: { side: "predator", points: 1 } }
+  });
+  answer({ "pick-swap": 1, leadShift: "", spendSmash: true });
+  await conflicts.advanceConflict(id);
+  assert.equal(state.getConflicts()[id].chase.smash, null);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
 test("two GCs resuming the same owed crash at once roll it once", async () => {
   const owed = () => ({
     ...state.getConflicts()[id],
