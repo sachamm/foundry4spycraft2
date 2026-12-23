@@ -445,6 +445,12 @@ export const ActorRolls = Base =>
         choiceResourceId: chooseTwice ? choiceResourceId : null,
         effectiveTotal: resolved.total,
         actorUuid: this.uuid,
+        // The story scene and session the roll belongs to: its owner may undo a spend on it only within both
+        // (docs/design/player-experience.md §6.2).
+        storySceneId: String(this.usagePeriods?.scene ?? "initial"),
+        rollSession: String(this.usagePeriods?.session ?? "initial"),
+        // The GC's check request this roll answers, so the request card can say it was rolled (§6.3).
+        ...(options.checkRequestId ? { checkRequestId: String(options.checkRequestId) } : {}),
         // The language the card's text was written in: a viewer in another language gets its notes redone.
         lang: game.i18n?.lang ?? "en",
         checkKind,
@@ -717,6 +723,8 @@ export const ActorRolls = Base =>
                 spycraft2: {
                   actorUuid: this.uuid,
                   checkKind: "actionDie",
+                  storySceneId: String(this.usagePeriods?.scene ?? "initial"),
+                  rollSession: String(this.usagePeriods?.session ?? "initial"),
                   actionDieReceiptId,
                   actionDiceAllowed: false,
                   funding: {
