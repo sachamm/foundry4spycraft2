@@ -339,48 +339,106 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   });
   await assert.rejects(flushWrites(), /did not answer/);
   assert.equal(writesWaiting(), 0);
+  // The saves below wait on a gate the test opens, and the test waits for what it checks to have happened. Nothing
+  // is timed against the clock: a fixed sleep lost the race whenever a busy machine ran the 1 ms pause late.
+  const gate = () => {
+    let open;
+    const wait = new Promise(resolve => (open = resolve));
+    return { wait, open };
+  };
+  const turn = () => new Promise(resolve => setImmediate(resolve));
   // A save the pause already started is still awaited by a flush, so nothing acts on stale data.
-  let done = false;
+  let done = false,
+    flushed = false;
+  const slow = { started: gate(), hold: gate() };
   deferWrite(
     "slow",
     async () => {
-      await new Promise(resolve => setTimeout(resolve, 40));
+      slow.started.open();
+      await slow.hold.wait;
       done = true;
     },
     1
   );
-  await new Promise(resolve => setTimeout(resolve, 15));
+  await slow.started.wait;
   assert.equal(done, false);
   assert.equal(writesWaiting(), 1);
-  await flushWrites();
+  let flush = flushWrites().then(() => (flushed = true));
+  await turn();
+  assert.equal(flushed, false);
+  slow.hold.open();
+  await flush;
   assert.equal(done, true);
   assert.equal(writesWaiting(), 0);
   // A save the pause started that fails tells its own failure, unless a flush joined it and tells it instead.
   const told = [];
-  const bad = async () => {
-    await new Promise(resolve => setTimeout(resolve, 20));
-    throw new RangeError("Not saved.");
+  const failing = () => {
+    const started = gate(),
+      hold = gate();
+    return {
+      started,
+      hold,
+      write: async () => {
+        started.open();
+        await hold.wait;
+        throw new RangeError("Not saved.");
+      }
+    };
   };
-  deferWrite("alone", bad, 1, error => told.push(error.message));
-  await new Promise(resolve => setTimeout(resolve, 50));
+  const heard = gate();
+  let bad = failing();
+  deferWrite("alone", bad.write, 1, error => {
+    told.push(error.message);
+    heard.open();
+  });
+  await bad.started.wait;
+  bad.hold.open();
+  await heard.wait;
   assert.deepEqual(told, ["Not saved."]);
-  deferWrite("joined", bad, 1, error => told.push(error.message));
-  await new Promise(resolve => setTimeout(resolve, 10));
-  await assert.rejects(flushWrites(), /Not saved/);
-  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(writesWaiting(), 0);
+  bad = failing();
+  deferWrite("joined", bad.write, 1, error => told.push(error.message));
+  await bad.started.wait;
+  flush = flushWrites();
+  bad.hold.open();
+  await assert.rejects(flush, /Not saved/);
+  await turn();
   assert.deepEqual(told, ["Not saved."]);
   // Two saves of one key never overlap: the newer one starts when the older has settled, so it is the one kept.
   const order = [];
+  const older = { started: gate(), hold: gate() };
+  deferWrite(
+    "same",
+    async () => {
+      order.push("old:start");
+      older.started.open();
+      await older.hold.wait;
+      order.push("old:end");
+    },
+    1
+  );
+  await older.started.wait;
+  deferWrite(
+    "same",
+    async () => {
+      order.push("new:start");
+      await turn();
+      order.push("new:end");
+    },
+    10000
+  );
+  flush = flushWrites();
+  await turn();
+  assert.deepEqual(order, ["old:start"]);
+  older.hold.open();
+  await flush;
+  assert.deepEqual(order, ["old:start", "old:end", "new:start", "new:end"]);
+  // The checks from here on set two timers in one turn and rely only on the shorter one firing first.
   const save = (name, ms) => async () => {
     order.push(`${name}:start`);
     await new Promise(resolve => setTimeout(resolve, ms));
     order.push(`${name}:end`);
   };
-  deferWrite("same", save("old", 40), 1);
-  await new Promise(resolve => setTimeout(resolve, 10));
-  deferWrite("same", save("new", 1), 10000);
-  await flushWrites();
-  assert.deepEqual(order, ["old:start", "old:end", "new:start", "new:end"]);
   // A choice made while a flush waits on a slow save is saved by that same flush.
   order.length = 0;
   deferWrite("late", save("first", 30), 10000);
