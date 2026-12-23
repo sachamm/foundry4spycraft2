@@ -28,6 +28,8 @@ import {
 } from "./mission-details.mjs";
 import { missionFormOf, newMissionContext, NEW_MISSION_TEMPLATE, wireNewMission } from "./new-mission-dialog.mjs";
 import { campaignWorld } from "./world.mjs";
+import { teamActors } from "../../../state.mjs";
+import { confirmCaliberDrop } from "../../../caliber-drop.mjs";
 
 /** An agent as cards call it: the code name, else the name; the id when the actor is gone. */
 const callName = (agents = [], id) => {
@@ -134,6 +136,21 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
   const changes = detailsChanges(mission.record, mission.name, form, {
     shownAgents: new Set((world.agents ?? []).map(agent => agent.id))
   });
+  // A lower Caliber for the mission being played: who carries issued gear above it is shown first (5.3).
+  let noteCaliberDrop = null;
+  if (
+    "caliber" in changes &&
+    mission.id === world.settingId &&
+    missionState(mission.record) === "active" &&
+    changes.caliber < mission.record.caliber
+  ) {
+    noteCaliberDrop = await confirmCaliberDrop({
+      before: mission.record.caliber,
+      after: changes.caliber,
+      actors: teamActors()
+    });
+    if (!noteCaliberDrop) return false;
+  }
   let saved = false;
   for (const step of detailsSteps(changes, missionState(mission.record), form.state)) {
     if (step === "state") {
@@ -148,6 +165,8 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
     if (!result?.ok)
       throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
     saved = true;
+    await noteCaliberDrop?.();
+    noteCaliberDrop = null;
   }
   // The maps folder is the maps workstream's operation; only a folder the GC changed is sent.
   const folder = await sendMapsFolder(

@@ -1,4 +1,6 @@
   <div class="play-dashboard play-only">
+    {{!-- The mission being played, on one row, only while the GC has shared a briefing (player-experience.md 5.1). --}}
+    {{#if missionGear.briefing}}<p class="sc2-mission-strip"><span class="sc2-mission-strip-text"><b>{{missionGear.name}}</b>{{#if missionGear.caliberLabel}} · {{missionGear.caliberLabel}}{{/if}}</span> <button type="button" class="sc2-action" data-action="openBriefing" data-tooltip="{{missionGear.briefingTip}}"><i class="fa-solid fa-book-open" aria-hidden="true"></i> {{missionGear.briefingLabel}}</button></p>{{/if}}
     {{#if startedCharacterCombat}}<div class="round-tracker" role="group" aria-label="{{localize 'SPYCRAFT.Round.Title'}}">
       <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.Round.Hint'}}">{{localize "SPYCRAFT.Round.Title"}}</span>
       {{#each roundActions}}<button type="button" class="round-pip{{#if spent}} spent{{/if}}" data-sc2-display="text" data-action="toggleHalfAction" data-index="{{index}}" aria-pressed="{{spent}}" aria-label="{{label}}" data-tooltip="{{tip}}">{{localize "SPYCRAFT.Round.Half"}}</button>{{/each}}<span class="round-left" role="status">{{localize "SPYCRAFT.Round.Left" count=roundActionsLeft}}</span>

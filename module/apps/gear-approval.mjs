@@ -5,21 +5,32 @@ import { esc } from "../html.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { canApprove } from "../approvals.mjs";
-import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { withUndo } from "./undo.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { replacementEntry } from "../rules/record-patch.mjs";
+import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
+import { deltaScopedFlags } from "../exceptions.mjs";
+import { renderGCConsole } from "./gc/console-refresh.mjs";
+import {
+  isIssued,
+  makePersonalPlan,
+  pendingPossessionRequests,
+  possessionState,
+  possessionTerms,
+  romanCaliber,
+  sameTerms
+} from "../rules/gear-readiness.mjs";
 
 export const pendingPossessions = actor =>
   [...(actor?.items ?? [])].filter(item => item.system?.possessionSource && !item.system.possessionApproved);
 const signature = item =>
   JSON.stringify({ name: item.name, type: item.type, system: item.toObject?.().system ?? item.system });
-export const gearApprovalWaiting = actor =>
-  actor?.flags?.spycraft2?.gearApprovalRequest?.state === "waiting" &&
-  actor.flags.spycraft2.gearApprovalRequest.expiresAt > Date.now();
-const asking = new Map(),
-  reviewing = new Map();
+/** The actor's request map (`pending` and `denied` entries by item id), read from a token's own copy when unlinked. */
+export const possessionRequests = actor => deltaScopedFlags(actor).gearApprovalRequests ?? {};
+/** True while a request of this actor's waits for the GC. A request waits as long as it takes: it never expires. */
+export const gearApprovalWaiting = actor => pendingPossessionRequests(actor, possessionRequests(actor)).length > 0;
+const asking = new Map();
+const REQUESTS = "flags.spycraft2.gearApprovalRequests";
 
 const sourceLabel = source =>
   ({
@@ -153,117 +164,368 @@ export function possessionAllowanceContent(actor) {
   ]);
 }
 
-export function requestPossessionApproval(actor) {
-  if (!actor?.isOwner) return Promise.resolve(refuse(loc`Only this character's owner requests Possession approval.`));
-  if (asking.has(actor.uuid)) return asking.get(actor.uuid);
-  if (gearApprovalWaiting(actor))
-    return Promise.resolve(refuse(loc`These Possessions are already with the GC for approval.`));
-  const items = pendingPossessions(actor);
-  if (!items.length) return Promise.resolve(null);
-  if (!game.user?.isGM && canApprove(actor)) {
-    const work = confirmPossessionApproval(actor, items).finally(() => asking.delete(actor.uuid));
-    asking.set(actor.uuid, work);
-    return work;
-  }
-  if (!gcAvailable()) return Promise.resolve(refuse(loc`No GC is connected. Request approval when the GC joins.`));
-  const work = Promise.resolve()
-    .then(async () => {
-      const request = {
-        id: foundry.utils.randomID(),
-        userId: game.user.id,
-        state: "waiting",
-        expiresAt: Date.now() + 5 * 60 * 1000,
-        proofs: Object.fromEntries(items.map(item => [item.id, signature(item)]))
-      };
-      await actor.update(Object.fromEntries([replacementEntry("flags.spycraft2.gearApprovalRequest", request)]));
-      // The GC's answer can take a while: the player is told at once that the request went out.
-      ui.notifications.info(loc`Sent to the GC for approval. You will be told when they answer.`);
-      try {
-        const count = await askGC("approvePossessions", { actorUuid: actor.uuid, requestId: request.id });
-        const text =
-          count === 1
-            ? loc`1 Possession approved.`
-            : count
-              ? loc`${count} Possessions approved.`
-              : loc`No Possessions approved. Review their sources before requesting approval again.`;
-        ui.notifications.info(text);
-        announce(text);
-        return count;
-      } catch (error) {
-        if (actor.flags.spycraft2.gearApprovalRequest?.id === request.id)
-          await actor.update({ "flags.spycraft2.gearApprovalRequest.state": "failed" });
-        throw error;
+/* ------------------------------------------------------------------ */
+/* Requests: none → pending → approved or denied (player-experience.md §5.3) */
+/* ------------------------------------------------------------------ */
+
+const gmIds = () => [...(globalThis.game?.users ?? [])].filter(user => user.isGM).map(user => user.id);
+const termsLine = terms =>
+  [
+    terms.caliber ? loc`Caliber ${romanCaliber(terms.caliber) || "—"}` : "",
+    terms.pick ? loc`${terms.pick} pick` : loc`no mission pick`,
+    terms.cost
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** The GC's card for a batch of requests: a record in chat that never blocks the GC's screen. */
+async function postRequestCard(actor, rows) {
+  const chat = globalThis.ChatMessage;
+  if (!chat?.create) return null;
+  const who = game.user?.name || loc`Player`;
+  const list = rows
+    .map(
+      row => `<li data-item-id="${esc(row.itemId)}"><b>${esc(row.terms.name)}</b> · ${esc(termsLine(row.terms))}</li>`
+    )
+    .join("");
+  const lead =
+    rows.length === 1
+      ? loc`${who} asks to keep 1 item as ${characterName(actor)}'s personal Possession.`
+      : loc`${who} asks to keep ${rows.length} items as ${characterName(actor)}'s personal Possessions.`;
+  return chat.create({
+    whisper: gmIds(),
+    speaker: chat.getSpeaker?.({ actor }),
+    content: `<div class="spycraft2 chat-note sc2-possession-request"><p>${esc(lead)}</p><ul>${list}</ul><p class="hint">${esc(loc`Play goes on while this waits.`)}</p></div>`,
+    flags: {
+      spycraft2: {
+        actorUuid: actor.uuid,
+        checkKind: "note",
+        actionDiceAllowed: false,
+        possessionRequest: {
+          actorUuid: actor.uuid,
+          requests: rows.map(row => ({ itemId: row.itemId, requestId: row.requestId, name: row.terms.name }))
+        }
       }
-    })
-    .finally(() => asking.delete(actor.uuid));
-  asking.set(actor.uuid, work);
-  return work;
+    }
+  });
 }
 
-registerRelay("approvePossessions", {
-  async run(data, user) {
-    if (!game.user?.isGM) throw new Refusal(loc`Only the GC approves Possessions for play.`);
-    const actor = await fromUuid(data.actorUuid),
-      request = actor?.flags?.spycraft2?.gearApprovalRequest;
-    if (
-      !actor?.isOwner ||
-      actor.type !== "agent" ||
-      (!user.isGM && !actor.testUserPermission?.(user, "OWNER")) ||
-      request?.id !== data.requestId ||
-      request.userId !== user.id ||
-      request.state !== "waiting"
+/**
+ * Ask the GC to approve these items as personal Possessions. The request is stored on the character, so it waits
+ * for a GC who is away and survives a reload; nothing here blocks play.
+ * @returns {Promise<number>} how many requests went out
+ */
+async function sendPossessionRequests(actor, items) {
+  const requests = possessionRequests(actor);
+  const rows = items
+    .filter(item => possessionState(item, requests) === "none")
+    .map(item => ({ itemId: item.id, requestId: foundry.utils.randomID(), terms: possessionTerms(item) }));
+  if (!rows.length) return 0;
+  await actor.update(
+    Object.fromEntries(
+      rows.map(row => [
+        `${REQUESTS}.${row.itemId}`,
+        {
+          status: "pending",
+          requestId: row.requestId,
+          terms: row.terms,
+          userId: game.user.id,
+          userName: game.user.name ?? "",
+          at: Date.now()
+        }
+      ])
     )
-      throw new Refusal(loc`This Possession approval request is no longer current.`);
-    if (reviewing.has(actor.uuid)) {
-      const active = reviewing.get(actor.uuid);
-      if (active.id !== request.id)
-        throw new Refusal(
-          loc`The GC still has an earlier Possession review open. Close it before requesting a fresh review.`
-        );
-      return active.promise;
+  );
+  await postRequestCard(actor, rows);
+  const online = !!globalThis.game?.users?.activeGM;
+  const text =
+    rows.length === 1
+      ? online
+        ? loc`Request sent to the GC. Keep playing; you will see the answer here.`
+        : loc`Request saved. No GC is connected, so it waits for them. Keep playing.`
+      : online
+        ? loc`${rows.length} requests sent to the GC. Keep playing; you will see the answers here.`
+        : loc`${rows.length} requests saved. No GC is connected, so they wait for them. Keep playing.`;
+  ui.notifications.info(text);
+  announce(text);
+  return rows.length;
+}
+
+/** The GC's own review from the sheet: every Possession still unapproved, in one dialog. */
+async function reviewPossessions(actor, items) {
+  const proofs = Object.fromEntries(items.map(item => [item.id, signature(item)]));
+  const input = await systemDialog.input(possessionDialogOptions(actor, items));
+  if (!input) return 0;
+  return queueResources([actor], async () => {
+    const chosen = items.filter(item => input[`approve_${item.id}`]).map(item => actor.items.get(item.id));
+    if (chosen.some(item => !item || signature(item) !== proofs[item.id] || item.system.possessionApproved))
+      throw new Refusal(loc`A selected Possession changed. Review its current source and approve it again.`);
+    await withUndo(chosen, loc`Approve Possessions for ${characterName(actor)}`, () =>
+      actor.updateEmbeddedDocuments(
+        "Item",
+        chosen.map(item => ({ _id: item.id, "system.possessionApproved": true }))
+      )
+    );
+    await clearRequests(
+      actor,
+      chosen.map(item => item.id)
+    );
+    return chosen.length;
+  });
+}
+
+/** Remove request entries that no longer say anything: the item is approved, or gone. */
+async function clearRequests(actor, itemIds) {
+  const requests = possessionRequests(actor);
+  const stale = itemIds.filter(id => requests[id]);
+  if (stale.length) await actor.update(Object.fromEntries(stale.map(id => deletionEntry(`${REQUESTS}.${id}`))));
+}
+
+/**
+ * The Gear tab's one-click request. A player's unapproved Possessions go to the GC as requests; an owner the world
+ * lets confirm approvals confirms them here; the GC reviews them.
+ * @param {object} actor
+ * @param {{ itemId?: string }} [options]  one item only: an unapproved Possession, or an issued item to keep
+ */
+export function requestPossessionApproval(actor, { itemId = null } = {}) {
+  if (!actor?.isOwner) return Promise.resolve(refuse(loc`Only this character's owner requests Possession approval.`));
+  if (asking.has(actor.uuid)) return asking.get(actor.uuid);
+  const requests = possessionRequests(actor);
+  const one = itemId ? actor.items.get(itemId) : null;
+  if (itemId && (!one || one.system?.possessionApproved || !(one.system?.possessionSource || isIssued(one))))
+    return Promise.resolve(refuse(loc`That item cannot be requested as a Possession now.`));
+  const items = one ? [one] : pendingPossessions(actor);
+  if (!items.length) return Promise.resolve(null);
+  const run = work => {
+    const promise = Promise.resolve()
+      .then(work)
+      .finally(() => asking.delete(actor.uuid));
+    asking.set(actor.uuid, promise);
+    return promise;
+  };
+  if (game.user?.isGM) return run(() => reviewPossessions(actor, items));
+  // The GC's "no" stands until the GC reopens it, whatever the world lets owners confirm.
+  const open = items.filter(item => possessionState(item, requests) !== "denied");
+  if (!open.length) return Promise.resolve(refuse(loc`The GC declined this. Only the GC can reopen the decision.`));
+  if (canApprove(actor)) return run(() => confirmPossessionApproval(actor, open));
+  const fresh = open.filter(item => possessionState(item, requests) === "none");
+  if (!fresh.length) return Promise.resolve(refuse(loc`These Possessions are already with the GC for approval.`));
+  return run(() => sendPossessionRequests(actor, fresh));
+}
+
+/** Take back a request that still waits. */
+export async function withdrawPossessionRequest(actor, itemId) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner withdraws a Possession request.`);
+  if (possessionRequests(actor)[itemId]?.status !== "pending")
+    return refuse(loc`That request is no longer waiting, so there is nothing to withdraw.`);
+  await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+  ui.notifications.info(loc`Request withdrawn.`);
+  return true;
+}
+
+/**
+ * The GC's answer to one request. Both answers need the very request that was asked (a card for a request since
+ * withdrawn and made again does nothing) and an item not yet approved; Approve also needs the item's terms to be
+ * the ones asked about.
+ * @param {{ actorUuid: string, itemId: string, requestId: string, decision: "approve"|"decline" }} action
+ */
+export async function decidePossessionRequest({ actorUuid, itemId, requestId, decision }) {
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC approves or declines a Possession request.`);
+  const actor = await fromUuid(actorUuid);
+  if (!actor) throw new Refusal(loc`That character is gone.`);
+  return queueResources([actor], async () => {
+    const item = actor.items.get(itemId),
+      pending = possessionRequests(actor)[itemId];
+    if (!item) {
+      await clearRequests(actor, [itemId]);
+      throw new Refusal(loc`That item is no longer on ${characterName(actor)}'s sheet.`);
     }
-    const work = (async () => {
-      const items = Object.entries(request.proofs).map(([id, proof]) => {
-        const item = actor.items.get(id);
-        if (!item || signature(item) !== proof || item.system.possessionApproved)
-          throw new Refusal(loc`A requested Possession changed. Review its current source and request approval again.`);
-        return item;
-      });
-      const input = await systemDialog.input(possessionDialogOptions(actor, items));
-      if (!input) {
-        if (actor.flags.spycraft2.gearApprovalRequest?.id === request.id)
-          await actor.update({ "flags.spycraft2.gearApprovalRequest.state": "cancelled" });
-        return 0;
-      }
-      return queueResources([actor], async () => {
-        if (
-          actor.flags.spycraft2.gearApprovalRequest?.id !== request.id ||
-          actor.flags.spycraft2.gearApprovalRequest.state !== "waiting"
-        )
-          throw new Refusal(loc`This approval request changed while the GC reviewed it.`);
-        const chosen = items.filter(item => input[`approve_${item.id}`]).map(item => actor.items.get(item.id));
-        if (chosen.some(item => !item || signature(item) !== request.proofs[item.id] || item.system.possessionApproved))
-          throw new Refusal(loc`A selected Possession changed. Request a fresh approval before play.`);
-        await withUndo(chosen, loc`Approve Possessions for ${characterName(actor)}`, () =>
-          actor.updateEmbeddedDocuments(
-            "Item",
-            chosen.map(item => ({ _id: item.id, "system.possessionApproved": true }))
-          )
+    if (item.system.possessionApproved) {
+      // An Approve whose second write failed leaves a request behind: the item's own approval is what counts.
+      await clearRequests(actor, [itemId]);
+      throw new Refusal(loc`${item.name} is already approved.`);
+    }
+    if (pending?.status !== "pending" || pending.requestId !== requestId)
+      throw new Refusal(loc`This request was withdrawn or replaced. Nothing was changed.`);
+    if (decision === "approve") {
+      if (!sameTerms(pending.terms, possessionTerms(item)))
+        throw new Refusal(
+          loc`${item.name} changed after it was requested. Ask the player to request it again as it is now.`
         );
-        await actor.update({
-          "flags.spycraft2.gearApprovalRequest.state": "complete",
-          "flags.spycraft2.gearApprovalRequest.decidedBy": game.user.id
-        });
-        return chosen.length;
-      });
-    })()
-      .catch(async error => {
-        if (actor.flags.spycraft2.gearApprovalRequest?.id === request.id)
-          await actor.update({ "flags.spycraft2.gearApprovalRequest.state": "failed" });
-        throw error;
-      })
-      .finally(() => reviewing.delete(actor.uuid));
-    reviewing.set(actor.uuid, { id: request.id, promise: work });
-    return work;
+      await withUndo([item], loc`Approve ${item.name} for ${characterName(actor)}`, () =>
+        item.update({ "system.possessionApproved": true })
+      );
+      await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+      announce(loc`${item.name} approved as ${characterName(actor)}'s Possession.`);
+      return "approved";
+    }
+    await actor.update({
+      [`${REQUESTS}.${itemId}.status`]: "denied",
+      [`${REQUESTS}.${itemId}.decidedBy`]: game.user.id,
+      [`${REQUESTS}.${itemId}.decidedAt`]: Date.now()
+    });
+    announce(loc`${item.name} declined as ${characterName(actor)}'s Possession.`);
+    return "denied";
+  });
+}
+
+/** The GC takes back a "no": the item can be requested again. */
+export async function reopenPossessionDecision(actor, itemId, { confirm = systemDialog.confirm } = {}) {
+  if (!game.user?.isGM) return refuse(loc`Only the GC can reopen a declined decision.`);
+  const entry = possessionRequests(actor)[itemId],
+    item = actor.items.get(itemId);
+  if (entry?.status !== "denied") return refuse(loc`There is no declined decision to reopen.`);
+  const sure = await confirm({
+    window: { title: loc`Reopen decision` },
+    content: `<p>${esc(loc`${item?.name ?? entry.terms?.name ?? loc`This item`} was declined. Reopening lets ${characterName(actor)}'s player request it again.`)}</p>`,
+    yes: { label: loc`Reopen decision` },
+    rejectClose: false
+  });
+  if (!sure) return null;
+  await actor.update(Object.fromEntries([deletionEntry(`${REQUESTS}.${itemId}`)]));
+  return true;
+}
+
+/** Turn a granted issued item into a personal Possession where it sits: its pick comes back. */
+export async function makePersonal(actor, itemId) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner changes its gear.`);
+  const item = actor.items.get(itemId);
+  const plan = item ? makePersonalPlan(actor.system, item, CONFIG.SPYCRAFT?.gearPicks ?? {}) : null;
+  if (!plan) return refuse(loc`Only an issued item the GC has approved can be made personal.`);
+  await withUndo([item], loc`Make ${item.name} personal`, () => item.update(plan.update));
+  ui.notifications.info(
+    loc`${item.name} is now a personal Possession. ${plan.refund.count} ${plan.refund.name} pick returned (${plan.refund.before} → ${plan.refund.after} left).`
+  );
+  return true;
+}
+
+/** Every request waiting for a GC: world characters, and tokens that carry their own copy. */
+export function allPendingPossessionRequests({
+  actors = globalThis.game?.actors ?? [],
+  scenes = globalThis.game?.scenes ?? []
+} = {}) {
+  const seen = new Set(),
+    out = [];
+  const add = actor => {
+    if (!actor || actor.type !== "agent" || seen.has(actor.uuid)) return;
+    seen.add(actor.uuid);
+    for (const row of pendingPossessionRequests(actor, possessionRequests(actor))) out.push({ actor, ...row });
+  };
+  for (const actor of actors) add(actor);
+  for (const scene of scenes)
+    for (const token of scene.tokens ?? []) if (!token.actorLink && token.actor) add(token.actor);
+  return out.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+}
+
+/** The decision rows of a request card or the console's list: built from what is true now, not from the card. */
+function decisionRow({ actorUuid, itemId, requestId, name }, redraw) {
+  const row = document.createElement("div");
+  row.className = "spycraft2 roll-controls sc2-possession-decision";
+  row.dataset.itemId = itemId;
+  const actor = globalThis.fromUuidSync?.(actorUuid) ?? null,
+    item = actor?.items?.get(itemId) ?? null,
+    entry = actor ? possessionRequests(actor)[itemId] : null;
+  const say = text => {
+    const note = document.createElement("span");
+    note.className = "hint";
+    note.setAttribute("role", "status");
+    note.textContent = `${name}: ${text}`;
+    row.append(note);
+    return row;
+  };
+  if (!actor || !item) return say(loc`no longer on the sheet.`);
+  if (item.system.possessionApproved) return say(loc`approved.`);
+  if (entry?.status === "denied" && entry.requestId === requestId) return say(loc`declined.`);
+  if (entry?.status !== "pending" || entry.requestId !== requestId) return say(loc`withdrawn or replaced.`);
+  if (!game.user?.isGM) return say(loc`waiting for the GC.`);
+  const label = document.createElement("span");
+  label.textContent = name;
+  row.append(label);
+  for (const [text, decision] of [
+    [loc`Approve`, "approve"],
+    [loc`Decline`, "decline"]
+  ]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.setAttribute("aria-label", decision === "approve" ? loc`Approve ${name}` : loc`Decline ${name}`);
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await decidePossessionRequest({ actorUuid, itemId, requestId, decision });
+      } finally {
+        redraw?.();
+      }
+    });
+    row.append(button);
   }
-});
+  return row;
+}
+
+/** Approve and Decline on a request card (the `renderChatMessageHTML` hook). */
+export function renderPossessionRequestCard(message, html) {
+  const request = message.flags?.spycraft2?.possessionRequest;
+  if (!request?.actorUuid || !Array.isArray(request.requests)) return;
+  const redraw = () => globalThis.ui?.chat?.updateMessage?.(message);
+  for (const row of request.requests) html.append(decisionRow({ actorUuid: request.actorUuid, ...row }, redraw));
+}
+
+/** The GC Console's list of waiting requests (Game clock and Reference). */
+export async function openPossessionRequestsDialog() {
+  if (!game.user?.isGM) return refuse(loc`Only the GC reviews Possession requests.`);
+  const rows = allPendingPossessionRequests();
+  if (!rows.length) {
+    ui.notifications.info(loc`No Possession requests are waiting.`);
+    return null;
+  }
+  const list = rows
+    .map(
+      row =>
+        `<li data-actor-uuid="${esc(row.actor.uuid)}" data-item-id="${esc(row.itemId)}" data-request-id="${esc(row.requestId)}" data-name="${esc(row.item.name)}"><p><b>${esc(characterName(row.actor))}</b> · ${esc(row.item.name)} · ${esc(termsLine(possessionTerms(row.item)))}${row.userName ? ` · ${esc(loc`asked by ${row.userName}`)}` : ""}</p></li>`
+    )
+    .join("");
+  return systemDialog.wait({
+    window: { title: loc`Possession requests` },
+    position: { width: 560 },
+    content: `<div class="sc2-possession-requests"><p class="hint">${esc(loc`Answer in any order. A request you leave stays waiting.`)}</p><ul>${list}</ul></div>`,
+    rejectClose: false,
+    buttons: [{ action: "close", label: loc`Close`, default: true }],
+    render: (_event, dialog) => {
+      for (const line of dialog?.element?.querySelectorAll?.(".sc2-possession-requests li") ?? []) {
+        const data = {
+          actorUuid: line.dataset.actorUuid,
+          itemId: line.dataset.itemId,
+          requestId: line.dataset.requestId,
+          name: line.dataset.name
+        };
+        const draw = () => {
+          line.querySelector(".sc2-possession-decision")?.remove();
+          line.append(decisionRow(data, draw));
+        };
+        draw();
+      }
+    }
+  });
+}
+
+/** Redraw the request cards in view when a request or an approval changes, so their buttons are never stale. */
+export function registerPossessionApprovalHooks(hooks = globalThis.Hooks) {
+  if (!hooks?.on) return;
+  hooks.on("renderChatMessageHTML", renderPossessionRequestCard);
+  const redrawFor = actorUuid => {
+    // The console's count of waiting requests follows too.
+    if (globalThis.game?.user?.isGM) renderGCConsole();
+    const messages = globalThis.game?.messages?.contents ?? [];
+    for (const message of messages.slice(-60))
+      if (message.flags?.spycraft2?.possessionRequest?.actorUuid === actorUuid)
+        globalThis.ui?.chat?.updateMessage?.(message);
+  };
+  hooks.on("updateActor", (actor, changed) => {
+    if (foundry.utils.hasProperty?.(changed, REQUESTS) || changed?.flags?.spycraft2?.gearApprovalRequests)
+      redrawFor(actor.uuid);
+  });
+  hooks.on("updateItem", (item, changed) => {
+    if (item.parent && changed?.system && "possessionApproved" in changed.system) redrawFor(item.parent.uuid);
+  });
+  hooks.on("deleteItem", item => item.parent && redrawFor(item.parent.uuid));
+}

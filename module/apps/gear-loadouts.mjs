@@ -1,0 +1,309 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The Gear tab's packing actions (docs/design/player-experience.md §5.2): Pack suggested, saved loadouts, Return
+ * issued and the one-step Undo they share. Every item stays an ordinary owned Item of the actor; a loadout is a
+ * record in the actor's flags. Each action returns what its Undo needs, and the sheet keeps the last one.
+ */
+import { countNoun, loc } from "../i18n.mjs";
+import { esc } from "../html.mjs";
+import { refuse } from "../error-notices.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
+import { buildExceptionCommitPatch, deltaScopedFlags } from "../exceptions.mjs";
+import {
+  isIssued,
+  loadoutKey,
+  loadoutPlan,
+  loadoutRecord,
+  packConflicts,
+  pickCostSummary,
+  returnIssuedPlan,
+  savedLoadouts,
+  suggestedPack
+} from "../rules/gear-readiness.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
+
+const CATALOG_PACKS = ["spycraft2.weapons", "spycraft2.armor", "spycraft2.gear", "spycraft2.vehicles"];
+const CATALOG_FIELDS = [
+  "system.caliber",
+  "system.gearCategory",
+  "system.restricted",
+  "system.common",
+  "system.kitType",
+  "system.standingOnly",
+  "system.ammunitionOnly",
+  "system.optionOf",
+  "system.pickCount",
+  "system.proficiency",
+  "system.year"
+];
+const LOADOUTS = "flags.spycraft2.gearLoadouts";
+/** The option our own item writes carry, so the sheet's Undo is not dropped by the action that set it. */
+export const GEAR_ACTION = "spycraft2GearAction";
+const ours = () => ({ [GEAR_ACTION]: true });
+
+let catalog = null;
+/** The weapons, armor, gear and vehicles of the system's compendiums, as index rows. Read once per session. */
+export function loadGearCatalog({ packs = globalThis.game?.packs } = {}) {
+  catalog ??= Promise.all(
+    CATALOG_PACKS.map(id => packs?.get?.(id))
+      .filter(Boolean)
+      .map(pack => pack.getIndex({ fields: CATALOG_FIELDS }))
+  )
+    .then(indexes => indexes.flatMap(index => [...index]))
+    .catch(error => {
+      console.warn("Field Agent's Handbook | The gear catalog could not be read for suggestions.", error);
+      catalog = null;
+      return [];
+    });
+  return catalog;
+}
+/** For tests: forget the cached catalog. */
+export const forgetGearCatalog = () => void (catalog = null);
+
+const names = () => globalThis.CONFIG?.SPYCRAFT?.gearPicks ?? {};
+const costLine = entries =>
+  pickCostSummary(entries)
+    .map(row => `${row.key} ${row.count}`)
+    .join(" · ");
+
+/** What `Pack suggested` would add now, with its cost in words: shown beside the button before it is pressed. */
+export function suggestionPreview(actor, entries) {
+  const list = suggestedPack(actor.system, [...actor.items], entries);
+  if (!list.length) return null;
+  return {
+    list,
+    count: list.length,
+    cost: costLine(list),
+    line: loc`${list.map(entry => entry.name).join(", ")} · uses ${costLine(list)}`
+  };
+}
+
+/**
+ * Ask before a pack that breaks a rule (over Caliber, over a pool's picks, mission gear while burned). Cancel keeps
+ * the standard rule and changes nothing; Proceed returns the log entries to write with the pack.
+ * @returns {Promise<object|null>} the actor patch that records the override (may be empty), or null on cancel
+ */
+async function confirmPackOverride(actor, entries) {
+  const conflicts = packConflicts(actor.system, entries, names());
+  if (!conflicts.length) return {};
+  const items = conflicts.map(row =>
+    row.kind === "caliber"
+      ? {
+          category: "gear",
+          label: loc`${row.name}: Caliber`,
+          before: loc`Caliber ${row.before} allowed`,
+          after: loc`Caliber ${row.after} issued`,
+          reason: loc`Mission picks buy gear up to the mission's Caliber.`
+        }
+      : row.kind === "picks"
+        ? {
+            category: "gear",
+            label: loc`${row.name} picks`,
+            before: loc`over by ${row.before}`,
+            after: loc`over by ${row.after}`,
+            reason: loc`Each issued item spends a pick from its pool.`
+          }
+        : {
+            category: "gear",
+            label: loc`Mission gear while burned`,
+            before: loc`0 issued`,
+            after: loc`${row.after} issued`,
+            reason: loc`A burned agent carries only personal Possessions (p.440).`
+          }
+  );
+  const { confirmRuleExceptions } = await import("./exception-dialog.mjs");
+  const answer = await confirmRuleExceptions({ actor, items, mode: "discrete" });
+  return answer?.decision === "proceed" ? buildExceptionCommitPatch(actor, items) : null;
+}
+
+async function addIssued(actor, entries, label) {
+  if (!entries.length) return null;
+  const patch = await confirmPackOverride(actor, entries);
+  if (!patch) return null;
+  const made = await actor.createEmbeddedDocuments("Item", entries, ours());
+  if (Object.keys(patch).length) await actor.update(patch);
+  const ids = (made ?? []).map(item => item.id);
+  return ids.length ? { kind: "pack", ids, label: label(ids.length) } : null;
+}
+
+const undoPacking = count => (count === 1 ? loc`Undo packing 1 item` : loc`Undo packing ${count} items`);
+
+/** Pack suggested: one click adds the previewed catalog items as issued gear. */
+export async function packSuggested(actor) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
+  const preview = suggestionPreview(actor, await loadGearCatalog());
+  if (!preview) return refuse(loc`Nothing to suggest: no picks are left, or no mission is running.`);
+  const entries = [];
+  for (const row of preview.list) {
+    const document = await fromUuid(row.uuid);
+    if (!document) continue;
+    const data = document.toObject();
+    delete data._id;
+    data._stats = { ...data._stats, compendiumSource: document.uuid };
+    data.system = { ...data.system, pick: row.pick, equipped: false };
+    entries.push(data);
+  }
+  const undo = await addIssued(actor, entries, undoPacking);
+  if (undo)
+    ui.notifications.info(
+      loc`Packed ${undo.ids.length} suggested ${countNoun(undo.ids.length, loc`item`, loc`items`)}.`
+    );
+  return undo;
+}
+
+/** The saved loadouts of an actor, with what packing each would do now. */
+export function loadoutRows(actor) {
+  const system = actor.system,
+    items = [...actor.items];
+  return savedLoadouts(deltaScopedFlags(actor).gearLoadouts).map(record => {
+    const plan = loadoutPlan(system, items, record);
+    const conflicts = packConflicts(system, plan.add, names());
+    const kept = [
+      plan.edited.length ? loc`${plan.edited.length} kept as edited` : "",
+      plan.personal.length ? loc`${plan.personal.length} personal kept` : "",
+      plan.packed.length ? loc`${plan.packed.length} already packed` : ""
+    ].filter(Boolean);
+    return {
+      key: record.key,
+      name: record.name,
+      count: record.items.length,
+      adds: plan.add.length,
+      commonCount: (record.commonItems ?? []).length,
+      compatible: conflicts.length === 0,
+      line: [
+        plan.add.length
+          ? loc`adds ${plan.add.length} · uses ${costLine(plan.add.map(entry => entry.system)) || "—"}`
+          : loc`nothing to add`,
+        ...kept,
+        conflicts.length ? loc`needs a rule override` : ""
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    };
+  });
+}
+
+/** Save the issued items now carried under a name; the same name in any case replaces the loadout it names. */
+export async function saveLoadout(actor, { input = systemDialog.input } = {}) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner saves its loadouts.`);
+  const issued = [...actor.items].filter(isIssued);
+  if (!issued.length) return refuse(loc`No issued gear to save. Pack some first.`);
+  const answer = await input({
+    window: { title: loc`Save loadout` },
+    rejectClose: false,
+    ok: { label: loc`Save loadout` },
+    content: `<p>${esc(loc`Saves ${characterName(actor)}'s ${issued.length} issued ${countNoun(issued.length, loc`item`, loc`items`)}. Personal Possessions are not part of a loadout.`)}</p><label>${esc(loc`Loadout name`)} <input name="name" maxlength="60" required autofocus /></label><p class="hint">${esc(loc`A name already in use replaces that loadout.`)}</p>`
+  });
+  const record = answer ? loadoutRecord(answer.name, [...actor.items]) : null;
+  if (!record) return null;
+  const key = loadoutKey(record.name);
+  const existing = deltaScopedFlags(actor).gearLoadouts?.[key];
+  // The stored record is replaced whole, so an item dropped from the kit does not linger in the loadout.
+  if (existing) await actor.update(Object.fromEntries([deletionEntry(`${LOADOUTS}.${key}`)]));
+  await actor.update({ [`${LOADOUTS}.${key}`]: record });
+  ui.notifications.info(existing ? loc`Loadout ${record.name} updated.` : loc`Loadout ${record.name} saved.`);
+  return key;
+}
+
+export async function deleteLoadout(actor, key) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner deletes its loadouts.`);
+  if (!deltaScopedFlags(actor).gearLoadouts?.[key]) return null;
+  await actor.update(Object.fromEntries([deletionEntry(`${LOADOUTS}.${key}`)]));
+  return true;
+}
+
+/** Pack a saved loadout: missing items are added; what is already carried, edited or personal is left as it is. */
+export async function packLoadout(actor, key) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
+  const record = deltaScopedFlags(actor).gearLoadouts?.[key];
+  if (!record) return refuse(loc`That loadout is gone.`);
+  const plan = loadoutPlan(actor.system, [...actor.items], record);
+  if (!plan.add.length) {
+    ui.notifications.info(loc`${record.name}: everything in it is already on the sheet.`);
+    return null;
+  }
+  const undo = await addIssued(actor, plan.add, undoPacking);
+  if (undo) {
+    const kept = plan.edited.length ? loc` ${plan.edited.join(", ")}: kept as edited.` : "";
+    ui.notifications.info(loc`Packed ${undo.ids.length} from ${record.name}.${kept}`);
+  }
+  return undo;
+}
+
+/** Add the Common Items a loadout was saved with, where the agent does not already carry them. */
+export async function reuseCommonItems(actor, key) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
+  const record = deltaScopedFlags(actor).gearLoadouts?.[key];
+  const carried = [...actor.items].filter(item => item.type === "gear").map(item => item.name.toLowerCase());
+  const entries = (record?.commonItems ?? []).filter(entry => !carried.includes(String(entry.name).toLowerCase()));
+  if (!entries.length) {
+    ui.notifications.info(loc`Those Common Items are already on the sheet.`);
+    return null;
+  }
+  const made = await actor.createEmbeddedDocuments("Item", entries, ours());
+  const ids = (made ?? []).map(item => item.id);
+  return ids.length ? { kind: "pack", ids, label: undoPacking(ids.length) } : null;
+}
+
+/** `Return 4 issued items (2 personal kept)`: what the button says before it is pressed. */
+export function returnIssuedLabel(actor) {
+  const plan = returnIssuedPlan([...actor.items], deltaScopedFlags(actor).gearApprovalRequests ?? {});
+  if (!plan.returned.length) return null;
+  const kept = [
+    plan.personalKept ? loc`${plan.personalKept} personal kept` : "",
+    plan.grantKept ? loc`${plan.grantKept} granted kept` : ""
+  ].filter(Boolean);
+  const count = plan.returned.length;
+  const base = count === 1 ? loc`Return 1 issued item` : loc`Return ${count} issued items`;
+  return kept.length ? `${base} (${kept.join(", ")})` : base;
+}
+
+/** Return issued: mission-issued gear leaves the sheet; personal Possessions and GC grants stay. */
+export async function returnIssued(actor) {
+  if (!actor?.isOwner) return refuse(loc`Only this character's owner returns its gear.`);
+  const requests = deltaScopedFlags(actor).gearApprovalRequests ?? {};
+  const plan = returnIssuedPlan([...actor.items], requests);
+  if (!plan.returned.length) return refuse(loc`No issued gear to return.`);
+  const data = plan.returned.map(item => item.toObject());
+  await actor.deleteEmbeddedDocuments(
+    "Item",
+    plan.returned.map(item => item.id),
+    ours()
+  );
+  if (plan.clearRequests.length)
+    await actor.update(
+      Object.fromEntries(plan.clearRequests.map(id => deletionEntry(`flags.spycraft2.gearApprovalRequests.${id}`)))
+    );
+  const count = data.length;
+  ui.notifications.info(count === 1 ? loc`1 issued item returned.` : loc`${count} issued items returned.`);
+  // A returned item that had a request or a declined decision cannot come back by Undo: it would be a new item.
+  if (plan.invalidatesUndo) return null;
+  return {
+    kind: "return",
+    items: data,
+    label: count === 1 ? loc`Undo returning 1 item` : loc`Undo returning ${count} items`
+  };
+}
+
+/** Take back the last gear action. Pins and edits made since stay: only the items it touched change. */
+export async function undoGearAction(actor, undo) {
+  if (!actor?.isOwner || !undo) return false;
+  if (undo.kind === "pack") {
+    const ids = undo.ids.filter(id => actor.items.has(id));
+    if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids, ours());
+    return true;
+  }
+  if (undo.kind === "return") {
+    await actor.createEmbeddedDocuments(
+      "Item",
+      undo.items.filter(data => !actor.items.has(data._id)),
+      { keepId: true, ...ours() }
+    );
+    return true;
+  }
+  return false;
+}

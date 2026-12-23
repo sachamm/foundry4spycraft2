@@ -2,11 +2,63 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { possessionBudget } from "../module/rules/gear.mjs";
 import {
+  allPendingPossessionRequests,
+  decidePossessionRequest,
+  makePersonal,
   possessionAllowanceContent,
   gearApprovalWaiting,
-  requestPossessionApproval
+  reopenPossessionDecision,
+  requestPossessionApproval,
+  withdrawPossessionRequest
 } from "../module/apps/gear-approval.mjs";
 import { systemDialog } from "../module/apps/dialog-theme.mjs";
+
+/** An agent stand-in whose updates follow dotted paths, "-=" deletions and Foundry 14's deletion operator alike. */
+function makeAgent(items, { uuid = "Actor.approval", name = "Agent", ownerId = null } = {}) {
+  const actor = {
+    uuid,
+    name,
+    type: "agent",
+    isOwner: true,
+    documentName: "Actor",
+    testUserPermission: (user, level) => (ownerId ? user?.id === ownerId && level === "OWNER" : false),
+    flags: { spycraft2: {} },
+    system: { gearPicks: {} },
+    items,
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.replace("==", "").split(".");
+        let at = this;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        const last = keys.at(-1);
+        if (last.startsWith("-=")) delete at[last.slice(2)];
+        else at[last] = value;
+      }
+    },
+    async updateEmbeddedDocuments(type, updates) {
+      assert.equal(type, "Item");
+      for (const row of updates) {
+        const item = this.items.find(entry => entry.id === row._id);
+        if (item && Object.hasOwn(row, "system.possessionApproved"))
+          item.system.possessionApproved = row["system.possessionApproved"];
+      }
+    }
+  };
+  for (const item of items) {
+    item.parent = actor;
+    item.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.split(".");
+        let at = item;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        at[keys.at(-1)] = value;
+      }
+    };
+  }
+  actor.items.get = id => actor.items.find(item => item.id === id);
+  actor.items.has = id => actor.items.some(item => item.id === id);
+  return actor;
+}
 
 test("Possession review includes already approved spending and shows an unfunded item's shortfall", () => {
   const items = [
@@ -26,62 +78,35 @@ test("Possession review includes already approved spending and shows an unfunded
   assert.match(html, /already account for all Wealth Possessions/);
 });
 
-test("a compact approval cancellation clears the waiting state and permits a fresh request", async () => {
+test("the GC's own review can be cancelled and opened again, and approves what is ticked", async () => {
   const previous = {
     game: globalThis.game,
     foundry: globalThis.foundry,
     ui: globalThis.ui,
-    fromUuid: globalThis.fromUuid,
     input: systemDialog.input
   };
   let dialogs = 0;
-  const actor = {
-    uuid: "Actor.approval",
-    name: "Agent",
-    type: "agent",
-    isOwner: true,
-    flags: { spycraft2: {} },
-    system: {},
-    items: [{ id: "kit", name: "Kit <one>", type: "gear", system: { possessionSource: "gcGrant", caliber: 2 } }],
-    async update(patch) {
-      for (const [path, value] of Object.entries(patch)) {
-        const keys = path.replace("==", "").split(".");
-        let at = this;
-        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
-        at[keys.at(-1)] = value;
-      }
-    }
-  };
-  actor.items.get = id => actor.items.find(item => item.id === id);
+  const actor = makeAgent([
+    { id: "kit", name: "Kit <one>", type: "gear", system: { possessionSource: "gcGrant", caliber: 2 } }
+  ]);
   try {
     globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => false } };
     globalThis.foundry = { utils: { randomID: () => `request${dialogs}` } };
     globalThis.ui = { notifications: { info() {}, warn() {} } };
-    globalThis.fromUuid = async () => actor;
     systemDialog.input = async options => {
       dialogs++;
-      assert.equal(gearApprovalWaiting(actor), true);
       assert.match(options.content, /Kit &lt;one&gt;/);
       assert.match(options.content, /Caliber II/);
       assert.equal(options.validate({}), "Select at least one Possession, or cancel to leave them waiting.");
-      assert.equal(await requestPossessionApproval({ ...actor, uuid: "Actor.waiting" }), false);
-      return null;
+      return dialogs === 1 ? null : { approve_kit: true };
     };
     assert.equal(await requestPossessionApproval(actor), 0);
-    assert.equal(gearApprovalWaiting(actor), false);
-    assert.equal(actor.flags.spycraft2.gearApprovalRequest.state, "cancelled");
     assert.equal(actor.items[0].system.possessionApproved, undefined);
-    assert.equal(await requestPossessionApproval(actor), 0);
+    assert.equal(await requestPossessionApproval(actor), 1);
+    assert.equal(actor.items[0].system.possessionApproved, true);
     assert.equal(dialogs, 2);
-    actor.flags.spycraft2.gearApprovalRequest = { state: "waiting", expiresAt: Date.now() - 1 };
-    assert.equal(gearApprovalWaiting(actor), false);
   } finally {
-    Object.assign(globalThis, {
-      game: previous.game,
-      foundry: previous.foundry,
-      ui: previous.ui,
-      fromUuid: previous.fromUuid
-    });
+    Object.assign(globalThis, { game: previous.game, foundry: previous.foundry, ui: previous.ui });
     systemDialog.input = previous.input;
   }
 });
@@ -135,7 +160,7 @@ test("non-GM character owner can confirm GC approval for Possessions without a c
   try {
     globalThis.game = {
       user: owner,
-      users: { activeGM: null },
+      users: Object.assign([{ id: "gc1", isGM: true }, owner], { activeGM: null }),
       settings: { get: (_scope, key) => (key === "ownerApprovals" ? ownerApprovals : false) }
     };
     globalThis.foundry = { utils: { randomID: () => "confirm1" } };
@@ -187,10 +212,26 @@ test("non-GM character owner can confirm GC approval for Possessions without a c
     await assert.rejects(() => requestPossessionApproval(actor), /A selected Possession changed/);
     assert.equal(actor.items[1].system.possessionApproved, undefined);
 
-    // When GC explicitly disables ownerApprovals, offline player falls back to requiring a connected GC
+    // With owner approvals off and no GC connected, the request is stored and waits: nothing refuses it.
     ownerApprovals = false;
+    assert.equal(await requestPossessionApproval(actor), 1);
+    assert.equal(actor.flags.spycraft2.gearApprovalRequests.kit.status, "pending");
+    assert.deepEqual(actor.flags.spycraft2.gearApprovalRequests.kit.terms, {
+      name: "Surveillance Kit",
+      cost: "",
+      caliber: 4,
+      pick: "",
+      pickCount: 1
+    });
+    assert.equal(gearApprovalWaiting(actor), true);
+    assert.ok(infos.some(msg => /No GC is connected, so it waits/.test(msg)));
+    assert.equal(chatPosts.length, 2);
+    assert.deepEqual(chatPosts[1].whisper, ["gc1"]);
+    assert.equal(chatPosts[1].flags.spycraft2.possessionRequest.requests[0].itemId, "kit");
+    // Asking again while it waits changes nothing.
     assert.equal(await requestPossessionApproval(actor), false);
-    assert.ok(warns.some(msg => /No GC is connected/.test(msg)));
+    assert.ok(warns.some(msg => /already with the GC/.test(msg)));
+    assert.equal(chatPosts.length, 2);
   } finally {
     Object.assign(globalThis, {
       game: previous.game,
@@ -199,5 +240,121 @@ test("non-GM character owner can confirm GC approval for Possessions without a c
       ChatMessage: previous.ChatMessage
     });
     systemDialog.input = previous.input;
+  }
+});
+
+test("a request is withdrawn, declined, reopened and approved only by the right hands and the very request asked", async () => {
+  const previous = {
+    game: globalThis.game,
+    foundry: globalThis.foundry,
+    ui: globalThis.ui,
+    ChatMessage: globalThis.ChatMessage,
+    fromUuid: globalThis.fromUuid,
+    CONFIG: globalThis.CONFIG
+  };
+  const player = { id: "p1", name: "Pat", isGM: false },
+    gc = { id: "gc1", name: "GC", isGM: true };
+  let id = 0;
+  const actor = makeAgent(
+    [
+      { id: "gps", name: "Personal GPS", type: "gear", system: { possessionSource: "gcGrant", caliber: 1 } },
+      { id: "radio", name: "Radio", type: "gear", system: { pick: "E", caliber: 1, gearCategory: "E" } }
+    ],
+    { ownerId: "p1" }
+  );
+  actor.system.gearPicks = { E: { remaining: 0 } };
+  const as = user => {
+    globalThis.game = {
+      user,
+      users: Object.assign([gc, player], { activeGM: null }),
+      settings: { get: () => false }
+    };
+  };
+  try {
+    globalThis.foundry = { utils: { randomID: () => `r${++id}` } };
+    globalThis.ui = { notifications: { info() {}, warn() {} } };
+    globalThis.ChatMessage = { create: async data => data, getSpeaker: () => ({}) };
+    globalThis.fromUuid = async () => actor;
+    globalThis.CONFIG = { SPYCRAFT: { gearPicks: { E: "Electronics" } } };
+    const requests = () => actor.flags.spycraft2.gearApprovalRequests ?? {};
+
+    as(player);
+    assert.equal(await requestPossessionApproval(actor), 1);
+    const first = requests().gps.requestId;
+    // Withdrawn and asked again: the first request's card is now stale.
+    assert.equal(await withdrawPossessionRequest(actor, "gps"), true);
+    assert.equal(requests().gps, undefined);
+    assert.equal(await withdrawPossessionRequest(actor, "gps"), false);
+    assert.equal(await requestPossessionApproval(actor), 1);
+    const second = requests().gps.requestId;
+    assert.notEqual(first, second);
+    // A player cannot decide.
+    await assert.rejects(
+      () => decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: second, decision: "approve" }),
+      /Only the GC approves or declines/
+    );
+
+    as(gc);
+    await assert.rejects(
+      () => decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: first, decision: "approve" }),
+      /withdrawn or replaced/
+    );
+    // The item changed after it was asked about: Approve refuses, the request stays.
+    actor.items[0].system.caliber = 3;
+    await assert.rejects(
+      () => decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: second, decision: "approve" }),
+      /changed after it was requested/
+    );
+    assert.equal(requests().gps.status, "pending");
+    actor.items[0].system.caliber = 1;
+    assert.equal(
+      await decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: second, decision: "decline" }),
+      "denied"
+    );
+    assert.equal(requests().gps.status, "denied");
+    assert.equal(actor.items[0].system.possessionApproved, undefined);
+    assert.equal(allPendingPossessionRequests({ actors: [actor], scenes: [] }).length, 0);
+
+    // The GC's "no" stands for the player, even one the world lets confirm approvals.
+    as(player);
+    assert.equal(await requestPossessionApproval(actor), false);
+    assert.equal(await reopenPossessionDecision(actor, "gps"), false);
+    as(gc);
+    assert.equal(await reopenPossessionDecision(actor, "gps", { confirm: async () => false }), null);
+    assert.equal(requests().gps.status, "denied");
+    assert.equal(await reopenPossessionDecision(actor, "gps", { confirm: async () => true }), true);
+    assert.equal(requests().gps, undefined);
+
+    // Asked again and approved: the item carries the approval, the request is gone.
+    as(player);
+    assert.equal(await requestPossessionApproval(actor), 1);
+    const third = requests().gps.requestId;
+    assert.equal(allPendingPossessionRequests({ actors: [actor], scenes: [] })[0].itemId, "gps");
+    as(gc);
+    assert.equal(
+      await decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: third, decision: "approve" }),
+      "approved"
+    );
+    assert.equal(actor.items[0].system.possessionApproved, true);
+    assert.equal(requests().gps, undefined);
+    // A second click on the old card finds it approved and changes nothing.
+    await assert.rejects(
+      () => decidePossessionRequest({ actorUuid: actor.uuid, itemId: "gps", requestId: third, decision: "decline" }),
+      /already approved/
+    );
+
+    // An issued item: requested, granted, then made personal where it sits, with its pick back.
+    as(player);
+    assert.equal(await requestPossessionApproval(actor, { itemId: "radio" }), 1);
+    const radio = requests().radio.requestId;
+    assert.equal(await makePersonal(actor, "radio"), false);
+    as(gc);
+    await decidePossessionRequest({ actorUuid: actor.uuid, itemId: "radio", requestId: radio, decision: "approve" });
+    as(player);
+    assert.equal(await makePersonal(actor, "radio"), true);
+    assert.equal(actor.items[1].system.possessionSource, "gcGrant");
+    assert.equal(actor.items[1].system.pick, "");
+  } finally {
+    Object.assign(globalThis, previous);
   }
 });
