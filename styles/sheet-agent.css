@@ -1026,3 +1026,31 @@
   padding-block: max(var(--sc2-space-1), calc((max(44px, var(--sc2-banner-actions-height, 44px)) - 1lh) / 2));
   padding-inline-end: calc(var(--sc2-banner-actions-width, 0px) + var(--sc2-space-2));
 }
+
+/* A step waiting on Play (a Defense check, a check the GC asked for) marks the Play tab's own label while another tab
+   is open: a dot inside the label, so the tab row and the rail keep their height (player-experience.md §2.1, §6.3). */
+.spycraft2.sheet.agent .sheet-tabs a.sc2-tab-waiting:not(.active)::after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--sc2-warn);
+  vertical-align: baseline;
+}
+/* The Play skills heading with All skills beside it sits tighter than a combat tool heading. */
+.spycraft2.sheet.agent .dashboard-skills-head {
+  margin: 0 0 6px;
+}
+/* A narrowed Skills list says so where the count was, with the way back beside it. */
+.spycraft2.sheet.agent .skill-filter-chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.spycraft2.sheet.agent .skill-filters :is(.skill-restore, .skill-clear) {
+  min-height: var(--sc2-control-compact);
+}

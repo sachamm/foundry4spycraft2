@@ -15,6 +15,7 @@ import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
 import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
 import { installFocusReturn } from "./module/apps/focus-return.mjs";
 import { installChatFollow } from "./module/apps/chat-follow.mjs";
+import { installChatFocus, registerChatFocusSetting } from "./module/apps/chat-focus.mjs";
 import { installSampleAgentHooks } from "./module/sample-agents.mjs";
 import { inputRollTableClass } from "./module/roll-table-input.mjs";
 import { installDialogThemeHooks, registerTableTrustSetting } from "./module/apps/dialog-theme.mjs";
@@ -214,6 +215,7 @@ Hooks.once("init", () => {
   installNumberFieldHooks();
   installFocusReturn();
   installChatFollow();
+  installChatFocus();
   // The agent sheet says when its agent has no token on the scene in view: a token placed or removed, or another
   // scene opened, redraws the open sheets it concerns.
   const redrawFor = actorId => {
@@ -411,6 +413,7 @@ Hooks.once("init", () => {
   installAutoClose();
   installUndo();
   registerFastPathSetting();
+  registerChatFocusSetting();
   registerQuickResolveSetting();
   registerTableTrustSetting();
   installCharacterOwnership();
