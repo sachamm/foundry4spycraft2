@@ -34,7 +34,8 @@ import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-def
 import { acquireDeclaredDC, validateDeclaredDC, declaredDCControls } from "./declared-skill-dc.mjs";
 import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, registerRelay } from "../gc-relay.mjs";
-import { deletionEntry } from "../../rules/record-patch.mjs";
+import { deletionEntry, replacementEntry } from "../../rules/record-patch.mjs";
+import { heldRequestGcGone, redrawCardCopies, whileAsking } from "../held-requests.mjs";
 import { recheckBoostedAttack } from "../damage-application.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
@@ -351,22 +352,30 @@ export async function requestCriticalReview(message, actor) {
   const request = {
     id: foundry.utils.randomID(),
     userId: game.user.id,
+    // The GC it goes to: when that GC leaves, the request is closed and offered again (held-requests.mjs).
+    gcId: game.users?.activeGM?.id ?? null,
     state: "waiting",
-    expiresAt: Date.now() + 5 * 60 * 1000,
+    // Never shorter than the time the GC has to answer, so a request is not closed while the GC still can.
+    expiresAt: Date.now() + Math.max(5 * 60, askTimeoutSeconds() + 10) * 1000,
     evidence: rollEvidence(check)
   };
-  await message.update({ "flags.spycraft2.criticalRequest": request });
+  // Whole, in place of any earlier request: nothing of one that ended (its reason, who ended it) stays on this one.
+  await message.update(Object.fromEntries([replacementEntry("flags.spycraft2.criticalRequest", request)]));
   try {
-    const activated = await askGC("activatePlayerCritical", {
-      messageUuid: message.uuid,
-      actorUuid: actor.uuid,
-      requestId: request.id
-    });
+    const activated = await whileAsking(request.id, () =>
+      askGC("activatePlayerCritical", {
+        messageUuid: message.uuid,
+        actorUuid: actor.uuid,
+        requestId: request.id
+      })
+    );
     return activated
       ? { cardStatus: loc`The GC activated ${characterName(actor)}'s critical. Continue from the updated roll card.` }
       : null;
   } catch (error) {
-    if (message.flags.spycraft2.criticalRequest?.id === request.id)
+    // A request already closed for this client (its GC left) keeps the reason it was closed with.
+    const current = message.flags.spycraft2.criticalRequest;
+    if (current?.id === request.id && current.state === "waiting")
       await message.update({
         "flags.spycraft2.criticalRequest.state": "failed",
         "flags.spycraft2.criticalRequest.reason": error.message
@@ -525,6 +534,8 @@ registerRelay("opponentCritical", {
       "flags.spycraft2.opponentCriticalAsk": {
         userId: user.id,
         payerUuid: payer.uuid,
+        // This GC holds the request: the mark stands only while this GC is here (held-requests.mjs).
+        gcId: game.user.id,
         expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
       }
     });
@@ -540,8 +551,12 @@ registerRelay("opponentCritical", {
   }
 });
 
-/** Whether the card records a critical-miss request the GC has not answered yet (and that has not run out). */
-const opponentCriticalAsked = check => (check?.opponentCriticalAsk?.expiresAt ?? 0) > Date.now();
+/**
+ * Whether the card records a critical-miss request the GC has not answered yet: one that has not run out, and whose
+ * GC is still connected.
+ */
+const opponentCriticalAsked = check =>
+  (check?.opponentCriticalAsk?.expiresAt ?? 0) > Date.now() && !heldRequestGcGone(check.opponentCriticalAsk);
 
 /** NPC cards whose critical miss this client has asked about: shown at once, before the GC's mark reaches the card. */
 const opponentCriticalAsks = new Set();
@@ -559,25 +574,6 @@ function markOpponentCriticalCopies(message) {
   }
 }
 
-/**
- * Draw every copy of the card again, the chat log's and each pop-out's, so a button drawn disabled while the ask was
- * open comes back with its action rather than merely enabled.
- */
-function redrawCopies(message) {
-  try {
-    ui.chat?.updateMessage?.(message);
-  } catch {
-    // It is drawn again with the chat.
-  }
-  for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? [])
-    if (app?.message?.id === message.id && app.rendered && app !== ui.chat)
-      try {
-        app.render();
-      } catch {
-        // A pop-out that cannot be drawn again is closed by the user.
-      }
-}
-
 export async function askOpponentCritical(message, actor, payer) {
   if (opponentCriticalAsks.has(message.uuid) || opponentCriticalAsked(message.flags?.spycraft2)) return null;
   opponentCriticalAsks.add(message.uuid);
@@ -587,7 +583,9 @@ export async function askOpponentCritical(message, actor, payer) {
     return await askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid });
   } finally {
     opponentCriticalAsks.delete(message.uuid);
-    redrawCopies(message);
+    // Every copy is drawn again, so a button drawn disabled while the ask was open comes back with its action
+    // rather than merely enabled.
+    redrawCardCopies(message);
   }
 }
 

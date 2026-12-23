@@ -113,6 +113,24 @@ test("only listed flags with the expected values can be set", async () => {
   assert.equal(updates.length, 0);
 });
 
+test("a contained blast's extra dice are kept on a card its roller did not post (#616)", async () => {
+  updates.length = 0;
+  const mark = value =>
+    handleRelay({ action: "markCard", userId: "owner", data: { messageId: "m1", key: "containedBlast", value } });
+  assert.deepEqual(await mark({ increments: 2, bonus: 15 }), { value: true });
+  assert.deepEqual(updates, [{ "flags.spycraft2.containedBlast": { increments: 2, bonus: 15 } }]);
+  // 2d6 for each increment cut off, 20 increments at most: anything else is not what the dice can give.
+  for (const value of [
+    { increments: 2, bonus: 25 },
+    { increments: 2, bonus: 3 },
+    { increments: 21, bonus: 60 },
+    { increments: 0, bonus: 0 },
+    { bonus: 7 }
+  ])
+    assert.match((await mark(value)).error, /cannot be marked/);
+  assert.equal(updates.length, 1);
+});
+
 test("an applied-damage entry is added to the ones already there", async () => {
   updates.length = 0;
   const entry = { targetUuid: "y", name: "Y", damage: 7, kind: "subdual" };
@@ -510,6 +528,17 @@ test("a player's Defense reaching the attack card is announced to the GC", async
     });
     assert.deepEqual(answer, { value: true });
     assert.match(notices.at(-1), /^Vector checked Defense 14\./);
+    // The Defense and the end of the wait for it reach the card in one change (#616).
+    check.defenseResponsePending = { targetUuid: "Actor.t1", state: "waiting" };
+    updates.length = 0;
+    await handleRelay({
+      action: "markCard",
+      userId: "other",
+      data: { messageId: "m1", key: "incomingDefense", value: { targetUuid: "Actor.t1", total: 15, cover: 0 } }
+    });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0]["flags.spycraft2.defenseResponsePending.state"], "complete");
+    assert.equal(updates[0]["flags.spycraft2.incomingDefense"].total, 15);
   } finally {
     for (const key of Object.keys(check)) delete check[key];
     Object.assign(check, before);

@@ -105,13 +105,18 @@ test("a critical request confirms the named actor's activation on its source car
   game.users = { activeGM: { query: async () => ({ value: true }) } };
   const msg = message({ threatConfirmed: true, effectiveTotal: 25 });
   msg.update = async patch => {
-    if (patch["flags.spycraft2.criticalRequest"])
-      msg.flags.spycraft2.criticalRequest = patch["flags.spycraft2.criticalRequest"];
+    // The request replaces any earlier one whole ("==" where the core's own operator is not there).
+    const whole = patch["flags.spycraft2.==criticalRequest"];
+    if (whole) msg.flags.spycraft2.criticalRequest = whole;
   };
+  // An earlier request that ended leaves nothing on the new one.
+  msg.flags.spycraft2.criticalRequest = { id: "old", state: "failed", reason: "old reason", endedBy: "expired" };
   try {
     const result = await requestCriticalReview(msg, { name: "Paying agent", uuid: "Actor.a" });
     assert.match(result.cardStatus, /GC activated Paying agent's critical/);
     assert.equal(msg.flags.spycraft2.criticalRequest.id, "critical-request");
+    assert.equal(msg.flags.spycraft2.criticalRequest.endedBy, undefined);
+    assert.equal(msg.flags.spycraft2.criticalRequest.reason, undefined);
   } finally {
     globalThis.foundry = previous.foundry;
     game.users = previous.users;

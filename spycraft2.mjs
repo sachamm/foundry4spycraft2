@@ -152,6 +152,7 @@ import * as gameClock from "./module/apps/game-clock.mjs";
 import { installGCRelay, askGC, setRelayLoader } from "./module/apps/gc-relay.mjs";
 import { registerPossessionApprovalHooks } from "./module/apps/gear-approval.mjs";
 import { installSecretBoosts } from "./module/apps/secret-boosts.mjs";
+import { installHeldRequests } from "./module/apps/held-requests.mjs";
 import { installAutoClose } from "./module/apps/auto-close.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
 import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
@@ -417,6 +418,7 @@ Hooks.once("init", () => {
   installMissionYear();
   installGCRelay();
   installSecretBoosts();
+  installHeldRequests();
   installAutoClose();
   installUndo();
   registerFastPathSetting();
