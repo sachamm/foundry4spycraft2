@@ -8946,6 +8946,7 @@
    "RemoveDuplicatedEventTagsOrExtra_1pcz086": "Remove duplicated event tags or extra sources before resolving this application.",
    "RemoveFromTheWorldConflictsAlready_1rl9pn2": "Remove {0} from the world? Conflicts already started keep their ratings.",
    "RemoveFromThisCharacter_14qwicx": "Remove {0} from this character?",
+   "RemoveFromThisVehicle_0j91f04": "Remove {0} from this vehicle?",
    "RemoveItem_1bczazk": "Remove item",
    "RemoveOnlyTemporaryFeatsCreatedBy_0hh0sbm": "Remove only temporary feats created by this selection. Previously owned feats remain. The source's session selection stays consumed.",
    "RemoveSavedFocus_1ckwxog": "Remove saved focus {0}",
