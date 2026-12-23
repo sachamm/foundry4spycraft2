@@ -146,7 +146,10 @@ test("offline Count requests persist and duplicate submissions deliver once when
   await Promise.all([flushPendingCountShifts(actor), flushPendingCountShifts(actor)]);
   assert.equal(fluid().modifiers.length, 1);
   assert.equal(fluid().modifiers[0].amount, 1);
-  assert.equal(countRequest(message, actor, "aimCount").state, "recorded");
+  // Once recorded, the request is removed: its outcome is the character's Count claim (#656).
+  assert.equal(countRequest(message, actor, "aimCount"), undefined);
+  assert.deepEqual(actor.flags.spycraft2.pendingCountShifts, {});
+  assert.equal(Object.values(actor.flags.spycraft2.countShifts)[0].state, "recorded");
   await flushPendingCountShifts(actor);
   assert.equal(fluid().modifiers.length, 1);
 });
@@ -159,7 +162,9 @@ test("offline requests from an expired round remain for review and never move to
   join();
   await flushPendingCountShifts(actor);
   assert.equal(fluid(), undefined);
-  assert.equal(countRequest(message, actor, "calledShotCount").state, "review");
+  // Sent to the GC's review, the request is removed: the Count claim carries the review (#656).
+  assert.equal(countRequest(message, actor, "calledShotCount"), undefined);
+  assert.equal(Object.values(actor.flags.spycraft2.countShifts)[0].state, "reviewRequired");
   assert.match(notes.at(-1).content, /Use Review Count modifier/);
   assert.deepEqual(notes.at(-1).whisper, ["player", "gc"]);
   await import("../module/apps/called-shot.mjs");

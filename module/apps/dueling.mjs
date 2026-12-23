@@ -27,6 +27,8 @@ import { queueResources } from "../services/transactions.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { esc } from "../html.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
+import { redrawDrawnCard } from "../chat-redraw.mjs";
 
 const MELEE = ["blunt", "exoticBlunt", "edged", "exoticEdged"];
 const pendingKey = (message, flag) => `${message?.flags?.spycraft2?.countContext?.triggerId}-${flag}`;
@@ -94,6 +96,33 @@ async function queueCountRequest(message, actor, amount, flag, label) {
     );
   return result;
 }
+/**
+ * A settled request stays on the character only while its card reads it. A recorded request, and one sent to the GC's
+ * review, live on as the character's Count claim. A declined request lets its card offer the change again, and an
+ * expired one gives its card the reason, for as long as the trigger's round lasts; after that the card states the
+ * round itself. A request whose card is gone has nowhere to be read.
+ */
+const settledAndUnread = request =>
+  request?.state !== "waiting" &&
+  (!["declined", "expired"].includes(request?.state) ||
+    !globalThis.game?.messages?.get?.(request.data?.messageId) ||
+    !!expiredCountTrigger(game.messages.get(request.data.messageId)));
+const withoutRequests = keys =>
+  Object.fromEntries(keys.map(key => deletionEntry(`flags.spycraft2.pendingCountShifts.${key}`)));
+/** The lead GC clears the settled requests nothing reads: those just delivered, and those left by earlier versions. */
+function clearSettledRequests(actor) {
+  if (!Object.values(queuedRequests(actor)).some(settledAndUnread)) return Promise.resolve();
+  return queueResources(
+    [actor],
+    async () => {
+      const keys = Object.entries(queuedRequests(actor))
+        .filter(([, request]) => settledAndUnread(request))
+        .map(([key]) => key);
+      if (keys.length) await actor.update(withoutRequests(keys));
+    },
+    { background: true }
+  );
+}
 /** Reconnect delivery never moves a trigger into a different combat or round. */
 export function flushPendingCountShifts(actor) {
   if (!isLeadGM()) return Promise.resolve([]);
@@ -142,12 +171,17 @@ export function flushPendingCountShifts(actor) {
           [actor],
           async () => {
             const current = queuedRequests(actor)[key];
-            if (current?.state === "waiting")
-              await actor.update({ [`flags.spycraft2.pendingCountShifts.${key}`]: { ...current, state, reason } });
+            if (current?.state !== "waiting") return;
+            const settled = { ...current, state, reason };
+            await actor.update(
+              settledAndUnread(settled)
+                ? withoutRequests([key])
+                : { [`flags.spycraft2.pendingCountShifts.${key}`]: settled }
+            );
           },
           { background: true }
         );
-        if (source) globalThis.ui?.chat?.updateMessage?.(source);
+        if (source) redrawDrawnCard(source);
         if (reason)
           await ChatMessage.create({
             whisper: [...new Set([request.userId, game.user.id])],
@@ -160,7 +194,10 @@ export function flushPendingCountShifts(actor) {
       delivering.set(id, promise);
       return promise;
     });
-  return Promise.all(work);
+  return Promise.all(work).then(async results => {
+    await clearSettledRequests(actor);
+    return results;
+  });
 }
 function deliverCountRequests(actor) {
   flushPendingCountShifts(actor).catch(error => globalThis.ui?.notifications?.warn?.(error.message));
@@ -175,17 +212,25 @@ const resumeCountRequests = () => {
   for (const actor of actors.values()) deliverCountRequests(actor);
 };
 for (const hook of ["ready", "userConnected", "canvasReady"]) globalThis.Hooks?.on?.(hook, resumeCountRequests);
-globalThis.Hooks?.on?.("updateCombat", combat => {
-  for (const message of game.messages ?? [])
-    if (message.flags?.spycraft2?.countContext?.combatUuid === combat.uuid)
-      globalThis.ui?.chat?.updateMessage?.(message);
+globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
+  // A fight's Count cards read its round, and from the round whether it has started. A turn or a flag write changes
+  // neither.
+  if (Object.hasOwn(changed ?? {}, "round"))
+    for (const message of game.messages ?? [])
+      if (message.flags?.spycraft2?.countContext?.combatUuid === combat.uuid) redrawDrawnCard(message);
   resumeCountRequests();
 });
-globalThis.Hooks?.on?.("updateActor", actor => {
+/** The keys of a changed record of the character's flags. A removed key comes under its own name or the "-=" mark. */
+const changedKeys = (changed, record) =>
+  Object.keys(changed?.flags?.spycraft2?.[record] ?? {}).map(key => key.replace(/^(-=|==)/, ""));
+globalThis.Hooks?.on?.("updateActor", (actor, changed) => {
   deliverCountRequests(actor);
-  for (const request of Object.values(queuedRequests(actor))) {
-    const source = game.messages?.get?.(request.data?.messageId);
-    if (source) globalThis.ui?.chat?.updateMessage?.(source);
+  // A Count card reads its own request and its own Count claim on the character, and nothing else of theirs.
+  const keys = new Set([...changedKeys(changed, "pendingCountShifts"), ...changedKeys(changed, "countShifts")]);
+  if (!keys.size) return;
+  for (const message of game.messages ?? []) {
+    const triggerId = message.flags?.spycraft2?.countContext?.triggerId;
+    if (triggerId && COUNT_FLAGS.some(flag => keys.has(`${triggerId}-${flag}`))) redrawDrawnCard(message);
   }
 });
 const countStateLabel = state =>

@@ -73,6 +73,7 @@ import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
 import "../../rolls/initiative-reminder.mjs";
+import { redrawDrawnCard } from "../../chat-redraw.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   gcAsk(title, content, ok, { validate, dialog });
@@ -1601,7 +1602,7 @@ export function installFluidInitiativeHooks() {
           message.flags?.spycraft2?.initiativeReminder?.combatantId === combatant.id &&
           message.flags.spycraft2.initiativeReminder.combatUuid === combatant.parent?.uuid
         )
-          globalThis.ui?.chat?.updateMessage?.(message);
+          redrawDrawnCard(message);
     // The sheet's half-action pips read the same record as the tracker's menu.
     if (changed.flags?.spycraft2?.actions && combatant.actor?.sheet?.rendered) combatant.actor.sheet.render();
     if (!isLeadGM()) return;
