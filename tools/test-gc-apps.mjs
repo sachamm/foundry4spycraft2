@@ -2326,6 +2326,43 @@ test("a player's re-request never replaces hidden picks this GC cannot read", as
   }
 });
 
+test("a GC's Strategy choice is locked into the conflict as it stands, not as it was when the dialog opened", async () => {
+  answer(
+    { type: "chase", name: "Tunnel", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  // While the GC's dialog for the Predator is open, the Predator's own player sends a Strategy.
+  const sneakIn = async () => {
+    await state.saveConflict(id, { ...started, predator: { ...started.predator, strategy: "redline" } });
+    return { strategy: "redline", confirmOther: false };
+  };
+  answer(sneakIn);
+  try {
+    await conflicts.advanceConflict(id);
+    const now = state.getConflicts()[id];
+    assert.deepEqual(
+      [now.step, now.predator.strategy, now.prey.strategy],
+      ["strategies", "redline", null],
+      "a side already chosen is not chosen again"
+    );
+    // The other side's Strategy arriving meanwhile does not refuse the GC's choice: both are in, and revealed.
+    const { availableStrategies } = await import("../module/rules/gc/conflict.mjs");
+    const preyPick = availableStrategies(now, "prey").find(entry => entry.available && !entry.confirm).id;
+    await state.saveConflict(id, started);
+    answer(async () => {
+      await state.saveConflict(id, { ...started, prey: { ...started.prey, strategy: preyPick } });
+      return { strategy: "redline", confirmOther: false };
+    });
+    await conflicts.advanceConflict(id);
+    const both = state.getConflicts()[id];
+    assert.deepEqual([both.step, both.predator.strategy, both.prey.strategy], ["check", "redline", preyPick]);
+  } finally {
+    await state.saveConflict(id, null);
+  }
+});
+
 test("a chase Strategy can be chosen privately on the player's screen", async () => {
   answer(
     { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },

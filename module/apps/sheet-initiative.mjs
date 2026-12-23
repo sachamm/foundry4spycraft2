@@ -23,7 +23,10 @@ export function joiningToken(actor, combat, token = null) {
   const sceneId = combat?.scene?.id ?? null;
   if (token) return !sceneId || token.parent?.id === sceneId ? token : null;
   if (!sceneId) return null;
-  const placed = (actor.getActiveTokens?.(false, true) ?? []).filter(doc => doc.parent?.id === sceneId);
+  // Linked tokens only: an unlinked copy has an actor of its own, and its sheet is the one to roll from.
+  const placed = (actor.getActiveTokens?.(true, true) ?? []).filter(
+    doc => doc.parent?.id === sceneId && doc.actorLink !== false
+  );
   return placed.length === 1 ? placed[0] : null;
 }
 

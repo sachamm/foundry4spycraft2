@@ -1574,7 +1574,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           return null;
         }
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
-        if (!nextTurnAllowed(combat, { ownTurn: true, unspentAnswered: true })) return null;
+        if (!nextTurnAllowed(combat, { ownTurn: true, unspentAnswered: true })) {
+          // The half-action offer is answered: the button reads End turn again while the other warning waits.
+          await this.render(false);
+          return null;
+        }
         const result = await combat.nextTurn({ spycraft2Checked: true });
         await this.render(false);
         return result;

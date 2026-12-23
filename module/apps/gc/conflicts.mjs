@@ -385,7 +385,7 @@ async function lockStrategy(id, conflict, side, input) {
   const next = chooseStrategy(conflict, side, input.strategy, { confirmOther: !!input.confirmOther });
   // Saved only if the chase is still where this choice found it: another GC may have ended or moved it meanwhile.
   if (!(await commitTransition(id, foundAt(conflict), next)).ran)
-    return decline(loc`This chase changed while the Strategy was being chosen. Nothing was changed.`);
+    return decline(loc`${conflict.name} changed while the Strategy was being chosen. Nothing was changed.`);
   if (next.step === "check")
     await say(
       `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round}, Lead ${next.lead}. Strategies revealed: ${esc(sideName(next, "predator"))}`} <b>${esc(strategy(next, "predator").name)}</b> (${signed(strategyModifier(next, "predator"))}); ${esc(sideName(next, "prey"))} <b>${esc(strategy(next, "prey").name)}</b> ${loc`(${signed(strategyModifier(next, "prey"))}). Make the opposed check.`}`
@@ -401,7 +401,7 @@ async function lockStrategy(id, conflict, side, input) {
 /** The sides of a conflict whose linked character (or the driver of its linked vehicle) this user owns. */
 function sidesPlayedBy(conflict, user) {
   return ["predator", "prey"].filter(side => {
-    const uuid = conflict[side]?.actorUuid,
+    const uuid = conflict[side]?.actorUuid || conflict.chase?.[side],
       actor = uuid ? fromUuidSync(uuid) : null,
       person = actor?.type === "vehicle" && actor.system.driver ? fromUuidSync(actor.system.driver) : actor;
     return !!person?.testUserPermission?.(user, "OWNER");
@@ -520,7 +520,14 @@ export async function advanceConflict(id) {
           }
         ));
       if (!input) return null;
-      return lockStrategy(id, conflict, side, input);
+      // The other side's player may have sent a Strategy while this one was chosen: that alone does not refuse this
+      // choice. Any other change (Manage, another GC, this side already chosen) is refused when it is saved.
+      await syncConflictSecrets(id).catch(() => false);
+      const current = getConflicts()[id],
+        other = side === "predator" ? "prey" : "predator",
+        apart = record => JSON.stringify({ ...record, [other]: { ...record[other], strategy: null } });
+      const onlyOtherPick = !!current && !!current[other] && apart(current) === apart(conflict);
+      return lockStrategy(id, onlyOtherPick ? current : conflict, side, input);
     }
     if (conflict.step === "check") {
       const critical = side =>

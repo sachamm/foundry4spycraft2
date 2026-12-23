@@ -426,6 +426,12 @@ test("Roll Initiative rolls for the sheet's own combatant, joins when allowed, a
     await rollSheetInitiative(here, { combat: combat([]) });
     assert.deepEqual(created.pop(), { actorId: "a", tokenId: "t1", sceneId: "s1" });
     assert.deepEqual(rolled.pop(), ["new-t1"]);
+    // An unlinked copy on the scene is never joined from the world actor's sheet, however often it is pressed.
+    const loose = { id: "t9", actorId: "a", actorLink: false, parent: { id: "s1" } };
+    const made = created.length;
+    await rollSheetInitiative({ ...agent, getActiveTokens: () => [loose] }, { combat: combat([]) });
+    assert.equal(created.length, made, "no combatant is added for the copy");
+    assert.match(posted.pop(), /turn order is unchanged/);
     // Not allowed to join, on another scene, or no fight at all: a roll in chat, and the tracker is untouched.
     mayCreate = false;
     await rollSheetInitiative(here, { combat: combat([]) });
