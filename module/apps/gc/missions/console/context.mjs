@@ -9,7 +9,7 @@
 import { gcDiceStatus } from "../../../../services/gc-dice.mjs";
 import { pendingRequests } from "../../../gc-relay.mjs";
 import { openRolls } from "../../../../rules/narration.mjs";
-import { getMission, getSceneState, missionEpoch, teamActors } from "../../state.mjs";
+import { getMission, getSceneState, missionEpoch, missionTeam } from "../../state.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { consoleFact } from "./registry.mjs";
 import { prepMissionOf, primaryAction, sessionAge, settingState, shellView, statusStrip } from "./shell-view.mjs";
@@ -50,7 +50,7 @@ function missionRows() {
 }
 
 /** Whether a team member of the setting's mission still has standing to be paid. */
-const standingOwed = record => safe(() => teamActors(record).some(actor => !record.standingPaid?.[actor.id]), false);
+const standingOwed = record => safe(() => missionTeam(record).some(actor => !record.standingPaid?.[actor.id]), false);
 
 /**
  * Everything the frame shows and every view is handed, for one view choice.

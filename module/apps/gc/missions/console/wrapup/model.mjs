@@ -5,6 +5,7 @@
  *
  * `wrapupModel(input)`:
  *   record    the `mission` setting's record, or null
+ *   journalId the mission's journal, for the button that opens Mission details at the team; null without one
  *   setting   none | active | ended | filed (shell-view.mjs `settingState`)
  *   team      `[{ id, name, rewards, level }]`: the team's agents still in the world, with their reward ledgers
  *             and Career Level now
@@ -114,6 +115,7 @@ function playedScenes(record) {
 
 export function wrapupModel({
   record = null,
+  journalId = null,
   setting = "none",
   team = [],
   running = "initial",
@@ -203,6 +205,22 @@ export function wrapupModel({
     }))
   ];
 
+  // None ticked is nobody (state.mjs `missionTeam`), so the step says what fills its list and offers it.
+  const noTeam = (record.team ?? []).length
+    ? null
+    : {
+        text: loc`No team ticked: nobody settles XP or is paid standing until you tick one.`,
+        buttons: journalId
+          ? [
+              button("editDetails", loc`Edit details…`, {
+                label2: loc`Edit details: team`,
+                key: journalId,
+                field: "team"
+              })
+            ]
+          : []
+      };
+
   const steps = [
     {
       id: "end",
@@ -223,7 +241,13 @@ export function wrapupModel({
         ...(record.reportPosted ? [loc`posted`] : [])
       ].join("; ")
     },
-    { id: "settle", label: loc`Settle XP (Settle… here, or the player's own sheet)`, buttons: [], agents },
+    {
+      id: "settle",
+      label: loc`Settle XP (Settle… here, or the player's own sheet)`,
+      buttons: [],
+      agents,
+      note: noTeam
+    },
     {
       id: "exposure",
       buttons: [button("recordExposure", loc`Record exposure…`)],
@@ -250,7 +274,16 @@ export function wrapupModel({
           label: active ? loc`File mission` : "",
           state: active ? loc`after End mission` : loc`keeps the record`
         }
-  ].map((step, index) => ({ label: "", state: "", value: null, after: [], agents: [], ...step, number: index + 1 }));
+  ].map((step, index) => ({
+    label: "",
+    state: "",
+    value: null,
+    after: [],
+    agents: [],
+    note: null,
+    ...step,
+    number: index + 1
+  }));
 
   return {
     empty: false,
