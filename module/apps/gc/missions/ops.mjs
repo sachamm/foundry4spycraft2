@@ -218,7 +218,16 @@ const world = {
       { _id: id, name, folder, flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },
       { keepId: true, [SYSTEM]: { keepRecord: true, missionOp: true } }
     );
-    return made(journal).id;
+    // The Missions folder was being deleted with its contents as this journal was made (Delete All on the folder):
+    // Foundry then keeps the journal and drops the folder. It is put into the folder made anew; where it sits
+    // changes nothing else, so a move that fails is left.
+    if (made(journal).folder == null && folder)
+      try {
+        await journal.update({ folder: await missionsFolderId(guard) }, { [SYSTEM]: { missionOp: true } });
+      } catch (error) {
+        console.warn(loc`Field Agent's Handbook | Mission write path`, error);
+      }
+    return journal.id;
   },
   defaultRecord: defaultMissionRecord,
   /** Completed to the current shape first, so a record an older build wrote is not judged for what it lacks. */
