@@ -1401,6 +1401,13 @@
   gap: var(--sc2-space-2);
   margin-top: var(--sc2-space-1);
 }
+/* What a chooser row will do for that agent (Choose action), under its name. */
+.sc2-agent-choice-detail {
+  margin-inline-start: auto;
+  color: var(--sc2-ink-muted);
+  font-size: var(--sc2-text-s);
+  text-align: end;
+}
 
 /* Possession requests: the GC's chat card rows and the console's list (docs/design/player-experience.md 5.3). */
 .spycraft2.sc2-possession-decision {

@@ -284,3 +284,16 @@
   outline: 2px solid var(--sc2-action);
   outline-offset: -2px;
 }
+/* A check request: who has rolled, in place of that agent's roll button. */
+.chat-message .spycraft2.sc2-check-request {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
+}
+.chat-message .spycraft2.sc2-check-request .sc2-request-rolled {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--sc2-good);
+  font-weight: 600;
+}

@@ -13,6 +13,7 @@
       {{#if moveLine}}<p class="hint move-line">{{moveLine}}</p>{{/if}}
       {{#if outsideFightLine}}<p class="hint outside-fight-line" role="status">{{outsideFightLine}}</p>{{/if}}
       {{#each waitingDefenses}}<p class="waiting-defense-line" role="status">{{line}} <button type="button" class="sc2-action" data-action="checkWaitingDefense" data-message-id="{{messageId}}">{{localize "SPYCRAFT.Play.CheckDefense"}}</button></p>{{/each}}
+      {{#each waitingCheckRequests}}<p class="waiting-defense-line waiting-check-line" role="status">{{line}} <button type="button" class="sc2-action" data-action="answerCheckRequest" data-message-id="{{messageId}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{label}}</button></p>{{/each}}
       <p
         class="tool-actions">{{#unless turnUnable}}{{#with turnAttack}}<button type="button"
         class="sc2-action"
@@ -50,7 +51,7 @@
       </ul>
 </div>
     <div class="dashboard-skills">
-      <h3>{{localize "SPYCRAFT.Play.TrainedSkills"}}</h3>
+      <div class="combat-tool-head dashboard-skills-head"><h3>{{localize "SPYCRAFT.Play.TrainedSkills"}}</h3><button type="button" class="sc2-action" data-action="showAllSkills" data-tooltip="{{playLabels.allSkillsHint}}">{{playLabels.allSkills}}</button></div>
       {{#if playSkills.length}}
 <div
         class="tool-actions">{{#each playSkills}}<button type="button"

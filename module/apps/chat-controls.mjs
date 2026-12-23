@@ -1,6 +1,12 @@
 import { needsRollReview } from "../rules/action-die-payments.mjs";
 import { cardEntries, projectBoosts } from "../rules/roll-ledger.mjs";
-import { canVoidSpend, voidCardSpend } from "../documents/actor/roll-spends.mjs";
+import {
+  actionDieVoidRefusal,
+  canVoidSpend,
+  voidActionDieRoll,
+  voidCardSpend
+} from "../documents/actor/roll-spends.mjs";
+import { ownUndoableSpends, undoOwnActionDie, undoOwnSpend } from "./owner-undo.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
@@ -853,6 +859,22 @@ function row(controls) {
 export function renderCheckControls(message, html) {
   let check = message.flags?.spycraft2;
   if (!check?.actorUuid) return;
+  // A die rolled by itself has one thing left to do: take it back while it is still open, or say that it was.
+  if (check.checkKind === "actionDie" && !check.voided) {
+    const user = game.user;
+    if (!actionDieVoidRefusal(message, user))
+      html.append(
+        row([
+          {
+            id: "undoActionDie",
+            label: loc`Undo this die`,
+            hint: loc`Returns the die to the character. Use it for a die rolled by mistake.`,
+            emphasis: "quiet",
+            run: () => (user.isGM ? voidActionDieRoll(message) : undoOwnActionDie(message))
+          }
+        ])
+      );
+  }
   if (message.blind && !game.user.isGM) {
     // A secret or passive check hides its result from the player who made it: say where it went.
     if (message.isAuthor && !html.querySelector(".sc2-secret-note")) {
@@ -916,6 +938,21 @@ export function renderCheckControls(message, html) {
           ])
         );
     }
+  } else {
+    // The player who spent the dice can take them back while the roll is open (their own boost on any roll).
+    for (const spend of ownUndoableSpends(message, game.user))
+      html.append(
+        row([
+          {
+            id: "undoSpend",
+            key: spend.id,
+            label: spend.count === 1 ? loc`Undo boost (1 die back)` : loc`Undo boost (${spend.count} dice back)`,
+            hint: loc`Returns what ${spend.name} spent on this roll. Open until the GC rules, the story scene changes or the session ends.`,
+            emphasis: "quiet",
+            run: () => undoOwnSpend(message, spend.actorUuid, spend.id)
+          }
+        ])
+      );
   }
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));

@@ -649,6 +649,9 @@ export function enhanceAgentSheet(element, context, state) {
     search.dataset.sc2Filter = "true";
     search.value = state._skillSearch;
     trained.checked = state._trainedOnly;
+    const count = element.querySelector(".skill-count"),
+      chip = element.querySelector(".skill-filter-chip"),
+      restore = element.querySelector(".skill-restore");
     const filter = () => {
       state._skillSearch = search.value;
       state._trainedOnly = trained.checked;
@@ -658,19 +661,74 @@ export function enhanceAgentSheet(element, context, state) {
         row.hidden =
           !row.dataset.skillName.toLocaleLowerCase().includes(query) ||
           (trained.checked && row.dataset.trained !== "true");
-      element.querySelector(".skill-count").textContent =
-        loc`${rows.filter(row => !row.hidden).length} of ${rows.length} skills`;
+      const shown = rows.filter(row => !row.hidden).length,
+        narrowed = skillFilterActive({ search: search.value, trainedOnly: trained.checked });
+      if (count) {
+        count.textContent = loc`${shown} of ${rows.length} skills`;
+        count.hidden = narrowed && !!chip;
+      }
+      // A narrowed list says so beside the way back, so a skill out of view is never taken for a missing one.
+      if (chip) {
+        chip.hidden = !narrowed;
+        const text = chip.querySelector(".skill-filter-text");
+        if (text) text.textContent = loc`Showing ${shown} of ${rows.length} skills`;
+      }
+      // The filters put aside by All skills come back with one press, until they are restored or the tab is left.
+      if (restore) restore.hidden = !skillFilterActive(state._skillFilterRestore);
     };
     // The count speaks only when the user narrows the list, not on every redraw of the sheet.
-    const count = element.querySelector(".skill-count");
     const speak = () => {
+      (chip ?? count)?.setAttribute("aria-live", "polite");
       count?.setAttribute("aria-live", "polite");
       filter();
     };
+    const setFilters = ({ search: text = "", trainedOnly = false } = {}) => {
+      search.value = text;
+      trained.checked = trainedOnly;
+      speak();
+    };
     search.addEventListener("input", speak);
     trained.addEventListener("change", speak);
+    chip?.querySelector(".skill-clear")?.addEventListener("click", () => {
+      setFilters();
+      search.focus();
+    });
+    restore?.addEventListener("click", () => {
+      const saved = state._skillFilterRestore;
+      state._skillFilterRestore = null;
+      setFilters(saved ?? {});
+      search.focus();
+    });
     filter();
   }
+}
+
+/** Whether a Skills filter narrows the list: a search with text in it, or Trained skills only. */
+export const skillFilterActive = filters => !!(String(filters?.search ?? "").trim() || filters?.trainedOnly === true);
+
+/**
+ * All skills from the Play tab (docs/design/player-experience.md §6.1): the Skills list is shown whole, with the
+ * filters in force put aside in `state._skillFilterRestore` so one press brings them back. Nothing is put aside
+ * when no filter was narrowing the list. Returns the search field, which takes the keyboard.
+ */
+export function showAllSkills(element, state = {}) {
+  const before = { search: state._skillSearch ?? "", trainedOnly: state._trainedOnly === true };
+  if (skillFilterActive(before)) state._skillFilterRestore = before;
+  state._skillSearch = "";
+  state._trainedOnly = false;
+  const search = element?.querySelector?.(".skill-search"),
+    trained = element?.querySelector?.(".trained-filter");
+  if (search) search.value = "";
+  if (trained) trained.checked = false;
+  search?.dispatchEvent?.(new Event("input", { bubbles: true }));
+  return search ?? null;
+}
+
+/** Leaving Skills drops the filters All skills put aside: they belonged to that visit. */
+export function forgetSkillFilterRestore(element, state = {}) {
+  state._skillFilterRestore = null;
+  const restore = element?.querySelector?.(".skill-restore");
+  if (restore) restore.hidden = true;
 }
 
 /** Narrow the combat toolbox to the tools whose text matches the search, opening the groups that hold them. */
@@ -774,4 +832,27 @@ export function scrollWithin(field) {
     if (box.bottom > outer.bottom) node.scrollTop += box.bottom - outer.bottom + 8;
     else if (box.top < outer.top) node.scrollTop -= outer.top - box.top + 8;
   }
+}
+
+/**
+ * A step waiting on the Play tab (a Defense check, a check the GC asked for) marks that tab's label while another
+ * tab is open (docs/design/player-experience.md §6.3). The mark is drawn by the stylesheet on the label itself, so
+ * the rail and the tab row keep their height.
+ */
+export function markPlayTabWaiting(element, count = 0) {
+  const tab = element?.querySelector?.('.sheet-tabs [data-tab="play"]');
+  if (!tab) return false;
+  const waiting = Number(count) > 0;
+  tab.classList.toggle("sc2-tab-waiting", waiting);
+  if (waiting) {
+    tab.dataset.sc2Waiting = String(count);
+    tab.setAttribute(
+      "aria-description",
+      count === 1 ? loc`1 step is waiting on this tab.` : loc`${count} steps are waiting on this tab.`
+    );
+  } else {
+    delete tab.dataset.sc2Waiting;
+    tab.removeAttribute("aria-description");
+  }
+  return waiting;
 }
