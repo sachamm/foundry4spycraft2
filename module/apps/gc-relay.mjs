@@ -1,5 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
+import { ASK_SECONDS_MAX } from "../rules/held-clock.mjs";
 /**
  * Requests a player's client hands to the GC's.
  *
@@ -200,7 +201,7 @@ export function appliedSummary(entries = [], targets = []) {
 /** How long the GC has to answer, in seconds (world setting); the player's client waits a little longer. */
 export const askTimeoutSeconds = () => {
   const seconds = Number(readSetting("relayTimeout", 110));
-  return Number.isFinite(seconds) && seconds >= 15 ? Math.min(seconds, 900) : 110;
+  return Number.isFinite(seconds) && seconds >= 15 ? Math.min(seconds, ASK_SECONDS_MAX) : 110;
 };
 
 /** How many requests wait for this GC's answer: shown in the console's status strip. */

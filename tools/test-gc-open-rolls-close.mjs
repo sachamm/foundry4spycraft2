@@ -62,6 +62,7 @@ test("closeOpenRoll and closeAllOpenRolls guard pending requests, handle resolve
       warn: msg => notices.warn.push(msg)
     }
   };
+  const prevGame = globalThis.game;
   try {
     // 1. Pending standing spend orders (open or applying) are preserved and refused.
     const spendOrderMsg = makeMessage("m-order", {
@@ -102,8 +103,10 @@ test("closeOpenRoll and closeAllOpenRolls guard pending requests, handle resolve
 
     // 4. closeAllOpenRolls closes plain open rolls, skips pending spend orders, and emits accurate counts.
     const plainOpen = makeMessage("m-plain", {});
+    // A request's time is on the server's clock (#659).
+    globalThis.game = { ...prevGame, time: { serverTime: 5000 } };
     const pendingCrit = makeMessage("m-crit", {
-      criticalRequest: { state: "waiting", expiresAt: Date.now() + 60_000 }
+      criticalRequest: { state: "waiting", expiresAt: 5000 + 60_000 }
     });
     notices.info.length = 0;
     notices.warn.length = 0;
@@ -118,6 +121,7 @@ test("closeOpenRoll and closeAllOpenRolls guard pending requests, handle resolve
   } finally {
     globalThis.fromUuidSync = prevFromUuidSync;
     globalThis.ui = prevUi;
+    globalThis.game = prevGame;
   }
 });
 

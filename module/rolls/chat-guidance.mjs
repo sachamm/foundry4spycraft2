@@ -2,6 +2,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
 import { coverRequestPending, coveredAttackOutcome } from "../rules/cover-interception.mjs";
+import { criticalAsked } from "../rules/narration.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
 export function checkGuidance(check, { afterCover, closedTarget } = {}) {
@@ -30,12 +31,7 @@ export function checkGuidance(check, { afterCover, closedTarget } = {}) {
   if (check.superseded)
     return { title: loc`Replaced result`, note: loc`Use the newer roll to continue.`, tone: "neutral" };
   if (!Number.isFinite(check.rawTotal)) return null;
-  if (
-    !check.criticalSuccess &&
-    !check.criticalFailure &&
-    check.criticalRequest?.state === "waiting" &&
-    check.criticalRequest.expiresAt > Date.now()
-  )
+  if (criticalAsked(check))
     return {
       tone: "pending",
       title: loc`Critical with the GC`,

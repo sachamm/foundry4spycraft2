@@ -36,6 +36,7 @@ import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, registerRelay } from "../gc-relay.mjs";
 import { deletionEntry, replacementEntry } from "../../rules/record-patch.mjs";
 import { heldRequestGcGone, redrawCardCopies, whileAsking } from "../held-requests.mjs";
+import { heldDeadline, heldTimeLeft } from "../../rules/held-clock.mjs";
 import { recheckBoostedAttack } from "../damage-application.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
@@ -344,7 +345,7 @@ rollPipeline.register({
 
 const criticalReviews = new Map();
 const criticalWaiting = check =>
-  check.criticalRequest?.state === "waiting" && check.criticalRequest.expiresAt > Date.now();
+  check.criticalRequest?.state === "waiting" && heldTimeLeft(check.criticalRequest.expiresAt);
 
 export async function requestCriticalReview(message, actor) {
   const check = message.flags.spycraft2;
@@ -356,7 +357,7 @@ export async function requestCriticalReview(message, actor) {
     gcId: game.users?.activeGM?.id ?? null,
     state: "waiting",
     // Never shorter than the time the GC has to answer, so a request is not closed while the GC still can.
-    expiresAt: Date.now() + Math.max(5 * 60, askTimeoutSeconds() + 10) * 1000,
+    expiresAt: heldDeadline(Math.max(5 * 60, askTimeoutSeconds() + 10) * 1000),
     evidence: rollEvidence(check)
   };
   // Whole, in place of any earlier request: nothing of one that ended (its reason, who ended it) stays on this one.
@@ -536,7 +537,7 @@ registerRelay("opponentCritical", {
         payerUuid: payer.uuid,
         // This GC holds the request: the mark stands only while this GC is here (held-requests.mjs).
         gcId: game.user.id,
-        expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
+        expiresAt: heldDeadline(askTimeoutSeconds() * 1000 + 10000)
       }
     });
   },
@@ -556,7 +557,7 @@ registerRelay("opponentCritical", {
  * GC is still connected.
  */
 const opponentCriticalAsked = check =>
-  (check?.opponentCriticalAsk?.expiresAt ?? 0) > Date.now() && !heldRequestGcGone(check.opponentCriticalAsk);
+  heldTimeLeft(check?.opponentCriticalAsk?.expiresAt) && !heldRequestGcGone(check.opponentCriticalAsk);
 
 /** NPC cards whose critical miss this client has asked about: shown at once, before the GC's mark reaches the card. */
 const opponentCriticalAsks = new Set();

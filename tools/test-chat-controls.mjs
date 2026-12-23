@@ -1640,9 +1640,12 @@ test("the roller can request a paid threat activation from an empty ordinary bal
     const msg = message({ rawTotal: 25, naturalDie: 20, threatConfirmed: true });
     const ctx = { actor, check: msg.flags.spycraft2, message: msg, user: { isGM: false } };
     assert.equal(playerCriticalControls(ctx)[0].disabled, undefined);
-    ctx.check.criticalRequest = { state: "waiting", expiresAt: Date.now() + 5000 };
+    // A request's time is on the server's clock (#659).
+    game.time = { serverTime: 5000 };
+    ctx.check.criticalRequest = { state: "waiting", expiresAt: 5000 + 5000 };
     assert.match(playerCriticalControls(ctx)[0].disabled, /reviewing/);
   } finally {
     game.users = prior;
+    delete game.time;
   }
 });
