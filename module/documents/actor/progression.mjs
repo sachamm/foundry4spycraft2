@@ -493,17 +493,23 @@ export const ActorProgression = Base =>
     /**
      * Roll vitality for a career level saved without it (the sheet's Resume advancement). The saved career is read
      * again here and again once the question is answered, so a button drawn before another owner rolled never
-     * rolls a second time. Resolves "rolled", "kept" (the question was closed) or "done" (nothing was waiting).
+     * rolls a second time, and a level swapped for another class meanwhile is not rolled on the old answer.
+     * Resolves "rolled", "kept" (the question was closed), "done" (nothing was waiting) or "changed".
      */
     async resumeVitality(index) {
       if (this.type !== "agent" || !this.isOwner) return null;
       const waiting = () => this.pendingVitality.includes(index);
       if (!waiting()) return "done";
-      const entry = this.system.progression[index],
-        cls = this.items.find(i => i.type === "class" && (i.system.identifier || i.name) === entry.classId);
+      const asked = () => {
+        const classId = this.system.progression[index]?.classId,
+          cls = this.items.find(i => i.type === "class" && (i.system.identifier || i.name) === classId);
+        return { cls, mark: JSON.stringify([classId ?? null, cls?.system?.vitalityDie ?? null]) };
+      };
+      const { cls, mark } = asked();
       const roll = await actorPrompt("progression.addClassLevel2", this, { level: index + 1, cls });
       if (!roll) return "kept";
       if (!waiting()) return "done";
+      if (asked().mark !== mark) return "changed";
       await this.rollVitality(index);
       return "rolled";
     }

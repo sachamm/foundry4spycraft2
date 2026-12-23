@@ -54,6 +54,9 @@ export function advancementPlan(
     !!review.note.trim();
   if (reviewed && review.mode === "grant" && careerLevel(review.ceiling) && next <= review.ceiling)
     return { allowed: true, mission, next, gcGrant: true };
+  // The fixed limit is read before any timing rule an owner may set aside, so an override never steps past it.
+  const limit = effects.betweenMissionLevels ?? 1;
+  if (![1, 2].includes(limit)) return fail(loc`Review the campaign's between-mission level limit.`, "limitConfig");
   if (missionActive)
     return fail(
       loc`Gain career levels between missions. The GC can review a new character's starting level or a specific level grant.`,
@@ -71,8 +74,6 @@ export function advancementPlan(
       loc`The GC must review this character's level at the start of the last mission before advancement.`,
       "snapshot"
     );
-  const limit = effects.betweenMissionLevels ?? 1;
-  if (![1, 2].includes(limit)) return fail(loc`Review the campaign's between-mission level limit.`, "limitConfig");
   if (next > baseline + limit)
     return fail(
       loc`Only ${limit} ${countNoun(limit, loc`career level`, loc`career levels`)} may be gained between these missions. Keep excess XP for advancement after the next mission.`,

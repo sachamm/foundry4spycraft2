@@ -178,6 +178,8 @@ export async function resumeAdvancement(sheet, index) {
     outcome = await actor.resumeVitality(index);
   if (outcome === "done")
     globalThis.ui?.notifications?.info?.(loc`Vitality for Career Level ${index + 1} is already rolled.`);
+  if (outcome === "changed")
+    globalThis.ui?.notifications?.warn?.(loc`Career Level ${index + 1} changed. Check it, then resume again.`);
   await sheet.render();
   // Closed without rolling: the banner stays, and the keyboard is back on its button.
   if (outcome === "kept") sheet.element?.querySelector?.(".sc2-resume-advancement button")?.focus?.();

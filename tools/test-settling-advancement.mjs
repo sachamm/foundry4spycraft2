@@ -7,6 +7,7 @@ import {
   projectedReports,
   reportChanges,
   reportKey,
+  requestExpiresIn,
   settleControlState
 } from "../module/apps/gc/missions/plans/pending-reports.mjs";
 import { advancementPlan, pendingVitalityLevels } from "../module/rules/advancement.mjs";
@@ -119,6 +120,15 @@ test("a settle control reads requested only for a recent mark with a GC connecte
   assert.equal(settleControlState(asked, { now, isGM: true }), "ready");
 });
 
+test("a saved request mark says how long it has left, so a reloaded client can redraw when it ends", () => {
+  const now = 1_000_000;
+  assert.equal(requestExpiresIn({ requestedAt: now - 1000 }, now), REQUEST_TTL_MS - 1000);
+  assert.equal(requestExpiresIn({ requestedAt: now - REQUEST_TTL_MS }, now), null);
+  assert.equal(requestExpiresIn({ requestedAt: now + 5 }, now), null);
+  assert.equal(requestExpiresIn({ status: "pending" }, now), null);
+  assert.equal(requestExpiresIn(null, now), null);
+});
+
 test("a key is safe inside a dotted update path", () => {
   assert.equal(reportKey("a.b", "c.d").includes("."), false);
   assert.notEqual(reportKey("a", "b|c"), reportKey("a|b", "c"));
@@ -157,6 +167,16 @@ test("a refused level says which rule refused it, and only the timing rules are 
   const cap = plan(source(20));
   assert.deepEqual([cap.allowed, cap.code, cap.advisory], [false, "cap", false]);
   assert.equal(plan(source()).allowed, true);
+  // A campaign limit that cannot be read refuses before any rule an owner could set aside.
+  const badLimit = { effects: { betweenMissionLevels: 5 } };
+  for (const more of [{ missionActive: true }, { actorUuid: "Actor.other" }, {}]) {
+    const refused = plan(source(), { ...badLimit, ...more });
+    assert.deepEqual([refused.allowed, refused.code, refused.advisory], [false, "limitConfig", false]);
+  }
+  // Creation and a GC's level grant never read the limit.
+  assert.equal(plan({ ...source(), progression: [] }, badLimit).allowed, true);
+  const grant = { version: 1, mission: "first", confirmed: true, note: "Agreed", mode: "grant", ceiling: 2 };
+  assert.equal(plan(source(), { ...badLimit, review: grant }).gcGrant, true);
 });
 
 const cls = {
@@ -366,6 +386,25 @@ test("Resume advancement rolls once: a stale button, or a roll made while the qu
     async () => assert.equal(await a.resumeVitality(1), "done")
   );
   assert.equal(asked, 0);
+
+  // Another owner swaps the level for a different class while this client's question is open.
+  const c = actor();
+  await c.addClassLevel(cls, { promptVitality: false });
+  await withVitalityAnswer(
+    () => {
+      c.items.push({
+        ...cls,
+        id: "other",
+        name: "Other",
+        system: { ...cls.system, identifier: "other", vitalityDie: 12 }
+      });
+      c.system.progression[1].classId = "other";
+      return true;
+    },
+    async () => assert.equal(await c.resumeVitality(1), "changed")
+  );
+  assert.deepEqual(c.pendingVitality, [1], "the new class's level still waits");
+  assert.deepEqual(c.rolled, [], "the old answer rolls nothing for the new class");
 
   const b = actor();
   await b.addClassLevel(cls, { promptVitality: false });

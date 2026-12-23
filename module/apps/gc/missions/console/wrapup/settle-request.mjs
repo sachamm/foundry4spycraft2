@@ -14,7 +14,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { askGC, gcAvailable } from "../../../../gc-relay.mjs";
 import { gcSay } from "../../../ui.mjs";
-import { REQUEST_TTL_MS, pendingReportsOf, reportKey, settleControlState } from "../../plans/pending-reports.mjs";
+import { pendingReportsOf, reportKey, requestExpiresIn, settleControlState } from "../../plans/pending-reports.mjs";
 
 const SYSTEM = "spycraft2";
 
@@ -47,14 +47,36 @@ export const setSettlePrompt = fn => void (settler = fn);
 /** Add something to redraw when a settle control's state changes on this client (the chat's report cards). */
 export const onSettleControls = fn => void redraws.add(fn);
 
+/** One redraw per request mark for when it has had its time, by `actorId|key|requestedAt`. */
+const expiries = new Map();
+/**
+ * A control reading "Requested" offers itself again once the mark has had its time. The mark is saved on the
+ * agent, so this is set from what a control reads, and a client that reloaded meanwhile sets it again.
+ */
+function watchExpiry(actor, key, entry) {
+  const left = requestExpiresIn(entry);
+  const id = `${actor?.id}|${key}|${entry?.requestedAt}`;
+  if (left === null || !actor?.id || expiries.has(id)) return;
+  expiries.set(
+    id,
+    setTimeout(() => {
+      expiries.delete(id);
+      refreshSettleControls(actor);
+    }, left + 1000)
+  );
+}
+
 /** How the settle control for one report stands on this client. */
 export function settleRequestState(actor, report) {
-  const entry = reportMap(actor)[reportKey(report?.journalId, report?.periodKey)] ?? null;
-  return settleControlState(entry, {
+  const key = reportKey(report?.journalId, report?.periodKey);
+  const entry = reportMap(actor)[key] ?? null;
+  const state = settleControlState(entry, {
     gcConnected: gcAvailable(),
     isGM: game.user?.isGM === true,
     sending: sending.has(promptKey(actor?.id, report))
   });
+  if (state === "requested") watchExpiry(actor, key, entry);
+  return state;
 }
 
 /** The words a settle control shows while it cannot be pressed, or null while it can. */
@@ -97,8 +119,6 @@ export async function requestMissionSettle(actor, report = {}) {
       periodKey: report.periodKey ?? null
     });
     await gcSay(esc(loc`Asked the GC to settle ${characterName(actor)}'s XP.`), { whisper: true });
-    // The control offers itself again once the request has had its time.
-    setTimeout(() => refreshSettleControls(actor), REQUEST_TTL_MS + 1000);
     return answer;
   } finally {
     sending.delete(key);

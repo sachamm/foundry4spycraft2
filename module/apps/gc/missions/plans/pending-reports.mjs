@@ -105,6 +105,12 @@ export function pendingReportsOf(map) {
  * How a settle control stands for one pending entry: "sending" (this client's request is on its way), "requested"
  * (the GC's prompt is open), "noGC" (nobody to ask) or "ready".
  */
+/** Milliseconds until a request mark has had its time, or null when the entry carries no live mark. */
+export function requestExpiresIn(entry, now = Date.now()) {
+  const age = now - Number(entry?.requestedAt);
+  return Number.isFinite(age) && age >= 0 && age < REQUEST_TTL_MS ? REQUEST_TTL_MS - age : null;
+}
+
 export function settleControlState(
   entry,
   { gcConnected = true, isGM = false, sending = false, now = Date.now() } = {}
