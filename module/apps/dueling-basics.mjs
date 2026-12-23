@@ -72,22 +72,27 @@ rollPipeline.register({
 });
 
 // No Quarter: the hit's damage roll gives up the recorded sneak attack dice.
+const noQuarterStep = ({ check }) => {
+  const nq = check.attackContext?.noQuarter;
+  return nq
+    ? {
+        label: loc`Roll damage (No Quarter)`,
+        hint: loc`Roll damage (No Quarter: ${nq.dice} fewer sneak dice)`,
+        options: { noQuarterDice: nq.dice }
+      }
+    : null;
+};
 rollPipeline.register({
   id: "noQuarterControl",
   kinds: ["attack"],
   order: 9766,
+  // A recorded hit: the card's own damage step rolls with the dice given up.
+  hitDamage: noQuarterStep,
+  // A hit confirmed without being resolved against a Defense has no damage step on the card: this is its roll.
   chatControls({ check, actor }) {
-    const nq = check.attackContext?.noQuarter;
-    if (!nq || check.successConfirmed !== true || check.superseded) return null;
+    const step = noQuarterStep({ check });
+    if (!step || check.attackResolution?.hit || check.successConfirmed !== true || check.superseded) return null;
     const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-    return weapon
-      ? [
-          {
-            label: loc`Roll damage (No Quarter)`,
-            hint: loc`Roll damage (No Quarter: ${nq.dice} fewer sneak dice)`,
-            run: () => actor.rollDamage(weapon, { noQuarterDice: nq.dice })
-          }
-        ]
-      : null;
+    return weapon ? [{ label: step.label, hint: step.hint, run: () => actor.rollDamage(weapon, step.options) }] : null;
   }
 });

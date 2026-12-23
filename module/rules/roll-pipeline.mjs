@@ -25,6 +25,8 @@ import { Refusal } from "../error-notices.mjs";
  *     record: ['takedown'],          // roll options copied onto that record as they are (null when absent)
  *     chatControls(ctx)              // return [{label, run, placement?, emphasis?, disabled?}] buttons for a posted check;
  *                                    // emphasis "primary" marks the card's next step, "quiet" a minor one
+ *     hitDamage(ctx)                 // for an attack card (ctx.check, ctx.message, ctx.actor): return what its own rule
+ *                                    // makes of the damage roll for its hit, {label?, hint?, options?, after?(damage)}
  *   }
  *
  * A rule registers from its own module; module/rolls/index.mjs imports every module that does. Phases are
@@ -43,7 +45,8 @@ const PHASES = [
   "terms",
   "modifiers",
   "flags",
-  "chatControls"
+  "chatControls",
+  "hitDamage"
 ];
 
 export class RollPipeline {
@@ -393,6 +396,44 @@ export class RollPipeline {
       }
     }
     return controls;
+  }
+
+  /**
+   * What an attack's own rule (a Kick, a trick, a halved final attack, …) makes of the damage roll that answers its
+   * hit, or null when no rule speaks: `options` are the roll options of every rule that applies, `label` and `hint`
+   * name the roll after the first rule that has them, and `after(damage)` runs what each rule does once the damage
+   * card is posted. The card's damage step and the damage roll itself both read it, so the two cannot differ.
+   */
+  hitDamage(ctx) {
+    const options = {},
+      after = [];
+    let label = "",
+      hint = "",
+      found = false;
+    for (const c of this.#active("hitDamage", ctx)) {
+      const result = c.hitDamage(ctx);
+      if (result === undefined || result === null) continue;
+      if (typeof result !== "object" || Array.isArray(result)) {
+        console.warn(`Field Agent's Handbook | Roll contributor "${c.id}": hitDamage must return an object.`);
+        continue;
+      }
+      found = true;
+      if (!label && typeof result.label === "string" && result.label) {
+        label = result.label;
+        if (typeof result.hint === "string") hint = result.hint;
+      }
+      if (result.options) Object.assign(options, result.options);
+      if (typeof result.after === "function") after.push(result.after);
+    }
+    if (!found) return null;
+    return {
+      label,
+      hint,
+      options,
+      async after(damage) {
+        for (const step of after) await step(damage);
+      }
+    };
   }
 }
 

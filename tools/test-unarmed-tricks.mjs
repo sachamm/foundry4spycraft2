@@ -11,6 +11,7 @@ import {
 import { unarmedTrickClash } from "../module/rules/boxing.mjs";
 import { COMBAT_STANCES } from "../module/rules/combat-stance.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { hitCard } from "./fixtures/hit-card.mjs";
 
 const fists = { proficiency: "unarmed", damage: "1d4", qualities: "" };
 const owner = feats => ({ activeFeatNames: feats, conditionContext: {} });
@@ -84,4 +85,33 @@ test("one unarmed trick per action, Ready Stance, and Dirty Fighting Basics halv
   assert.match(html, /name="unarmedTrick"/);
   assert.match(html, /Nerve Jam \(Vital Points Moves\)/);
   assert.doesNotMatch(html, /Eye Gouge/);
+});
+
+test("a recorded trick hit has one damage step: it rolls the trick's damage, answers the hit and says what follows", async () => {
+  const roll = hitCard({ unarmedTrick: { key: "roll", name: "Roll" } });
+  assert.deepEqual(roll.damageButtons(), [["Roll Roll damage", "primary", "rollDamage"]]);
+  assert.deepEqual(roll.ruleOptions(), { unarmedTrick: "roll", kick: false, includeSneakAttack: false });
+  const rolled = await roll.rollStep();
+  assert.equal(rolled.flags.spycraft2.formula, "max(1, 1d4 + (3))", "Roll adds 1 damage");
+  assert.deepEqual(rolled.flags.spycraft2.sourceAttack, roll.link);
+  assert.equal(roll.attack.flags.spycraft2.unarmedTrickDamage, rolled.uuid);
+  assert.deepEqual(roll.damageButtons(), []);
+
+  // A trick thrown as a Kick: one roll with both rules, and the trick's line about the damage.
+  const oneTwo = hitCard({ kick: { countCost: 0 }, unarmedTrick: { key: "oneTwo", name: "One-Two" } });
+  assert.deepEqual(oneTwo.damageButtons(), [["Roll One-Two damage", "primary", "rollDamage"]]);
+  assert.deepEqual(oneTwo.ruleOptions(), { unarmedTrick: "oneTwo", kick: true, includeSneakAttack: false });
+  const kicked = (await oneTwo.rollStep()).flags.spycraft2;
+  assert.equal(kicked.kick, true);
+  assert.equal(kicked.formula, "max(1, 1d4 + (4))");
+  assert.deepEqual(kicked.sourceAttack, oneTwo.link);
+  assert.match(oneTwo.notes[0], /^One-Two: .* doubled to 10 /);
+});
+
+test("a trick that changes no damage leaves the plain damage step; unresolved hits keep the trick's own button", () => {
+  const spike = hitCard({ unarmedTrick: { key: "spike", name: "Spike" } });
+  assert.deepEqual(spike.damageButtons(), [["Roll damage", "primary", "rollDamage"]]);
+  assert.equal(spike.ruleOptions(), null);
+  const unresolved = hitCard({ unarmedTrick: { key: "roll", name: "Roll" } }, { recorded: false });
+  assert.deepEqual(unresolved.damageButtons(), [["Roll Roll damage", "", ""]]);
 });

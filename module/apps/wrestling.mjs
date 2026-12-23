@@ -5,27 +5,43 @@ import { inOpenStance } from "../rules/wrestling.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 
+/** Brush: roll its 1d6 subdual, then lower the Count of the character it hit by the damage. */
+function brushStep({ message, check }) {
+  if (!check.attackContext?.brush) return null;
+  return {
+    label: loc`Roll Brush damage`,
+    options: { brush: true, includeSneakAttack: false },
+    async after(rolled) {
+      await message.update({ "flags.spycraft2.brushDamage": rolled.uuid ?? true });
+      const hit = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid,
+        target = hit ? fromUuidSync(hit) : null,
+        total = rolled.rolls?.[0]?.total ?? rolled.flags?.spycraft2?.effectiveTotal;
+      if (target && Number.isFinite(total) && total > 0)
+        return shiftCount(message, target, -total, "brushCount", "Brush");
+      return rolled;
+    }
+  };
+}
+
 rollPipeline.register({
   id: "wrestlingControls",
   kinds: ["attack"],
   order: 9762,
+  // A recorded Brush hit: the card's own damage step rolls it.
+  hitDamage: brushStep,
   chatControls({ message, check, actor, user }) {
     if (check.checkKind !== "attack" || check.superseded || check.resolved !== true) return null;
     const controls = [],
       target = check.attackContext?.targetActorUuid ? fromUuidSync(check.attackContext.targetActorUuid) : null;
-    // Brush: roll its 1d6 subdual, then lower the target's Count by the damage.
-    const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-    if (check.attackContext?.brush && check.successConfirmed === true && weapon && !check.brushDamage)
+    // A Brush hit confirmed without being resolved against a Defense has no damage step on the card: this is its roll.
+    const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null,
+      brush = brushStep({ message, check });
+    if (brush && !check.attackResolution?.hit && check.successConfirmed === true && weapon && !check.brushDamage)
       controls.push({
-        label: loc`Roll Brush damage`,
+        label: brush.label,
         run: async () => {
-          const rolled = await actor.rollDamage(weapon, { brush: true, includeSneakAttack: false });
-          if (!rolled) return rolled;
-          await message.update({ "flags.spycraft2.brushDamage": rolled.uuid ?? true });
-          const total = rolled.rolls?.[0]?.total ?? rolled.flags?.spycraft2?.effectiveTotal;
-          if (target && Number.isFinite(total) && total > 0)
-            return shiftCount(message, target, -total, "brushCount", "Brush");
-          return rolled;
+          const rolled = await actor.rollDamage(weapon, brush.options);
+          return rolled ? brush.after(rolled) : rolled;
         }
       });
     // Open Stance: once per round, the GC lets its owner answer a miss by an opponent within Reach.

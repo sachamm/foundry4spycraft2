@@ -5,6 +5,7 @@ import { circlingDefensePlan } from "../module/rules/knife-basics.mjs";
 import { COMBAT_STANCES } from "../module/rules/combat-stance.mjs";
 import { weaponDamage } from "../module/rules/gear.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { hitCard } from "./fixtures/hit-card.mjs";
 
 const fists = { proficiency: "unarmed", damage: "1d4", qualities: "" };
 
@@ -90,4 +91,55 @@ test("Kicking Moves tricks: Back Flip on a Kick or unarmed Standard Attack; Guil
     weaponDamage(strong, { ...fists, kick: true, qualities: "AP (2), TKD" }).effectiveQualities ?? "AP (2), TKD",
     /TKD/
   );
+});
+
+test("a recorded Kick hit has one damage step: it rolls Kick damage and answers the hit", async () => {
+  const card = hitCard({ kick: { countCost: 2 }, kickTrick: { key: "powerKick", name: "Power Kick" } });
+  assert.deepEqual(card.damageButtons(), [["Roll Kick damage", "primary", "rollDamage"]]);
+  assert.ok(
+    card.controls().some(c => /Initiative Count/.test(c.label)),
+    "the Kick's Count cost stays on the card"
+  );
+  assert.deepEqual(card.ruleOptions(), { kick: true, kickTrick: "powerKick", includeSneakAttack: false });
+  const plain = (await card.a.rollDamage(card.weapon, { includeSneakAttack: false })).flags.spycraft2,
+    damage = (await card.rollStep()).flags.spycraft2;
+  assert.equal(plain.formula, "max(1, 1d4 + (2))");
+  assert.equal(damage.formula, "max(1, 1d4 + (4))", "the Strength modifier counts twice");
+  assert.equal(damage.kick, true);
+  assert.equal(damage.kickTrick, "powerKick");
+  assert.equal(damage.weaponQualities, "AP (2), TKD");
+  assert.deepEqual(damage.sourceAttack, card.link);
+  assert.deepEqual(card.damageButtons(), [], "the hit has its damage: nothing is left to roll");
+});
+
+test("a damage roll from the sheet that answers a Kick hit is Kick damage too", async () => {
+  const card = hitCard({ kick: { countCost: 0 } });
+  const damage = (await card.a.rollDamage(card.weapon, { quick: true, sourceAttack: card.link })).flags.spycraft2;
+  assert.equal(damage.kick, true);
+  assert.equal(damage.formula, "max(1, 1d4 + (4))");
+  assert.deepEqual(damage.sourceAttack, card.link);
+  assert.deepEqual(card.damageButtons(), []);
+});
+
+test("a Kick hit confirmed without a resolution keeps the Kick's own damage button", async () => {
+  const card = hitCard({ kick: { countCost: 0 } }, { recorded: false });
+  assert.deepEqual(card.damageButtons(), [["Roll Kick damage", "", ""]]);
+  const before = card.messages.length;
+  await card
+    .controls()
+    .find(c => c.label === "Roll Kick damage")
+    .run();
+  const damage = card.messages[before].flags.spycraft2;
+  assert.equal(damage.kick, true);
+  assert.equal(damage.sourceAttack, null);
+});
+
+test("an attack with no rule of its own keeps the plain damage step", async () => {
+  const card = hitCard();
+  assert.deepEqual(card.damageButtons(), [["Roll damage", "primary", "rollDamage"]]);
+  assert.equal(card.ruleOptions(), null);
+  const damage = (await card.rollStep()).flags.spycraft2;
+  assert.equal(damage.formula, "max(1, 1d4 + (2))");
+  assert.equal(damage.kick, false);
+  assert.deepEqual(damage.sourceAttack, card.link);
 });

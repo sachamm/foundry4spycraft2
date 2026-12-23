@@ -14,6 +14,7 @@ import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { inlinedSource } from "./lib/hbs-harness.mjs";
+import { hitCard } from "./fixtures/hit-card.mjs";
 
 const system = (feats = ["Opportunist"]) => ({ activeFeatNames: feats, conditionContext: {}, wounds: { value: 4 } });
 const confirmed = { sightConfirmed: true, immediateConfirmed: true };
@@ -50,7 +51,7 @@ test("one use per round, counted with the other final attacks", () => {
   );
 });
 
-test("half damage rounds up and only an own resolved Opportunist hit with this weapon qualifies, once", () => {
+test("half damage rounds up and only an own Opportunist hit with this weapon qualifies, once", () => {
   assert.equal(halvedFormula("1d6 + 2"), "ceil((1d6 + 2) / 2)");
   const attack = (patch = {}, uuid = "ChatMessage.h") => ({
     uuid,
@@ -75,13 +76,17 @@ test("half damage rounds up and only an own resolved Opportunist hit with this w
   for (const patch of [
     { actorUuid: "Actor.b" },
     { successConfirmed: false },
-    { resolved: false },
+    { successConfirmed: null },
     { superseded: "ChatMessage.r" },
     { weaponUuid: "Item.other" },
     { finalAttack: { source: "combatInstincts" } },
     { checkKind: "damage" }
   ])
     assert.throws(() => opportunistDamageSource(attack(patch), facts), /Opportunist hit/, JSON.stringify(patch));
+  assert.ok(
+    opportunistDamageSource(attack({ resolved: false }), facts),
+    "a recorded hit qualifies before its card is finished, as any other hit's damage does"
+  );
   const rolled = [
     { flags: { spycraft2: { checkKind: "damage", opportunistDamage: { attackUuid: "ChatMessage.h" } } } }
   ];
@@ -135,4 +140,18 @@ test("the Main tab offers the control", async () => {
   const html = inlinedSource("systems/spycraft2/templates/actor/agent-main.hbs");
   assert.match(html, /(?:data-action|action)="takeOpportunist"/);
   assert.match(html, /(?:data-resource|resource)="opportunist"/);
+});
+
+test("a recorded Opportunist hit has one damage step: it rolls half damage, once, and answers the hit", async () => {
+  // Resolve has recorded the hit; the card is not finished.
+  const card = hitCard({}, { armed: true, check: { finalAttack: { source: "opportunist", halfDamage: true } } });
+  assert.deepEqual(card.damageButtons(), [["Roll Opportunist damage (half)", "primary", "rollDamage"]]);
+  assert.deepEqual(card.ruleOptions(), { opportunistAttackUuid: card.attack.uuid, includeSneakAttack: false });
+  const plain = await card.a.rollDamage(card.weapon, { includeSneakAttack: false }),
+    halved = (await card.rollStep()).flags.spycraft2;
+  assert.equal(halved.formula, halvedFormula(plain.flags.spycraft2.formula));
+  assert.deepEqual(halved.opportunistDamage, { version: 1, attackUuid: card.attack.uuid, halved: true });
+  assert.deepEqual(halved.sourceAttack, card.link);
+  assert.deepEqual(card.damageButtons(), [], "rolled once");
+  await assert.rejects(card.a.rollDamage(card.weapon, { sourceAttack: card.link }), /already has/);
 });

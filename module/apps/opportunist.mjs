@@ -60,28 +60,35 @@ export async function takeOpportunist(actor, options = {}) {
   });
 }
 
-// The halved damage roll, offered on a resolved Opportunist hit until it has been rolled.
+/** The halved damage roll of an Opportunist hit. */
+const halvedStep = ({ message, check }) =>
+  check.finalAttack?.source === "opportunist"
+    ? {
+        label: loc`Roll Opportunist damage (half)`,
+        options: { opportunistAttackUuid: message.uuid, includeSneakAttack: false }
+      }
+    : null;
+
 rollPipeline.register({
   id: "opportunistDamageControl",
   kinds: ["attack"],
   order: 9751,
+  // A recorded Opportunist hit: the card's own damage step rolls the halved damage.
+  hitDamage: halvedStep,
+  // A hit confirmed without being resolved against a Defense has no damage step on the card: this is its roll,
+  // offered until it has been made.
   chatControls({ message, check, actor }) {
+    const halved = halvedStep({ message, check });
     if (
-      check.finalAttack?.source !== "opportunist" ||
+      !halved ||
+      check.attackResolution?.hit ||
       check.successConfirmed !== true ||
       check.superseded ||
       [...(game.messages ?? [])].some(m => m.flags?.spycraft2?.opportunistDamage?.attackUuid === message.uuid)
     )
       return null;
     const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-    return weapon
-      ? [
-          {
-            label: loc`Roll Opportunist damage (half)`,
-            run: () => actor.rollDamage(weapon, { opportunistAttackUuid: message.uuid, includeSneakAttack: false })
-          }
-        ]
-      : null;
+    return weapon ? [{ label: halved.label, run: () => actor.rollDamage(weapon, halved.options) }] : null;
   }
 });
 rollPipeline.register({ id: "opportunistRecord", order: 9752, record: ["opportunistDamage"] });
