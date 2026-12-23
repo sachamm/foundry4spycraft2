@@ -172,19 +172,23 @@ export const ActorOutcomes = Base =>
       // on the card the same way and is made once the GC settles the decision.
       const queued = !secret && !game.user?.isGM && errorDecisionOpen(message.flags?.spycraft2);
       // A boost pressed on the card asks before it takes the pool below 0 (player-experience.md §6.2, §9.1). A spend
-      // made for someone (a waiting request on the GC's client, a spend-to-target run) never opens that review.
-      const { reviewPool = false, ...chosen } = options;
+      // made for someone on the GC's client never opens that review: a waiting request was answered by its roller
+      // when it was sent (`poolAgreedBy` names them), and is noted here, when the dice are really spent.
+      const { reviewPool = false, poolAgreedBy = null, ...chosen } = options;
       let input = chosen;
-      const reviewed = run =>
-        reviewPool && Number.isSafeInteger(Number(input.count ?? 1))
+      const reviewed = (run, { request = false } = {}) =>
+        (reviewPool || poolAgreedBy) && Number.isSafeInteger(Number(input.count ?? 1))
           ? actorWorkflow(
               "spendPastPool",
               this,
               {
-                purpose: loc`Boost this roll`,
+                purpose: poolAgreedBy ? loc`Boost this roll (asked by ${poolAgreedBy})` : loc`Boost this roll`,
                 baseCost: Number(input.count ?? 1),
                 input: { ...input, ...surchargeFundingInput(input) },
-                ledger: true
+                ledger: true,
+                // Asking is not spending: a request is logged by the client that makes it, if it is made.
+                log: !request,
+                agreed: !reviewPool
               },
               run
             )
@@ -211,7 +215,7 @@ export const ActorOutcomes = Base =>
           if (!input) return null;
           delete input.askOptions;
         }
-        return reviewed(() => this.requestSecretBoost(message, input));
+        return reviewed(() => this.requestSecretBoost(message, input), { request: true });
       }
       if (!Object.keys(input).length || input.askOptions) {
         prepared = rollEvidence(projectedCard(message) ?? {});

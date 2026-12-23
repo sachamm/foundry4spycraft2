@@ -251,13 +251,13 @@ async function revertRows(actor, rows, user) {
     if (!skill) patch[row.fieldPath] = start;
     else {
       career ??= (savedValue(actor, PROGRESSION_PATH) ?? []).map(level => ({ ...level, skills: { ...level.skills } }));
-      if (!career[0]) continue;
-      if (points(start)) career[0].skills[skill] = start;
-      else delete career[0].skills[skill];
+      // With no level 1 left there is nothing to put back: the record is still dropped.
+      if (career[0] && points(start)) career[0].skills[skill] = start;
+      else if (career[0]) delete career[0].skills[skill];
     }
     Object.assign(patch, Object.fromEntries([deletionEntry(`${BASELINE_PATH}.${row.keyId}`)]));
   }
-  if (career) patch[PROGRESSION_PATH] = career;
+  if (career?.[0]) patch[PROGRESSION_PATH] = career;
   const others = user?.isGM ? [] : rows.filter(row => authorOf(row, user)).map(row => row.keyId);
   return actor.update(patch, {
     spycraft2: { editBatch: true, revertToStandard: true, ...(others.length ? { flushBaselineKeys: others } : {}) }

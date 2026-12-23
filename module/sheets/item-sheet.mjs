@@ -622,15 +622,16 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       await this.render();
       return;
     }
-    await super._processSubmitData(
+    const result = await super._processSubmitData(
       event,
       form,
       asked ? Object.fromEntries(items.map(row => [row.field, row.value])) : submitData,
       options
     );
-    if (!asked) return;
+    if (!asked) return result;
     const log = buildExceptionCommitPatch(actor, items);
     if (Object.keys(log).length) await actor.update(log);
+    return result;
   }
 
   static #onAddBonus() {

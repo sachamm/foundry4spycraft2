@@ -41,20 +41,22 @@ export const shortfallItem = (shortfall, { purpose } = {}) => ({
  * @param {number} [options.baseCost]   dice before any Shaken surcharge
  * @param {object} [options.input]      the spend's funding choices; a bonus grant or split payment is never overdrawn
  * @param {boolean} [options.ledger]    a card boost: the roll ledger carries the shortfall, so nothing is lent
+ * @param {boolean} [options.log]       false for a spend that is only asked for here and made on the GC's client
+ * @param {boolean} [options.agreed]    the question was answered where the spend was asked for: make and log it
  * @param {Function} options.confirm    `confirmRuleExceptions`
  * @param {Function} spend              makes the spend; a null, undefined or false result means it was not made
  * @returns {Promise<any>} the spend's own result, or null when the user kept the standard rule
  */
 export async function spendPastPool(
   actor,
-  { purpose, baseCost = 1, benefitCount = 1, input = {}, ledger = false, confirm },
+  { purpose, baseCost = 1, benefitCount = 1, input = {}, ledger = false, log: logged = true, agreed = false, confirm },
   spend
 ) {
   const measure = () => diceShortfall(actor.actionDiceFundingSystem ?? actor.system, { baseCost, benefitCount, input });
   let shortfall = measure();
   if (!shortfall) return spend();
   // The dialog can stay open while dice are awarded or spent: the answer holds only for the figures it showed.
-  for (;;) {
+  while (!agreed) {
     const { decision } = await confirm({ actor, items: [shortfallItem(shortfall, { purpose })], mode: "discrete" });
     if (decision !== "proceed") return null;
     const now = measure();
@@ -62,7 +64,7 @@ export async function spendPastPool(
     if (now.left === shortfall.left && now.cost === shortfall.cost) break;
     shortfall = now;
   }
-  const log = buildExceptionCommitPatch(actor, [shortfallItem(shortfall, { purpose })]);
+  const log = logged ? buildExceptionCommitPatch(actor, [shortfallItem(shortfall, { purpose })]) : {};
   const lent = ledger ? 0 : shortfall.short;
   const pool = () => Number(actor.system?.actionDice?.value ?? 0);
   if (lent) await actor.update({ [POOL_PATH]: pool() + lent });

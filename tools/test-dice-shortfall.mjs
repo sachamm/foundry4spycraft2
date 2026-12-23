@@ -28,6 +28,7 @@ function agent(value) {
   return actor;
 }
 const logged = actor => actor.writes.flatMap(w => Object.entries(w).filter(([k]) => k.includes("exceptionLog")));
+const never = async () => assert.fail("the review opened for a spend that was already answered");
 const answer = decision => {
   const asked = [];
   const confirm = async request => (asked.push(request), { decision });
@@ -170,4 +171,33 @@ test("the Defense boost stays open with no dice left and says it will ask", () =
   assert.equal(state.available, true);
   assert.match(state.reason, /asks before spending/);
   assert.equal(defenseBoostState({ actionDice: { value: 1 } }, { started: true, turn: 0 }, true).reason, undefined);
+});
+
+test("a boost that is only asked for is reviewed but not logged; the client that makes it logs it unasked", async () => {
+  // The roller's client: the question is put, the request is sent, and nothing is written.
+  const actor = agent(0),
+    { asked, confirm } = answer("proceed");
+  const sent = await spendPastPool(
+    actor,
+    { purpose: "Boost this roll", ledger: true, log: false, confirm },
+    async () => ({
+      requested: "r1"
+    })
+  );
+  assert.deepEqual(sent, { requested: "r1" });
+  assert.equal(asked.length, 1);
+  assert.equal(actor.writes.length, 0);
+  // The GC's client, making it: no second question, and the override is noted once the boost is made.
+  const made = await spendPastPool(
+    actor,
+    { purpose: "Boost this roll (asked by Pat)", ledger: true, agreed: true, confirm: never },
+    async () => ({ boosted: true })
+  );
+  assert.deepEqual(made, { boosted: true });
+  assert.equal(logged(actor).length, 1);
+  assert.match(logged(actor)[0][1].label, /asked by Pat/);
+  // A request the GC's client does not make after all leaves no entry.
+  const declined = agent(0);
+  await spendPastPool(declined, { purpose: "x", ledger: true, agreed: true, confirm: never }, async () => null);
+  assert.equal(declined.writes.length, 0);
 });
