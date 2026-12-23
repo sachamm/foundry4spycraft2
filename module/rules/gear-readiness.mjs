@@ -435,20 +435,12 @@ export function caliberDropConflicts(actors = [], before, after) {
     const effects = actor?.system?.campaignEffects ?? {};
     const limit = campaignPickCaliber(after, effects).caliber;
     const was = campaignPickCaliber(before, effects).caliber;
-    const items = [...(actor?.items ?? [])].filter(item => {
-      if (!isIssued(item) || managed(item)) return false;
-      const caliber = historicalCaliber(item.system).caliber ?? 6;
-      if (caliber <= limit) return false;
-      // Within the old Caliber, or one above it by a grant that the new Caliber no longer reaches.
-      return caliber <= Math.max(was, limit) || (caliber <= was + 1 && hasCaliberGrant(actor.system, item));
-    });
-    const already = [...(actor?.items ?? [])].filter(
-      item =>
-        !items.includes(item) &&
-        isIssued(item) &&
-        !managed(item) &&
-        (historicalCaliber(item.system).caliber ?? 6) > Math.max(was, limit)
-    );
+    // Judged the way the Gear tab judges a row, grants included: an item is named when the old Caliber allowed it
+    // and the new one does not. A granted item the new Caliber still reaches is left alone.
+    const over = (item, allowance) => isOverCaliber(actor.system, item, allowance);
+    const all = [...(actor?.items ?? [])];
+    const items = all.filter(item => over(item, limit) && !over(item, Math.max(was, limit)));
+    const already = all.filter(item => over(item, limit) && over(item, Math.max(was, limit)));
     if (items.length) out.push({ actor, items: [...items, ...already], before, after });
   }
   return out;

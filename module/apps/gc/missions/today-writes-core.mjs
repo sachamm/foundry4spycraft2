@@ -166,7 +166,8 @@ export const TODAY_OPS = Object.freeze({
   /**
    * Set the mission's Caliber; with `expect`, only while it still reads that (Raise, and its Undo). With `rose`
    * (a Raise), the scene being played is also marked `caliberRoseInScene`, which the players' Gear tabs read
-   * (player-experience.md 5.1): the mark belongs to that scene, so the next story scene drops it.
+   * (player-experience.md 5.1): the mark belongs to that scene, so the next story scene drops it, and so does any
+   * other Caliber write.
    */
   setCaliber: {
     writes: ["mission", "sceneState"],
@@ -176,7 +177,13 @@ export const TODAY_OPS = Object.freeze({
       if (!Number.isSafeInteger(caliber) || caliber < 1) throw new TypeError("setCaliber: a whole Caliber is needed.");
       if (expect !== undefined && record.caliber !== expect)
         throw new Refusal(loc`The mission Caliber has changed since, so it was left as it is.`);
-      if (!rose) return { record: { caliber } };
+      if (!rose) {
+        // Any other Caliber write (an Undo, a Raise put back after its dice failed, an edit) ends the mark: the
+        // Caliber no longer stands where the Raise left it.
+        if (current.sceneState?.caliberRoseInScene === undefined) return { record: { caliber } };
+        const { caliberRoseInScene: _ended, ...rest } = current.sceneState;
+        return { record: { caliber }, sceneState: replacing(current.sceneState, rest) };
+      }
       const scene = String(current.sceneEpoch ?? current.sceneState?.scene ?? "initial");
       return {
         record: { caliber },

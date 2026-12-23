@@ -129,6 +129,13 @@ test("issued, personal and over-Caliber are told apart", () => {
     2
   );
   assert.equal(dropped.length, 1);
+  // A granted weapon the lower Caliber still reaches is not a conflict: no prompt, no log entry.
+  const reached = caliberDropConflicts(
+    [{ uuid: "A", name: "A", system: { ...granting, missionCaliber: 3 }, items: [big(3)] }],
+    3,
+    2
+  );
+  assert.equal(reached.length, 0);
   // What a Request brought is not the agent's to convert or hand back for a pick.
   assert.equal(
     canBecomePersonal(gear("r", "Claimed", { pick: "W", reserveAcquisition: { epoch: "m2" } }, "weapon")),
@@ -386,6 +393,12 @@ test("a Raise marks the scene being played; an ordinary Caliber write does not",
   assert.equal(stale.sceneState.scene, "8");
   assert.equal(stale.sceneState.dramatic, false);
   assert.ok(TODAY_OPS.setCaliber.writes.includes("sceneState"));
+  // A Raise put back (its dice failed, or its Undo) ends the mark, and so does any later ordinary write.
+  const raised = { ...current, record: { caliber: 3, recordId: "r1" }, sceneState: rose.sceneState };
+  const back = TODAY_OPS.setCaliber.apply(raised, { caliber: 2, expect: 3 });
+  assert.equal(back.record.caliber, 2);
+  assert.equal(back.sceneState.caliberRoseInScene, undefined);
+  assert.equal(back.sceneState.dramatic, true);
 });
 
 /* ------------------------------------------------------------------ */
@@ -503,6 +516,35 @@ test("an approval is withdrawn when someone who may not approve changes the item
       "system.pick": "E",
       "system.caliber": 5,
       "system.possessionApproved": false
+    });
+    // What a Request brought is never made personal, by the button or by a direct update.
+    const claimed = make("claimed", {
+      pick: "E",
+      possessionApproved: true,
+      caliber: 1,
+      gearCategory: "E",
+      possessionSource: "",
+      reserveAcquisition: { epoch: "m1" }
+    });
+    const direct = { "system.possessionSource": "gcGrant", "system.pick": "" };
+    possessionTermGuard(claimed, direct, player);
+    assert.deepEqual(direct, {
+      "system.possessionSource": "",
+      "system.pick": "E",
+      "system.possessionApproved": false
+    });
+    // A grant whose source is cleared along with a changed term is mission-issued and paid for, not left as neither.
+    const cleared = { "system.caliber": 4, "system.possessionSource": "" };
+    possessionTermGuard(
+      make("g2", { possessionSource: "gcGrant", possessionApproved: true, caliber: 1, gearCategory: "E", pick: "" }),
+      cleared,
+      player
+    );
+    assert.deepEqual(cleared, {
+      "system.caliber": 4,
+      "system.possessionSource": "",
+      "system.possessionApproved": false,
+      "system.pick": "E"
     });
     // The GC's "no" stands: an owner cannot approve it, whatever the world lets owners confirm.
     const refused = make("refused", { possessionSource: "gcGrant", possessionApproved: false });
