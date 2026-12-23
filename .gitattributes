@@ -4,7 +4,7 @@
 *.webp binary
 *.webm binary
 *.ogg binary
-# Written by tools (npm run build, the golden snapshot); the automated reviewer leaves them out of its diff.
+# Written by tools (npm run build, npm run strings, the golden snapshot); the automated reviewer leaves them out of its diff.
 tools/golden/engine.json linguist-generated
 module/data/npc-packages.json linguist-generated
 module/data/gear-year-index.mjs linguist-generated
@@ -15,3 +15,4 @@ module/rules/gc-core-tables.mjs linguist-generated
 module/rules/gc-tables.mjs linguist-generated
 module/rules/npc-tables.mjs linguist-generated
 module/rules/tables.mjs linguist-generated
+lang/text-template.json linguist-generated
