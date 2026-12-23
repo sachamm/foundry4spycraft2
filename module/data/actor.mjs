@@ -814,6 +814,11 @@ export class AgentData extends foundry.abstract.TypeDataModel {
   }
 
   prepareDerivedData() {
+    // A Drained agent's complete career, computed when its GC's sheet first asks whether a level may be gained
+    // (documents/actor/progression.mjs), is good for one preparation. It is emptied here and not left to a new
+    // instance of this model, since a preparation may run again on the same one. Nothing is computed here: that
+    // would cost every client on every preparation.
+    this.ownedCareerMemo = null;
     // The fight this character is in is the same for the whole pass, so it is looked up once (each lookup scans
     // every combat) and only if something below asks.
     let foundCombat;
