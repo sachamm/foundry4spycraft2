@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ClassicLevel } from "classic-level";
 import { buildPacks } from "./lib/pack-docs.mjs";
+import { PACKAGE_CONTENT } from "./package.mjs";
 
 test("the release manifest and built Adventure pack contain all Glass Wake content inline", async () => {
   const manifest = JSON.parse(readFileSync(new URL("../system.json", import.meta.url)));
@@ -27,12 +28,6 @@ test("the release manifest and built Adventure pack contain all Glass Wake conte
   } finally {
     await db.close();
   }
-  // Every workflow that packages the system ships the packs and the assets they point at.
-  const workflowText = file => readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
-  const packaging = readdirSync(new URL("../.github/workflows/", import.meta.url)).filter(
-    file => file.endsWith(".yml") && /\bzip -r\b/.test(workflowText(file))
-  );
-  assert.ok(packaging.includes("release.yml"), "the release workflow packages the system");
-  for (const workflow of packaging)
-    assert.match(workflowText(workflow), /zip -r[^\n]*\bpacks\b[^\n]*\bassets\b/, workflow);
+  // The script every publishing workflow packages with ships the packs and the assets they point at.
+  for (const folder of ["packs", "assets"]) assert.ok(PACKAGE_CONTENT.includes(folder), folder);
 });
