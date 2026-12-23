@@ -6,7 +6,7 @@ import test from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { registeredActions } from "./lib/sheet-actions.mjs";
+import { registeredActions, sheetActions } from "./lib/sheet-actions.mjs";
 import {
   BUILTIN_HELPERS,
   createEnvironment,
@@ -147,23 +147,94 @@ test("every class-ability control runs a sheet action and shows an English strin
   assert.equal(classAbilityControl(undefined), classAbilityControl("unknown"));
 });
 
-test("every action a template names is registered by a sheet or an application", () => {
-  const registered = registeredActions(join(ROOT, "module/sheets"), join(ROOT, "module/apps"));
-  // Actions Foundry's own document sheets provide.
-  const core = new Set(["editImage"]);
-  const templates = readdirSync(join(ROOT, "templates"), { recursive: true }).filter(file => file.endsWith(".hbs"));
-  assert.ok(templates.length > 30);
-  const missing = [];
+const actionsNamedIn = path => [...sourceOf(path).matchAll(/data-action="([A-Za-z]\w*)"/g)].map(([, action]) => action);
+// Actions Foundry's own document sheets provide.
+const FOUNDRY_ACTIONS = new Set(["editImage"]);
+
+/**
+ * The document sheets, loaded as Foundry would load them. `also` lists templates a sheet picks when it draws, and
+ * `neverDrawn` the actions its templates name only in a branch the sheet never takes.
+ */
+async function documentSheets() {
+  // Foundry is not here; the sheet classes only need something to extend.
+  class StubSheet {}
+  globalThis.foundry ??= {
+    applications: {
+      api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: StubSheet },
+      sheets: { ActorSheetV2: StubSheet, ItemSheetV2: StubSheet }
+    }
+  };
+  const { SpycraftAgentSheet, SpycraftNpcSheet } = await import("../module/sheets/actor-sheet.mjs");
+  const { SpycraftItemSheet } = await import("../module/sheets/item-sheet.mjs");
+  const { SpycraftVehicleSheet } = await import("../module/sheets/vehicle-sheet.mjs");
+  return [
+    // parts/hazards.hbs draws the NPC's Drained block from `npcDrained`, which the agent sheet never sets.
+    { name: "agent", sheet: SpycraftAgentSheet, neverDrawn: ["applyNpcDrained", "reviewNpcDrainedHistory"] },
+    // The NPC sheet sets neither `drained` (the agent's block in parts/hazards.hbs) nor a weapon row's `aim`.
+    { name: "NPC", sheet: SpycraftNpcSheet, neverDrawn: ["applyDrained", "reviewDrainedBuild", "takeAim"] },
+    // The details part follows the item type (`_configureRenderParts`).
+    {
+      name: "item",
+      sheet: SpycraftItemSheet,
+      also: paths.filter(path => /templates\/item\/item-[^/]+\.hbs$/.test(path))
+    },
+    { name: "vehicle", sheet: SpycraftVehicleSheet }
+  ];
+}
+
+/** The system templates a sheet draws: its parts, the partials they preload and every partial those call. */
+function drawnTemplates(sheet, also = []) {
+  const queue = [...Object.values(sheet.PARTS).flatMap(part => [part.template, ...(part.templates ?? [])]), ...also],
+    drawn = new Set();
+  while (queue.length) {
+    const path = queue.pop();
+    // Foundry's own templates, such as the tab strip, are not in this repository.
+    if (drawn.has(path) || !paths.includes(path)) continue;
+    drawn.add(path);
+    queue.push(...templateCalls(sourceOf(path)).partials);
+  }
+  return drawn;
+}
+
+// A name another sheet registers does not make a button work on this one: Foundry looks an action up in the options
+// of the sheet that was clicked, and the agent and NPC sheets share partials without sharing a class.
+test("every action a template names is registered by the sheet or the applications that draw it", async () => {
+  const missing = [],
+    stale = [],
+    onSheet = new Set();
   let seen = 0;
-  for (const file of templates)
-    for (const [, action] of readFileSync(join(ROOT, "templates", file), "utf8").matchAll(
-      /data-action="([A-Za-z]\w*)"/g
-    )) {
+  for (const { name, sheet, also, neverDrawn = [] } of await documentSheets()) {
+    const registered = sheetActions(sheet),
+      named = new Set();
+    const drawn = drawnTemplates(sheet, also);
+    assert.ok(drawn.size > 1, `the ${name} sheet draws ${drawn.size} templates`);
+    for (const path of drawn) {
+      onSheet.add(path);
+      for (const action of actionsNamedIn(path)) {
+        seen += 1;
+        named.add(action);
+        if (!registered.has(action) && !FOUNDRY_ACTIONS.has(action) && !neverDrawn.includes(action))
+          missing.push(`${name} sheet, ${path.slice(SYSTEM.length)}: ${action}`);
+      }
+    }
+    for (const action of neverDrawn)
+      if (!named.has(action) || registered.has(action)) stale.push(`${name} sheet: ${action}`);
+  }
+  assert.deepEqual(missing, [], "A button names an action its own sheet does not register.");
+  assert.deepEqual(stale, [], "A listed exception is registered now, or no template names it any more.");
+
+  // The rest belong to the browser, the consoles and the roll dialogs, which the applications register.
+  const registered = registeredActions(join(ROOT, "module/apps"));
+  const others = paths.filter(path => !onSheet.has(path));
+  assert.ok(others.length > 20, `${others.length} application templates found`);
+  for (const path of others)
+    for (const action of actionsNamedIn(path)) {
       seen += 1;
-      if (!registered.has(action) && !core.has(action)) missing.push(`${file}: ${action}`);
+      if (!registered.has(action) && !FOUNDRY_ACTIONS.has(action))
+        missing.push(`${path.slice(SYSTEM.length)}: ${action}`);
     }
   assert.ok(seen > 400, `only ${seen} template actions found`);
-  assert.deepEqual(missing, [], "A button names an action no sheet or application registers.");
+  assert.deepEqual(missing, [], "A button names an action no application registers.");
 });
 
 test("the NPC sheet offers the agent's combat outcomes and registers each of them", () => {
