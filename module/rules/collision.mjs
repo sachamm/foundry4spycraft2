@@ -5,11 +5,13 @@
  * object column, characters the character column. It has armor-piercing equal to MPH / 10 (rounded down), and
  * Large or bigger sources add takedown. A character who loses vitality or wounds to it also takes a quarter as much
  * stress (rounded down). A crashing vehicle takes collision damage at its own Size; each occupant makes a Reflex
- * save, DC half that damage (rounded down), and on a failure takes half of it (rounded down).
+ * save, DC half that damage (rounded down), and on a failure takes half of it (rounded down). The crash rule gives
+ * damage for a failed save only, so a passed save costs nothing.
  *
  * - Demolition Derby (p.192): a vehicle the character operates takes 1 less per die of collision damage (minimum 1).
  * - Bail Out! (p.191): a crash Reflex save that succeeds costs only 1 point per die; a failure costs 1 less per die
- *   (minimum 1 per die).
+ *   (minimum 1 per die). Both are reductions, so neither result may exceed what the occupant would take without the
+ *   feat. As a passed save already costs nothing, the feat only ever lowers the cost of a failed one (#630).
  * The armor-piercing value is then changed by the Table 5.6 figure for the Size of whatever deals the damage, never
  * below 0 (table ruling, 2026-11-28: the table's row is used where its worked example differs).
  */
@@ -62,11 +64,12 @@ export const demolitionDerbyDamage = (driverSystem, faces) =>
  */
 export function crashOccupantPlan(occupantSystem, vehicleDamage, dice) {
   const half = Math.floor(vehicleDamage / 2),
-    bail = occupantSystem?.activeFeatNames?.includes("Bail Out!") === true;
+    bail = occupantSystem?.activeFeatNames?.includes("Bail Out!") === true,
+    plain = { onSuccess: 0, onFailure: half };
   return {
     dc: half,
-    onSuccess: bail ? Math.min(half, dice) : 0,
-    onFailure: bail ? Math.max(dice, half - dice) : half,
+    onSuccess: bail ? Math.min(plain.onSuccess, dice) : plain.onSuccess,
+    onFailure: bail ? Math.min(plain.onFailure, Math.max(dice, half - dice)) : plain.onFailure,
     bailOut: bail
   };
 }
