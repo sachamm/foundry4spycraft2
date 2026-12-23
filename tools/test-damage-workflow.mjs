@@ -469,6 +469,9 @@ test("an offline player's hit resumes flat-footed removal once, while newer cond
         effectiveTotal: 18
       });
       game.user = { id: "player", isGM: false, targets: [] };
+      // The player who plays the attacker posted the card: the GC's client takes its hit on that basis.
+      attack.author = game.user;
+      attacker.testUserPermission = user => user.id === "player";
       game.users = { activeGM: null };
       game.combat = { uuid: "Combat.offline", round: 1, started: true, combatants: [] };
       game.combats = [game.combat];

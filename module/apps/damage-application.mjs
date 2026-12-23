@@ -955,11 +955,12 @@ async function resolveCoverAttack(message, attacker, options = {}) {
   return settleAttackResolution(message, attacker, target, resolution, { coverReviewId: pending.id });
 }
 
-// A hit ends its target's flat-footedness (p.342): the GC's client clears it when the card records that hit.
+// A hit ends its target's flat-footedness (p.342): the GC's client clears it when the card records that hit, for
+// the card's own author or its attacker's player.
 registerRelay("endFlatFooted", {
-  async run({ messageUuid }) {
+  async run({ messageUuid }, user) {
     const message = messageUuid ? await fromUuid(messageUuid) : null;
-    return deliverFlatFootedEnd(message);
+    return deliverFlatFootedEnd(message, { sender: user });
   }
 });
 
