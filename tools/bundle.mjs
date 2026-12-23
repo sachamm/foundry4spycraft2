@@ -6,7 +6,7 @@
  *   npm run bundle            writes dist/spycraft2.mjs, dist/chunks/*, source maps, and dist/styles/spycraft2.bundle.css
  *
  * Development and the tests use the modules and styles as they are; system.json keeps pointing at spycraft2.mjs and
- * the individual stylesheets. The release workflow packages the bundled outputs and leaves module/*.mjs out, so
+ * the individual stylesheets. tools/package.mjs packages the bundled outputs and leaves module/*.mjs out, so
  * clients download and parse a fraction of the code on world load while source maps preserve original stack frames.
  */
 import { build, transform } from "esbuild";

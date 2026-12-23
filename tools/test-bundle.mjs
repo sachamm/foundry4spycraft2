@@ -1,118 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bundle, bundleCss } from "./bundle.mjs";
+import { probeEntry } from "./lib/entry-probe.mjs";
+import { BUNDLED_STYLES, checkPackage, stagePackage } from "./package.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-
-/**
- * Loads an entry file in a fresh process with stand-ins for Foundry's globals, and prints the hooks it registers
- * while loading, in order.
- */
-const PROBE = `
-const calls = [];
-const registeredSheets = [];
-let agentSheetClass = null;
-let initCallback = null;
-const readyCallbacks = [];
-const stand = (name, seed = {}) => {
-  const fn = function () {};
-  Object.assign(fn, seed);
-  return new Proxy(fn, {
-    get: (target, key) => {
-      if (key === "then") return undefined;
-      if (key === "prototype") return target.prototype;
-      if (key === Symbol.toPrimitive) return () => name;
-      if (key === Symbol.iterator) return function* () {};
-      if (key === "registerSheet")
-        return (_a, b, c) => {
-          const cls = typeof b === "function" ? b : c;
-          const sheetName = cls?.name ?? "";
-          registeredSheets.push(sheetName);
-          if (sheetName === "SpycraftAgentSheet") agentSheetClass = cls;
-        };
-      if (Object.hasOwn(target, key)) return target[key];
-      const child = stand(name + "." + String(key));
-      target[key] = child;
-      return child;
-    },
-    set: (target, key, value) => {
-      target[key] = value;
-      return true;
-    },
-    apply: () => stand(name),
-    construct: () => ({})
-  });
-};
-globalThis.Hooks = {
-  on: name => calls.push("on:" + name),
-  once: (name, fn) => {
-    calls.push("once:" + name);
-    if (name === "init") initCallback = fn;
-    if (name === "ready") readyCallbacks.push(fn);
-  },
-  callAll: () => {}
-};
-for (const name of ["foundry", "CONFIG", "CONST", "game", "ui", "Roll", "Actor", "Item", "ChatMessage", "Combat", "Combatant", "ActiveEffect", "document", "window", "Handlebars"])
-  globalThis[name] = stand(name);
-globalThis.CONFIG.statusEffects = [];
-globalThis.CONFIG.specialStatusEffects = {};
-globalThis.CONFIG.TextEditor = { enrichers: [] };
-globalThis.game.user = { id: "gm1", isGM: process.argv[3] === "gm" || process.argv[3] === "gm-relay" };
-globalThis.game.users = { activeGM: { isSelf: false } };
-globalThis.game.settings = { register: () => {}, get: (_ns, key) => (key === "mission" ? { antagonists: [] } : {}) };
-globalThis.game.actors = [];
-globalThis.game.combats = [];
-await import(process.argv[2]);
-if (initCallback) initCallback();
-const mission = globalThis.game.spycraft2?.gc?.mission;
-const sampleActor = { uuid: "Actor.npc1", name: "Guard", isToken: false };
-const syncMissionApi = {
-  placedName: mission?.placedName?.(sampleActor),
-  actorKeysUuid: mission?.actorKeys?.(sampleActor)?.uuid,
-  antagonistRowFor: mission?.antagonistRowFor?.(sampleActor),
-  antagonistRecorded: mission?.antagonistRecorded?.(sampleActor)
-};
-const classNames = {
-  SpycraftActor: globalThis.CONFIG.Actor?.documentClass?.name ?? "",
-  SpycraftItem: globalThis.CONFIG.Item?.documentClass?.name ?? "",
-  SpycraftBrowser: globalThis.game.spycraft2?.SpycraftBrowser?.name ?? ""
-};
-let gmChunkLoaded = false;
-let missionsConsoleName = "";
-let lazyUiLoaded = false;
-if (process.argv[3] === "gm") {
-  for (const fn of readyCallbacks) await fn();
-  missionsConsoleName = globalThis.CONFIG.ui?.gc?.name ?? "";
-  gmChunkLoaded = missionsConsoleName === "MissionsConsole";
-  // Exercise the bundled lazy-ui chunk through a deferred sheet action.
-  const openGlossary = agentSheetClass?.DEFAULT_OPTIONS?.actions?.openGlossary;
-  if (typeof openGlossary === "function") {
-    await openGlossary();
-    lazyUiLoaded = true;
-  }
-}
-let feintRelayError = "";
-if (process.argv[3] === "gm-relay") {
-  globalThis.game.users = { get: id => (id === "p1" ? { id: "p1", isGM: false } : null), activeGM: { isSelf: true } };
-  const query = globalThis.CONFIG.queries["spycraft2.relay"];
-  const res = await query({ action: "settleFeint", data: {}, userId: "p1" }, { user: { id: "p1" } });
-  feintRelayError = String(res?.error ?? "");
-}
-console.log(JSON.stringify({ calls, registeredSheets, syncMissionApi, classNames, gmChunkLoaded, missionsConsoleName, lazyUiLoaded, feintRelayError }));
-process.exit(0);
-`;
-
-function probeEntry(probe, entry, mode = "") {
-  const args = mode ? [probe, pathToFileURL(entry).href, mode] : [probe, pathToFileURL(entry).href];
-  const run = spawnSync(process.execPath, args, { encoding: "utf8" });
-  assert.equal(run.status, 0, run.stderr);
-  return JSON.parse(run.stdout.trim().split("\n").at(-1));
-}
 
 test("the release bundle is minified, code-split cleanly, and starts up as the modules do", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sc2-bundle-"));
@@ -130,13 +27,6 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
       assert.doesNotMatch(file.text, /["']\.{1,2}\/module\//);
     }
     assert.match(code.text, /sourceMappingURL=spycraft2\.mjs\.map/);
-    // The code may still fetch data files from module/ at run time; the release workflow must ship chunks and CSS.
-    const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
-    assert.match(workflow, /npm run bundle/);
-    assert.match(workflow, /find module -type f ! -name '\*\.mjs'/);
-    assert.match(workflow, /dist\/chunks/);
-    assert.match(workflow, /spycraft2\.bundle\.css/);
-    assert.doesNotMatch(workflow, /zip -r[^\n]* module /, "module/ sources are replaced by the bundle");
     const allSources = result.outputFiles
       .filter(file => file.path.endsWith(".map"))
       .flatMap(file => JSON.parse(file.text).sources);
@@ -145,10 +35,8 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
       mkdirSync(dirname(file.path), { recursive: true });
       writeFileSync(file.path, file.contents);
     }
-    const probe = join(dir, "probe.mjs");
-    writeFileSync(probe, PROBE);
-    const fromSource = probeEntry(probe, join(ROOT, "spycraft2.mjs"));
-    const fromBundle = probeEntry(probe, outfile);
+    const fromSource = probeEntry(join(ROOT, "spycraft2.mjs"));
+    const fromBundle = probeEntry(outfile);
     assert.ok(fromSource.calls.includes("once:init") && fromSource.calls.includes("once:ready"));
     // Exact same set of hooks registered, and entry-point hooks from once:init onward keep identical order.
     assert.deepEqual([...fromBundle.calls].sort(), [...fromSource.calls].sort());
@@ -181,14 +69,14 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
       antagonistRecorded: false
     });
     // Exercise both bundled lazy chunks (gm-bootstrap on GM ready + lazy-ui on first deferred sheet action).
-    const fromBundleGM = probeEntry(probe, outfile, "gm");
+    const fromBundleGM = probeEntry(outfile, "gm");
     assert.equal(fromBundleGM.missionsConsoleName, "MissionsConsole");
     assert.equal(fromBundleGM.gmChunkLoaded, true);
     assert.equal(fromBundleGM.lazyUiLoaded, true);
     // Verify deferred relays (e.g. settleFeint) auto-load on first incoming player query before lazy-ui is opened.
-    const fromSourceRelay = probeEntry(probe, join(ROOT, "spycraft2.mjs"), "gm-relay");
+    const fromSourceRelay = probeEntry(join(ROOT, "spycraft2.mjs"), "gm-relay");
     assert.equal(fromSourceRelay.feintRelayError, "The Feint checks are no longer there.");
-    const fromBundleRelay = probeEntry(probe, outfile, "gm-relay");
+    const fromBundleRelay = probeEntry(outfile, "gm-relay");
     assert.equal(fromBundleRelay.feintRelayError, "The Feint checks are no longer there.");
     assert.ok(jsFiles.length <= 12, `expected compact chunk graph, got ${jsFiles.length} JS files`);
 
@@ -197,6 +85,81 @@ test("the release bundle is minified, code-split cleanly, and starts up as the m
     assert.doesNotMatch(css.code, /@import\b/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a staged package holds what its manifest names and its entry imports, and the check names what is missing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-package-"));
+  try {
+    // assets/ is large and packs/ is built separately; the checks below read neither.
+    await stagePackage(dir, { omit: ["assets", "packs"] });
+    const { listed, modules } = await checkPackage(dir, { requirePacks: false });
+    assert.deepEqual(listed, ["spycraft2.mjs", BUNDLED_STYLES, "lang/en.json"]);
+    const lazyChunks = ["gm-bootstrap", "lazy-ui"].map(name =>
+      modules.find(file => file.startsWith(`chunks/${name}-`))
+    );
+    assert.ok(lazyChunks.every(Boolean), `expected both lazy chunks among ${JSON.stringify(modules)}`);
+    const shipped = readdirSync(dir, { recursive: true }).map(file => file.replaceAll("\\", "/"));
+    // The bundle replaces module/*.mjs; the data files the code fetches at run time still ship.
+    assert.deepEqual(
+      shipped.filter(file => file.startsWith("module/") && file.endsWith(".mjs")),
+      []
+    );
+    assert.ok(shipped.includes("module/data/npc-packages.json"));
+    assert.ok(!shipped.includes("lang/text-template.json"), "the translator template is not part of a package");
+
+    const failsWithout = async (rel, expected) => {
+      renameSync(join(dir, rel), join(dir, "set-aside"));
+      try {
+        await assert.rejects(
+          checkPackage(dir, { requirePacks: false }),
+          error => error.message.includes(expected),
+          `expected the check to report "${expected}" without ${rel}`
+        );
+      } finally {
+        renameSync(join(dir, "set-aside"), join(dir, rel));
+      }
+    };
+    // What the Test build workflow shipped before it used the shared script: the entry without its chunks.
+    await failsWithout("chunks", 'Could not resolve "./chunks/chunk-');
+    // A lazy chunk is named by whichever file imports it, the entry or another chunk.
+    for (const chunk of lazyChunks) await failsWithout(chunk, `/${basename(chunk)}"`);
+    await failsWithout(BUNDLED_STYLES, `system.json names ${BUNDLED_STYLES}, which is not in the package.`);
+    await failsWithout("lang/en.json", "system.json names lang/en.json, which is not in the package.");
+    await assert.rejects(checkPackage(dir), /system\.json names the pack packs\/classes, which is missing or empty/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the package check accepts only imports a browser resolves, from inside the package", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-package-"));
+  try {
+    const pkg = join(dir, "package");
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, "system.json"), JSON.stringify({ esmodules: ["main.mjs"] }));
+    writeFileSync(join(pkg, "main.mjs"), 'import "./dep";\nimport "../outside.mjs";\n');
+    writeFileSync(join(pkg, "dep.js"), "export {};\n");
+    writeFileSync(join(dir, "outside.mjs"), "export {};\n");
+    await assert.rejects(checkPackage(pkg), error => {
+      assert.match(error.message, /main\.mjs imports "\.\/dep", which a browser does not resolve to dep\.js/);
+      assert.match(error.message, /\.\.\/outside\.mjs is imported from outside the package/);
+      return true;
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every workflow that publishes the system packages it with tools/package.mjs", () => {
+  const folder = join(ROOT, ".github/workflows");
+  const text = file => readFileSync(join(folder, file), "utf8");
+  const publishing = readdirSync(folder).filter(file => /\bgh release upload\b/.test(text(file)));
+  for (const expected of ["release.yml", "test-build.yml"]) assert.ok(publishing.includes(expected), expected);
+  for (const file of publishing) {
+    assert.match(text(file), /^\s*run: node tools\/package\.mjs \S+ \S+$/m, file);
+    // The script owns the archive and checks it; an archive a workflow builds for itself would go unchecked.
+    assert.doesNotMatch(text(file), /\bzip -/, file);
   }
 });
 
