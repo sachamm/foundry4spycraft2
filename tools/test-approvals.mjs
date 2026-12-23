@@ -42,12 +42,20 @@ test("delegation is on for new worlds, stays off in worlds from earlier versions
   assert.equal(canApprove(item(pc()), gc), true);
   for (const field of ITEM_APPROVALS)
     assert.throws(() => approvalUpdate(item(pc()), { [`system.${field}`]: true }, owner), /Only the GC/);
+  // An owner may give up their own Possession approval (a changed item is revoked this way); nobody else may.
+  assert.doesNotThrow(() =>
+    approvalUpdate(
+      { ...item(pc()), system: { possessionApproved: true } },
+      { "system.-=possessionApproved": null },
+      owner
+    )
+  );
   assert.throws(
     () =>
       approvalUpdate(
         { ...item(pc()), system: { possessionApproved: true } },
         { "system.-=possessionApproved": null },
-        owner
+        outsider
       ),
     /Only the GC/
   );
