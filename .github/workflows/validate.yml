@@ -53,6 +53,10 @@ jobs:
           fi
       - run: npm test
       - run: npm run test:packs
+      # Budgets in tools/bench/ci-budgets.json are recorded on this Node major in fake mode; FOUNDRY_APP_PATH stays
+      # unset so the gate runs without a Foundry install, as the budgets require.
+      - name: Benchmark gate (Node)
+        run: npm run bench:ci:node
       - name: The release archive packages and loads
         # What release.yml and test-build.yml publish, built and checked the same way; nothing is published here.
         run: node tools/package.mjs "$RUNNER_TEMP/package" spycraft2.zip
@@ -93,6 +97,10 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:layout
+      # Advisory for now: its checksums follow the sheets' controls, which many open PRs change.
+      - name: Benchmark gate (browser, advisory)
+        continue-on-error: true
+        run: npm run bench:ci:browser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

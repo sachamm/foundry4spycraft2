@@ -255,19 +255,19 @@ Track A, B1, B2, and `bench:gpu` all emit one JSON format via `tools/bench/lib/s
 Percentile reporting follows one rule across all tracks: `p95` is emitted only when total measured samples `N ≥ 100`, and `p99` only when `N ≥ 300`. Smaller sample sets (B1 `N = 15`, B2 `N = 3–5`) report `median`, `iqr`, `madPct`, and `max`.
 
 ### 5.2 CI vs. Local Execution Matrix
-CI commands align with `.github/workflows/validate.yml`'s two existing jobs (`validate` has Node only; `layout` installs Chromium) and never hard-gate PRs on noisy shared-runner wall-clock timing:
+CI commands run in `.github/workflows/validate.yml`'s two jobs (`validate` has Node only; `layout` installs Chromium) and never hard-gate PRs on noisy shared-runner wall-clock timing:
 
-| Tier | Planned Command | Where | Gate Type | What It Checks |
+| Tier | Command | Where | Gate Type | What It Checks |
 | --- | --- | --- | --- | --- |
-| **CI Node Gate** | `npm run bench:ci:node` | PR CI (`validate` job) | **Hard gate** | Track A `cascades` (`min` + `max`), `engine` fixed-point passes, `enrichHTML` counts, and `KB/op` ceilings (+10% headroom in `tools/bench/ci-budgets.json`, auto-downgraded to advisory if runner `nodeMajor` differs). |
-| **CI Browser Gate** | `npm run bench:ci:browser` | PR CI (`layout` job) | **Hard gate** | Track B1 1-iteration Chrome Trace FSL count (strictly sliced by `sc2:start`/`sc2:end` and filtered to `module/`) and DOM `Nodes` (+10% headroom). |
+| **CI Node Gate** | `npm run bench:ci:node` | PR CI (`validate` job) | **Hard gate** | Track A `cascades` (`min` + `max`), `engine` fixed-point passes, `enrichHTML` counts, and `KB/op` ceilings (+10% headroom in `tools/bench/ci-budgets.json`, recorded on CI's Node major, Node 22; auto-downgraded to advisory if runner `nodeMajor` differs, as on a newer local Node). |
+| **CI Browser Gate** | `npm run bench:ci:browser` | PR CI (`layout` job) | Advisory (the step may fail without failing the job) | Track B1 1-iteration Chrome Trace FSL count (strictly sliced by `sc2:start`/`sc2:end` and filtered to `module/`) and DOM `Nodes` (+10% headroom). |
 | **Fast Local Check** | `npm run bench:quick` | Local dev (~15 s) | Advisory | `R = 1` Track A stress timings, allocations, and cascade counts. |
 | **Full Local Node** | `npm run bench` | Local dev (~60–90 s) | Advisory + JSON | `R = 5` forks, full warmup, allocations, GC pressure, `--breakdown`, `--profile`. |
 | **Interleaved A/B** | `npm run bench:compare -- --ref=main` | Local perf PRs | **Statistical gate** | Same-machine interleaved `A/B` forks with fork-clustered bootstrap 99% CI + 5% / `3 × 1.4826 × MAD%` practical floor. |
 | **Live Foundry E2E** | `npm run bench:foundry` | Local dev / pre-release | Advisory + budgets | Mode B2 scenarios (dev vs. bundle, 0 ms vs. 80 ms HTTP RTT, Socket.IO & `enrichHTML` budgets, optional `--trace`). |
 | **Real-GPU Canvas/Idle** | `npm run bench:gpu` | Local GPU machine | Advisory | Hardware-GPU token drag + idle/tooltip delta vs. empty canvas baseline. |
 
-Intentional budget updates (e.g., adding a new sheet section) go through `npm run bench:ci:update` and are reviewed in the PR diff of `tools/bench/ci-budgets.json`.
+Intentional budget updates (e.g., adding a new sheet section) go through `npm run bench:ci:update` (run it on Node 22, so the KB/op ceilings stay hard in CI) or `npm run bench:ci:browser:update`, and are reviewed in the PR diff of `tools/bench/ci-budgets.json`. Fix a regression before updating a budget over it.
 
 ### 5.3 Repo Hygiene & Implementation Slices
 - **Linting & gitignore:** All files under `tools/bench/` and `tools/bench-browser/` must satisfy `eslint . --max-warnings 0`, `prettier --check "**/*.{mjs,css}"`, and `node --check`. Generated directories (`.bench-foundry-data/`, `.bench-results/`) belong in `.gitignore` (and `eslint.config.mjs` `ignores` if needed).
