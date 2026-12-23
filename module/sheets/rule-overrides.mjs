@@ -108,6 +108,34 @@ export function playEditOverride(actor, fieldPath, value, { miscLabels = {} } = 
   return { category: field.category, label: field.label, reason: field.reason, before, after: Number(value) };
 }
 
+/**
+ * Ask about a Play edit that breaks a rule, judged against the agent as it stands when answered.
+ * The dialog can stay open through other saves (damage, healing), so the edit is checked again
+ * afterwards and asked again if its starting value moved.
+ * Resolves `{ proceed, item }`: `item` is null when nothing needed asking.
+ */
+export async function confirmPlayEdit(actor, fieldPath, value, { confirm, miscLabels = {} } = {}) {
+  let item = playEditOverride(actor, fieldPath, value, { miscLabels });
+  while (item) {
+    const { decision } = await confirm({ actor, items: [item], mode: "discrete" });
+    if (decision !== "proceed") return { proceed: false, item: null };
+    const now = playEditOverride(actor, fieldPath, value, { miscLabels });
+    if (!now || sameValue(now.before, item.before)) return { proceed: true, item: now };
+    item = now;
+  }
+  return { proceed: true, item: null };
+}
+
+/** A save holding only the one edited field, so a form read before a prompt cannot undo later changes. */
+export function onlyEditedField(fieldPath, value) {
+  const data = {};
+  const keys = fieldPath.split(".");
+  let node = data;
+  for (const key of keys.slice(0, -1)) node = node[key] = {};
+  node[keys.at(-1)] = value;
+  return data;
+}
+
 /** Add the log record for a confirmed Play edit to the save that writes it. */
 export function logConfirmedEdit(actor, submitData, item, { user = globalThis.game?.user } = {}) {
   if (!isExceptionLoggingEnabled(item.category)) return false;
@@ -169,9 +197,13 @@ export async function reviewPendingOverrides(actor, { confirm, user = globalThis
   let decision = "none";
   let rows;
   for (;;) {
-    await clearSettledOverrides(actor);
+    // Records of fields that are within the rules are kept until the review ends: Back to Edit
+    // may yet push the build over budget, and then every changed attribute is reviewed.
     const shown = pendingOverrides(actor);
-    if (!shown.length) return decision;
+    if (!shown.length) {
+      await clearSettledOverrides(actor);
+      return decision;
+    }
     ({ decision } = await confirm({ actor, items: shown.map(reviewItem), mode: "editBatch" }));
     if (decision !== "proceed" && decision !== "revert") return "back";
     // The dialog can stay open through other saves. Act only on what was shown: if a record
@@ -181,11 +213,15 @@ export async function reviewPendingOverrides(actor, { confirm, user = globalThis
     rows = shown.filter(row => fresh.has(row.keyId));
     break;
   }
-  if (!rows.length) return decision;
+  if (!rows.length) {
+    await clearSettledOverrides(actor);
+    return decision;
+  }
   if (decision === "proceed") {
     await actor.update(
       buildExceptionCommitPatch(actor, rows.map(reviewItem), { user, clearBaselineKeys: rows.map(row => row.keyId) })
     );
+    await clearSettledOverrides(actor);
     return "proceed";
   }
   const restore = Object.fromEntries(rows.map(row => [row.fieldPath, row.baselineValue]));
@@ -194,6 +230,7 @@ export async function reviewPendingOverrides(actor, { confirm, user = globalThis
     for (const row of rows)
       Object.assign(restore, Object.fromEntries([deletionEntry(`${BASELINE_PATH}.${row.keyId}`)]));
     await actor.update(restore);
+    await clearSettledOverrides(actor);
   } else {
     await actor.update(restore, { spycraft2: { editBatch: true, revertToStandard: true } });
     await clearSettledOverrides(actor);

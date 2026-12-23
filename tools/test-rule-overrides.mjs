@@ -11,7 +11,9 @@ import { Refusal } from "../module/error-notices.mjs";
 import { isFieldRuleValid, isTrackedFieldRuleValid, trackedExceptionField } from "../module/rules/exception-fields.mjs";
 import {
   clearSettledOverrides,
+  confirmPlayEdit,
   logConfirmedEdit,
+  onlyEditedField,
   pendingOverrides,
   playEditOverride,
   reviewPendingOverrides,
@@ -422,6 +424,56 @@ test("in Play, only a pool typed above its maximum asks first, and the confirmed
   assert.deepEqual(Object.keys(muted), ["system"]);
 });
 
+test("Back to Edit keeps the records of in-budget attributes, so a later overspend reviews them all", async () => {
+  useWorld(PLAYER);
+  const actor = makeAgent();
+  actor.system.abilities.con = { base: 8, misc: 0 };
+  await editSave(actor, { system: { abilities: { str: { base: 18 }, dex: { base: 18 } }, xp: 500 } });
+  assert.equal(await reviewPendingOverrides(actor, { confirm: async () => ({ decision: "back" }) }), "back");
+  assert.equal(Object.keys(baselines(actor)).length, 3);
+  await editSave(actor, { system: { abilities: { con: { base: 16 } } } });
+  let labels = [];
+  const outcome = await reviewPendingOverrides(actor, {
+    confirm: async ({ items }) => {
+      labels = items.map(item => item.label);
+      return { decision: "revert" };
+    }
+  });
+  assert.equal(outcome, "revert");
+  assert.equal(labels.length, 4);
+  for (const key of ["str", "dex", "con"]) assert.equal(actor.system.abilities[key].base, 8);
+  assert.deepEqual(baselines(actor), {});
+  assert.deepEqual(logRows(actor), []);
+});
+
+test("a Play prompt answered after the pool moved asks again with the new starting value", async () => {
+  useWorld(PLAYER);
+  const actor = makeAgent();
+  const path = "system.vitality.value";
+  const start = actor.system.vitality.value;
+  const over = actor.system.vitality.max + 3;
+  const seen = [];
+  const answer = await confirmPlayEdit(actor, path, over, {
+    confirm: async ({ items, mode }) => {
+      assert.equal(mode, "discrete");
+      seen.push(items[0].before);
+      if (seen.length === 1) await actor.update({ [path]: start - 4 });
+      return { decision: "proceed" };
+    }
+  });
+  assert.deepEqual(seen, [start, start - 4]);
+  assert.equal(answer.proceed, true);
+  assert.equal(answer.item.before, start - 4);
+  assert.equal(answer.item.after, over);
+  const cancelled = await confirmPlayEdit(actor, path, over, { confirm: async () => ({ decision: "cancel" }) });
+  assert.deepEqual(cancelled, { proceed: false, item: null });
+  let asked = 0;
+  const legal = await confirmPlayEdit(actor, path, actor.system.vitality.max, { confirm: async () => (asked += 1) });
+  assert.deepEqual(legal, { proceed: true, item: null });
+  assert.equal(asked, 0);
+  assert.deepEqual(onlyEditedField(path, over), { system: { vitality: { value: over } } });
+});
+
 test("the sheet wires the review to Done, to the chip and to Edit saves", () => {
   const sheet = readFileSync(new URL("../module/sheets/actor-sheet.mjs", import.meta.url), "utf8");
   const track = readFileSync(new URL("../templates/actor/agent-track.hbs", import.meta.url), "utf8");
@@ -433,7 +485,8 @@ test("the sheet wires the review to Done, to the chip and to Edit saves", () => 
     sheet,
     /trackEditSave\(this\.actor, submitData, \{ miscLabels \}\);\s+options = \{ \.\.\.options, spycraft2: \{ \.\.\.options\?\.spycraft2, editBatch: true \} \};/
   );
-  assert.match(sheet, /confirmRuleExceptions\(\{ actor: this\.actor, items: \[item\], mode: "discrete" \}\)/);
+  assert.match(sheet, /confirmPlayEdit\(this\.actor, edited, value, \{\s*confirm: confirmRuleExceptions,/);
+  assert.match(sheet, /submitData = onlyEditedField\(edited, value\);/);
   assert.equal(track.match(/data-action="reviewOverrides"/g)?.length, 2);
   assert.match(track, /\{\{#unless editMode\}\}\{\{#unless pendingOverrideCount\}\} hidden/);
 });

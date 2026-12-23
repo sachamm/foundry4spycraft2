@@ -17,7 +17,9 @@ import { canApprove, approvalHistory } from "../approvals.mjs";
 import { actorExceptionLog, deltaScopedFlags } from "../exceptions.mjs";
 import { applyStartingPlan, loadStartingPlans, startingPlanConfirmHtml } from "../rules/starting-plans.mjs";
 import {
+  confirmPlayEdit,
   logConfirmedEdit,
+  onlyEditedField,
   pendingOverrides,
   playEditOverride,
   reviewPendingOverrides,
@@ -3232,15 +3234,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       options = { ...options, spycraft2: { ...options?.spycraft2, editBatch: true } };
     } else if (edited) {
       // In Play a pool typed past its maximum is asked about before anything is written (§9.1).
-      const item = playEditOverride(this.actor, edited, submittedValue(submitData, edited), { miscLabels });
-      if (item) {
+      const value = submittedValue(submitData, edited);
+      if (playEditOverride(this.actor, edited, value, { miscLabels })) {
         const { confirmRuleExceptions } = await loadSheetActions();
-        const { decision } = await confirmRuleExceptions({ actor: this.actor, items: [item], mode: "discrete" });
-        if (decision !== "proceed") {
+        const { proceed, item } = await confirmPlayEdit(this.actor, edited, value, {
+          confirm: confirmRuleExceptions,
+          miscLabels
+        });
+        if (!proceed) {
           await this.render();
           return null;
         }
-        logConfirmedEdit(this.actor, submitData, item);
+        // The form was read before the prompt: save only the edited pool, not its other fields.
+        submitData = onlyEditedField(edited, value);
+        itemUpdates.length = 0;
+        if (item) logConfirmedEdit(this.actor, submitData, item);
       }
     }
     const save = async () => {
