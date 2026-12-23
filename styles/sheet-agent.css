@@ -245,8 +245,8 @@
   text-decoration: underline;
   color: var(--sc2-action);
 }
-/* The DR note's short form belongs to the compact rail. */
-.spycraft2.sheet.agent .rail-defense-note .note-short {
+/* The short forms of the DR note and the level chip belong to the compact rail. */
+.spycraft2.sheet.agent .sheet-rail .note-short {
   display: none;
 }
 .spycraft2.sheet.agent .res-actions .rail-more-cue {
@@ -659,6 +659,7 @@
   }
   /* Edit shows its short label; the button's name stays "Edit character". */
   .spycraft2.sheet.agent.play-mode .rail-id .mode-toggle[data-short] {
+    height: var(--sc2-control-compact);
     min-height: var(--sc2-control-compact);
     padding-block: 0;
     font-size: 0;
@@ -681,6 +682,47 @@
   .spycraft2.sheet.agent.play-mode .rail-block.action-dice {
     gap: var(--sc2-space-1);
   }
+  /* More stands at the end of the dice count's line, so Boost Defense can show its cost without a third line in
+     the foot. What More holds still opens under Boost Defense, across the rail. */
+  .spycraft2.sheet.agent.play-mode .action-dice .dice-line {
+    flex-wrap: wrap;
+    padding-right: 60px;
+  }
+  .spycraft2.sheet.agent.play-mode .action-dice .res-actions {
+    position: relative;
+  }
+  .spycraft2.sheet.agent.play-mode .res-actions .rail-more {
+    flex: 1 1 100%;
+  }
+  .spycraft2.sheet.agent.play-mode .res-actions .rail-more > summary {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--sc2-space-1));
+    display: flex;
+    align-items: center;
+    gap: var(--sc2-space-1);
+    min-height: var(--sc2-control-compact);
+  }
+  /* A flex summary loses its own marker; this one says the same thing. */
+  .spycraft2.sheet.agent.play-mode .res-actions .rail-more > summary::before {
+    content: "\25B8";
+  }
+  .spycraft2.sheet.agent.play-mode .res-actions .rail-more[open] > summary::before {
+    content: "\25BE";
+  }
+  /* Boost Defense keeps its name and its round-start cost on one line. */
+  .spycraft2.sheet.agent.play-mode .res-actions > button[data-sc2-cost] {
+    padding-inline: var(--sc2-space-2);
+    white-space: nowrap;
+  }
+  /* The separate die keeps its name and its cost on one line across the rail. */
+  .spycraft2.sheet.agent.play-mode .res-actions .rail-more > button[data-sc2-cost] {
+    flex: 1 1 100%;
+    padding-inline: var(--sc2-space-2);
+  }
+  .spycraft2.sheet.agent.play-mode .res-actions .rail-more > button[data-sc2-cost]::after {
+    white-space: nowrap;
+  }
   .spycraft2.sheet.agent.play-mode .action-dice .rail-open-roll[data-short] {
     font-size: 0;
   }
@@ -689,14 +731,14 @@
     font-size: var(--sc2-text-s);
     text-decoration: underline;
   }
-  .spycraft2.sheet.agent.play-mode .rail-defense-note {
+  .spycraft2.sheet.agent.play-mode .sheet-rail :is(.rail-defense-note, .summary .level) {
     position: relative;
   }
-  .spycraft2.sheet.agent.play-mode .rail-defense-note .note-short {
+  .spycraft2.sheet.agent.play-mode .sheet-rail .note-short {
     display: inline;
   }
   /* Read out in full; drawn in its short form. */
-  .spycraft2.sheet.agent.play-mode .rail-defense-note .note-full {
+  .spycraft2.sheet.agent.play-mode .sheet-rail .note-full {
     position: absolute;
     width: 1px;
     height: 1px;

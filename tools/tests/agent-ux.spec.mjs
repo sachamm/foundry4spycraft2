@@ -413,7 +413,9 @@ for (const theme of ["light", "dark"])
           short: "DR 1 melee, 1 unarmed, 1 hurled, 2 ranged, 2 other"
         },
         flatFootedDefense: 10,
-        defenseBoost: { available: true },
+        // In a fight on the map: the token finder over the portrait, and Boost Defense with its round-start cost.
+        hasSceneToken: true,
+        defenseBoost: { available: true, roundStart: true },
         saves: ["fort", "ref", "will"].map(key => ({
           key,
           label: { fort: "Fortitude", ref: "Reflex", will: "Will" }[key],
@@ -450,7 +452,11 @@ for (const theme of ["light", "dark"])
           sideways: el.scrollWidth - el.clientWidth,
           foot: el.querySelector(".rail-block.action-dice").getBoundingClientRect().bottom,
           end: el.getBoundingClientRect().bottom,
-          sameRow: top('[data-action="boostDefense"]') - top(".rail-more > summary"),
+          sameRow: top(".dice-line") - top(".rail-more > summary"),
+          footHeight: el.querySelector(".rail-block.action-dice").getBoundingClientRect().height,
+          moreClear:
+            el.querySelector(".rail-more > summary").getBoundingClientRect().left -
+            el.querySelector(".dice-line > :last-child").getBoundingClientRect().right,
           headRow: Math.abs(top(".dice-head .sc2-caption") - top('[data-action="jumpToOpenRoll"]'))
         };
       });
@@ -459,8 +465,11 @@ for (const theme of ["light", "dark"])
       expect(fit.upper[0]).toBeLessThanOrEqual(fit.upper[1]);
       expect(fit.sideways).toBeLessThanOrEqual(0);
       expect(fit.foot).toBeLessThanOrEqual(fit.end);
-      // The link sits in the action dice heading and More stays beside Boost Defense: the foot grows by no line.
+      // The link sits in the action dice heading and More ends the dice count's line, clear of the count: the foot
+      // stays three lines tall with Boost Defense showing its cost.
       expect(Math.abs(fit.sameRow)).toBeLessThan(12);
+      expect(fit.moreClear).toBeGreaterThanOrEqual(0);
+      expect(fit.footHeight).toBeLessThanOrEqual(112);
       expect(fit.headRow).toBeLessThan(12);
       // The short labels are drawn; the controls keep their full names, and nothing interactive is under 28px.
       const edit = page.getByRole("button", { name: "Edit character", exact: true }),
@@ -472,7 +481,30 @@ for (const theme of ["light", "dark"])
       expect(await edit.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"Edit"');
       expect(await jump.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"Open roll"');
       await expect(sidebar.locator(".rail-defense-note .note-short")).toBeVisible();
+      // The level chip reads "Level 1", which leaves room for the XP beside it; its full name is still read out.
+      await expect(sidebar.locator(".summary .level .note-short")).toHaveText("Level 1");
+      await expect(sidebar.locator(".summary .level .note-full")).toHaveText("Career Level 1");
       await expect(sidebar.locator(".setup-chip")).toBeVisible();
+      // More opens by keyboard under Boost Defense, across the rail, and stays inside the sheet.
+      const more = sidebar.locator(".rail-more > summary");
+      expect((await more.boundingBox()).height).toBeGreaterThanOrEqual(28);
+      await more.focus();
+      await page.keyboard.press("Enter");
+      const separate = page.getByRole("button", { name: /Roll a separate die|Spend/ });
+      await expect(separate).toBeVisible();
+      const opened = await sidebar.evaluate(el => ({
+        under:
+          el.querySelector('[data-action="spendActionDie"]').getBoundingClientRect().top -
+          el.querySelector('[data-action="boostDefense"]').getBoundingClientRect().bottom,
+        foot: el.querySelector(".rail-block.action-dice").getBoundingClientRect().bottom,
+        end: el.getBoundingClientRect().bottom,
+        sideways: el.scrollWidth - el.clientWidth
+      }));
+      expect(opened.under).toBeGreaterThanOrEqual(0);
+      expect(opened.foot).toBeLessThanOrEqual(opened.end);
+      expect(opened.sideways).toBeLessThanOrEqual(0);
+      if (process.env.SC2_SHOT) await page.screenshot({ path: `${process.env.SC2_SHOT}-${cue}-${theme}-more.png` });
+      await page.keyboard.press("Enter");
       await expect(sidebar.locator(".setup-chip-warnings")).toBeHidden();
       // At the wide rail everything is written out, and the link still shares the heading's line.
       await page.locator(".application").evaluate(el => (el.style.width = "860px"));
@@ -481,6 +513,7 @@ for (const theme of ["light", "dark"])
       await expect(sidebar.locator(".setup-chip-warnings")).toBeVisible();
       await expect(sidebar.locator(".rail-defense-note .note-full")).toBeVisible();
       await expect(sidebar.locator(".rail-defense-note .note-short")).toBeHidden();
+      await expect(sidebar.locator(".summary .level .note-short")).toBeHidden();
       const headRow = await sidebar.evaluate(el => {
         const top = name => Math.round(el.querySelector(name).getBoundingClientRect().top);
         return Math.abs(top(".dice-head .sc2-caption") - top('[data-action="jumpToOpenRoll"]'));

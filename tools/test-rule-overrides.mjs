@@ -474,13 +474,10 @@ test("a Play prompt answered after the pool moved asks again with the new starti
   assert.deepEqual(onlyEditedField(path, over), { system: { vitality: { value: over } } });
 });
 
-test("the sheet wires the review to Done, to the chip and to Edit saves", () => {
+// Done and the chip are run against the sheet's own actions in tools/test-sheets.mjs; the submit path is read here.
+test("the sheet wires the review to Edit saves and Play edits, and the chip to its action", () => {
   const sheet = readFileSync(new URL("../module/sheets/actor-sheet.mjs", import.meta.url), "utf8");
   const track = readFileSync(new URL("../templates/actor/agent-track.hbs", import.meta.url), "utf8");
-  assert.match(
-    sheet,
-    /if \(this\._editMode && \(await this\.reviewRuleOverrides\(\)\) === "back"\) return this\.render\(\);/
-  );
   assert.match(
     sheet,
     /trackEditSave\(this\.actor, submitData, \{ miscLabels \}\);\s+options = \{ \.\.\.options, spycraft2: \{ \.\.\.options\?\.spycraft2, editBatch: true \} \};/

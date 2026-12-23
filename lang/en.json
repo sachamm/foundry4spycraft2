@@ -61,6 +61,7 @@
    "DoneHint": "Finish editing and return to the play view.",
    "EditHint": "Open the build fields and the creation steps.",
    "EditShort": "Edit",
+   "LevelShort": "Level",
    "JumpToOpenRoll": "Jump to last open roll",
    "JumpToOpenRollShort": "Open roll",
    "JumpToOpenRollHint": "Shows the roll's card in Chat, where its action-die button is.",

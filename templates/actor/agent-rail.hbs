@@ -15,7 +15,7 @@
       class="agent-name">{{actor.name}}</strong>{{#if system.codename}}<span
       class="sc2-stamp agent-codename">{{system.codename}}</span>{{/if}}{{/if}}
     <div class="summary">
-      <span class="level sc2-chip"><b>{{localize "SPYCRAFT.CareerLevel"}} {{system.level}}</b></span>
+      <span class="level sc2-chip"><b><span class="note-full">{{localize "SPYCRAFT.CareerLevel"}} {{system.level}}</span><span class="note-short" aria-hidden="true">{{localize "SPYCRAFT.Rail.LevelShort"}} {{system.level}}</span></b></span>
       {{#if @root.editMode}}<label class="edit-only">{{localize "SPYCRAFT.XP"}} <input type="number" name="system.xp" value="{{system.xp}}" class="w-xp" />{{#if xpNext}}<span class="muted"> / {{xpNext}}</span>{{/if}}</label>{{/if}}
       <span class="play-only sc2-chip xp-chip">{{localize "SPYCRAFT.XP"}} {{system.xp}}{{#if xpNext}} / {{xpNext}}{{/if}}</span>
       {{#if levelUpReady}}{{#if editable}}<button type="button" class="sc2-primary-action level-up" data-action="addLevel">{{localize "SPYCRAFT.Rail.LevelUp"}}</button>{{/if}}{{/if}}
