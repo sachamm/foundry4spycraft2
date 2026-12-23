@@ -109,6 +109,7 @@ import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
+import { renderAfterCover } from "../rolls/damage-results.mjs";
 import {
   acquireDamageHit,
   validateDamageHit,
@@ -3438,26 +3439,8 @@ export function installCoverLabelRefresh() {
       }
     }
   });
-  // Once the cover review has settled what gets through, the card's headline says it beside the rolled total, so
-  // the number the eye lands on is the one applied.
-  Hooks.on("renderChatMessageHTML", (message, html) => {
-    if (message.flags?.spycraft2?.checkKind !== "damage") return;
-    const outcome = coverOutcomeOf(message),
-      total = html?.querySelector?.(".dice-total");
-    if (!outcome?.settled || !total || total.querySelector(".sc2-after-cover")) return;
-    const check = message.flags.spycraft2,
-      rolled = Math.max(
-        0,
-        Math.trunc(
-          Number(Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total) || 0
-        )
-      );
-    if (outcome.amount === rolled) return;
-    const note = document.createElement("span");
-    note.className = "sc2-after-cover";
-    note.textContent = loc` → ${outcome.amount} after cover`;
-    total.append(note);
-  });
+  // What the cover review let through, beside the rolled total (module/rolls/damage-results.mjs).
+  Hooks.on("renderChatMessageHTML", (message, html) => renderAfterCover(message, html, coverOutcomeOf));
   Hooks.on("canvasReady", () => {
     for (const message of [...(game.messages ?? [])].slice(-30)) {
       const check = message.flags?.spycraft2;
