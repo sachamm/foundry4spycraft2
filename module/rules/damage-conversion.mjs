@@ -82,7 +82,7 @@ export function damageConversionPlan(system, weapon, sourceWeapon, { convert = f
   if (!kinds)
     return {
       blocked: true,
-      reason: loc`This weapon's damage type decides whether it is lethal or subdual, so it cannot be converted. Attack without the conversion.`
+      reason: loc`This weapon's damage type fixes its kind of damage, so it cannot be converted. Attack without the conversion.`
     };
   const names = system.activeFeatNames ?? [],
     waivedBy = names.includes("Bludgeon") ? "Bludgeon" : readiedClubWaiver(system, sourceWeapon);

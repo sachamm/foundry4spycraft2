@@ -13877,7 +13877,7 @@
    "ThisWeaponAndDeclaredCircumstancesHave_0d6m0y9": "This weapon and declared circumstances have no earned sneak attack dice.",
    "ThisWeaponHasNoAmmunitionCode_1wta1k7": "This weapon has no ammunition code to count shots from.",
    "ThisWeaponNeedsASupportedAmmunition_1dqa8w1": "This weapon needs a supported ammunition category and projectile caliber/model before calculating Table 4.62 stockpiles.",
-   "ThisWeaponSDamageTypeDecides_1nhfycw": "This weapon's damage type decides whether it is lethal or subdual, so it cannot be converted. Attack without the conversion.",
+   "ThisWeaponSDamageTypeFixes_09iqxst": "This weapon's damage type fixes its kind of damage, so it cannot be converted. Attack without the conversion.",
    "ThisWeaponWasDestroyedAndCannot_0z6w87t": "This weapon was destroyed and cannot be used.",
    "ThisWoundEventWasAlreadyLogged_1tfl3lz": "This wound event was already logged; no new wound loss or dice were applied.",
    "ThoseCommonItemsAreAlreadyOn_1gog5ww": "Those Common Items are already on the sheet.",

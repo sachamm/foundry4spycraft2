@@ -1043,12 +1043,13 @@ export const ActorAttackRolls = Base =>
           damageProfile(damage?.damageText ?? item.system.damage, damage?.effectiveQualities),
           declaredConversion
         );
-      // A roll that did not ask about conversion counts the declared one towards the sneak attack limit.
-      if (convertedProfile.convertedFrom && options.damageConversion === undefined)
+      // The conversion paid for at the attack binds the damage, and it counts towards the sneak attack limit
+      // whatever the damage dialog or the caller says.
+      if (convertedProfile.convertedFrom)
         options = {
           ...options,
           damageConversion: conversionChoice(declaredConversion),
-          damageType: options.damageType ?? convertedProfile.kind
+          damageType: convertedProfile.kind
         };
       const finesseDamage = {
         meleeArmorPiercing: damage?.meleeArmorPiercing?.evidence,

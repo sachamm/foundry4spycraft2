@@ -224,6 +224,28 @@ test("sneak attack dice follow the conversion declared at the attack when the da
   assert.equal(card.flags.spycraft2.sneakAttack.damageConversion, "lethalToSubdual");
   assert.equal(card.flags.spycraft2.sneakAttack.damageType, "subdual");
   assert.equal(card.flags.spycraft2.damageProfile.kind, "subdual");
+  // The dialog or a caller cannot undo the declared conversion to keep the dice.
+  for (const undo of [
+    { damageConversion: "none" },
+    { damageType: "lethal" },
+    { damageConversion: "none", damageType: "lethal" }
+  ]) {
+    const again = await hit({ feats: ["Ambush Basics"] });
+    await assert.rejects(
+      again.a.rollDamage(again.w, { sourceAttack: again.sourceAttack, ...sneak, ...undo }),
+      /Converted damage cannot include sneak attack damage/,
+      JSON.stringify(undo)
+    );
+  }
+  const relabelled = await hit({ feats: ["Ambush Basics", "Bludgeon"] });
+  const kept = await relabelled.a.rollDamage(relabelled.w, {
+    sourceAttack: relabelled.sourceAttack,
+    ...sneak,
+    damageConversion: "none",
+    damageType: "lethal"
+  });
+  assert.equal(kept.flags.spycraft2.sneakAttack.damageType, "subdual");
+  assert.equal(kept.flags.spycraft2.damageProfile.kind, "subdual");
   // With no conversion declared the dice are rolled as before.
   const none = await hit({ convert: false, feats: ["Ambush Basics"] });
   const lethal = await none.a.rollDamage(none.w, { sourceAttack: none.sourceAttack, ...sneak });
