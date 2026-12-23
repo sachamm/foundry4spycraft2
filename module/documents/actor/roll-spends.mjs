@@ -346,10 +346,17 @@ async function returnActionDie(message, actor, asOwner) {
       paymentPath: "system.actionDice.value"
     });
     // The card first: once it says undone, a second press finds nothing to return.
-    await message.update({
-      "flags.spycraft2.voided": { userId: (asOwner ?? game.user).id, at: Date.now() },
-      flavor: `${flavor} — ${loc`undone, die returned`}`
-    });
+    const mark = { userId: (asOwner ?? game.user).id, at: Date.now() };
+    try {
+      await message.update({
+        "flags.spycraft2.voided": mark,
+        flavor: `${flavor} — ${loc`undone, die returned`}`
+      });
+    } catch (error) {
+      // As with the character below: a mark that was saved although the write reported a failure still owes its
+      // die, so the undo goes on. Only a card left unmarked stops here, with nothing changed.
+      if (message.flags?.spycraft2?.voided?.at !== mark.at) throw error;
+    }
     try {
       await actor.update(refund);
     } catch (error) {

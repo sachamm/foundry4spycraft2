@@ -640,6 +640,27 @@ test("a die rolled by itself comes back once, and only an ordinary single die", 
   await assert.rejects(voidActionDieRoll(saved), /already undone/);
   assert.equal(roller.system.actionDice.value, held + 1);
 
+  // The same for the card: a mark that was saved but reported as failed still returns its die, once.
+  const marked = card({ bonusPoolId: "", die: 6, count: 1 });
+  marked.id = "die5";
+  const write = marked.update;
+  marked.update = async function (patch) {
+    await write.call(this, patch);
+    throw new Error("timed out");
+  };
+  const owed = roller.system.actionDice.value;
+  await voidActionDieRoll(marked);
+  assert.equal(roller.system.actionDice.value, owed + 1);
+  assert.ok(marked.flags.spycraft2.voided);
+  // A card that was not marked at all stops the undo before any die moves.
+  const unmarked = card({ bonusPoolId: "", die: 6, count: 1 });
+  unmarked.id = "die6";
+  unmarked.update = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(voidActionDieRoll(unmarked), /offline/);
+  assert.equal(roller.system.actionDice.value, owed + 1);
+
   // Two of the agent's dice undone at once each return: the second reads the balance the first left.
   const [third, fourth] = [card({ bonusPoolId: "", die: 6, count: 1 }), card({ bonusPoolId: "", die: 6, count: 1 })];
   third.id = "die3";
