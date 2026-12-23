@@ -1,5 +1,5 @@
 import { optionsMarkup, fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { deletionEntry } from "../rules/record-patch.mjs";
+import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
@@ -90,6 +90,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
 import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
+import { whileAsking } from "./held-requests.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
@@ -687,15 +688,18 @@ async function resolveAttackOnce(message, options = {}) {
           : loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`
       );
     try {
-      await message.update({ "flags.spycraft2.coverRequest": request });
+      // Whole, in place of any earlier request: nothing of one that ended stays on this one.
+      await message.update(Object.fromEntries([replacementEntry("flags.spycraft2.coverRequest", request)]));
       if (request.state === "queued")
         return {
           cardStatus: loc`Cover review saved for the GC. The target, Defense and cover choices will be here when a GC joins.`
         };
-      const result = await askGC(lowered ? "resolveLoweredCover" : "resolveCoverAttack", {
-        messageId: message.id,
-        input: request.input
-      });
+      const result = await whileAsking(request.id, () =>
+        askGC(lowered ? "resolveLoweredCover" : "resolveCoverAttack", {
+          messageId: message.id,
+          input: request.input
+        })
+      );
       if (
         message.flags?.spycraft2?.coverRequest?.id === request.id &&
         message.flags.spycraft2.coverRequest.state === "waiting"

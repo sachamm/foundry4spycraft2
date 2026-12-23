@@ -18,7 +18,8 @@ const {
   heldRequestEnded,
   heldRequestGcGone,
   redrawEndedMarks,
-  tellHeldRequestEnded
+  tellHeldRequestEnded,
+  whileAsking
 } = await import("../module/apps/held-requests.mjs");
 
 const NOW = 1_000_000;
@@ -123,15 +124,22 @@ test("a request already answered or failed is left as it is", async () => {
   assert.deepEqual(await closeHeldRequests({ game, now: NOW }), { closed: 0, next: null });
 });
 
-test("the player who asked is told once the request is closed for them", () => {
+test("the player who asked is told once the request is closed for them", async () => {
   const game = table({ me: "player" });
-  const message = card({ criticalRequest: waiting({ state: "failed" }), coverRequest: waiting({ userId: "other" }) });
+  const message = card({
+    criticalRequest: waiting({ state: "failed", endedBy: "gcLeft" }),
+    coverRequest: waiting({ userId: "other", state: "failed", endedBy: "expired" })
+  });
+  // A second closing for the same reason: the change carries only what differs, the new time of closing.
   const changed = {
-    flags: { spycraft2: { criticalRequest: { endedBy: "gcLeft" }, coverRequest: { endedBy: "expired" } } }
+    flags: { spycraft2: { criticalRequest: { state: "failed", endedAt: NOW }, coverRequest: { endedAt: NOW } } }
   };
   notices.length = 0;
   assert.equal(tellHeldRequestEnded(message, changed, { game }), 1, "only the player's own request");
   assert.match(notices[0], /The GC left before answering your critical request/);
+  // A client still waiting on the request hears it from that wait, not a second time here.
+  await whileAsking("r1", async () => assert.equal(tellHeldRequestEnded(message, changed, { game }), 0));
+  assert.equal(tellHeldRequestEnded(message, changed, { game }), 1);
   // An ordinary change to the card says nothing.
   assert.equal(
     tellHeldRequestEnded(message, { flags: { spycraft2: { criticalRequest: { state: "failed" } } } }, { game }),

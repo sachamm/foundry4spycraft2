@@ -94,6 +94,8 @@ export async function closeHeldRequests({ game = globalThis.game, now = Date.now
         key === "coverRequest" && request.kind === "lowered" ? "cancelled" : "failed";
       patch[`flags.spycraft2.${key}.reason`] = endReason(ended);
       patch[`flags.spycraft2.${key}.endedBy`] = ended;
+      // New with every closing, so the change always carries it, whatever an earlier request left on the card.
+      patch[`flags.spycraft2.${key}.endedAt`] = now;
     }
     const mark = check[MARKED];
     if (mark && user.isGM) {
@@ -149,12 +151,27 @@ export function redrawEndedMarks({ game = globalThis.game, now = Date.now() } = 
 export function tellHeldRequestEnded(message, changed, { game = globalThis.game } = {}) {
   let told = 0;
   for (const key of STATED) {
-    const ended = changed?.flags?.spycraft2?.[key]?.endedBy;
-    if (!ended || message.flags?.spycraft2?.[key]?.userId !== game?.user?.id) continue;
+    const request = message.flags?.spycraft2?.[key],
+      ended = request?.endedBy;
+    if (!changed?.flags?.spycraft2?.[key]?.endedAt || !ended || request.userId !== game?.user?.id) continue;
+    // A client still waiting on this request hears the same from its own wait ending.
+    if (askingHere.has(request.id)) continue;
     globalThis.ui?.notifications?.info?.(endNotice(key, ended));
     told += 1;
   }
   return told;
+}
+
+/** The requests this client is itself still waiting on, by id. */
+const askingHere = new Set();
+/** Run a request's own wait, so that its ending is told once: by the wait, or by the notice when none is left. */
+export async function whileAsking(id, wait) {
+  askingHere.add(id);
+  try {
+    return await wait();
+  } finally {
+    askingHere.delete(id);
+  }
 }
 
 /** Watch the chat log's waiting requests. Call during `init`. */

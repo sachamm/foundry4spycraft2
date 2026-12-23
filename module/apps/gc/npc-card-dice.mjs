@@ -34,8 +34,8 @@ import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-def
 import { acquireDeclaredDC, validateDeclaredDC, declaredDCControls } from "./declared-skill-dc.mjs";
 import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, registerRelay } from "../gc-relay.mjs";
-import { deletionEntry } from "../../rules/record-patch.mjs";
-import { heldRequestGcGone, redrawCardCopies } from "../held-requests.mjs";
+import { deletionEntry, replacementEntry } from "../../rules/record-patch.mjs";
+import { heldRequestGcGone, redrawCardCopies, whileAsking } from "../held-requests.mjs";
 import { recheckBoostedAttack } from "../damage-application.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
@@ -359,18 +359,23 @@ export async function requestCriticalReview(message, actor) {
     expiresAt: Date.now() + Math.max(5 * 60, askTimeoutSeconds() + 10) * 1000,
     evidence: rollEvidence(check)
   };
-  await message.update({ "flags.spycraft2.criticalRequest": request });
+  // Whole, in place of any earlier request: nothing of one that ended (its reason, who ended it) stays on this one.
+  await message.update(Object.fromEntries([replacementEntry("flags.spycraft2.criticalRequest", request)]));
   try {
-    const activated = await askGC("activatePlayerCritical", {
-      messageUuid: message.uuid,
-      actorUuid: actor.uuid,
-      requestId: request.id
-    });
+    const activated = await whileAsking(request.id, () =>
+      askGC("activatePlayerCritical", {
+        messageUuid: message.uuid,
+        actorUuid: actor.uuid,
+        requestId: request.id
+      })
+    );
     return activated
       ? { cardStatus: loc`The GC activated ${characterName(actor)}'s critical. Continue from the updated roll card.` }
       : null;
   } catch (error) {
-    if (message.flags.spycraft2.criticalRequest?.id === request.id)
+    // A request already closed for this client (its GC left) keeps the reason it was closed with.
+    const current = message.flags.spycraft2.criticalRequest;
+    if (current?.id === request.id && current.state === "waiting")
       await message.update({
         "flags.spycraft2.criticalRequest.state": "failed",
         "flags.spycraft2.criticalRequest.reason": error.message
