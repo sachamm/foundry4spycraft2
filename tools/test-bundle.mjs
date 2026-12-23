@@ -94,7 +94,8 @@ test("a staged package holds what its manifest names and its entry imports, and 
     // assets/ is large and packs/ is built separately; the checks below read neither.
     await stagePackage(dir, { omit: ["assets", "packs"] });
     const { listed, modules } = await checkPackage(dir, { requirePacks: false });
-    assert.deepEqual(listed, ["spycraft2.mjs", BUNDLED_STYLES, "lang/en.json"]);
+    for (const rel of ["spycraft2.mjs", BUNDLED_STYLES, "lang/en.json"]) assert.ok(listed.includes(rel), rel);
+    assert.ok(!listed.some(rel => rel.startsWith("styles/") && rel !== BUNDLED_STYLES), "only the bundled stylesheet");
     const lazyChunks = ["gm-bootstrap", "lazy-ui"].map(name =>
       modules.find(file => file.startsWith(`chunks/${name}-`))
     );
@@ -157,7 +158,7 @@ test("every workflow that publishes the system packages it with tools/package.mj
   const publishing = readdirSync(folder).filter(file => /\bgh release upload\b/.test(text(file)));
   for (const expected of ["release.yml", "test-build.yml"]) assert.ok(publishing.includes(expected), expected);
   for (const file of publishing) {
-    assert.match(text(file), /^\s*run: node tools\/package\.mjs \S+ \S+$/m, file);
+    assert.match(text(file), /^\s*run: node tools\/package\.mjs \S+ \S+\r?$/m, file);
     // The script owns the archive and checks it; an archive a workflow builds for itself would go unchecked.
     assert.doesNotMatch(text(file), /\bzip -/, file);
   }

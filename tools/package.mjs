@@ -67,11 +67,13 @@ export async function stagePackage(outDir, { omit = [] } = {}) {
   const manifest = JSON.parse(readFileSync(join(ROOT, "system.json"), "utf8"));
   manifest.styles = [BUNDLED_STYLES];
   writeFileSync(join(outDir, "system.json"), JSON.stringify(manifest, null, 2) + "\n");
-  const [js, css] = await Promise.all([
-    bundle({ outfile: join(outDir, "spycraft2.mjs") }),
-    bundleCss({ outfile: join(outDir, BUNDLED_STYLES) })
-  ]);
+  // Bundled into dist/ and copied from there, so the source maps name the sources as npm run bundle does and not by
+  // a path through the temporary folder.
+  const [js, css] = await Promise.all([bundle(), bundleCss()]);
   for (const warning of [...js.warnings, ...css.warnings]) console.warn(warning.text);
+  const dist = join(ROOT, "dist");
+  for (const rel of ["spycraft2.mjs", "spycraft2.mjs.map", "chunks", BUNDLED_STYLES])
+    cpSync(join(dist, rel), join(outDir, rel), { recursive: true });
   // The bundle replaces module/*.mjs. Data files the code fetches at run time are the only part of module/ that ships.
   for (const entry of readdirSync(join(ROOT, "module"), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || entry.name.endsWith(".mjs")) continue;
