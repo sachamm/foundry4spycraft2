@@ -29,7 +29,7 @@ const { requestRolls, requestStatus, waitingCheckRequests, requestNotice, answer
   await import("../module/apps/gc/request-check.mjs");
 const { skillFilterActive, showAllSkills, forgetSkillFilterRestore, markPlayTabWaiting } =
   await import("../module/sheets/agent-ux.mjs");
-const { chooseAgentStep } = await import("../module/apps/keybindings.mjs");
+const { chooseAgentStep, playsAgent, agentSteps } = await import("../module/apps/keybindings.mjs");
 const { ownerVoidRefusal, ownerVoidsHere, actionDieVoidRefusal, voidActionDieRoll, voidCardSpend, waitsForGC } =
   await import("../module/documents/actor/roll-spends.mjs");
 const { rollRecord, rollPatch, rollBalance } = await import("../module/rules/roll-ledger.mjs");
@@ -328,6 +328,57 @@ test("only a recent request that can tell when it is rolled is the shortcut's ne
   assert.equal(requestTakesKey(card({ skill: "notice" }, now - 1000), now), false);
   assert.equal(requestTakesKey({ flags: { spycraft2: { actorUuid: "Actor.a" } } }, now), false);
   assert.equal(requestTakesKey(null, now), false);
+});
+
+test("the shortcut never acts for a teammate's agent while that teammate is connected", () => {
+  const pat = { id: "pat", isGM: false, active: true },
+    robin = { id: "robin", isGM: false, active: true },
+    gc = { id: "gc", isGM: true, active: true };
+  const agent = (uuid, owners) => ({
+    uuid,
+    type: "agent",
+    isOwner: owners.includes("pat"),
+    testUserPermission: user => owners.includes(user.id)
+  });
+  const own = agent("Actor.own", ["pat"]),
+    shared = agent("Actor.shared", ["pat", "robin"]),
+    theirs = agent("Actor.theirs", ["robin"]);
+  const table = [pat, robin, gc];
+  assert.equal(playsAgent(own, pat, table), true);
+  // Owner on Robin's agent, to cover when Robin is away: not Pat's to roll for while Robin is here.
+  assert.equal(playsAgent(shared, pat, table), false);
+  assert.equal(playsAgent(shared, pat, [pat, { ...robin, active: false }, gc]), true);
+  // Unless it is the character assigned to Pat.
+  assert.equal(playsAgent(shared, { ...pat, character: shared }, table), true);
+  assert.equal(playsAgent(theirs, pat, table), false);
+  assert.equal(playsAgent({ ...own, type: "npc" }, pat, table), false);
+
+  // The same holds for what Choose action offers: a save card for the shared agent is not a step of Pat's.
+  const users = game.users,
+    messages = game.messages;
+  const button = {
+    dataset: { rollControl: "rollDamageSave" },
+    textContent: "Roll save",
+    disabled: false,
+    matches: () => true,
+    getClientRects: () => [1]
+  };
+  const saveCard = (id, actorUuid) => ({
+    message: { id, flags: { spycraft2: { actorUuid, damageSave: { dc: 12 } } } },
+    card: { dataset: { messageId: id }, querySelectorAll: () => [button] }
+  });
+  const cards = [saveCard("m1", shared.uuid), saveCard("m2", own.uuid)];
+  game.messages = { get: id => cards.find(entry => entry.message.id === id)?.message };
+  game.users = table;
+  const offered = () =>
+    agentSteps("button", { user: pat, actors: [own, shared, theirs], cards: cards.map(entry => entry.card) }).map(
+      step => step.actorUuid
+    );
+  assert.deepEqual(offered(), [own.uuid]);
+  game.users = [pat, { ...robin, active: false }, gc];
+  assert.deepEqual(offered().sort(), [own.uuid, shared.uuid].sort());
+  game.users = users;
+  game.messages = messages;
 });
 
 test("Choose action looks the chosen agent's step up again and never presses another in its place", async () => {

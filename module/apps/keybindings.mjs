@@ -617,7 +617,7 @@ export function pressNextStep(selector, { event } = {}) {
           actor.type === "agent" &&
           ![...(game.users ?? [])].some(user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER"))
       )
-    : [...(game.actors ?? [])];
+    : [...(game.actors ?? [])].filter(actor => playsAgent(actor));
   for (const mine of agents.filter(actor => actor?.type === "agent" && actor.isOwner)) {
     // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
     let unrolled,
@@ -798,6 +798,20 @@ const RECEIPT_FLAGS = [
 ];
 
 /**
+ * Whether this player is the one playing an agent they own, for the shortcut's sake: their assigned character, or an
+ * agent no other connected player owns. Owner on a teammate's agent, held to cover for them when they are away, never
+ * has the key roll or choose for that agent while the teammate is at the table.
+ */
+export function playsAgent(actor, user = globalThis.game?.user, users = Array.from(globalThis.game?.users ?? [])) {
+  if (actor?.type !== "agent" || actor.isOwner !== true) return false;
+  const assigned = user?.character;
+  if (assigned && (assigned === actor || (!!assigned.uuid && assigned.uuid === actor.uuid))) return true;
+  return !users.some(
+    other => other?.active && !other.isGM && other.id !== user?.id && actor.testUserPermission?.(other, "OWNER")
+  );
+}
+
+/**
  * The one step waiting on each agent this player owns, in the order the key takes them for a single agent: a save, a
  * Defense check, a check the GC asked for, then the agent's own newest card. An agent with nothing waiting is left
  * out. Agents are found among the world's actors and on the cards themselves, so an unlinked token's agent counts.
@@ -811,7 +825,7 @@ export function agentSteps(
   if (!user || user.isGM) return [];
   const owned = new Map();
   const add = actor => {
-    if (actor?.type === "agent" && actor.isOwner === true && actor.uuid) owned.set(actor.uuid, actor);
+    if (actor?.uuid && playsAgent(actor, user)) owned.set(actor.uuid, actor);
   };
   const resolve = uuid => {
     try {
