@@ -302,6 +302,118 @@ test("a pool that moved again gets back what the step took, not its old number",
   assert.deepEqual(poolsGivenBack(entry, still), {});
 });
 
+/**
+ * An agent that keeps its action dice as the real document does: a stored value and a paid checkpoint underneath, a
+ * balance shown from those and the roll ledger, and an update that reads a bare value as a new balance.
+ */
+async function diceAgent(dice) {
+  const { encodeRollBalance, rollBalance } = await import("../module/rules/roll-ledger.mjs");
+  const source = { system: { actionDice: { value: dice } }, flags: { spycraft2: {} } };
+  const actor = {
+    uuid: "Actor.agent",
+    name: "Agent",
+    isOwner: true,
+    effects: Object.assign([], { get: () => null }),
+    stored: source,
+    toObject: () => structuredClone(source),
+    prepare() {
+      this.flags = structuredClone(source.flags);
+      this.system = { ...structuredClone(source.system), _source: source.system };
+      this.system.actionDice.value = rollBalance(this, source.system.actionDice.value);
+    },
+    async update(changes) {
+      for (const [path, value] of Object.entries(encodeRollBalance(this, changes))) {
+        const keys = path.split("."),
+          last = keys.pop(),
+          target = keys.reduce((at, key) => (at[key] ??= {}), source);
+        if (last.startsWith("-=")) delete target[last.slice(2)];
+        else target[last] = value;
+      }
+      this.prepare();
+    },
+    /** A roll boost: a row in the ledger and nothing else. */
+    boostRoll(id, count = 1) {
+      return this.update({
+        [`flags.spycraft2.actionDiePayments.${id}`]: {
+          id,
+          ledger: 1,
+          actorUuid: this.uuid,
+          state: "spent",
+          payments: [{ count }]
+        }
+      });
+    }
+  };
+  actor.prepare();
+  return actor;
+}
+
+/** Run a step under withUndo and hand back its note, ready for applyUndo; `asked` counts the confirmations shown. */
+async function diceStep(actor, work) {
+  const { withUndo } = await import("../module/apps/undo.mjs");
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const posted = [],
+    asked = [];
+  globalThis.ChatMessage = { create: async data => (posted.push(data), data), getWhisperRecipients: () => [] };
+  globalThis.fromUuid = async () => actor;
+  globalThis.ui = { notifications: { warn: () => null, info: () => null } };
+  game.messages = { get: () => null };
+  game.combats = [];
+  systemDialog.confirm = async options => (asked.push(options), true);
+  await withUndo([actor], "Step", work);
+  assert.equal(posted.length, 1, "the step leaves one Undo note");
+  return { note: { id: `note-${Math.random()}`, flags: posted[0].flags, async update() {} }, asked };
+}
+
+test("undoing an action-die spend keeps the dice spent on rolls since (#634)", async () => {
+  const { payLockedActionDice } = await import("../module/services/transactions.mjs");
+  const agent = await diceAgent(2);
+  const { note, asked } = await diceStep(agent, () => payLockedActionDice(agent, 1, async () => null));
+  assert.equal(agent.system.actionDice.value, 1);
+  await agent.boostRoll("boost1");
+  assert.equal(agent.system.actionDice.value, 0);
+  await applyUndo(note);
+  // The step's one die comes back; the die boosted onto a roll afterwards stays spent.
+  assert.equal(agent.system.actionDice.value, 1);
+  assert.equal(asked.length, 0, "nothing the step wrote has changed, so there is nothing to confirm");
+});
+
+test("undoing a dice adjustment keeps later roll spends, and a roll spent before the step is restored exactly (#634)", async () => {
+  // Starting dice raised from 2 to 4, then two spent on rolls: taking the raise back leaves none.
+  const raised = await diceAgent(2);
+  const raise = await diceStep(raised, () => raised.update({ "system.actionDice.value": 4 }));
+  await raised.boostRoll("boost1");
+  await raised.boostRoll("boost2");
+  assert.equal(raised.system.actionDice.value, 2);
+  await applyUndo(raise.note);
+  assert.equal(raised.system.actionDice.value, 0);
+
+  // Every die spent after a raise of two, three on a roll and the last on a paid step: the dice already used stay
+  // used, so the agent owes the two that are taken back.
+  const { payLockedActionDice } = await import("../module/services/transactions.mjs");
+  const owing = await diceAgent(2);
+  const gain = await diceStep(owing, () => owing.update({ "system.actionDice.value": 4 }));
+  await owing.boostRoll("boost1", 3);
+  await payLockedActionDice(owing, 1, async () => null);
+  assert.equal(owing.system.actionDice.value, 0);
+  await applyUndo(gain.note);
+  assert.equal(owing.system.actionDice.value, -2);
+  assert.equal(owing.stored.system.actionDice.value, 0, "the stored value never goes below zero");
+  assert.equal(gain.asked.length, 1, "the paid step wrote the balance again, so Undo asks first");
+  assert.match(gain.asked[0].content, /vitality, wounds and action dice it took/);
+
+  // A roll boosted before the step, nothing since: both stored fields go back to exactly what they were.
+  const exact = await diceAgent(3);
+  await exact.boostRoll("early");
+  const was = exact.toObject();
+  const spend = await diceStep(exact, () => exact.update({ "system.actionDice.value": 1 }));
+  assert.equal(exact.system.actionDice.value, 1);
+  await applyUndo(spend.note);
+  assert.equal(exact.system.actionDice.value, 2);
+  assert.equal(exact.stored.system.actionDice.value, was.system.actionDice.value);
+  assert.equal(exact.stored.flags.spycraft2.rollDicePaid ?? 0, was.flags.spycraft2.rollDicePaid ?? 0);
+});
+
 test("undoing a first spend leaves a later spend on the same turn in place", async () => {
   const actor = makeActor({ vitality: { value: 20 } });
   const combatant = {
