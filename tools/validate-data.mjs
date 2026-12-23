@@ -113,8 +113,10 @@ function checkBonuses(node, context = "") {
   const name = node.name ?? node.label,
     here = typeof name === "string" ? (context ? `${context}: ${name}` : name) : context;
   for (const [key, child] of Object.entries(node))
-    if (key === "bonuses" && Array.isArray(child)) child.forEach(b => checkBonus(b, here));
-    else checkBonuses(child, here);
+    if (key === "bonuses") {
+      assert.ok(Array.isArray(child), `${here || "core"}: bonuses is not a list`);
+      child.forEach(b => checkBonus(b, here));
+    } else checkBonuses(child, here);
 }
 
 unique(

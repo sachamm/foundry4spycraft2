@@ -40,12 +40,12 @@ const engine = (() => {
     if (!file.endsWith(".mjs") || file === "tables.mjs") continue;
     const source = readFileSync(join(dir, file), "utf8");
     for (const pattern of [
-      /\bB\.(?:get|entries\.get|sources\.get)\(\s*(["`])(.+?)\1/g,
-      /\bbonus\(\s*(["`])(.+?)\1/g,
-      /\b(?:b|bonus)\??\.target\s*===?\s*(["`])(.+?)\1/g
+      /\bB\.(?:get|entries\.get|sources\.get)\(\s*(["'`])(.+?)\1/g,
+      /\bbonus\(\s*(["'`])(.+?)\1/g,
+      /\b(?:b|bonus)\??\.target\s*===?\s*(["'`])(.+?)\1/g
     ])
       for (const match of source.matchAll(pattern)) reads.add(match[2]);
-    for (const match of source.matchAll(/\btarget\.endsWith\(\s*"\.([a-zA-Z]+)"\s*\)/g)) suffixes.add(match[1]);
+    for (const match of source.matchAll(/\btarget\.endsWith\(\s*(["'])\.([a-zA-Z]+)\1\s*\)/g)) suffixes.add(match[2]);
   }
   return { reads, suffixes };
 })();
@@ -128,6 +128,7 @@ test("a misspelled target is refused, with the part that is wrong", () => {
     "forte.generic": /generic/,
     "featSlots.zzTypo": /zzTypo/,
     "abilities.luck": /luck/,
+    "abilities.str.extra": /two parts/,
     "saves.zzTypo": /zzTypo/,
     "baseSave.reflex": /reflex/,
     "actionDice.size": /size/,
