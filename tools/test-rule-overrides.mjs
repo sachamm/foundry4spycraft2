@@ -322,6 +322,48 @@ test("a record settled while the dialog was open is not logged on Proceed", asyn
   assert.deepEqual(logRows(actor), []);
 });
 
+for (const decision of ["proceed", "revert"])
+  test(`a field changed while the dialog was open is shown again before ${decision} acts on it`, async () => {
+    useWorld(PLAYER);
+    const actor = makeAgent();
+    await editSave(actor, { system: { abilities: { str: { base: 19 } } } });
+    const seen = [];
+    const outcome = await reviewPendingOverrides(actor, {
+      confirm: async ({ items }) => {
+        seen.push(items.map(item => item.after));
+        if (seen.length === 1) await editSave(actor, { system: { abilities: { str: { base: 20 } } } });
+        return { decision: seen.length === 1 ? decision : "back" };
+      }
+    });
+    assert.deepEqual(seen, [[19], [20]]);
+    assert.equal(outcome, "back");
+    assert.equal(actor.system.abilities.str.base, 20);
+    assert.equal(baselines(actor)[KEY].baselineValue, 8);
+    assert.deepEqual(logRows(actor), []);
+  });
+
+test("a record replaced for the same field while the dialog was open is not acted on unseen", async () => {
+  useWorld(PLAYER);
+  const actor = makeAgent();
+  await editSave(actor, { system: { abilities: { str: { base: 19 } } } });
+  const first = baselines(actor)[KEY].at;
+  let calls = 0;
+  const outcome = await reviewPendingOverrides(actor, {
+    confirm: async () => {
+      calls += 1;
+      if (calls > 1) return { decision: "back" };
+      await editSave(actor, { system: { abilities: { str: { base: 8 } } } });
+      await new Promise(resolve => setTimeout(resolve, 5));
+      await editSave(actor, { system: { abilities: { str: { base: 19 } } } });
+      return { decision: "proceed" };
+    }
+  });
+  assert.notEqual(baselines(actor)[KEY].at, first);
+  assert.equal(calls, 2);
+  assert.equal(outcome, "back");
+  assert.deepEqual(logRows(actor), []);
+});
+
 test("an observer is never shown the review and nothing is written for them", async () => {
   useWorld(PLAYER);
   const actor = makeAgent();

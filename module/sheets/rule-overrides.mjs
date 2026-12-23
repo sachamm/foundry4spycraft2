@@ -155,6 +155,10 @@ const reviewItem = row => ({
   after: row.current
 });
 
+/** True when a record and its field are unchanged since the review showed them. */
+const sameRecord = (shown, now) =>
+  ["userId", "at", "baselineValue", "current"].every(key => Object.is(shown[key], now[key]));
+
 /**
  * Review an agent's unconfirmed overrides in one dialog.
  * Resolves "none" (nothing to review), "back" (keep editing), "revert" or "proceed".
@@ -162,14 +166,21 @@ const reviewItem = row => ({
  */
 export async function reviewPendingOverrides(actor, { confirm, user = globalThis.game?.user } = {}) {
   if (!actor || (!user?.isGM && !actor.isOwner)) return "none";
-  await clearSettledOverrides(actor);
-  const shown = pendingOverrides(actor);
-  if (!shown.length) return "none";
-  const { decision } = await confirm({ actor, items: shown.map(reviewItem), mode: "editBatch" });
-  if (decision !== "proceed" && decision !== "revert") return "back";
-  // The dialog can stay open through other saves: act on the records as they stand now.
-  const shownKeys = new Set(shown.map(row => row.keyId));
-  const rows = pendingOverrides(actor).filter(row => shownKeys.has(row.keyId));
+  let decision = "none";
+  let rows;
+  for (;;) {
+    await clearSettledOverrides(actor);
+    const shown = pendingOverrides(actor);
+    if (!shown.length) return decision;
+    ({ decision } = await confirm({ actor, items: shown.map(reviewItem), mode: "editBatch" }));
+    if (decision !== "proceed" && decision !== "revert") return "back";
+    // The dialog can stay open through other saves. Act only on what was shown: if a record
+    // was replaced or its field moved on meanwhile, show the review again with the new values.
+    const fresh = new Map(pendingOverrides(actor).map(row => [row.keyId, row]));
+    if (shown.some(row => fresh.has(row.keyId) && !sameRecord(row, fresh.get(row.keyId)))) continue;
+    rows = shown.filter(row => fresh.has(row.keyId));
+    break;
+  }
   if (!rows.length) return decision;
   if (decision === "proceed") {
     await actor.update(
