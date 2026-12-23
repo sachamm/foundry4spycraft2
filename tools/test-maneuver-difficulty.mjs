@@ -70,6 +70,7 @@ test("Bail Out! never makes a crash cost more than it costs without the feat (#6
     [6, 4, [0, 3], [0, 3]],
     [10, 6, [0, 5], [0, 5]],
     [40, 4, [0, 20], [0, 16]],
+    [14, 4, [0, 7], [0, 4]],
     [9, 4, [0, 4], [0, 4]],
     [1, 1, [0, 0], [0, 0]]
   ]) {
