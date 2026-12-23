@@ -10,7 +10,7 @@ import {
 import { nonLethalMeters } from "../module/rules/accumulated-damage.mjs";
 import { buildCreationTrack, buildSetupGuide } from "../module/sheets/agent-ux.mjs";
 import { sheetPlacement } from "../module/sheets/sheet-placement.mjs";
-import { messageModeOption } from "../module/rolls/message-mode.mjs";
+import { followUpAudience, messageModeOption } from "../module/rolls/message-mode.mjs";
 
 test("version 3 switches token vision on for agents and their placed tokens, and leaves everyone else alone", async () => {
   assert.ok(SCHEMA_VERSION >= 3);
@@ -126,6 +126,16 @@ test("roll visibility uses the new option name where Foundry lists the mode, and
   assert.deepEqual(messageModeOption("gmroll", {}), { rollMode: "gmroll" });
   assert.deepEqual(messageModeOption("gmroll", { ChatMessage: { modes: { other: {} } } }), { rollMode: "gmroll" });
   assert.deepEqual(messageModeOption(undefined, v14), {});
+  // A follow-up to a card: its recipients and anyone added, each once, under the mode that keeps the list (#642).
+  assert.deepEqual(followUpAudience({ whisper: ["gc"], author: { id: "p" } }, ["p", undefined, "gc"], v14), {
+    data: { whisper: ["gc", "p"] },
+    options: { messageMode: "gm" }
+  });
+  assert.deepEqual(followUpAudience({ blind: true, whisper: [] }, [], v14), {
+    data: { whisper: [] },
+    options: { messageMode: "gm" }
+  });
+  assert.deepEqual(followUpAudience({ blind: false, whisper: [] }, ["p"], v14), { data: {}, options: {} });
 });
 
 test("an NPC marked GC only rolls its attacks, damage and saves for the GC, unless the roll chose otherwise", async () => {

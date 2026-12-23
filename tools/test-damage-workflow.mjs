@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { evasionSaveContext } from "../module/rules/save-avoidance.mjs";
 import { damageResistanceSource } from "../module/rules/resistances.mjs";
 import { acidAttackPlan, halveAcidSource } from "../module/rules/acid-sources.mjs";
+import { rollMessageData } from "./lib/fake-foundry.mjs";
 
 /* Foundry stand-ins: enough for the attack, damage, ammunition and opposed-check workflows to run. */
 const registry = new Map();
@@ -4269,17 +4270,33 @@ test("a cover-review save uses its declared bonus and DC, posts the original sho
     async evaluate() {
       return this;
     }
-    async toMessage(data) {
-      return ChatMessage.create({ ...data, rolls: [this] });
+    async toMessage(data, options) {
+      return ChatMessage.create(
+        rollMessageData({ ...data, rolls: [this] }, options, { mode: chatMode, gms: ["gc", "gc2"] })
+      );
     }
   };
+  let chatMode = "public";
   try {
     const before = structuredClone(damage.flags);
     const summary = await rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 });
     assert.match(summary, /Cover save 10 vs DC 16: failed/);
     assert.equal(posted.at(-1).speaker.alias, "Stone wall");
     assert.equal(posted.at(-1).flags.spycraft2.coverSaveFor.damageUuid, damage.uuid);
+    assert.deepEqual(posted.at(-1).whisper, [], "the save for an attack everyone saw is open to everyone");
     assert.deepEqual(damage.flags, before, "rolling the save does not apply damage or replace original dice");
+    // The save for an attack only some people saw goes to those people, whatever the GC's chat mode (#642).
+    for (chatMode of ["public", "self", "gm"]) {
+      source.whisper = ["gc"];
+      await rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 });
+      assert.deepEqual(posted.pop().whisper, ["gc"], `whispered attack, ${chatMode} chat mode`);
+      source.whisper = [];
+      source.blind = true;
+      await rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 });
+      assert.deepEqual(posted.at(-1).whisper, ["gc", "gc2"], `secret attack with no list, ${chatMode} chat mode`);
+      assert.equal(posted.pop().blind, false);
+      source.blind = false;
+    }
     await assert.rejects(rollCoverSaveInReview(source, pending, row, { bonus: NaN, dc: 16 }), /whole/);
     damage.flags.spycraft2.effectiveTotal++;
     await assert.rejects(rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 }), /changed/);

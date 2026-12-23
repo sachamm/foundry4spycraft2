@@ -18,6 +18,7 @@ import { loc } from "../i18n.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
+import { followUpAudience } from "../rolls/message-mode.mjs";
 
 const checkOf = message => message?.flags?.spycraft2;
 const requireGC = () => {
@@ -356,28 +357,29 @@ export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }
   // For the review dialog, which sets the outcome the save points to.
   report.passed = roll.total >= dc;
   const summary = loc`Cover save ${roll.total} vs DC ${dc}: ${roll.total >= dc ? loc`passed` : loc`failed`}.`;
-  await roll.toMessage({
-    speaker: { alias: pending.criticalName || loc`Cover` },
-    flavor: esc(loc`Shot ${row.index}: ${summary}`),
-    ...(message.whisper?.length
-      ? { whisper: [...message.whisper] }
-      : message.blind
-        ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
-        : {}),
-    flags: {
-      spycraft2: {
-        coverSaveFor: {
-          attackUuid: message.uuid,
-          damageUuid: row.damageUuid,
-          reviewId: pending.id,
-          shot: row.index,
-          bonus,
-          dc,
-          total: roll.total
+  // To the attack's own recipients; a secret attack with none listed goes to the GCs.
+  const audience = followUpAudience(message);
+  await roll.toMessage(
+    {
+      speaker: { alias: pending.criticalName || loc`Cover` },
+      flavor: esc(loc`Shot ${row.index}: ${summary}`),
+      ...audience.data,
+      flags: {
+        spycraft2: {
+          coverSaveFor: {
+            attackUuid: message.uuid,
+            damageUuid: row.damageUuid,
+            reviewId: pending.id,
+            shot: row.index,
+            bonus,
+            dc,
+            total: roll.total
+          }
         }
       }
-    }
-  });
+    },
+    audience.options
+  );
   return summary;
 }
 

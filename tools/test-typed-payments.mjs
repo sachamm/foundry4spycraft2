@@ -10,7 +10,9 @@ import {
 } from "../module/rules/bonus-pools.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { rollMessageData } from "./lib/fake-foundry.mjs";
 let warnings = [],
+  chatMode = "public",
   periods,
   posts,
   formulas,
@@ -156,8 +158,13 @@ globalThis.Roll = class {
     await rollHook?.();
     return this;
   }
-  async toMessage(data) {
-    return post({ ...data, rolls: [{ formula: this.formula, total: this.total }] });
+  async toMessage(data, options) {
+    return post(
+      rollMessageData({ ...data, rolls: [{ formula: this.formula, total: this.total }] }, options, {
+        mode: chatMode,
+        gms: ["gc"]
+      })
+    );
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
@@ -169,6 +176,7 @@ function actor() {
   formulas = [];
   postFailure = null;
   postHook = rollHook = null;
+  chatMode = "public";
   game.messages = [];
   game.user.isGM = true;
   game.combat = null;
@@ -1878,6 +1886,36 @@ test("boost and fee may use different unrestricted wallets, and the ordinary bal
   await b.boostCheck(n, { count: 1 });
   assert.equal(formulas.length, 1);
   assert.equal(n.flags.spycraft2.lastBoostPayment.totalCost, 3);
+});
+test("a boost's follow-up roll reaches the people who can see the boosted card, whatever the poster's chat mode (#642)", async () => {
+  // The GC is "gc"; a player, "player", made the roll. Each boost is tried without and with a Shaken surcharge,
+  // which are posted from two different places.
+  const boosted = async ({ shaken, mode, card }) => {
+    const a = actor(),
+      m = Object.assign(boostMessage(a), { author: { id: "player" }, whisper: [], blind: false }, card);
+    a.system.actionDice.value = 5;
+    if (shaken) a.system.conditionContext.shakenGrade = 3;
+    chatMode = mode;
+    await a.boostCheck(m, { count: 1 });
+    assert.equal(m.flags.spycraft2.boostSpent, 1);
+    assert.equal(posts.at(-1).flags.spycraft2.boostReceipt, m.id);
+    return posts.at(-1);
+  };
+  for (const shaken of [false, true]) {
+    for (const mode of ["public", "self", "gm"]) {
+      const secret = await boosted({ shaken, mode, card: { blind: true, whisper: ["gc"] } });
+      assert.deepEqual(secret.whisper, ["gc", "player"], `secret roll, ${mode} chat mode, Shaken ${shaken}`);
+      assert.equal(secret.blind, false);
+      assert.match(secret.flavor, /secret roll/);
+      // A card whispered to the GC that its author can read: the same people, with the usual account of the spend.
+      const whispered = await boosted({ shaken, mode, card: { whisper: ["gc"] } });
+      assert.deepEqual(whispered.whisper, ["gc", "player"], `whispered card, ${mode} chat mode, Shaken ${shaken}`);
+      assert.match(whispered.flavor, /^Spent /);
+    }
+    const open = await boosted({ shaken, mode: "public", card: {} });
+    assert.deepEqual(open.whisper, [], "a boost on a card everyone sees stays open to everyone");
+    assert.match(open.flavor, /^Spent /);
+  }
 });
 test("an increased Shaken grade pays only the new fee difference; a lower grade never refunds an earlier surcharge", async () => {
   const a = actor(),

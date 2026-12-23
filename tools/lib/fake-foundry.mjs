@@ -23,6 +23,37 @@ let serial = 0;
 /** A 16-character id, different on every call and the same from run to run. */
 export const randomID = () => `id${String((serial += 1)).padStart(14, "0")}`;
 
+const MESSAGE_MODES = ["public", "gm", "blind", "self", "ic"],
+  LEGACY_ROLL_MODES = { publicroll: "public", gmroll: "gm", blindroll: "blind", selfroll: "self" };
+
+/**
+ * The message data Foundry 14 creates for `roll.toMessage(data, options)`, as Roll#toMessage and
+ * ChatMessage.applyMode decide who receives it. A call that names no mode gets the poster's own chat mode, and the
+ * mode then settles the recipients: "public" empties `whisper`, "self" leaves the poster alone, and "gm" and "blind"
+ * keep a list that has names in it and fill an empty one with the GMs. Call it from a test's `toMessage`, so a
+ * whisper posted without a mode is lost in the test as it is in play.
+ *
+ * @param {object} [data]          the first argument of `toMessage`
+ * @param {object} [options]       its second argument
+ * @param {object} [client]
+ * @param {string} [client.mode]   the poster's chat mode; Foundry's default is "public"
+ * @param {string} [client.user]   the poster's user id
+ * @param {string[]} [client.gms]  the ids of the GM users
+ */
+export function rollMessageData(
+  data = {},
+  { messageMode, rollMode } = {},
+  { mode = "public", user = globalThis.game?.user?.id, gms = [] } = {}
+) {
+  const named = messageMode || LEGACY_ROLL_MODES[rollMode] || rollMode,
+    applied = MESSAGE_MODES.includes(named) ? named : mode;
+  let whisper = [...(data.whisper ?? [])];
+  if (applied === "public") whisper = [];
+  else if (applied === "self") whisper = [user];
+  else if (!whisper.length && (applied === "gm" || applied === "blind")) whisper = [...gms];
+  return { author: user, ...data, whisper, blind: applied === "blind" };
+}
+
 /**
  * @param {object} [options]
  * @param {object} [options.user]      merged over `{ id: "user1", isGM: false }`
