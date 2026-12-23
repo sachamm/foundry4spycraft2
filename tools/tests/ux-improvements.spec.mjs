@@ -5,7 +5,7 @@ import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 const read = file => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
 const data = source => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const i18n = data(read("module/i18n.mjs"));
-const feedback = data(read("module/sheets/save-feedback.mjs").replace('"../i18n.mjs"', JSON.stringify(i18n)));
+const feedback = uiModuleUrl("module/sheets/save-feedback.mjs");
 const attackUX = uiModuleUrl("module/apps/attack-dialog-ux.mjs");
 const browserSource = data(
   read("module/apps/browser.mjs")

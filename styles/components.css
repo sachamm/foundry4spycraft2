@@ -1483,3 +1483,11 @@
 .spycraft2.sheet.agent .rail-id .level-up-wait {
   color: var(--sc2-ink-muted);
 }
+
+/* Why a number box went back to its stored value (save-feedback.mjs): shown beside the box, not only in a toast. */
+.spycraft2 .sc2-empty-number-note {
+  display: block;
+  color: var(--sc2-danger);
+  font-size: var(--sc2-text-s);
+  line-height: 1.4;
+}
