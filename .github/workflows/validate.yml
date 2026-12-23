@@ -47,8 +47,11 @@ jobs:
       - run: npm run build
       - name: Generated files are committed and current
         run: |
-          if ! git diff --exit-code --stat; then
-            echo "::error::npm run build changed committed files. Run it locally and commit the result."
+          # git status also lists new files the build wrote that were never committed; git diff does not.
+          changes="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$changes" ]; then
+            printf '%s\n' "$changes"
+            echo "::error::npm run build changed or added files. Run it locally and commit the result."
             exit 1
           fi
       - run: npm test
@@ -58,8 +61,12 @@ jobs:
         run: node tools/package.mjs "$RUNNER_TEMP/package" spycraft2.zip
       - name: Verify built output parses
         run: |
-          find module tools -name '*.mjs' -type f -exec node --check {} \;
-          node --check spycraft2.mjs
+          set -o pipefail
+          # find -exec ... \; ignores the command's exit status, and node --check reads only its first file
+          # argument, so -exec ... + would check one file per batch. xargs -n1 fails when any check fails.
+          test -f dist/spycraft2.mjs
+          test -d dist/chunks
+          find dist spycraft2.mjs module tools -name '*.mjs' -type f -print0 | xargs -0 -n1 -P "$(nproc)" node --check
           node -e 'JSON.parse(require("fs").readFileSync("system.json","utf8"))'
     timeout-minutes: 25
   layout:
