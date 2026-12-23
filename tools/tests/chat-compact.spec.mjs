@@ -80,6 +80,33 @@ test("an attack card shows a short name and one header line, with the notes and 
   await expect(details.getByText("System:")).toBeVisible();
 });
 
+test("a boosted secret roll keeps its total from players and shows it to the GC", async ({ page }) => {
+  const draw = async isGM => {
+    await page.setContent(
+      `<style>${systemCss()}</style><div class="theme-light">${card.replace('<h4 class="dice-total">21</h4>', '<h4 class="dice-total">' + (isGM ? "8" : "?") + "</h4>")}</div>`
+    );
+    await page.evaluate(
+      async ({ compact, isGM }) => {
+        window.game = { user: { isGM }, scenes: { get: () => null }, actors: { get: () => null } };
+        const message = {
+          blind: true,
+          isAuthor: !isGM,
+          speaker: { actor: "a1" },
+          rolls: [{ total: 8 }],
+          flags: { spycraft2: { checkKind: "skill", rawTotal: 8, effectiveTotal: 9, actorUuid: "Actor.a1" } }
+        };
+        (await import(compact)).compactChatCard(message, document.querySelector(".chat-message"));
+      },
+      { compact: uiModuleUrl("module/rolls/chat-compact.mjs"), isGM }
+    );
+  };
+  await draw(false);
+  await expect(page.locator(".dice-total")).toHaveText("?");
+  await expect(page.locator(".sc2-rolled-total")).toHaveCount(0);
+  await draw(true);
+  await expect(page.locator(".dice-total")).toHaveText("9 (rolled 8)");
+});
+
 test("damage labels identify the rolled amount before defenses and critical outcomes have one heading", async ({
   page
 }) => {

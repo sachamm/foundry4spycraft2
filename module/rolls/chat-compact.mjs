@@ -91,11 +91,14 @@ export function compactChatCard(message, html) {
   if (!CHECK_KINDS.has(check.checkKind)) return;
   const content = html.querySelector(".message-content");
   // A boosted result shows its new total where the dice total stands, with the roll's own total beside it, so the
-  // card and its Apply button give the same number.
+  // card and its Apply button give the same number. A secret roll keeps both from everyone but the GC: Foundry draws
+  // "?" there, and a boost made on it must not put the numbers back.
   const total = content?.querySelector?.(".dice-total"),
     rolledTotal = message.rolls?.[0]?.total,
-    effective = check.effectiveTotal;
+    effective = check.effectiveTotal,
+    secret = !!message.blind && !globalThis.game?.user?.isGM;
   if (
+    !secret &&
     total &&
     !total.dataset.sc2Effective &&
     Number.isFinite(effective) &&
