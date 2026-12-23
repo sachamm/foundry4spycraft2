@@ -26,6 +26,16 @@ export function ruleItem(item, more = {}) {
 }
 
 /**
+ * Both names of an item, rule name first, for a test that looks for a word in the name ("bolt", "explosive"): a copy
+ * renamed to say what it now is still counts, and so does a renamed copy of an entry whose own name says it.
+ */
+export function eitherName(item) {
+  const known = ruleName(item),
+    shown = item?.name ?? "";
+  return shown && shown !== known ? `${known}\n${shown}` : known;
+}
+
+/**
  * Whether an actor's item is the same compendium entry as `entry`, renamed or not: the same rule name and type, or
  * copied from it (`_stats.compendiumSource`, the only rename-proof sign for items with no rule name, such as origins).
  */
@@ -33,7 +43,8 @@ export function sameEntry(item, entry) {
   if (!item || !entry || item.type !== entry.type) return false;
   const source = item._stats?.compendiumSource;
   if (source && entry.uuid && source === entry.uuid) return true;
-  return ruleName(item).trim().toLowerCase() === ruleName(entry).trim().toLowerCase();
+  const name = ruleName(item).trim().toLowerCase();
+  return !!name && name === ruleName(entry).trim().toLowerCase();
 }
 
 /**

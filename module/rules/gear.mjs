@@ -54,7 +54,7 @@ import { specialistApplies } from "./weapon-specialist.mjs";
 import "./combat-actions.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
-import { ruleName } from "./rule-name.mjs";
+import { eitherName, ruleName } from "./rule-name.mjs";
 import { breakdownRows } from "./bonus-breakdown.mjs";
 import { possessionUnavailable, weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -207,7 +207,7 @@ export function projectileContext(weapon, ammunition) {
   const loaded = ruleName(ammunition);
   if (!ammunition || !(ammunition.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(loaded)))
     return { error: 0, reason: loc`Choose an owned ${kind} ammunition stockpile for this launcher.` };
-  const actual = ammunition.ammunitionKind || (/bolt/i.test(loaded) ? "bolt" : "arrow");
+  const actual = ammunition.ammunitionKind || (/bolt/i.test(eitherName(ammunition)) ? "bolt" : "arrow");
   if (actual !== kind)
     return { error: 0, reason: loc`This launcher uses ${kind}s; ${actual}s are not interchangeable.` };
   if (ammunition.reserve || ammunition.destroyed || ammunition.quantity === 0)
@@ -220,7 +220,7 @@ export function projectileContext(weapon, ammunition) {
   return {
     error,
     damage: ammunition.damage,
-    explosive: !!ammunition.explosiveAmmunition || /explosive/i.test(loaded),
+    explosive: !!ammunition.explosiveAmmunition || /explosive/i.test(eitherName(ammunition)),
     name: ammunition.name,
     reason: ""
   };
@@ -886,7 +886,7 @@ export function isAmmunitionItem(item) {
     !!system.ammunitionOnly ||
     !!item?.flags?.spycraft2?.sampleAmmunition ||
     item?.flags?.spycraft2?.npcEquipment?.kind === "ammunition" ||
-    (item?.type === "gear" && Number(system.caliber) === 0 && /\bammunition\b/i.test(ruleName(item)))
+    (item?.type === "gear" && Number(system.caliber) === 0 && /\bammunition\b/i.test(eitherName(item)))
   );
 }
 

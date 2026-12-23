@@ -221,3 +221,19 @@ test("version 11 gives items a world already holds their rule name, from their c
   // The index covers every entry of the packs the rules read by name.
   assert.equal(RULE_NAMES.byId[`spycraft2.weapons.${grenade._id}`], "Concussive grenade");
 });
+
+test("an older arrow copy renamed to bolts, with no kind of its own, still loads as bolts after it is stamped", async () => {
+  const { projectileContext } = await import("../module/rules/gear.mjs");
+  const { bullseyeDamageSourceFacts } = await import("../module/rules/bullseye.mjs");
+  const { ruleName, sameEntry } = await import("../module/rules/rule-name.mjs");
+  const arrow = byName("weapons", "Explosive arrow");
+  // Made before ammunition kinds were recorded, renamed by hand, then given its rule name by version 11.
+  const bolts = { ...arrow, name: "Explosive crossbow bolts", system: { ...arrow.system, ammunitionKind: "" } };
+  const ammunition = { ...bolts.system, name: bolts.name, ruleName: ruleName(bolts), quantity: 5 };
+  const plan = projectileContext({ damage: "as bolt" }, ammunition);
+  assert.equal(plan.reason, "");
+  assert.equal(plan.explosive, true);
+  assert.equal(bullseyeDamageSourceFacts({ damage: "as bolt" }, ammunition).ammunition.kind, "bolt");
+  // Two nameless items of a type are not the same entry.
+  assert.ok(!sameEntry({ type: "feat", name: "" }, { type: "feat", name: "" }));
+});

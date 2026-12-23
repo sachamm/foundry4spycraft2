@@ -2781,8 +2781,7 @@ function deriveProficiencies(state) {
     )
     .map(i => ({
       id: i.id,
-      // The contact a Networking grant names this feat by, so it is the rule name and survives a rename.
-      name: ruleName(i),
+      name: i.name,
       primaryName: i.system.choice ?? "",
       theme: i.system.contactTheme ?? "",
       themeConfirmed: i.system.contactThemeConfirmed === true,
