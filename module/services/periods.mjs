@@ -44,6 +44,12 @@ function flagPatch(actor, field, state) {
   return patch;
 }
 const tracked = () => periodResourceActors();
+/**
+ * Lock every tracked character for a period change. A busy character is thrown to the caller as the refusal it is,
+ * never shown here and resolved as null: Start, Next story scene, Begin session and Undo go on to further writes
+ * when a period change resolves, so it must not resolve without having happened.
+ */
+const lockedForPeriod = (actors, work) => queueResources(actors, work, { throwBusy: true });
 const roster = actors => actors.map(a => a.uuid).sort();
 const individualReview = actor =>
   getActionDieSettlementReview(actor).needsReview ||
@@ -110,6 +116,10 @@ async function markReview(journal, error) {
   );
   return review;
 }
+/**
+ * Start a new usage period. Resolves to the stored periods once it has started, and otherwise throws: a Refusal when
+ * a rule or a busy character says no (nothing was changed), any other error when a write failed.
+ */
 export async function startUsagePeriod(period) {
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
   if (!["scene", "session", "mission", "round"].includes(period)) throw new Error(loc`Unknown usage period.`);
@@ -118,7 +128,7 @@ export async function startUsagePeriod(period) {
   const actors = tracked(),
     expectedPeriods = clone(periodState()),
     expectedRoster = roster(actors);
-  return queueResources(actors, () =>
+  return lockedForPeriod(actors, () =>
     withGCPeriodLock(async () => {
       if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
       if (!same(periodState(), expectedPeriods) || !same(roster(tracked()), expectedRoster))
@@ -300,13 +310,16 @@ export function scenePeriodRevert(periods = {}, change = {}, { damaged = actorsR
   else delete target.sceneSequence;
   return { target };
 }
-/** Take back a "Next scene": the scene period returns to the scene before it, so that scene's records read again. */
+/**
+ * Take back a "Next scene": the scene period returns to the scene before it, so that scene's records read again.
+ * As startUsagePeriod, it throws when the period did not move, a busy character included.
+ */
 export async function revertScenePeriod(change) {
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
   if (getUsagePeriodReview().needsReview)
     throw new Refusal(loc`Review the interrupted start before starting another scene or session.`);
   const actors = tracked();
-  return queueResources(actors, () =>
+  return lockedForPeriod(actors, () =>
     withGCPeriodLock(async () => {
       const { target, reason } = scenePeriodRevert(periodState(), change);
       if (reason) throw new Error(reason);

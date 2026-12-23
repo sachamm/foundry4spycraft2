@@ -634,12 +634,15 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     return result;
   }
 
-  static #onAddBonus() {
+  static async #onAddBonus() {
+    // A row just typed in may still be saving: the new list is built on what that save leaves, not on the old rows.
+    await this.whenSaved();
     const bonuses = [...(this.item.system.bonuses ?? []).map(b => ({ ...b })), { target: "", value: "0", level: 0 }];
     return this.item.update({ "system.bonuses": bonuses });
   }
 
-  static #onRemoveBonus(event, target) {
+  static async #onRemoveBonus(event, target) {
+    await this.whenSaved();
     const bonuses = (this.item.system.bonuses ?? []).map(b => ({ ...b }));
     bonuses.splice(Number(target.dataset.index), 1);
     return this.item.update({ "system.bonuses": bonuses });

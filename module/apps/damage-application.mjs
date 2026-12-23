@@ -85,7 +85,7 @@ import { exposeToFire, hazardSaveResolvers } from "./hazards.mjs";
 import { sufferTypedDamage } from "./damage-types.mjs";
 import { rollCriticalInjury } from "./critical-injuries.mjs";
 import { blastCaught, coverBetween } from "./map.mjs";
-import { rollObjectDamageSave } from "./vehicle-play.mjs";
+import { hasDamageSaveBonus, rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
 import { shiftCount } from "./dueling.mjs";
@@ -110,6 +110,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { redrawDrawnCard } from "../chat-redraw.mjs";
+import { renderAfterCover } from "../rolls/damage-results.mjs";
 import {
   acquireDamageHit,
   validateDamageHit,
@@ -1453,8 +1454,15 @@ rollPipeline.register({
       // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
       // the critical up.
       const threatOpen = threatStillOpen(check, actor, rolled);
+      // A Kick, a trick, Brush or a halved final attack names this step. Its rule reaches the roll through the link
+      // to this card, as it does for a roll from the sheet.
+      const rule = rollPipeline.hitDamage({ checkKind: "attack", message, check, actor });
       controls.push({
-        label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
+        label:
+          resolution.hits > 1
+            ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})`
+            : rule?.label || loc`Roll damage`,
+        ...(rule?.hint && !(resolution.hits > 1) ? { hint: rule.hint } : {}),
         placement: "card",
         key: "rollDamage",
         ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
@@ -2339,6 +2347,12 @@ export async function applyDamage(message, options = {}) {
     if (keep === null || keep === undefined) return null;
     bruiseCritical = keep === true;
   }
+  // A vehicle's hit is one Damage save. What rules that save out is refused here, before the card is marked or an
+  // application record is opened: neither then has anything to undo or review.
+  if (target.type === "vehicle") {
+    if (damage < 1) return refuse(loc`A Damage save needs at least 1 point of damage.`);
+    if (!hasDamageSaveBonus(target)) return refuse(loc`${tokenName(target)} has no Damage save bonus logged.`);
+  }
   if (!(await markCard(message, "damageApplicationStarted", { targetUuid: target.uuid }, { quiet: true })))
     return refuse(loc`Record the damage card's application before changing the target. Ask the GC to finish it.`);
   let lines = [],
@@ -2365,7 +2379,6 @@ export async function applyDamage(message, options = {}) {
     hit.applicationReceipt = damageApplicationUndo(application);
     try {
       if (target.type === "vehicle") {
-        if (damage < 1) return refuse(loc`A Damage save needs at least 1 point of damage.`);
         result = await rollObjectDamageSave(target, {
           damage,
           armorPiercing,
@@ -2373,6 +2386,8 @@ export async function applyDamage(message, options = {}) {
           critical,
           fire: type === "fire" || profile.type === "fire"
         });
+        // No save card means no save was settled: nothing is marked as applied.
+        if (!result) return null;
       } else if (type && ["agent", "npc"].includes(target.type)) {
         if (type === "flashBang") {
           // The shared roll is each sensory type's DC, never divided between them (p.333).
@@ -3438,26 +3453,8 @@ export function installCoverLabelRefresh() {
       }
     }
   });
-  // Once the cover review has settled what gets through, the card's headline says it beside the rolled total, so
-  // the number the eye lands on is the one applied.
-  Hooks.on("renderChatMessageHTML", (message, html) => {
-    if (message.flags?.spycraft2?.checkKind !== "damage") return;
-    const outcome = coverOutcomeOf(message),
-      total = html?.querySelector?.(".dice-total");
-    if (!outcome?.settled || !total || total.querySelector(".sc2-after-cover")) return;
-    const check = message.flags.spycraft2,
-      rolled = Math.max(
-        0,
-        Math.trunc(
-          Number(Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total) || 0
-        )
-      );
-    if (outcome.amount === rolled) return;
-    const note = document.createElement("span");
-    note.className = "sc2-after-cover";
-    note.textContent = loc` → ${outcome.amount} after cover`;
-    total.append(note);
-  });
+  // What the cover review let through, beside the rolled total (module/rolls/damage-results.mjs).
+  Hooks.on("renderChatMessageHTML", (message, html) => renderAfterCover(message, html, coverOutcomeOf));
   Hooks.on("canvasReady", () => {
     for (const message of [...(game.messages ?? [])].slice(-30)) {
       const check = message.flags?.spycraft2;

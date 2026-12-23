@@ -15,6 +15,7 @@ const { attackCharacterTargetChoices, observedAttackTargetChoices, observedAttac
   await import("../module/apps/character-target.mjs");
 const { measureAttack, meleeReach, soleOpponent } = await import("../module/apps/map.mjs");
 const { diversionContent } = await import("../module/apps/diversion.mjs");
+const { tauntContent } = await import("../module/apps/taunt.mjs");
 const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
 
 /** A character with one token on the scene. `seen` is what the canvas shows this user; `readable` their sheet. */
@@ -283,6 +284,46 @@ test("the Diversion lists opponents in sight by token name, sheet readable or no
   assert.doesNotMatch(forGC, /Only characters you can see/);
   // The picker's note is not part of the name the roll records.
   assert.deepEqual(read("Actor.away"), { diversionOpponentUuid: "Actor.away", diversionOpponentName: "Away (sheet)" });
+});
+
+test("the Taunt lists opponents in sight by token name, sheet readable or not, and refuses one out of sight", () => {
+  const c = cast(),
+    all = Object.values(c);
+  // This player cannot open the guard's sheet, as with any NPC the GC has not shared.
+  assert.equal(c.guard.actor.testUserPermission(), false);
+  const read = (key, uuid) =>
+    rollPipeline.read({ dialog: "skill", actor: c.hero.actor, key }, { tauntOpponentUuid: uuid });
+  for (const key of ["manipulate", "senseMotive"]) {
+    view(all, { combat: fight(all) });
+    const content = tauntContent(key, c.hero.actor);
+    assert.match(content, /<option value="Actor\.guard">Guard<\/option>/, "by token name, without the sheet");
+    assert.doesNotMatch(content, /Sniper|Lurker|Ally|Hero/);
+    assert.match(content, /Only characters you can see on the map are listed\./);
+    assert.deepEqual(read(key, "Actor.guard"), { tauntOpponentUuid: "Actor.guard", tauntOpponentName: "Guard" });
+    assert.equal(read(key, "").tauntOpponentName, undefined, "with nobody chosen the roll itself asks for one");
+    assert.throws(() => read(key, "Actor.sniper"), /no longer in view/);
+    assert.throws(() => read(key, "Actor.lurker"), /no longer in view/);
+    assert.throws(() => read(key, "Actor.ally"), /no longer in view/, "a readable sheet does not stand in for sight");
+    assert.throws(() => read(key, "Actor.hero"), /no longer in view/, "never the character itself");
+    // Targeted on the map as well, the guard is still listed once.
+    view(all, { combat: fight(all), targets: [c.guard] });
+    assert.equal(tauntContent(key, c.hero.actor).match(/Actor\.guard/g).length, 1);
+  }
+
+  // The GC may name anyone: the scene's characters, then the rest of the world.
+  const away = piece("away", 0, { name: "Away" }).actor;
+  view(all, { gm: true, actors: [...all.map(p => p.actor), away] });
+  const forGC = tauntContent("manipulate", c.hero.actor);
+  for (const name of ["Guard", "Sniper", "Lurker", "Ally", "Away \\(sheet\\) \\(not on the scene\\)"])
+    assert.match(forGC, new RegExp(`>${name}<`));
+  assert.doesNotMatch(forGC, /Guard \(sheet\)/, "a character on the scene is listed once, by its token");
+  assert.doesNotMatch(forGC, /Only characters you can see/);
+  // The picker's note is not part of the name the roll records.
+  assert.deepEqual(read("manipulate", "Actor.away"), {
+    tauntOpponentUuid: "Actor.away",
+    tauntOpponentName: "Away (sheet)"
+  });
+  assert.equal(tauntContent("notice", c.hero.actor), "", "no other skill has the section");
 });
 
 test("a quick attack does not roll at a target that has gone out of the player's sight", async () => {

@@ -1358,7 +1358,10 @@ async function clearOnFirstAction(combatant) {
 /** Fights whose start has already made everyone flat-footed: the pass runs once per fight. */
 const flatFootedFights = new Set();
 
-/** Recover a paid error's Count loss from its durable card, including after a GC reconnects. */
+/**
+ * Recover a paid error's Count loss from its durable card, including after a GC reconnects. The lead GC runs this
+ * for cards other users wrote, so the card's author has to be someone who could cost that combatant Count.
+ */
 export async function catchUpCriticalMiss(message) {
   const check = message?.flags?.spycraft2,
     activation = check?.criticalActivation;
@@ -1369,6 +1372,9 @@ export async function catchUpCriticalMiss(message) {
   if (!combat || combat.round !== context.round) return false;
   const combatant = [...combat.combatants].find(entry => entry.actor?.uuid === check.actorUuid);
   if (!combatant || (!message.uuid && !message.id)) return false;
+  // A card's flags only claim whose error it was; its author is who vouches for it. A GC or an owner of this
+  // combatant's actor must have written it. A card whose author is gone counts for nothing.
+  if (!message.author || !combatant.testUserPermission(message.author, "OWNER")) return false;
   return recordFluidEvent(combatant, "criticalMiss", {
     times: activation.cost,
     sourceUuid: message.uuid ?? message.id

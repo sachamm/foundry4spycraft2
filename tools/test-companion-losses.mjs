@@ -90,6 +90,7 @@ function setup({ freelance = false, feat = "Personal Lieutenant" } = {}) {
     create: async data => {
       if (postFails) throw Error("Injected post failure");
       const message = {
+        author: game.user,
         ...structuredClone(data),
         uuid: `ChatMessage.message${++serial}`,
         isOwner: true,

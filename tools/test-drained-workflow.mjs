@@ -27,7 +27,10 @@ function fixture() {
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
-  globalThis.ChatMessage = { create: async data => (notes.push(data), data), getSpeaker: () => ({}) };
+  globalThis.ChatMessage = {
+    create: async data => ((data.author ??= game.user), notes.push(data), data),
+    getSpeaker: () => ({})
+  };
   const actor = {
     uuid: "Actor.drained",
     name: "Drained agent",
