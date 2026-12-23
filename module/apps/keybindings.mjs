@@ -1373,7 +1373,20 @@ async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate =
         activeAgentChooser = dialog;
         const root = dialog?.element;
         const choices = [...(root?.querySelectorAll?.(".sc2-agent-choice") ?? [])];
-        (root?.querySelector?.("[data-sc2-preferred]") ?? choices[0])?.focus?.();
+        const first = root?.querySelector?.("[data-sc2-preferred]") ?? choices[0];
+        first?.focus?.();
+        // Foundry focuses the dialog's default button (Cancel) once it has drawn: take the list back, so Enter
+        // picks a row and never dismisses the chooser.
+        const again = () => {
+          if (
+            activeAgentChooser === dialog &&
+            first?.isConnected &&
+            !choices.includes(root.ownerDocument?.activeElement)
+          )
+            first.focus?.();
+        };
+        (globalThis.requestAnimationFrame ?? (run => setTimeout(run, 0)))(again);
+        setTimeout(again, 60);
         choices.forEach((button, index) => {
           button.addEventListener("click", () => {
             const key = button.dataset.actorKey;
