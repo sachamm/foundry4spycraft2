@@ -62,12 +62,15 @@ function afterLateTurn({ round, nextTurn, nextRound, order, late, skip }) {
   const pending = (late.ids ?? []).filter(present);
   if (pending.length) {
     const [first, ...others] = pending;
-    return stay(order.indexOf(first), { ...late, ids: others, current: first });
+    // One owed a turn may also have been still to act: once served, they are not waited for again.
+    const rest = { ...late, ids: others, current: first };
+    if (Array.isArray(late.still)) rest.still = late.still.filter(id => id !== first && id !== late.current);
+    return stay(order.indexOf(first), rest);
   }
   // Of those who had still to act, the first in the order who is still in the fight and not passed over. With none
   // left, as when the resume point was removed during the late turn, the round ends.
   if (Array.isArray(late.still)) {
-    const left = late.still.filter(present).map(id => order.indexOf(id));
+    const left = late.still.filter(id => id !== late.current && present(id)).map(id => order.indexOf(id));
     return left.length ? stay(Math.min(...left), null) : endRound;
   }
   // A record written before the list was kept has only its resume point. One the tracker now skips hands on to the
@@ -191,8 +194,9 @@ async function settleLateRemoval(combat, late) {
     late: now,
     skip: skippedIds(combat)
   });
-  // Next round clears the record on its way through preUpdateCombat.
-  if (next.round) return combat.nextRound();
+  // Next round clears the record on its way through preUpdateCombat. A fight with nobody left has no round to end.
+  if (next.round && combat.turns?.length) return combat.nextRound();
+  if (next.round) return combat.update({ "flags.spycraft2.late": null }, { spycraft2LateSettled: true });
   const update = { "flags.spycraft2.late": next.late };
   if (Number.isInteger(next.turn) && next.turn !== combat.turn) update.turn = next.turn;
   return combat.update(update, { spycraft2LateSettled: true });

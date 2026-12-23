@@ -443,3 +443,26 @@ test("the lead GC settles the record of a late roller removed during their late 
     Object.assign(globalThis, previous);
   }
 });
+
+test("one owed a turn who was also still to act is not given a second turn after it (#638)", () => {
+  // b ends its turn with two owed late turns: "late" (passed) and "x", whose place is still to come.
+  let order = ["a", "late", "b", "x", "c"];
+  let step = lateTurnRedirect({
+    round: 1,
+    turn: 2,
+    nextTurn: 3,
+    nextRound: 1,
+    order,
+    late: { round: 1, ids: ["late", "x"] }
+  });
+  assert.equal(order[step.turn], "late");
+  assert.deepEqual(step.late.still, ["x", "c"]);
+  // The late turn ends: x's owed turn comes next and x is no longer waited for.
+  step = lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late: step.late });
+  assert.equal(order[step.turn], "x");
+  assert.deepEqual(step.late.still, ["c"]);
+  // x re-sorts before the others meanwhile; when x ends, play goes on to c, not back to x.
+  order = ["x", "a", "late", "b", "c"];
+  step = lateTurnRedirect({ round: 1, turn: 0, nextTurn: 1, nextRound: 1, order, late: step.late });
+  assert.deepEqual(step, { turn: 4, late: null });
+});
