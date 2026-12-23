@@ -12,7 +12,10 @@
  *                   entries: [{ id, name, folder, flags, createdTime, ownership, pages }] }
  *                 `folder` is the parent folder's id; `createdTime` is the entry's `_stats.createdTime`.
  *   options       { newId, clockDate, sceneEpoch, missionPeriod, ownershipRepairs }
- *                 newId()             a new 16-character document id (Foundry's randomID when wired)
+ *                 newId(...parts)     a 16-character document id for what `parts` name. Wired, it is worked out from
+ *                                     them (stableId, module/migrations/exclusive.mjs), so two GC clients that plan
+ *                                     the same world ask for the same folders, journals and keys, and the server
+ *                                     admits one copy of each (#636). Without it, ids are random.
  *                 clockDate           { year, month, day } the game clock shows, or null while it has no date
  *                 sceneEpoch          the scene usage period running (`usagePeriods.scene`; "initial" with none)
  *                 missionPeriod       the mission usage period running (`usagePeriods.mission`), or null
@@ -157,7 +160,7 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
       folder => (folder.type ?? "JournalEntry") === "JournalEntry" && folder.flags?.spycraft2?.missionsRoot === true
     )?.id ?? null;
   if (!rootId) {
-    rootId = newId();
+    rootId = newId("folder", "missionsRoot");
     plan.folders.push({
       _id: rootId,
       name: loc`Missions`,
@@ -197,7 +200,12 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
   const legacy = entries.filter(entry => inRecords.has(entry.folder) && !missionFlag(entry)).sort(byCreation);
   for (const entry of legacy) {
     highest += 1;
-    const record = legacyRecord({ name: entry.name ?? "", seasonId, playedOrder: highest, recordId: newId() });
+    const record = legacyRecord({
+      name: entry.name ?? "",
+      seasonId,
+      playedOrder: highest,
+      recordId: newId("record", "legacy", entry.id)
+    });
     plan.journals.update.push({ _id: entry.id, flags: { spycraft2: { mission: record } } });
   }
   plan.counts.filed = legacy.length;
@@ -228,7 +236,7 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
     source = { kind: "setting", key: String(stored.recordId || "mission") };
   if (!stored.missionId && inPlay) {
     const made = madeFrom(source.kind, source.key),
-      missionId = made?.id ?? newId(),
+      missionId = made?.id ?? newId("journal", source.kind, source.key),
       name = mission.name || loc`Unnamed mission`,
       // A journal made by an earlier, interrupted run is the record to keep; only its number is worked out again.
       fresh = () => ({
@@ -236,8 +244,14 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
           order: 0,
           seasonId,
           storyScenes: {
-            [newId().slice(0, 8)]: intelPhase(playedAs(1, false)),
-            [newId().slice(0, 8)]: storyScene(1, loc`In play at the update`, "standard", playedAs(2, true), true)
+            [newId("storyScene", source.kind, source.key, 0).slice(0, 8)]: intelPhase(playedAs(1, false)),
+            [newId("storyScene", source.kind, source.key, 1).slice(0, 8)]: storyScene(
+              1,
+              loc`In play at the update`,
+              "standard",
+              playedAs(2, true),
+              true
+            )
           },
           dramaticOverride: dramaticCount(mission)
         }),
@@ -265,12 +279,14 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
         ...migratedRecord(mission, "planned", {
           order,
           seasonId,
-          storyScenes: { [newId().slice(0, 8)]: intelPhase(null) },
+          storyScenes: { [newId("storyScene", source.kind, source.key, 0).slice(0, 8)]: intelPhase(null) },
           dramaticOverride: dramaticCount(mission)
         }),
-        recordId: stored.recordId || newId()
+        recordId: stored.recordId || newId("record", source.kind, source.key)
       };
-      plan.journals.create.push(journal(newId(), mission.name || loc`Unnamed mission`, record, source));
+      plan.journals.create.push(
+        journal(newId("journal", source.kind, source.key), mission.name || loc`Unnamed mission`, record, source)
+      );
     }
     plan.settings.mission = {};
     plan.counts.planned = 1;
@@ -305,13 +321,16 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
         ...migratedRecord(kept, "planned", {
           order,
           seasonId,
-          storyScenes: { [newId().slice(0, 8)]: intelPhase(null) },
+          storyScenes: { [newId("storyScene", "draft", id, 0).slice(0, 8)]: intelPhase(null) },
           dramaticOverride: dramaticCount(kept)
         }),
-        recordId: newId()
+        recordId: newId("record", "draft", id)
       };
     plan.journals.create.push(
-      journal(newId(), draft.name || kept.name || loc`Unnamed mission`, record, { kind: "draft", key: id })
+      journal(newId("journal", "draft", id), draft.name || kept.name || loc`Unnamed mission`, record, {
+        kind: "draft",
+        key: id
+      })
     );
     plan.counts.drafts += 1;
   }

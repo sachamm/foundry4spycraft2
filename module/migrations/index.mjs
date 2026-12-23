@@ -9,11 +9,14 @@ import { companionRetargets, deltaIsEmpty, isPersonalCharacter } from "../rules/
 import { GEAR_YEARS, PERIOD_ITEMS } from "../data/gear-year-index.mjs";
 import { EARLIER_WEAPON_YEARS } from "../data/earlier-weapon-years.mjs";
 import { rescueTokenCharacters } from "../apps/token-links.mjs";
+import { createOnce, migrationClaim } from "./exclusive.mjs";
 /**
  * World data migrations.
  *
  * The world remembers the schema version its data was last brought to (setting `spycraft2.schemaVersion`).
  * When the system's SCHEMA_VERSION is higher, the active GM's client runs every migration in between, once.
+ * Two GC clients can both be lead for a moment, so a world step that creates documents gives them ids every client
+ * works out the same, and a run claims the world first (module/migrations/exclusive.mjs, #636).
  *
  * To change stored data: raise SCHEMA_VERSION and append an entry to MIGRATIONS.
  *
@@ -165,7 +168,8 @@ export function weaponYearUpdate(source, _parentSource, _context, earlier = EARL
 /**
  * Also version 6: the house items for period games are in the system's compendiums, where every world sees them.
  * A world that keeps its own copies of a gear compendium (world items imported from it) also gets copies of the new
- * entries, in the folder that holds most of its copies, unless it already has an item of that name.
+ * entries, in the folder that holds most of its copies, unless it already has an item of that name. A copy keeps its
+ * entry's id, so a second client making the same copies is refused by the server instead of making a second set.
  * @param {{items?: Iterable, createItems?: Function}} world
  */
 export async function importPeriodGear(world, periodItems = PERIOD_ITEMS) {
@@ -315,10 +319,12 @@ export function documentUpdate(kind, source, parentSource, migrations, context =
 
 /**
  * Bring a world's actors and items up to the current schema version.
- * @param {object} world  { version, actors, items, tokens?, setVersion(n), notify?(message), progress?(done, total) }
+ * @param {object} world  { version, actors, items, tokens?, setVersion(n), notify?(message), progress?(done, total),
+ *                        held?() }: `held` resolves false once this client no longer runs the migration; the run
+ *                        then stops before its next world step, leaves the version alone and reports `yielded`.
  *                        — documents need toObject(), update() and, for actors, an `items` collection; an actor
  *                        with updateEmbeddedDocuments() has its items written in one request.
- * @returns {{from: number, to: number, updated: number, failed: number, ran: number[]}}
+ * @returns {{from: number, to: number, updated: number, failed: number, ran: number[], yielded?: boolean}}
  */
 export async function migrateWorld(world, { migrations = MIGRATIONS, to = SCHEMA_VERSION } = {}) {
   const from = Number.isSafeInteger(world.version) ? world.version : 0;
@@ -408,8 +414,13 @@ export async function migrateWorld(world, { migrations = MIGRATIONS, to = SCHEMA
         await migrate("token", token, (token.baseActor ?? token.actor).toObject());
         step();
       }
-      // World-wide settings a migration changes, after the documents.
-      for (const migration of list.filter(m => typeof m.world === "function"))
+      // World-wide settings a migration changes, after the documents. Before each, this client makes sure it still
+      // runs the migration: another GC's client may have become the lead and taken it over.
+      for (const migration of list.filter(m => typeof m.world === "function")) {
+        if (world.held && !(await world.held())) {
+          report.yielded = true;
+          break;
+        }
         try {
           await migration.world(world);
         } catch (error) {
@@ -419,10 +430,13 @@ export async function migrateWorld(world, { migrations = MIGRATIONS, to = SCHEMA
             error
           );
         }
+      }
     } finally {
       setWorldMigrating(false);
     }
   }
+  // A run handed over to another client leaves the version to that client's run.
+  if (report.yielded || (world.held && !(await world.held()))) return { ...report, yielded: true };
   // A run with failures keeps the old version, so the same migrations are tried again next time.
   if (!report.failed) await world.setVersion(to);
   else
@@ -468,14 +482,41 @@ export async function worldCompendiumDocuments(packs) {
   return { actors, items, skipped };
 }
 
+/** World setting holding the claim of the client running the migration (module/migrations/exclusive.mjs). */
+export const MIGRATION_CLAIM_SETTING = "migrationRun";
+
 /**
- * Run pending migrations. Call during `ready`; only the active GM's client does the work.
- * @param {{missions?: Function}} [steps]  world steps that live elsewhere: `missions` carries out version 10
+ * Run pending migrations. Call during `ready`; only the active GM's client does the work. While another GC's client
+ * runs them, this one waits for it, and returns null when that run brought the world up to date.
+ * @param {{missions?: Function, wait?: Function}} [steps]  world steps that live elsewhere: `missions` carries out
+ *   version 10. `wait(ms)` is the pause between looks at another client's claim (tests shorten it).
  */
-export async function runWorldMigrations({ missions = null } = {}) {
+export async function runWorldMigrations({ missions = null, wait } = {}) {
   if (!game.users?.activeGM?.isSelf) return null;
-  const stored = game.settings.get("spycraft2", "schemaVersion");
-  if (stored >= SCHEMA_VERSION) return null;
+  const version = () => game.settings.get("spycraft2", "schemaVersion");
+  if (version() >= SCHEMA_VERSION) return null;
+  const claim = migrationClaim({
+    token: foundry.utils.randomID(),
+    userId: game.user?.id,
+    read: () => game.settings.get("spycraft2", MIGRATION_CLAIM_SETTING) ?? {},
+    write: value => game.settings.set("spycraft2", MIGRATION_CLAIM_SETTING, value),
+    done: () => version() >= SCHEMA_VERSION,
+    isLead: () => game.users?.activeGM?.isSelf === true,
+    userActive: id => game.users?.get(id)?.active === true,
+    now: () => game.time.serverTime,
+    wait,
+    waiting: () =>
+      ui.notifications?.info(loc`Another GC's client is updating this world's data. Waiting for it to finish…`)
+  });
+  if (!(await claim.begin())) return null;
+  try {
+    return await migrateClaimedWorld(version(), missions, () => claim.held());
+  } finally {
+    await claim.end();
+  }
+}
+
+async function migrateClaimedWorld(stored, missions, held) {
   const packed = await worldCompendiumDocuments(game.packs);
   // One notification that fills as the world is updated, where this Foundry version can show progress.
   let bar = null;
@@ -487,19 +528,30 @@ export async function runWorldMigrations({ missions = null } = {}) {
     scenes: game.scenes,
     currentScenes: [game.scenes?.viewed, game.scenes?.active],
     worldActors: game.actors,
-    createActor: (data, options) => Actor.implementation.create(data, options),
+    // Created under a fixed id: a character another client made first is the one kept.
+    createActor: (data, options) =>
+      createOnce(
+        data._id,
+        () => Actor.implementation.create(data, options),
+        id => game.actors?.get(id)
+      ),
     settings: game.settings,
     missions,
     worldItems: game.items,
+    // One request per copy, so a copy another client made first refuses only itself.
     createItems: async entries => {
-      const data = [];
       for (const { uuid, folder } of entries) {
         const entry = await fromUuid(uuid);
         if (!entry) continue;
-        data.push(foundry.utils.mergeObject(game.items.fromCompendium(entry), { folder }));
+        const data = foundry.utils.mergeObject(game.items.fromCompendium(entry, { keepId: true }), { folder });
+        await createOnce(
+          data._id,
+          () => Item.implementation.createDocuments([data], { keepId: true }),
+          id => game.items.get(id)
+        );
       }
-      if (data.length) await Item.implementation.createDocuments(data);
     },
+    held,
     setVersion: version => game.settings.set("spycraft2", "schemaVersion", version),
     notify: message => {
       if (bar) return ui.notifications?.info(message);

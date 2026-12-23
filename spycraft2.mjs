@@ -406,6 +406,8 @@ Hooks.once("init", () => {
     default: false
   });
   game.settings.register("spycraft2", "schemaVersion", { scope: "world", config: false, type: Number, default: 0 });
+  // The client running the world migration, so a second GC client waits for it (module/migrations/exclusive.mjs).
+  game.settings.register("spycraft2", "migrationRun", { scope: "world", config: false, type: Object, default: {} });
   registerGmLocks();
   registerLockRecovery();
   registerStrategyQuery();

@@ -33,6 +33,7 @@ import { isResourceLock } from "../rules/resource-locks.mjs";
 import { PERSONAL_LIEUTENANT } from "../rules/companions.mjs";
 import { POOL_MAX_FLAG } from "../rules/pool-max.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { stableId } from "../migrations/exclusive.mjs";
 
 const SYSTEM = "spycraft2";
 const DISMISSED_SETTING = "tokenLinkReviewDismissed";
@@ -165,6 +166,13 @@ export function orphanCharacterData(token) {
 /** What a character rebuilt from an orphan token records of that token, so a retry finds it again. */
 const rescueKey = token => token.uuid ?? `Scene.${token.parent?.id}.Token.${token.id}`;
 
+/**
+ * The id of the character rebuilt from an orphan token. It is worked out from the token's scene and id together (a
+ * token id is unique only within its scene), so two GC clients rescuing the same token ask for the same character
+ * and the server keeps one (#636).
+ */
+export const rescuedActorId = token => stableId("rescuedFromToken", rescueKey(token));
+
 /** Scenes in the order the rescue walks them: the scene the GC is on first, then the active one, then the rest. */
 function scenesInOrder(scenes, first = []) {
   const out = [];
@@ -213,9 +221,12 @@ export async function rescueTokenCharacters(world, options = { spycraft2TokenLin
         const key = rescueKey(token);
         let created = actors.find(actor => actor.flags?.[SYSTEM]?.[RESCUED_FLAG] === key);
         if (!created) {
-          created = await world.createActor(data, options);
-          if (!created?.id) throw new Error(loc`The rescued character ${data.name} was not created.`);
-          actors.push(created);
+          // Under a fixed id: when another client built it first, its character is the one returned.
+          created = await world.createActor({ ...data, _id: rescuedActorId(token) }, { ...options, keepId: true });
+          // A character under that id must be this token's, never some other one that holds the id.
+          if (!created?.id || created.flags?.[SYSTEM]?.[RESCUED_FLAG] !== key)
+            throw new Error(loc`The rescued character ${data.name} was not created.`);
+          if (!actors.includes(created)) actors.push(created);
         }
         await token.update({ actorId: created.id, actorLink: true }, options);
         report.created++;

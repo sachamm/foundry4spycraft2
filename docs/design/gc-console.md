@@ -1425,6 +1425,8 @@ the documents it writes (4.1). Examples: `addObjective`, `setRowState`, `setFace
 One step in `migrations/index.mjs` (`SCHEMA_VERSION` 8 → 9), run by the lead GC in `migrateWorld`: a pure function
 from (settings, journal index) to creations and updates, tested in Node. Each creation stores `source: { kind, key }`,
 so a re-run skips what exists; `missionsMigration` (`done`/`failed`) drives the 6.1 messages.
+Ids are worked out from the world and what each creation is for, and each is created alone with `keepId`, so a
+second GC client that runs the step at the same time is refused by the server and makes no second copy (#636).
 
 1. Create the Missions journal folder if none is flagged `missionsRoot`.
 2. **Season 1** from `campaign.qualities`, Historical year "each mission's date" (a migrated date is filled from the
