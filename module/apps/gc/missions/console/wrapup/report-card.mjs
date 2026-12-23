@@ -18,7 +18,7 @@ import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { characterMissionXP, missionStanding, threatLevel } from "../../../../../rules/gc/mission.mjs";
 import { crossroadsMissionXPPolicy } from "../../../../../rules/crossroads-xp.mjs";
 import { crossroadsXPContext, missionSettlementDefaults } from "../../../mission-defaults.mjs";
-import { getMission, missionXP, teamActors } from "../../../state.mjs";
+import { getMission, missionTeam, missionXP } from "../../../state.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
@@ -71,11 +71,11 @@ export async function postXPReportCard() {
       : (mission.threatLevel ??
         threatLevel(
           mission,
-          teamActors(mission).map(actor => actor.system?.level)
+          missionTeam(mission).map(actor => actor.system?.level)
         ).value),
     // An ended mission reports the figures every agent settles on; an active one, what it reads now.
     baseXP = over && Number.isSafeInteger(figures.baseXP) ? figures.baseXP : xp.total,
-    team = teamActors(mission);
+    team = missionTeam(mission);
   const journalId = game.settings.get(SYSTEM, "mission")?.missionId ?? null,
     periodKey = mission.periodKey ?? null;
   const content = xpReportContent({
