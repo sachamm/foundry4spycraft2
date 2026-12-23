@@ -92,8 +92,10 @@ async function drain(message, game) {
       if (mine && !current.resolved && !current.superseded && !hiddenMissSettled(current))
         result = await actor.boostCheck(message, {
           ...secretBoostInput(request.input),
-          // The roller answered the empty-pool question when asking; the spend is noted now that it is made.
-          poolAgreedBy: user.name
+          // What the roller agreed to in the empty-pool review when asking, if they were asked: a spend that would
+          // take the pool lower is not made. One within it is noted now that it is made.
+          poolAgreedBy: user.name,
+          poolFloor: Number.isSafeInteger(request.poolFloor) ? request.poolFloor : null
         });
     } catch {
       // A spend that broke part way may already have paid: the roller is not told that nothing was spent.

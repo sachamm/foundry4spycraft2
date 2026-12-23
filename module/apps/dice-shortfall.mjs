@@ -42,25 +42,42 @@ export const shortfallItem = (shortfall, { purpose } = {}) => ({
  * @param {object} [options.input]      the spend's funding choices; a bonus grant or split payment is never overdrawn
  * @param {boolean} [options.ledger]    a card boost: the roll ledger carries the shortfall, so nothing is lent
  * @param {boolean} [options.log]       false for a spend that is only asked for here and made on the GC's client
+ * @param {number} [options.surchargePaid] Shaken surcharge dice this roll has already paid
  * @param {boolean} [options.agreed]    the question was answered where the spend was asked for: make and log it
+ * @param {number|null} [options.floor] with `agreed`, the lowest pool the answer allowed; a spend that would end
+ *                                      below it, or one nobody was asked about, is not made
+ * @param {Function} spend              makes the spend, given the reviewed shortfall or null; a null, undefined or
+ *                                      false result means it was not made
  * @param {Function} options.confirm    `confirmRuleExceptions`
- * @param {Function} spend              makes the spend; a null, undefined or false result means it was not made
  * @returns {Promise<any>} the spend's own result, or null when the user kept the standard rule
  */
 export async function spendPastPool(
   actor,
-  { purpose, baseCost = 1, benefitCount = 1, input = {}, ledger = false, log: logged = true, agreed = false, confirm },
+  {
+    purpose,
+    baseCost = 1,
+    benefitCount = 1,
+    input = {},
+    ledger = false,
+    surchargePaid = 0,
+    log: logged = true,
+    agreed = false,
+    floor = null,
+    confirm
+  },
   spend
 ) {
-  const measure = () => diceShortfall(actor.actionDiceFundingSystem ?? actor.system, { baseCost, benefitCount, input });
+  const measure = () =>
+    diceShortfall(actor.actionDiceFundingSystem ?? actor.system, { baseCost, benefitCount, surchargePaid, input });
   let shortfall = measure();
-  if (!shortfall) return spend();
+  if (!shortfall) return spend(null);
+  if (agreed && !(Number.isSafeInteger(floor) && shortfall.left - shortfall.cost >= floor)) return null;
   // The dialog can stay open while dice are awarded or spent: the answer holds only for the figures it showed.
   while (!agreed) {
     const { decision } = await confirm({ actor, items: [shortfallItem(shortfall, { purpose })], mode: "discrete" });
     if (decision !== "proceed") return null;
     const now = measure();
-    if (!now) return spend();
+    if (!now) return spend(null);
     if (now.left === shortfall.left && now.cost === shortfall.cost) break;
     shortfall = now;
   }
@@ -70,7 +87,7 @@ export async function spendPastPool(
   if (lent) await actor.update({ [POOL_PATH]: pool() + lent });
   let result;
   try {
-    result = await spend();
+    result = await spend(shortfall);
   } catch (error) {
     if (lent) await actor.update({ [POOL_PATH]: pool() - lent });
     throw error;

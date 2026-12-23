@@ -173,24 +173,27 @@ test("the Defense boost stays open with no dice left and says it will ask", () =
   assert.equal(defenseBoostState({ actionDice: { value: 1 } }, { started: true, turn: 0 }, true).reason, undefined);
 });
 
-test("a boost that is only asked for is reviewed but not logged; the client that makes it logs it unasked", async () => {
-  // The roller's client: the question is put, the request is sent, and nothing is written.
+test("a boost that is only asked for is reviewed but not logged; the client that makes it keeps to the answer", async () => {
+  // The roller's client: the question is put, the request carries what was agreed, and nothing is written.
   const actor = agent(0),
     { asked, confirm } = answer("proceed");
+  let floor = null;
   const sent = await spendPastPool(
     actor,
     { purpose: "Boost this roll", ledger: true, log: false, confirm },
-    async () => ({
-      requested: "r1"
-    })
+    async agreed => {
+      floor = agreed.left - agreed.cost;
+      return { requested: "r1" };
+    }
   );
   assert.deepEqual(sent, { requested: "r1" });
   assert.equal(asked.length, 1);
+  assert.equal(floor, -1);
   assert.equal(actor.writes.length, 0);
   // The GC's client, making it: no second question, and the override is noted once the boost is made.
   const made = await spendPastPool(
     actor,
-    { purpose: "Boost this roll (asked by Pat)", ledger: true, agreed: true, confirm: never },
+    { purpose: "Boost this roll (asked by Pat)", ledger: true, agreed: true, floor, confirm: never },
     async () => ({ boosted: true })
   );
   assert.deepEqual(made, { boosted: true });
@@ -198,6 +201,37 @@ test("a boost that is only asked for is reviewed but not logged; the client that
   assert.match(logged(actor)[0][1].label, /asked by Pat/);
   // A request the GC's client does not make after all leaves no entry.
   const declined = agent(0);
-  await spendPastPool(declined, { purpose: "x", ledger: true, agreed: true, confirm: never }, async () => null);
+  await spendPastPool(
+    declined,
+    { purpose: "x", ledger: true, agreed: true, floor: -1, confirm: never },
+    async () => null
+  );
   assert.equal(declined.writes.length, 0);
+});
+
+test("a waiting boost is not made past what its roller agreed to", async () => {
+  const spent = [];
+  const make = (actor, options) =>
+    spendPastPool(actor, { purpose: "x", ledger: true, agreed: true, confirm: never, ...options }, async () => {
+      spent.push(actor.system.actionDice.value);
+      return { boosted: true };
+    });
+  // The pool covered the boost when it was asked for, so nobody was asked; the dice have gone since.
+  const unasked = agent(0);
+  assert.equal(await make(unasked, { floor: null }), null);
+  // Two requests each agreed to end at -1; the first has been made, so the second would end at -2.
+  const second = agent(-1);
+  assert.equal(await make(second, { floor: -1 }), null);
+  assert.deepEqual(spent, []);
+  assert.equal(unasked.writes.length + second.writes.length, 0);
+  // Dice came back meanwhile: a pool that covers the boost needs no answer at all.
+  const covered = agent(1);
+  assert.deepEqual(await make(covered, { floor: null }), { boosted: true });
+  assert.equal(logged(covered).length, 0);
+});
+
+test("a Shaken surcharge this roll has already paid is not counted again", () => {
+  const shaken = { conditionContext: { shakenGrade: 2 }, actionDice: { value: 1 } };
+  assert.deepEqual(diceShortfall(shaken, { baseCost: 1 }), { cost: 2, left: 1, short: 1 });
+  assert.equal(diceShortfall(shaken, { baseCost: 1, surchargePaid: 1 }), null);
 });
