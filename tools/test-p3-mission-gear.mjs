@@ -170,6 +170,36 @@ test("packing a compatible loadout takes no prompt; its Undo removes only what i
   );
 });
 
+test("a pack is written inside the character's lock, and a pack from another window first stops it", async () => {
+  const record = { name: "Kit", items: [gear(undefined, "Bug", { pick: "E", gearCategory: "E" })] };
+  const actor = agent([], { flags: { gearLoadouts: { kit: record } } });
+  const warned = [];
+  let locked = 0;
+  // The other window's pack lands while this one waits for the lock.
+  const run = async (actors, work) => {
+    locked++;
+    assert.deepEqual(actors, [actor]);
+    if (locked === 1) actor.items.push(gear("theirs", "Bug", { pick: "E", gearCategory: "E" }));
+    return work();
+  };
+  await withGlobals(
+    {
+      ui: { notifications: { info() {}, warn: text => warned.push(text) } },
+      game: { ready: true, user: { id: "p1" }, spycraft2: { resourceLocks: { run } } },
+      CONFIG: { SPYCRAFT: { gearPicks: NAMES } }
+    },
+    async () => {
+      assert.equal(await packLoadout(actor, "kit"), null);
+      assert.deepEqual(
+        actor.items.map(item => item.id),
+        ["theirs"]
+      );
+      assert.equal(locked, 1);
+      assert.match(warned.join(" "), /gear changed in the meantime/);
+    }
+  );
+});
+
 test("the gear catalog is read once and survives a pack that cannot be read", async () => {
   forgetGearCatalog();
   let reads = 0;

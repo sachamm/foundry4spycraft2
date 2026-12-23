@@ -12,6 +12,7 @@ import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
+import { queueResources } from "../services/transactions.mjs";
 import { buildExceptionCommitPatch, deltaScopedFlags } from "../exceptions.mjs";
 import {
   isIssued,
@@ -89,12 +90,12 @@ export function suggestionPreview(actor, entries) {
 /**
  * Ask before a pack that breaks a rule (over Caliber, over a pool's picks, a weapon off the mission's list, mission
  * gear while burned). Cancel keeps
- * the standard rule and changes nothing; Proceed returns the log entries to write with the pack.
- * @returns {Promise<object|null>} the actor patch that records the override (may be empty), or null on cancel
+ * the standard rule and changes nothing; Proceed returns the exceptions to log with the pack.
+ * @returns {Promise<object[]|null>} the exceptions the player accepted (may be none), or null on cancel
  */
 async function confirmPackOverride(actor, entries) {
   const conflicts = packConflicts(actor.system, entries, names());
-  if (!conflicts.length) return {};
+  if (!conflicts.length) return [];
   const items = conflicts.map(row =>
     row.kind === "caliber"
       ? {
@@ -130,15 +131,38 @@ async function confirmPackOverride(actor, entries) {
   );
   const { confirmRuleExceptions } = await import("./exception-dialog.mjs");
   const answer = await confirmRuleExceptions({ actor, items, mode: "discrete" });
-  return answer?.decision === "proceed" ? buildExceptionCommitPatch(actor, items) : null;
+  return answer?.decision === "proceed" ? items : null;
 }
 
-async function addIssued(actor, entries, label) {
+/** What a pack would add and which rules it would break, as one comparable string. */
+const packProof = (actor, entries) =>
+  JSON.stringify([
+    entries.map(entry => [entry.name, entry.type, entry.system?.pick ?? "", entry.system?.caliber ?? 0]),
+    packConflicts(actor.system, entries, names())
+  ]);
+
+/**
+ * Add issued gear. `plan` reads the character as it is now and returns the entries to add. Any override is asked
+ * for first; the items are then written inside the character's resource lock, where the plan is worked out again.
+ * A pack made from another window in the meantime changes that plan, and then nothing is added: the same picks are
+ * never spent twice, and no override is logged for a pack the player did not see.
+ */
+async function addIssued(actor, plan, label) {
+  const entries = await plan();
   if (!entries.length) return null;
-  const patch = await confirmPackOverride(actor, entries);
-  if (!patch) return null;
-  const made = await actor.createEmbeddedDocuments("Item", entries, ours());
-  if (Object.keys(patch).length) await actor.update(patch);
+  const proof = packProof(actor, entries);
+  const exceptions = await confirmPackOverride(actor, entries);
+  if (!exceptions) return null;
+  const made = await queueResources([actor], async () => {
+    const now = await plan();
+    if (packProof(actor, now) !== proof) {
+      refuse(loc`${characterName(actor)}'s gear changed in the meantime. Nothing was packed; try again.`);
+      return null;
+    }
+    const created = await actor.createEmbeddedDocuments("Item", now, ours());
+    if (exceptions.length) await actor.update(buildExceptionCommitPatch(actor, exceptions));
+    return created;
+  });
   const ids = (made ?? []).map(item => item.id);
   return ids.length ? { kind: "pack", ids, label: label(ids.length) } : null;
 }
@@ -162,19 +186,23 @@ const undoPacking = count => (count === 1 ? loc`Undo packing 1 item` : loc`Undo 
 export const packSuggested = actor => oneAtATime(actor, () => packSuggestedNow(actor));
 async function packSuggestedNow(actor) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
-  const preview = suggestionPreview(actor, await loadGearCatalog());
-  if (!preview) return refuse(loc`Nothing to suggest: no picks are left, or no mission is running.`);
-  const entries = [];
-  for (const row of preview.list) {
-    const document = await fromUuid(row.uuid);
-    if (!document) continue;
-    const data = document.toObject();
-    delete data._id;
-    data._stats = { ...data._stats, compendiumSource: document.uuid };
-    data.system = { ...data.system, pick: row.pick, equipped: false };
-    entries.push(data);
-  }
-  const undo = await addIssued(actor, entries, undoPacking);
+  const catalogRows = await loadGearCatalog();
+  if (!suggestionPreview(actor, catalogRows))
+    return refuse(loc`Nothing to suggest: no picks are left, or no mission is running.`);
+  const plan = async () => {
+    const entries = [];
+    for (const row of suggestionPreview(actor, catalogRows)?.list ?? []) {
+      const document = await fromUuid(row.uuid);
+      if (!document) continue;
+      const data = document.toObject();
+      delete data._id;
+      data._stats = { ...data._stats, compendiumSource: document.uuid };
+      data.system = { ...data.system, pick: row.pick, equipped: false };
+      entries.push(data);
+    }
+    return entries;
+  };
+  const undo = await addIssued(actor, plan, undoPacking);
   if (undo)
     ui.notifications.info(
       loc`Packed ${undo.ids.length} suggested ${countNoun(undo.ids.length, loc`item`, loc`items`)}.`
@@ -254,7 +282,14 @@ async function packLoadoutNow(actor, key) {
     ui.notifications.info(loc`${record.name}: everything in it is already on the sheet.`);
     return null;
   }
-  const undo = await addIssued(actor, plan.add, undoPacking);
+  const undo = await addIssued(
+    actor,
+    () => {
+      const now = deltaScopedFlags(actor).gearLoadouts?.[key];
+      return now ? loadoutPlan(actor.system, [...actor.items], now).add : [];
+    },
+    undoPacking
+  );
   if (undo) {
     const kept = plan.edited.length ? loc` ${plan.edited.join(", ")}: kept as edited.` : "";
     ui.notifications.info(loc`Packed ${undo.ids.length} from ${record.name}.${kept}`);
@@ -266,14 +301,21 @@ async function packLoadoutNow(actor, key) {
 export const reuseCommonItems = (actor, key) => oneAtATime(actor, () => reuseCommonItemsNow(actor, key));
 async function reuseCommonItemsNow(actor, key) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
-  const record = deltaScopedFlags(actor).gearLoadouts?.[key];
-  const carried = [...actor.items].filter(item => item.type === "gear").map(item => item.name.toLowerCase());
-  const entries = loadoutCommonItems(record).filter(entry => !carried.includes(entry.name.toLowerCase()));
-  if (!entries.length) {
+  const missing = () => {
+    const carried = [...actor.items].filter(item => item.type === "gear").map(item => item.name.toLowerCase());
+    return loadoutCommonItems(deltaScopedFlags(actor).gearLoadouts?.[key]).filter(
+      entry => !carried.includes(entry.name.toLowerCase())
+    );
+  };
+  if (!missing().length) {
     ui.notifications.info(loc`Those Common Items are already on the sheet.`);
     return null;
   }
-  const made = await actor.createEmbeddedDocuments("Item", entries, ours());
+  // Worked out again inside the lock, so two windows adding at once do not both add the same items.
+  const made = await queueResources([actor], async () => {
+    const entries = missing();
+    return entries.length ? actor.createEmbeddedDocuments("Item", entries, ours()) : [];
+  });
   const ids = (made ?? []).map(item => item.id);
   return ids.length ? { kind: "pack", ids, label: undoPacking(ids.length) } : null;
 }
