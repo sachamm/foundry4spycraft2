@@ -85,7 +85,7 @@ import { exposeToFire, hazardSaveResolvers } from "./hazards.mjs";
 import { sufferTypedDamage } from "./damage-types.mjs";
 import { rollCriticalInjury } from "./critical-injuries.mjs";
 import { blastCaught, coverBetween } from "./map.mjs";
-import { rollObjectDamageSave } from "./vehicle-play.mjs";
+import { hasDamageSaveBonus, rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
 import { shiftCount } from "./dueling.mjs";
@@ -2346,6 +2346,12 @@ export async function applyDamage(message, options = {}) {
     if (keep === null || keep === undefined) return null;
     bruiseCritical = keep === true;
   }
+  // A vehicle's hit is one Damage save. What rules that save out is refused here, before the card is marked or an
+  // application record is opened: neither then has anything to undo or review.
+  if (target.type === "vehicle") {
+    if (damage < 1) return refuse(loc`A Damage save needs at least 1 point of damage.`);
+    if (!hasDamageSaveBonus(target)) return refuse(loc`${tokenName(target)} has no Damage save bonus logged.`);
+  }
   if (!(await markCard(message, "damageApplicationStarted", { targetUuid: target.uuid }, { quiet: true })))
     return refuse(loc`Record the damage card's application before changing the target. Ask the GC to finish it.`);
   let lines = [],
@@ -2372,7 +2378,6 @@ export async function applyDamage(message, options = {}) {
     hit.applicationReceipt = damageApplicationUndo(application);
     try {
       if (target.type === "vehicle") {
-        if (damage < 1) return refuse(loc`A Damage save needs at least 1 point of damage.`);
         result = await rollObjectDamageSave(target, {
           damage,
           armorPiercing,
@@ -2380,6 +2385,8 @@ export async function applyDamage(message, options = {}) {
           critical,
           fire: type === "fire" || profile.type === "fire"
         });
+        // No save card means no save was settled: nothing is marked as applied.
+        if (!result) return null;
       } else if (type && ["agent", "npc"].includes(target.type)) {
         if (type === "flashBang") {
           // The shared roll is each sensory type's DC, never divided between them (p.333).
