@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
-import { uiModuleUrl } from "../lib/ui-test-module.mjs";
+import { serveUiModules, uiModuleUrl } from "../lib/ui-test-module.mjs";
 
 // A pending attack card as Foundry v14 renders it, before the system's hooks run.
 const card = `
@@ -105,6 +105,114 @@ test("a boosted secret roll keeps its total from players and shows it to the GC"
   await expect(page.locator(".sc2-rolled-total")).toHaveCount(0);
   await draw(true);
   await expect(page.locator(".dice-total")).toHaveText("9 (rolled 8)");
+});
+
+// A whispered roll that is not blind, as Foundry v14 draws it for a viewer who may not see its content: the author's
+// name, the private-roll line, "???" and "?". The render hooks still run for that viewer.
+const privateCard = `
+  <ol id="chat-log" style="width:300px;list-style:none;padding:0">
+  <li class="chat-message message flexcol sc2-card" data-message-id="m1">
+    <header class="message-header flexrow">
+      <h4 class="message-sender">Gamemaster</h4>
+      <span class="message-metadata"><time class="message-timestamp">1m ago</time></span>
+      <span class="flavor-text">Gamemaster privately rolled some dice</span>
+    </header>
+    <div class="message-content">
+      <div class="dice-roll"><div class="dice-result"><div class="dice-formula">???</div><h4 class="dice-total">?</h4></div></div>
+    </div>
+  </li></ol>`;
+
+// The system's passes over a damage card in the order the hooks run them: buttons and notes, the short card, then
+// what cover let through.
+async function drawPrivateDamageCard(page, viewer, { whisper = ["gc"], blind = false } = {}) {
+  const moduleUrl = await serveUiModules(page);
+  await page.setContent(`<style>${systemCss()}</style><div class="theme-light">${privateCard}</div>`);
+  await page.evaluate(
+    async ({ urls, viewer, whisper, blind }) => {
+      const actor = { type: "npc", uuid: "Actor.a1", name: "Guard", isOwner: viewer.isGM, flags: {}, system: {} };
+      window.game = {
+        user: viewer,
+        i18n: { lang: "en" },
+        settings: { get: () => false },
+        scenes: { get: () => null },
+        actors: { get: () => null }
+      };
+      window.fromUuidSync = uuid => (uuid === "Actor.a1" ? actor : null);
+      const message = {
+        id: "m1",
+        uuid: "ChatMessage.m1",
+        blind,
+        whisper,
+        isAuthor: false,
+        visible: true,
+        // Foundry's own answer for this viewer (ChatMessage#isContentVisible).
+        isContentVisible: whisper.includes(viewer.id),
+        speaker: { actor: "a1" },
+        rolls: [{ total: 18 }],
+        flags: {
+          spycraft2: {
+            checkKind: "damage",
+            actorUuid: "Actor.a1",
+            baseFlavor: "Damage: Stun gun",
+            // Posted in another language, so the notes are drawn again for this viewer.
+            lang: "fr",
+            rawTotal: 18,
+            effectiveTotal: 23,
+            sourceAttack: { uuid: "ChatMessage.attack" },
+            damageAppliedBy: { one: { name: "Agent", summary: "23 lethal damage applied to Agent" } }
+          }
+        }
+      };
+      const html = document.querySelector(".chat-message");
+      await import(urls.rolls);
+      (await import(urls.controls)).renderCheckControls(message, html);
+      (await import(urls.compact)).compactChatCard(message, html);
+      (await import(urls.results)).renderAfterCover(message, html, () => ({ settled: true, amount: 9 }));
+    },
+    {
+      urls: {
+        rolls: moduleUrl("module/rolls/index.mjs"),
+        controls: moduleUrl("module/apps/chat-controls.mjs"),
+        compact: moduleUrl("module/rolls/chat-compact.mjs"),
+        results: moduleUrl("module/rolls/damage-results.mjs")
+      },
+      viewer,
+      whisper,
+      blind
+    }
+  );
+}
+
+test("a whispered roll that is not blind keeps its total, check name and damage lines from a player outside the whisper", async ({
+  page
+}) => {
+  await drawPrivateDamageCard(page, { id: "p2", isGM: false });
+  await expect(page.locator(".dice-total")).toHaveText("?");
+  await expect(page.locator(".flavor-text")).toHaveText("Gamemaster privately rolled some dice");
+  await expect(page.locator(".sc2-damage-results")).toHaveCount(0);
+  await expect(page.locator(".sc2-after-cover")).toHaveCount(0);
+  await expect(page.locator(".chat-message")).not.toContainText(/23|18|Stun gun|Agent|after cover/);
+  await expect(page.locator(".chat-message button")).toHaveCount(0);
+});
+
+test("a blind damage roll keeps the same lines from a player", async ({ page }) => {
+  await drawPrivateDamageCard(page, { id: "p2", isGM: false }, { blind: true });
+  await expect(page.locator(".dice-total")).toHaveText("?");
+  await expect(page.locator(".flavor-text")).toHaveText("Gamemaster privately rolled some dice");
+  await expect(page.locator(".sc2-damage-results")).toHaveCount(0);
+});
+
+test("a GC follows Foundry's drawing: the numbers on a GC-only roll, the private line on a self roll the GC is not sent", async ({
+  page
+}) => {
+  await drawPrivateDamageCard(page, { id: "gc", isGM: true });
+  await expect(page.locator(".dice-total")).toContainText("23 (rolled 18)");
+  await expect(page.locator(".dice-total .sc2-after-cover")).toHaveText("→ 9 after cover");
+  await expect(page.locator(".sc2-damage-results strong")).toHaveText("23 lethal damage applied to Agent");
+  await drawPrivateDamageCard(page, { id: "gc", isGM: true }, { whisper: ["p1"] });
+  await expect(page.locator(".dice-total")).toHaveText("?");
+  await expect(page.locator(".flavor-text")).toHaveText("Gamemaster privately rolled some dice");
+  await expect(page.locator(".sc2-damage-results")).toHaveCount(0);
 });
 
 test("damage labels identify the rolled amount before defenses and critical outcomes have one heading", async ({

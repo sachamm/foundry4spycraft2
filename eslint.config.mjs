@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import globals from "globals";
+import noReturnedNotification from "./tools/lint/no-returned-notification.mjs";
 
 /**
  * Foundry v1 and deprecated globals: they still resolve at runtime in v14 but warn or disappear, so the system reaches
@@ -76,16 +77,8 @@ export default [
   },
   {
     files: ["module/**/*.mjs", "spycraft2.mjs"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "ReturnStatement > CallExpression[callee.object.property.name='notifications']",
-          message:
-            "A notification is truthy, so the caller reads this as done. Return refuse(…), refuseStep(…) or decline(…) from error-notices.mjs."
-        }
-      ]
-    }
+    plugins: { spycraft: { rules: { "no-returned-notification": noReturnedNotification } } },
+    rules: { "spycraft/no-returned-notification": "error" }
   },
   {
     files: ["tools/**/*.mjs", "eslint.config.mjs"],

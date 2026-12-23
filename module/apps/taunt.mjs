@@ -3,19 +3,21 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { formDialog, raw, fieldsMarkup } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
 
+/** The GC may name anyone; a player the characters they can see on the scene or in the current combat. */
+const opponentChoices = actor => observedAttackTargetChoices(actor, { world: true });
+
 export function tauntContent(key, actor) {
   if (!["manipulate", "senseMotive"].includes(key)) return "";
   const acting = key === "manipulate",
-    options = attackCharacterTargetChoices({ pick: true })
-      .filter(a => a.uuid !== actor?.uuid)
-      .map(a => [a.uuid, a.name]);
+    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
+    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
   return fieldsMarkup([
     {
       details: acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`,
@@ -30,7 +32,8 @@ export function tauntContent(key, actor) {
           label: acting ? loc`Opponent` : loc`The taunting opponent`,
           blank: loc`Choose`,
           options
-        }
+        },
+        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
       ]
     }
   ]);
@@ -39,8 +42,9 @@ export function tauntContent(key, actor) {
 export function tauntInput(input = {}, actor = null) {
   const uuid = input.tauntOpponentUuid ?? "";
   if (!uuid) return {};
-  const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor?.uuid);
-  if (!target) throw new Refusal(loc`Choose a currently observed opposing character for the Taunt.`);
+  const target = opponentChoices(actor).find(a => a.uuid === uuid);
+  if (!target)
+    throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Taunt.`);
   return { tauntOpponentUuid: target.uuid, tauntOpponentName: target.name };
 }
 
@@ -78,7 +82,10 @@ export async function settleTaunt(message) {
     target = fromUuidSync(check.taunt.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Taunt participants must still exist.`);
   const paired = pairedResponse(message, check),
-    venomous = actor.system.activeFeatNames?.includes("Venomous Dialogue");
+    // Listed only while the feat is active; with the scene's use spent it is shown disabled, with the reason.
+    venomousUse = actor.limitedUseStatus?.find(s => s.id === "venomousDialogue"),
+    venomous = (venomousUse?.remaining ?? 0) > 0,
+    venomousSpent = loc`Venomous Dialogue was used this scene; it is available again next scene.`;
   const input = await formDialog({
     title: loc`Settle the Taunt`,
     fields: [
@@ -105,7 +112,9 @@ export async function settleTaunt(message) {
       raw(
         venomous
           ? `<label><input name="venomous" type="checkbox" /> ${loc`On a win, use Venomous Dialogue instead of the standard result (once per scene)`}</label>`
-          : ""
+          : venomousUse
+            ? `<label data-tooltip="${esc(venomousSpent)}"><input name="venomous" type="checkbox" disabled /> ${loc`On a win, use Venomous Dialogue instead of the standard result (once per scene)`}</label><p class="hint">${esc(venomousSpent)}</p>`
+            : ""
       )
     ]
   });
@@ -116,7 +125,9 @@ export async function settleTaunt(message) {
   } catch (error) {
     return refuseOrThrow(error);
   }
-  await message.update({ "flags.spycraft2.tauntOutcome": { ...outcome, responseUuid: paired?.m.uuid ?? null } });
+  // The card is settled last, so one whose result could not be applied still offers "Settle the Taunt".
+  const settle = () =>
+    message.update({ "flags.spycraft2.tauntOutcome": { ...outcome, responseUuid: paired?.m.uuid ?? null } });
   if (!outcome.attackerWon) {
     const rows = [...(target.system.tauntBonuses ?? [])];
     if (!rows.some(r => r.sourceMessage === message.uuid))
@@ -128,19 +139,24 @@ export async function settleTaunt(message) {
         bonus: outcome.bonus
       });
     await target.update({ "system.tauntBonuses": rows });
-    return say(
+    const posted = await say(
       target,
       loc`Taunt fails: ${target.name} gains +${outcome.bonus} on their next attack check against ${characterName(actor)}, until used or the combat ends (p.361).`
     );
+    await settle();
+    return posted;
   }
-  if (input.venomous === true && venomous)
-    await actor.useLimitedAbility("venomousDialogue", () =>
+  // A refused use (none left by now, say) answers null after its own warning; the Taunt then has its usual result.
+  const usedVenomous =
+    input.venomous === true &&
+    venomous &&
+    (await actor.useLimitedAbility("venomousDialogue", () =>
       say(
         actor,
         loc`Venomous Dialogue: instead of the Taunt’s usual result, ${target.name} makes no attacks until attacked or until the scene ends (p.205).`
       )
-    );
-  else {
+    )) !== null;
+  if (!usedVenomous) {
     await say(
       actor,
       loc`Taunt succeeds: ${target.name} must attack ${characterName(actor)} with their next available action, unless physically unable (p.361).`
@@ -161,6 +177,7 @@ export async function settleTaunt(message) {
       loc`Undermine: ${target.name} cannot spend action dice and takes −${undermine.penalty} morale on Initiative and skill checks for ${undermine.rounds} ${countNoun(undermine.rounds, loc`round`, loc`rounds`)} (p.205).`
     );
   }
+  await settle();
   return outcome;
 }
 

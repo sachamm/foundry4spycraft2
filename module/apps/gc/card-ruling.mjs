@@ -72,7 +72,10 @@ export function rulingMenuEntry() {
       const check = card(li)?.flags?.spycraft2;
       return game.user?.isGM === true && Number.isFinite(check?.rawTotal) && !check.superseded;
     },
-    onClick: (_event, li) => recordGCRuling(card(li)).catch(error => ui.notifications.warn(error.message))
+    onClick: (_event, li) =>
+      recordGCRuling(card(li)).catch(error => {
+        ui.notifications.warn(error.message);
+      })
   };
 }
 

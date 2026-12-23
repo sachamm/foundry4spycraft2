@@ -38,6 +38,7 @@ import { resolveSkillResult } from "../../rules/checks.mjs";
 import { skillCapsLifted, takeTenRefusal, triumphResult } from "../../rules/campaign-rules.mjs";
 import { characterReminders } from "../../rules/feat-reminders.mjs";
 import { loc } from "../../i18n.mjs";
+import { ruleName } from "../../rules/rule-name.mjs";
 import { breakdownRows, expandRow, saveBreakdown } from "../../rules/bonus-breakdown.mjs";
 import { postedReceipt } from "../../services/message-lookup.mjs";
 import { useReservation } from "../../rules/use-reservations.mjs";
@@ -818,7 +819,7 @@ export const ActorRolls = Base =>
                 : null
             }
           : {}),
-        ammunition: ammunition ? { ...ammunition.system, name: ammunition.name } : null
+        ammunition: ammunition ? { ...ammunition.system, name: ammunition.name, ruleName: ruleName(ammunition) } : null
       };
     }
 
@@ -829,7 +830,8 @@ export const ActorRolls = Base =>
           ...item.system,
           favoredGearUnavailableReason: item.system.favoredGearUnavailableReason,
           id: item.id ?? item._id,
-          name: item.name
+          name: item.name,
+          ruleName: ruleName(item)
         },
         CONFIG.SPYCRAFT,
         this.type,

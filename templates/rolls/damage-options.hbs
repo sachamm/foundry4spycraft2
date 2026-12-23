@@ -34,13 +34,13 @@
   <label><input type="checkbox" name="targetVulnerable" /> {{localize "SPYCRAFT.RollDialog.Damage.Vulnerable"}}</label>
   <label><input type="checkbox" name="targetVitalsConfirmed" /> {{localize "SPYCRAFT.RollDialog.Damage.Vitals"}}</label>
   <label>{{localize "SPYCRAFT.RollDialog.Damage.DamageType"}} <select name="damageType">
-    <option value="lethal">{{localize "SPYCRAFT.RollDialog.Damage.Lethal"}}</option>
-    <option value="subdual">{{localize "SPYCRAFT.RollDialog.Damage.Subdual"}}</option>
+    <option value="lethal"{{#if convertedToLethal}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.Lethal"}}</option>
+    <option value="subdual"{{#if convertedToSubdual}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.Subdual"}}</option>
   </select></label>
   <label>{{localize "SPYCRAFT.RollDialog.Damage.Conversion"}} <select name="damageConversion">
     <option value="none">{{localize "SPYCRAFT.RollDialog.Damage.None"}}</option>
-    <option value="lethalToSubdual">{{localize "SPYCRAFT.RollDialog.Damage.LethalToSubdual"}}</option>
-    <option value="subdualToLethal">{{localize "SPYCRAFT.RollDialog.Damage.SubdualToLethal"}}</option>
+    <option value="lethalToSubdual"{{#if convertedToSubdual}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.LethalToSubdual"}}</option>
+    <option value="subdualToLethal"{{#if convertedToLethal}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.SubdualToLethal"}}</option>
   </select></label>
   <label>{{localize "SPYCRAFT.RollDialog.Damage.Distance"}} <input type="number" name="distanceFeet" min="0" step="any"{{#if hasDistance}} value="{{distanceFeet}}"{{/if}} /></label>
   <label><input type="checkbox" name="braced"{{#if braced}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.Braced"}}</label>

@@ -5,6 +5,7 @@ import { buildPacks } from "./lib/pack-docs.mjs";
 import { commonItemCatalog } from "./lib/common-items.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
+import { commonItemBundles, commonItemsUsed, reserveInitialization } from "../module/rules/gear-acquisition.mjs";
 
 const read = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)));
 const sources = [read("npc-common-items").items, read("sample-agents").commonSupplies, read("common-items").items];
@@ -67,4 +68,82 @@ test("PC acquisition and custom Common Items consume their allowance without mis
   const torch = common.find(doc => doc.name === "Torch");
   assert.equal(derive([torch]).commonItems.used, 1);
   assert.equal(derive([{ ...light, system: { ...light.system, reserve: true } }]).commonItems.used, 0);
+});
+
+const agent = (items, extra = {}) =>
+  computeAgent(
+    {
+      abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(key => [key, { base: 12 }])),
+      progression: [],
+      misc: {},
+      ...extra
+    },
+    items,
+    SPYCRAFT
+  );
+const owned = (doc, id) => ({ ...structuredClone(doc), id });
+const singles = common.filter(doc => doc.system.bundleSize === 1);
+
+test("reserve setup counts a bundled Common Item once, as the sheet does (#626)", () => {
+  const nine = singles.slice(0, 9).map((doc, n) => owned(doc, `single${n}`));
+  for (const name of ["Zip ties", "Torch"]) {
+    const bundle = owned(
+      common.find(doc => doc.name === name),
+      "bundle"
+    );
+    assert.equal(bundle.system.quantity, bundle.system.bundleSize, name);
+    const items = [...nine, bundle],
+      system = agent(items);
+    assert.equal(system.commonItems.used, 10, name);
+    assert.equal(system.commonItems.remaining, 2, name);
+    assert.equal(commonItemsUsed(system, items), system.commonItems.used, name);
+    assert.equal(reserveInitialization(system, items, { common: 1, intelComplete: true }).common, 1, name);
+  }
+  // A second bundle of the same entry is a second Common Item, and a part-used bundle is still one.
+  const ties = common.find(doc => doc.name === "Zip ties");
+  const stack = { ...owned(ties, "stack"), system: { ...ties.system, quantity: 40 } };
+  const opened = { ...owned(ties, "opened"), system: { ...ties.system, quantity: 3 } };
+  assert.equal(commonItemBundles(stack), 2);
+  assert.equal(commonItemBundles(opened), 1);
+  assert.equal(agent([stack, opened]).commonItems.used, 3);
+});
+
+test("reserve setup and the sheet leave the same Common Items out of the allowance (#626)", () => {
+  const light = owned(singles[0], "light");
+  const withSystem = (id, patch, type = "gear") => ({ ...light, id, type, system: { ...light.system, ...patch } });
+  const acquired = withSystem("acquired", { reserveAcquisition: { epoch: "initial", attemptId: "a1" } });
+  const sidearm = withSystem("sidearm", {}, "weapon");
+  const vest = withSystem("vest", {}, "armor");
+  const base = agent([]);
+  // Wisdom 12: 12 starting choices and 4 a mission, so 15 held leaves 1 for reserve setup.
+  const fifteen = singles.slice(1, 16).map((doc, n) => owned(doc, `held${n}`));
+  for (const extra of [acquired, sidearm, vest]) {
+    const items = [...fifteen, extra],
+      system = agent(items);
+    assert.equal(system.commonItems.used, 15, extra.id);
+    assert.equal(commonItemsUsed(system, items), 15, extra.id);
+    assert.equal(reserveInitialization(system, items, { common: 1, intelComplete: true }).common, 1, extra.id);
+  }
+  const improvised = withSystem("improvised", {
+    classGearGrant: { id: "grant", epoch: "initial", source: "improvisation" }
+  });
+  const grants = { grant: { epoch: "initial", source: "improvisation", name: light.name, itemId: "improvised" } };
+  const granted = agent([...fifteen, improvised], { classGearGrants: grants });
+  assert.equal(granted.commonItems.used, 15);
+  assert.equal(granted.commonItems.remaining, base.commonItems.remaining - 15);
+  assert.equal(reserveInitialization(granted, [...fifteen, improvised], { common: 1, intelComplete: true }).common, 1);
+  // The same object without its grant record is an ordinary Common Item in both counts.
+  const unrecorded = agent([...fifteen, improvised]);
+  assert.equal(unrecorded.commonItems.used, 16);
+  assert.throws(
+    () => reserveInitialization(unrecorded, [...fifteen, improvised], { common: 1, intelComplete: true }),
+    /Common Items/
+  );
+});
+
+test("a legacy reserved Common Item bundle fills one reserve slot (#626)", () => {
+  const torch = common.find(doc => doc.name === "Torch");
+  const reserved = { ...owned(torch, "reserved"), system: { ...torch.system, reserve: true } };
+  assert.equal(agent([reserved]).reserveUsed, 1);
+  assert.equal(agent([reserved]).commonItems.used, 0);
 });

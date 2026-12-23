@@ -47,18 +47,30 @@ jobs:
       - run: npm run build
       - name: Generated files are committed and current
         run: |
-          if ! git diff --exit-code --stat; then
-            echo "::error::npm run build changed committed files. Run it locally and commit the result."
+          # git status also lists new files the build wrote that were never committed; git diff does not.
+          changes="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$changes" ]; then
+            printf '%s\n' "$changes"
+            echo "::error::npm run build changed or added files. Run it locally and commit the result."
             exit 1
           fi
       - run: npm test
       - run: npm run test:packs
-      - name: The release bundle builds
-        run: npm run bundle
+      # Budgets in tools/bench/ci-budgets.json are recorded on this Node major in fake mode; FOUNDRY_APP_PATH stays
+      # unset so the gate runs without a Foundry install, as the budgets require.
+      - name: Benchmark gate (Node)
+        run: npm run bench:ci:node
+      - name: The release archive packages and loads
+        # What release.yml and test-build.yml publish, built and checked the same way; nothing is published here.
+        run: node tools/package.mjs "$RUNNER_TEMP/package" spycraft2.zip
       - name: Verify built output parses
         run: |
-          find module tools -name '*.mjs' -type f -exec node --check {} \;
-          node --check spycraft2.mjs
+          set -o pipefail
+          # find -exec ... \; ignores the command's exit status, and node --check reads only its first file
+          # argument, so -exec ... + would check one file per batch. xargs -n1 fails when any check fails.
+          test -f dist/spycraft2.mjs
+          test -d dist/chunks
+          find dist spycraft2.mjs module tools -name '*.mjs' -type f -print0 | xargs -0 -n1 -P "$(nproc)" node --check
           node -e 'JSON.parse(require("fs").readFileSync("system.json","utf8"))'
     timeout-minutes: 25
   layout:
@@ -92,6 +104,10 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:layout
+      # Advisory for now: its checksums follow the sheets' controls, which many open PRs change.
+      - name: Benchmark gate (browser, advisory)
+        continue-on-error: true
+        run: npm run bench:ci:browser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

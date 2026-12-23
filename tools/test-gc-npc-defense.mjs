@@ -82,6 +82,7 @@ function setup() {
     getWhisperRecipients: () => [{ id: "gc" }],
     create: async data => {
       const m = {
+        author: game.user,
         ...structuredClone(data),
         id: `m${++serial}`,
         uuid: `ChatMessage.m${serial}`,

@@ -161,7 +161,7 @@ export function spendSmash(smash, lead) {
         smash: after,
         lead,
         defenseBonus: preyDefenseBonus,
-        note: loc`Smash spent: +${preyDefenseBonus} Defense until the start of the Prey's next Initiative Count.`
+        note: loc`Smash spent: +${preyDefenseBonus} Defense until the start of their next Initiative Count.`
       };
 }
 

@@ -8,6 +8,7 @@
 tools/golden/engine.json linguist-generated
 module/data/npc-packages.json linguist-generated
 module/data/gear-year-index.mjs linguist-generated
+module/data/rule-name-index.mjs linguist-generated
 module/data/gc-table-catalog.mjs linguist-generated
 module/data/rule-references.mjs linguist-generated
 module/data/sample-agent-companions.mjs linguist-generated

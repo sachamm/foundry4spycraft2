@@ -240,7 +240,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         ...(item.parent?.items
           ?.filter(
             i =>
-              i.type === "weapon" && (i.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(i.name))
+              i.type === "weapon" &&
+              (i.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ruleName(i)))
           )
           .map(i => [i.id, `${i.name} (${i.system.ammunitionKind || "arrow"})`]) ?? [])
       ]),
@@ -409,8 +410,9 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         "Practice Makes Perfect"
       ])
         choiceLists[name] = Object.fromEntries(basicChoices.map(name => [name, name]));
-      context.choiceOptions = choiceLists[item.name];
-      if (ruleName(item) === "Candidate") {
+      const known = ruleName(item);
+      context.choiceOptions = choiceLists[known];
+      if (known === "Candidate") {
         context.candidateBasis = sys.candidateBasis;
         context.canReviewCandidate = item.isOwner && game.user?.isGM && item.parent?.type === "agent";
         try {
@@ -419,8 +421,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
           context.candidateReview = error.message;
         }
       }
-      if (Object.hasOwn(CONTACT_FEATS, item.name)) {
-        context.contactFeatTheme = CONTACT_FEATS[item.name];
+      if (Object.hasOwn(CONTACT_FEATS, known)) {
+        context.contactFeatTheme = CONTACT_FEATS[known];
         const names = (item.actor?.system.contacts ?? []).map(c => c.name).filter(n => n?.trim());
         if (names.length) {
           context.choiceOptions = Object.fromEntries(names.map(n => [n, n]));
@@ -429,7 +431,7 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         }
       }
       if (
-        ["Armor Basics", "Armor Mastery"].includes(item.name) &&
+        ["Armor Basics", "Armor Mastery"].includes(known) &&
         sys.choice &&
         !Object.hasOwn(context.choiceOptions, sys.choice)
       )
@@ -634,12 +636,15 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     return result;
   }
 
-  static #onAddBonus() {
+  static async #onAddBonus() {
+    // A row just typed in may still be saving: the new list is built on what that save leaves, not on the old rows.
+    await this.whenSaved();
     const bonuses = [...(this.item.system.bonuses ?? []).map(b => ({ ...b })), { target: "", value: "0", level: 0 }];
     return this.item.update({ "system.bonuses": bonuses });
   }
 
-  static #onRemoveBonus(event, target) {
+  static async #onRemoveBonus(event, target) {
+    await this.whenSaved();
     const bonuses = (this.item.system.bonuses ?? []).map(b => ({ ...b }));
     bonuses.splice(Number(target.dataset.index), 1);
     return this.item.update({ "system.bonuses": bonuses });

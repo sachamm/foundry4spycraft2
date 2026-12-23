@@ -8,6 +8,7 @@ import { rollEvidence } from "../rules/outcomes.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { impaleDamageBonus } from "../rules/sword-basics.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "../rules/rule-name.mjs";
 import { stable } from "../rules/equal.mjs";
 import { reservedDamageUse } from "./damage-reservation.mjs";
 const leases = new WeakMap(),
@@ -215,10 +216,10 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
           ? (actor.items?.get?.(owned.system.loadedAmmoId) ??
             values(actor.items).find(i => i.id === owned.system.loadedAmmoId))
           : null,
-        ammunition = ammo ? { ...ammo.system, name: ammo.name } : null;
+        ammunition = ammo ? { ...ammo.system, name: ammo.name, ruleName: ruleName(ammo) } : null;
       if (
         stable(profile.damageSource) !==
-        stable(bullseyeDamageSourceFacts({ ...owned.system, name: owned.name }, ammunition))
+        stable(bullseyeDamageSourceFacts({ ...owned.system, name: owned.name, ruleName: ruleName(owned) }, ammunition))
       )
         throw new Refusal(
           loc`The attack weapon or ammunition damage profile changed. Use the original shot’s configuration.`

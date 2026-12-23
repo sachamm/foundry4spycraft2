@@ -5,6 +5,7 @@
  * pieces go), 50 to 80 after sneak attack, 80 to 90 after Side Stance, 90 to 120 after the Standard Attack box,
  * 120 to 130 at the end of the form, 130 and up after it.
  */
+import { conversionChoice } from "../../rules/damage-conversion.mjs";
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { renderRollDialog } from "../dialog-templates.mjs";
 import { loc } from "../../i18n.mjs";
@@ -23,7 +24,9 @@ export function damageDialogContext({
     selectedTarget =
       sideHits.length === 1
         ? sideHits[0].proof.targetUuid
-        : (automaticAttackBonus?.proof.targetUuid ?? targetChoices?.selected);
+        : (automaticAttackBonus?.proof.targetUuid ?? targetChoices?.selected),
+    // The conversion the attack declared (p.345): the dialog starts from it rather than from "None".
+    conversion = conversionChoice(attackFacts?.damageConversion);
   return {
     targets: actors.map(a => ({ uuid: a.uuid, name: a.name ?? "Character", selected: a.uuid === selectedTarget })),
     attackBonuses: attackBonusHits.map(h => ({
@@ -40,6 +43,8 @@ export function damageDialogContext({
     standardChecked: sideHits.length === 1 || attackFacts?.attackAction === "standard",
     characterChecked: sideHits.length === 1 || Boolean(attackFacts?.targetActorUuid),
     flanked: Boolean(attackFacts?.targetFlanked),
+    convertedToSubdual: conversion === "lethalToSubdual",
+    convertedToLethal: conversion === "subdualToLethal",
     hasDistance: Number.isFinite(attackFacts?.distanceFeet),
     distanceFeet: attackFacts?.distanceFeet,
     braced: Boolean(attackFacts?.braced)

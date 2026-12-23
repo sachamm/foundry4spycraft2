@@ -240,7 +240,9 @@ export function registerMissionOpDialogs() {
     // Plain text: Foundry's notifications escape what they are given; the dialogs escape it themselves.
     missionName: id => game.journal?.get(id)?.name ?? loc`The mission`,
     leadName: () => game.users?.activeGM?.name ?? loc`nobody`,
-    say: (level, text) => ui.notifications?.[level]?.(text),
+    say: (level, text) => {
+      ui.notifications?.[level]?.(text);
+    },
     filer: () => strayFiler,
     inPlayId: () => missionInPlay()?.id ?? null,
     stillStray(id) {

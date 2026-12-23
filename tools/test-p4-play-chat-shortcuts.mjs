@@ -176,6 +176,7 @@ test("a check request reads who has rolled from the roll cards, and never from a
   const request = {
     id: "req1",
     timestamp: 1000,
+    author: { id: "gc", isGM: true },
     flags: {
       spycraft2: {
         checkRequest: { id: "rq", skill: "notice", skillName: "Notice", actorUuids: [ana.uuid, ben.uuid] }
@@ -191,7 +192,10 @@ test("a check request reads who has rolled from the roll cards, and never from a
   assert.equal(requestNotice(request, { user: { id: "gc", isGM: true }, actorFor }), null);
   assert.equal(
     requestNotice(
-      { flags: { spycraft2: { checkRequest: { ...request.flags.spycraft2.checkRequest, actorUuids: [ben.uuid] } } } },
+      {
+        ...request,
+        flags: { spycraft2: { checkRequest: { ...request.flags.spycraft2.checkRequest, actorUuids: [ben.uuid] } } }
+      },
       { user, actorFor }
     ),
     null
@@ -276,6 +280,7 @@ test("a check request reads who has rolled from the roll cards, and never from a
   const tied = {
     id: "req2",
     timestamp: 1000,
+    author: { id: "gc", isGM: true },
     flags: {
       spycraft2: {
         checkRequest: {
@@ -345,7 +350,11 @@ test("a check request reads who has rolled from the roll cards, and never from a
 test("only a recent request that can tell when it is rolled is the shortcut's next step", async () => {
   const { requestTakesKey, REQUEST_WINDOW_MS } = await import("../module/apps/gc/request-state.mjs");
   const now = 10 * REQUEST_WINDOW_MS,
-    card = (checkRequest, timestamp) => ({ timestamp, flags: { spycraft2: { checkRequest } } });
+    card = (checkRequest, timestamp) => ({
+      timestamp,
+      author: { id: "gc", isGM: true },
+      flags: { spycraft2: { checkRequest } }
+    });
   assert.equal(requestTakesKey(card({ id: "rq", skill: "notice" }, now - 1000), now), true);
   // Asked more than an hour ago and never rolled: the table has moved on, and the key goes to the real next step.
   assert.equal(requestTakesKey(card({ id: "rq", skill: "notice" }, now - REQUEST_WINDOW_MS - 1), now), false);
@@ -353,6 +362,101 @@ test("only a recent request that can tell when it is rolled is the shortcut's ne
   assert.equal(requestTakesKey(card({ skill: "notice" }, now - 1000), now), false);
   assert.equal(requestTakesKey({ flags: { spycraft2: { actorUuid: "Actor.a" } } }, now), false);
   assert.equal(requestTakesKey(null, now), false);
+});
+
+test("a request card counts only when a GC wrote it (#650)", async () => {
+  const { requestOf, requestTakesKey } = await import("../module/apps/gc/request-state.mjs");
+  const { renderCheckRequest, installCheckRequests } = await import("../module/apps/gc/request-check.mjs");
+  const ana = { uuid: "Actor.ana", name: "Ana", type: "agent", isOwner: true, testUserPermission: () => false };
+  const actorFor = uuid => (uuid === ana.uuid ? ana : null);
+  const user = { id: "pat", isGM: false };
+  const checkRequest = { id: "rq", skill: "notice", skillName: "Notice", actorUuids: [ana.uuid] };
+  const now = Date.now();
+  const card = author => ({
+    id: "req",
+    timestamp: now,
+    ...(author === undefined ? {} : { author }),
+    flags: { spycraft2: { checkRequest } }
+  });
+  const byGC = card({ id: "gc", isGM: true });
+  // Any player may post a card with this flag. Foundry sets the author on the server, so the author is the test:
+  // another player, a user who no longer exists, and an author that is no user at all are all refused.
+  const others = [card({ id: "robin", isGM: false }), card(null), card(undefined), card("gc"), card({ id: "gc" })];
+
+  // A page small enough to show what is drawn under a card.
+  const kept = { document: globalThis.document, HTMLElement: globalThis.HTMLElement, on: globalThis.Hooks.on };
+  const saved = { messages: game.messages, fromUuidSync: globalThis.fromUuidSync };
+  globalThis.HTMLElement = class {};
+  const element = () => {
+    const node = {
+      dataset: {},
+      children: [],
+      append: (...kids) => node.children.push(...kids),
+      addEventListener() {},
+      querySelector: () => null,
+      get childElementCount() {
+        return node.children.length;
+      }
+    };
+    return node;
+  };
+  globalThis.document = { createElement: element };
+  const drawn = message => {
+    const content = element(),
+      root = new globalThis.HTMLElement();
+    root.querySelector = () => content;
+    renderCheckRequest(message, root);
+    return content.children.flatMap(holder => holder.children).map(child => child.textContent);
+  };
+  const hooks = [];
+  globalThis.Hooks.on = (name, fn) => hooks.push([name, fn]);
+  installCheckRequests();
+  const arrive = message => {
+    notices.length = 0;
+    for (const [name, fn] of hooks) if (name === "createChatMessage") fn(message, {}, "robin");
+    return notices.map(([, text]) => text);
+  };
+  globalThis.fromUuidSync = actorFor;
+  try {
+    for (const other of others) {
+      game.messages = [other];
+      assert.equal(requestOf(other), null);
+      assert.equal(requestTakesKey(other, now), false, "the shortcut does not take it for a step");
+      assert.equal(requestNotice(other, { user, actorFor, key: "Alt+Enter" }), null);
+      assert.deepEqual(arrive(other), [], "nothing is said when it arrives");
+      assert.deepEqual(drawn(other), [], "no roll button under it");
+      assert.deepEqual(requestStatus(other, { messages: [other], actorFor }), []);
+      assert.deepEqual(waitingCheckRequests(ana, { user, messages: [other], now }), [], "no line on the Play tab");
+      await answerCheckRequest(other, ana, {});
+      assert.equal(notices.at(-1)[1], "That check request no longer waits for this agent.");
+      // A roll that names such a card answers nothing, and is never marked as a team's extra roll.
+      const roll = { id: "r1", flags: { spycraft2: { actorUuid: ana.uuid, checkRequestId: "rq" } } };
+      assert.equal(requestRolls(other, [other, roll]).size, 0);
+      assert.equal(
+        supersededTeamRoll({ id: "r2", flags: roll.flags }, [
+          { ...other, flags: { spycraft2: { checkRequest: { ...checkRequest, team: "highest" } } } },
+          roll
+        ]),
+        null
+      );
+    }
+    // The same card from a GC is a request in every one of those places.
+    game.messages = [byGC];
+    assert.equal(requestOf(byGC), checkRequest);
+    assert.equal(requestTakesKey(byGC, now), true);
+    assert.deepEqual(arrive(byGC), [
+      "The GC asks Ana for a Notice check. Roll it from the card in Chat or the Play tab."
+    ]);
+    assert.deepEqual(drawn(byGC), ["Roll Notice: Ana"]);
+    assert.equal(waitingCheckRequests(ana, { user, messages: [byGC], now }).length, 1);
+  } finally {
+    globalThis.document = kept.document;
+    globalThis.HTMLElement = kept.HTMLElement;
+    globalThis.Hooks.on = kept.on;
+    game.messages = saved.messages;
+    globalThis.fromUuidSync = saved.fromUuidSync;
+    notices.length = 0;
+  }
 });
 
 test("the shortcut never acts for a teammate's agent while that teammate is connected", () => {

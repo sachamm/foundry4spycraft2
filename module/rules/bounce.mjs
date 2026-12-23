@@ -5,9 +5,10 @@
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 
 const hurled = weapon => ["hurled", "exoticHurled"].includes(weapon?.proficiency);
-const grenade = weapon => /grenade/i.test(weapon?.name ?? "");
+const grenade = weapon => /grenade/i.test(ruleName(weapon));
 
 export function bounceAllowed(system, weapon) {
   if (weapon?.weaponCategory === "flamethrower")
@@ -42,7 +43,7 @@ rollPipeline.register({
   dialog: ({ actor, item }) => [
     {
       at: 67,
-      html: bounceAllowed(actor?.system, { ...item?.system, name: item?.name })
+      html: bounceAllowed(actor?.system, { ...item?.system, name: item?.name, ruleName: ruleName(item) })
         ? `<label>${loc`Bounce: surfaces to ricochet off (up to your Dexterity bonus)`} <input type="number" name="bounceSurfaces" min="0" max="${Math.max(0, actor.system.abilities?.dex?.mod ?? 0)}" step="1" value="0" /></label>`
         : ""
     }

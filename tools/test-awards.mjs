@@ -174,6 +174,7 @@ globalThis.ChatMessage = {
   getSpeaker: () => ({}),
   create: async data => {
     if (failPost) throw Error("post rejected");
+    data.author ??= game.user;
     posts.push(data);
     game.messages.push(data);
     return data;
@@ -222,7 +223,7 @@ test("a mission XP settlement leaves an Undo note that takes the XP and the sett
   assert.equal(actor.system.xp, 310);
   const data = posts.find(post => post.flags?.spycraft2?.undo);
   assert.equal(data.flags.spycraft2.undo.label, "Mission XP settled: Award Agent");
-  const note = { id: "undo", flags: structuredClone(data.flags), update: async () => null };
+  const note = { id: "undo", author: game.user, flags: structuredClone(data.flags), update: async () => null };
   await applyUndo(note);
   assert.equal(actor.system.xp, 10);
   assert.equal(Object.hasOwn(actor.system.missionXPRewards, "m"), false, "the mission can be settled again");

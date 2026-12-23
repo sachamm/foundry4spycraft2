@@ -41,6 +41,7 @@ import { hintSources } from "./hints.mjs";
 import { hasMasterThief, manualAdjustmentSource } from "./class-checks.mjs";
 import { hasImprovisation } from "./class-gear.mjs";
 import { resolveFeatChoices } from "./feats.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { loc } from "../i18n.mjs";
 import { manualUseSpecs } from "./manual-uses.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -72,6 +73,7 @@ export function skillFeatRules(system, items, cfg) {
       }
       rules.push({
         name: feat.name,
+        ruleName: ruleName(feat),
         choice: fieldOfExpertise ? "Field of Expertise" : (basic ?? feat.system.choice),
         skill,
         focuses
@@ -589,19 +591,20 @@ export function limitedUseAbilities(system, items, cfg) {
     });
   const seen = new Set();
   for (const rule of system.skillFeatRules ?? []) {
-    if (!["Advanced Skill Mastery", "Perfect Skill Mastery"].includes(rule.name)) continue;
-    const id = key(rule.name + ":" + norm(rule.choice));
+    const mastery = ruleName(rule);
+    if (!["Advanced Skill Mastery", "Perfect Skill Mastery"].includes(mastery)) continue;
+    const id = key(mastery + ":" + norm(rule.choice));
     if (seen.has(id)) continue;
     seen.add(id);
     const scoped = (system.skillFeatRules ?? []).filter(
-      r => r.name === rule.name && norm(r.choice) === norm(rule.choice)
+      r => ruleName(r) === mastery && norm(r.choice) === norm(rule.choice)
     );
     add({
       id,
       name: `${rule.name} (${rule.choice})`,
-      limit: rule.name === "Perfect Skill Mastery" ? 3 : 1,
+      limit: mastery === "Perfect Skill Mastery" ? 3 : 1,
       workflow: "reroll",
-      mastery: rule.name,
+      mastery,
       skills: scoped
     });
   }

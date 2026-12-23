@@ -58,7 +58,9 @@ Foundry v14 scenarios, see [the performance benchmarking plan](performance-bench
 ## Rules of thumb
 
 - Decide behaviour from ids and rule names (`ruleName(item)`, `check.id`), never from a displayed name: display
-  names are translated in place when a language loads.
+  names are translated in place when a language loads, and a player can rename an item on its sheet. Every
+  compendium item carries its rule name in `flags.spycraft2.ruleName`; when you hand an item to the rules as plain
+  data, build the row with `ruleItem(item)` or copy `ruleName(item)` into it, so the rules can still find it.
 - Read a setting that may not be registered yet with `readSetting(key, fallback)` from `module/settings.mjs`, and
   pass the setting's registered default as the fallback.
 - After a world-wide change, reset every affected actor and redraw with `renderOpenSheet(actor)`; skip the redraw of

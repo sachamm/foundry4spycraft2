@@ -73,7 +73,8 @@ import {
   attributeDefensePlan,
   conditionRollPenalties,
   conditionSkillPenalty,
-  conditionAbilityPenalty
+  conditionAbilityPenalty,
+  sickenedPenalty
 } from "./attributes.mjs";
 import { assistantGroupStatus } from "./summoned-assistants.mjs";
 import { fleetSpeedPlan, burrowCapabilities } from "./environment.mjs";
@@ -93,7 +94,14 @@ import {
 } from "./mission-gear.mjs";
 import { isResourceLock } from "./resource-locks.mjs";
 import { improvedFortuneBonus, actionDieAwardSummary } from "./action-dice.mjs";
-import { currentReserves, reserveAllocations, managedAcquisition, hasProcure } from "./gear-acquisition.mjs";
+import {
+  currentReserves,
+  reserveAllocations,
+  managedAcquisition,
+  hasProcure,
+  commonItemBundles,
+  commonItemsUsed
+} from "./gear-acquisition.mjs";
 import { deathThreshold, activeDefenseBoost, activeFortunesOfWar, recoveryRatePlan } from "./health.mjs";
 import { weaponSpecialist } from "./weapon-specialist.mjs";
 import {
@@ -540,7 +548,7 @@ function startPass(state) {
       continue;
     const key = norm(ruleName(feat)),
       count = featCounts.get(key) ?? 0;
-    const definition = cfg.tables.featRules?.[feat.name];
+    const definition = cfg.tables.featRules?.[ruleName(feat)];
     const repeatable = feat.system.repeatable || definition?.repeatable;
     const maximum = repeatable ? feat.system.maxSelections || definition?.maxSelections || Infinity : 1;
     featCounts.set(key, count + 1);
@@ -837,21 +845,24 @@ function collectBonusSources(state) {
       linkedSkillPairs.push(
         ...selected.linkedSkills.map(skills => ({ skills, level: featAcquisitionLevel(i.system) }))
       );
+      const known = ruleName(i),
+        contactFeat = Object.hasOwn(CONTACT_FEATS, known);
       sources.push({
         name: i.name,
+        ruleName: known,
         bonuses: [
-          ...(i.system.bonuses ?? []).filter(b => !Object.hasOwn(CONTACT_FEATS, i.name) || b.target !== "contacts"),
-          ...(Object.hasOwn(CONTACT_FEATS, i.name) ? [{ target: "contacts", value: "2" }] : []),
+          ...(i.system.bonuses ?? []).filter(b => !contactFeat || b.target !== "contacts"),
+          ...(contactFeat ? [{ target: "contacts", value: "2" }] : []),
           ...selected.bonuses,
-          ...(["Gorgeous", "Simply Irresistible"].includes(i.name)
+          ...(["Gorgeous", "Simply Irresistible"].includes(known)
             ? [{ target: "abilities.cha", value: "1" }]
-            : ruleName(i) === "The Look"
+            : known === "The Look"
               ? [{ target: "appearance", value: "1" }]
               : [])
         ],
         rank: 1,
         acquiredAtLevel: featAcquisitionLevel(i.system),
-        candidate: ruleName(i) === "Candidate",
+        candidate: known === "Candidate",
         fieldOfExpertise: i.system.choice === "Field of Expertise"
       });
     } else if (i.type === "class") {
@@ -1824,8 +1835,8 @@ function deriveOtherBonuses(state) {
         value += 1;
       if (
         knowledgeTarget &&
-        (cfg.tables.basicSkillFeats?.[s.name] ||
-          ["Advanced Skill Mastery", "Grand Skill Mastery", "Perfect Skill Mastery"].includes(s.name) ||
+        (cfg.tables.basicSkillFeats?.[ruleName(s)] ||
+          ["Advanced Skill Mastery", "Grand Skill Mastery", "Perfect Skill Mastery"].includes(ruleName(s)) ||
           s.fieldOfExpertise)
       )
         for (const focus of s.fieldOfExpertise ? (fieldRestrictions[knowledgeTarget[1]] ?? [""]) : [""])
@@ -2195,8 +2206,8 @@ function deriveFinalTotals(state) {
         .map(entry => entry.skill)
     ])
   ];
-  sys.knowledgeStandardBonus =
-    level + abil.int.mod + B.get("knowledge") + (misc.knowledge ?? 0) - sys.conditionPenalties.skill;
+  // Sickened is among the Knowledge bonus sources: it comes back out here and is charged on the check instead.
+  sys.knowledgeStandardBonus = level + abil.int.mod + B.get("knowledge") + (misc.knowledge ?? 0) - sickenedPenalty(sys);
   const knowledgeRawEntries = skillConditionEntries(sys, sys.knowledgeBonusEntries);
   sys.knowledgeSkillBonusCondition = skillBonusCondition(
     sys,
@@ -2410,7 +2421,8 @@ function deriveSkillTotals(state) {
       condDelta = stackedBonuses(skillPenaltyEntries(sys, condEntries)) - stackedBonuses(condEntries);
     }
     const totalFor = a => {
-      const normalSkillBonus = ranks + bonus + abil[a].mod - sys.conditionPenalties.skill,
+      // Sickened is among the skill's bonus sources: it comes back out here and is charged on the check instead.
+      const normalSkillBonus = ranks + bonus + abil[a].mod - sickenedPenalty(sys),
         intrinsicDelta = halveSkillPenalties ? intrinsicSkillPenaltyDelta(sys, a, stored.misc ?? 0, appearanceMod) : 0,
         condition = skillBonusCondition(sys, normalSkillBonus + condDelta + intrinsicDelta),
         checkPenalty = checkPenaltyByAbility[a];
@@ -2774,7 +2786,7 @@ function deriveProficiencies(state) {
         sys.companionOf?.feat !== PERSONAL_LIEUTENANT &&
         i.type === "feat" &&
         activeFeatIds.has(i.id) &&
-        Object.hasOwn(CONTACT_FEATS, i.name)
+        Object.hasOwn(CONTACT_FEATS, ruleName(i))
     )
     .map(i => ({
       id: i.id,
@@ -3125,7 +3137,7 @@ function deriveWealthAndGear(state) {
       loc`${item.name}: its reserve-acquisition reference does not match a successful claimed transaction.`
     );
   sys.reserveUsed =
-    reserveEntries.reduce((n, i) => n + (i.system.common ? (i.system.quantity ?? 1) : 1), 0) +
+    reserveEntries.reduce((n, i) => n + (i.system.common ? commonItemBundles(i) : 1), 0) +
     (activeReserves ? activeReserves.common + Object.values(activeReserves.picks ?? {}).reduce((a, b) => a + b, 0) : 0);
   sys.activeMissionReserves = activeReserves;
   for (const item of items.filter(
@@ -3193,7 +3205,7 @@ function deriveWealthAndGear(state) {
       warnings.push(
         loc`${item.name}: quantity exceeds its paid mission-pick bundles; review pick count or a source-specific extra-quantity grant.`
       );
-    if (item.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(item.name))
+    if (item.system.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ruleName(item)))
       warnings.push(
         loc`${item.name}: ammunition stockpiles cost upgrades/Common Items and cannot be acquired with an ordinary mission weapon pick.`
       );
@@ -3223,14 +3235,8 @@ function deriveWealthAndGear(state) {
       warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its location.`);
   }
   sys.commonItems = { count: sys.abilities.wis.value, perMission: Math.max(1, Math.ceil(sys.abilities.wis.value / 3)) };
-  // Common Items use their own allowance; quantity includes printed multi-item bundles (pp.213, 217).
-  sys.commonItems.used = items
-    .filter(i => i.type === "gear" && i.system.common && !i.system.reserve && !i.system.reserveAcquisition)
-    .reduce(
-      (n, i) =>
-        n + Math.ceil(Math.max(0, Number(i.system.quantity ?? 1)) / Math.max(1, Number(i.system.bundleSize ?? 1))),
-      0
-    );
+  // Common Items use their own allowance; reserve setup reads the same count.
+  sys.commonItems.used = commonItemsUsed(sys, items);
   sys.commonItems.remaining = sys.commonItems.count - sys.commonItems.used;
 }
 

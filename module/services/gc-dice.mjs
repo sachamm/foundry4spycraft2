@@ -109,6 +109,10 @@ async function guarded(work) {
     return work(controller);
   });
 }
+/**
+ * Run a usage-period change under the GC pool's lock. A pool another GC's client is changing is thrown as a busy
+ * refusal, never resolved as null: this always runs inside queueResources, which shows it or passes it on.
+ */
 export async function withGCPeriodLock(work) {
   const run = async controller => {
     await refreshGCDiceTransaction(controller);
@@ -117,7 +121,9 @@ export async function withGCPeriodLock(work) {
   };
   if (!nativeResourceTransactionsEnabled()) return run(null);
   const controller = gcDiceController({ required: false });
-  return controller ? queueResourceScope(controller, GC_RESOURCE_LOCK_ID, () => run(controller)) : run(null);
+  return controller
+    ? queueResourceScope(controller, GC_RESOURCE_LOCK_ID, () => run(controller), { throwBusy: true })
+    : run(null);
 }
 /** Run a character award and its one-for-one GC gain under the shared-pool lock. */
 export function withGCDicePool(work, { allowAwardReview = false } = {}) {

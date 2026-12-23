@@ -154,6 +154,35 @@ test("Ended: Resume, the steps' states, Settle and Won't settle, and File", () =
   assert.equal(stepOf(waiting, "file").buttons[0].label, "File and start Paper Moon");
 });
 
+test("no team ticked: nobody is listed, and the Settle step says so and opens Mission details at the team (#637)", () => {
+  const record = { ...endedRecord(), team: [], reportPosted: true },
+    model = wrapupModel({ record, journalId: "j1", setting: "ended", team: [], running: "p7", baseXP: 1325 }),
+    settle = stepOf(model, "settle");
+  assert.deepEqual(settle.agents, []);
+  assert.equal(settle.note.text, "No team ticked: nobody settles XP or is paid standing until you tick one.");
+  assert.deepEqual(
+    settle.note.buttons.map(button => [button.action, button.label, button.label2, button.key, button.field]),
+    [["editDetails", "Edit details…", "Edit details: team", "j1", "team"]]
+  );
+  assert.equal(stepOf(model, "standing").state, "no agents on the team");
+  // File reads the same team: no open step for standing or settling.
+  assert.deepEqual(filePlan(record, { journalId: "j1", team: [] }).open, []);
+  // A mission from before journals has no Mission details to open: the line stays, without the button.
+  const old = wrapupModel({ record, setting: "ended", team: [], running: "p7" });
+  assert.deepEqual(stepOf(old, "settle").note.buttons, []);
+  // A ticked team has its list and no such line, even when its agents are gone from the world.
+  for (const listed of [team, []]) {
+    const ticked = wrapupModel({
+      record: endedRecord(),
+      journalId: "j1",
+      setting: "ended",
+      team: listed,
+      running: "p7"
+    });
+    assert.equal(stepOf(ticked, "settle").note, null);
+  }
+});
+
 test("Filed, still in the setting: the header says so, open steps keep their buttons, step 6 offers Undo file", () => {
   const record = { ...endedRecord(), state: "filed", ended: false };
   const model = wrapupModel({ record, setting: "filed", team, running: "p7", afterAction: true });

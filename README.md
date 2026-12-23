@@ -304,15 +304,18 @@ Use `loc` inside functions. Text built while a module loads is fixed before the 
 write a getter instead (`get label() { return loc`Handgun`; }`). Display names held in the rules data (skills,
 named checks, feat trees) are translated when the language loads, by `module/i18n-data.mjs`.
 
-CI runs `lint`, `format:check`, the build, `npm test`, `npm run test:packs` and `npm run bundle`, and a second job
-runs the Playwright layout tests (`npm run test:layout`). `npm run check:schemas` needs a local Foundry installation and
-is not run in CI; it exits with an error when Foundry is not found, so a skipped check cannot pass for a clean one.
+CI runs `lint`, `format:check`, the build, `npm test`, `npm run test:packs` and the packaging described below, and a
+second job runs the Playwright layout tests (`npm run test:layout`). `npm run check:schemas` needs a local Foundry
+installation and is not run in CI; it exits with an error when Foundry is not found, so a skipped check cannot pass
+for a clean one.
 
 [docs/architecture.md](docs/architecture.md) maps the layers and lists the places to touch when adding an ability. Open work and bug reports live in [GitHub issues](https://github.com/sachamm/foundry4spycraft2/issues).
 
-A release ships the JavaScript as one file: `npm run bundle` (esbuild, not minified, with a source map) writes
-`dist/spycraft2.mjs`, and the release workflow puts it at the manifest's entry path in place of `module/`. Development
-and the tests load the modules directly, so nothing needs building to work on the system.
+A release and a test build ship the JavaScript bundled: `npm run bundle` (esbuild, minified, with source maps) writes
+the entry `dist/spycraft2.mjs`, the chunks it imports under `dist/chunks/` and one stylesheet. Both workflows package
+through `tools/package.mjs`, which puts the entry at the manifest's path in place of `module/`, ships `chunks/` beside
+it, zips the result, and then unpacks the archive and loads the entry from it, so an archive that would not load is
+not published. Development and the tests load the modules directly, so nothing needs building to work on the system.
 
 ## NPC creation
 
