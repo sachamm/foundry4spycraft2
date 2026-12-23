@@ -57,6 +57,7 @@ const NON_BLOCKING_ACTIONS = new Set([
   "openGlossary",
   "combatReference",
   "openExceptionLog",
+  "reviewPossessionRequests",
   "securityDevice",
   "events",
   "possessions",

@@ -1422,6 +1422,32 @@
   text-align: end;
 }
 
+/* Possession requests: the GC's chat card rows and the console's list (docs/design/player-experience.md 5.3). */
+.spycraft2.sc2-possession-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+}
+.spycraft2.sc2-possession-decision > span:first-child {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sc2-possession-requests ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sc2-possession-requests li {
+  padding: var(--sc2-space-1) 0;
+  border-top: 1px solid var(--sc2-border);
+}
+.sc2-possession-requests li p {
+  margin: 0 0 var(--sc2-space-1);
+  overflow-wrap: anywhere;
+}
+
 /* Workstream P6: settling XP, resuming a level-up and the Dossier's season and downtime lines. */
 .sc2-resume-advancement {
   display: flex;

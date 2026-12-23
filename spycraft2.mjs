@@ -150,6 +150,7 @@ import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
 import { installGCRelay, askGC, setRelayLoader } from "./module/apps/gc-relay.mjs";
+import { registerPossessionApprovalHooks } from "./module/apps/gear-approval.mjs";
 import { installSecretBoosts } from "./module/apps/secret-boosts.mjs";
 import { installAutoClose } from "./module/apps/auto-close.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
@@ -619,6 +620,8 @@ Hooks.once("init", () => {
 Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
+// A Possession request's card gets Approve and Decline from what is true now (module/apps/gear-approval.mjs).
+registerPossessionApprovalHooks();
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
