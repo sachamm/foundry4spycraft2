@@ -84,7 +84,10 @@ import {
   isDramaticScene,
   qualitiesInForce,
   currentCampaignEffects,
-  missionXP
+  missionXP,
+  SECRETS_QUERY,
+  answerSecretsQuery,
+  syncConflictSecrets
 } from "./module/apps/gc/state.mjs";
 import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
 import {
@@ -405,6 +408,8 @@ Hooks.once("init", () => {
   registerLockRecovery();
   registerStrategyQuery();
   CONFIG.queries["spycraft2.conflictCrash"] = (...args) => loadGM().then(mod => mod.answerCrashQuery(...args));
+  // One GC reads the Strategies another keeps hidden in their browser: sent to that GC's client alone.
+  CONFIG.queries[SECRETS_QUERY] = answerSecretsQuery;
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
@@ -658,6 +663,9 @@ Hooks.once("ready", async () => {
     actor.reset();
     renderOpenSheet(actor);
   }
+  // A conflict's hidden Strategies are read from the GC who keeps them, and taken out of the shared record of a world
+  // saved before they were kept apart.
+  if (game.user?.isGM) syncConflictSecrets().catch(() => null);
 });
 // One ordered start-up on the lead GC's client: bring stored world data up to this build's schema version
 // (module/migrations/index.mjs) first, then add the sample scenes, folders, tables and soundtrack, so nothing is

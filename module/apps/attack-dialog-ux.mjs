@@ -82,6 +82,11 @@ export function enhanceAttackDialog(_event, dialog) {
     if (![...keep].some(parent => parent.contains(group))) keep.add(group);
   }
   for (const group of keep) quick.append(group);
+  // The targeting tip stays beside the Target field it explains, not folded away with the options.
+  const tip = root.querySelector("[data-sc2-target-tip]"),
+    targetGroup = quick.querySelector('[name="targetActorUuid"]')?.closest("label");
+  if (tip && targetGroup) targetGroup.after(tip);
+  else if (tip) quick.append(tip);
   // Short captions retain the original guidance as a field description.
   for (const [name, caption] of [
     ["targetActorUuid", loc`Target (optional)`],

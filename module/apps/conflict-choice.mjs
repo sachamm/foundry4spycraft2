@@ -76,9 +76,34 @@ export const STRATEGY_QUERY = "spycraft2.conflictStrategy";
 /** How long the GC waits for the player's choice before choosing on the GC's own screen. */
 export const STRATEGY_TIMEOUT_MS = 5 * 60 * 1000;
 
+/** Strategy prompts open on this client, so the Play strip says so and does not ask for another. */
+const promptsOpen = new Map();
+const promptKey = (id, side) => `${id ?? ""}:${side ?? ""}`;
+/** Whether a Strategy prompt is open here: for one side of one conflict when both are given, else for any. */
+export const strategyPromptOpen = (id = null, side = "") =>
+  id === null ? promptsOpen.size > 0 : promptsOpen.has(promptKey(id, side));
+const promptChanged = () => globalThis.Hooks?.callAll?.("spycraft2.conflictsChanged");
+
 /** The player's side of the query: the same choice the GC would see, answered with the Strategy id or null. */
-export async function answerStrategyQuery({ title = "", choices = [] } = {}, { user } = {}) {
+export async function answerStrategyQuery(
+  { title = "", choices = [], conflictId = "", side = "" } = {},
+  { user } = {}
+) {
   if (!user?.isGM || !Array.isArray(choices) || !choices.length) return null;
+  const key = promptKey(conflictId, side);
+  promptsOpen.set(key, (promptsOpen.get(key) ?? 0) + 1);
+  promptChanged();
+  try {
+    return await strategyPrompt(title, choices);
+  } finally {
+    const left = (promptsOpen.get(key) ?? 1) - 1;
+    if (left > 0) promptsOpen.set(key, left);
+    else promptsOpen.delete(key);
+    promptChanged();
+  }
+}
+
+async function strategyPrompt(title, choices) {
   const input = await formDialog({
     title,
     ok: loc`Lock in this Strategy`,

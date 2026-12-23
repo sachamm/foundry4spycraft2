@@ -13,6 +13,7 @@ import { toolsCalibers } from "../../rules/gc/organization.mjs";
 import { missionCatalog } from "../../rules/gc/mission-catalog.mjs";
 import { loc, locKey } from "../../i18n.mjs";
 import { renderGCConsole } from "./console-refresh.mjs";
+import { holdsSecret, joinConflict, publicConflict, splitConflict } from "../../rules/gc/conflict-secrets.mjs";
 
 const SYSTEM = "spycraft2";
 const refreshActors = (filter = null) => {
@@ -56,8 +57,20 @@ const refreshMission = value => {
 };
 const refreshOrganizations = () => refreshActors(actor => actor.type === "npc");
 
-/** Scene state and conflicts are shown only in the GC Console; no sheet and no derived number reads them. */
+/** Scene state is shown only in the GC Console; no sheet and no derived number reads it. */
 const refreshConsole = () => renderGCConsole();
+/**
+ * A conflict changed: the Console redraws, a GC who does not keep its hidden picks asks the GC who does, and each open
+ * agent sheet redraws the conflict strip on its Play tab.
+ */
+const refreshConflicts = () => {
+  refreshConsole();
+  if (globalThis.game?.user?.isGM)
+    syncConflictSecrets()
+      .then(changed => changed && refreshConsole())
+      .catch(() => null);
+  globalThis.Hooks?.callAll?.("spycraft2.conflictsChanged");
+};
 
 export function registerGCSettings() {
   game.settings.register(SYSTEM, "ownerApprovals", {
@@ -97,7 +110,10 @@ export function registerGCSettings() {
     "sceneState",
     hidden({ scene: null, dramatic: false, source: null, dcBoosts: 0 }, refreshConsole)
   );
-  game.settings.register(SYSTEM, "conflicts", hidden({}, refreshConsole));
+  game.settings.register(SYSTEM, "conflicts", hidden({}, refreshConflicts));
+  // Strategies chosen and not yet revealed, kept in this GC's browser only: a world setting or document would reach
+  // every player's client (module/rules/gc/conflict-secrets.mjs).
+  game.settings.register(SYSTEM, "conflictSecrets", { scope: "client", config: false, type: Object, default: {} });
   // Kept only for Glass Wake macros imported before the switch-over (#491): their serialized command reads this
   // former switch and runs the old setup when it is missing or off. The system never reads it; it stays true.
   game.settings.register(SYSTEM, "missionsNext", { scope: "world", config: false, type: Boolean, default: true });
@@ -271,14 +287,84 @@ export async function saveOrganization(id, organization) {
 }
 /** The organization the GC marked as the team's Agency, if any. */
 export const agencyOrganization = () => Object.values(getOrganizations()).find(org => org?.agency) ?? null;
-export const getConflicts = () => ({ ...read("conflicts", {}) });
+/** The conflicts as every client receives them: no pick a round still keeps hidden. */
+const sharedConflicts = () => ({ ...read("conflicts", {}) });
+// A browser's settings are shared by every world on the same server, so the picks are filed under their world.
+const worldKey = () => String(globalThis.game?.world?.id ?? "");
+/** This world's picks as the browser stores them, by conflict id. */
+const storedSecrets = () => ({ ...(read("conflictSecrets", {})?.[worldKey()] ?? {}) });
+/**
+ * The hidden picks this GC's browser keeps, by conflict id. While a save is under way an entry also carries the picks
+ * it replaces (`prior`); whichever of the two the shared record marks is the one read, so a shared save that failed
+ * leaves the earlier picks readable.
+ */
+const heldSecrets = () => {
+  if (!globalThis.game?.user?.isGM) return {};
+  const shared = read("conflicts", {});
+  return Object.fromEntries(
+    Object.entries(storedSecrets()).map(([id, entry]) => {
+      const { prior, ...now } = entry ?? {};
+      const marked = shared[id]?.sealed;
+      return [id, prior && marked && !holdsSecret(shared[id], now) && holdsSecret(shared[id], prior) ? prior : now];
+    })
+  );
+};
+/** Write this world's picks, when they differ from what the browser has; other worlds' picks are left as they are. */
+const keepSecrets = async secrets => {
+  if (JSON.stringify(secrets) === JSON.stringify(storedSecrets())) return;
+  const every = { ...read("conflictSecrets", {}) };
+  if (Object.keys(secrets).length) every[worldKey()] = secrets;
+  else delete every[worldKey()];
+  await game.settings.set(SYSTEM, "conflictSecrets", every);
+};
+/** The conflicts whole, for the GC's tools: the shared records with the picks this GC keeps. */
+export const getConflicts = () => {
+  const held = heldSecrets();
+  return Object.fromEntries(
+    Object.entries(sharedConflicts()).map(([id, conflict]) => [id, joinConflict(conflict, held[id])])
+  );
+};
+/** What a player's sheet may read of each conflict (never a pick, a rating or a feat), by id. */
+export const publicConflicts = () =>
+  Object.fromEntries(Object.entries(sharedConflicts()).map(([id, conflict]) => [id, publicConflict(conflict)]));
+
+const newToken = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2);
+/**
+ * Save every conflict: hidden picks to this browser first, then the shared records without them. The picks a save
+ * replaces or reveals stay in the browser until the shared save has gone through, so a save that fails loses nothing.
+ */
+async function writeConflicts(all) {
+  const before = sharedConflicts(),
+    held = heldSecrets(),
+    shared = {},
+    secrets = {};
+  for (const [id, conflict] of Object.entries(all)) {
+    const split = splitConflict(conflict, {
+      userId: game.user?.id ?? "",
+      held: held[id] ?? null,
+      foreign: before[id]?.sealed && !holdsSecret(before[id], held[id]) ? before[id].sealed : null,
+      newToken
+    });
+    shared[id] = split.shared;
+    if (split.secret) secrets[id] = split.secret;
+  }
+  const staged = { ...secrets };
+  for (const [id, old] of Object.entries(held)) {
+    if (!before[id]?.sealed || !holdsSecret(before[id], old)) continue;
+    if (!staged[id]) staged[id] = old;
+    else if (staged[id].token !== old.token) staged[id] = { ...staged[id], prior: old };
+  }
+  await keepSecrets(staged);
+  // Replace the whole object so removed keys do not linger in the stored setting.
+  await game.settings.set(SYSTEM, "conflicts", shared);
+  await keepSecrets(secrets);
+}
 export async function saveConflict(id, conflict) {
   requireGC();
   const all = getConflicts();
   if (conflict === null) delete all[id];
   else all[id] = conflict;
-  // Replace the whole object so removed keys do not linger in the stored setting.
-  await game.settings.set(SYSTEM, "conflicts", all);
+  await writeConflicts(all);
   return conflict;
 }
 export async function saveConflicts(updates) {
@@ -288,8 +374,73 @@ export async function saveConflicts(updates) {
     if (conflict === null) delete all[id];
     else all[id] = conflict;
   }
-  await game.settings.set(SYSTEM, "conflicts", all);
+  await writeConflicts(all);
   return all;
 }
+
+/** One GC asks another for the hidden picks it keeps: sent to that GC's client alone. */
+export const SECRETS_QUERY = "spycraft2.conflictSecrets";
+const SECRETS_TIMEOUT_MS = 8000;
+/** The asked GC's side: the picks for one conflict, to another GC only. */
+export function answerSecretsQuery({ id } = {}, { user } = {}) {
+  if (!user?.isGM || !globalThis.game?.user?.isGM) return null;
+  return heldSecrets()[String(id)] ?? null;
+}
+/** The connected GC who keeps a conflict's hidden picks when this one does not, or null. */
+function secretHolder(shared, secret) {
+  if (holdsSecret(shared, secret)) return null;
+  const holder = game.users?.get?.(shared.sealed.by);
+  return holder?.active && holder.isGM && holder.id !== game.user?.id && typeof holder.query === "function"
+    ? holder
+    : null;
+}
+/**
+ * Read the hidden picks other GCs keep, for one conflict or all of them. A world record written before picks were
+ * kept apart is moved over on the way. Returns whether anything this GC keeps changed.
+ */
+export async function syncConflictSecrets(id = null) {
+  if (!globalThis.game?.user?.isGM) return false;
+  const shared = sharedConflicts(),
+    held = heldSecrets(),
+    found = {};
+  for (const [key, conflict] of Object.entries(shared)) {
+    if (id !== null && key !== id) continue;
+    const holder = secretHolder(conflict, held[key]);
+    if (!holder) continue;
+    try {
+      const secret = await holder.query(SECRETS_QUERY, { id: key }, { timeout: SECRETS_TIMEOUT_MS });
+      if (secret) found[key] = secret;
+    } catch {
+      // That GC left or did not answer: the picks stay unread, and choosing here starts them again.
+    }
+  }
+  // The answers are added to what this browser keeps now, not to what it kept when asking: a pick recorded here
+  // while an answer was on its way stays. An answer the record has moved on from is dropped.
+  const latest = storedSecrets(),
+    reading = heldSecrets(),
+    current = sharedConflicts();
+  let changed = false;
+  for (const [key, secret] of Object.entries(found)) {
+    const record = current[key];
+    if (!record?.sealed || !holdsSecret(record, secret) || holdsSecret(record, reading[key])) continue;
+    latest[key] = secret;
+    changed = true;
+  }
+  if (changed) await keepSecrets(latest);
+  // An older world kept the picks in the shared record: the lead GC takes them out of it.
+  const legacy = Object.values(shared).some(
+    conflict => !conflict.sealed && splitConflict(conflict, { newToken: () => "legacy" }).secret
+  );
+  if (legacy && game.users?.activeGM?.id === game.user.id) {
+    await writeConflicts(getConflicts());
+    changed = true;
+  }
+  return changed;
+}
+/** Whether a conflict's hidden picks are kept by a GC this one could not reach: choosing here replaces them. */
+export const conflictPicksUnread = id => {
+  const shared = sharedConflicts()[id];
+  return !!shared && !holdsSecret(shared, heldSecrets()[id]);
+};
 
 export { missionReadiness, storySceneXP } from "./missions/readiness.mjs"; // GC Console plan 11.4

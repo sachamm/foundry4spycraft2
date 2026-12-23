@@ -1188,6 +1188,19 @@ test("the GC must press twice to skip an untouched player's turn", async () => {
   }
 });
 
+test("a turn whose unspent half actions the sheet already asked about is not asked about twice", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["asked-player", actors.get("a1"), 30, true]]),
+    previous = game.messages;
+  fight.id = "asked-player";
+  game.messages = [];
+  try {
+    assert.equal(nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true }), true);
+  } finally {
+    game.messages = previous;
+  }
+});
+
 test("an untouched NPC's turn asks twice too, the same as a player's (XG41-04)", async () => {
   const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
   const fight = makeCombat([["idle-npc", guard, 30, false]]),
@@ -2266,6 +2279,131 @@ test("a round's fuel is owed with the round and settled once per vehicle, even a
   } finally {
     if (previous) globalThis.fromUuidSync = previous;
     else delete globalThis.fromUuidSync;
+  }
+});
+
+test("a player's re-request never replaces hidden picks this GC cannot read", async () => {
+  answer(
+    { type: "chase", name: "Bridge", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  await state.saveConflict(id, {
+    ...started,
+    predator: { ...started.predator, strategy: "redline" },
+    prey: { ...started.prey, actorUuid: "Actor.runner" }
+  });
+  const sealed = structuredClone(game.settings.get("spycraft2", "conflicts")[id].sealed);
+  assert.equal(sealed.predator, true);
+  // The picks are in another browser: this one keeps none of them.
+  const kept = game.settings.get("spycraft2", "conflictSecrets");
+  await game.settings.set("spycraft2", "conflictSecrets", {});
+  assert.equal(state.conflictPicksUnread(id), true);
+  const runner = { uuid: "Actor.runner", type: "agent", testUserPermission: user => user.id === "p1" };
+  const asked = [];
+  const player = { id: "p1", name: "Pat", active: true, isGM: false, query: async name => void asked.push(name) };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => (uuid === runner.uuid ? runner : null);
+  try {
+    await assert.rejects(conflicts.reaskStrategy({ id }, player), /not connected/);
+    assert.deepEqual(asked, [], "no prompt is sent");
+    assert.deepEqual(game.settings.get("spycraft2", "conflicts")[id].sealed, sealed, "and the mark stands");
+    // With the picks readable again the prompt goes out, to that player, for that conflict.
+    await game.settings.set("spycraft2", "conflictSecrets", kept);
+    const sent = [];
+    player.query = async (name, data) => {
+      sent.push([name, data.conflictId]);
+      return null;
+    };
+    assert.equal(await conflicts.reaskStrategy({ id }, player), true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(sent, [["spycraft2.conflictStrategy", id]]);
+    assert.equal(state.getConflicts()[id].predator.strategy, "redline");
+  } finally {
+    globalThis.fromUuidSync = previous;
+    await state.saveConflict(id, null);
+  }
+});
+
+test("both sides answering their re-sent Strategy prompts at once are both kept", async () => {
+  answer(
+    { type: "chase", name: "Docks", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  await state.saveConflict(id, {
+    ...started,
+    predator: { ...started.predator, actorUuid: "Actor.hunter" },
+    prey: { ...started.prey, actorUuid: "Actor.runner" }
+  });
+  const { availableStrategies } = await import("../module/rules/gc/conflict.mjs");
+  const preyPick = availableStrategies(started, "prey").find(entry => entry.available && !entry.confirm).id;
+  const owners = { "Actor.hunter": "p1", "Actor.runner": "p2" };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid =>
+    owners[uuid] ? { uuid, type: "agent", testUserPermission: user => user.id === owners[uuid] } : null;
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  const player = (userId, strategy) => ({
+    id: userId,
+    name: userId,
+    active: true,
+    isGM: false,
+    query: async () => {
+      await gate;
+      return { strategy, confirmOther: false };
+    }
+  });
+  try {
+    await conflicts.reaskStrategy({ id, side: "predator" }, player("p1", "redline"));
+    await conflicts.reaskStrategy({ id, side: "prey" }, player("p2", preyPick));
+    release();
+    for (let i = 0; i < 50 && state.getConflicts()[id].step !== "check"; i++)
+      await new Promise(resolve => setTimeout(resolve, 5));
+    const both = state.getConflicts()[id];
+    assert.deepEqual([both.step, both.predator.strategy, both.prey.strategy], ["check", "redline", preyPick]);
+  } finally {
+    globalThis.fromUuidSync = previous;
+    await state.saveConflict(id, null);
+  }
+});
+
+test("a GC's Strategy choice is locked into the conflict as it stands, not as it was when the dialog opened", async () => {
+  answer(
+    { type: "chase", name: "Tunnel", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const started = state.getConflicts()[id];
+  // While the GC's dialog for the Predator is open, the Predator's own player sends a Strategy.
+  const sneakIn = async () => {
+    await state.saveConflict(id, { ...started, predator: { ...started.predator, strategy: "redline" } });
+    return { strategy: "redline", confirmOther: false };
+  };
+  answer(sneakIn);
+  try {
+    await conflicts.advanceConflict(id);
+    const now = state.getConflicts()[id];
+    assert.deepEqual(
+      [now.step, now.predator.strategy, now.prey.strategy],
+      ["strategies", "redline", null],
+      "a side already chosen is not chosen again"
+    );
+    // The other side's Strategy arriving meanwhile does not refuse the GC's choice: both are in, and revealed.
+    const { availableStrategies } = await import("../module/rules/gc/conflict.mjs");
+    const preyPick = availableStrategies(now, "prey").find(entry => entry.available && !entry.confirm).id;
+    await state.saveConflict(id, started);
+    answer(async () => {
+      await state.saveConflict(id, { ...started, prey: { ...started.prey, strategy: preyPick } });
+      return { strategy: "redline", confirmOther: false };
+    });
+    await conflicts.advanceConflict(id);
+    const both = state.getConflicts()[id];
+    assert.deepEqual([both.step, both.predator.strategy, both.prey.strategy], ["check", "redline", preyPick]);
+  } finally {
+    await state.saveConflict(id, null);
   }
 });
 
