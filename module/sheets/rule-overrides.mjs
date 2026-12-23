@@ -1,0 +1,191 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The agent sheet's side of the advisory rule-override review (docs/design/player-experience.md §4.2, §9.1):
+ * an Edit save records where each followed field started, Done reviews what still differs from the standard
+ * rule in one dialog, and a Play edit past a pool's maximum asks before it is written.
+ */
+import {
+  actorPendingBaselines,
+  buildExceptionCommitPatch,
+  deltaScopedFlags,
+  encodeFieldKey,
+  isExceptionLoggingEnabled,
+  randomEntryId
+} from "../exceptions.mjs";
+import { Refusal } from "../error-notices.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
+import { isFieldRuleValid, isTrackedFieldRuleValid, trackedExceptionField } from "../rules/exception-fields.mjs";
+
+const BASELINE_PATH = "flags.spycraft2.pendingExceptionBaseline";
+const LOG_PATH = "flags.spycraft2.exceptionLog";
+const PLAY_PROMPT_FIELDS = ["system.vitality.value", "system.wounds.value"];
+
+const isPlain = value => !!value && typeof value === "object" && !Array.isArray(value);
+const sameValue = (a, b) => (a == null && b == null) || Number(a) === Number(b) || a === b;
+
+/** Every leaf of a save, by its full dotted path, whether the save arrived nested, flat or mixed. */
+function flatLeaves(data, prefix = "", out = new Map()) {
+  for (const [key, value] of Object.entries(data ?? {})) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (isPlain(value) && Object.getPrototypeOf(value) === Object.prototype) flatLeaves(value, path, out);
+    else out.set(path, value);
+  }
+  return out;
+}
+
+const readPath = (object, path) => {
+  let current = object;
+  for (const key of path.split(".")) {
+    if (current == null || typeof current !== "object") return undefined;
+    current = current[key];
+  }
+  return current;
+};
+
+/** Add `value` under `mapPath` without placing a dotted key beside a nested copy of the same branch. */
+function writeMapEntry(data, mapPath, key, value) {
+  const parts = mapPath.split(".");
+  if (!isPlain(data[parts[0]])) {
+    data[`${mapPath}.${key}`] = value;
+    return;
+  }
+  let current = data;
+  for (const part of parts) {
+    if (!isPlain(current[part])) current[part] = {};
+    current = current[part];
+  }
+  current[key] = value;
+}
+
+/** What a save holds for one field, whether it arrived as a dotted key or nested. */
+export const submittedValue = (submitData, path) => flatLeaves(submitData).get(path);
+
+const savedValue = (actor, path) => readPath(actor?._source ?? {}, path) ?? readPath(actor, path);
+
+/**
+ * Before an Edit-mode save is sent: for each followed field it changes that has no record yet, note the value
+ * it started from. Returns the number of records added. The update guard stamps the author for a player.
+ */
+export function trackEditSave(actor, submitData, { user = globalThis.game?.user, miscLabels = {} } = {}) {
+  if (!actor || !isPlain(submitData)) return 0;
+  const pending = deltaScopedFlags(actor).pendingExceptionBaseline ?? {};
+  let added = 0;
+  for (const [path, value] of flatLeaves(submitData)) {
+    const field = trackedExceptionField(path, { miscLabels });
+    if (!field) continue;
+    const before = savedValue(actor, path);
+    if (sameValue(before, value)) continue;
+    const key = encodeFieldKey(path);
+    if (pending[key]) continue;
+    writeMapEntry(submitData, BASELINE_PATH, key, {
+      fieldPath: path,
+      category: field.category,
+      label: field.label,
+      reason: field.reason,
+      baselineValue: before,
+      userId: user?.id ?? "",
+      userName: user?.name ?? "",
+      role: user?.isGM ? "GC" : "Owner",
+      at: Date.now()
+    });
+    added += 1;
+  }
+  return added;
+}
+
+/**
+ * A Play-mode edit that needs a yes before it is written: a pool typed above its maximum.
+ * Returns the review item, or null when the edit is within the rule or is not one this asks about.
+ */
+export function playEditOverride(actor, fieldPath, value, { miscLabels = {} } = {}) {
+  if (!PLAY_PROMPT_FIELDS.includes(fieldPath)) return null;
+  const before = savedValue(actor, fieldPath);
+  if (sameValue(before, value) || isTrackedFieldRuleValid(actor, fieldPath, value)) return null;
+  const field = trackedExceptionField(fieldPath, { miscLabels });
+  return { category: field.category, label: field.label, reason: field.reason, before, after: Number(value) };
+}
+
+/** Add the log record for a confirmed Play edit to the save that writes it. */
+export function logConfirmedEdit(actor, submitData, item, { user = globalThis.game?.user } = {}) {
+  if (!isExceptionLoggingEnabled(item.category)) return false;
+  writeMapEntry(submitData, LOG_PATH, randomEntryId(), {
+    actorUuid: actor?.uuid ?? actor?.id ?? "",
+    actorName: actor?.name ?? "",
+    userId: user?.id ?? "",
+    userName: user?.name ?? "",
+    role: user?.isGM ? "GC" : "Owner",
+    at: Date.now(),
+    category: item.category,
+    label: item.label,
+    before: item.before,
+    after: item.after,
+    reason: item.reason
+  });
+  return true;
+}
+
+/** Records whose field still differs from the standard rule: what Done reviews and the chip counts. */
+export const pendingOverrides = actor => actorPendingBaselines(actor, { isFieldRuleValid });
+
+/** Drop records whose field is back at its start or within the rule again. Nothing is logged for them. */
+export async function clearSettledOverrides(actor) {
+  const map = deltaScopedFlags(actor).pendingExceptionBaseline ?? {};
+  const active = new Set(pendingOverrides(actor).map(row => row.keyId));
+  const settled = Object.keys(map).filter(key => !active.has(key));
+  if (!settled.length) return 0;
+  try {
+    await actor.update(Object.fromEntries(settled.map(key => deletionEntry(`${BASELINE_PATH}.${key}`))));
+  } catch (error) {
+    // A record another client settled first has nothing left to clear.
+    if (!(error instanceof Refusal)) throw error;
+    return 0;
+  }
+  return settled.length;
+}
+
+const reviewItem = row => ({
+  keyId: row.keyId,
+  category: row.category,
+  label: row.label || row.fieldPath,
+  reason: row.reason ?? "",
+  before: row.baselineValue,
+  after: row.current
+});
+
+/**
+ * Review an agent's unconfirmed overrides in one dialog.
+ * Resolves "none" (nothing to review), "back" (keep editing), "revert" or "proceed".
+ * `confirm` is `confirmRuleExceptions`; it is passed in because the dialog loads on first use.
+ */
+export async function reviewPendingOverrides(actor, { confirm, user = globalThis.game?.user } = {}) {
+  if (!actor || (!user?.isGM && !actor.isOwner)) return "none";
+  await clearSettledOverrides(actor);
+  const shown = pendingOverrides(actor);
+  if (!shown.length) return "none";
+  const { decision } = await confirm({ actor, items: shown.map(reviewItem), mode: "editBatch" });
+  if (decision !== "proceed" && decision !== "revert") return "back";
+  // The dialog can stay open through other saves: act on the records as they stand now.
+  const shownKeys = new Set(shown.map(row => row.keyId));
+  const rows = pendingOverrides(actor).filter(row => shownKeys.has(row.keyId));
+  if (!rows.length) return decision;
+  if (decision === "proceed") {
+    await actor.update(
+      buildExceptionCommitPatch(actor, rows.map(reviewItem), { user, clearBaselineKeys: rows.map(row => row.keyId) })
+    );
+    return "proceed";
+  }
+  const restore = Object.fromEntries(rows.map(row => [row.fieldPath, row.baselineValue]));
+  if (user?.isGM) {
+    // The GC puts each value back and drops its record in one write, whoever made the change.
+    for (const row of rows)
+      Object.assign(restore, Object.fromEntries([deletionEntry(`${BASELINE_PATH}.${row.keyId}`)]));
+    await actor.update(restore);
+  } else {
+    await actor.update(restore, { spycraft2: { editBatch: true, revertToStandard: true } });
+    await clearSettledOverrides(actor);
+  }
+  return "revert";
+}

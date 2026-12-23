@@ -929,6 +929,17 @@ export function guardProtectedFlagsUpdate(
     }
     const submittedVal = hit.value;
     const preVal = getDocumentPath(resolvedActor, entry.fieldPath);
+    // A sheet save sends its whole form: a followed field sent back unchanged, still away from where it started,
+    // is not a change to reconcile. A relative update or a reset names the field on purpose and still settles it.
+    if (
+      !isRelativeUpdate &&
+      !isAbsoluteReset &&
+      !hit.usedOperator &&
+      !hit.conflict &&
+      valuesEqual(submittedVal, preVal) &&
+      !valuesEqual(submittedVal, entry.baselineValue)
+    )
+      continue;
 
     if (isEditBatch) {
       if (user?.id && user.id === entry.userId) {

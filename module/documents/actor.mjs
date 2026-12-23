@@ -31,6 +31,7 @@ import { normalizedFocusImport, normalizedFocusSystem, normalizedFocusUpdate } f
 import { stampProficiencyPicks } from "../rules/training.mjs";
 import { approvalUpdate, creationApprovals } from "../approvals.mjs";
 import { PROTECTED_FLAG_KEYS, guardProtectedFlagsUpdate, stripProtectedFlagsOnCreate } from "../exceptions.mjs";
+import { isFieldRuleValid } from "../rules/exception-fields.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { guardCounterConfiguration } from "../rules/manual-uses.mjs";
 
@@ -223,7 +224,7 @@ export class SpycraftActor extends ActorRolls(
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
     approvalUpdate(this, changed, user);
-    guardProtectedFlagsUpdate(this, changed, options, user, { scope: "actor", resolvedActor: this });
+    guardProtectedFlagsUpdate(this, changed, options, user, { scope: "actor", resolvedActor: this, isFieldRuleValid });
     guardCounterConfiguration(changed, user);
     if (this.type === "agent") {
       normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);
