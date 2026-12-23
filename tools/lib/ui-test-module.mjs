@@ -13,3 +13,22 @@ export function uiModuleUrl(path) {
   cache.set(file.href, url);
   return url;
 }
+
+const MODULE_ORIGIN = "http://spycraft-modules.test";
+/**
+ * Serve the system's modules to a fixture page by address, for a module with many imports. Inlining repeats every
+ * shared dependency inside each module that imports it, so a wide graph becomes one address of tens of megabytes
+ * and its load time swings past the test limit. Returns the function that gives a module's address.
+ */
+export async function serveUiModules(page) {
+  await page.route(`${MODULE_ORIGIN}/**`, route => {
+    const path = new URL(route.request().url()).pathname;
+    if (!/^\/module\/[\w./-]+\.mjs$/.test(path) || path.includes("..")) return route.fulfill({ status: 404 });
+    return route.fulfill({
+      contentType: "text/javascript",
+      headers: { "access-control-allow-origin": "*" },
+      body: readFileSync(new URL(`../..${path}`, import.meta.url))
+    });
+  });
+  return path => `${MODULE_ORIGIN}/${path}`;
+}

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { uiModuleUrl } from "../lib/ui-test-module.mjs";
+import { serveUiModules, uiModuleUrl } from "../lib/ui-test-module.mjs";
 
 test("attack previews start from the selected mode, name range and update after every choice", async ({ page }) => {
   await page.setContent(`<dialog open><form><label>Target <select name="targetActorUuid"><option value="target">Target</option></select></label>
@@ -347,6 +347,8 @@ test("choices carried over fold under their count with Reset, open the group tha
       <label><input type="checkbox" name="cunningPlan" /> Cunning Plan</label>
     </details>
     </div><footer><button type="button" data-action="ok">Roll</button></footer></form></dialog>`);
+  // This module reaches the map helpers: served by address, since inlined it is one address of about 29 MB.
+  const moduleUrl = await serveUiModules(page);
   const result = await page.evaluate(async url => {
     globalThis.game = { settings: { get: () => false }, i18n: { lang: "en" } };
     const { rememberChoices, restoreChoices, addQuickRollCue, rememberedChoices } = await import(url);
@@ -357,7 +359,7 @@ test("choices carried over fold under their count with Reset, open the group tha
     addQuickRollCue(root);
     globalThis.kept = () => rememberedChoices("knowledge:Actor.a:");
     return carried;
-  }, uiModuleUrl("module/apps/remembered-choices.mjs"));
+  }, moduleUrl("module/apps/remembered-choices.mjs"));
   expect(result).toBe(3);
   const note = page.locator("details.sc2-remembered");
   // Closed at first: the count alone, and the group that holds a carried choice is open so it is seen.
