@@ -82,6 +82,8 @@
   height: var(--sc2-control-compact);
 }
 .spycraft2.sheet.agent .rail-id {
+  /* Find my token is placed over the portrait's corner. */
+  position: relative;
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   gap: var(--sc2-space-1) var(--sc2-space-2);
@@ -903,6 +905,58 @@
   margin-left: auto;
   font: 600 var(--sc2-text-s)/1.2 var(--sc2-num);
   color: var(--sc2-ink-muted);
+}
+/* The turn's budget, said beside the round's title. */
+.spycraft2.sheet.agent .round-tracker .round-rule {
+  margin-left: var(--sc2-space-1);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--sc2-ink-muted);
+}
+/* A Dramatic Conflict this agent is in: one compact read-only strip above the turn's actions. */
+.spycraft2.sheet.agent .conflict-strip {
+  padding: 4px 8px;
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule);
+  border-left: 4px solid var(--sc2-action);
+}
+.spycraft2.sheet.agent .conflict-strip p {
+  margin: 0;
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-status {
+  font-weight: 600;
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-line button {
+  min-height: var(--sc2-control-compact);
+  margin: 0;
+}
+.spycraft2.sheet.agent .conflict-strip .conflict-cue {
+  font-size: var(--sc2-text-s);
+}
+/* A reference check sits after the turn's own actions and reads as the lesser step. */
+.spycraft2.sheet.agent .quick-actions .tool-actions .sc2-quiet-action {
+  color: var(--sc2-ink-muted);
+  background: transparent;
+  border-style: dashed;
+}
+/* Find my token: a compact control over the portrait's corner, so the rail grows by nothing. */
+.spycraft2.sheet.agent .rail-id .sc2-find-token {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--sc2-control-compact);
+  min-width: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  min-height: var(--sc2-control-compact);
+  margin: 0;
+  padding: 0;
 }
 .spycraft2.sheet.agent .pinned-tools {
   padding: 0;

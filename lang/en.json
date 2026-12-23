@@ -80,7 +80,11 @@
    "SetupChecklist": "Setup checklist · {count} reminders",
    "WarningsLeft": "Build warnings: {count}",
    "WarningsHint": "This character has character-building warnings. Press to switch to Edit and read them.",
-   "OnlyWarningsLeft": "Not ready yet. Build warnings left: {count}. Review them below, or ask your GC."
+   "OnlyWarningsLeft": "Not ready yet. Build warnings left: {count}. Review them below, or ask your GC.",
+   "FindMyToken": "Find my token",
+   "FindMyTokenHint": "Pan the map to this character's token and select it.",
+   "BoostDefenseCost": "1 die",
+   "BoostDefenseRoundStart": "Round start: spend 1 action die (more while Shaken) for +2 Defense; the die's result sets how many rounds it lasts. Declare it before anyone acts this round."
   },
   "BioField": {
    "faction": "Faction",
@@ -252,7 +256,13 @@
    "EndTurn": "End turn",
    "EndTurnNotYours": "Not now: it is another combatant's turn.",
    "CheckDefense": "Check Defense",
-   "ActiveEffects": "Active effects"
+   "ActiveEffects": "Active effects",
+   "ConflictAsk": "Send my Strategy prompt again",
+   "ConflictAskHint": "Asks the GC's client to send your private Strategy prompt again. Only you and the GC see your choice.",
+   "UndoTotalDefense": "Undo Total Defense",
+   "UndoTotalDefenseHint": "Takes back the Total Defense taken this turn and returns its full action.",
+   "TotalDefenseHint": "A full action (2 half actions): +4 dodge bonus to Defense until the start of your next turn. It may include one Standard Move.",
+   "NumericalAdvantageHint": "A reference check for outnumbering an opponent. It spends no action."
   },
   "Uses": {
    "Count": "{remaining} of {limit} uses left",
@@ -280,9 +290,9 @@
    "Hint": "Choose a tool to pin it to the top of Play, or to take it down."
   },
   "ActionTime": {
-   "half": "Half",
-   "full": "Full",
-   "free": "Free"
+   "half": "1 half",
+   "full": "2 half",
+   "free": "0 half"
   },
   "Console": {
    "Heading": "Game Control console",

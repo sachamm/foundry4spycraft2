@@ -6,6 +6,7 @@
 import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -617,7 +618,7 @@ export function pressNextStep(selector, { event } = {}) {
           actor.type === "agent" &&
           ![...(game.users ?? [])].some(user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER"))
       )
-    : [...(game.actors ?? [])];
+    : [...(game.actors ?? [])].filter(actor => playsAgent(actor));
   for (const mine of agents.filter(actor => actor?.type === "agent" && actor.isOwner)) {
     // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
     let unrolled,
@@ -798,6 +799,20 @@ const RECEIPT_FLAGS = [
 ];
 
 /**
+ * Whether this player is the one playing an agent they own, for the shortcut's sake: their assigned character, or an
+ * agent no other connected player owns. Owner on a teammate's agent, held to cover for them when they are away, never
+ * has the key roll or choose for that agent while the teammate is at the table.
+ */
+export function playsAgent(actor, user = globalThis.game?.user, users = Array.from(globalThis.game?.users ?? [])) {
+  if (actor?.type !== "agent" || actor.isOwner !== true) return false;
+  const assigned = user?.character;
+  if (assigned && (assigned === actor || (!!assigned.uuid && assigned.uuid === actor.uuid))) return true;
+  return !users.some(
+    other => other?.active && !other.isGM && other.id !== user?.id && actor.testUserPermission?.(other, "OWNER")
+  );
+}
+
+/**
  * The one step waiting on each agent this player owns, in the order the key takes them for a single agent: a save, a
  * Defense check, a check the GC asked for, then the agent's own newest card. An agent with nothing waiting is left
  * out. Agents are found among the world's actors and on the cards themselves, so an unlinked token's agent counts.
@@ -811,7 +826,7 @@ export function agentSteps(
   if (!user || user.isGM) return [];
   const owned = new Map();
   const add = actor => {
-    if (actor?.type === "agent" && actor.isOwner === true && actor.uuid) owned.set(actor.uuid, actor);
+    if (actor?.uuid && playsAgent(actor, user)) owned.set(actor.uuid, actor);
   };
   const resolve = uuid => {
     try {
@@ -1233,13 +1248,28 @@ function endMyTurn() {
         .catch(error => ui.notifications.warn(error.message));
       return true;
     }
+    // Half actions still unspent: the same 12-second second press as the sheet's End turn button, and the same
+    // armed state, so a first press here can be confirmed there and the other way round.
+    const press = pressEndTurn(fight, fight.combatant, { bypass: actorUnableToAct(fight.combatant?.actor) });
+    if (!press.proceed) {
+      ui.notifications.info(giveUpNotice(press.left));
+      // An open sheet shows the armed button at once.
+      const sheet = fight.combatant?.actor?.sheet;
+      if (sheet?.rendered) {
+        sheet.render(false);
+        // And goes back to End turn once the offer has run out.
+        setTimeout(() => sheet.rendered && sheet.render(false), END_TURN_GUARD_MS + 100);
+      }
+      return true;
+    }
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     const acting = fight.combatant?.id,
       round = fight.round;
     oneTurnChange(() =>
       import("./gc/console-turn.mjs").then(async module => {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
-        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
+        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true }))
+          return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
         // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.
         // A round that moved on counts, even when the same combatant acts first in it.
