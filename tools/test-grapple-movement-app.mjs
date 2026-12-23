@@ -605,8 +605,9 @@ test("a repeat after the tokens moved but the card was never marked marks the ca
   assert.equal(msg.flags.spycraft2.grappleMoved, undefined);
   assert.equal(t.flags.spycraft2.grappleMove.slot, "ChatMessage.m30:benefit-0");
 
-  // The repeat, planned from where the token now stands, moves nothing and marks the card with the first movement.
-  await assert.rejects(() => askGC("grappleMove", data), /tokens already moved/);
+  // The repeat moves nothing and marks the card with the first movement. It is settled before any planning: this
+  // one names a square the token could never reach from where it now stands.
+  await assert.rejects(() => askGC("grappleMove", { ...data, dx: 99 }), /tokens already moved/);
   assert.equal(t.x, 700);
   const mark = msg.flags.spycraft2.grappleMoved["benefit-0"];
   assert.deepEqual(mark.moves, [{ uuid: t.uuid, name: "Skylark", from: { x: 600, y: 500 }, to: { x: 700, y: 500 } }]);
@@ -619,6 +620,25 @@ test("a repeat after the tokens moved but the card was never marked marks the ca
   assert.equal(t.flags.spycraft2.grappleMove, undefined);
   await askGC("grappleMove", data);
   assert.equal(t.x, 700);
+
+  // The card's own button settles it the same way, before it looks for squares.
+  delete msg.flags.spycraft2.grappleMoved["benefit-0"];
+  const prevScene = canvas.scene;
+  canvas.scene = scene;
+  try {
+    assert.equal(await armGrappleMove(msg, "benefit-0"), false);
+  } finally {
+    canvas.scene = prevScene;
+    disarmGrappleMove();
+  }
+  assert.equal(t.x, 700);
+  assert.equal(msg.flags.spycraft2.grappleMoved["benefit-0"].moves[0].to.x, 700);
+
+  // Undo of this entry leaves alone a record another entry put on the token since.
+  t.flags.spycraft2.grappleMove = { ...t.flags.spycraft2.grappleMove, slot: "ChatMessage.other:benefit-0" };
+  assert.equal(await undoGrappleMove(msg, "benefit-0"), true);
+  assert.equal(t.x, 600);
+  assert.equal(t.flags.spycraft2.grappleMove.slot, "ChatMessage.other:benefit-0");
 });
 
 test("buttons and relay requests follow the character who moves, not the card's actor; Undo refuses a token moved since", async () => {

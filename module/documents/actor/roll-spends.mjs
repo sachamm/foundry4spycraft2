@@ -383,8 +383,10 @@ async function returnActionDie(message, actor, asOwner) {
       // unmarked keeps the character's note, so the next undo of it marks the card and returns nothing more.
       if (message.flags?.spycraft2?.voided?.at !== mark.at) throw error;
     }
-    // The card now says undone, which is what refuses a second undo: the note has done its work.
-    await actor.update(Object.fromEntries([deletionEntry(`${RETURNS}.${message.id}`)])).catch(() => null);
+    // The card now says undone, which is what refuses a second undo: the note has done its work. A card whose mark
+    // was not saved after all (a write turned away without an error) keeps the note.
+    if (message.flags?.spycraft2?.voided?.at === mark.at)
+      await actor.update(Object.fromEntries([deletionEntry(`${RETURNS}.${message.id}`)])).catch(() => null);
     if (asOwner)
       await logOwnerUndo(actor, asOwner, {
         label: loc`Undid a separately rolled action die`,

@@ -387,27 +387,45 @@ async function requestLockClear(actor, scope) {
   }
 }
 /**
- * The GC who kept this client's locks left, and the GC who leads now starts with none of them: name the ones still
- * held here to that GC, so a second spend on the same character waits for the first as before. Asking again with
- * the same token takes nothing twice. A lock given back while this ran is given back to the new GC too.
+ * The GC who arbitrates changed (the one who kept this client's locks left, or a GC who leads ahead of that one
+ * joined) and starts with none of them: name the ones still held here to that GC, so a second spend on the same
+ * character waits for the first as before. Asking again with the same token takes nothing twice. A lock given back
+ * while this ran is given back to the new GC too.
+ * @returns {Promise<{kept: number, unanswered: number}>} locks the GC now keeps, and locks it has not answered for
  */
 export async function reassertGmLocks() {
-  if (!gmLockingActive()) return 0;
-  let kept = 0;
+  const done = { kept: 0, unanswered: 0 };
+  if (!gmLockingActive()) return done;
   for (const [key, token] of [...held]) {
     if (!String(token).startsWith(GM_TOKEN_PREFIX) || held.get(key) !== token) continue;
-    const answer = await requestLock("acquire", [key], token, { notify: () => {} });
+    const answer = await requestLock("acquire", [key], token, { renaming: true });
+    if (answer?.unreachable) done.unanswered += 1;
     if (!answer?.ok) continue;
-    if (held.get(key) === token) kept += 1;
+    if (held.get(key) === token) done.kept += 1;
     else await requestLock("release", [key], token);
   }
-  return kept;
+  return done;
+}
+/** How often, and how many times, locks are named again to a GC whose page has not started answering yet. */
+export const REASSERT_RETRY_MS = 2500;
+export const REASSERT_TRIES = 12;
+let reasserting = 0;
+/** Name this client's locks to the GC who arbitrates now, again while that GC does not answer and locks are held. */
+export async function handOverGmLocks({ wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  // A later change of GC starts over; the run before it stops at its next step.
+  const run = ++reasserting;
+  for (let tries = 0; tries < REASSERT_TRIES && run === reasserting; tries++) {
+    if (!(await reassertGmLocks()).unanswered) return true;
+    await wait(REASSERT_RETRY_MS);
+  }
+  return false;
 }
 /** Answer other clients' requests to clear an abandoned bookkeeping lock. Call during `init`. */
 export function registerLockRecovery() {
   installLockFence();
   globalThis.Hooks?.on?.("userConnected", (user, connected) => {
-    if (!connected && user?.isGM) reassertGmLocks().catch(error => console.error(error));
+    // Either way the GC who arbitrates may have changed: one leaving, or one who leads ahead of the others joining.
+    if (user?.isGM) handOverGmLocks().catch(error => console.error(error));
   });
   CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
     if (!user?.id) return false;

@@ -24,8 +24,9 @@ import { isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LO
  * their own actions are not excluded from one another. The document lock has no such limit, which is why it stays
  * the default.
  *
- * When the arbitrating GC leaves, the next GC's table starts empty: each client then names the locks it still holds
- * to that GC (reassertGmLocks in module/services/transactions.mjs).
+ * When the arbitrating GC changes (the lead leaves, or a GC whose id sorts first joins), the new one's table starts
+ * empty: each client then names the locks it still holds to that GC (reassertGmLocks in
+ * module/services/transactions.mjs), trying again for a while when that GC's page is still starting.
  */
 
 export const LOCK_QUERY = "spycraft2.resourceLock";
@@ -188,7 +189,10 @@ export async function requestLock(
     game = globalThis.game,
     table = lockTable,
     now = Date.now(),
-    notify = message => globalThis.ui?.notifications?.info(message)
+    notify = message => globalThis.ui?.notifications?.info(message),
+    // A lock named again to a GC who has just taken over: a GC not answering yet is neither told to the user nor
+    // remembered as unreachable, since nothing falls back on it.
+    renaming = false
   } = {}
 ) {
   const gm = game?.users?.activeGM;
@@ -208,7 +212,7 @@ export async function requestLock(
     if (remembered) unreachableGM = null;
     return answer;
   }
-  if (action === "acquire") {
+  if (action === "acquire" && !renaming) {
     // A slow GC may still grant this request after we gave up on it: give that lock straight back.
     gm.query(LOCK_QUERY, { ...request, action: "release" }, { timeout: QUERY_TIMEOUT_MS }).catch(() => {});
     if (!remembered)
