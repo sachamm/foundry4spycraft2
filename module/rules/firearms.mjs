@@ -3,6 +3,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { improvedVisionRangePlan } from "./senses.mjs";
 import { sniperWeapon, eagleEyeState } from "./sniper.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { campaignCQBRange } from "./campaign-combat.mjs";
 import { Refusal } from "../error-notices.mjs";
 /** Weapon Basics Table 4.77, p.299; recoil table key, p.225. */
@@ -299,7 +300,7 @@ export function weaponRangeEffects(system, weapon, { firearm = false, loadPenalt
     hurled = ["hurled", "exoticHurled"].includes(weapon.proficiency),
     factors = [],
     notes = [];
-  const grenade = hurled && /grenade/i.test(weapon.name ?? ""),
+  const grenade = hurled && /grenade/i.test(ruleName(weapon)),
     grenadeBonus = grenade && feats.has("Grenade Basics") ? 5 : 0,
     eagle = eagleEyeState(system);
   const eagleBonus = eagle.active && sniperWeapon(weapon) && Number(weapon.range) > 0 ? eagle.rangeIncrease : 0,

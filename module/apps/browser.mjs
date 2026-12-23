@@ -7,6 +7,7 @@ import { enrich } from "../sheets/enrich.mjs";
 import { describe } from "../rules/prerequisites.mjs";
 import { VEHICLE_RULES } from "../rules/tables.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName, sameEntry } from "../rules/rule-name.mjs";
 import { announce } from "../announcements.mjs";
 import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
@@ -529,7 +530,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     );
     const cfg = CONFIG.SPYCRAFT;
     const limit = gearCaliberLimit(this.actor?.system);
-    const owned = new Set(this.actor?.items.filter(i => i.type === this.itemType).map(i => i.name.toLowerCase()) ?? []);
+    // By rule name as well as shown name, so a renamed copy still counts as owned.
+    const owned = new Set(
+      this.actor?.items
+        .filter(i => i.type === this.itemType)
+        .flatMap(i => [ruleName(i).toLowerCase(), i.name.toLowerCase()]) ?? []
+    );
     const search = this.filters.search.toLowerCase();
     const dated = DATED.has(this.itemType),
       year = dated ? campaignYear() : null,
@@ -1126,7 +1132,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!doc || !this.actor) return;
     if (
       (UNIQUE.has(doc.type) || (doc.type === "feat" && !doc.system.repeatable)) &&
-      this.actor.items.some(i => i.type === doc.type && i.name.toLowerCase() === doc.name.toLowerCase())
+      this.actor.items.some(i => sameEntry(i, doc))
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
     }

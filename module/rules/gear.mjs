@@ -54,6 +54,7 @@ import { specialistApplies } from "./weapon-specialist.mjs";
 import "./combat-actions.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { eitherName, ruleName } from "./rule-name.mjs";
 import { breakdownRows } from "./bonus-breakdown.mjs";
 import { possessionUnavailable, weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -203,9 +204,10 @@ export function projectileContext(weapon, ammunition) {
     .match(/as (arrow|bolt)/i)?.[1]
     ?.toLowerCase();
   if (!kind) return { error: 0, damage: null, explosive: false, reason: "" };
-  if (!ammunition || !(ammunition.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(ammunition.name)))
+  const loaded = ruleName(ammunition);
+  if (!ammunition || !(ammunition.ammunitionOnly || ["Standard arrow", "Explosive arrow"].includes(loaded)))
     return { error: 0, reason: loc`Choose an owned ${kind} ammunition stockpile for this launcher.` };
-  const actual = ammunition.ammunitionKind || (/bolt/i.test(ammunition.name ?? "") ? "bolt" : "arrow");
+  const actual = ammunition.ammunitionKind || (/bolt/i.test(eitherName(ammunition)) ? "bolt" : "arrow");
   if (actual !== kind)
     return { error: 0, reason: loc`This launcher uses ${kind}s; ${actual}s are not interchangeable.` };
   if (ammunition.reserve || ammunition.destroyed || ammunition.quantity === 0)
@@ -218,7 +220,7 @@ export function projectileContext(weapon, ammunition) {
   return {
     error,
     damage: ammunition.damage,
-    explosive: !!ammunition.explosiveAmmunition || /explosive/i.test(ammunition.name ?? ""),
+    explosive: !!ammunition.explosiveAmmunition || /explosive/i.test(eitherName(ammunition)),
     name: ammunition.name,
     reason: ""
   };
@@ -739,9 +741,9 @@ export function weaponDamage(
     ["hurled", "exoticHurled"].includes(weapon.proficiency) &&
     !projectile.explosive &&
     !/(?:^|[,\s])(?:EXP)(?:[,\s]|$)/.test(weapon.qualities ?? "") &&
-    !/grenade|bomb|explosive/i.test(weapon.name ?? "") &&
+    !/grenade|bomb|explosive/i.test(ruleName(weapon)) &&
     !weapon.noStrengthDamage &&
-    !["Dart", "Shuriken"].includes(weapon.name);
+    !["Dart", "Shuriken"].includes(ruleName(weapon));
   const grip = weaponGrip(system, weapon, options);
   const trained =
     type === "npc"
@@ -884,7 +886,7 @@ export function isAmmunitionItem(item) {
     !!system.ammunitionOnly ||
     !!item?.flags?.spycraft2?.sampleAmmunition ||
     item?.flags?.spycraft2?.npcEquipment?.kind === "ammunition" ||
-    (item?.type === "gear" && Number(system.caliber) === 0 && /\bammunition\b/i.test(String(item.name ?? "")))
+    (item?.type === "gear" && Number(system.caliber) === 0 && /\bammunition\b/i.test(eitherName(item)))
   );
 }
 
@@ -1239,7 +1241,7 @@ function bigStickWeapon(system, item) {
     !gear.reserve &&
     !gear.common &&
     !gear.ammunitionOnly &&
-    !["Standard arrow", "Explosive arrow"].includes(item.name) &&
+    !["Standard arrow", "Explosive arrow"].includes(ruleName(item)) &&
     (gear.pickCount ?? 1) === 1 &&
     Number.isSafeInteger(gear.caliber) &&
     gear.caliber >= 1

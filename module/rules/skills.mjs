@@ -82,6 +82,7 @@ import {
   boobyTrapNote
 } from "./class-checks.mjs";
 import { appliesToSkill } from "./limited-uses.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { analysisTaskCheckPlan } from "./analysis-tasks.mjs";
 import { forensicGeniusPlan } from "./forensic-genius.mjs";
 import { closedCoursePlan } from "./closed-course.mjs";
@@ -585,7 +586,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     conditional.filter(row => row.kind === "errorReductionZero").reduce((n, row) => n + row.value, 0);
 
   const skillFeats = (system.skillFeatRules ?? []).filter(rule => appliesToSkill(rule, key, applicableFocus));
-  const hasFeat = name => skillFeats.some(rule => rule.name === name);
+  const hasFeat = name => skillFeats.some(rule => ruleName(rule) === name);
   const cap =
     hotDice || hailMaryUncap || campaignChecks.policy?.uncapped
       ? null
@@ -881,7 +882,9 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         skillKey: key,
         checkId: check.id,
         focus: applicableFocus,
-        rules: skillFeats.filter(rule => rule.name === "Practice Makes Perfect").map(rule => structuredClone(rule)),
+        rules: skillFeats
+          .filter(rule => ruleName(rule) === "Practice Makes Perfect")
+          .map(rule => structuredClone(rule)),
         method,
         error
       }
@@ -893,7 +896,9 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         skillKey: key,
         checkId: check.id,
         focus: applicableFocus,
-        rules: skillFeats.filter(rule => rule.name === "Mark of a Professional").map(rule => structuredClone(rule)),
+        rules: skillFeats
+          .filter(rule => ruleName(rule) === "Mark of a Professional")
+          .map(rule => structuredClone(rule)),
         unopposed: unopposed === true,
         method,
         errorBefore: originalError,

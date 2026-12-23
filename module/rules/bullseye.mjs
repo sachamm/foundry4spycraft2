@@ -3,29 +3,30 @@ import { cqbRangedWeapon } from "./cqb.mjs";
 import { ownedWeaponTraining, weaponSourceIdentity } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { eitherName, ruleName } from "./rule-name.mjs";
 import { feintAttackTarget } from "./feint-bonus.mjs";
 import { stable } from "./equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 /** Retain the actual damage profile; stockpile counts do not describe a fired projectile. */
 export function bullseyeDamageSourceFacts(weapon, ammunition = null) {
+  const known = ruleName(weapon),
+    loaded = ruleName(ammunition),
+    loadedNames = eitherName(ammunition);
   return {
     damage: weapon.damage ?? "",
     qualities: weapon.qualities ?? "",
     sizeHands: weapon.sizeHands ?? "",
     useHands: weapon.useHands ?? 0,
     hurledNoStrength:
-      weapon.noStrengthDamage === true ||
-      ["Dart", "Shuriken"].includes(weapon.name) ||
-      /grenade|bomb|explosive/i.test(weapon.name ?? ""),
+      weapon.noStrengthDamage === true || ["Dart", "Shuriken"].includes(known) || /grenade|bomb|explosive/i.test(known),
     loadedAmmoId: weapon.loadedAmmoId ?? "",
     ammunition: ammunition
       ? {
-          kind: ammunition.ammunitionKind || (/bolt/i.test(ammunition.name ?? "") ? "bolt" : "arrow"),
-          ammunitionOnly:
-            ammunition.ammunitionOnly === true || ["Standard arrow", "Explosive arrow"].includes(ammunition.name),
+          kind: ammunition.ammunitionKind || (/bolt/i.test(loadedNames) ? "bolt" : "arrow"),
+          ammunitionOnly: ammunition.ammunitionOnly === true || ["Standard arrow", "Explosive arrow"].includes(loaded),
           damage: ammunition.damage ?? "",
           errorThreat: ammunition.errorThreat ?? "",
-          explosive: ammunition.explosiveAmmunition === true || /explosive/i.test(ammunition.name ?? "")
+          explosive: ammunition.explosiveAmmunition === true || /explosive/i.test(loadedNames)
         }
       : null
   };

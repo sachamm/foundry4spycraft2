@@ -8,6 +8,7 @@
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { campaignSkillDC } from "./campaign-rules.mjs";
 
 export const OBSERVER_DC = 15;
@@ -24,12 +25,13 @@ const HANG_TIME_NAMES = /mortar|grenade launcher|missile|rocket|artillery|bomb|t
 
 /** Weapons the rules make wait out hang time: indirect fire, mortars, launchers, artillery, bombs and torpedoes. */
 export function hangTimeApplies(weapon = {}, { indirectFire = false } = {}) {
-  if (/cruise/i.test(weapon.name ?? "")) return false;
+  const known = ruleName(weapon);
+  if (/cruise/i.test(known)) return false;
   return (
     indirectFire === true ||
     weapon.proficiency === "indirectFire" ||
     ["mortar", "grenadeLauncher"].includes(weapon.weaponCategory) ||
-    HANG_TIME_NAMES.test(weapon.name ?? "")
+    HANG_TIME_NAMES.test(known)
   );
 }
 
@@ -84,7 +86,7 @@ rollPipeline.register({
   dialogs: ["rangedAttack"],
   order: 79,
   dialog: ({ item }) => {
-    const weapon = { ...item?.system, name: item?.name };
+    const weapon = { ...item?.system, name: item?.name, ruleName: ruleName(item) };
     const possible = weapon.proficiency === "indirectFire" || weapon.weaponCategory === "grenadeLauncher";
     return [
       {

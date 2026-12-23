@@ -4,6 +4,7 @@ import { damageProfile } from "./damage-application.mjs";
 import { weaponGrip } from "./weapon-use.mjs";
 import { DAMAGE_TYPES } from "./damage-types.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { validateAnimalGrapple } from "./animal-grapple.mjs";
 import { Refusal } from "../error-notices.mjs";
 
@@ -45,7 +46,7 @@ export function grappleDamagePlan(
       weaponGrip(system, weapon.system).blocked
     )
       throw new Refusal(loc`This grapple benefit requires a readied one-handed weapon.`);
-    source = { ...weapon.system, id: weapon.id, name: weapon.name };
+    source = { ...weapon.system, id: weapon.id, name: weapon.name, ruleName: ruleName(weapon) };
   } else {
     const trained =
       actorType === "npc"

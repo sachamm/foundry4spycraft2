@@ -6,6 +6,7 @@ import { cleaveCriticalPlan } from "./cleave.mjs";
 import { finesseCriticalEligible } from "./finesse.mjs";
 import { homeTurfSkillPlan } from "./terrain.mjs";
 import { appliesToSkill } from "./limited-uses.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { specialistApplies } from "./weapon-specialist.mjs";
 import { loc } from "../i18n.mjs";
 import { coverCriticalContext } from "./cover-interception.mjs";
@@ -129,7 +130,7 @@ export function criticalPlan(
     const choices = new Map();
     for (const rule of system.skillFeatRules ?? [])
       if (
-        rule.name === "Grand Skill Mastery" &&
+        ruleName(rule) === "Grand Skill Mastery" &&
         String(rule.choice ?? "").trim() &&
         appliesToSkill(rule, check.skillKey, check.focus)
       )

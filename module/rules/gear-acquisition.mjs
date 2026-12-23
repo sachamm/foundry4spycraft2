@@ -12,6 +12,7 @@ import { campaignGearCaliber } from "./campaign-rules.mjs";
 import { historicalCaliber } from "./gear-era.mjs";
 import { standingStatus } from "./standing.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { PERSONAL_LIEUTENANT } from "./companions.mjs";
 import { campaignAffiliationProblem } from "./campaign-affiliation.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -530,7 +531,8 @@ export function managedAcquisition(system, item) {
 export function requestFeatBonus(system, item, quantity) {
   const feats = system?.activeFeatNames ?? [],
     s = item?.system ?? {},
-    name = String(item?.name ?? ""),
+    // The item's rule name: a renamed grenade or bug is still one.
+    name = ruleName(item),
     has = f => feats.includes(f),
     sources = [];
   let extra = 0;

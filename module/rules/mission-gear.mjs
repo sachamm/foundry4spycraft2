@@ -3,6 +3,7 @@ import { equipmentCategory, bigStickMatches, bigStickStatus, armorGrantStatus } 
 import { currentReserves, missionEpoch, reserveAllocations } from "./gear-acquisition.mjs";
 import { historicalCaliber } from "./gear-era.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 import { campaignPickCaliber } from "./campaign-gear.mjs";
 import { Refusal } from "../error-notices.mjs";
 /** Reviewed mission-pick exceptions. Upgrade buying/effects at Caliber V remain separate. */
@@ -86,7 +87,7 @@ function eligibleItem(system, item, source) {
     !gear.common &&
     !gear.reserve &&
     !gear.ammunitionOnly &&
-    !["Standard arrow", "Explosive arrow"].includes(item.name) &&
+    !["Standard arrow", "Explosive arrow"].includes(ruleName(item)) &&
     (gear.pickCount ?? 1) === 1 &&
     Number.isSafeInteger(gear.caliber) &&
     gear.caliber >= 1

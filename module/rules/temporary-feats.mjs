@@ -120,8 +120,8 @@ export function sameFeatSelection(a, b, cfg) {
     String(value ?? "")
       .trim()
       .toLowerCase();
-  if (a.type !== "feat" || b.type !== "feat" || normal(a.name) !== normal(b.name)) return false;
-  const repeatable = a.system.repeatable || cfg.tables.featRules?.[a.name]?.repeatable;
+  if (a.type !== "feat" || b.type !== "feat" || normal(ruleName(a)) !== normal(ruleName(b))) return false;
+  const repeatable = a.system.repeatable || cfg.tables.featRules?.[ruleName(a)]?.repeatable;
   return !repeatable || (distinctFeatChoice(a) && normal(a.system.choice) === normal(b.system.choice));
 }
 export function intelTemporaryFeatPlan(
@@ -144,7 +144,7 @@ export function intelTemporaryFeatPlan(
   for (const [index, feat] of feats.entries()) {
     if (!feat || feat.type !== "feat" || feat.system.tree !== source.tree)
       throw new Refusal(loc`Choose only ${source.tree} feats from the system compendium.`);
-    const armorChoice = ["Armor Basics", "Armor Mastery"].includes(feat.name),
+    const armorChoice = ["Armor Basics", "Armor Mastery"].includes(ruleName(feat)),
       choice = armorChoice
         ? armorTypeChoice(featChoices[index])
         : ruleName(feat) === "Weapon Focus"
@@ -241,7 +241,7 @@ export function distinctFeatChoice(feat) {
     "Mark of a Professional",
     "Weapon Focus",
     "Extra Gear"
-  ].includes(feat.name);
+  ].includes(ruleName(feat));
 }
 export function selfGrantedTemporaryFeat(system, feat) {
   const grant = feat.system.temporaryGrant;
@@ -273,7 +273,7 @@ export function knowItAllChoiceOptions(system, feat, cfg) {
       "Mark of a Professional",
       "Practice Makes Perfect",
       "Talented"
-    ].includes(feat.name)
+    ].includes(ruleName(feat))
   ) {
     const names = [
       ...Object.keys(cfg.tables.basicSkillFeats ?? {}),

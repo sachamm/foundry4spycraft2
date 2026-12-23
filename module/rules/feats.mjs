@@ -2,6 +2,7 @@ import { candidatePlan } from "./candidate.mjs";
 import { armorTypeChoice } from "./armor-training.mjs";
 import { evaluate } from "./formula.mjs";
 import { loc } from "../i18n.mjs";
+import { ruleName } from "./rule-name.mjs";
 const normal = value =>
   String(value ?? "")
     .trim()
@@ -34,7 +35,9 @@ export function weaponFocusOptions(system, cfg) {
 
 /** Chosen feat benefits; one embedded item represents one feat selection. */
 export function resolveFeatChoices(feat, system, items, cfg, active) {
-  const name = feat.name,
+  // The rules know the feat by its rule name; a message to the user shows the name on the sheet.
+  const name = ruleName(feat),
+    shown = feat.name || name,
     choice = feat.system.choice ?? "";
   const virtuoso = items.find(
     i =>
@@ -55,10 +58,11 @@ export function resolveFeatChoices(feat, system, items, cfg, active) {
     pending = [],
     warnings = [],
     linkedSkills = [];
-  const activeFeat = name => items.find(i => i.type === "feat" && normal(i.name) === normal(name) && active.has(i.id));
+  const activeFeat = name =>
+    items.find(i => i.type === "feat" && normal(ruleName(i)) === normal(name) && active.has(i.id));
   const hasChosen = (name, target) =>
     items.some(
-      i => i.type === "feat" && i.name === name && normal(i.system.choice) === normal(target) && active.has(i.id)
+      i => i.type === "feat" && ruleName(i) === name && normal(i.system.choice) === normal(target) && active.has(i.id)
     );
   const add = (target, value, bonusType = "") => bonuses.push({ target, value: String(value), bonusType });
   if (name === "Candidate") {
@@ -84,9 +88,11 @@ export function resolveFeatChoices(feat, system, items, cfg, active) {
         0,
         items.findIndex(i => i.id === feat.id)
       )
-      .some(i => i.type === "feat" && i.name === name && normal(i.system.choice) === normal(choice) && active.has(i.id))
+      .some(
+        i => i.type === "feat" && ruleName(i) === name && normal(i.system.choice) === normal(choice) && active.has(i.id)
+      )
   )
-    return { bonuses, pending, warnings: [loc`${name}: choose a different target for each selection.`], linkedSkills };
+    return { bonuses, pending, warnings: [loc`${shown}: choose a different target for each selection.`], linkedSkills };
   const mastery = {
     "Advanced Skill Mastery": [3, 18],
     "Grand Skill Mastery": [4, 17],
@@ -100,7 +106,7 @@ export function resolveFeatChoices(feat, system, items, cfg, active) {
     else {
       const skills = pairs[basic];
       if (name !== "Talented" && !activeFeat(basic) && !(basic === "Field of Expertise" && virtuoso))
-        warnings.push(loc`${name}: the chosen Basic Skill feat (${basic}) must be possessed and usable.`);
+        warnings.push(loc`${shown}: the chosen Basic Skill feat (${basic}) must be possessed and usable.`);
       else if (name === "Talented") {
         for (const key of skills) {
           add(`skills.${key}.classSkill`, 1);
@@ -115,7 +121,7 @@ export function resolveFeatChoices(feat, system, items, cfg, active) {
               ? "Grand Skill Mastery"
               : null;
         if (previous && !hasChosen(previous, basic))
-          warnings.push(loc`${name}: choose the same Basic Skill feat as its prerequisite mastery.`);
+          warnings.push(loc`${shown}: choose the same Basic Skill feat as its prerequisite mastery.`);
         else
           for (const key of skills) {
             add(`skills.${key}.misc`, mastery[name][0], "insight");
@@ -123,14 +129,14 @@ export function resolveFeatChoices(feat, system, items, cfg, active) {
           }
       } else if (name === "Mark of a Professional") {
         if (!hasChosen("False Start", basic))
-          warnings.push(loc`${name}: choose the same Basic Skill feat as a possessed False Start selection.`);
+          warnings.push(loc`${shown}: choose the same Basic Skill feat as a possessed False Start selection.`);
         else
           for (const key of skills) {
             add(`skills.${key}.errorReduction`, 1);
             add(`skills.${key}.errorFloor`, 1);
           }
       } else if (name === "Practice Makes Perfect" && !hasChosen("Mark of a Professional", basic))
-        warnings.push(loc`${name}: choose the same Basic Skill feat as a possessed Mark of a Professional selection.`);
+        warnings.push(loc`${shown}: choose the same Basic Skill feat as a possessed Mark of a Professional selection.`);
     }
   }
   if (["Armor Basics", "Armor Mastery"].includes(name) && !activeFeat("Armor Supremacy")) {
@@ -150,7 +156,7 @@ export function resolveFeatChoices(feat, system, items, cfg, active) {
         other =>
           other.id !== feat.id &&
           other.type === "feat" &&
-          other.name === name &&
+          ruleName(other) === name &&
           active.has(other.id) &&
           extraGearCategory(other.system.choice) === key
       )
