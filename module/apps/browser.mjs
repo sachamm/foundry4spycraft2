@@ -807,6 +807,105 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     };
   }
 
+  /**
+   * The window's own listeners. Foundry calls this once, when it builds the frame, and the frame outlives every draw:
+   * a listener added to it from `_onRender` would be added again by each one. The search box does not exist yet and
+   * is replaced by every full draw, so the handlers find it when the key is pressed.
+   */
+  _attachFrameListeners() {
+    super._attachFrameListeners();
+    const html = this.element;
+    html.addEventListener("click", event => this.#onRowClick(event));
+    html.addEventListener("dragstart", event => this.#onRowDragStart(event));
+    html.addEventListener("keydown", event => this.#onKeyDown(event));
+  }
+
+  /** A click anywhere on a result row selects it, not only on its name. */
+  #onRowClick(event) {
+    const row = event.target?.closest?.(".browser-list [data-uuid]");
+    if (!row || event.target.closest("button, a, input, select, label, [data-action]")) return;
+    // Passed on as a pointer click (detail 1), so it acts as a click on the name would, not as a key press.
+    row
+      .querySelector('[data-action="select"]')
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  }
+
+  /** A row can be dragged onto a sheet or the sidebar like a compendium entry. */
+  #onRowDragStart(ev) {
+    const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;
+    if (!uuid || !ev.dataTransfer) return;
+    // A bonus-feat source chosen in the browser travels with the drag, so dropping and Add make the same feat.
+    ev.dataTransfer.setData(
+      "text/plain",
+      JSON.stringify({
+        type: "Item",
+        uuid,
+        ...(this.filters.acquisitionSource ? { spycraft2: { acquisitionSource: this.filters.acquisitionSource } } : {})
+      })
+    );
+  }
+
+  /** Arrow keys move through the results; Escape clears a search first, then closes the browser alone. */
+  #onKeyDown(ev) {
+    // The search box on screen now: a full draw has replaced the one that was there when the window was built.
+    const search = this.element.querySelector("[name=search]");
+    if (["ArrowDown", "ArrowUp"].includes(ev.key) && (ev.target === search || ev.target.closest?.(".browser-list"))) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
+      // The first arrow from Search enters the list; an automatic preview is not a prior keyboard move.
+      const current = ev.target === search ? -1 : rows.findIndex(row => row.dataset.uuid === this.selected);
+      const index =
+        current < 0
+          ? ev.key === "ArrowDown"
+            ? 0
+            : rows.length - 1
+          : Math.max(0, Math.min(rows.length - 1, current + (ev.key === "ArrowDown" ? 1 : -1)));
+      const row = rows[index];
+      if (row) {
+        this.selected = row.dataset.uuid;
+        this.typedSinceSelect = false;
+        this.renderPreview().then(() => {
+          focusEntry(this.element, this.selected);
+          this.element
+            .querySelector(`.browser-list [data-uuid="${CSS.escape(this.selected)}"]`)
+            ?.scrollIntoView?.({ block: "nearest" });
+        });
+      }
+      return;
+    }
+    // Enter on the row already previewed goes to its Add button, as Enter from Search does: a second Enter adds.
+    const listed = ev.key === "Enter" ? ev.target.closest?.(".browser-list [data-uuid]") : null;
+    if (listed && listed.dataset.uuid === this.selected && !ev.target.closest?.('[data-action="add"]')) {
+      const add = this.element.querySelector('.browser-preview .preview-actions [data-action="add"]:not([disabled])');
+      if (add) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        add.focus();
+        return;
+      }
+    }
+    // Escape never reaches the sheet behind the browser.
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (this._openingInput) this._openingInput.enters = 0;
+    if (search && ev.target === search && search.value) {
+      search.value = "";
+      this.#applySearch(search);
+    } else {
+      this._openingInput = null;
+      this.close();
+    }
+  }
+
+  /** Filters by the words in the search box, when they are not the ones already shown. */
+  async #applySearch(input) {
+    if (this.filters.search === input.value) return;
+    this.filters.search = input.value;
+    await this.renderResults();
+  }
+
   _onRender(context, options) {
     super._onRender(context, options);
     // Just opened, or opened again from a sheet: it comes in front of that sheet, which its click may have raised,
@@ -862,18 +961,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
-    // A click anywhere on a result row selects it, not only on its name.
-    if (!html.dataset.sc2RowClick) {
-      html.dataset.sc2RowClick = "true";
-      html.addEventListener("click", event => {
-        const row = event.target?.closest?.(".browser-list [data-uuid]");
-        if (!row || event.target.closest("button, a, input, select, label, [data-action]")) return;
-        // Passed on as a pointer click (detail 1), so it acts as a click on the name would, not as a key press.
-        row
-          .querySelector('[data-action="select"]')
-          ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-      });
-    }
+    // The window's own listeners (row clicks, drags, keys) are added once, in `_attachFrameListeners`. What follows
+    // belongs to the filter controls, which a full draw replaces: it runs once for each new search box.
     const search = html.querySelector("[name=search]");
     if (!search || search.dataset.sc2Wired) return;
     search.dataset.sc2Wired = "true";
@@ -905,78 +994,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       else applyInitialFocus();
     }
     if (this._openingInput?.text) search.setSelectionRange?.(search.value.length, search.value.length);
-    // A row can be dragged onto a sheet or the sidebar like a compendium entry.
-    html.addEventListener("dragstart", ev => {
-      const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;
-      if (!uuid || !ev.dataTransfer) return;
-      // A bonus-feat source chosen in the browser travels with the drag, so dropping and Add make the same feat.
-      ev.dataTransfer.setData(
-        "text/plain",
-        JSON.stringify({
-          type: "Item",
-          uuid,
-          ...(this.filters.acquisitionSource
-            ? { spycraft2: { acquisitionSource: this.filters.acquisitionSource } }
-            : {})
-        })
-      );
-    });
-    // Escape clears a search first, then closes the browser alone, never the sheet behind it.
-    html.addEventListener("keydown", ev => {
-      if (["ArrowDown", "ArrowUp"].includes(ev.key) && (ev.target === search || ev.target.closest?.(".browser-list"))) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
-        // The first arrow from Search enters the list; an automatic preview is not a prior keyboard move.
-        const current = ev.target === search ? -1 : rows.findIndex(row => row.dataset.uuid === this.selected);
-        const index =
-          current < 0
-            ? ev.key === "ArrowDown"
-              ? 0
-              : rows.length - 1
-            : Math.max(0, Math.min(rows.length - 1, current + (ev.key === "ArrowDown" ? 1 : -1)));
-        const row = rows[index];
-        if (row) {
-          this.selected = row.dataset.uuid;
-          this.typedSinceSelect = false;
-          this.renderPreview().then(() => {
-            focusEntry(this.element, this.selected);
-            this.element
-              .querySelector(`.browser-list [data-uuid="${CSS.escape(this.selected)}"]`)
-              ?.scrollIntoView?.({ block: "nearest" });
-          });
-        }
-        return;
-      }
-      // Enter on the row already previewed goes to its Add button, as Enter from Search does: a second Enter adds.
-      const listed = ev.key === "Enter" ? ev.target.closest?.(".browser-list [data-uuid]") : null;
-      if (listed && listed.dataset.uuid === this.selected && !ev.target.closest?.('[data-action="add"]')) {
-        const add = this.element.querySelector('.browser-preview .preview-actions [data-action="add"]:not([disabled])');
-        if (add) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          add.focus();
-          return;
-        }
-      }
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (this._openingInput) this._openingInput.enters = 0;
-      if (ev.target === search && search.value) {
-        search.value = "";
-        applySearch(search);
-      } else {
-        this._openingInput = null;
-        this.close();
-      }
-    });
     // Typing filters after a short pause; Enter applies a search still waiting on that pause before adding.
-    const applySearch = async input => {
-      if (this.filters.search === input.value) return;
-      this.filters.search = input.value;
-      await this.renderResults();
-    };
+    const applySearch = input => this.#applySearch(input);
     search.addEventListener(
       "input",
       foundry.utils.debounce(ev => {

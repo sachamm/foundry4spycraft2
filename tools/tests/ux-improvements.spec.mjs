@@ -159,6 +159,7 @@ test("catalog arrow keys move through results and retain keyboard focus after re
   await page.evaluate(async url => {
     class Application {
       element = document.querySelector("main");
+      _attachFrameListeners() {}
       _onRender() {}
     }
     window.foundry = {
@@ -169,6 +170,7 @@ test("catalog arrow keys move through results and retain keyboard focus after re
     const browser = new SpycraftBrowser();
     browser.renderPreview = async () => {};
     browser.selected = "a";
+    browser._attachFrameListeners();
     browser._onRender({}, {});
   }, browserSource);
   await page.locator("input").press("ArrowDown");
@@ -177,6 +179,74 @@ test("catalog arrow keys move through results and retain keyboard focus after re
   await expect(page.getByRole("button", { name: "Beta" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("button", { name: "Alpha" })).toBeFocused();
+});
+
+test("catalog keys, row clicks and drags act once however often the whole browser is drawn again", async ({ page }) => {
+  await page.setContent('<main class="spycraft2 application"></main>');
+  await page.evaluate(async url => {
+    window.closes = 0;
+    // As Foundry draws it: the frame is built once and takes its listeners once; a full draw replaces what is inside.
+    class Application {
+      element = document.querySelector("main");
+      rendered = true;
+      _attachFrameListeners() {}
+      _onRender() {}
+      async close() {
+        window.closes++;
+      }
+    }
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } },
+      utils: { debounce: fn => fn }
+    };
+    const { SpycraftBrowser } = await import(url);
+    const browser = new SpycraftBrowser();
+    browser.renderPreview = async () => {};
+    browser.renderResults = async () => {};
+    browser._attachFrameListeners();
+    // The first draw, then one after each of two Adds: Add of gear leaves the browser open and draws all of it.
+    for (let draw = 0; draw < 3; draw++) {
+      browser.element.innerHTML = `<input name="search"><ul class="browser-list">${["Alpha", "Beta", "Gamma", "Delta"]
+        .map(name => `<li data-uuid="${name[0]}"><button data-action="select">${name}</button></li>`)
+        .join("")}</ul>`;
+      browser._onRender({}, {});
+    }
+    window.browser = browser;
+  }, browserSource);
+  // One row for each press, from Search and from the list.
+  await page.locator("input").press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Alpha" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Beta" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Gamma" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("button", { name: "Beta" })).toBeFocused();
+  // Escape in a search with words in it clears them and leaves the browser open; the next one closes it.
+  await page.locator("input").fill("kit");
+  expect(await page.evaluate(() => window.browser.filters.search)).toBe("kit");
+  await page.locator("input").press("Escape");
+  await expect(page.locator("input")).toHaveValue("");
+  expect(await page.evaluate(() => [window.browser.filters.search, window.closes])).toEqual(["", 0]);
+  await page.locator("input").press("Escape");
+  expect(await page.evaluate(() => window.closes)).toBe(1);
+  // A click on a row beside its name is passed to the name once, and a drag writes its data once.
+  const counts = await page.evaluate(() => {
+    const row = document.querySelector('[data-uuid="B"]');
+    let selects = 0;
+    row.querySelector("button").addEventListener("click", () => selects++);
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    const dataTransfer = new DataTransfer();
+    const setData = dataTransfer.setData.bind(dataTransfer);
+    let writes = 0;
+    dataTransfer.setData = (...args) => {
+      writes++;
+      return setData(...args);
+    };
+    row.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer }));
+    return { selects, writes, data: dataTransfer.getData("text/plain") };
+  });
+  expect(counts).toEqual({ selects: 1, writes: 1, data: JSON.stringify({ type: "Item", uuid: "B" }) });
 });
 
 test("autosave reports pending, newer unsaved edits, failures and successful retry truthfully", async ({ page }) => {
