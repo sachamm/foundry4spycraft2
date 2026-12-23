@@ -522,3 +522,37 @@ test("a late roller deleted while no GC was connected is settled when a GC leads
     globalThis.game = previous;
   }
 });
+
+test("with the late roller deleted and no GC connected, the turn waits for a GC to settle it (#638)", async () => {
+  const { installLateInitiative } = await import("../module/apps/gc/late-initiative.mjs");
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game, foundry: globalThis.foundry, ui: globalThis.ui };
+  const hooks = new Map(),
+    warnings = [];
+  globalThis.Hooks = { on: (name, fn) => hooks.set(name, [...(hooks.get(name) ?? []), fn]), once() {} };
+  globalThis.foundry = { utils: { setProperty() {}, randomID: () => "n" } };
+  globalThis.game = { user: { isGM: false }, users: { activeGM: null }, settings: { get: () => ({}) } };
+  globalThis.ui = { notifications: { warn: text => warnings.push(text), info() {} } };
+  try {
+    installLateInitiative();
+    const turns = ["a", "b", "c", "d", "e"].map(id => ({ id, isOwner: id === "d" }));
+    // The delete moved the turn to d; nobody else is owed a turn, so the redirect alone would let d's turn end.
+    const fight = {
+      started: true,
+      round: 1,
+      turn: 3,
+      turns,
+      combatant: turns[3],
+      combatants: new Map(turns.map(entry => [entry.id, entry])),
+      flags: { spycraft2: { late: { round: 1, ids: [], current: "late", resume: "d", still: ["d", "e"] } } }
+    };
+    const advance = hooks.get("preUpdateCombat")[0];
+    assert.equal(advance(fight, { turn: 4 }, {}), false);
+    assert.match(warnings[0], /GC must reconnect/);
+    // With a GC connected, the GC settles it: the change is not held here.
+    game.users.activeGM = { id: "gc" };
+    assert.notEqual(advance(fight, { turn: 4 }, {}), false);
+    assert.equal(warnings.length, 1);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

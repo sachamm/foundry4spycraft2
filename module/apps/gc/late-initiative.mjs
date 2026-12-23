@@ -394,6 +394,13 @@ export function installLateInitiative() {
     if (!Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round")) return;
     const late = combat.flags?.spycraft2?.late ?? null;
     if (!late) return;
+    // The late roller was deleted during their late turn with no GC here to settle the record. The turn waits for a
+    // GC, whose catch-up settles it from where the delete left it; moving on first would have it replay turns.
+    const orphaned = late.round === combat.round && late.current && !combat.combatants?.has?.(late.current);
+    if (orphaned && !game.user?.isGM && !game.users?.activeGM) {
+      ui.notifications.warn(loc`A GC must reconnect before this owed turn can end.`);
+      return false;
+    }
     const redirect = lateTurnRedirect({
       round: combat.round,
       turn: combat.turn,
