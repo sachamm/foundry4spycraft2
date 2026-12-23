@@ -1161,6 +1161,7 @@
 }
 .spycraft2.sheet.agent .sc2-gear-status > button {
   min-height: 24px;
+}
 
 /* A step waiting on Play (a Defense check, a check the GC asked for) marks the Play tab's own label while another tab
    is open: a dot inside the label, so the tab row and the rail keep their height (player-experience.md §2.1, §6.3). */
