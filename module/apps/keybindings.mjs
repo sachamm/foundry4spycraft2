@@ -6,6 +6,7 @@
 import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -1035,13 +1036,28 @@ function endMyTurn() {
         .catch(error => ui.notifications.warn(error.message));
       return true;
     }
+    // Half actions still unspent: the same 12-second second press as the sheet's End turn button, and the same
+    // armed state, so a first press here can be confirmed there and the other way round.
+    const press = pressEndTurn(fight, fight.combatant, { bypass: actorUnableToAct(fight.combatant?.actor) });
+    if (!press.proceed) {
+      ui.notifications.info(giveUpNotice(press.left));
+      // An open sheet shows the armed button at once.
+      const sheet = fight.combatant?.actor?.sheet;
+      if (sheet?.rendered) {
+        sheet.render(false);
+        // And goes back to End turn once the offer has run out.
+        setTimeout(() => sheet.rendered && sheet.render(false), END_TURN_GUARD_MS + 100);
+      }
+      return true;
+    }
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     const acting = fight.combatant?.id,
       round = fight.round;
     oneTurnChange(() =>
       import("./gc/console-turn.mjs").then(async module => {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
-        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
+        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true }))
+          return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
         // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.
         // A round that moved on counts, even when the same combatant acts first in it.

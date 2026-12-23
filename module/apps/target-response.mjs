@@ -76,6 +76,16 @@ export async function reportIncomingDefense(
     plan.cardStatus = loc`Not sent: no GC is connected. Tell the GC: Defense ${plan.total}.`;
     const text = loc`${characterName(target)}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
     announce(text);
+    // Checked again with the same answer (a reconnect, a second press): the report already in chat stands for it.
+    const reported = [...(globalThis.game?.messages ?? [])].some(entry => {
+      const report = entry?.flags?.spycraft2?.defenseReport;
+      return (
+        report?.attackUuid === message.uuid &&
+        report.total === plan.total &&
+        entry.flags.spycraft2.actorUuid === target.uuid
+      );
+    });
+    if (reported) return plan;
     await globalThis.ChatMessage?.create?.({
       speaker: globalThis.ChatMessage.getSpeaker({ actor: target }),
       content: `<p>${foundry.utils.escapeHTML(text)}</p>`,
@@ -136,6 +146,43 @@ export function waitingDefenseChecks(
     waiting.push({
       messageId: message.id,
       attacker: message.speaker?.alias || loc`An attacker`,
+      run: control.run
+    });
+  }
+  return waiting;
+}
+
+/**
+ * Damage rolled against this character that its player has still to apply, newest first, for the sheet's standing
+ * line: a player who dropped out before pressing Apply damage on the card finds the step again on Play.
+ * @returns {{messageId: string, line: string, label: string, run: Function}[]}
+ */
+export function waitingDamageHandoffs(
+  actor,
+  { user = globalThis.game?.user, messages = globalThis.game?.messages } = {}
+) {
+  if (!actor?.uuid || actor.type !== "agent" || !actor.isOwner || user?.isGM) return [];
+  const waiting = [];
+  const combat = globalThis.game?.combat;
+  const fightStart = combat?.started ? Number(combat._stats?.createdTime) || 0 : Date.now() - WAITING_DEFENSE_WINDOW_MS;
+  for (const message of [...(messages ?? [])].reverse()) {
+    const check = message?.flags?.spycraft2;
+    if (fightStart && (message?.timestamp ?? 0) < fightStart) break;
+    if (check?.checkKind !== "damage" || check.superseded) continue;
+    const whisper = [...(message.whisper ?? [])];
+    if (message.blind || message.visible === false || (whisper.length && !whisper.includes(user?.id))) continue;
+    let control;
+    try {
+      if (damageCardTarget(check)?.uuid !== actor.uuid) continue;
+      control = targetResponseControls({ message, check, user }).find(c => c.id === "targetTakeDamage");
+    } catch {
+      control = null;
+    }
+    if (!control || control.disabled) continue;
+    waiting.push({
+      messageId: message.id,
+      line: loc`Pending: damage from ${message.speaker?.alias || loc`an attacker`} is waiting for you.`,
+      label: control.label,
       run: control.run
     });
   }
@@ -216,16 +263,28 @@ export function targetResponseControls({ message, check, user }) {
         : null;
     // An action-die Defense boost is declared at the start of a round (p.62), never against one attack already
     // made, so it is not offered here; the sheet keeps it for the round start.
+    // Sent or still owed is said in words and a mark, never by colour alone. Checking Defense costs the target no
+    // half action and no action die, and the label says so.
     return [
+      ...(sent
+        ? [
+            {
+              id: "targetDefenseSent",
+              label: loc`✓ Defense ${sent.total} sent — waiting for attack resolution`,
+              disabled: loc`${shown}'s Defense ${sent.total} is on this card for the attacker to resolve.`,
+              run: () => null
+            }
+          ]
+        : []),
       {
         id: "targetCheckDefense",
         ...(sent
           ? {
-              label: loc`Defense ${sent.total} sent · Check again`,
-              hint: loc`${shown}'s Defense ${sent.total} is on this card for the attacker to resolve`
+              label: loc`Send again`,
+              hint: loc`Work out ${shown}'s Defense again: the new figure replaces the one on this card, so the card keeps one Defense.`
             }
           : {
-              label: loc`Check Defense for ${shown}`,
+              label: loc`Pending: Check Defense for ${shown} (0 half actions, 0 dice)`,
               hint: loc`${shown} is the target: work out Defense against this attack`,
               ...(ownsAttacker ? {} : { emphasis: "primary" })
             }),

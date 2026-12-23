@@ -1,0 +1,148 @@
+// The turn guards shared by the agent sheet and the shortcuts (#531 P5): which combatant a sheet speaks for, the
+// second press before End turn gives up half actions, and the stamp a combat dialog is checked against.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  END_TURN_GUARD_MS,
+  clearEndTurnGuard,
+  combatStamp,
+  endTurnArmed,
+  halfActionsOpen,
+  pressEndTurn,
+  resolveCombatant,
+  staleStampReason
+} from "../module/apps/turn-guard.mjs";
+
+const fight = (id, rows, { started = true, round = 1, turn = 0, scene = "s1" } = {}) => {
+  const combat = { id, started, round, turn, scene: { id: scene }, combatants: rows, combatant: rows[turn] ?? null };
+  combat.combatants.get = key => rows.find(row => row.id === key);
+  for (const row of rows) row.parent = combat;
+  return combat;
+};
+const row = (id, actor, extra = {}) => ({ id, actor, tokenId: `t-${id}`, flags: {}, ...extra });
+
+test("a sheet's combatant: own token, then the acting one, then the fight in view, then another fight", () => {
+  const agent = { uuid: "Actor.a" },
+    other = { uuid: "Actor.b" };
+  const mineHere = row("c1", agent),
+    theirs = row("c2", other),
+    active = fight("f1", [theirs, mineHere]);
+  assert.equal(resolveCombatant(agent, { active, combats: [active] }), mineHere);
+  // The acting combatant wins over an earlier row of the same character.
+  const second = row("c3", agent),
+    twice = fight("f2", [row("c0", agent), second], { turn: 1 });
+  assert.equal(resolveCombatant(agent, { active: twice, combats: [twice] }), second);
+  // Not in the fight in view: the one in another running fight.
+  const elsewhere = fight("f3", [row("c4", agent)]),
+    without = fight("f4", [row("c5", other)]);
+  assert.equal(resolveCombatant(agent, { active: without, combats: [without, elsewhere] }), elsewhere.combatants[0]);
+  // A fight not yet begun is passed over unless asked for.
+  const waiting = fight("f5", [row("c6", agent)], { started: false });
+  assert.equal(resolveCombatant(agent, { active: waiting, combats: [waiting] }), null);
+  assert.equal(resolveCombatant(agent, { active: waiting, combats: [waiting], started: false }), waiting.combatants[0]);
+  // The token's own combatant comes first of all.
+  const own = row("c7", agent);
+  own.parent = active;
+  assert.equal(resolveCombatant(agent, { token: { id: "t-x", combatant: own }, active, combats: [active] }), own);
+  assert.equal(resolveCombatant(null, { active }), null);
+});
+
+test("the world actor's sheet never takes an unlinked copy's combatant, nor one copy a sibling's", () => {
+  const world = { uuid: "Actor.w", id: "w" },
+    copyA = { uuid: "Scene.s1.Token.tA.Actor.w", id: "w" },
+    copyB = { uuid: "Scene.s1.Token.tB.Actor.w", id: "w" };
+  const rowA = row("ca", copyA, { tokenId: "tA", actorId: "w" }),
+    rowB = row("cb", copyB, { tokenId: "tB", actorId: "w" }),
+    active = fight("f1", [rowA, rowB]);
+  assert.equal(resolveCombatant(world, { active, combats: [active] }), null, "a raw actor id is never matched");
+  const tokenB = { id: "tB", parent: { id: "s1" }, actorLink: false, combatant: null };
+  assert.equal(resolveCombatant(copyB, { token: tokenB, active, combats: [active] }), rowB);
+  const tokenC = { id: "tC", parent: { id: "s1" }, actorLink: false, combatant: null };
+  assert.equal(
+    resolveCombatant({ uuid: "Scene.s1.Token.tC.Actor.w" }, { token: tokenC, active, combats: [active] }),
+    null
+  );
+  // A linked token shares its actor: the sheet opened from one token finds the combatant made from another.
+  const linkedRow = row("cl", world, { tokenId: "t1" }),
+    linkedFight = fight("f2", [linkedRow]);
+  const linked = { id: "t2", parent: { id: "s1" }, actorLink: true, combatant: null };
+  assert.equal(resolveCombatant(world, { token: linked, active: linkedFight, combats: [linkedFight] }), linkedRow);
+});
+
+test("End turn asks for a second press within 12 seconds when half actions are unspent", () => {
+  clearEndTurnGuard();
+  const acting = row("c1", { uuid: "Actor.a" }),
+    combat = fight("f1", [acting]);
+  assert.equal(halfActionsOpen(acting), 2);
+  const first = pressEndTurn(combat, acting, { now: 1000 });
+  assert.deepEqual([first.proceed, first.armedNow, first.left], [false, true, 2]);
+  assert.match(first.label, /Give up 2 half actions & end turn/);
+  assert.equal(endTurnArmed(combat, acting, 2, 1000 + END_TURN_GUARD_MS - 1), true);
+  assert.equal(pressEndTurn(combat, acting, { now: 5000 }).proceed, true, "the second press ends the turn");
+  assert.equal(endTurnArmed(combat, acting, 2, 5001), false, "and the guard is spent");
+  // Too late: the offer ran out, so the press arms again.
+  pressEndTurn(combat, acting, { now: 10000 });
+  assert.equal(pressEndTurn(combat, acting, { now: 10000 + END_TURN_GUARD_MS + 1 }).proceed, false);
+  // Spending a half action in between changes the key: the press arms afresh with the new count.
+  clearEndTurnGuard();
+  pressEndTurn(combat, acting, { now: 20000 });
+  acting.flags = { spycraft2: { actions: { round: 1, used: 1 } } };
+  const again = pressEndTurn(combat, acting, { now: 20500 });
+  assert.deepEqual([again.proceed, again.left], [false, 1]);
+  assert.match(again.label, /Give up 1 half action & end turn/);
+  // The turn or round moving on does the same.
+  combat.turn = 1;
+  assert.equal(pressEndTurn(combat, acting, { now: 21000 }).proceed, false);
+});
+
+test("End turn goes straight through with nothing left, a readied action to finish, or no way to act", () => {
+  clearEndTurnGuard();
+  const acting = row("c1", { uuid: "Actor.a" }, { flags: { spycraft2: { actions: { round: 1, used: 2 } } } }),
+    combat = fight("f1", [acting]);
+  assert.equal(pressEndTurn(combat, acting, { now: 1 }).proceed, true);
+  acting.flags.spycraft2.actions.used = 0;
+  assert.equal(pressEndTurn(combat, acting, { now: 1, bypass: true }).proceed, true);
+  // A Press buys a third half action, which the count on the button includes.
+  acting.flags.spycraft2.fluid = { pressed: true, round: 1 };
+  assert.equal(pressEndTurn(combat, acting, { now: 1 }).left, 3);
+  // A record left from an earlier round counts as nothing spent.
+  acting.flags.spycraft2 = { actions: { round: 0, used: 2 } };
+  assert.equal(halfActionsOpen(acting), 2);
+});
+
+test("a combat dialog is stamped when it opens and held when the fight has moved on", () => {
+  const actor = { uuid: "Actor.a" },
+    acting = row("c1", actor),
+    combat = fight("f1", [acting]),
+    combats = { get: id => (id === combat.id ? combat : undefined) };
+  const stamp = combatStamp(actor, acting);
+  assert.deepEqual(stamp, {
+    combatId: "f1",
+    combatantId: "c1",
+    round: 1,
+    turn: 0,
+    halfActionsLeft: 2,
+    actorUuid: "Actor.a"
+  });
+  assert.equal(staleStampReason(stamp, { combats }), "");
+  acting.flags = { spycraft2: { actions: { round: 1, used: 1 } } };
+  assert.match(staleStampReason(stamp, { combats }), /half actions left this turn changed/);
+  acting.flags = {};
+  combat.turn = 1;
+  assert.match(staleStampReason(stamp, { combats }), /turn moved on/);
+  combat.turn = 0;
+  combat.round = 2;
+  assert.match(staleStampReason(stamp, { combats }), /turn moved on/);
+  combat.round = 1;
+  combat.combatants.get = () => undefined;
+  assert.match(staleStampReason(stamp, { combats }), /left the fight/);
+  combat.combatants.get = () => ({ ...acting, actor: { uuid: "Actor.other" } });
+  assert.match(staleStampReason(stamp, { combats }), /left the fight/);
+  combat.started = false;
+  assert.match(staleStampReason(stamp, { combats }), /fight ended/);
+  assert.match(staleStampReason(stamp, { combats: { get: () => undefined } }), /fight ended/);
+  // Outside a running fight there is no stamp, and nothing to go stale.
+  assert.equal(combatStamp(actor, null), null);
+  assert.equal(combatStamp(actor, { ...acting, parent: { ...combat, started: false } }), null);
+  assert.equal(staleStampReason(null, { combats }), "");
+});

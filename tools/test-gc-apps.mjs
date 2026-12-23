@@ -1188,6 +1188,19 @@ test("the GC must press twice to skip an untouched player's turn", async () => {
   }
 });
 
+test("a turn whose unspent half actions the sheet already asked about is not asked about twice", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["asked-player", actors.get("a1"), 30, true]]),
+    previous = game.messages;
+  fight.id = "asked-player";
+  game.messages = [];
+  try {
+    assert.equal(nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true }), true);
+  } finally {
+    game.messages = previous;
+  }
+});
+
 test("an untouched NPC's turn asks twice too, the same as a player's (XG41-04)", async () => {
   const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
   const fight = makeCombat([["idle-npc", guard, 30, false]]),

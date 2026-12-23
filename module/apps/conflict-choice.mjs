@@ -76,9 +76,25 @@ export const STRATEGY_QUERY = "spycraft2.conflictStrategy";
 /** How long the GC waits for the player's choice before choosing on the GC's own screen. */
 export const STRATEGY_TIMEOUT_MS = 5 * 60 * 1000;
 
+/** Strategy prompts open on this client, so the Play strip says so and does not ask for another. */
+let promptsOpen = 0;
+export const strategyPromptOpen = () => promptsOpen > 0;
+const promptChanged = () => globalThis.Hooks?.callAll?.("spycraft2.conflictsChanged");
+
 /** The player's side of the query: the same choice the GC would see, answered with the Strategy id or null. */
 export async function answerStrategyQuery({ title = "", choices = [] } = {}, { user } = {}) {
   if (!user?.isGM || !Array.isArray(choices) || !choices.length) return null;
+  promptsOpen += 1;
+  promptChanged();
+  try {
+    return await strategyPrompt(title, choices);
+  } finally {
+    promptsOpen = Math.max(0, promptsOpen - 1);
+    promptChanged();
+  }
+}
+
+async function strategyPrompt(title, choices) {
   const input = await formDialog({
     title,
     ok: loc`Lock in this Strategy`,

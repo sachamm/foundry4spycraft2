@@ -32,6 +32,7 @@ globalThis.foundry = {
 };
 Math.clamp ??= (n, low, high) => Math.max(low, Math.min(high, n));
 const { SpycraftAgentSheet } = await import("../module/sheets/actor-sheet.mjs");
+const { clearEndTurnGuard } = await import("../module/apps/turn-guard.mjs");
 const { SpycraftItemSheet, possessionSourceOptions } = await import("../module/sheets/item-sheet.mjs");
 const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
 
@@ -200,6 +201,18 @@ test("End turn refreshes the sheet only after the combat advances", async () => 
       assert.equal(combat.combatant.actor.uuid, "Actor.next");
       refreshed = true;
     };
+    // One half action is unspent: the first press only arms the guard and redraws the button, the second ends the turn.
+    clearEndTurnGuard();
+    let armedDraws = 0;
+    const advanced = sheet.render;
+    sheet.render = async () => {
+      armedDraws += 1;
+    };
+    assert.equal(await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.endTurn.call(sheet), null);
+    assert.equal(armedDraws, 1);
+    assert.equal(combat.combatant.actor.uuid, "Actor.end-turn", "the first press leaves the turn where it is");
+    clearTimeout(sheet._endTurnGuardTimer);
+    sheet.render = advanced;
     assert.equal(await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.endTurn.call(sheet), "advanced");
     assert.equal(refreshed, true);
   } finally {

@@ -1,9 +1,14 @@
   <div class="play-dashboard play-only">
     {{#if startedCharacterCombat}}<div class="round-tracker" role="group" aria-label="{{localize 'SPYCRAFT.Round.Title'}}">
-      <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.Round.Hint'}}">{{localize "SPYCRAFT.Round.Title"}}</span>
+      <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.Round.Hint'}}">{{localize "SPYCRAFT.Round.Title"}} <span class="round-rule">{{halfActionsPerTurn}}</span></span>
       {{#each roundActions}}<button type="button" class="round-pip{{#if spent}} spent{{/if}}" data-sc2-display="text" data-action="toggleHalfAction" data-index="{{index}}" aria-pressed="{{spent}}" aria-label="{{label}}" data-tooltip="{{tip}}">{{localize "SPYCRAFT.Round.Half"}}</button>{{/each}}<span class="round-left" role="status">{{localize "SPYCRAFT.Round.Left" count=roundActionsLeft}}</span>
     </div>
 {{/if}}
+    {{!-- A Dramatic Conflict this agent is in: read-only, from the player-readable record (no Strategy is in it). --}}
+    {{#each conflictStrips}}<div class="conflict-strip" role="group" aria-label="{{heading}}" data-conflict-id="{{id}}">
+      <p class="conflict-line"><b>{{heading}}</b> <span class="conflict-status" role="status">{{status}}</span>{{#if canAsk}} <button type="button" class="sc2-action" data-action="askStrategyPrompt" data-conflict-id="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Play.ConflictAskHint'}}">{{localize "SPYCRAFT.Play.ConflictAsk"}}</button>{{/if}}</p>
+      <p class="hint conflict-cue">{{cue}}{{#if safety}} <b class="conflict-safety">{{safety}}</b>{{/if}}</p>
+    </div>{{/each}}
     {{!-- Your turn sits right under the round tracker, so Attack and End turn are in view when the tab opens. --}}
     <div class="quick-actions{{#if ownTurn}} own-turn{{/if}}" role="group" aria-label="{{turnHeading}}">
       <h3>{{turnHeading}}</h3>
@@ -11,6 +16,8 @@
       {{#if moveLine}}<p class="hint move-line">{{moveLine}}</p>{{/if}}
       {{#if outsideFightLine}}<p class="hint outside-fight-line" role="status">{{outsideFightLine}}</p>{{/if}}
       {{#each waitingDefenses}}<p class="waiting-defense-line" role="status">{{line}} <button type="button" class="sc2-action" data-action="checkWaitingDefense" data-message-id="{{messageId}}">{{localize "SPYCRAFT.Play.CheckDefense"}}</button></p>{{/each}}
+      {{#each waitingDamage}}<p class="waiting-defense-line" role="status">{{line}} <button type="button" class="sc2-action" data-action="applyWaitingDamage" data-message-id="{{messageId}}">{{label}}</button></p>{{/each}}
+      {{#if endTurnArmedLine}}<p class="hint end-turn-armed" role="status">{{endTurnArmedLine}}</p>{{/if}}
       <p
         class="tool-actions">{{#unless turnUnable}}{{#with turnAttack}}<button type="button"
         class="sc2-action"
@@ -20,21 +27,28 @@
         class="sc2-action"
         data-action="takeAim"
         data-item-id="{{id}}"
-        aria-pressed="{{taken}}"{{#if unavailable}} aria-disabled="true" aria-description="{{unavailable}}" data-tooltip="{{unavailable}}"{{/if}}>{{label}}</button> {{/with}}<button type="button"
+        aria-pressed="{{taken}}"{{#if unavailable}} aria-disabled="true" aria-description="{{unavailable}}" data-tooltip="{{unavailable}}"{{/if}}>{{label}}</button> {{/with}}{{#if totalDefenseUndo}}<button type="button"
         class="sc2-action"
-        data-action="takeTotalDefense">{{localize "SPYCRAFT.Template.ActorAgentMain.TakeTotalDefense"}}</button> <button type="button"
+        data-action="undoTotalDefense"
+        data-tooltip="{{localize 'SPYCRAFT.Play.UndoTotalDefenseHint'}}">{{localize "SPYCRAFT.Play.UndoTotalDefense"}}</button>{{else}}<button type="button"
         class="sc2-action"
-        data-action="checkCombatMovement"
+        data-action="takeTotalDefense"
+        data-tooltip="{{localize 'SPYCRAFT.Play.TotalDefenseHint'}}">{{localize "SPYCRAFT.Template.ActorAgentMain.TakeTotalDefense"}}</button>{{/if}} <button type="button"
+        class="sc2-action"
+        data-action="checkCombatMovement"{{#if startedCharacterCombat}}
+        data-sc2-cost="{{localize 'SPYCRAFT.ActionTime.free'}}"{{/if}}
         data-tooltip="{{localize 'SPYCRAFT.Play.MoveHint' speed=system.speed}}">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckCombatMovement"}}</button> <button type="button"
         class="sc2-action"
         data-action="setMovementCondition"
-        data-condition="prone"
-        data-tooltip="{{localize 'SPYCRAFT.Play.ProneHint'}}">{{#if system.postureMovement.prone}}{{localize "SPYCRAFT.Play.StandUp"}}{{else}}{{localize "SPYCRAFT.Play.DropProne"}}{{/if}}</button> <button type="button"
-        class="sc2-action"
-        data-action="checkNumericalAdvantage">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckNumericalAdvantage"}}</button>{{#if startedCharacterCombat}} <button type="button" class="sc2-action" data-action="readyAction"{{#if readyActionUnavailable}} aria-disabled="true" aria-description="{{readyActionUnavailable}}" data-tooltip="{{readyActionUnavailable}}"{{/if}}>{{readyActionLabel}}</button> <button type="button" class="sc2-action" data-action="delayAction"{{#if delayActionUnavailable}} aria-disabled="true" aria-description="{{delayActionUnavailable}}" data-tooltip="{{delayActionUnavailable}}"{{/if}}>{{delayActionLabel}}</button>{{/if}}{{/unless}}{{#if startedCharacterCombat}} <button type="button"
+        data-condition="prone"{{#if startedCharacterCombat}}
+        data-sc2-cost="{{localize 'SPYCRAFT.ActionTime.half'}}"{{/if}}
+        data-tooltip="{{localize 'SPYCRAFT.Play.ProneHint'}}">{{#if system.postureMovement.prone}}{{localize "SPYCRAFT.Play.StandUp"}}{{else}}{{localize "SPYCRAFT.Play.DropProne"}}{{/if}}</button>{{#if startedCharacterCombat}} <button type="button" class="sc2-action" data-action="readyAction"{{#if readyActionUnavailable}} aria-disabled="true" aria-description="{{readyActionUnavailable}}" data-tooltip="{{readyActionUnavailable}}"{{/if}}>{{readyActionLabel}}</button> <button type="button" class="sc2-action" data-action="delayAction"{{#if delayActionUnavailable}} aria-disabled="true" aria-description="{{delayActionUnavailable}}" data-tooltip="{{delayActionUnavailable}}"{{/if}}>{{delayActionLabel}}</button>{{/if}}{{/unless}}{{#if startedCharacterCombat}} <button type="button"
         class="{{#if endTurnPrimary}}sc2-primary-action {{/if}}sc2-action"
         data-action="endTurn"{{#if canEndTurn}} data-tooltip="{{endTurnTip}}"{{#if endTurnKey}} aria-keyshortcuts="{{endTurnKey}}"{{/if}}{{else}} disabled
-        data-tooltip="{{localize 'SPYCRAFT.Play.EndTurnNotYours'}}"{{/if}}>{{endTurnLabel}}</button>{{/if}}</p>
+        data-tooltip="{{localize 'SPYCRAFT.Play.EndTurnNotYours'}}"{{/if}}>{{endTurnLabel}}</button>{{/if}}{{#unless turnUnable}} <button type="button"
+        class="sc2-action sc2-quiet-action"
+        data-action="checkNumericalAdvantage"
+        data-tooltip="{{localize 'SPYCRAFT.Play.NumericalAdvantageHint'}}">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckNumericalAdvantage"}}</button>{{/unless}}</p>
       {{#if activeEffects.length}}<ul
         class="plain sc2-active-effects"
         aria-label="{{localize 'SPYCRAFT.Play.ActiveEffects'}}">{{#each activeEffects}}<li

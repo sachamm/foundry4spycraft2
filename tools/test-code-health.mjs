@@ -30,6 +30,7 @@ const SETTINGS = {
   clock: "module/apps/game-clock.mjs",
   clockVisibleToPlayers: "module/apps/game-clock.mjs",
   conflicts: "module/apps/gc/state.mjs",
+  conflictSecrets: "module/apps/gc/state.mjs",
   countAmmunition: "spycraft2.mjs",
   exceptionLogCreation: "module/exceptions.mjs",
   exceptionLogDice: "module/exceptions.mjs",

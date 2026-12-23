@@ -1,5 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
-import { optionsMarkup } from "./dialog-kit.mjs";
+import { holdUntilValid, optionsMarkup } from "./dialog-kit.mjs";
+import { combatStamp, staleStampReason } from "./turn-guard.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
@@ -15,9 +16,12 @@ export async function takeTotalDefense(actor, options = {}) {
   if (equilibrium.blockedReason) throw new Error(equilibrium.blockedReason);
   if (!Object.hasOwn(input, "actionConfirmed")) {
     const rules = combatMovementRules(actor.system);
+    // Where the fight stood when the dialog opened: confirmed on another turn, it is held open with the reason.
+    const stamp = combatStamp(actor);
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Take Total Defense` },
       rejectClose: false,
+      render: (event, app) => holdUntilValid(app?.element ?? event?.target, () => staleStampReason(stamp) || null),
       content: optionsMarkup({
         fields: [
           {
