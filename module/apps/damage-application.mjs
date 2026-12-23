@@ -668,6 +668,8 @@ async function resolveAttackOnce(message, options = {}) {
       // Which ruling is asked for: a request saved for an absent GC is resumed as the same question.
       ...(lowered ? { kind: "lowered" } : {}),
       userId: game.user.id,
+      // The GC it goes to: when that GC leaves, the request is closed and offered again (held-requests.mjs).
+      gcId: game.users?.activeGM?.id ?? null,
       input: {
         targetUuid: target?.uuid ?? "",
         defense: baseDefense,

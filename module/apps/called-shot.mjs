@@ -4,6 +4,7 @@ import { shiftCount, countRequestReason, countRequest } from "./dueling.mjs";
 import { countClaims } from "../documents/actor/count-shifts.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { chatActionRunning } from "./chat-action-feedback.mjs";
 import { distanceFeet } from "../rules/map.mjs";
 
 /** Attack cards whose Called Shot Count cost this client has already sent. */
@@ -235,6 +236,9 @@ globalThis.Hooks?.on?.("userConnected", user => {
     )
   );
   for (const id of drawn) {
+    // A card whose step is still running here keeps its "Waiting for the GC…" line and its spent button: the
+    // request may be with a GC who is still connected, and its answer redraws the card.
+    if (chatActionRunning(id)) continue;
     const message = globalThis.game?.messages?.get?.(id);
     const card = message?.flags?.spycraft2;
     if (

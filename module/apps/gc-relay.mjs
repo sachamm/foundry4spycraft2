@@ -324,7 +324,10 @@ export function renderRelayAsk(message, html) {
   html.append(row);
 }
 
-/** A GC's reload drops the requests it was holding: their cards say so, and the players ask again. */
+/**
+ * A GC's reload drops the requests it was holding: their cards say so, and the players ask again. Each GC marks its
+ * own cards as it starts, whether or not it leads now.
+ */
 export async function markLostRequests(messages = globalThis.game?.messages ?? []) {
   const lost = [...messages].filter(
     message =>
@@ -441,6 +444,14 @@ const MARKS = {
   firstAid: value => typeof value?.patientUuid === "string" && typeof value?.name === "string",
   stabilized: value => typeof value?.patientUuid === "string" && typeof value?.name === "string",
   criticalShotApplied: value => typeof value?.damageMessageId === "string",
+  // A contained blast's extra dice, rolled once for the card: 2d6 for each increment the space cuts off.
+  containedBlast: value =>
+    Number.isSafeInteger(value?.increments) &&
+    value.increments >= 1 &&
+    value.increments <= 20 &&
+    Number.isSafeInteger(value?.bonus) &&
+    value.bonus >= value.increments * 2 &&
+    value.bonus <= value.increments * 12,
   incomingDefense: value =>
     typeof value?.targetUuid === "string" &&
     Number.isSafeInteger(value?.total) &&
@@ -509,9 +520,13 @@ registerRelay("markCard", {
     if (!user.isGM && !actor?.testUserPermission(user, "OWNER") && !damaged?.testUserPermission?.(user, "OWNER"))
       throw new Refusal(loc`Only the character's own player can mark that card.`);
     if (key === "damageApplicationStarted") return markDamageApplicationStart(message, value);
-    await message.update(markUpdate(message, key, value, entryId));
-    if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
-      await message.update({ "flags.spycraft2.defenseResponsePending.state": "complete" });
+    // The Defense and the end of its wait go on the card together: no reader sees one without the other.
+    await message.update({
+      ...markUpdate(message, key, value, entryId),
+      ...(key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid
+        ? { "flags.spycraft2.defenseResponsePending.state": "complete" }
+        : {})
+    });
     // A player's Defense coming back is announced, not only shown on the card's button (council XG2-05).
     if (key === "incomingDefense" && !user.isGM) {
       const who = damaged ? characterName(damaged) : loc`The target`;
@@ -618,6 +633,6 @@ export function installGCRelay() {
   Hooks.on("renderChatMessageHTML", renderRelayAsk);
   Hooks.on("updateChatMessage", message => settleAppliedRequests(message));
   Hooks.once("ready", () => {
-    if (game.users?.activeGM?.id === game.user?.id) markLostRequests().catch(() => 0);
+    if (game.user?.isGM) markLostRequests().catch(() => 0);
   });
 }

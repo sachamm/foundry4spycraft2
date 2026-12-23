@@ -8,6 +8,8 @@ import { settleChatScroll } from "./chat-follow.mjs";
 // one action is running; two simultaneous actions on the same card also leave ambiguous replies unclaimed.
 let inFlight = 0;
 const activeCards = new Map();
+/** Whether a step pressed on this card is still running here: its status line and spent button are on screen. */
+export const chatActionRunning = messageId => activeCards.has(messageId);
 
 /**
  * The name a declined step is kept under on its card: the step's own key where it has one, so two buttons drawn by
