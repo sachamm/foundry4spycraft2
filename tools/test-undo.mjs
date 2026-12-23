@@ -995,7 +995,12 @@ test("two clients press Undo on one note: the step is given back once (#635)", a
   const open = [],
     notices = [];
   let asked = 0;
-  systemDialog.confirm = () => (asked++, new Promise(resolve => open.push(resolve)));
+  let lockedWhileAsked = false;
+  systemDialog.confirm = () => {
+    asked++;
+    lockedWhileAsked ||= held;
+    return new Promise(resolve => open.push(resolve));
+  };
   globalThis.ui = { notifications: { warn: text => notices.push(text), info: () => null } };
   // The lock service as the server gives it: one holder for a character, and the note read again under the lock.
   let held = false;
@@ -1022,25 +1027,84 @@ test("two clients press Undo on one note: the step is given back once (#635)", a
   await pause();
   const second = gc.press();
   await pause();
-  // Every confirmation that opened is answered, the player's first.
-  while (open.length) {
-    open.shift()(true);
-    await pause();
-  }
+  // Both see "changed again", and no character is locked while they decide.
+  assert.equal(asked, 2);
+  assert.equal(lockedWhileAsked, false, "nothing waits on an open dialog");
+  // Both confirm at once.
+  open.shift()(true);
+  open.shift()(true);
   assert.deepEqual(await first, ["Guard"]);
   const pools = () => [stored.system.vitality.value, stored.system.wounds.value];
   assert.deepEqual(pools(), [12, 9], "the step's 5 vitality and 1 wound come back once");
   assert.equal(await second, null, "the second Undo does nothing");
-  assert.equal(asked, 1, "the second client is not asked to confirm");
   assert.equal(notices.length, 1);
   assert.match(notices[0], /in progress/, "the second client is told the character is busy");
 
-  // Pressed again once the first has finished, on a copy of the note that still reads as not undone.
-  assert.equal(gc.note.flags.spycraft2.undo.done, false);
-  assert.equal(await gc.press(), null);
+  // The issue's order: the GC confirms on a dialog opened before the player's Undo, on a note it still reads as not
+  // undone. The note is read again under the lock.
+  gc.note.flags.spycraft2.undo.done = false;
+  const late = gc.press();
+  await pause();
+  open.shift()(true);
+  assert.equal(await late, null);
   assert.deepEqual(pools(), [12, 9]);
-  assert.equal(asked, 1);
   assert.equal(gc.note.flags.spycraft2.undo.done, true, "the note was read again under the lock");
+  assert.equal(lockedWhileAsked, false);
+});
+
+test("a character that changes after Undo was confirmed stops it; nothing is asked under the lock (#635)", async t => {
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const kept = {
+    confirm: systemDialog.confirm,
+    fromUuid: globalThis.fromUuid,
+    ui: globalThis.ui,
+    spycraft2: game.spycraft2,
+    messages: game.messages
+  };
+  t.after(() => {
+    systemDialog.confirm = kept.confirm;
+    globalThis.fromUuid = kept.fromUuid;
+    globalThis.ui = kept.ui;
+    game.spycraft2 = kept.spycraft2;
+    game.messages = kept.messages;
+  });
+  const actor = makeActor({ vitality: { value: 12, max: 30 }, wounds: { value: 10, max: 10 } });
+  const before = snapshot(actor);
+  actor.system.vitality.value = 7;
+  const entry = undoEntry(actor, before, snapshot(actor));
+  globalThis.fromUuid = async () => actor;
+  game.messages = { get: () => null };
+  const notices = [];
+  globalThis.ui = { notifications: { warn: text => notices.push(text), info: () => null } };
+  let asked = 0,
+    locked = false;
+  systemDialog.confirm = async () => (asked++, assert.equal(locked, false), true);
+  // Damage lands between the press and the lock.
+  game.spycraft2 = {
+    resourceLocks: {
+      async run(_actors, work) {
+        actor.system.vitality.value = 4;
+        locked = true;
+        try {
+          return await work();
+        } finally {
+          locked = false;
+        }
+      }
+    }
+  };
+  let marked = 0;
+  const note = {
+    id: "note635c",
+    author: game.user,
+    flags: { spycraft2: { undo: { label: "Rest", entries: [entry], done: false } } },
+    async update() {
+      marked += 1;
+    }
+  };
+  assert.equal(await applyUndo(note), null, "not undone");
+  assert.deepEqual([asked, marked, actor.system.vitality.value], [0, 0, 4]);
+  assert.match(notices[0], /changed again just now/);
 });
 
 test("a busy character leaves the note as it was, to be undone later (#635)", async t => {
