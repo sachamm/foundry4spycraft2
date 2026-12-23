@@ -6,7 +6,8 @@
  * `wrapupModel(input)`:
  *   record    the `mission` setting's record, or null
  *   setting   none | active | ended | filed (shell-view.mjs `settingState`)
- *   team      `[{ id, name, rewards }]`: the team's agents still in the world, with their reward ledgers
+ *   team      `[{ id, name, rewards, level }]`: the team's agents still in the world, with their reward ledgers
+ *             and Career Level now
  *   running   the mission usage period running now
  *   baseXP    the base XP earned as the record reads now (the GC's own figure when set)
  *   rulesXP   the rules' base XP, for the value button's tooltip (defaults to `baseXP`)
@@ -18,7 +19,8 @@
  */
 import { countNoun, loc } from "../../../../../i18n.mjs";
 import { missionCounts, rowKey, storyScenesOf } from "../../counts.mjs";
-import { figuresDiffer, missionWideRows } from "../../plans/end.mjs";
+import { figuresDiffer, missionWideRows, resettleDelta } from "../../plans/end.mjs";
+import { signed } from "../../../../../handlebars-helpers.mjs";
 import { storySceneShort } from "../shell-view.mjs";
 import { rewardKey, settlementStanding } from "../../plans/settle.mjs";
 import { valueButtonModel } from "../value-button.mjs";
@@ -160,6 +162,8 @@ export function wrapupModel({
     const differ = active ? null : figuresDiffer(record, agent.id, rewardOf(agent.id));
     if (!differ) return { ...agent, state: loc`settled`, buttons: [] };
     const tl = differ.now.threatLevel !== null && differ.then.threatLevel !== differ.now.threatLevel;
+    // What settling again would add or take off, where that is sure (`resettleDelta`).
+    const delta = resettleDelta(rewardOf(agent.id), differ.now, { level: agent.level });
     return {
       ...agent,
       state: tl
@@ -167,7 +171,9 @@ export function wrapupModel({
         : loc`settled at ${number(differ.then.baseXP)}; the mission now reads ${number(differ.now.baseXP)}`,
       owed: true,
       buttons: [
-        button("settleAgain", loc`Settle again…`, { label2: loc`Settle ${agent.name} again` }),
+        button("settleAgain", delta === null ? loc`Settle again…` : loc`Settle again (${signed(delta)} XP)…`, {
+          label2: loc`Settle ${agent.name} again`
+        }),
         // Leave it sends back the figures shown, so a change since refuses instead of being left unseen.
         button("leaveFigures", loc`Leave it`, {
           label2: loc`Leave ${agent.name}'s settlement as it is`,
