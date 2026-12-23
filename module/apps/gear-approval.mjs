@@ -12,7 +12,7 @@ import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 import { deltaScopedFlags } from "../exceptions.mjs";
 import { renderGCConsole } from "./gc/console-refresh.mjs";
 import {
-  isIssued,
+  canBecomePersonal,
   makePersonalPlan,
   pendingPossessionRequests,
   possessionState,
@@ -242,7 +242,8 @@ async function sendPossessionRequests(actor, items) {
       );
     return fresh;
   });
-  if (!rows.length) return 0;
+  // Null when the character was busy: the lock has already said so.
+  if (!rows?.length) return 0;
   await postRequestCard(actor, rows);
   const online = !!globalThis.game?.users?.activeGM;
   const text =
@@ -308,7 +309,7 @@ export function requestPossessionApproval(actor, { itemId = null } = {}) {
   if (asking.has(actor.uuid)) return asking.get(actor.uuid);
   const requests = possessionRequests(actor);
   const one = itemId ? actor.items.get(itemId) : null;
-  if (itemId && (!one || one.system?.possessionApproved || !(one.system?.possessionSource || isIssued(one))))
+  if (itemId && (!one || one.system?.possessionApproved || !(one.system?.possessionSource || canBecomePersonal(one))))
     return Promise.resolve(refuse(loc`That item cannot be requested as a Possession now.`));
   const items = one ? [one] : pendingPossessions(actor);
   if (!items.length) return Promise.resolve(null);

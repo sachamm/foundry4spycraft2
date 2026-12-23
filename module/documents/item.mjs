@@ -50,6 +50,8 @@ export class SpycraftItem extends Item {
     // Only one weapon of a batch is equipped: the options object is shared by every document the call creates.
     if (
       this.parent?.type === "agent" &&
+      // An Undo puts returned gear back as it was, equipped or not.
+      options.spycraft2GearRestore !== true &&
       options.spycraft2FirstWeapon !== this.parent.id &&
       equipsAsFirstWeapon(data, this.parent.items)
     ) {

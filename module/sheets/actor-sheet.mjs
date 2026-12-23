@@ -16,6 +16,7 @@ import { missionContext, openBriefing, watchMissionContext } from "../apps/missi
 import {
   GEAR_ACTION,
   GEAR_DONE,
+  returnGearItem,
   deleteLoadout,
   packLoadout,
   packSuggested,
@@ -1677,14 +1678,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       returnGearItem(event, target) {
         const item = this._item(target);
         if (!item || !this.isEditable) return null;
-        return this._gearAction(async () => {
-          const data = item.toObject();
-          const requested = !!deltaScopedFlags(this.actor).gearApprovalRequests?.[item.id];
-          await item.delete({ [GEAR_ACTION]: true });
-          // One with a request, a decision or an approval record would come back as a new item: no Undo for it.
-          const record = requested || !!data.flags?.spycraft2?.approvalAudit;
-          return record ? GEAR_DONE : { kind: "return", items: [data], label: loc`Undo returning ${data.name}` };
-        });
+        return this._gearAction(() => returnGearItem(this.actor, item.id));
       },
       async undoGear() {
         const undo = this._gearUndo;

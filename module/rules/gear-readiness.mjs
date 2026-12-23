@@ -9,7 +9,8 @@
  */
 import { campaignPickCaliber } from "./campaign-gear.mjs";
 import { historicalCaliber } from "./gear-era.mjs";
-import { equipmentCategory } from "./gear.mjs";
+import { bigStickMatches, equipmentCategory } from "./gear.mjs";
+import { missionCaliberMatches } from "./mission-gear.mjs";
 
 const ROMAN = ["I", "II", "III", "IV", "V"];
 const GEAR_TYPES = ["weapon", "armor", "gear", "vehicle"];
@@ -55,13 +56,24 @@ export function missionAllowance(system) {
   return campaignPickCaliber(base, system?.campaignEffects ?? {}).caliber;
 }
 
+const hasCaliberGrant = (system, item) => {
+  try {
+    return bigStickMatches(system ?? {}, item) || missionCaliberMatches(system ?? {}, item);
+  } catch {
+    return false;
+  }
+};
+/** Issued gear the agent paid a pick for and may ask to keep: not what a Request or a grant brought. */
+export const canBecomePersonal = item => isIssued(item) && !managed(item);
+
 /** True when an issued item's Caliber is above what mission picks may reach (a source-specific grant aside). */
 export function isOverCaliber(system, item, allowance = missionAllowance(system)) {
   if (!isIssued(item) || managed(item) || !Number.isSafeInteger(allowance)) return false;
   const caliber = historicalCaliber(item.system).caliber ?? 6;
   if (caliber <= allowance) return false;
-  // Big Stick and the other one-higher-Caliber grants are recorded on the item they were chosen for.
-  return !item.system.bigStickMissionPick && !item.system.missionCaliberGrant;
+  // Big Stick and the other one-higher-Caliber grants count only while they are this mission's and still stand,
+  // and only for the one Caliber they give: a stamp left from an earlier mission exempts nothing.
+  return !(caliber <= allowance + 1 && hasCaliberGrant(system, item));
 }
 
 /**
@@ -140,6 +152,12 @@ export function suggestedPack(system, items = [], catalog = []) {
   const proficiencies = system?.proficiencyTotals ?? system?.proficiencies ?? {};
   const trained = entry => (proficiencies[entry.system?.proficiency]?.proficient ? 1 : 0);
   const carried = items.filter(item => GEAR_TYPES.includes(item.type)).map(item => item.name);
+  // A mission that allows only listed weapons: nothing off the list is suggested.
+  const listed = (system?.gearRestriction?.lists ?? [])
+    .filter(list => list?.category === "weapons" && list.names?.length)
+    .map(list => new Set(list.names.map(name => String(name).toLowerCase())));
+  const allowedHere = entry =>
+    entry.type !== "weapon" || listed.every(names => names.has(String(entry.name).toLowerCase()));
   // A weapon of a kind the agent already carries is the likelier pick among those they are trained with.
   const used = new Set(items.filter(item => item.type === "weapon").map(item => item.system?.proficiency));
   const familiar = entry => (entry.type === "weapon" && used.has(entry.system?.proficiency) ? 1 : 0);
@@ -156,6 +174,7 @@ export function suggestedPack(system, items = [], catalog = []) {
         era.caliber >= 1 &&
         era.caliber <= allowance &&
         !entry.system?.restricted &&
+        allowedHere(entry) &&
         !entry.system?.common &&
         !entry.system?.ammunitionOnly &&
         !entry.system?.standingOnly &&
@@ -225,7 +244,9 @@ const LOADOUT_DROPS = [
   "possessionApproved",
   "possessionSource",
   "bigStickMissionPick",
-  "missionCaliberGrant"
+  "missionCaliberGrant",
+  "classGearGrant",
+  "campaignBonusOf"
 ];
 /**
  * A stored copy of one item, safe to make an item from: gear only, no id, not equipped, no approval, grant or
@@ -384,8 +405,10 @@ export function packConflicts(system, entries = [], names = {}) {
  */
 export function returnIssuedPlan(items = [], requests = {}) {
   const issued = items.filter(isIssued);
-  const kept = issued.filter(item => item.system.possessionApproved === true);
-  const returned = issued.filter(item => item.system.possessionApproved !== true);
+  // An approved item stays for Make personal; one a Request brought is never that, so it goes back like the rest.
+  const stays = item => item.system.possessionApproved === true && !managed(item);
+  const kept = issued.filter(stays);
+  const returned = issued.filter(item => !stays(item));
   return {
     returned,
     grantKept: kept.length,
@@ -415,10 +438,16 @@ export function caliberDropConflicts(actors = [], before, after) {
     const items = [...(actor?.items ?? [])].filter(item => {
       if (!isIssued(item) || managed(item)) return false;
       const caliber = historicalCaliber(item.system).caliber ?? 6;
-      return caliber > limit && caliber <= Math.max(was, limit);
+      if (caliber <= limit) return false;
+      // Within the old Caliber, or one above it by a grant that the new Caliber no longer reaches.
+      return caliber <= Math.max(was, limit) || (caliber <= was + 1 && hasCaliberGrant(actor.system, item));
     });
     const already = [...(actor?.items ?? [])].filter(
-      item => isIssued(item) && !managed(item) && (historicalCaliber(item.system).caliber ?? 6) > Math.max(was, limit)
+      item =>
+        !items.includes(item) &&
+        isIssued(item) &&
+        !managed(item) &&
+        (historicalCaliber(item.system).caliber ?? 6) > Math.max(was, limit)
     );
     if (items.length) out.push({ actor, items: [...items, ...already], before, after });
   }
@@ -504,7 +533,7 @@ export function boundTermChanged(item, changed = {}) {
 /** `Make personal`: the update, and the pick it gives back (`{ pool, name, before, after }`). */
 export function makePersonalPlan(system, item, names = {}) {
   // Gear a Request or a grant brought is paid for in its own ledger, so no pick would come back for it.
-  if (!isIssued(item) || managed(item) || item.system.possessionApproved !== true) return null;
+  if (!canBecomePersonal(item) || item.system.possessionApproved !== true) return null;
   const pool = item.system.pick,
     count = item.system.pickCount ?? 1,
     before = system?.gearPicks?.[pool]?.remaining ?? 0;

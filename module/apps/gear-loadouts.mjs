@@ -134,10 +134,24 @@ async function addIssued(actor, entries, label) {
   return ids.length ? { kind: "pack", ids, label: label(ids.length) } : null;
 }
 
+/** One gear action at a time for a character: a second press while the first is still writing does nothing. */
+const working = new Set();
+async function oneAtATime(actor, work) {
+  if (!actor?.uuid) return work();
+  if (working.has(actor.uuid)) return null;
+  working.add(actor.uuid);
+  try {
+    return await work();
+  } finally {
+    working.delete(actor.uuid);
+  }
+}
+
 const undoPacking = count => (count === 1 ? loc`Undo packing 1 item` : loc`Undo packing ${count} items`);
 
 /** Pack suggested: one click adds the previewed catalog items as issued gear. */
-export async function packSuggested(actor) {
+export const packSuggested = actor => oneAtATime(actor, () => packSuggestedNow(actor));
+async function packSuggestedNow(actor) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
   const preview = suggestionPreview(actor, await loadGearCatalog());
   if (!preview) return refuse(loc`Nothing to suggest: no picks are left, or no mission is running.`);
@@ -221,7 +235,8 @@ export async function deleteLoadout(actor, key) {
 }
 
 /** Pack a saved loadout: missing items are added; what is already carried, edited or personal is left as it is. */
-export async function packLoadout(actor, key) {
+export const packLoadout = (actor, key) => oneAtATime(actor, () => packLoadoutNow(actor, key));
+async function packLoadoutNow(actor, key) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
   const record = deltaScopedFlags(actor).gearLoadouts?.[key];
   if (!record) return refuse(loc`That loadout is gone.`);
@@ -239,7 +254,8 @@ export async function packLoadout(actor, key) {
 }
 
 /** Add the Common Items a loadout was saved with, where the agent does not already carry them. */
-export async function reuseCommonItems(actor, key) {
+export const reuseCommonItems = (actor, key) => oneAtATime(actor, () => reuseCommonItemsNow(actor, key));
+async function reuseCommonItemsNow(actor, key) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner packs its gear.`);
   const record = deltaScopedFlags(actor).gearLoadouts?.[key];
   const carried = [...actor.items].filter(item => item.type === "gear").map(item => item.name.toLowerCase());
@@ -267,7 +283,8 @@ export function returnIssuedLabel(actor) {
 }
 
 /** Return issued: mission-issued gear leaves the sheet; personal Possessions and GC grants stay. */
-export async function returnIssued(actor) {
+export const returnIssued = actor => oneAtATime(actor, () => returnIssuedNow(actor));
+async function returnIssuedNow(actor) {
   if (!actor?.isOwner) return refuse(loc`Only this character's owner returns its gear.`);
   const requests = deltaScopedFlags(actor).gearApprovalRequests ?? {};
   const plan = returnIssuedPlan([...actor.items], requests);
@@ -295,8 +312,32 @@ export async function returnIssued(actor) {
   };
 }
 
+/**
+ * Return one issued item from its row. Not an approved one (Make personal is its way out); a waiting request for
+ * it goes with it. Undo brings the item back unless it had a request, a decision or an approval record.
+ */
+export const returnGearItem = (actor, itemId) =>
+  oneAtATime(actor, async () => {
+    if (!actor?.isOwner) return refuse(loc`Only this character's owner returns its gear.`);
+    const item = actor.items.get(itemId);
+    if (!item || !isIssued(item)) return refuse(loc`That item is not issued gear, so it cannot be returned.`);
+    if (item.system.possessionApproved === true)
+      return refuse(
+        loc`${item.name} is approved as a Possession. Make it personal, or ask the GC to withdraw the approval.`
+      );
+    const data = item.toObject();
+    const request = deltaScopedFlags(actor).gearApprovalRequests?.[item.id];
+    await item.delete(ours());
+    if (request?.status === "pending")
+      await actor.update(Object.fromEntries([deletionEntry(`flags.spycraft2.gearApprovalRequests.${item.id}`)]));
+    return request || data.flags?.spycraft2?.approvalAudit
+      ? GEAR_DONE
+      : { kind: "return", items: [data], label: loc`Undo returning ${data.name}` };
+  });
+
 /** Take back the last gear action. Pins and edits made since stay: only the items it touched change. */
-export async function undoGearAction(actor, undo) {
+export const undoGearAction = (actor, undo) => oneAtATime(actor, () => undoGearActionNow(actor, undo));
+async function undoGearActionNow(actor, undo) {
   if (!actor?.isOwner || !undo) return false;
   if (undo.kind === "pack") {
     // Only what is still mission-issued goes: an item since approved or made personal is the agent's to keep.
@@ -311,7 +352,7 @@ export async function undoGearAction(actor, undo) {
     await actor.createEmbeddedDocuments(
       "Item",
       undo.items.filter(data => !actor.items.has(data._id)),
-      { keepId: true, ...ours() }
+      { keepId: true, spycraft2GearRestore: true, ...ours() }
     );
     return true;
   }

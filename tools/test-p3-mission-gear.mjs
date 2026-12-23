@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import {
   POOL_ORDER,
   boundTermChanged,
+  canBecomePersonal,
   caliberDropConflicts,
   charismaCategories,
   isIssued,
@@ -129,10 +130,46 @@ test("issued, personal and over-Caliber are told apart", () => {
   const own = gear("c", "Own rifle", { possessionSource: "wealth", caliber: 5 }, "weapon");
   assert.equal(isIssued(own), false);
   assert.equal(isOverCaliber(system, own), false);
-  // A one-higher-Caliber grant recorded on the item is not an overage.
+  // A one-higher-Caliber grant counts while it is this mission's, and for one Caliber only; a stamp left from an
+  // earlier mission exempts nothing.
+  const granting = {
+    ...system,
+    usagePeriods: { mission: "m2" },
+    bigStickMissionPick: { epoch: "m2", itemId: "d" }
+  };
+  const big = caliber => gear("d", "Big", { pick: "W", caliber, bigStickMissionPick: { epoch: "m2" } }, "weapon");
+  assert.equal(isOverCaliber(granting, big(3)), false);
+  assert.equal(isOverCaliber(granting, big(4)), true);
+  assert.equal(isOverCaliber({ ...granting, usagePeriods: { mission: "m3" } }, big(3)), true);
+  assert.equal(isOverCaliber(system, big(3)), true);
+  // A granted weapon one above the old Caliber is two above a lowered one: the drop check names it.
+  const dropped = caliberDropConflicts(
+    [{ uuid: "A", name: "A", system: { ...granting, missionCaliber: 3 }, items: [big(4)] }],
+    3,
+    2
+  );
+  assert.equal(dropped.length, 1);
+  // What a Request brought is not the agent's to convert or hand back for a pick.
   assert.equal(
-    isOverCaliber(system, gear("d", "Big", { pick: "W", caliber: 3, bigStickMissionPick: {} }, "weapon")),
+    canBecomePersonal(gear("r", "Claimed", { pick: "W", reserveAcquisition: { epoch: "m2" } }, "weapon")),
     false
+  );
+  // A mission that lists its allowed weapons: nothing else is suggested.
+  const listed = suggestedPack(
+    {
+      missionCaliber: 2,
+      gearPicks: pools({ W: [0, 1] }),
+      gearRestriction: { lists: [{ category: "weapons", names: ["Small pistol"] }] }
+    },
+    [],
+    [
+      { uuid: "w1", name: "Big rifle", type: "weapon", system: { caliber: 2, proficiency: "rifle" } },
+      { uuid: "w2", name: "Small pistol", type: "weapon", system: { caliber: 1, proficiency: "handgun" } }
+    ]
+  );
+  assert.deepEqual(
+    listed.map(row => row.name),
+    ["Small pistol"]
   );
   // Reserves, once allocated, carry the Caliber; a mission the GC lowered below them is the limit instead.
   assert.equal(missionAllowance({ missionCaliber: 4, activeMissionReserves: { caliber: 4 } }), 4);
@@ -626,7 +663,13 @@ test("an approval is withdrawn when someone who may not approve changes the item
     assert.deepEqual(personal, { "system.possessionSource": "gcGrant", "system.pick": "" });
     const sneaky = { "system.possessionSource": "gcGrant", "system.pick": "", "system.caliber": 5 };
     possessionTermGuard(issued, sneaky, player);
-    assert.equal(sneaky["system.possessionApproved"], false);
+    // It stays mission-issued and paid for: no free place for the changed item.
+    assert.deepEqual(sneaky, {
+      "system.possessionSource": "",
+      "system.pick": "E",
+      "system.caliber": 5,
+      "system.possessionApproved": false
+    });
     // The GC's "no" stands: an owner cannot approve it, whatever the world lets owners confirm.
     const refused = make("refused", { possessionSource: "gcGrant", possessionApproved: false });
     assert.throws(() => possessionTermGuard(refused, { "system.possessionApproved": true }, player), /GC declined/);

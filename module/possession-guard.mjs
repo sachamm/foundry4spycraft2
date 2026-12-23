@@ -68,8 +68,12 @@ export function possessionTermGuard(item, changed, user) {
     });
   if (makesPersonal && !givenUp) return;
   if (!givenUp) put(changed, "system.possessionApproved", false);
-  if (item.system.possessionSource === "gcGrant" && !(source.found && source.value !== "gcGrant")) {
+  // What the item would be after this update, not what it was: a grant made personal in the very update that
+  // changes its terms goes back to being mission-issued, with a pick to pay for it.
+  const nextSource = source.found ? source.value : item.system.possessionSource;
+  if (nextSource === "gcGrant") {
     put(changed, "system.possessionSource", "");
-    if (!String(pick.found ? pick.value : item.system.pick)) put(changed, "system.pick", gearCategoryOf(item));
+    if (!String((pick.found ? pick.value : item.system.pick) ?? ""))
+      put(changed, "system.pick", item.system.pick || gearCategoryOf(item));
   }
 }

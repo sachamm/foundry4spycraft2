@@ -12,6 +12,7 @@ import { canApprove } from "../approvals.mjs";
 import { deltaScopedFlags } from "../exceptions.mjs";
 import { currentReserves, missionEpoch } from "../rules/gear-acquisition.mjs";
 import {
+  canBecomePersonal,
   isIssued,
   isOverCaliber,
   isPersonal,
@@ -60,7 +61,8 @@ export function gearRowStatus(actor, item, { pools, requests, allowance, gm, app
   if (isOverCaliber(system, item, allowance)) badges.push(loc`Over Caliber`);
   if (issued && (pools[item.system.pick]?.remaining ?? 0) < 0) badges.push(loc`Over budget`);
   const actions = [];
-  if (owner && badges.length)
+  // Not for an approved item (Make personal is its way out) nor one a Request brought (no pick would come back).
+  if (owner && badges.length && item.system?.possessionApproved !== true && (!issued || canBecomePersonal(item)))
     actions.push({ action: "returnGearItem", label: loc`Return`, aria: loc`Return ${item.name}` });
   const state = possessionState(item, requests);
   const entry = requests?.[item.id];
@@ -113,7 +115,7 @@ export function gearRowStatus(actor, item, { pools, requests, allowance, gm, app
         label: loc`Make personal · refund ${plan.refund.count} ${plan.refund.name} ${plan.refund.count === 1 ? loc`pick` : loc`picks`} (${plan.refund.before} → ${plan.refund.after} left)`,
         aria: loc`Make ${item.name} personal`
       });
-  } else if (issued && state === "none" && owner && editMode && !gm)
+  } else if (issued && canBecomePersonal(item) && state === "none" && owner && editMode && !gm)
     actions.push({
       action: "requestItemPossession",
       label: loc`Request as personal`,
