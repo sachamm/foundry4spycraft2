@@ -38,7 +38,11 @@ globalThis.Roll = class {
 globalThis.ChatMessage = {
   getSpeaker: ({ actor }) => ({ alias: actor?.name }),
   // Undo notes are whispered to the person who applied the damage; they are kept apart from the reports.
-  create: async data => ((data.flags?.spycraft2?.undo ? undoNotes : posted).push(data), data)
+  create: async data => (
+    (data.author ??= game.user),
+    (data.flags?.spycraft2?.undo ? undoNotes : posted).push(data),
+    data
+  )
 };
 globalThis.game = {
   user: { id: "gc", isGM: true, targets: [] },
@@ -3655,7 +3659,8 @@ test("rest, a dying roll, Stabilize, a hazard save's result and a grapple each l
   const cards = new Map();
   const keptMessages = game.messages;
   game.messages = Object.assign([], { get: id => cards.get(id) });
-  const noteOf = data => document({ id: `n${undoNotes.length}`, flags: structuredClone(data.flags) });
+  const noteOf = data =>
+    document({ id: `n${undoNotes.length}`, author: game.user, flags: structuredClone(data.flags) });
 
   const rester = character("Sleeper", {
     vitality: { value: 4, max: 30 },

@@ -66,6 +66,7 @@ test("Undo marks only the linked save for the restored character and preserves i
     globalThis.fromUuid = async () => actor;
     const note = {
       id: "undo-save",
+      author: game.user,
       flags: {
         spycraft2: {
           undo: {
@@ -156,6 +157,7 @@ test("a step's writes, new conditions and tracker changes are put back by Undo",
   };
   game.messages = { get: () => card };
   const note = {
+    author: game.user,
     flags: {
       spycraft2: {
         undo: { label: "7 lethal", entries: [entry], damageCard: { messageId: "m", targetUuid: "Actor.g" } }
@@ -182,6 +184,7 @@ test("a step's writes, new conditions and tracker changes are put back by Undo",
     later00002: { targetUuid: "Actor.g" }
   };
   const own = {
+    author: game.user,
     flags: {
       spycraft2: {
         undo: {
@@ -258,6 +261,7 @@ test("two presses of one Undo run once; a fluid initiative event the step logged
   let marked = 0;
   const note = {
     id: "note1",
+    author: game.user,
     flags: { spycraft2: { undo: { label: "x", entries: [entry] } } },
     async update() {
       marked += 1;
@@ -362,7 +366,7 @@ async function diceStep(actor, work) {
   systemDialog.confirm = async options => (asked.push(options), true);
   await withUndo([actor], "Step", work);
   assert.equal(posted.length, 1, "the step leaves one Undo note");
-  return { note: { id: `note-${Math.random()}`, flags: posted[0].flags, async update() {} }, asked };
+  return { note: { id: `note-${Math.random()}`, author: game.user, flags: posted[0].flags, async update() {} }, asked };
 }
 
 test("undoing an action-die spend keeps the dice spent on rolls since (#634)", async () => {
@@ -440,7 +444,12 @@ test("undoing a first spend leaves a later spend on the same turn in place", asy
   game.messages = { get: () => null };
   let warned = 0;
   globalThis.ui = { notifications: { warn: () => (warned += 1), info: () => null } };
-  const note = { id: "note2", flags: { spycraft2: { undo: { label: "x", entries: [entry] } } }, async update() {} };
+  const note = {
+    id: "note2",
+    author: game.user,
+    flags: { spycraft2: { undo: { label: "x", entries: [entry] } } },
+    async update() {}
+  };
   await applyUndo(note);
   assert.equal(warned, 1);
   assert.ok(combatant.updates.every(change => !Object.keys(change).some(key => key.includes("actions"))));
@@ -473,7 +482,12 @@ test("undoing an action spend leaves a later Count change and fluid event in pla
   globalThis.fromUuid = async () => actor;
   game.messages = { get: () => null };
   globalThis.ui = { notifications: { warn: () => null, info: () => null } };
-  const note = { id: "note3", flags: { spycraft2: { undo: { label: "x", entries: [entry] } } }, async update() {} };
+  const note = {
+    id: "note3",
+    author: game.user,
+    flags: { spycraft2: { undo: { label: "x", entries: [entry] } } },
+    async update() {}
+  };
   await applyUndo(note);
   assert.deepEqual(combatant.updates, [{ "flags.spycraft2.==actions": { half: 2 } }]);
   game.combats = [];
@@ -513,6 +527,271 @@ test("a player's note restores only that player's characters and character paths
   delete globalThis.fromUuidSync;
 });
 
+/**
+ * A table for the trust tests: a player who owns one of two characters, a fight both are in, and chat cards by id.
+ * The GC's client runs Undo. Every combatant and card keeps the updates it was sent.
+ */
+function trustTable(t, cards = {}) {
+  const kept = {
+    combats: game.combats,
+    messages: game.messages,
+    fromUuid: globalThis.fromUuid,
+    fromUuidSync: globalThis.fromUuidSync,
+    ui: globalThis.ui
+  };
+  t.after(() => {
+    game.combats = kept.combats;
+    game.messages = kept.messages;
+    globalThis.fromUuid = kept.fromUuid;
+    globalThis.fromUuidSync = kept.fromUuidSync;
+    globalThis.ui = kept.ui;
+  });
+  const player = { id: "p", isGM: false },
+    gc = { id: "gm", isGM: true };
+  const owners = (...users) =>
+    function (user, level) {
+      return level === "OWNER" && (user.isGM || users.includes(user));
+    };
+  const character = (uuid, name, ...users) =>
+    Object.assign(makeActor({ vitality: { value: 20, max: 20 } }), {
+      uuid,
+      name,
+      testUserPermission: owners(...users)
+    });
+  const mine = character("Actor.mine", "Agent", player),
+    theirs = character("Actor.theirs", "Rival");
+  const actors = new Map([mine, theirs].map(actor => [actor.uuid, actor]));
+  const fighter = (id, actor) => ({
+    id,
+    actor,
+    parent: { id: "fight" },
+    defeated: false,
+    initiative: 10,
+    flags: {},
+    updates: [],
+    testUserPermission: actor.testUserPermission,
+    async update(change) {
+      this.updates.push(change);
+    }
+  });
+  const fighters = new Map([fighter("c-mine", mine), fighter("c-theirs", theirs)].map(row => [row.id, row]));
+  const fight = { id: "fight", combatants: Object.assign([...fighters.values()], { get: id => fighters.get(id) }) };
+  const messages = new Map(
+    Object.entries(cards).map(([id, { by, flags }]) => {
+      const author = by === "player" ? player : gc;
+      return [
+        id,
+        {
+          id,
+          author,
+          isAuthor: author === gc,
+          flags: { spycraft2: flags },
+          updates: [],
+          testUserPermission: owners(author),
+          async update(change) {
+            this.updates.push(change);
+          }
+        }
+      ];
+    })
+  );
+  game.combats = Object.assign([fight], { get: id => (id === "fight" ? fight : undefined) });
+  game.messages = messages;
+  globalThis.fromUuid = async uuid => actors.get(uuid) ?? null;
+  globalThis.fromUuidSync = uuid => actors.get(uuid) ?? null;
+  const warnings = [];
+  globalThis.ui = { notifications: { warn: text => warnings.push(text), info: () => null } };
+  const note = (author, undo) => ({
+    id: `note-${Math.random()}`,
+    author,
+    flags: { spycraft2: { undo } },
+    changes: [],
+    async update(change) {
+      this.changes.push(change);
+    }
+  });
+  const entry = (actor, more = {}) => ({
+    uuid: actor.uuid,
+    name: actor.name,
+    restore: [],
+    expect: [],
+    unset: [],
+    ...more
+  });
+  return { player, gc, mine, theirs, fighters, messages, warnings, note, entry };
+}
+
+test("a player's note cannot reach another character's combatant or a card about another character (#647)", async t => {
+  const { trustedRecord } = await import("../module/apps/undo.mjs");
+  const table = trustTable(t, {
+    treated: {
+      by: "gc",
+      flags: { actorUuid: "Actor.theirs", firstAid: { patientUuid: "Actor.theirs", name: "Rival" } }
+    },
+    save: { by: "gc", flags: { actorUuid: "Actor.theirs", pendingSave: { dc: 15 } } },
+    damage: {
+      by: "gc",
+      flags: { actorUuid: "Actor.theirs", damageAppliedBy: { entry0001: { targetUuid: "Actor.theirs" } } }
+    }
+  });
+  const undo = {
+    label: "x",
+    entries: [
+      table.entry(table.mine, {
+        combatants: [{ combat: "fight", id: "c-theirs", defeated: true, initiative: 99, fluid: { modifiers: [] } }]
+      })
+    ],
+    cardMarks: [{ messageId: "treated", key: "firstAid", flavor: "Changed heading" }],
+    closeSaves: ["save"],
+    damageCard: { messageId: "damage", targetUuid: "Actor.theirs", entryId: "entry0001" }
+  };
+  const kept = trustedRecord(undo, table.player);
+  assert.deepEqual(kept.entries[0].combatants, []);
+  assert.deepEqual([kept.cardMarks, kept.closeSaves, kept.damageCard], [[], [], null]);
+  // The GC presses Undo on the player's note: the player's own character is still named, and nothing else is written.
+  assert.deepEqual(await applyUndo(table.note(table.player, undo)), ["Agent"]);
+  assert.deepEqual(table.fighters.get("c-theirs").updates, []);
+  for (const id of ["treated", "save", "damage"]) assert.deepEqual(table.messages.get(id).updates, [], id);
+});
+
+test("a player's note keeps the player's own combatant and the cards that are the player's to change (#647)", async t => {
+  const { trustedRecord } = await import("../module/apps/undo.mjs");
+  const table = trustTable(t, {
+    own: { by: "player", flags: { actorUuid: "Actor.mine", criticalDeclined: { cost: 1 } } },
+    // A card the GC wrote about the player's character.
+    treated: { by: "gc", flags: { actorUuid: "Actor.mine", firstAid: { patientUuid: "Actor.mine", name: "Agent" } } },
+    save: { by: "gc", flags: { actorUuid: "Actor.mine", pendingSave: { dc: 15 } } },
+    damage: {
+      by: "gc",
+      flags: {
+        actorUuid: "Actor.theirs",
+        damageAppliedBy: { entry0001: { targetUuid: "Actor.mine" }, entry0002: { targetUuid: "Actor.theirs" } }
+      }
+    }
+  });
+  const row = { combat: "fight", id: "c-mine", defeated: true, left: { defeated: false } };
+  const undo = {
+    label: "x",
+    entries: [table.entry(table.mine, { combatants: [row] })],
+    cardMarks: [
+      { messageId: "own", key: "criticalDeclined", flavor: "Earlier heading", whileOpen: true, left: { cost: 1 } },
+      { messageId: "treated", key: "firstAid", flavor: "Changed heading" },
+      // Not a mark a step sets and Undo clears, and a path into another record.
+      { messageId: "treated", key: "actorUuid" },
+      { messageId: "save", key: "pendingSave.rolled" }
+    ],
+    closeSaves: ["save"],
+    damageCard: { messageId: "damage", targetUuid: "Actor.mine", entryId: "entry0001" }
+  };
+  const kept = trustedRecord(undo, table.player);
+  assert.deepEqual(kept.entries[0].combatants, [row]);
+  assert.deepEqual(kept.cardMarks, [
+    // The player may set the heading of a card the player wrote; on the GC's card only the mark comes off.
+    { messageId: "own", key: "criticalDeclined", left: { cost: 1 }, whileOpen: true, flavor: "Earlier heading" },
+    { messageId: "treated", key: "firstAid" }
+  ]);
+  assert.deepEqual(kept.closeSaves, ["save"]);
+  assert.deepEqual(kept.damageCard, { messageId: "damage", targetUuid: "Actor.mine", entryId: "entry0001" });
+  // A mark on that card for another target is not this note's to take off: the note is read as one without a mark.
+  assert.deepEqual(
+    trustedRecord({ ...undo, damageCard: { ...undo.damageCard, entryId: "entry0002" } }, table.player).damageCard,
+    {
+      messageId: "damage",
+      targetUuid: "Actor.mine"
+    }
+  );
+  assert.deepEqual(await applyUndo(table.note(table.player, undo)), ["Agent"]);
+  assert.deepEqual(table.fighters.get("c-mine").updates, [{ defeated: true }]);
+  assert.deepEqual(table.messages.get("own").updates, [
+    { "flags.spycraft2.-=criticalDeclined": null, flavor: "Earlier heading" }
+  ]);
+  assert.deepEqual(table.messages.get("treated").updates, [{ "flags.spycraft2.-=firstAid": null }]);
+  assert.deepEqual(table.messages.get("save").updates, [{ "flags.spycraft2.pendingSave.rolled": true }]);
+  assert.deepEqual(table.messages.get("damage").updates, [{ "flags.spycraft2.damageAppliedBy.-=entry0001": null }]);
+});
+
+test("a note whose author no longer exists is not trusted and stays as it is (#647)", async t => {
+  const { trustedRecord } = await import("../module/apps/undo.mjs");
+  const table = trustTable(t, {
+    treated: {
+      by: "gc",
+      flags: { actorUuid: "Actor.theirs", firstAid: { patientUuid: "Actor.theirs", name: "Rival" } }
+    }
+  });
+  const undo = {
+    label: "x",
+    gcDice: 2,
+    entries: [
+      table.entry(table.theirs, {
+        restore: [["system.vitality.value", 1]],
+        combatants: [{ combat: "fight", id: "c-theirs", defeated: true }]
+      })
+    ],
+    cardMarks: [{ messageId: "treated", key: "firstAid" }]
+  };
+  for (const author of [null, undefined])
+    assert.deepEqual(trustedRecord(undo, author), { label: "x", done: undefined, entries: [] });
+  const note = table.note(null, undo);
+  assert.equal(await applyUndo(note), false);
+  assert.match(table.warnings.join(" "), /no longer exists/);
+  assert.deepEqual(note.changes, [], "the note is not marked done");
+  assert.equal(table.theirs.system.vitality.value, 20);
+  assert.deepEqual(table.fighters.get("c-theirs").updates, []);
+  assert.deepEqual(table.messages.get("treated").updates, []);
+});
+
+test("after Undo of a player's own damage application the same card applies again (#633)", async t => {
+  const { beginDamageApplication, finishDamageApplication, damageApplicationUndo, damageApplications } =
+    await import("../module/documents/actor/damage-applications.mjs");
+  const keptUtils = foundry.utils;
+  foundry.utils = { ...keptUtils, randomID: () => `attempt${Math.random().toString(36).slice(2, 10)}` };
+  t.after(() => (foundry.utils = keptUtils));
+  const table = trustTable(t);
+  const actor = table.mine,
+    check = { actorUuid: "Actor.theirs", effectiveTotal: 9, sourceAttack: { claimId: "hit1", hitIndex: 1 } },
+    input = { targetUuid: actor.uuid, damage: 9, kind: "lethal" };
+  const apply = async () => {
+    const before = snapshot(actor);
+    const lease = await beginDamageApplication(actor, check, "card1", input);
+    actor.system.vitality.value -= 9;
+    const entry = undoEntry(actor, before, snapshot(actor));
+    await finishDamageApplication(lease, true, { undoEntry: entry });
+    // The note as the player who owns the target leaves it.
+    return table.note(table.player, {
+      label: "9 lethal",
+      entries: [entry],
+      damageApplicationUndo: damageApplicationUndo(lease)
+    });
+  };
+  const note = await apply();
+  const [key] = Object.keys(damageApplications(actor));
+  assert.equal(damageApplications(actor)[key].state, "complete");
+  await assert.rejects(beginDamageApplication(actor, check, "card1", input), /already reached/);
+  assert.deepEqual(await applyUndo(note), ["Agent"]);
+  assert.equal(actor.system.vitality.value, 20);
+  assert.equal(damageApplications(actor)[key].state, "undone", "the application row follows the Undo");
+  await apply();
+  assert.equal(actor.system.vitality.value, 11);
+  assert.equal(damageApplications(actor)[key].state, "complete");
+
+  // The receipt is kept only for a character the note restores and its author owns.
+  const { trustedRecord } = await import("../module/apps/undo.mjs");
+  const receipt = { actorUuid: "Actor.theirs", key, attempt: "a" };
+  const foreign = {
+    label: "x",
+    entries: [table.entry(table.mine), table.entry(table.theirs)],
+    damageApplicationUndo: receipt
+  };
+  assert.equal(trustedRecord(foreign, table.player).damageApplicationUndo, undefined);
+  assert.equal(
+    trustedRecord(
+      { ...foreign, entries: [], damageApplicationUndo: { ...receipt, actorUuid: "Actor.mine" } },
+      table.player
+    ).damageApplicationUndo,
+    undefined
+  );
+});
+
 test("nested NPC saves follow their outer Undo, including effects completed before a later failure", async t => {
   const { withUndo } = await import("../module/apps/undo.mjs");
   const original = { messages: game.messages, ChatMessage: globalThis.ChatMessage, fromUuid: globalThis.fromUuid };
@@ -540,6 +819,7 @@ test("nested NPC saves follow their outer Undo, including effects completed befo
       async create(data) {
         const note = {
           id: "nested-undo",
+          author: game.user,
           ...data,
           async update() {
             this.flags.spycraft2.undo.done = true;

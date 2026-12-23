@@ -180,6 +180,7 @@ test("an older Next scene note is not used up while a character is busy, and can
     };
     const message = {
       id: "note1",
+      author: game.user,
       flags,
       async update(change) {
         for (const [path, value] of Object.entries(change)) {
