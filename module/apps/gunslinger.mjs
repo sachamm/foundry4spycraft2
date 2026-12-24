@@ -3,7 +3,8 @@
  *
  * The player names a character they can see, by token name. The target's numbers are read on the GC's client, never
  * the player's: the request goes to the GC (askGC), who sees the three details and ticks any the target pays to keep
- * hidden. Only the rest comes back, and is whispered to the player and the GC. With no GC connected nothing is read.
+ * hidden. The GC's client spends the use and whispers the rest to the player and the GC. With no GC connected nothing
+ * is read.
  */
 import {
   GUNSLINGER_DETAILS,
@@ -63,49 +64,40 @@ export async function useGunslingersEye(actor, options = {}) {
     mission = missionKey(actor),
     history = historyOf(actor);
   gunslingerAllowed(target, { history, mission });
-  // A use must be left before the GC is asked to look; it is spent only once the GC has answered.
-  const use = (actor.limitedUseStatus ?? []).find(s => s.id === "gunslingersEye");
-  if (!(use?.remaining > 0)) throw new Refusal(loc`Gunslinger’s Eye has no uses left this session.`);
-  let shown;
+  // Said at once when no use is left; the GC's client checks again before anything is read.
+  if (!usesLeft(actor)) throw new Refusal(loc`Gunslinger’s Eye has no uses left this session.`);
+  let done;
   try {
-    shown = await askGC("gunslingersEye", { actorUuid: actor.uuid, targetUuid: target.uuid, targetName: target.name });
+    done = await askGC("gunslingersEye", { actorUuid: actor.uuid, targetUuid: target.uuid });
   } catch (error) {
     // A request refused or lost on the way is told to the player as a notice; a fault in this code is not.
     if (error instanceof Refusal || error instanceof TypeError) throw error;
     throw new Refusal(error.message, { cause: error });
   }
-  // The GC closed the review: nothing is shown and the use is kept.
-  if (!shown) return null;
-  return actor.useLimitedAbility(
-    "gunslingersEye",
-    async () => {
-      await actor.update({
-        [`flags.spycraft2.gunslingersEye.${mission}`]: [...(history[mission] ?? []), target.uuid]
-      });
-      return ChatMessage.create({
-        speaker: ChatMessage.getSpeaker({ actor }),
-        whisper: [...new Set([game.user.id, ...(ChatMessage.getWhisperRecipients?.("GM") ?? []).map(u => u.id)])],
-        content: esc(gunslingerNote(target, shown))
-      });
-    },
-    { workflow: "gunslingersEye" }
-  );
+  // The GC whispered what it let through, or closed the review and nothing was shown or spent.
+  return done || null;
 }
 
+const usesLeft = actor => (actor.limitedUseStatus ?? []).find(s => s.id === "gunslingersEye")?.remaining > 0;
+
 /**
- * The GC's side: read the target, show the GC its three details, and send back the ones the GC does not keep hidden.
- * Returns null when the GC closes the review.
+ * The GC's side, on the GC's client: check the request, read the target, show the GC its three details, then spend
+ * the use, note the target for this mission and whisper the details the GC did not keep hidden to the player and
+ * the GC. Everything that limits the ability is checked here, not trusted from the player's client. Returns true
+ * once whispered, or null when the GC closes the review (nothing is shown or spent).
  */
-async function reviewForGC({ actorUuid, targetUuid, targetName } = {}, user) {
+export async function sizeUpForGC({ actorUuid, targetUuid } = {}, user) {
   const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null,
     target = typeof targetUuid === "string" ? await fromUuid(targetUuid) : null;
   if (!actor || !actor.testUserPermission?.(user, "OWNER"))
     throw new Refusal(loc`That player does not own the character using Gunslinger’s Eye.`);
   if (!actor.system?.activeFeatNames?.includes("Gunslinger's Eye"))
     throw new Refusal(loc`Gunslinger’s Eye has not been earned.`);
-  if (target?.documentName !== "Actor" || !["agent", "npc"].includes(target.type))
+  if (target?.documentName !== "Actor" || !["agent", "npc"].includes(target.type) || target.uuid === actor.uuid)
     throw new Refusal(loc`That character is no longer there to size up.`);
-  const name = typeof targetName === "string" && targetName.trim() ? targetName.trim().slice(0, 200) : target.name,
+  if (!usesLeft(actor)) throw new Refusal(loc`Gunslinger’s Eye has no uses left this session.`);
+  // The name the GC knows the target by, never one the request supplies.
+  const name = characterName(target) || target.name,
     reading = gunslingerReading(
       { uuid: target.uuid, name, system: target.system },
       { history: historyOf(actor), mission: missionKey(actor) }
@@ -124,10 +116,30 @@ async function reviewForGC({ actorUuid, targetUuid, targetName } = {}, user) {
     }))
   });
   if (!answer) return null;
-  return gunslingerShown(
+  const shown = gunslingerShown(
     reading,
     GUNSLINGER_DETAILS.filter(key => answer[hideField(key)] === true)
   );
+  const used = await actor.useLimitedAbility(
+    "gunslingersEye",
+    async () => {
+      // Read again inside the use: another request may have sized someone up while this review was open.
+      const mission = missionKey(actor),
+        history = historyOf(actor);
+      gunslingerAllowed({ uuid: target.uuid, name }, { history, mission });
+      await actor.update({
+        [`flags.spycraft2.gunslingersEye.${mission}`]: [...new Set([...(history[mission] ?? []), target.uuid])]
+      });
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        whisper: [...new Set([user.id, ...(ChatMessage.getWhisperRecipients?.("GM") ?? []).map(u => u.id)])],
+        content: esc(gunslingerNote({ name }, shown))
+      });
+      return true;
+    },
+    { workflow: "gunslingersEye" }
+  );
+  return used ? true : null;
 }
 
 registerRelay("gunslingersEye", {
@@ -137,10 +149,11 @@ registerRelay("gunslingersEye", {
   },
   resultLabel: value =>
     value ? loc`Gunslinger’s Eye details whispered.` : loc`Gunslinger’s Eye review closed; nothing was shown.`,
-  async describe({ actorUuid, targetName } = {}, user) {
+  async describe({ actorUuid, targetUuid } = {}, user) {
     const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null,
+      target = typeof targetUuid === "string" ? await fromUuid(targetUuid) : null,
       esc = foundry.utils.escapeHTML;
-    return loc`${esc(user.name)} asks to use Gunslinger’s Eye: ${esc(characterName(actor) || loc`their character`)} sizes up ${esc(String(targetName ?? "").slice(0, 200) || loc`a character`)}.`;
+    return loc`${esc(user.name)} asks to use Gunslinger’s Eye: ${esc(characterName(actor) || loc`their character`)} sizes up ${esc((target && characterName(target)) || loc`a character`)}.`;
   },
-  run: reviewForGC
+  run: sizeUpForGC
 });

@@ -435,9 +435,10 @@ test("Snake Strike and Dueling Basics list opponents in sight by token name, she
 /**
  * Gunslinger's Eye as the hero's player (or the GC) uses it. The guard's numbers are on a sheet this player cannot
  * open; every read of them is counted, so a test can say whose client read them. `answers` are given back to the
- * dialogs in turn: the picker first, then (for the GC) the review.
+ * dialogs in turn: the picker first, then (for the GC) the review. `run` replaces the player's own action, to call
+ * the GC's side directly as a player's request reaches it.
  */
-async function sizeUp(c, all, { gm = false, gc = undefined, answers = [], uses = 1 } = {}) {
+async function sizeUp(c, all, { gm = false, gc = undefined, answers = [], uses = 1, run = null, history = {} } = {}) {
   view(all, { gm, combat: fight(all) });
   const posted = [],
     asked = [],
@@ -445,9 +446,19 @@ async function sizeUp(c, all, { gm = false, gc = undefined, answers = [], uses =
     spent = [],
     updates = [],
     reads = [],
-    saved = [foundry.applications.api.DialogV2.input, globalThis.ChatMessage, foundry.utils.randomID];
+    saved = [
+      foundry.applications.api.DialogV2.input,
+      globalThis.ChatMessage,
+      foundry.utils.randomID,
+      globalThis.fromUuid
+    ];
   foundry.utils.randomID = () => "rid";
-  for (const p of all) p.actor.documentName = "Actor";
+  for (const p of all) {
+    p.actor.documentName = "Actor";
+    // A sheet this player may read is still not theirs: only the hero is.
+    const readable = p.actor.testUserPermission;
+    if (p !== c.hero) p.actor.testUserPermission = (user, level) => level !== "OWNER" && readable(user, level);
+  }
   globalThis.fromUuid = async uuid => all.find(p => p.actor.uuid === uuid)?.actor ?? null;
   const guard = c.guard.actor,
     numbers = {
@@ -468,7 +479,8 @@ async function sizeUp(c, all, { gm = false, gc = undefined, answers = [], uses =
   });
   foundry.applications.api.DialogV2.input = async options => {
     markups.push(options.content);
-    return answers.shift() ?? null;
+    const next = answers.shift() ?? null;
+    return typeof next === "function" ? next() : next;
   };
   globalThis.ChatMessage = {
     create: data => (posted.push(data), data),
@@ -483,63 +495,54 @@ async function sizeUp(c, all, { gm = false, gc = undefined, answers = [], uses =
     activeGM:
       gc === null
         ? null
-        : {
-            id: "gc",
-            query: async (name, payload) => (asked.push({ name, payload }), gc ?? { value: null })
-          }
+        : { id: "gc", query: async (name, payload) => (asked.push({ name, payload }), gc ?? { value: null }) }
   };
   const hero = c.hero.actor;
   hero.system = { activeFeatNames: ["Gunslinger's Eye"] };
-  hero.flags = {};
+  hero.flags = { spycraft2: { gunslingersEye: history } };
   hero.usagePeriods = { mission: "m1" };
   hero.limitedUseStatus = [{ id: "gunslingersEye", remaining: uses }];
   hero.useLimitedAbility = async (id, perform) => (spent.push(id), perform());
   hero.update = async data => (updates.push(data), hero);
-  hero.testUserPermission = () => true;
+  hero.testUserPermission = (user, level) => level === "OWNER" && ["p1", "gc"].includes(user?.id);
   const { useGunslingersEye } = await import("../module/apps/gunslinger.mjs");
+  const result = { posted, asked, markups, spent, updates, reads, refusal: null, value: undefined };
   try {
-    await useGunslingersEye(hero, {});
-    return { posted, asked, markups, spent, updates, reads, refusal: null };
+    result.value = await (run ? run(hero) : useGunslingersEye(hero, {}));
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    return { posted, asked, markups, spent, updates, reads, refusal: error.message };
+    result.refusal = error.message;
   } finally {
-    [foundry.applications.api.DialogV2.input, globalThis.ChatMessage, foundry.utils.randomID] = saved;
+    [foundry.applications.api.DialogV2.input, globalThis.ChatMessage, foundry.utils.randomID, globalThis.fromUuid] =
+      saved;
     delete guard.system;
     delete game.users;
   }
+  return result;
 }
 
-test("Gunslinger's Eye: a player names an NPC in view and the GC's client reads it; the player sees only what the GC lets through", async () => {
+test("Gunslinger's Eye: a player names an NPC in view, and the request goes to the GC without the player's client reading it", async () => {
   const c = cast(),
     all = Object.values(c);
   // This player cannot open the guard's sheet, as with any NPC the GC has not shared.
   assert.equal(c.guard.actor.testUserPermission(), false);
-  const out = await sizeUp(c, all, {
-    answers: [{ targetUuid: "Actor.guard" }],
-    gc: { value: { rangedAttack: null, initiative: 5, rangedFeats: 1, hidden: ["rangedAttack"] } }
-  });
+  const out = await sizeUp(c, all, { answers: [{ targetUuid: "Actor.guard" }], gc: { value: true } });
   assert.equal(out.refusal, null, out.refusal);
   assert.match(out.markups[0], /<option value="Actor\.guard">Guard<\/option>/, "by token name, without the sheet");
   assert.doesNotMatch(out.markups[0], /Sniper|Lurker|Ally|Hero/);
   assert.match(out.markups[0], /Only characters you can see on the map are listed\./);
-  // The request goes to the GC through the usual request path; the player's client never reads the NPC.
+  assert.match(out.markups[0], /The GC sees the details first/);
+  // The request goes to the GC through the usual request path, naming only who sizes up whom.
   assert.equal(out.asked.length, 1);
   assert.equal(out.asked[0].name, "spycraft2.relay");
   assert.deepEqual(
     { action: out.asked[0].payload.action, ...out.asked[0].payload.data },
-    { action: "gunslingersEye", actorUuid: "Actor.hero", targetUuid: "Actor.guard", targetName: "Guard" }
+    { action: "gunslingersEye", actorUuid: "Actor.hero", targetUuid: "Actor.guard" }
   );
   assert.deepEqual(out.reads, [], "the player's client never reads the NPC's numbers");
-  // What the GC sent, and nothing more, is whispered to the player and the GC.
-  const note = out.posted.at(-1);
-  assert.deepEqual(note.whisper, ["p1", "gc"]);
-  assert.match(note.content, /Gunslinger's Eye on Guard/);
-  assert.match(note.content, /ranged attack bonus hidden/);
-  assert.match(note.content, /Initiative bonus 5/);
-  assert.doesNotMatch(note.content, /\b7\b/);
-  assert.deepEqual(out.spent, ["gunslingersEye"]);
-  assert.deepEqual(out.updates, [{ "flags.spycraft2.gunslingersEye.m1": ["Actor.guard"] }]);
+  // The GC's client whispers and spends; the player's client does neither.
+  assert.deepEqual([out.posted, out.spent, out.updates], [[], [], []]);
+  assert.equal(out.value, true);
 });
 
 test("Gunslinger's Eye with no GC connected says so, and nothing is read, shown or spent", async () => {
@@ -549,17 +552,17 @@ test("Gunslinger's Eye with no GC connected says so, and nothing is read, shown 
   assert.deepEqual([out.posted, out.spent, out.updates, out.reads], [[], [], [], []]);
 });
 
-test("Gunslinger's Eye: a GC who declines, or a target out of sight, shows the player nothing", async () => {
+test("Gunslinger's Eye: a GC who declines, a target out of sight or no use left shows the player nothing", async () => {
   const c = cast(),
     declined = await sizeUp(c, Object.values(c), {
       answers: [{ targetUuid: "Actor.guard" }],
       gc: { error: "The GC declined the request." }
     });
   assert.match(declined.refusal ?? "", /declined/);
-  assert.deepEqual([declined.posted, declined.spent, declined.updates], [[], [], []]);
+  assert.deepEqual([declined.posted, declined.spent, declined.updates, declined.reads], [[], [], [], []]);
 
   const c2 = cast(),
-    unseen = await sizeUp(c2, Object.values(c2), { answers: [{ targetUuid: "Actor.sniper" }], gc: { value: {} } });
+    unseen = await sizeUp(c2, Object.values(c2), { answers: [{ targetUuid: "Actor.sniper" }], gc: { value: true } });
   assert.match(unseen.refusal ?? "", /Choose a character/);
   assert.deepEqual([unseen.asked, unseen.posted, unseen.spent], [[], [], []]);
 
@@ -578,20 +581,98 @@ test("Gunslinger's Eye on the GC's client: the GC sees the numbers, keeps the pa
   });
   assert.equal(out.refusal, null, out.refusal);
   for (const name of ["Guard", "Sniper", "Lurker", "Ally"]) assert.match(out.markups[0], new RegExp(`>${name}<`));
+  assert.doesNotMatch(out.markups[0], /The GC sees the details first/, "no such note for the GC");
   // The review shows the GC the three numbers, each with its own choice to keep it hidden.
   const review = out.markups[1];
-  assert.match(review, /Guard/);
+  assert.match(review, /Hero sizes up Guard/);
   for (const field of ["hideRangedAttack", "hideInitiative", "hideRangedFeats"])
     assert.match(review, new RegExp(`name="${field}"`));
-  assert.match(review, /\+7/);
+  assert.match(review, /Ranged attack bonus \(\+7\)/);
   assert.ok(out.reads.length > 0 && out.reads.every(who => who === "gc"));
   const note = out.posted.at(-1);
-  assert.match(note.content, /ranged attack bonus hidden, Initiative bonus 5, 1 Ranged Combat feats/);
+  assert.deepEqual(note.whisper, ["gc"]);
+  assert.match(
+    note.content,
+    /Gunslinger's Eye on Guard: ranged attack bonus hidden, Initiative bonus 5, 1 Ranged Combat feats/
+  );
   assert.match(note.content, /1 action die/);
   assert.deepEqual(out.spent, ["gunslingersEye"]);
+  assert.deepEqual(out.updates, [{ "flags.spycraft2.gunslingersEye.m1": ["Actor.guard"] }]);
 
   // The GC closes the review: nothing is whispered and the use is not spent.
   const c2 = cast(),
     closed = await sizeUp(c2, Object.values(c2), { gm: true, answers: [{ targetUuid: "Actor.guard" }, null] });
   assert.deepEqual([closed.posted, closed.spent, closed.updates], [[], [], []]);
+  assert.equal(closed.value, null);
+});
+
+test("Gunslinger's Eye: the GC's client checks a player's request itself, and whispers to that player", async () => {
+  const { sizeUpForGC } = await import("../module/apps/gunslinger.mjs");
+  const pat = { id: "p1", name: "Pat", isGM: false },
+    ask =
+      (data = {}) =>
+      hero =>
+        sizeUpForGC({ actorUuid: hero.uuid, targetUuid: "Actor.guard", ...data }, pat);
+
+  // As a request from Pat reaches it: whispered to Pat and the GC, by the name the GC knows the target by.
+  const c = cast(),
+    out = await sizeUp(c, Object.values(c), {
+      gm: true,
+      run: ask({ targetName: "Someone else" }),
+      answers: [{ hideRangedAttack: false, hideInitiative: false, hideRangedFeats: false }]
+    });
+  assert.equal(out.refusal, null, out.refusal);
+  assert.match(out.markups[0], /Hero sizes up Guard/);
+  assert.doesNotMatch(out.markups[0], /Someone else/, "a name in the request is never shown to the GC");
+  const note = out.posted.at(-1);
+  assert.deepEqual(note.whisper, ["p1", "gc"]);
+  assert.match(
+    note.content,
+    /^Gunslinger's Eye on Guard: ranged attack bonus 7, Initiative bonus 5, 1 Ranged Combat feats \(p\.182\)\.$/
+  );
+  assert.deepEqual(out.spent, ["gunslingersEye"]);
+
+  // Refused before anything is read: not the player's character, no use left, already sized up this mission.
+  const refusals = [
+    [{ actorUuid: "Actor.ally" }, {}, /does not own/],
+    [{}, { uses: 0 }, /no uses left/],
+    [{}, { history: { m1: ["Actor.guard"] } }, /already sized up/],
+    [{ targetUuid: "Actor.hero" }, {}, /no longer there/]
+  ];
+  for (const [data, options, reason] of refusals) {
+    const c2 = cast(),
+      refused = await sizeUp(c2, Object.values(c2), { gm: true, run: ask(data), ...options });
+    assert.match(refused.refusal ?? "", reason);
+    assert.deepEqual([refused.posted, refused.spent, refused.updates, refused.markups], [[], [], [], []]);
+  }
+
+  // Another target sized up while the review was open is kept: the history is read again before it is written.
+  const c3 = cast(),
+    later = await sizeUp(c3, Object.values(c3), {
+      gm: true,
+      run: ask(),
+      answers: [
+        () => {
+          c3.hero.actor.flags = { spycraft2: { gunslingersEye: { m1: ["Actor.sniper"] } } };
+          return { hideRangedAttack: false, hideInitiative: false, hideRangedFeats: false };
+        }
+      ]
+    });
+  assert.equal(later.refusal, null, later.refusal);
+  assert.deepEqual(later.updates, [{ "flags.spycraft2.gunslingersEye.m1": ["Actor.sniper", "Actor.guard"] }]);
+
+  // The same target sized up while the review was open: refused, nothing whispered.
+  const c4 = cast(),
+    twice = await sizeUp(c4, Object.values(c4), {
+      gm: true,
+      run: ask(),
+      answers: [
+        () => {
+          c4.hero.actor.flags = { spycraft2: { gunslingersEye: { m1: ["Actor.guard"] } } };
+          return { hideRangedAttack: false, hideInitiative: false, hideRangedFeats: false };
+        }
+      ]
+    });
+  assert.match(twice.refusal ?? "", /already sized up/);
+  assert.deepEqual([twice.posted, twice.updates], [[], []]);
 });
