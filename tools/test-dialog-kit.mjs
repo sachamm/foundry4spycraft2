@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { esc, markup, markupFragment, raw } from "../module/html.mjs";
 import { fieldMarkup, fieldsMarkup, optionsMarkup } from "../module/dialog-fields.mjs";
-import { isLeadGM, primaryWriterFor } from "../module/writers.mjs";
+import { byUserId, isLeadGM, primaryWriterFor } from "../module/writers.mjs";
 import * as kit from "../module/apps/dialog-kit.mjs";
 
 test("esc matches the old local helper: Foundry's escapeHTML on a string, nothing for null", () => {
@@ -105,6 +105,19 @@ test("one writer per character: the active GC, else the connected owner whose id
   assert.equal(primaryWriterFor(actor, { users: Object.assign([...users], { activeGM: gm }) }), gm);
   assert.equal(primaryWriterFor(actor, { users: [] }), null);
   assert.equal(primaryWriterFor(actor, {}), null);
+});
+
+test("with no GC connected, the writer is chosen by code unit, the same on every client whatever its language", () => {
+  // Collation puts "aaa" before "BBB"; by code unit "B" (66) comes before "a" (97). Foundry ids mix both cases.
+  const owner = id => ({ id, active: true });
+  const actor = { testUserPermission: () => true };
+  assert.equal(primaryWriterFor(actor, { users: [owner("aaa"), owner("BBB")] }).id, "BBB");
+  assert.equal(primaryWriterFor(actor, { users: [owner("BBB"), owner("aaa")] }).id, "BBB");
+  assert.equal(primaryWriterFor(actor, { users: [owner("b9"), owner("bA"), owner("ba")] }).id, "b9");
+  assert.deepEqual(
+    [owner("z"), owner("Z"), owner("0"), owner("a")].sort(byUserId).map(user => user.id),
+    ["0", "Z", "a", "z"]
+  );
 });
 
 test("only the active GC's own client leads", () => {

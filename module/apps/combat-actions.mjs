@@ -46,7 +46,7 @@ import { withUndo } from "./undo.mjs";
 import { actorToken, measureAttack, measureInto, targetedToken } from "./map.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { resolveHazardSave } from "./hazards.mjs";
-import { isLeadGM } from "../writers.mjs";
+import { byUserId, isLeadGM } from "../writers.mjs";
 import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { triggerClaimUsed } from "../rules/triggered-attacks.mjs";
 import { spendGCDice } from "../services/gc-dice.mjs";
@@ -393,7 +393,7 @@ export function coverFireSaveOf(message) {
 const coverFirePlayer = target =>
   [...(game.users ?? [])]
     .filter(user => user.active && !user.isGM && target?.testUserPermission?.(user, "OWNER"))
-    .sort((a, b) => a.id.localeCompare(b.id))[0];
+    .sort(byUserId)[0];
 const coverFireRolls = new Map();
 export async function rollCoverFireSave(message) {
   const fire = message?.flags?.spycraft2?.coverFire,

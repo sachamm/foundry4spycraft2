@@ -7,17 +7,19 @@ export const isLeadGM = (game = globalThis.game) =>
   game?.user?.isGM === true && game.users?.activeGM?.id === game.user.id;
 
 /**
+ * Orders user ids by code unit, so every client agrees whatever its language: localeCompare follows each browser's
+ * collation and could put the same two ids in a different order on two players' clients.
+ */
+export const byUserId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
  * The one connected user who writes for a character: the active GC, or with no GC connected the connected owner
- * whose id sorts first. null when nobody connected may write it.
+ * whose id sorts first (byUserId). null when nobody connected may write it.
  */
 export function primaryWriterFor(actor, game = globalThis.game) {
   if (game?.users?.activeGM) return game.users.activeGM;
   const users = typeof game?.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
-  return (
-    users
-      .filter(user => user.active && actor?.testUserPermission?.(user, "OWNER"))
-      .sort((a, b) => a.id.localeCompare(b.id))[0] ?? null
-  );
+  return users.filter(user => user.active && actor?.testUserPermission?.(user, "OWNER")).sort(byUserId)[0] ?? null;
 }
 
 /**

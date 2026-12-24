@@ -204,6 +204,41 @@ test("Cover Fire leaves an online player's Will save to that player and reuses i
   }
 });
 
+test("with two online owners, the same player rolls the Cover Fire save whatever each client's language", async () => {
+  reset();
+  const { rollCoverFireSave } = await import("../module/apps/combat-actions.mjs");
+  const shooter = character("CoverShooterTwo", {}, { type: "npc" }),
+    target = character("CoverTargetTwo", {});
+  const before = { user: game.user, users: game.users, messages: game.messages };
+  // Collation puts "aaa" first; by code unit "BBB" does, and every client must agree on one of them.
+  const lower = { id: "aaa", name: "Lower", active: true, isGM: false },
+    upper = { id: "BBB", name: "Upper", active: true, isGM: false };
+  target.testUserPermission = user => [lower.id, upper.id].includes(user.id);
+  target.isOwner = true;
+  const source = card("coverRequest", {
+    actorUuid: shooter.uuid,
+    checkKind: "coverFire",
+    coverFire: { targetUuid: target.uuid, targetName: target.name, dc: 18, weaponUuid: "Item.rifle" }
+  });
+  game.users = [lower, upper];
+  game.messages = [source];
+  let rolls = 0;
+  target.rollSave = async () => (rolls++, null);
+  try {
+    game.user = lower;
+    assert.ok(!(await rollCoverFireSave(source)));
+    assert.match(warnings.at(-1), /Upper is already responsible/);
+    assert.equal(rolls, 0);
+    game.user = upper;
+    await rollCoverFireSave(source);
+    assert.equal(rolls, 1);
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    game.messages = before.messages;
+  }
+});
+
 test("a failed Cover Fire save applies a timed attack and skill penalty once, without penalizing saves or damage", async () => {
   reset();
   const { actorConditionContext } = await import("../module/rules/condition-context.mjs");
