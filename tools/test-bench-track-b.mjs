@@ -54,6 +54,7 @@ import {
   splitPollingFrames,
   waitForSettle
 } from "./bench-browser/socket-inspector.mjs";
+import { B1_SCENARIOS } from "./bench-browser/suites/b1.mjs";
 import { assertSeededTargetWorld, B2_CASE_IDS } from "./bench-browser/suites/b2.mjs";
 import { GPU_CASE_IDS } from "./bench-browser/suites/gpu.mjs";
 
@@ -185,6 +186,45 @@ test("diffCdpMetrics computes non-negative deltas", () => {
     nodes: 250,
     jsHeapUsedBytes: 2048
   });
+});
+
+test("a B1 checksum keeps a surface's outcome and ignores how many controls its markup has (#708)", () => {
+  const checksum = id => B1_SCENARIOS.find(scenario => scenario.id === id).checksum;
+  // Each case: a result as the scenario returns it, the markup counts that may change, and a fact that may not.
+  const cases = [
+    [
+      "b1/agent-sheet-l20",
+      { parts: ["rail", "play"], activeTab: "play", visibleTabs: ["play"], controls: 412 },
+      ["controls"],
+      { activeTab: "gear" }
+    ],
+    ["b1/roll-dialogs-space", { dialogs: 2, fields: 9, cleared: true }, ["fields"], { cleared: false }],
+    ["b1/chat-log-200", { cards: 200, controls: 340, breakdowns: 120 }, ["controls", "breakdowns"], { cards: 199 }],
+    ["b1/ui-tooltips", { enhanced: 96, iconButtons: 31 }, ["enhanced", "iconButtons"], null],
+    [
+      "b1/npc-and-gc-console",
+      { panels: 2, combatants: 12, activeView: "play", switchedViews: [] },
+      [],
+      { combatants: 11 }
+    ],
+    ["b1/chat-search", { matches: 3, status: "3 results" }, [], { matches: 2 }],
+    ["b1/browser", { rows: 40, hasPreview: true }, [], { hasPreview: false }]
+  ];
+  for (const [id, result, markupCounts, changedFact] of cases) {
+    const sum = checksum(id),
+      before = sum(result);
+    for (const key of markupCounts) {
+      assert.equal(sum({ ...result, [key]: result[key] + 1 }), before, `${id}: one more ${key}`);
+      assert.equal(sum({ ...result, [key]: 1 }), before, `${id}: fewer ${key}`);
+      assert.notEqual(sum({ ...result, [key]: 0 }), before, `${id}: no ${key} at all`);
+    }
+    if (changedFact) assert.notEqual(sum({ ...result, ...changedFact }), before, `${id}: ${Object.keys(changedFact)}`);
+  }
+  // Counts that come from the fixture stay exact.
+  assert.notEqual(
+    checksum("b1/browser")({ rows: 41, hasPreview: true }),
+    checksum("b1/browser")({ rows: 40, hasPreview: true })
+  );
 });
 
 test("Browser CI gate preserves Track A Node budgets and enforces FSL + DOM Nodes + checksums", () => {

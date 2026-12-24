@@ -24,6 +24,24 @@ import {
 } from "../metrics.mjs";
 
 const hashText = text => createHash("sha256").update(String(text)).digest("hex").slice(0, 24);
+
+/**
+ * A case's checksum names what its scenario must reach on every run: the tab shown, the fixture's rows, a dialog
+ * that clears the notices. The keys named here count things that follow the UI's markup (a sheet's controls, its
+ * tooltips, a dialog's fields), which change whenever a surface gains or loses one. They enter the checksum only as
+ * present or absent, so the CI gate judges such growth by its DOM-node and forced-layout budgets alone, while a
+ * surface that renders none of them still fails it.
+ */
+export const checksumOf =
+  (...markupCounts) =>
+  res =>
+    hashText(
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(res).map(([key, value]) => [key, markupCounts.includes(key) ? value > 0 : value])
+        )
+      )
+    );
 const medianOf = values => (values.length ? summarizeSamples(values).median : 0);
 
 /** Prepare deterministic pre-rendered HTML and pack fixtures once in Node for B1 scenarios. */
@@ -299,7 +317,7 @@ export const B1_SCENARIOS = [
         return { parts, activeTab, visibleTabs, controls: form.querySelectorAll("button, input, select").length };
       });
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf("controls")
   },
 
   {
@@ -410,7 +428,7 @@ export const B1_SCENARIOS = [
         switchedViews
       );
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf()
   },
 
   {
@@ -471,7 +489,7 @@ export const B1_SCENARIOS = [
         };
       });
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf("fields")
   },
 
   {
@@ -557,7 +575,7 @@ export const B1_SCENARIOS = [
         breakdowns: document.querySelectorAll('#chat-log [data-sc2-breakdown="true"]').length
       }));
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf("controls", "breakdowns")
   },
 
   {
@@ -615,7 +633,7 @@ export const B1_SCENARIOS = [
         status: document.querySelector("#chat .sc2-chat-search-status")?.textContent?.trim() ?? ""
       }));
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf()
   },
 
   {
@@ -680,7 +698,7 @@ export const B1_SCENARIOS = [
         iconButtons: document.querySelectorAll("#sc2-b1-stage .sc2-icon-button").length
       }));
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf("enhanced", "iconButtons")
   },
 
   {
@@ -759,7 +777,7 @@ export const B1_SCENARIOS = [
       await afterPaintInPage(page);
       return res;
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf()
   },
 
   {
@@ -868,7 +886,7 @@ export const B1_SCENARIOS = [
         hasPreview: Boolean(document.querySelector("#sc2-b1-stage .browser-preview")?.textContent?.trim())
       }));
     },
-    checksum: res => hashText(JSON.stringify(res))
+    checksum: checksumOf()
   }
 ];
 

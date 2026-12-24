@@ -25,14 +25,14 @@
     "foundryCss": false,
     "headroomPct": 10,
     "nodeSlack": 8,
-    "updatedAt": "2026-12-23T20:25:59.352Z",
+    "updatedAt": "2026-12-24T03:29:20.441Z",
     "cases": {
-      "b1/agent-sheet-l20": {"checksum":"81cac57a119086c534ac83cb","fslCount":5,"maxFslCount":6,"nodes":8235,"maxNodes":9067},
+      "b1/agent-sheet-l20": {"checksum":"1468a856b10f1e663f701d03","fslCount":5,"maxFslCount":6,"nodes":8237,"maxNodes":9069},
       "b1/npc-and-gc-console": {"checksum":"892e51b61132490c5c90321d","fslCount":0,"maxFslCount":0,"nodes":1685,"maxNodes":1862},
-      "b1/roll-dialogs-space": {"checksum":"a39451fddedb183a84919d03","fslCount":4,"maxFslCount":5,"nodes":2400,"maxNodes":2648},
-      "b1/chat-log-200": {"checksum":"1c21d1b5353db5752dae02e2","fslCount":0,"maxFslCount":0,"nodes":9498,"maxNodes":10456},
+      "b1/roll-dialogs-space": {"checksum":"2eb356a2ac2a7c7406da7bda","fslCount":4,"maxFslCount":5,"nodes":2400,"maxNodes":2648},
+      "b1/chat-log-200": {"checksum":"a79d5fd6a1b985aeb02a2278","fslCount":0,"maxFslCount":0,"nodes":9498,"maxNodes":10456},
       "b1/chat-search": {"checksum":"28b7694f222256cc2c7ad967","fslCount":0,"maxFslCount":0,"nodes":795,"maxNodes":883},
-      "b1/ui-tooltips": {"checksum":"3be618bdd978eb7075a18791","fslCount":0,"maxFslCount":0,"nodes":4943,"maxNodes":5446},
+      "b1/ui-tooltips": {"checksum":"82f059729fe3c762fa25b633","fslCount":0,"maxFslCount":0,"nodes":4943,"maxNodes":5446},
       "b1/token-movement": {"checksum":"a5a93f74179c0e5cb47b5729","fslCount":0,"maxFslCount":0,"nodes":32,"maxNodes":44},
       "b1/browser": {"checksum":"0c2db7bb7d6e9e1d4aa4e60a","fslCount":3,"maxFslCount":4,"nodes":355,"maxNodes":399}
     }
