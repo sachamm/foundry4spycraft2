@@ -104,7 +104,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:layout
-      # Advisory for now: its checksums follow the sheets' controls, which many open PRs change.
+      # Advisory: a failure here does not fail the job. Its checksums no longer follow how many controls a surface has
+      # (#708); whether the step should fail the job is still to be decided.
       - name: Benchmark gate (browser, advisory)
         continue-on-error: true
         run: npm run bench:ci:browser
