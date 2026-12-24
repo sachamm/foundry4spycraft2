@@ -572,8 +572,8 @@ test("a player's hand-off carries the server's time, and no time when the client
     const advance = hooks.get("preUpdateCombat")[0];
     for (const [time, at] of [
       [{ serverTime: 90_000 }, 90_000],
-      [{ serverTime: NaN }, undefined],
-      [undefined, undefined]
+      [{ serverTime: NaN }, null],
+      [undefined, null]
     ]) {
       globalThis.game = { user: { isGM: false }, users: { activeGM: { id: "gc" } }, settings: { get: () => ({}) } };
       if (time) game.time = time;
@@ -589,8 +589,7 @@ test("a player's hand-off carries the server's time, and no time when the client
       assert.equal(advance(fight, { turn: 1 }, {}), false);
       const handoff = handoffs.at(-1)["flags.spycraft2.lateHandoff"];
       assert.deepEqual(handoff.from, { round: 1, turn: 0 }, "the turn is still handed to the GC");
-      assert.equal(handoff.at, at);
-      assert.equal(Object.hasOwn(handoff, "at"), at !== undefined, "never this computer's own clock in its place");
+      assert.equal(handoff.at, at, "never this computer's own clock in its place");
     }
   } finally {
     Object.assign(globalThis, previous);
@@ -617,10 +616,14 @@ test("a GC whose client has no server time takes no waiting hand-off, and an off
     assert.equal(await takeWaitingHandoffs({ game }), 0);
     assert.equal(combat.moved, 0);
   }
-  // A time from a computer's own clock, kept on a combatant by an earlier version, is not taken.
-  let { combat, game } = table(made(1_800_000_000_000), { serverTime: SERVER });
-  assert.equal(await takeWaitingHandoffs({ game }), 0);
-  assert.equal(combat.moved, 0);
+  // A time from a computer's own clock, kept on a combatant by an earlier version, is not taken, and nor is a
+  // hand-off sent without one.
+  for (const at of [1_800_000_000_000, null, undefined]) {
+    const { combat, game } = table(made(at), { serverTime: SERVER });
+    assert.equal(await takeWaitingHandoffs({ game }), 0);
+    assert.equal(combat.moved, 0);
+  }
+  let combat, game;
   // One made 30 s ago on the server's clock is.
   ({ combat, game } = table(made(SERVER - 30_000), { serverTime: SERVER }));
   assert.equal(await takeWaitingHandoffs({ game }), 1);

@@ -425,13 +425,14 @@ export function installLateInitiative() {
       // recorded while this was on its way is kept.
       // `at` lets a GC who becomes lead afterwards tell a hand-off just made from one left over from earlier. It is
       // the server's clock, so a player's own clock being off does not age the hand-off; never this computer's own
-      // clock in its place, which is on another scale. With no server time yet, the hand-off goes without one: the
-      // lead GC still takes it as it arrives, and only a GC who leads afterwards leaves it.
+      // clock in its place, which is on another scale. With no server time yet, the hand-off goes with none (null, so
+      // the update also clears the time an earlier hand-off left on the combatant): the lead GC still takes it as it
+      // arrives, and only a GC who leads afterwards leaves it.
       const at = heldNow(game);
       const handoff = {
         from: { round: combat.round, turn: combat.turn },
         nonce: foundry.utils.randomID(),
-        ...(Number.isFinite(at) ? { at } : {})
+        at: Number.isFinite(at) ? at : null
       };
       own.update({ "flags.spycraft2.lateHandoff": handoff }).catch(() => null);
       // Whichever control pressed it (the tracker's own included) hears where the change went.
