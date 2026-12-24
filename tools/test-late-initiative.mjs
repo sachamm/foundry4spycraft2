@@ -556,3 +556,76 @@ test("with the late roller deleted and no GC connected, the turn waits for a GC 
     Object.assign(globalThis, previous);
   }
 });
+
+// A hand-off is stamped and judged on the server's clock alone (#694). That clock counts from the world's launch, so
+// a computer's own clock in its place is decades away from it, and NaN before it is known.
+test("a player's hand-off carries the server's time, and no time when the client has none", async () => {
+  const { installLateInitiative } = await import("../module/apps/gc/late-initiative.mjs");
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game, foundry: globalThis.foundry, ui: globalThis.ui };
+  const hooks = new Map(),
+    handoffs = [];
+  globalThis.Hooks = { on: (name, fn) => hooks.set(name, [...(hooks.get(name) ?? []), fn]), once() {} };
+  globalThis.foundry = { utils: { randomID: () => "request", setProperty() {} } };
+  globalThis.ui = { notifications: { warn() {}, info() {} } };
+  try {
+    installLateInitiative();
+    const advance = hooks.get("preUpdateCombat")[0];
+    for (const [time, at] of [
+      [{ serverTime: 90_000 }, 90_000],
+      [{ serverTime: NaN }, null],
+      [undefined, null]
+    ]) {
+      globalThis.game = { user: { isGM: false }, users: { activeGM: { id: "gc" } }, settings: { get: () => ({}) } };
+      if (time) game.time = time;
+      const own = { id: "late", isOwner: true, update: async patch => void handoffs.push(patch) };
+      const fight = {
+        started: true,
+        round: 1,
+        turn: 0,
+        combatant: own,
+        turns: [own, { id: "acted" }, { id: "waiting" }],
+        flags: { spycraft2: { late: { round: 1, ids: [], current: own.id, resume: "waiting" } } }
+      };
+      assert.equal(advance(fight, { turn: 1 }, {}), false);
+      const handoff = handoffs.at(-1)["flags.spycraft2.lateHandoff"];
+      assert.deepEqual(handoff.from, { round: 1, turn: 0 }, "the turn is still handed to the GC");
+      assert.equal(handoff.at, at, "never this computer's own clock in its place");
+    }
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("a GC whose client has no server time takes no waiting hand-off, and an off-scale time is never fresh", async () => {
+  const { takeWaitingHandoffs } = await import("../module/apps/gc/late-initiative.mjs");
+  const SERVER = 600_000;
+  const table = (handoff, time) => {
+    const combat = { started: true, round: 3, turn: 1, moved: 0 };
+    combat.nextTurn = async () => void (combat.moved += 1);
+    const combatant = { parent: combat, flags: { spycraft2: { lateHandoff: handoff } }, update: async () => {} };
+    combat.combatants = [combatant];
+    return {
+      combat,
+      game: { user: { id: "gc", isGM: true }, users: { activeGM: { id: "gc" } }, combats: [combat], time }
+    };
+  };
+  const made = at => ({ from: { round: 3, turn: 1 }, nonce: "n", at });
+  // Before the server's time is known nothing is taken, however old the hand-off.
+  for (const time of [undefined, { serverTime: NaN }]) {
+    const { combat, game } = table(made(SERVER - 30_000), time);
+    assert.equal(await takeWaitingHandoffs({ game }), 0);
+    assert.equal(combat.moved, 0);
+  }
+  // A time from a computer's own clock, kept on a combatant by an earlier version, is not taken, and nor is a
+  // hand-off sent without one.
+  for (const at of [1_800_000_000_000, null, undefined]) {
+    const { combat, game } = table(made(at), { serverTime: SERVER });
+    assert.equal(await takeWaitingHandoffs({ game }), 0);
+    assert.equal(combat.moved, 0);
+  }
+  let combat, game;
+  // One made 30 s ago on the server's clock is.
+  ({ combat, game } = table(made(SERVER - 30_000), { serverTime: SERVER }));
+  assert.equal(await takeWaitingHandoffs({ game }), 1);
+  assert.equal(combat.moved, 1);
+});
