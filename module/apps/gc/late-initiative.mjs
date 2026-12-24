@@ -10,6 +10,7 @@
 import { isLeadGM } from "../../writers.mjs";
 import { loc } from "../../i18n.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
+import { heldNow } from "../../rules/held-clock.mjs";
 
 /**
  * Where a forward turn change should go instead, or null to let it stand.
@@ -422,12 +423,15 @@ export function installLateInitiative() {
       }
       // Only the request to move on goes: the GC works out where against its own, current late record, so a debt
       // recorded while this was on its way is kept.
-      // `at` lets a GC who becomes lead afterwards tell a hand-off just made from one left over from earlier.
+      // `at` lets a GC who becomes lead afterwards tell a hand-off just made from one left over from earlier. It is
+      // the server's clock, so a player's own clock being off does not age the hand-off; never this computer's own
+      // clock in its place, which is on another scale. With no server time yet, the hand-off goes without one: the
+      // lead GC still takes it as it arrives, and only a GC who leads afterwards leaves it.
+      const at = heldNow(game);
       const handoff = {
         from: { round: combat.round, turn: combat.turn },
         nonce: foundry.utils.randomID(),
-        // The server's clock where the client has it, so a player's own clock being off does not age the hand-off.
-        at: game.time?.serverTime ?? Date.now()
+        ...(Number.isFinite(at) ? { at } : {})
       };
       own.update({ "flags.spycraft2.lateHandoff": handoff }).catch(() => null);
       // Whichever control pressed it (the tracker's own included) hears where the change went.
@@ -528,10 +532,11 @@ export async function takeLateHandoff(combatant) {
 
 /**
  * On the lead GC: take each hand-off still waiting on the turn it was made on. Only one made within two minutes of
- * now by the server's clock: an older one is left for the player to press again.
+ * now by the server's clock: an older one is left for the player to press again, and so is every one while this
+ * client does not have the server's time yet.
  */
-export async function takeWaitingHandoffs({ game = globalThis.game, now = game?.time?.serverTime ?? Date.now() } = {}) {
-  if (!isLeadGM(game)) return 0;
+export async function takeWaitingHandoffs({ game = globalThis.game, now = heldNow(game) } = {}) {
+  if (!isLeadGM(game) || !Number.isFinite(now)) return 0;
   let taken = 0;
   for (const combat of game.combats ?? []) {
     if (!combat?.started) continue;
