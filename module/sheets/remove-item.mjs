@@ -13,20 +13,25 @@ const openQuestions = new Map();
  */
 export function removeSheetItem(item) {
   if (!item) return null;
-  const key = item.uuid ?? item.id;
+  const key = item.uuid ?? item.id ?? item;
   const open = openQuestions.get(key);
   if (open) {
     const dialog = open.dialog;
-    if (dialog) Promise.resolve(dialog.maximize?.()).then(() => dialog.bringToFront?.());
+    // A question not drawn yet comes up in front by itself.
+    if (dialog)
+      Promise.resolve()
+        .then(() => dialog.maximize?.())
+        .then(() => dialog.bringToFront?.())
+        .catch(() => {});
     return Promise.resolve(null);
   }
-  const question = {};
-  openQuestions.set(key, question);
   const weapon = item.type === "weapon";
   const sentence =
     item.actor?.type === "vehicle"
       ? loc`Remove ${item.name} from this vehicle?`
       : loc`Remove ${item.name} from this character?`;
+  const question = {};
+  openQuestions.set(key, question);
   let asked;
   try {
     asked = item.deleteDialog({

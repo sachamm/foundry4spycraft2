@@ -53,7 +53,8 @@ function ownedItem(id, owner = "agent") {
         dialog.fail = error => reject(error);
       });
       item.dialogs.push(dialog);
-      options.render?.({}, dialog);
+      // Foundry draws the dialog after the call returns, and reports it then.
+      queueMicrotask(() => options.render?.({}, dialog));
       return settled;
     }
   };
@@ -90,6 +91,7 @@ for (const [sheet, press] of Object.entries(sheets)) {
     await tick();
     assert.equal(item.dialogs.length, 1, "one question");
     assert.equal(await second, null, "the second press does nothing of its own");
+    assert.equal(item.dialogs[0].maximized, 1, "a minimised question is restored");
     assert.equal(item.dialogs[0].fronted, 1, "the open question comes to the front");
     await item.dialogs[0].yes();
     assert.equal((await first)?.id, item.id);
@@ -134,6 +136,22 @@ test("a press before the dialog is drawn still opens only one", { timeout: 5000 
   await tick();
   assert.equal(item.dialogs.length, 1);
   assert.equal(await second, null);
+  assert.equal(item.dialogs[0].fronted, 0, "nothing to bring forward before it is drawn");
   item.dialogs[0].dismiss();
   assert.equal(await first, null);
+});
+
+test("a question that cannot be opened leaves no guard behind", { timeout: 5000 }, async () => {
+  const item = ownedItem("broken");
+  const deleteDialog = item.deleteDialog;
+  item.deleteDialog = () => {
+    throw new Error("no dialog");
+  };
+  assert.throws(() => removeSheetItem(item), /no dialog/);
+  item.deleteDialog = deleteDialog;
+  const asked = removeSheetItem(item);
+  await tick();
+  assert.equal(item.dialogs.length, 1, "the next press asks");
+  item.dialogs[0].no();
+  assert.equal(await asked, false);
 });
