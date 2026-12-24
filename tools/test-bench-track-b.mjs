@@ -208,8 +208,10 @@ test("a B1 checksum keeps a surface's outcome and ignores how many controls its 
       { combatants: 11 }
     ],
     ["b1/chat-search", { matches: 3, status: "3 results" }, [], { matches: 2 }],
-    ["b1/browser", { rows: 40, hasPreview: true }, [], { hasPreview: false }]
+    ["b1/browser", { rows: 40, hasPreview: true }, [], { hasPreview: false }],
+    ["b1/token-movement", { splits: 4, colors: [1, 2] }, [], { splits: 3 }]
   ];
+  assert.deepEqual(cases.map(([id]) => id).sort(), B1_SCENARIOS.map(scenario => scenario.id).sort());
   for (const [id, result, markupCounts, changedFact] of cases) {
     const sum = checksum(id),
       before = sum(result);
@@ -220,6 +222,8 @@ test("a B1 checksum keeps a surface's outcome and ignores how many controls its 
     }
     if (changedFact) assert.notEqual(sum({ ...result, ...changedFact }), before, `${id}: ${Object.keys(changedFact)}`);
   }
+  // A count the scenario no longer returns under that name is reported, not hashed exactly again.
+  assert.throws(() => checksum("b1/agent-sheet-l20")({ parts: [], activeTab: "play", visibleTabs: [] }), /controls/);
   // Counts that come from the fixture stay exact.
   assert.notEqual(
     checksum("b1/browser")({ rows: 41, hasPreview: true }),

@@ -34,14 +34,16 @@ const hashText = text => createHash("sha256").update(String(text)).digest("hex")
  */
 export const checksumOf =
   (...markupCounts) =>
-  res =>
-    hashText(
-      JSON.stringify(
-        Object.fromEntries(
-          Object.entries(res).map(([key, value]) => [key, markupCounts.includes(key) ? value > 0 : value])
-        )
-      )
-    );
+  res => {
+    // A count renamed in its scenario would otherwise be hashed exactly again, without a word.
+    for (const key of markupCounts)
+      if (!Object.hasOwn(res, key)) throw new Error(`Checksum count '${key}' is missing.`);
+    const fingerprint = Object.entries(res).map(([key, value]) => [
+      key,
+      markupCounts.includes(key) ? value > 0 : value
+    ]);
+    return hashText(JSON.stringify(Object.fromEntries(fingerprint)));
+  };
 const medianOf = values => (values.length ? summarizeSamples(values).median : 0);
 
 /** Prepare deterministic pre-rendered HTML and pack fixtures once in Node for B1 scenarios. */
