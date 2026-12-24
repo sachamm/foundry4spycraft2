@@ -1,6 +1,6 @@
 /** Dueling Basics on the Main tab and on attack cards (see module/rules/dueling-basics.mjs). */
 import { duelingBasicsPlan } from "../rules/dueling-basics.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -11,7 +11,8 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function declareDuelingBasics(actor, options = {}) {
   if (!actor.isOwner) return null;
   const esc = foundry.utils.escapeHTML,
-    choices = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid);
+    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
+    targets = observedAttackTargetChoices(actor, { world: true });
   let input = options;
   if (!Object.hasOwn(input, "confirmed")) {
     input = await formDialog({
@@ -22,14 +23,22 @@ export async function declareDuelingBasics(actor, options = {}) {
           select: "opponentUuid",
           label: loc`Opponent`,
           options: [["", loc`None: +1 dodge against all attacks`]],
-          optionsHtml: raw(choices.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join(""))
+          optionsHtml: raw(
+            targets
+              .map(
+                a =>
+                  `<option value="${esc(a.uuid)}">${esc(a.away ? loc`${a.name} (not on the scene)` : a.name)}</option>`
+              )
+              .join("")
+          )
         },
+        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : []),
         { check: "confirmed", label: loc`Aware of the chosen opponent`, required: true }
       ]
     });
     if (!input) return null;
   }
-  const opponent = choices.find(a => a.uuid === input.opponentUuid),
+  const opponent = targets.find(a => a.uuid === input.opponentUuid),
     record = duelingBasicsPlan(actor.system, expertiseCombatContext(actor), {
       ...input,
       opponentUuid: opponent?.uuid ?? "",

@@ -2,14 +2,15 @@ import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Recording a Snake Strike from the Main tab (see module/rules/snake-strike.mjs). */
 import { snakeStrikePlan } from "../rules/snake-strike.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 
 export async function declareSnakeStrike(actor, options = {}) {
   if (!actor.isOwner) return null;
   const esc = foundry.utils.escapeHTML,
-    targets = attackCharacterTargetChoices({ pick: true }).filter(a => a.uuid !== actor.uuid),
+    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
+    targets = observedAttackTargetChoices(actor, { world: true }),
     weapons = actor.items.filter(i => i.type === "weapon");
   let input = options;
   if (!Object.hasOwn(input, "weaponId")) {
@@ -23,8 +24,16 @@ export async function declareSnakeStrike(actor, options = {}) {
         {
           select: "targetUuid",
           label: loc`Opponent`,
-          optionsHtml: raw(targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join(""))
+          optionsHtml: raw(
+            targets
+              .map(
+                a =>
+                  `<option value="${esc(a.uuid)}">${esc(a.away ? loc`${a.name} (not on the scene)` : a.name)}</option>`
+              )
+              .join("")
+          )
         },
+        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : []),
         {
           select: "weaponId",
           label: loc`Weapon drawn`,
