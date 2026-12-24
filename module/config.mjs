@@ -164,7 +164,10 @@ SPYCRAFT.originTypes = { talent: "SPYCRAFT.Origin.talent", specialty: "SPYCRAFT.
 
 SPYCRAFT.calibers = { 0: "—", 1: "I", 2: "II", 3: "III", 4: "IV", 5: "V" };
 
-/** Human-readable labels for bonus targets (used on item sheets). */
+/**
+ * Labels for the bonus targets a GC may set on an item sheet: every target the rules engine reads, apart from the few
+ * it sets for itself. tools/test-bonus-targets.mjs keeps this list in step with the engine.
+ */
 SPYCRAFT.bonusTargets = {
   "abilities.str": "Strength",
   "abilities.dex": "Dexterity",
@@ -185,7 +188,6 @@ SPYCRAFT.bonusTargets = {
   speed: "Speed",
   vitality: "Vitality",
   wounds: "Wounds",
-  stressDamage: "Stress damage",
   baseDefense: "Base Defense",
   stressThreshold: "Stress threshold",
   subdualThreshold: "Subdual threshold",
@@ -204,6 +206,12 @@ SPYCRAFT.bonusTargets = {
   discountedSkillRanks: "Cross-class ranks purchased at one point each",
   untrainedSkillCap: "Untrained result-cap increase",
   classSkillPicks: "Extra class skills",
+  appearance: "Appearance modifier",
+  unarmedAttack: "Unarmed attack bonus",
+  unarmedDamage: "Unarmed damage bonus",
+  unarmedExtraDice: "Extra unarmed damage dice",
+  unarmedDie: "Unarmed damage die size",
+  unarmedBaseThreat: "Unarmed base threat range",
   "actionDice.count": "Action dice",
   "actionDice.bonus": "Action die bonus",
   "focus.cultures": "Cultures focuses",
@@ -215,8 +223,13 @@ SPYCRAFT.bonusTargets = {
   "featSlots.any": "Feats (any)"
 };
 for (const [k, v] of Object.entries(SPYCRAFT.featTrees)) SPYCRAFT.bonusTargets[`featSlots.${k}`] = `${v} feats`;
-for (const [k, v] of Object.entries(SPYCRAFT.proficiencies))
+for (const [k, v] of Object.entries(SPYCRAFT.proficiencies)) {
   SPYCRAFT.bonusTargets[`prof.${k}`] = `${v.label} proficiency`;
+  SPYCRAFT.bonusTargets[`forte.${k}`] = `${v.label} forte`;
+}
+// CHA is a pick category, but its picks come from Charisma alone: nothing reads a gear.CHA bonus.
+for (const [k, v] of Object.entries(SPYCRAFT.gearPicks))
+  if (k !== "CHA") SPYCRAFT.bonusTargets[`gear.${k}`] = `${v} gear picks`;
 for (const s of SKILLS) {
   SPYCRAFT.bonusTargets[`skills.${s.key}.misc`] = `${s.name} bonus`;
   SPYCRAFT.bonusTargets[`skills.${s.key}.threat`] = `${s.name} threat range`;
@@ -225,4 +238,6 @@ for (const s of SKILLS) {
   SPYCRAFT.bonusTargets[`skills.${s.key}.maxRanks`] = `${s.name} maximum-rank increase`;
   SPYCRAFT.bonusTargets[`skills.${s.key}.cap`] = `${s.name} result cap`;
   SPYCRAFT.bonusTargets[`skills.${s.key}.classSkill`] = `${s.name} is a class skill`;
+  SPYCRAFT.bonusTargets[`skills.${s.key}.errorFloor`] = `${s.name} minimum error range`;
+  if (s.focus) SPYCRAFT.bonusTargets[`focusForte.${s.key}`] = `${s.name} fortes`;
 }

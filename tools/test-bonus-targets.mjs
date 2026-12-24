@@ -10,21 +10,24 @@ import {
   GEAR_PICK_KEYS,
   PLAIN_BONUS_TARGETS,
   SKILL_BONUS_KINDS,
-  UNREAD_CATALOGUE_TARGETS,
-  bonusTargetChecker
+  ENGINE_SET_SKILL_KINDS,
+  ENGINE_SET_TARGETS,
+  bonusTargetChecker,
+  bonusTargetNames
 } from "./lib/bonus-targets.mjs";
 
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 const focusSkills = Object.values(SPYCRAFT.skills)
   .filter(skill => skill.focus)
   .map(skill => skill.key);
-const problem = bonusTargetChecker({
+const lists = {
   skills: Object.keys(SPYCRAFT.skills),
   focusSkills,
   attributes: Object.keys(SPYCRAFT.abilities),
   proficiencies: Object.keys(SPYCRAFT.proficiencies),
   featTrees: Object.keys(SPYCRAFT.featTrees)
-});
+};
+const problem = bonusTargetChecker(lists);
 
 /**
  * Every bonus target the rules code reads, taken from its source text: totals read from the tally (`B.get`,
@@ -83,18 +86,28 @@ test("the validator accepts no plain target or skill bonus kind that the engine 
   for (const pick of GEAR_PICK_KEYS) assert.ok(Object.hasOwn(SPYCRAFT.gearPicks, pick), `gear pick ${pick}`);
 });
 
-test("the item sheet's label list is accepted, apart from the labels nothing reads", () => {
-  const { reads } = engine;
-  for (const target of UNREAD_CATALOGUE_TARGETS) {
-    assert.ok(Object.hasOwn(SPYCRAFT.bonusTargets, target), `${target} is no longer in the label list`);
-    assert.ok(!reads.has(target), `the engine now reads ${target}: accept it`);
-    assert.match(problem(target), /nothing reads/);
-  }
-  for (const target of Object.keys(SPYCRAFT.bonusTargets))
-    if (!UNREAD_CATALOGUE_TARGETS.includes(target)) assert.equal(problem(target), null, target);
+test("every target the item sheet offers is one the engine reads", () => {
+  for (const target of Object.keys(SPYCRAFT.bonusTargets)) assert.equal(problem(target), null, target);
+  assert.ok(!Object.hasOwn(SPYCRAFT.bonusTargets, "stressDamage"), "nothing reads stressDamage");
 });
 
-test("targets the label list lacks but the engine reads are accepted", () => {
+test("every target the engine reads has a label on the item sheet, apart from those the engine sets itself", () => {
+  for (const target of ENGINE_SET_TARGETS) assert.ok(PLAIN_BONUS_TARGETS.includes(target), `stale ${target}`);
+  for (const kind of ENGINE_SET_SKILL_KINDS) assert.ok(SKILL_BONUS_KINDS.includes(kind), `stale ${kind}`);
+  const engineSet = new Set(ENGINE_SET_TARGETS),
+    names = bonusTargetNames(lists);
+  for (const name of names) assert.equal(problem(name), null, name);
+  const offered = names.filter(
+    name =>
+      !engineSet.has(name) &&
+      !ENGINE_SET_SKILL_KINDS.some(kind => name.startsWith("skills.") && name.endsWith(`.${kind}`))
+  );
+  assert.deepEqual(Object.keys(SPYCRAFT.bonusTargets).sort(), offered.sort());
+  for (const [target, label] of Object.entries(SPYCRAFT.bonusTargets))
+    assert.ok(typeof label === "string" && label.trim() && label !== target, `${target} has no label`);
+});
+
+test("targets the label list used to lack are accepted", () => {
   for (const target of [
     "appearance",
     "unarmedAttack",
@@ -109,7 +122,7 @@ test("targets the label list lacks but the engine reads are accepted", () => {
     "skills.sneak.errorFloor"
   ]) {
     assert.equal(problem(target), null, target);
-    assert.ok(!Object.hasOwn(SPYCRAFT.bonusTargets, target), `${target} has a label now`);
+    assert.ok(Object.hasOwn(SPYCRAFT.bonusTargets, target), `${target} has no label`);
   }
 });
 
