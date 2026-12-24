@@ -17,6 +17,7 @@ const { measureAttack, meleeReach, soleOpponent } = await import("../module/apps
 const { diversionContent } = await import("../module/apps/diversion.mjs");
 const { tauntContent } = await import("../module/apps/taunt.mjs");
 const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+const { Refusal } = await import("../module/error-notices.mjs");
 
 /** A character with one token on the scene. `seen` is what the canvas shows this user; `readable` their sheet. */
 function piece(id, column, { seen = true, hidden = false, disposition = -1, readable = false, name = id } = {}) {
@@ -349,7 +350,8 @@ test("a quick attack does not roll at a target that has gone out of the player's
  */
 async function mainTabDialog(declare, c, all, answer, { gm = false, actors } = {}) {
   view(all, { gm, combat: { ...fight(all), id: "fight", round: 2, turn: 0 }, ...(actors ? { actors } : {}) });
-  const posted = [];
+  const posted = [],
+    saved = [foundry.applications.api.DialogV2.input, foundry.utils.randomID, globalThis.ChatMessage];
   let markup = "";
   foundry.applications.api.DialogV2.input = async options => {
     markup = options.content;
@@ -372,7 +374,11 @@ async function mainTabDialog(declare, c, all, answer, { gm = false, actors } = {
     await declare(hero, {});
     return { markup, posted, refusal: null };
   } catch (error) {
+    // Only the dialog's own refusal is an answer; anything else fails the test.
+    if (!(error instanceof Refusal)) throw error;
     return { markup, posted, refusal: error.message };
+  } finally {
+    [foundry.applications.api.DialogV2.input, foundry.utils.randomID, globalThis.ChatMessage] = saved;
   }
 }
 
@@ -380,10 +386,22 @@ test("Snake Strike and Dueling Basics list opponents in sight by token name, she
   const { declareSnakeStrike } = await import("../module/apps/snake-strike.mjs");
   const { declareDuelingBasics } = await import("../module/apps/dueling-basics.mjs");
   const dialogs = [
-    [declareSnakeStrike, uuid => ({ targetUuid: uuid, weaponId: "knife" }), /out-feints Guard/],
-    [declareDuelingBasics, uuid => ({ opponentUuid: uuid, confirmed: true }), /\+2 dodge against Guard’s attacks/]
+    [
+      declareSnakeStrike,
+      uuid => ({ targetUuid: uuid, weaponId: "knife" }),
+      /out-feints Guard/,
+      // Snake Strike needs an opponent: one not listed is refused.
+      out => assert.match(out.refusal ?? "", /Choose the opponent/)
+    ],
+    [
+      declareDuelingBasics,
+      uuid => ({ opponentUuid: uuid, confirmed: true }),
+      /\+2 dodge against Guard’s attacks/,
+      // Dueling Basics without a listed opponent falls back to +1 against all attacks.
+      out => assert.match(out.posted.at(-1) ?? "", /^Dueling Basics: \+1 dodge against all attacks/)
+    ]
   ];
-  for (const [declare, answer, posts] of dialogs) {
+  for (const [declare, answer, posts, notTaken] of dialogs) {
     const c = cast(),
       all = Object.values(c);
     // This player cannot open the guard's sheet, as with any NPC the GC has not shared.
@@ -399,10 +417,8 @@ test("Snake Strike and Dueling Basics list opponents in sight by token name, she
     for (const uuid of ["Actor.sniper", "Actor.ally", "Actor.hero"]) {
       const c2 = cast(),
         out = await mainTabDialog(declare, c2, Object.values(c2), answer(uuid));
-      assert.ok(
-        out.refusal || !out.posted.some(line => /Sniper|Ally|Hero/.test(line)),
-        `${declare.name}: ${uuid} is not taken`
-      );
+      notTaken(out);
+      assert.doesNotMatch(out.posted.join(" "), /Sniper|Ally|Hero/, `${declare.name}: ${uuid} is not taken`);
     }
 
     // The GC may name anyone: the scene's characters, then the rest of the world.
