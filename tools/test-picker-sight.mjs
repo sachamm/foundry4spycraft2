@@ -342,3 +342,76 @@ test("a quick attack does not roll at a target that has gone out of the player's
   view([c.hero, c.guard, c.sniper], { gm: true, targets: [c.sniper] });
   assert.equal(quickAttackHasTarget(c.hero.actor), true, "the GC's quick attack is unchanged");
 });
+
+/**
+ * A Main tab dialog run by the hero, a player in a started combat on its own Initiative Count. The dialog's markup is
+ * captured and `answer` given back, as if the player chose it.
+ */
+async function mainTabDialog(declare, c, all, answer, { gm = false, actors } = {}) {
+  view(all, { gm, combat: { ...fight(all), id: "fight", round: 2, turn: 0 }, ...(actors ? { actors } : {}) });
+  const posted = [];
+  let markup = "";
+  foundry.applications.api.DialogV2.input = async options => {
+    markup = options.content;
+    return answer;
+  };
+  foundry.utils.randomID = () => "rid";
+  globalThis.ChatMessage = { create: data => (posted.push(data.content), data), getSpeaker: () => ({}) };
+  game.messages = [];
+  const hero = c.hero.actor;
+  hero.system = { activeFeatNames: ["Snake Strike", "Dueling Basics"] };
+  hero.items = Object.assign([{ id: "knife", uuid: "Actor.hero.Item.knife", type: "weapon", name: "Knife" }], {
+    get(id) {
+      return this.find(i => i.id === id);
+    }
+  });
+  hero.participatingCombat = game.combat;
+  game.combat.turns.forEach((t, i) => (t.id = `cb${i}`));
+  hero.update = async () => hero;
+  try {
+    await declare(hero, {});
+    return { markup, posted, refusal: null };
+  } catch (error) {
+    return { markup, posted, refusal: error.message };
+  }
+}
+
+test("Snake Strike and Dueling Basics list opponents in sight by token name, sheet readable or not", async () => {
+  const { declareSnakeStrike } = await import("../module/apps/snake-strike.mjs");
+  const { declareDuelingBasics } = await import("../module/apps/dueling-basics.mjs");
+  const dialogs = [
+    [declareSnakeStrike, uuid => ({ targetUuid: uuid, weaponId: "knife" }), /out-feints Guard/],
+    [declareDuelingBasics, uuid => ({ opponentUuid: uuid, confirmed: true }), /\+2 dodge against Guard’s attacks/]
+  ];
+  for (const [declare, answer, posts] of dialogs) {
+    const c = cast(),
+      all = Object.values(c);
+    // This player cannot open the guard's sheet, as with any NPC the GC has not shared.
+    assert.equal(c.guard.actor.testUserPermission(), false);
+    const shown = await mainTabDialog(declare, c, all, answer("Actor.guard"));
+    assert.match(shown.markup, /<option value="Actor\.guard">Guard<\/option>/, `${declare.name}: by token name`);
+    assert.doesNotMatch(shown.markup, /Sniper|Lurker|Ally|Hero/, `${declare.name}: nobody out of sight, nor itself`);
+    assert.match(shown.markup, /Only characters you can see on the map are listed\./);
+    assert.equal(shown.refusal, null, `${declare.name}: ${shown.refusal}`);
+    assert.match(shown.posted.at(-1), posts, "the chat line names the token, not the sheet");
+
+    // A character out of sight, even one whose sheet the player can open, is not taken.
+    for (const uuid of ["Actor.sniper", "Actor.ally", "Actor.hero"]) {
+      const c2 = cast(),
+        out = await mainTabDialog(declare, c2, Object.values(c2), answer(uuid));
+      assert.ok(
+        out.refusal || !out.posted.some(line => /Sniper|Ally|Hero/.test(line)),
+        `${declare.name}: ${uuid} is not taken`
+      );
+    }
+
+    // The GC may name anyone: the scene's characters, then the rest of the world.
+    const c3 = cast(),
+      all3 = Object.values(c3),
+      away = piece("away", 0, { name: "Away" }).actor,
+      forGC = await mainTabDialog(declare, c3, all3, null, { gm: true, actors: [...all3.map(p => p.actor), away] });
+    for (const name of ["Guard", "Sniper", "Lurker", "Ally", "Away \\(sheet\\) \\(not on the scene\\)"])
+      assert.match(forGC.markup, new RegExp(`>${name}<`), `${declare.name} for the GC: ${name}`);
+    assert.doesNotMatch(forGC.markup, /Only characters you can see/);
+  }
+});
