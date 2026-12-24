@@ -92,6 +92,8 @@ test("every target the item sheet offers is one the engine reads", () => {
 });
 
 test("every target the engine reads has a label on the item sheet, apart from those the engine sets itself", () => {
+  for (const target of ENGINE_SET_TARGETS) assert.ok(PLAIN_BONUS_TARGETS.includes(target), `stale ${target}`);
+  for (const kind of ENGINE_SET_SKILL_KINDS) assert.ok(SKILL_BONUS_KINDS.includes(kind), `stale ${kind}`);
   const engineSet = new Set(ENGINE_SET_TARGETS),
     names = bonusTargetNames(lists);
   for (const name of names) assert.equal(problem(name), null, name);
