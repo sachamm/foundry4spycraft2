@@ -343,6 +343,7 @@ rollPipeline.register({
   }
 });
 
+/** Critical reviews open on this GC's client: the roll's uuid → { work, asked }, with every request it answers. */
 const criticalReviews = new Map();
 const criticalWaiting = check =>
   check.criticalRequest?.state === "waiting" && heldTimeLeft(check.criticalRequest.expiresAt);
@@ -398,7 +399,7 @@ registerRelay("activatePlayerCritical", {
     const actor = await fromUuid(data.actorUuid);
     return loc`${esc(characterName(actor) || loc`Character`)} requests a critical. Review its effect and payment before spending dice.`;
   },
-  async run(data, user) {
+  async run(data, user, { stillAsked } = {}) {
     const message = await fromUuid(data.messageUuid);
     const check = message?.flags?.spycraft2;
     const actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
@@ -418,18 +419,36 @@ registerRelay("activatePlayerCritical", {
       check.superseded
     )
       throw new Refusal(loc`This character's critical request changed. Review its current card before asking again.`);
-    if (criticalReviews.has(message.uuid)) return criticalReviews.get(message.uuid);
-    const work = (async () => {
+    // Asked again while the first review is still open (its own request may have run out): one review answers both.
+    const open = criticalReviews.get(message.uuid);
+    if (open) {
+      open.asked.set(request.id, stillAsked);
+      return open.work;
+    }
+    const review = { asked: new Map([[request.id, stillAsked]]), work: null };
+    const current = () => review.asked.has(message.flags.spycraft2.criticalRequest?.id);
+    // The review counts while any request it answers does.
+    const anyAsked = () => {
+      let late = null;
+      for (const check of review.asked.values())
+        try {
+          return check?.();
+        } catch (error) {
+          late = error;
+        }
+      throw late;
+    };
+    review.work = (async () => {
       try {
-        const result = await actor.activateCritical(message);
-        if (message.flags.spycraft2.criticalRequest?.id === request.id)
+        const result = await actor.activateCritical(message, { stillAsked: anyAsked });
+        if (current())
           await message.update({
             "flags.spycraft2.criticalRequest.state": result ? "complete" : "cancelled",
             "flags.spycraft2.criticalRequest.decidedBy": game.user.id
           });
         return !!result;
       } catch (error) {
-        if (message.flags.spycraft2.criticalRequest?.id === request.id)
+        if (current())
           await message.update({
             "flags.spycraft2.criticalRequest.state": "failed",
             "flags.spycraft2.criticalRequest.reason": error.message
@@ -439,8 +458,8 @@ registerRelay("activatePlayerCritical", {
         criticalReviews.delete(message.uuid);
       }
     })();
-    criticalReviews.set(message.uuid, work);
-    return work;
+    criticalReviews.set(message.uuid, review);
+    return review.work;
   }
 });
 
@@ -546,9 +565,9 @@ registerRelay("opponentCritical", {
     if (message?.flags?.spycraft2?.opponentCriticalAsk)
       await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.opponentCriticalAsk")]));
   },
-  async run(data, user) {
+  async run(data, user, { stillAsked } = {}) {
     const { actor, payer, message } = await requestActors(data, user);
-    return actor.activateCritical(message, { preferredPayerUuid: payer.uuid });
+    return actor.activateCritical(message, { preferredPayerUuid: payer.uuid, stillAsked });
   }
 });
 

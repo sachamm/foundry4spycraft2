@@ -365,6 +365,8 @@ test("a relayed request claiming to come from a GC is refused: a GC's client nev
 
 test("a player's request goes to the active GC and its refusal comes back as an error", async () => {
   await assert.rejects(askGC("testAction", {}), /No GC is connected/);
+  // When the player stops waiting, on the server's clock: the GC's 110 seconds, and ten more.
+  game.time = { serverTime: 5000 };
   const sent = [];
   game.users.activeGM = {
     query: async (name, payload) => {
@@ -373,12 +375,16 @@ test("a player's request goes to the active GC and its refusal comes back as an 
     }
   };
   assert.equal(await askGC("testAction", { a: 1 }), 5);
-  assert.deepEqual(sent[0], [RELAY_QUERY, { action: "testAction", data: { a: 1 }, userId: "owner" }]);
+  assert.deepEqual(sent[0], [
+    RELAY_QUERY,
+    { action: "testAction", data: { a: 1 }, userId: "owner", expiresAt: 5000 + 120000 }
+  ]);
   await assert.rejects(askGC("testAction", { fail: true }), /declined/);
   game.users.activeGM = { query: async () => Promise.reject(new Error("User is not active")) };
   await assert.rejects(askGC("testAction", {}), /did not reach the GC/);
   await assert.rejects(askGC("unregistered", {}), /does not know/);
   game.users.activeGM = null;
+  delete game.time;
 });
 
 test("a request whose GC leaves ends at once with the reason, not at the query's own time (#613)", async () => {

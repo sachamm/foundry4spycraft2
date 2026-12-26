@@ -23,6 +23,8 @@
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { missionLevelSnapshot } from "../../../../../rules/advancement.mjs";
+import { withGCPeriodLock } from "../../../../../services/gc-dice.mjs";
+import { getUsagePeriodReview } from "../../../../../services/periods.mjs";
 import { lastOrder, uniqueCode } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
 import { plannedOrderAfterMove } from "./campaign-view.mjs";
@@ -172,24 +174,29 @@ const adoptImportedMission = {
       async run(state, tools) {
         const { missionPeriod, scenePeriod } = state.setting?.pending ?? {};
         if (!missionPeriod || !scenePeriod) return;
-        const before = tools.world.getSetting("usagePeriods") ?? {};
-        if (
-          before.mission === missionPeriod &&
-          before.scene === scenePeriod &&
-          before.missionCareerLevels?.mission === missionPeriod
-        )
-          return;
-        const actors = [...(globalThis.game?.actors ?? [])];
-        const next = {
-          ...before,
-          mission: missionPeriod,
-          scene: scenePeriod,
-          missionCareerLevels: missionLevelSnapshot(actors, missionPeriod)
-        };
-        if (Number.isSafeInteger(before.sceneSequence) && before.sceneSequence >= 0) {
-          next.sceneSequence = before.sceneSequence + 1;
-        }
-        await tools.world.setSetting("usagePeriods", next);
+        // Read and written under the lock every other period change takes, so neither overwrites the other. A busy
+        // lock, or a GC payment or start that awaits review, is thrown before anything is written: the step stops
+        // with `pending` kept, and "Try again" or the next repair finishes the import.
+        await withGCPeriodLock(async () => {
+          // The review writes back the periods it saved, over anything written while it was open.
+          if (getUsagePeriodReview().needsReview)
+            throw new Refusal(loc`Review the interrupted start before starting another scene or session.`);
+          const before = tools.world.getSetting("usagePeriods") ?? {};
+          // Everything below goes in one write, so this import's mission period says it all landed. A scene another
+          // GC began since is left running when a repair runs the step again.
+          if (before.mission === missionPeriod) return;
+          const actors = [...(globalThis.game?.actors ?? [])];
+          const next = {
+            ...before,
+            mission: missionPeriod,
+            scene: scenePeriod,
+            missionCareerLevels: missionLevelSnapshot(actors, missionPeriod)
+          };
+          if (Number.isSafeInteger(before.sceneSequence) && before.sceneSequence >= 0) {
+            next.sceneSequence = before.sceneSequence + 1;
+          }
+          await tools.world.setSetting("usagePeriods", next);
+        });
       }
     },
     {
@@ -206,8 +213,10 @@ const adoptImportedMission = {
       idempotent: true,
       async run(state, tools) {
         const imported = state.setting?.pending?.importedSceneState;
-        const scene =
-          state.setting?.pending?.scenePeriod ?? String(tools.world.getSetting("usagePeriods")?.scene ?? "initial");
+        const running = String(tools.world.getSetting("usagePeriods")?.scene ?? "initial");
+        const scene = state.setting?.pending?.scenePeriod ?? running;
+        // Another GC began a scene since: the imported one is over, and the new scene's state is not replaced by it.
+        if (scene !== running) return;
         await tools.world.setSetting("sceneState", {
           scene,
           dramatic: imported?.dramatic === true,
