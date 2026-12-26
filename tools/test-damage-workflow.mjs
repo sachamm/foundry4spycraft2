@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { evasionSaveContext } from "../module/rules/save-avoidance.mjs";
 import { damageResistanceSource } from "../module/rules/resistances.mjs";
 import { acidAttackPlan, halveAcidSource } from "../module/rules/acid-sources.mjs";
+import { outsideDuring } from "./lib/outside-change.mjs";
 import { escapeHTML, rollMessageData } from "./lib/fake-foundry.mjs";
 
 /* Foundry stand-ins: enough for the attack, damage, ammunition and opposed-check workflows to run. */
@@ -4665,4 +4666,85 @@ test("a vehicle's Damage save that is refused after the application began marks 
   assert.deepEqual([posted.length, undoNotes.length], [0, 0]);
   // As with any other interrupted application, the opened record is left for the GC to review.
   assert.equal(Object.values(car.flags.spycraft2.damageApplications)[0].state, "needsReview");
+});
+
+test("damage Undo leaves what someone else changed on the target while the damage was applied (#741)", async () => {
+  const { applyUndo, installUndo } = await import("../module/apps/undo.mjs");
+  reset();
+  const target = character("Outside-damage", {
+      vitality: { value: 20, max: 20 },
+      wounds: { value: 12, max: 12 },
+      dr: { melee: 0, other: 0 },
+      notes: "old"
+    }),
+    outside = outsideDuring(installUndo, target, "system.vitality", {
+      "system.vitality.value": 11,
+      "system.notes": "theirs"
+    }),
+    damage = card("outside-damage", { actorUuid: "Actor.Guard", checkKind: "damage", effectiveTotal: 5 });
+  await applyDamage(damage, { targetUuid: target.uuid, damage: 5, kind: "lethal", attackKind: "rangedWeapon" });
+  assert.equal(outside.arrived, true);
+  assert.equal(target.system.vitality.value, 11, "5 from the hit and 4 from someone else");
+  const note = document({ ...undoNotes.at(-1), uuid: "ChatMessage.outside-damage-undo", isOwner: true });
+  const messages = game.messages;
+  game.messages = Object.assign([], { get: () => undefined });
+  try {
+    await applyUndo(note);
+  } finally {
+    game.messages = messages;
+  }
+  assert.equal(target.system.vitality.value, 16, "only the hit is given back");
+  assert.equal(target.system.notes, "theirs");
+});
+
+test("damage stopped part way keeps someone else\u0027s change out of the record it saves (#741)", async () => {
+  const { installUndo } = await import("../module/apps/undo.mjs");
+  reset();
+  const target = character("Outside-interrupted", {
+      vitality: { value: 20, max: 20 },
+      wounds: { value: 12, max: 12 },
+      dr: { melee: 0, other: 0 },
+      notes: "old"
+    }),
+    outside = outsideDuring(installUndo, target, "system.vitality", { "system.notes": "theirs" }),
+    damage = card("outside-interrupted", { actorUuid: "Actor.Guard", checkKind: "damage", effectiveTotal: 5 }),
+    update = target.update;
+  target.update = async patch => {
+    await update(patch);
+    if (outside.arrived && Object.keys(patch).some(key => key.includes("system.vitality"))) throw Error("Lost");
+  };
+  await applyDamage(damage, { targetUuid: target.uuid, damage: 5, kind: "lethal", attackKind: "rangedWeapon" });
+  const [row] = Object.values(target.flags.spycraft2.damageApplications);
+  assert.equal(row.state, "needsReview");
+  assert.deepEqual(
+    row.undoEntry.restore.filter(([path]) => /vitality|notes/.test(path)),
+    [["system.vitality.value", 20]]
+  );
+});
+
+test("acid Undo leaves what someone else changed during the round or the halving (#741)", async () => {
+  const { acidStep } = await import("../module/apps/damage-types.mjs"),
+    { applyUndo, installUndo } = await import("../module/apps/undo.mjs");
+  const undo = name => applyUndo(document({ ...undoNotes.at(-1), uuid: `ChatMessage.${name}`, isOwner: true }));
+  const actor = acidRoundCharacter("Outside-acid"),
+    outside = outsideDuring(installUndo, actor, "system.vitality", {
+      "system.vitality.value": 40,
+      "system.wounds.value": 15
+    });
+  await acidStep(actor, "round", "attack", { confirmed: true, reduction: 2, unarmoredReduction: 2 });
+  assert.equal(outside.arrived, true);
+  await undo("outside-acid-round");
+  assert.equal(actor.system.vitality.value, 42, "the round took 2; someone else took 8");
+  assert.equal(actor.system.wounds.value, 15);
+  assert.equal(actor.system.hazards.acidSources.attack.suffered, 8);
+
+  const washed = acidRoundCharacter("Outside-acid-wash"),
+    before = washed.system.hazards.acidSources.attack.damage,
+    during = outsideDuring(installUndo, washed, "hazards", { "system.vitality.value": 40 });
+  await acidStep(washed, "wash", "attack");
+  assert.equal(during.arrived, true);
+  assert.notEqual(washed.system.hazards.acidSources.attack.damage, before);
+  await undo("outside-acid-wash");
+  assert.equal(washed.system.vitality.value, 40);
+  assert.equal(washed.system.hazards.acidSources.attack.damage, before);
 });

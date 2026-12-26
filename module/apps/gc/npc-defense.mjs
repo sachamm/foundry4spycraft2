@@ -10,7 +10,7 @@ import { queueResources } from "../../services/transactions.mjs";
 import { gcDiceStatus, spendGCDice as payGC, reviewGCDiceSettlement } from "../../services/gc-dice.mjs";
 import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { sameValues } from "../../rules/equal.mjs";
-import { snapshot, flatten, undoEntry, postUndo } from "../undo.mjs";
+import { snapshot, flatten, followStep, postUndo } from "../undo.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
@@ -88,18 +88,33 @@ async function writeDelivery(message, record, extra = {}) {
     if (!sameValues(recordOf(message), record)) throw error;
   }
 }
-function originalSnapshot(actor, beforeRecord) {
+const BOOST = "system.defenseBoost",
+  ofBoost = key => key === BOOST || key.startsWith(`${BOOST}.`);
+/** Only the boost: whatever else changes on the NPC while the die is rolled is no part of this step. */
+const boostPicture = value => {
+  value.data = Object.fromEntries(Object.entries(value.data).filter(([key]) => ofBoost(key)));
+  value.effects = new Map();
+  value.combatants = [];
+  return value;
+};
+/**
+ * Follow the NPC until the note is posted. A delivery being recovered may have written its boost long ago: that is
+ * counted from the Defense saved with it, unless something else has taken the boost's place since.
+ */
+function followDefense(actor, record) {
   const before = snapshot(actor),
-    path = "system.defenseBoost";
-  for (const key of Object.keys(before.data)) if (key === path || key.startsWith(path + ".")) delete before.data[key];
-  if (beforeRecord === null) before.data[path] = null;
-  else flatten(beforeRecord, path, before.data);
-  return before;
+    live = actor.toObject().system.defenseBoost ?? null;
+  if (live?.actionDiceReceiptId === record.id) {
+    for (const key of Object.keys(before.data)) if (ofBoost(key)) delete before.data[key];
+    if (record.beforeRecord === null) before.data[BOOST] = null;
+    else flatten(record.beforeRecord, BOOST, before.data);
+  } else if (!sameValues(live, record.beforeRecord)) before.kept = true;
+  return followStep(actor, before);
 }
-async function receipt(actor, message) {
+async function receipt(actor, message, step) {
   const record = recordOf(message);
   if (hasReceipt(message)) return;
-  const entry = undoEntry(actor, originalSnapshot(actor, record.beforeRecord), snapshot(actor));
+  const entry = step.entry(boostPicture);
   await postUndo(
     loc`${characterName(actor)}: GC die gives +2 Defense for ${record.result.rounds} rounds`,
     entry ? [entry] : [],
@@ -238,6 +253,7 @@ export async function boostNpcDefense(actor, input = {}) {
           }
         });
       let rolling = false;
+      const step = followDefense(actor, record);
       try {
         const result = await payGC(
           1,
@@ -288,7 +304,7 @@ export async function boostNpcDefense(actor, input = {}) {
           },
           { purpose: loc`NPC Defense boost ${record.id}`, messageUuid: message.uuid }
         );
-        await receipt(actor, message);
+        await receipt(actor, message, step);
         return result;
       } catch (cause) {
         const error = cause instanceof Error ? cause : new Error(String(cause));
@@ -306,6 +322,8 @@ export async function boostNpcDefense(actor, input = {}) {
             { content: `<p>${loc`NPC Defense reservation cancelled before rolling.`}</p>` }
           );
         throw error;
+      } finally {
+        step.stop();
       }
     },
     { workflow: "npcDefenseBoost" }
@@ -387,13 +405,19 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
         throw new Refusal(loc`The held GC payment does not match this Defense delivery.`);
       if (!payment?.needsReview && record.state !== "complete")
         throw new Refusal(loc`Review the missing or changed GC payment before completing this delivery.`);
-      const result = await (handlers.apply ?? applyResult)(actor, message, rolls, {
-        recovering: true,
-        note: String(input.note).trim()
-      });
-      if (payment?.needsReview) await reviewGCDiceSettlement({ value: pool.value, resolution: input.note });
-      await (handlers.receipt ?? receipt)(actor, message);
-      return result;
+      // A post-hit die changes the attack card, not the NPC, and leaves its own note.
+      const step = handlers.receipt ? null : followDefense(actor, record);
+      try {
+        const result = await (handlers.apply ?? applyResult)(actor, message, rolls, {
+          recovering: true,
+          note: String(input.note).trim()
+        });
+        if (payment?.needsReview) await reviewGCDiceSettlement({ value: pool.value, resolution: input.note });
+        await (handlers.receipt ?? receipt)(actor, message, step);
+        return result;
+      } finally {
+        step?.stop();
+      }
     },
     { workflow: "npcDefenseRecovery", messages: [message, ...(handlers.messages ?? [])] }
   );

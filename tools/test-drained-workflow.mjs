@@ -9,7 +9,8 @@ import {
   drainedView
 } from "../module/apps/drained.mjs";
 import { drainedState } from "../module/rules/drained.mjs";
-import { applyUndo } from "../module/apps/undo.mjs";
+import { applyUndo, installUndo } from "../module/apps/undo.mjs";
+import { outsideDuring } from "./lib/outside-change.mjs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 function fixture() {
@@ -322,4 +323,23 @@ test("a known posted recovery cannot be released as unused or changed to a contr
     /disagrees/
   );
   assert.equal(actor.flags.spycraft2.drained.levels, 1);
+});
+
+test("Drained Undo goes back to a record someone else saved just before this one (#741)", async () => {
+  const { actor, input, notes } = fixture(),
+    theirs = { version: 1, levels: 0, applications: {}, reviews: [{ note: "theirs" }] };
+  const outside = outsideDuring(
+    installUndo,
+    actor,
+    "drained",
+    { "flags.spycraft2.==drained": theirs },
+    { first: true }
+  );
+  await applyDrained(actor, input);
+  assert.equal(outside.arrived, true);
+  assert.equal(actor.flags.spycraft2.drained.levels, 1);
+  const note = { ...notes.at(-1), id: "undo-outside", uuid: "ChatMessage.undo-outside", isOwner: true };
+  note.update = async () => {};
+  await applyUndo(note);
+  assert.deepEqual(actor.flags.spycraft2.drained, theirs);
 });

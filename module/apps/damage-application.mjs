@@ -23,7 +23,7 @@ import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
  * The rules are in module/rules/damage-application.mjs. Whoever applies damage must own the target: the GC, or the
  * target's own player.
  */
-import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
+import { followStep, postUndo, withUndo } from "./undo.mjs";
 import { settleDamageBatch, damageBatchLines } from "./damage-batch.mjs";
 import { calledShotArmorConflict } from "../rules/called-shot.mjs";
 import { readSetting } from "../settings.mjs";
@@ -2418,7 +2418,6 @@ export async function applyDamage(message, options = {}) {
     result = null,
     // What got through damage reduction, on paths whose result does not say so (a standard NPC's save, subdual).
     landed = null;
-  // A picture of the target before anything is written, so the application can be undone from chat.
   const application = await beginDamageApplication(target, check, message.id, {
     ...input,
     damage,
@@ -2431,7 +2430,8 @@ export async function applyDamage(message, options = {}) {
     criticalDice
   });
   let completed = false;
-  const beforeDamage = snapshot(target);
+  // The target is followed from before anything is written, so the application can be undone from chat.
+  const step = followStep(target);
   try {
     hit.applicationReceipt = damageApplicationUndo(application);
     try {
@@ -2696,7 +2696,7 @@ export async function applyDamage(message, options = {}) {
     );
     if (inline && !marked)
       reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
-    const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
+    const entry = failed ? null : step.entry();
     if (!failed) {
       await finishDamageApplication(application, true, {
         undoEntry: entry,
@@ -2726,9 +2726,15 @@ export async function applyDamage(message, options = {}) {
       await markCard(attackMessage, "criticalShotApplied", { damageMessageId: message.id }, { quiet: true });
     return result ?? true;
   } finally {
+    let undoEntry = null;
+    try {
+      if (!completed) undoEntry = step.entry();
+    } finally {
+      step.stop();
+    }
     if (!completed)
       await finishDamageApplication(application, false, {
-        undoEntry: undoEntry(target, beforeDamage, snapshot(target)),
+        undoEntry,
         label: loc`Interrupted ${kind} damage to ${tokenName(target)}`
       });
   }

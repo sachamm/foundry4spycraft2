@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { npcDefensePlan, npcDefenseResult } from "../module/rules/gc/npc-defense.mjs";
 import { activeDefenseBoost } from "../module/rules/health.mjs";
 import { boostNpcDefense, recoverNpcDefense } from "../module/apps/gc/npc-defense.mjs";
-import { applyUndo, reviewLegacyGCRefund } from "../module/apps/undo.mjs";
+import { applyUndo, installUndo, reviewLegacyGCRefund } from "../module/apps/undo.mjs";
+import { outsideDuring } from "./lib/outside-change.mjs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let settings, values, rng, serial, applyFailure, saveFailure, warnings, afterRoll;
@@ -403,4 +404,40 @@ test("an unrolled reservation can release only its own held payment without crea
   assert.equal(message.flags.spycraft2.gcDefenseDelivery.state, "cancelled");
   assert.equal(actor.system.defenseBoost, null);
   assert.equal(rng, 0);
+});
+
+test("NPC Defense Undo leaves a boost someone else put in this one\u0027s place, and says so (#741)", async () => {
+  const theirs = { combatId: "combat", startRound: 2, expiresAtRound: 9, rounds: 7, actionDiceReceiptId: "theirs" };
+  // While the boost is still being saved.
+  let current = setup();
+  const outside = outsideDuring(installUndo, current.actor, "system.defenseBoost", { "system.defenseBoost": theirs });
+  await boostNpcDefense(current.actor, { atStartOfRound: true });
+  assert.equal(outside.arrived, true);
+  await applyUndo(current.undo());
+  assert.deepEqual(current.actor.system.defenseBoost, theirs);
+  assert.equal(warnings.length, 1);
+  assert.equal(settings.gcActionDice.value, 5);
+
+  // Just before it: Undo goes back to theirs.
+  current = setup();
+  outsideDuring(installUndo, current.actor, "system.defenseBoost", { "system.defenseBoost": theirs }, { first: true });
+  await boostNpcDefense(current.actor, { atStartOfRound: true });
+  assert.notDeepEqual(current.actor.system.defenseBoost, theirs);
+  await applyUndo(current.undo());
+  assert.deepEqual(current.actor.system.defenseBoost, theirs);
+
+  // Long after it, when only the note was still owed.
+  current = setup();
+  const create = ChatMessage.create;
+  ChatMessage.create = async data => {
+    if (data.flags?.spycraft2?.undo) throw Error("Note lost");
+    return create(data);
+  };
+  await assert.rejects(boostNpcDefense(current.actor, { atStartOfRound: true }), /Note lost/);
+  ChatMessage.create = create;
+  current.actor.system.defenseBoost = theirs;
+  await recoverNpcDefense(current.actor, current.delivery(), { results: "3", note: "Note posted again" });
+  await applyUndo(current.undo());
+  assert.deepEqual(current.actor.system.defenseBoost, theirs);
+  assert.equal(warnings.length, 1);
 });

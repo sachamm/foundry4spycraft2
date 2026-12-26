@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { applyNpcDrained, reviewNpcDrainedHistory, npcDrainedView } from "../module/apps/npc-drained.mjs";
 import { npcDrainedProjection } from "../module/rules/npc-drained.mjs";
 import { defaultNpcProfile, NPC_STATS } from "../module/rules/npcs.mjs";
-import { applyUndo } from "../module/apps/undo.mjs";
+import { applyUndo, installUndo } from "../module/apps/undo.mjs";
 import { rollDrainedRecovery, settleDrainedRecoveryCheck, reviewDrainedRecovery } from "../module/apps/drained.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { applyNpcStressDrained } from "../module/apps/stress-drained.mjs";
+import { outsideDuring } from "./lib/outside-change.mjs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 function fixture(npcType = "standard") {
@@ -307,4 +308,23 @@ test("a manual NPC records its loss with a separately handled quality, and an un
   });
   assert.equal(actor.flags.spycraft2.drained.levels, 1);
   assert.equal(npcDrainedView(actor).manualStats, true);
+});
+
+test("NPC Drained Undo goes back to the qualities someone else saved just before (#741)", async () => {
+  const { actor, input, notes } = fixture(),
+    theirs = [{ id: "fleet", units: 2 }];
+  const outside = outsideDuring(
+    installUndo,
+    actor,
+    "drained",
+    { "system.npcProfile.qualities": theirs },
+    { first: true }
+  );
+  await applyNpcDrained(actor, input);
+  assert.equal(outside.arrived, true);
+  const note = { ...notes.at(-1), id: "undo-outside", uuid: "ChatMessage.undo-outside", isOwner: true };
+  note.update = async () => {};
+  await applyUndo(note);
+  assert.deepEqual(actor._source.system.npcProfile.qualities, theirs);
+  assert.equal(actor._source.flags.spycraft2.drained, undefined);
 });
