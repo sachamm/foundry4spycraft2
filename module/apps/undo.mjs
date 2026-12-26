@@ -356,6 +356,7 @@ function keepOutside(actor, before, was, now) {
     if (!(path in now.data) && emptyRecord(was.data[path]) && under(data, path).length) continue;
     const [had, left, holds] = [data, was.data, now.data].map(map => map[path] ?? 0);
     if (COUNTED.includes(path) && [had, left, holds].every(Number.isFinite)) {
+      // Action dice may come out below zero here: actionDiceGivenBack writes no less than 0 and keeps the rest as owed.
       const pool = POOLS.find(name => path === `system.${name}.value`),
         max = pool ? actor.system?.[pool]?.max : NaN,
         value = Math.max(holds + had - left, pool ? lowest(actor, pool) : -Infinity);
@@ -367,6 +368,11 @@ function keepOutside(actor, before, was, now) {
     if (!(path in data) && path in was.data) whole.add(newRoot(data, path));
   }
   for (const path of changed) if (!(path in now.data) && path in data) takeOut(data, path, now.data);
+  // The step put a plain value in place of a record, and the other user a new record in place of that: the first
+  // record's parts have no place in theirs.
+  for (const path of changed)
+    if (!(path in now.data) && path in was.data && !emptyRecord(was.data[path]))
+      for (const part of under(data, path)) delete data[part];
   for (const path of changed) if (path in now.data) place(data, path, now.data[path]);
   for (const root of whole)
     for (const path of [root, ...under(now.data, root)]) if (path in now.data) place(data, path, now.data[path]);
@@ -461,9 +467,9 @@ const resultMessages = () => {
  */
 export async function withUndo(actors, label, work, extra = {}) {
   const list = (actors ?? []).filter(actor => actor?.uuid);
-  const before = list.map(snapshot),
-    rows = list.map((actor, index) => watch(actor, before[index]));
+  const before = list.map(snapshot);
   const earlierMessages = new Set(resultMessages().map(message => message.id));
+  const rows = list.map((actor, index) => watch(actor, before[index]));
   let result,
     failure = null;
   try {

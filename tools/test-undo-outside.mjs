@@ -601,3 +601,23 @@ test("a step a player's request began on the GC's client leaves its note, beside
     ]
   );
 });
+
+test("dice the step gave and another user already spent are owed, not forgiven or stored below zero (#634)", async () => {
+  const actor = makeDocument({ actionDice: { value: 1 } }, { flags: { rollDicePaid: 0 } });
+  await stepThenUndo(actor, async () => {
+    await actor.update({ "system.actionDice.value": 3 });
+    await actor.by("gm").update({ "system.actionDice.value": 1 });
+  });
+  // One die to start with, two spent, and the two that were given taken back: one is owed.
+  assert.deepEqual([actor.system.actionDice.value, actor.flags.spycraft2.rollDicePaid], [0, -1]);
+});
+
+test("a new record from another user takes no parts from one the step had replaced", async () => {
+  const actor = makeDocument({ log: { a: 1 }, wealth: 3 });
+  const { warnings } = await stepThenUndo(actor, async () => {
+    await actor.update({ "system.==log": null, "system.wealth": 1 });
+    await actor.by("gm").update({ "system.==log": { b: 2 } });
+  });
+  assert.deepEqual(actor.system, { log: { b: 2 }, wealth: 3 });
+  assert.equal(warnings.length, 1);
+});
