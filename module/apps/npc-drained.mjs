@@ -11,7 +11,7 @@ import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { sameValues, stable } from "../rules/equal.mjs";
 import { formDialog } from "./dialog-kit.mjs";
-import { snapshot, undoEntry, postUndo } from "./undo.mjs";
+import { followStep, postUndo } from "./undo.mjs";
 import { loc } from "../i18n.mjs";
 import { drainedRecoveryView } from "./drained.mjs";
 import { drainedBenefitProof, reviewedDrainedBenefits, drainedEffectFields } from "./drained-effects.mjs";
@@ -45,8 +45,7 @@ function unchanged(actor, expected) {
   if (!sameValues(proof(actor), expected))
     throw new Refusal(loc`The NPC's build, role, level, effects or Drained history changed. Reopen the review.`);
 }
-function picture(actor, qualities) {
-  const value = snapshot(actor);
+const drainedPicture = qualities => value => {
   value.data = Object.fromEntries(
     Object.entries(value.data).filter(
       ([k]) => k.startsWith("flags.spycraft2.drained") || (qualities && k === "system.npcProfile.qualities")
@@ -59,22 +58,26 @@ function picture(actor, qualities) {
   value.effects = new Map();
   value.combatants = [];
   return value;
-}
+};
 async function write(actor, record, label, profile = null) {
-  const before = picture(actor, !!profile),
+  const step = followStep(actor),
     patch = { "flags.spycraft2.==drained": record };
   if (profile) patch["system.npcProfile.qualities"] = profile.qualities;
   const applied = () =>
     sameValues(recordOf(actor), record) && (!profile || sameValues(profileOf(actor).qualities, profile.qualities));
   try {
-    await actor.update(patch);
-  } catch (error) {
-    if (!applied()) throw error;
+    try {
+      await actor.update(patch);
+    } catch (error) {
+      if (!applied()) throw error;
+    }
+    if (!applied()) throw Error(loc`Review the NPC Drained card before retrying.`);
+    const entry = step.entry(drainedPicture(!!profile));
+    if (entry) await postUndo(label, [entry]);
+    return record;
+  } finally {
+    step.stop();
   }
-  if (!applied()) throw Error(loc`Review the NPC Drained card before retrying.`);
-  const entry = undoEntry(actor, before, picture(actor, !!profile));
-  if (entry) await postUndo(label, [entry]);
-  return record;
 }
 const qualityLabel = row => {
   row ??= {};

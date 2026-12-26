@@ -285,6 +285,10 @@ const holders = path => {
   return keys.slice(1).map((_key, index) => keys.slice(0, keys.length - 1 - index).join("."));
 };
 
+/** The record a path came with: one that did not exist in `before`, or that has replaced a plain value (null) there. */
+const madeRoot = (before, path) =>
+  holders(path).find(top => top in before && !emptyRecord(before[top])) ?? newRoot(before, path);
+
 /** Put one value into a flat map, so that it never holds both a value and parts below that value. */
 function place(map, path, value) {
   const parts = under(map, path);
@@ -348,7 +352,7 @@ function keepOutside(actor, before, was, now) {
       if (inside) whole.add(root);
       const over =
         (!emptyRecord(now.data[path]) && under(data, path).some(part => !(part in was.data))) ||
-        holders(path).some(top => top in data && !emptyRecord(data[top]));
+        holders(path).some(top => top in data && !emptyRecord(data[top]) && !(top in was.data));
       if (inside || over) before.kept = true;
       continue;
     }
@@ -365,7 +369,7 @@ function keepOutside(actor, before, was, now) {
     }
     before.kept = true;
     // A record the step made and someone else then edited stays whole: half of it would read as a damaged record.
-    if (!(path in data) && path in was.data) whole.add(newRoot(data, path));
+    if (!(path in data) && path in was.data) whole.add(madeRoot(data, path));
   }
   for (const path of changed) if (!(path in now.data) && path in data) takeOut(data, path, now.data);
   // The step put a plain value in place of a record, and the other user a new record in place of that: the first
@@ -404,20 +408,39 @@ function keepOutside(actor, before, was, now) {
  * and `askedBy` the players whose requests a GC's client was carrying out as the step began.
  */
 const watched = new Set();
-const watch = (actor, before) => {
+const watch = (actor, before, was = before) => {
   const row = {
     actor,
     before,
     askedBy: [...serving],
     was: {
-      data: { ...before.data },
-      effects: new Map(before.effects),
-      combatants: before.combatants.map(c => ({ ...c }))
+      data: { ...was.data },
+      effects: new Map(was.effects),
+      combatants: was.combatants.map(c => ({ ...c }))
     }
   };
   watched.add(row);
   return row;
 };
+
+/**
+ * For a step that posts its own Undo note instead of running through withUndo: other people's changes are kept out of
+ * its record in the same way, from this call until `stop()`. Call `stop` in a `finally`.
+ * @param {object} actor
+ * @param {object} [before]  A picture to count from, when the step began before this call
+ * @returns {{entry: (narrow?: (picture: object) => object) => object|null, stop: () => void}}  `entry` gives the undo
+ *   record as things stand. `narrow` cuts each picture down to what the step may change; it may change the picture
+ *   it is given, but not the maps inside it.
+ */
+export function followStep(actor, before = null) {
+  const now = snapshot(actor),
+    from = before ?? now,
+    row = watch(actor, from, now);
+  return {
+    entry: (narrow = picture => picture) => undoEntry(actor, narrow({ ...from }), narrow(snapshot(actor))),
+    stop: () => void watched.delete(row)
+  };
+}
 
 /**
  * A document changed: Foundry's hooks say who did it. This user's writes are the step's, and so are those a GC's

@@ -621,3 +621,23 @@ test("a new record from another user takes no parts from one the step had replac
   assert.deepEqual(actor.system, { log: { b: 2 }, wealth: 3 });
   assert.equal(warnings.length, 1);
 });
+
+test("a record the step put where there was none (null) stays whole once another user has edited it (#741)", async () => {
+  const actor = makeDocument({ boost: null, wealth: 3 });
+  const { warnings } = await stepThenUndo(actor, async () => {
+    await actor.update({ "system.boost": { rounds: 3, id: "step" }, "system.wealth": 1 });
+    await actor.by("gm").update({ "system.boost.rounds": 9, "system.boost.note": "the GC" });
+  });
+  assert.deepEqual(actor.system, { boost: { rounds: 9, id: "step", note: "the GC" }, wealth: 3 });
+  assert.equal(warnings.length, 1);
+});
+
+test("a record another user puts where there was none, untouched by the step, is no overlap (#741)", async () => {
+  const actor = makeDocument({ boost: null, wealth: 3 });
+  const { warnings } = await stepThenUndo(actor, async () => {
+    await actor.update({ "system.wealth": 1 });
+    await actor.by("gm").update({ "system.boost": { rounds: 9 } });
+  });
+  assert.deepEqual(actor.system, { boost: { rounds: 9 }, wealth: 3 });
+  assert.deepEqual(warnings, []);
+});

@@ -75,7 +75,7 @@ import {
 import { rollAcidSourceInjury, markAcidSourceInjury, migrateAcidHistory, reviewAcidSource } from "./acid-sources.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { same } from "../rules/equal.mjs";
-import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
+import { followStep, postUndo, withUndo } from "./undo.mjs";
 
 const halfSavePolicy = actor => ({
   ignoreSuccessfulHalfSave: ignoresSuccessfulHalfSave(actor, currentCampaignRules().effects)
@@ -791,11 +791,15 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
   if (step === "injury") return rollAcidSourceInjury(actor, sourceId);
   if (step === "end" || step === "wash") {
     return queueResources([actor], async () => {
-      const before = acidStepSnapshot(actor, sourceId),
-        state = hazardState(actor.system),
-        plan = halveAcidSource(state, sourceId, step);
-      await writeHazards(actor, plan.hazards);
-      const entry = undoEntry(actor, before, acidStepSnapshot(actor, sourceId));
+      const plan = halveAcidSource(hazardState(actor.system), sourceId, step),
+        followed = followStep(actor);
+      let entry;
+      try {
+        await writeHazards(actor, plan.hazards);
+        entry = followed.entry(acidPicture(actor, sourceId));
+      } finally {
+        followed.stop();
+      }
       if (entry)
         await postUndo(
           step === "wash" ? loc`Full action washing ${original.label}` : loc`End-of-round halving: ${original.label}`,
@@ -854,82 +858,87 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
       armorSaveVerified: armorRelevant || original.protection.armorSaveVerified
     },
     attempt = foundry.utils.randomID();
-  let before, plan, priorEvents, resistanceSource, bruiseResistanceSource;
-  await queueResources([actor], async () => {
-    const state = hazardState(actor.system);
-    if (!same(readAcidSource(state, sourceId), original))
-      throw new Refusal(loc`The acid attack changed while this round was being prepared. Reopen it.`);
-    if (Object.values(state.acidSources ?? {}).some(source => source.roundAttempt?.state === "applying"))
-      throw new Refusal(loc`Finish or review the other interrupted acid round before applying more damage.`);
-    const currentDefenses = acidDefenses(actor, context, ap);
-    if (
-      currentDefenses.unarmored !== defenses.unarmored ||
-      (armorPresent &&
-        (currentDefenses.armored !== defenses.armored || !same(currentDefenses.armorIds, defenses.armorIds)))
-    )
-      throw new Refusal(
-        loc`The character's acid protection changed while the form was open. Reopen the round with its current defenses.`
-      );
-    if (
-      Object.values(actor.flags?.spycraft2?.damageApplications ?? {}).some(row =>
-        ["applying", "needsReview", "undoing"].includes(row.state)
-      ) ||
-      Object.values(actor.flags?.spycraft2?.hazardResolutions ?? {}).some(row => row.state === "started")
-    )
-      throw new Refusal(loc`Finish or review the character's interrupted damage before another acid round.`);
-    priorEvents = structuredClone(actor.flags?.spycraft2?.damageEvents ?? {});
-    before = acidStepSnapshot(actor, sourceId, attempt);
-    resistanceSource = structuredClone(damageResistanceSource(actor.system, "acid"));
-    bruiseResistanceSource = structuredClone(damageResistanceSource(actor.system, "subdual"));
-    plan = beginAcidRound(state, sourceId, {
-      attempt,
-      protection,
-      combat: acidCombat(actor),
+  let followed, plan, priorEvents, resistanceSource, bruiseResistanceSource;
+  try {
+    await queueResources([actor], async () => {
+      const state = hazardState(actor.system);
+      if (!same(readAcidSource(state, sourceId), original))
+        throw new Refusal(loc`The acid attack changed while this round was being prepared. Reopen it.`);
+      if (Object.values(state.acidSources ?? {}).some(source => source.roundAttempt?.state === "applying"))
+        throw new Refusal(loc`Finish or review the other interrupted acid round before applying more damage.`);
+      const currentDefenses = acidDefenses(actor, context, ap);
+      if (
+        currentDefenses.unarmored !== defenses.unarmored ||
+        (armorPresent &&
+          (currentDefenses.armored !== defenses.armored || !same(currentDefenses.armorIds, defenses.armorIds)))
+      )
+        throw new Refusal(
+          loc`The character's acid protection changed while the form was open. Reopen the round with its current defenses.`
+        );
+      if (
+        Object.values(actor.flags?.spycraft2?.damageApplications ?? {}).some(row =>
+          ["applying", "needsReview", "undoing"].includes(row.state)
+        ) ||
+        Object.values(actor.flags?.spycraft2?.hazardResolutions ?? {}).some(row => row.state === "started")
+      )
+        throw new Refusal(loc`Finish or review the character's interrupted damage before another acid round.`);
+      priorEvents = structuredClone(actor.flags?.spycraft2?.damageEvents ?? {});
+      followed = followStep(actor);
+      resistanceSource = structuredClone(damageResistanceSource(actor.system, "acid"));
+      bruiseResistanceSource = structuredClone(damageResistanceSource(actor.system, "subdual"));
+      plan = beginAcidRound(state, sourceId, {
+        attempt,
+        protection,
+        combat: acidCombat(actor),
+        resistanceSource,
+        bruiseResistanceSource
+      });
+      await writeHazards(actor, plan.hazards);
+    });
+    const result = await sufferTypedLethal(
+      actor,
+      "acid",
+      plan.net,
+      `${original.label} [${attempt}]`,
+      context,
       resistanceSource,
-      bruiseResistanceSource
+      { stopped: plan.stopped, bruiseResistanceSource }
+    );
+    await queueResources([actor], async () => {
+      const next = settleAcidRound(hazardState(actor.system), sourceId, {
+        attempt,
+        suffered: result.damage,
+        effectsPrevented: result.effectsPrevented
+      });
+      await writeHazards(actor, next.hazards);
+      if (next.injurySaveDue)
+        result.lines.push(
+          loc`This attack has reached the acid injury threshold; its original save remains available after washing.`
+        );
+      const events = actor.flags?.spycraft2?.damageEvents ?? {},
+        overlaps = [...new Set([...Object.keys(priorEvents), ...Object.keys(events)])].some(
+          id => !String(events[id]?.source ?? "").includes(`[${attempt}]`) && !same(priorEvents[id], events[id])
+        );
+      if (overlaps)
+        result.lines.push(
+          loc`Other damage events changed during this round. The GC must verify its health and ledger before reversing it.`
+        );
+      else {
+        const entry = followed.entry(acidPicture(actor, sourceId, attempt));
+        if (entry) await postUndo(loc`Acid round: ${original.label}`, [entry]);
+      }
     });
-    await writeHazards(actor, plan.hazards);
-  });
-  const result = await sufferTypedLethal(
-    actor,
-    "acid",
-    plan.net,
-    `${original.label} [${attempt}]`,
-    context,
-    resistanceSource,
-    { stopped: plan.stopped, bruiseResistanceSource }
-  );
-  await queueResources([actor], async () => {
-    const next = settleAcidRound(hazardState(actor.system), sourceId, {
-      attempt,
-      suffered: result.damage,
-      effectsPrevented: result.effectsPrevented
-    });
-    await writeHazards(actor, next.hazards);
-    if (next.injurySaveDue)
-      result.lines.push(
-        loc`This attack has reached the acid injury threshold; its original save remains available after washing.`
-      );
-    const events = actor.flags?.spycraft2?.damageEvents ?? {},
-      overlaps = [...new Set([...Object.keys(priorEvents), ...Object.keys(events)])].some(
-        id => !String(events[id]?.source ?? "").includes(`[${attempt}]`) && !same(priorEvents[id], events[id])
-      );
-    if (overlaps)
-      result.lines.push(
-        loc`Other damage events changed during this round. The GC must verify its health and ledger before reversing it.`
-      );
-    else {
-      const entry = undoEntry(actor, before, acidStepSnapshot(actor, sourceId, attempt));
-      if (entry) await postUndo(loc`Acid round: ${original.label}`, [entry]);
-    }
-  });
-  return post(actor, result.lines, result.rolls);
+    return post(actor, result.lines, result.rolls);
+  } finally {
+    followed?.stop();
+  }
 }
 
 /** Exclude wallets and unrelated ability uses from acid Undo while retaining damage and its own source. */
-function acidStepSnapshot(actor, id, attempt = "") {
-  const value = snapshot(actor),
-    prefixes = [
+const acidPicture =
+  (actor, id, attempt = "") =>
+  value => {
+    const prefixes = [
       "system.vitality",
       "system.wounds",
       "system.accumulatedDamage",
@@ -939,21 +948,21 @@ function acidStepSnapshot(actor, id, attempt = "") {
       "flags.spycraft2.damageEvents",
       "flags.spycraft2.nonLethal"
     ];
-  value.data = Object.fromEntries(
-    Object.entries(value.data).filter(([key]) => {
-      if (key.startsWith("flags.spycraft2.damageEvents.")) {
-        const event = actor.flags?.spycraft2?.damageEvents?.[key.split(".")[3]];
-        return !!attempt && String(event?.source ?? "").includes(`[${attempt}]`);
-      }
-      return prefixes.some(prefix => key === prefix || key.startsWith(`${prefix}.`));
-    })
-  );
-  // Keep container presence without capturing unrelated children; Undo must not remove their ancestors.
-  value.data.flags = {};
-  value.data["flags.spycraft2"] = {};
-  value.data["flags.spycraft2.damageEvents"] ??= {};
-  return value;
-}
+    value.data = Object.fromEntries(
+      Object.entries(value.data).filter(([key]) => {
+        if (key.startsWith("flags.spycraft2.damageEvents.")) {
+          const event = actor.flags?.spycraft2?.damageEvents?.[key.split(".")[3]];
+          return !!attempt && String(event?.source ?? "").includes(`[${attempt}]`);
+        }
+        return prefixes.some(prefix => key === prefix || key.startsWith(`${prefix}.`));
+      })
+    );
+    // Keep container presence without capturing unrelated children; Undo must not remove their ancestors.
+    value.data.flags = {};
+    value.data["flags.spycraft2"] = {};
+    value.data["flags.spycraft2.damageEvents"] ??= {};
+    return value;
+  };
 
 /** Cold, heat or electrical: the Fortitude save against its subdual damage failed. */
 export const exposureFailedSave = actor =>

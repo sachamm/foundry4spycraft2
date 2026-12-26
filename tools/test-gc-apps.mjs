@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT } from "../module/config.mjs";
+import { outsideDuring } from "./lib/outside-change.mjs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const settings = new Map(),
@@ -4733,4 +4734,27 @@ test("an antagonist row recorded from a placed copy follows its new name, with t
   assert.equal(antagonistLabel(row, { name: "Commando", token: { name: "Orlov" } }), "Orlov (Commando)");
   // A row recorded before the actor's name was kept shows its own name.
   assert.equal(antagonistLabel({ name: "Captain Orlov" }, { name: "Commando" }), "Captain Orlov");
+});
+
+test("the Undo of a GC spend leaves what someone else changed on the NPC during it (#741)", async () => {
+  const { applyUndo, installUndo } = await import("../module/apps/undo.mjs");
+  await initializeGCDice({ playersPresent: 4, caliber: 3, replaceExisting: true });
+  const kept = { vitality: boss.system.vitality, notes: boss.system.notes };
+  boss.system.vitality = { value: 5, max: 30 };
+  const outside = outsideDuring(installUndo, boss, "system.vitality", {
+    "system.vitality.value": 8,
+    "system.notes": "theirs"
+  });
+  try {
+    diceQueue.length = 0;
+    dice(6);
+    await spend.spendGCDice({ id: "healNpc", actor: boss });
+    assert.equal(outside.arrived, true);
+    await applyUndo(messages.findLast(message => message.flags?.spycraft2?.undo));
+    assert.equal(boss.system.vitality.value, 2, "the 6 healed are taken back and the other 3 lost stay lost");
+    assert.equal(boss.system.notes, "theirs");
+  } finally {
+    outside.stop();
+    Object.assign(boss.system, kept);
+  }
 });

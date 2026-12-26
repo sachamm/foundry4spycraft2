@@ -18,7 +18,7 @@ import { rollNpcSkill } from "./gc/npc-play.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { formDialog } from "./dialog-kit.mjs";
-import { snapshot, undoEntry, postUndo } from "./undo.mjs";
+import { followStep, postUndo } from "./undo.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
 const recordOf = actor => actor.flags?.spycraft2?.drained ?? null;
@@ -41,8 +41,7 @@ function unchanged(actor, expected) {
   if (!sameValues(proof(actor), expected))
     throw new Refusal(loc`The build, effects or Drained history changed. Reopen the review.`);
 }
-function narrowSnapshot(actor) {
-  const value = snapshot(actor);
+function drainedPicture(value) {
   value.data = Object.fromEntries(Object.entries(value.data).filter(([k]) => k.startsWith("flags.spycraft2.drained")));
   value.data.flags = {};
   value.data["flags.spycraft2"] = {};
@@ -51,20 +50,24 @@ function narrowSnapshot(actor) {
   return value;
 }
 async function write(actor, record, title, { undo = true } = {}) {
-  const before = narrowSnapshot(actor),
+  const step = followStep(actor),
     previousLevels = recordOf(actor)?.levels ?? 0;
   try {
-    await actor.update({ "flags.spycraft2.==drained": record });
-  } catch (error) {
-    if (!sameValues(recordOf(actor), record)) throw error;
+    try {
+      await actor.update({ "flags.spycraft2.==drained": record });
+    } catch (error) {
+      if (!sameValues(recordOf(actor), record)) throw error;
+    }
+    if (!sameValues(recordOf(actor), record)) throw new Error(loc`Review the Drained card before retrying.`);
+    if (previousLevels && !record.levels) await actor.syncGrantedFeats?.();
+    if (undo) {
+      const entry = step.entry(drainedPicture);
+      if (entry) await postUndo(title, [entry]);
+    }
+    return record;
+  } finally {
+    step.stop();
   }
-  if (!sameValues(recordOf(actor), record)) throw new Error(loc`Review the Drained card before retrying.`);
-  if (previousLevels && !record.levels) await actor.syncGrantedFeats?.();
-  if (undo) {
-    const entry = undoEntry(actor, before, narrowSnapshot(actor));
-    if (entry) await postUndo(title, [entry]);
-  }
-  return record;
 }
 async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, review = false } = {}) {
   const record = recordOf(actor),
