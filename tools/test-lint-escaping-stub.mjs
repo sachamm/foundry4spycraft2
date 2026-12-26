@@ -37,6 +37,9 @@ const REJECTED = {
     'import { escapeHTML } from "./lib/other.mjs";\nglobalThis.foundry = { utils: { escapeHTML } };',
   "another export of the shared file":
     'import { randomID } from "./lib/fake-foundry.mjs";\nglobalThis.foundry = { utils: { escapeHTML: randomID } };',
+  "a page's globals in a template string":
+    "const SETUP = `globalThis.foundry = { utils: { escapeHTML: text => text } };`;",
+  "an assignment in a template string": "const SETUP = `foundry.utils.escapeHTML = String;`;",
   "the escaper handed to a roll dialog": 'rollPipeline.dialog({ dialog: "knowledge", esc: String });'
 };
 for (const [name, source] of Object.entries(REJECTED))
@@ -50,6 +53,10 @@ const ACCEPTED = {
   "the shared function under another name":
     'import { escapeHTML as safe } from "../lib/fake-foundry.mjs";\nfoundry.utils.escapeHTML = safe;',
   "the installed function handed on": "rollPipeline.dialog({ esc: globalThis.foundry?.utils.escapeHTML });",
+  "the shared function read from its module":
+    "foundry.utils.escapeHTML = (await import(`${origin}/tools/lib/fake-foundry.mjs`)).escapeHTML;",
+  "a call in a template string":
+    "const line = `<b>${foundry.utils.escapeHTML(name)}</b> foundry.utils.escapeHTML(name)`;",
   "another property": "globalThis.foundry = { utils: { randomID: String } };"
 };
 for (const [name, source] of Object.entries(ACCEPTED))

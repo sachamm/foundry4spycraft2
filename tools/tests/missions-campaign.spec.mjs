@@ -96,7 +96,7 @@ class FakeTab {
   }
 }
 globalThis.foundry = {
-  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10), escapeHTML: text => text },
+  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10) },
   applications: {
     api: { HandlebarsApplicationMixin: Base => Base, DialogV2: {} },
     sidebar: { AbstractSidebarTab: FakeTab },
@@ -200,6 +200,7 @@ async function openCampaign(page, world, { popout = true, width = 480, height = 
     async ({ setup, world, popout, origin }) => {
       globalThis.__world = world;
       new Function(setup)();
+      foundry.utils.escapeHTML = (await import(`${origin}/tools/lib/fake-foundry.mjs`)).escapeHTML;
       const registry = await import(`${origin}/module/apps/gc/missions/console/registry.mjs`);
       const view = await import(`${origin}/module/apps/gc/missions/console/campaign/campaign.mjs`);
       view.registerCampaignView();

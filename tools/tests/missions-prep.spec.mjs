@@ -157,7 +157,7 @@ class FakeApp {
   }
 }
 globalThis.foundry = {
-  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10), escapeHTML: text => text },
+  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10) },
   applications: {
     api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: FakeApp },
     sidebar: { AbstractSidebarTab: FakeTab },
@@ -246,6 +246,7 @@ async function openPrep(
     async ({ setup, world, popout, origin, guide }) => {
       globalThis.__world = world;
       new Function(setup)();
+      foundry.utils.escapeHTML = (await import(`${origin}/tools/lib/fake-foundry.mjs`)).escapeHTML;
       // The maps of the world and the mission journals' pages, for the story scene editor.
       const maps = (world.maps ?? [["m1", "Embassy basement"]]).map(([id, name]) => ({
         id,
