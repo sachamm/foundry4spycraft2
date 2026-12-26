@@ -428,6 +428,61 @@ for (const [ruling, answer] of [
     assert.equal(check().coverRequest.state, "complete");
   });
 
+for (const [how, cover] of [
+  ["the same way", 2],
+  ["for other cover", 3]
+])
+  test(`cover asked again ${how} while its first review is still open`, async () => {
+    const { card, check, ask } = coverShot();
+    let finish;
+    review = () => new Promise(resolve => (finish = resolve));
+    const first = ask();
+    await cardUp(1);
+    await press(cards[0]);
+    while (!finish) await settle();
+    // Pat's client gave up on the first request, and asks again.
+    clock.now += WAIT;
+    const asked = check().coverRequest;
+    await card.update({
+      "flags.spycraft2.coverRequest": { ...asked, id: "again", input: { ...asked.input, cover } }
+    });
+    const second = ask();
+    await cardUp(2);
+    await press(cards[1]);
+    await settle();
+    finish(WALL);
+    const answers = await Promise.all([first, second]);
+    assert.equal(dialogs.length, 1);
+    if (cover === 2) {
+      assert.deepEqual(answers, [{ value: true }, { value: true }]);
+      assert.equal(check().coverAwaiting.criticalName, "Wall");
+      assert.equal(check().coverRequest.state, "complete");
+    } else {
+      assert.match(answers[1].error, /attack changed/);
+      assert.equal(check().coverAwaiting, undefined);
+      assert.equal(check().coverRequest.state, "failed");
+    }
+    assert.doesNotMatch(notices.join(), LATE);
+  });
+
+test("a late review the GC then resolves directly from the card is the GC's own ruling", async () => {
+  const { card, check, ask } = coverShot();
+  let finish;
+  review = () => new Promise(resolve => (finish = resolve));
+  const pending = ask();
+  await cardUp(1);
+  await press(cards[0]);
+  while (!finish) await settle();
+  clock.now += WAIT;
+  await card.update({ "flags.spycraft2.coverRequest.state": "failed" });
+  const own = resolveAttack(card, check().coverRequest.input);
+  finish("coverStops");
+  assert.equal((await own).coverStopped, true);
+  await pending;
+  assert.equal(check().coverRequest.state, "complete");
+  assert.deepEqual(notices, []);
+});
+
 test("a lowered cover ruled on too late leaves the card ready to resolve again", async () => {
   const { check, ask } = coverShot({ kind: "lowered" });
   review = () => ((clock.now += 60_000), WALL);

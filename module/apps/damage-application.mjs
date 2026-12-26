@@ -345,25 +345,35 @@ const targetOptions = (actors, selected, label, disabled = () => false) => {
 const resolvingAttacks = new Map();
 export function resolveAttack(message, options = {}, { stillAsked } = {}) {
   const key = message.uuid ?? message.id;
-  if (resolvingAttacks.has(key)) return resolvingAttacks.get(key);
+  const open = resolvingAttacks.get(key);
+  if (open) {
+    // Asked again while the first review is still open (its own request may have run out): one review answers both,
+    // and counts as long as the newer request does, or at any time once the GC resolves the attack directly.
+    if (game.user?.isGM) {
+      if (open.stillAsked) open.stillAsked = stillAsked;
+      open.request = message.flags?.spycraft2?.coverRequest;
+    }
+    return open.work;
+  }
   if (!game.user?.isGM && coverRequestPending(message.flags?.spycraft2))
     return Promise.resolve(refuse(loc`The GC is already ruling on the cover for this shot.`));
-  const request = message.flags?.spycraft2?.coverRequest;
-  const work = Promise.resolve()
+  const review = { request: message.flags?.spycraft2?.coverRequest, stillAsked, work: null };
+  review.work = Promise.resolve()
     .then(async () => {
       let state = "failed",
         reason = "";
       try {
-        const result = await resolveAttackOnce(message, options, { stillAsked });
+        const result = await resolveAttackOnce(message, options, { stillAsked: () => review.stillAsked?.() });
         state = result ? "complete" : "cancelled";
         return result;
       } catch (error) {
         // Kept on the card, which otherwise says the GC declined. A lowered cover ruled on too late leaves the card
         // ready to resolve again, as one nobody ruled on does (held-requests.mjs).
         reason = String(error?.message ?? "");
-        if (error?.relayState === "expired" && request?.kind === "lowered") state = "cancelled";
+        if (error?.relayState === "expired" && review.request?.kind === "lowered") state = "cancelled";
         throw error;
       } finally {
+        const { request } = review;
         if (
           game.user?.isGM &&
           ["waiting", "queued", "failed"].includes(request?.state) &&
@@ -376,8 +386,8 @@ export function resolveAttack(message, options = {}, { stillAsked } = {}) {
       }
     })
     .finally(() => resolvingAttacks.delete(key));
-  resolvingAttacks.set(key, work);
-  return work;
+  resolvingAttacks.set(key, review);
+  return review.work;
 }
 
 async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {

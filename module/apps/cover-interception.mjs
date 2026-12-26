@@ -25,6 +25,15 @@ const requireGC = () => {
   if (!game.user?.isGM) throw new Refusal(loc`The GC reviews cover and its Damage saves.`);
 };
 
+/**
+ * What a ruling was made on. How far the player's request has come is left out: one that ran out and was asked again
+ * the same way is the same question. One for another target, Defense or cover is not.
+ */
+const ruledOn = ({ coverRequest, ...check }) => ({
+  ...check,
+  asked: { kind: coverRequest?.kind ?? "", input: coverRequest?.input ?? null }
+});
+
 /** The GC's one-press ruling on a shot only its cover stopped: no contact record, damage roll or save. */
 export const COVER_STOPS = Symbol("coverStops");
 
@@ -141,7 +150,7 @@ export async function prepareCoverAttack(
       // The ruling is for the attack as it stood when the dialog opened: a boost or reroll since then is not
       // settled as a miss on the old total.
       check = checkOf(message);
-      if (!sameValues(check, original) || check.resolved || check.superseded)
+      if (!sameValues(ruledOn(check), ruledOn(original)) || check.resolved || check.superseded)
         return refuse(loc`The attack changed while the cover was being ruled on. Resolve it again.`);
       return COVER_STOPS;
     }
@@ -212,7 +221,7 @@ export async function prepareCoverAttack(
     [attacker],
     async () => {
       check = checkOf(message);
-      if (!sameValues(check, original) || check.resolved || check.superseded)
+      if (!sameValues(ruledOn(check), ruledOn(original)) || check.resolved || check.superseded)
         throw new Refusal(loc`The attack changed while its cover contact was being confirmed.`);
       if ((attacker.flags?.spycraft2?.attackDamageHits?.[message.id]?.slots ?? []).some(r => r.state !== "cancelled"))
         throw new Refusal(loc`Keep this attack's original damage; the GC must review its existing history.`);
