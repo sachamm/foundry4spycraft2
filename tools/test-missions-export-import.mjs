@@ -299,7 +299,11 @@ test("export/import preserves page metadata and explicit null storySceneId", () 
   assert.deepEqual(imported.pages[0].image, { caption: "North wing" });
 });
 
-test("adoptImportedMission adopts via ops-core, executes sceneState write, and refuses when another mission is in play", async () => {
+test("adoptImportedMission adopts via ops-core, executes sceneState write, and refuses when another mission is in play", async t => {
+  // The period step looks for a GC payment or start that awaits review; this world has none.
+  const game = globalThis.game;
+  globalThis.game = { ...game, settings: { get: () => ({}) } };
+  t.after(() => void (globalThis.game = game));
   const filed = { ...defaultMissionRecord(), name: "Old Op", ...stateFields("filed") };
   const importedRecord = {
     ...defaultMissionRecord(),
