@@ -453,3 +453,79 @@ test("a record taken out from outside takes only itself; one the step made is no
   assert.equal(made.system.wealth, 1);
   assert.notDeepEqual(made.system.log, {}, "never an empty shell");
 });
+
+test("a record another user removes whole stays removed, with the parts the step had taken out of it", async () => {
+  for (const [log, mine, theirs, left] of [
+    [{ a: 1 }, "system.log.-=a", "system.-=log", { wealth: 3 }],
+    [{ a: 1, b: 2 }, "system.log.-=a", "system.-=log", { wealth: 3 }],
+    [{ a: { x: 1 } }, "system.log.a.-=x", "system.log.-=a", { log: {}, wealth: 3 }]
+  ]) {
+    const actor = makeDocument({ log, wealth: 3 });
+    const { warnings } = await stepThenUndo(actor, async () => {
+      await actor.update({ [mine]: null, "system.wealth": 1 });
+      await actor.by("gm").update({ [theirs]: null });
+    });
+    assert.deepEqual(actor.system, left);
+    assert.equal(warnings.length, 1);
+  }
+});
+
+test("vitality above its maximum before the step is given back in full", async () => {
+  const actor = makeDocument({ vitality: { value: 25, max: 20 } });
+  await stepThenUndo(actor, async () => {
+    await actor.update({ "system.vitality.value": 15 });
+    await actor.by("gm").update({ "system.vitality.value": 18 });
+  });
+  assert.equal(actor.system.vitality.value, 25);
+});
+
+test("in any order, an Undo without a warning leaves exactly what the other user's changes alone would have", async () => {
+  // A fixed sequence of random numbers, so a failure repeats.
+  let seed = 725;
+  const pick = list => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return list[(seed >> 8) % list.length];
+  };
+  const paths = ["a", "b", "r.x", "r.y", "r.s.p", "r.s.q", "t.x", "t.y"],
+    records = ["r", "r.s", "t"];
+  let quiet = 0;
+  for (let round = 0; round < 3000; round++) {
+    const start = pick([
+      { a: 1, r: { x: 1, s: { p: 1, q: 1 } } },
+      { a: 1, b: 1, r: {}, t: { x: 1 } },
+      { r: { s: { p: 1 } }, t: null },
+      { b: 1 }
+    ]);
+    const writes = Array.from({ length: pick([2, 3, 4, 5]) }, (_, index) => {
+      const path = pick([...paths, ...paths, ...records]),
+        cut = path.lastIndexOf(".") + 1,
+        removal = `system.${path.slice(0, cut)}-=${path.slice(cut)}`;
+      const change =
+        records.includes(path) || pick([0, 1, 2]) === 0 ? { [removal]: null } : { [`system.${path}`]: index + 2 };
+      return { by: pick(["me", "gm"]), change };
+    });
+    const actor = makeDocument({ level: 1, ...structuredClone(start) }),
+      alone = makeDocument({ level: 1, ...structuredClone(start) });
+    // Removing what is not there changes nothing, and Foundry sends no such change out.
+    const lands = (doc, change) => {
+      const keys = Object.keys(change)[0].split("."),
+        last = keys.pop();
+      return (
+        !last.startsWith("-=") || Object.hasOwn(keys.reduce((value, key) => value?.[key], doc) ?? {}, last.slice(2))
+      );
+    };
+    const theirs = [];
+    const { warnings } = await stepThenUndo(actor, async () => {
+      for (const { by, change } of writes) {
+        if (!lands(actor, change)) continue;
+        if (by === "gm") theirs.push(change);
+        await actor.by(by).update(change);
+      }
+    });
+    for (const change of theirs) if (lands(alone, change)) await alone.by("gm").update(change);
+    if (warnings.length) continue;
+    quiet += 1;
+    assert.deepEqual(actor.system, alone.system, JSON.stringify({ round, start, writes }));
+  }
+  assert.ok(quiet > 1000, `${quiet} rounds had nothing to warn about`);
+});

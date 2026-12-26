@@ -277,15 +277,36 @@ export function restoreUpdate(entry) {
 /** Values Undo gives back as a difference, so points from two people add up instead of one replacing the other. */
 const COUNTED = [...POOLS.map(pool => `system.${pool}.value`), DICE, DICE_PAID];
 
+/** Every record a path lies in, the nearest first. */
+const holders = path => {
+  const keys = path.split(".");
+  return keys.slice(1).map((_key, index) => keys.slice(0, keys.length - 1 - index).join("."));
+};
+
 /** Put one value into a flat map, so that it never holds both a value and parts below that value. */
 function place(map, path, value) {
   const parts = under(map, path);
   // Emptied by the other user, but the step had already taken parts out: those are still to be put back.
   if (parts.length && emptyRecord(value)) return;
   for (const part of parts) delete map[part];
-  const keys = path.split(".");
-  for (let depth = 1; depth < keys.length; depth++) delete map[keys.slice(0, depth).join(".")];
+  for (const top of holders(path)) delete map[top];
   map[path] = value;
+}
+
+/**
+ * Take one value out of a flat map as another user took it off the character. The record it was in may now hold only
+ * the step's own parts: without them that record is empty, not gone.
+ */
+function takeOut(map, path, now) {
+  delete map[path];
+  let top = path;
+  while (top.includes(".")) {
+    top = top.slice(0, top.lastIndexOf("."));
+    if (top in map || under(map, top).length) return;
+    if (!under(now, top).length) continue;
+    map[top] = {};
+    return;
+  }
 }
 
 /**
@@ -304,7 +325,17 @@ function keepOutside(actor, before, was, now) {
     );
   const counted = new Map(),
     whole = new Set();
-  // Worked out against the picture as it stands, before any of it is corrected.
+  // A whole record the other user removed takes along the parts the step had taken out of it before.
+  for (const path of changed)
+    if (!(path in now.data))
+      for (const top of [path, ...holders(path)]) {
+        if (top in now.data || under(now.data, top).length) break;
+        for (const part of under(data, top).filter(key => !(key in was.data))) {
+          before.kept = true;
+          takeOut(data, part, now.data);
+        }
+      }
+  // Worked out against the picture as it stands, before any of the rest is corrected.
   for (const path of changed) {
     if (path in data === path in was.data && same(data[path], was.data[path])) {
       if (path in data || !(path in now.data)) continue;
@@ -312,8 +343,10 @@ function keepOutside(actor, before, was, now) {
       const root = newRoot(data, path),
         inside = root in was.data || under(was.data, root).length > 0;
       if (inside) whole.add(root);
-      if (inside || (!emptyRecord(now.data[path]) && under(data, path).some(part => !(part in was.data))))
-        before.kept = true;
+      const over =
+        (!emptyRecord(now.data[path]) && under(data, path).some(part => !(part in was.data))) ||
+        holders(path).some(top => top in data && !emptyRecord(data[top]));
+      if (inside || over) before.kept = true;
       continue;
     }
     // The step emptied a record and the other user put something else in it: two separate changes.
@@ -322,26 +355,14 @@ function keepOutside(actor, before, was, now) {
     if (COUNTED.includes(path) && [had, left, holds].every(Number.isFinite)) {
       const max = path === DICE || path === DICE_PAID ? NaN : actor.system?.[path.split(".")[1]]?.max,
         value = holds + had - left;
-      counted.set(path, Number.isFinite(max) ? Math.min(value, Math.max(max, holds)) : value);
+      counted.set(path, Number.isFinite(max) ? Math.min(value, Math.max(max, holds, had)) : value);
       continue;
     }
     before.kept = true;
     // A record the step made and someone else then edited stays whole: half of it would read as a damaged record.
     if (!(path in data) && path in was.data) whole.add(newRoot(data, path));
   }
-  for (const path of changed) {
-    if (path in now.data || !(path in data)) continue;
-    delete data[path];
-    // The record it was in may now hold only the step's own parts: without them it is empty, not gone.
-    let top = path;
-    while (top.includes(".")) {
-      top = top.slice(0, top.lastIndexOf("."));
-      if (top in data || under(data, top).length) break;
-      if (!under(now.data, top).length) continue;
-      data[top] = {};
-      break;
-    }
-  }
+  for (const path of changed) if (!(path in now.data) && path in data) takeOut(data, path, now.data);
   for (const path of changed) if (path in now.data) place(data, path, now.data[path]);
   for (const root of whole)
     for (const path of [root, ...under(now.data, root)]) if (path in now.data) place(data, path, now.data[path]);
