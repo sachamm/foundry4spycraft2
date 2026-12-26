@@ -991,7 +991,10 @@ export const ActorOutcomes = Base =>
       );
     }
 
-    /** The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow. */
+    /**
+     * The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow.
+     * `stillAsked`, for a player's request (gc-relay.mjs), throws when the GC confirms after it ran out of time.
+     */
     async activateCritical(message, options = {}) {
       if (!game.user?.isGM) return refuse(loc`Ask the GC to review and activate this critical from its card.`);
       assertDamageNotStarted(this, message, { allowCover: true });
@@ -1000,7 +1003,7 @@ export const ActorOutcomes = Base =>
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
-      const { preferredPayerUuid, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
+      const { preferredPayerUuid, stillAsked, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
       const expected = confirmed?.evidence ?? rollEvidence(projectedCard(message));
       let input = activationOptions;
       let paymentReviewed = false;
@@ -1080,6 +1083,8 @@ export const ActorOutcomes = Base =>
           );
           return null;
         }
+        // Nothing is written yet; from here on the activation runs to its end.
+        stillAsked?.();
         input.splitFunding = splitFrom(input);
         paymentReviewed = true;
       }

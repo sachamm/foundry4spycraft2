@@ -624,10 +624,12 @@ test("damage to a character the user does not own is sent to the GC instead of a
     game.users = { activeGM: { query: async (_name, payload) => (sent.push(payload), { value: true }) } };
     await applyDamage(damage, { targetUuid: other.uuid, damage: 5, kind: "lethal", reviewType: true });
     assert.equal(other.system.vitality.value, 6);
+    // And until when the player waits (no server clock in this fixture).
     assert.deepEqual(sent, [
       {
         action: "applyDamage",
         userId: "player",
+        expiresAt: NaN,
         data: { messageId: "d2", input: { targetUuid: other.uuid, damage: 5, kind: "lethal" } }
       }
     ]);
