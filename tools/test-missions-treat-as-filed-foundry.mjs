@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 /* "Treat as a filed mission…" bound to Foundry (module/apps/gc/missions/treat-as-filed.mjs), against a stand-in. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
@@ -88,7 +89,7 @@ globalThis.foundry = {
   utils: {
     deepClone: clone,
     randomID: () => `r${(ids += 1)}`,
-    escapeHTML: text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    escapeHTML
   },
   applications: {
     sidebar: { tabs: { SceneDirectory, ActorDirectory } },

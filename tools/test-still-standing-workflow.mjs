@@ -5,6 +5,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { tripDefenseSkillChecks } from "../module/rules/trip.mjs";
 import { stillStandingTakedownPlan } from "../module/rules/still-standing.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = (feats = []) => ({
   classLevels: { brawler: 3 },
   classOptionSelections: [{ classId: "brawler", name: "Still Standing", level: 3 }],
@@ -108,7 +109,7 @@ globalThis.game = {
   actors: [],
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},

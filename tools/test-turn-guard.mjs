@@ -12,6 +12,7 @@ import {
   resolveCombatant,
   staleStampReason
 } from "../module/apps/turn-guard.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const fight = (id, rows, { started = true, round = 1, turn = 0, scene = "s1" } = {}) => {
   const combat = { id, started, round, turn, scene: { id: scene }, combatants: rows, combatant: rows[turn] ?? null };
@@ -170,7 +171,7 @@ test("an offline Defense report is said again only when it differs from the newe
   try {
     const messages = [];
     globalThis.game = { user: { id: "p1", isGM: false }, users: { activeGM: null }, messages };
-    globalThis.foundry = { ...before.foundry, utils: { ...before.foundry?.utils, escapeHTML: text => String(text) } };
+    globalThis.foundry = { ...before.foundry, utils: { ...before.foundry?.utils, escapeHTML } };
     globalThis.ui = { notifications: { info() {}, warn() {} } };
     globalThis.ChatMessage = {
       getSpeaker: () => ({}),

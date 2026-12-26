@@ -5,6 +5,7 @@ import { stoneColdSkillPlan, stoneColdSavePlan, validateStoneColdProof } from ".
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const clock = () => ({ id: "combat", started: true, round: 1, turn: 1, combatantId: "own", ownTurnIndex: 0 }),
   state = () => ({
     activeFeatNames: ["Stone Cold"],
@@ -139,7 +140,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");

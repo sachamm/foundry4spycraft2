@@ -4,6 +4,7 @@ import {
   quickRangedAimContent as content,
   quickRangedAimInput as input
 } from "../module/apps/standard-attack-context.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("quick ranged Aim/action controls preserve explicit choices, use one field each and default to a Standard Attack", () => {
   const plain = content(),
     selected = content({ attackAction: "standard", aimed: true });
@@ -27,7 +28,7 @@ test("input accepts only checkbox/action declarations, ignores bonus payloads an
   for (const attackAction of ["unknown", "", null, 1, true]) assert.throws(() => input({ attackAction }), /action/);
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let reply = {},
   captured = "",

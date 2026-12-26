@@ -5,9 +5,10 @@ import { criticalPlan } from "../module/rules/criticals.mjs";
 import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import "./fixtures/fatigue-actor.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 const system = () => ({
   activeFeatNames: [],
   classLevels: {},

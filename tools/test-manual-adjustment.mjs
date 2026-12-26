@@ -4,6 +4,7 @@ import { manualAdjustmentSource, manualAdjustmentPlan } from "../module/rules/cl
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { adjudicateCheck, checkCandidates } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({ classLevels: { wheelman: 2 }, actionDice: { value: 0, max: 3 }, resourceUses: {} });
 const check = () => ({
   actorUuid: "Actor.wheelman",
@@ -116,7 +117,7 @@ globalThis.Actor = class {
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ session }) } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async opts => dialog?.(opts) } } }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");

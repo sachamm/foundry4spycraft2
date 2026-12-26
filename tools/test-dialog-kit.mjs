@@ -13,6 +13,7 @@ test("esc matches the old local helper: Foundry's escapeHTML on a string, nothin
   assert.equal(esc(undefined), "");
   assert.equal(esc(0), "0");
   // With Foundry loaded, its own function does the work, so output is what the rest of the system writes.
+  // eslint-disable-next-line spycraft/escaping-stub -- a marker, to show whose function did the work
   globalThis.foundry = { utils: { escapeHTML: text => `[${text}]` } };
   try {
     assert.equal(esc("x"), "[x]");

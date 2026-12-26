@@ -4,6 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const listeners = new Map();
 globalThis.Hooks = {
@@ -13,7 +14,7 @@ globalThis.Hooks = {
 };
 const fire = (name, ...args) => (listeners.get(name) ?? []).forEach(run => run(...args));
 
-globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id" } };
+globalThis.foundry = { utils: { escapeHTML, randomID: () => "id" } };
 const users = new Map(
   [
     { id: "me", isGM: false },

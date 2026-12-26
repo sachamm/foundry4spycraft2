@@ -7,6 +7,7 @@ import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { skillGearPlan } from "../module/rules/skill-gear.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const catalog = JSON.parse(readFileSync(new URL("../src/data/kits.json", import.meta.url))).map((k, i) => ({
     id: "kit" + i,
     uuid: "Compendium.spycraft2.kits.Item.kit" + i,
@@ -194,7 +195,7 @@ globalThis.game = {
 globalThis.foundry = {
   utils: {
     randomID: () => `grant${++serial}`,
-    escapeHTML: s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    escapeHTML
   },
   applications: { api: { DialogV2: { input: async () => null } } }
 };

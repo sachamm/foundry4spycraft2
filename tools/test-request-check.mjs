@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.game = { i18n: { localize: String }, settings: { get: () => null } };
 const { requestText, requestButtons } = await import("../module/apps/gc/request-check.mjs");
 

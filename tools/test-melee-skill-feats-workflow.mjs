@@ -8,6 +8,7 @@ import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { tripDefenseSkillChecks } from "../module/rules/trip.mjs";
 import { bullRushDefenseSkillChecks } from "../module/rules/bull-rush.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const ready = (family = "spear") => ({
     id: family,
     name: "Reviewed weapon",
@@ -214,7 +215,7 @@ globalThis.game = {
   actors: [],
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},

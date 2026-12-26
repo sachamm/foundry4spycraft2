@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { SUBDUAL_ATTACK_KINDS, subdualDefensePlan } from "../module/rules/subdual-defense.mjs";
 import { armorTrainingDRForAttack } from "../module/rules/armor-training.mjs";
 import { reviewDamageLedger, applyAccumulatedDamage } from "../module/apps/damage-ledger.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 function prepared({ melee = 3, other = 1, resistance = 0, training = {}, natural = 0, classDR = 0 } = {}) {
   const sys = {
     stressThreshold: 12,
@@ -147,7 +148,7 @@ function actor(options) {
     spycraft2: {}
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `id${++serial}`, escapeHTML },
     applications: {
       api: {
         DialogV2: {
