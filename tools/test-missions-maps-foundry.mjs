@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 /* Maps bound to Foundry (module/apps/gc/missions/maps.mjs, maps-directory.mjs), against a stand-in for the globals. */
 const clone = value => (value === undefined ? undefined : structuredClone(value));
@@ -96,7 +97,7 @@ globalThis.foundry = {
   utils: {
     deepClone: clone,
     randomID: () => `r${(ids += 1)}`,
-    escapeHTML: text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    escapeHTML
   },
   applications: {
     sidebar: { tabs: { SceneDirectory, ActorDirectory } },
@@ -314,7 +315,7 @@ test("renaming the mission offers to rename a folder that still has its old name
   await journals.get("pm").update({ name: "Paper Sun" });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(confirms.length, 1);
-  assert.match(confirms[0], /Rename the folder to "Paper Sun" too\?/);
+  assert.match(confirms[0], /Rename the folder to &quot;Paper Sun&quot; too\?/);
   assert.equal(folder.name, "Paper Sun");
   // A folder renamed by hand while the question is open keeps the hand's name, whatever the answer.
   whileAsking = () => folder.update({ name: "Renamed meanwhile" });

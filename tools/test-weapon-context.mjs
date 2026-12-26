@@ -5,6 +5,7 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { weaponErrorState, weaponUnavailable } from "../module/rules/weapon-use.mjs";
 import { reviewAttackTurn, ActorAttackRolls } from "../module/documents/actor/attack-rolls.mjs";
 import "../module/apps/actor-prompts/index.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 test("critical-miss weapon states block attacks and expose the required recovery cost", () => {
   for (const [errorState, cost] of [
@@ -212,7 +213,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { settings: { get: () => ({}) }, i18n: { localize: s => s, format: s => s } };
-globalThis.foundry = { utils: { escapeHTML: s => s } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.ui = { notifications: { warn: () => null } };
 let natural = 1,

@@ -10,7 +10,7 @@ import {
 } from "../module/rules/bonus-pools.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { rollMessageData } from "./lib/fake-foundry.mjs";
+import { escapeHTML, rollMessageData } from "./lib/fake-foundry.mjs";
 let warnings = [],
   chatMode = "public",
   periods,
@@ -122,7 +122,7 @@ globalThis.game = {
   i18n: { localize: s => s }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s), randomID: () => `id${++sequence}` },
+  utils: { escapeHTML, randomID: () => `id${++sequence}` },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = {

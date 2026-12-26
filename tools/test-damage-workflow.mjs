@@ -3439,11 +3439,9 @@ test("the GC's Allow card names the armor-piercing, type, critical size and Jugg
   reset();
   const { handleRelay } = await import("../module/apps/gc-relay.mjs");
   const before = { user: game.user, users: game.users, messages: game.messages, settings: game.settings };
-  const escapeHTML = foundry.utils.escapeHTML,
-    create = ChatMessage.create;
+  const create = ChatMessage.create;
   t.after(() => {
     Object.assign(game, before);
-    foundry.utils.escapeHTML = escapeHTML;
     ChatMessage.create = create;
   });
   // The card is read as it is posted, and the request ends there: no answer is waited for.
@@ -3452,7 +3450,6 @@ test("the GC's Allow card names the armor-piercing, type, critical size and Jugg
     asked = data;
     throw Error("Card read");
   };
-  foundry.utils.escapeHTML = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   const player = { id: "asking-player", name: "Player", isGM: false };
   game.user = { id: "gc", isGM: true, targets: [] };
   game.users = Object.assign([player], { activeGM: game.user, get: id => (id === player.id ? player : null) });
@@ -3536,7 +3533,7 @@ test("the GC's Allow card names the armor-piercing, type, critical size and Jugg
     await one(guard, { type: hostile, armorPiercing: hostile, criticalDice: hostile, juggernaut: hostile }),
     question("CardGuard")
   );
-  assert.equal(await one(guard, { kind: hostile }), question("CardGuard", "&lt;img src=x>"));
+  assert.equal(await one(guard, { kind: hostile }), question("CardGuard", "&lt;img src=x&gt;"));
 
   const many = await ask("applyDamageMany", {
     inputs: [

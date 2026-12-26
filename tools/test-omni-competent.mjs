@@ -9,6 +9,7 @@ import { campaignEffects, activeQualities } from "../module/rules/gc/campaign.mj
 import { rollNpcSkill, npcSkillPlan } from "../module/apps/gc/npc-play.mjs";
 import { skillPenaltyValue } from "../module/rules/skill-penalties.mjs";
 import { RollPipeline, planTotal } from "../module/rules/roll-pipeline.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const effects = campaignEffects(activeQualities(["omni-competent"])).effects;
 const state = (campaign = effects) => ({
   campaignEffects: campaign,
@@ -126,7 +127,7 @@ test("plan contributors halve their own penalties rather than the combined negat
 
 test("NPC skill rolls preserve the strongest morale source and reduce quality, attribute and situational penalties separately", async () => {
   globalThis.CONFIG = { SPYCRAFT: cfg };
-  globalThis.foundry = { utils: { escapeHTML: String } };
+  globalThis.foundry = { utils: { escapeHTML } };
   const actor = {
     isOwner: true,
     system: {
@@ -276,7 +277,7 @@ test("PC named and Knowledge entry points bind policy changes in either directio
     i18n: { localize: String },
     actors: []
   };
-  globalThis.foundry = { utils: { escapeHTML: String } };
+  globalThis.foundry = { utils: { escapeHTML } };
   globalThis.ui = { notifications: { warn: () => null } };
   await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),

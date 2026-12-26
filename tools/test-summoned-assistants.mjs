@@ -10,6 +10,7 @@ import {
 } from "../module/rules/summoned-assistants.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   settings = { mission: "m", session: "s", scene: "scene0", sceneSequence: 0 };
 const options = {
@@ -204,7 +205,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s), deepClone: structuredClone, randomID: () => `group${++idSeq}` },
+  utils: { escapeHTML, deepClone: structuredClone, randomID: () => `group${++idSeq}` },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.game = {

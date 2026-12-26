@@ -4,6 +4,7 @@ import { skillTagPlan } from "../module/rules/skill-tags.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 // Printed Hands-On uses whose extracted tags retain a wrapped hyphen.
 const wrappedHandsOn = new Set(["electronics/repair", "electronics/sabotage", "mechanics/repair"]);
 const state = () => ({
@@ -126,7 +127,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");

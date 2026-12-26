@@ -5,6 +5,7 @@ import { weaponRangeEffects } from "../module/rules/firearms.mjs";
 import { weaponAttack } from "../module/rules/gear.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   coreClassIds: ["sniper"],
   classLevels: { sniper: 1 },
@@ -139,7 +140,7 @@ globalThis.game = {
   i18n: { localize: s => s }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s), deepClone: structuredClone },
+  utils: { escapeHTML, deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => ({ chosen }) } } }
 };
 globalThis.ChatMessage = {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { wellFundedPlan, wellFundedCashHistory } from "../module/rules/well-funded.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const source = () => ({
     activeFeatNames: ["Silver Spoon", "Well-Funded"],
     wealth: { total: 7, spendingCash: { rank: 3, amount: 900 } },
@@ -90,7 +91,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
   utils: {
     randomID: () => `grant${++serial}`,
-    escapeHTML: s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    escapeHTML
   },
   applications: { api: { DialogV2: { input: async () => null } } }
 };

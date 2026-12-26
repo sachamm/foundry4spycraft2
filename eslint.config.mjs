@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import globals from "globals";
+import escapingStub from "./tools/lint/escaping-stub.mjs";
 import noReturnedNotification from "./tools/lint/no-returned-notification.mjs";
 
 /**
@@ -83,6 +84,7 @@ export default [
   {
     files: ["tools/**/*.mjs", "eslint.config.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser, ...foundryGlobals } },
-    rules: { "no-global-assign": "off", "no-import-assign": "off" }
+    plugins: { spycraft: { rules: { "escaping-stub": escapingStub } } },
+    rules: { "no-global-assign": "off", "no-import-assign": "off", "spycraft/escaping-stub": "error" }
   }
 ];

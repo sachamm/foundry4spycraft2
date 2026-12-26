@@ -5,7 +5,8 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
-foundry.utils.escapeHTML = s => String(s);
+import { escapeHTML } from "./lib/fake-foundry.mjs";
+foundry.utils.escapeHTML = escapeHTML;
 const declaration = (proficiency = "rifle", dc = 30) => ({
   weaponWork: true,
   weaponWorkProficiency: proficiency,

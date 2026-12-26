@@ -4,6 +4,7 @@ import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { validateQuirkyWeaponProof as validate } from "../module/rules/quirky-weapon.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (trained = true) => ({
     size: "Medium",
     bab: 3,
@@ -129,7 +130,7 @@ test("proof captures zero-source cases and immutable evidence keeps legacy absen
   assert.equal(rollEvidenceMatches(rollEvidence(old), c), false);
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

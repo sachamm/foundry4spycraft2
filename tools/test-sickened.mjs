@@ -7,6 +7,7 @@ import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const defs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   c = defs.find(c => c.key === "soldier"),
   cls = { id: c.key, name: c.name, type: "class", system: { ...c, identifier: c.key, vitalityDie: c.vitality } },
@@ -103,7 +104,7 @@ globalThis.CONFIG = {
 };
 globalThis.game = { user: { isGM: true }, i18n: { localize: s => s, format: s => s }, settings: { get: () => ({}) } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => input } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };
