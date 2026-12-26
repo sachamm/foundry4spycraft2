@@ -8,7 +8,6 @@ import { resolveSkillResult } from "../module/rules/checks.mjs";
 import { actionDieBoostPlan, actionDieBoostResult } from "../module/rules/action-dice.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const classes = JSON.parse(await readFile(new URL("../src/data/classes.json", import.meta.url), "utf8")),
   feats = JSON.parse(await readFile(new URL("../src/data/feats.json", import.meta.url), "utf8")),
   origins = JSON.parse(await readFile(new URL("../src/data/origins.json", import.meta.url), "utf8"));
@@ -128,7 +127,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.Roll = class {

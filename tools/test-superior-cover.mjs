@@ -8,7 +8,6 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { weaponAttack } from "../module/rules/gear.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 }),
   input = () => ({
     personalCover: 1,
@@ -138,7 +137,7 @@ globalThis.game = {
   settings: { get: () => ({}) }
 };
 globalThis.foundry = {
-  utils: { randomID: () => `id${++serial}`, escapeHTML },
+  utils: { randomID: () => `id${++serial}`, escapeHTML: String },
   applications: { api: { DialogV2: { input: async options => dialog?.(options) } } }
 };
 function actor() {

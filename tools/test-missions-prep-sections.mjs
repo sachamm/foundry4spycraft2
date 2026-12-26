@@ -18,12 +18,11 @@ import { GC_DATA } from "../module/rules/gc-tables.mjs";
 import { SECURITY_DEVICES } from "../module/rules/gc/security.mjs";
 import { ROW_OPS } from "../module/apps/gc/missions/console/prep/rows.mjs";
 import { listedIn, prepSections, sectionLabels } from "../module/apps/gc/missions/console/prep/sections-view.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 globalThis.foundry ??= {
   utils: {
     randomID: () => Math.random().toString(36).slice(2, 18),
-    escapeHTML
+    escapeHTML: text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
   }
 };
 const { antagonistEditForm, changedFields, complicationArgs, complicationForm, SECTIONS } =
@@ -464,7 +463,7 @@ test("Add complication: one form for six kinds, and what each tells the operatio
 
 test("Edit antagonist shows the row's own name, type, XP and full special tick", () => {
   const form = antagonistEditForm({ name: 'Dr. "Kray"', type: "special", xp: 120, full: true });
-  assert.match(form, /name="name" maxlength="120" value="Dr. &quot;Kray&quot;" data-sc2-first/);
+  assert.match(form, /name="name" maxlength="120" value="Dr. &#34;Kray&#34;" data-sc2-first/);
   assert.match(form, /<option value="special" selected>/);
   assert.match(form, /name="xp" min="0" value="120"/);
   assert.match(form, /name="full" checked/);

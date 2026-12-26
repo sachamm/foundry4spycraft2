@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { hintSources, hintResponsePlan } from "../module/rules/hints.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const origins = () =>
   [
     ["Retired", "talent"],
@@ -141,7 +140,7 @@ globalThis.game = {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;") },
   applications: { api: { DialogV2: { input: async opts => dialog?.(opts) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

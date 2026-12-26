@@ -5,7 +5,6 @@ import { limitedUseAbilities, rerollEligibility } from "../module/rules/limited-
 import { checkCandidates, adjudicateCheck } from "../module/rules/outcomes.mjs";
 import { criticalPlan } from "../module/rules/criticals.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const source = { classLevels: { soldier: 14 } };
 test("RAW p.50 One in a Million requires Soldier 14 and precisely the permitted rolled check types", () => {
   for (const ability of ["str", "con", "dex", "int", "wis", "cha"])
@@ -71,7 +70,7 @@ globalThis.Actor = class {
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ session: epoch }) }, i18n: { localize: s => s } };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => s } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.Roll = class {
   constructor(formula, data) {

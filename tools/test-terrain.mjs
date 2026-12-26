@@ -197,7 +197,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -868,7 +868,6 @@ test("declaring either pursuit role establishes a Dramatic Conflict and cannot b
 });
 
 import { dailyWaterRequirements } from "../module/rules/terrain.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("Desert Training halves both printed daily fluid requirements everywhere, including exactly ninety versus above ninety Fahrenheit", () => {
   for (const names of [
     [],

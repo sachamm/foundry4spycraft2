@@ -5,7 +5,6 @@ import { renaissanceManPlan } from "../module/rules/temporary-feats.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const feats = JSON.parse(await readFile(new URL("../src/data/feats.json", import.meta.url), "utf8"))
   .filter(f => f.tree === "Basic Skill")
   .map((f, i) => ({
@@ -135,7 +134,7 @@ globalThis.game = {
   i18n: { localize: s => s }
 };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => String(s) },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ChatMessage = {

@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 await import("./fixtures/fatigue-actor.mjs");
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
@@ -8,7 +7,7 @@ const { handOfGodSpec } = await import("../module/rules/hand-of-god.mjs");
 const { Refusal } = await import("../module/error-notices.mjs");
 await import("../module/apps/hand-of-god.mjs");
 
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 ui.notifications.warn = () => null;
 
 async function applyPatch(patch) {

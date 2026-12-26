@@ -11,7 +11,6 @@ import {
 } from "../module/rules/forensic-genius.mjs";
 
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0,
   posts = [],
   actors = [],
@@ -102,7 +101,7 @@ globalThis.game = {
   combats: []
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML },
+  utils: { randomID: () => String(++serial), escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };

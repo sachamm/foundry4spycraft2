@@ -4,7 +4,6 @@ import {
   quickRangedAimContent as content,
   quickRangedAimInput as input
 } from "../module/apps/standard-attack-context.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("quick Brace and stable-surface controls preserve checked state and use one explicit declaration each", () => {
   for (const braced of [false, true])
     for (const stableSurface of [false, true]) {
@@ -29,7 +28,7 @@ test("quick Brace parser requires booleans, preserves explicit false and ignores
       assert.throws(() => input({ [key]: value }), /Brace|bracing surface/);
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let reply = {},
   captured = "",

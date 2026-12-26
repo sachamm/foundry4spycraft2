@@ -33,7 +33,7 @@ const records = new Map(),
   warnings = [];
 let nonce = 0,
   reads = 0;
-globalThis.foundry = { utils: { randomID: () => `token-${++nonce}`, escapeHTML } };
+globalThis.foundry = { utils: { randomID: () => `token-${++nonce}`, escapeHTML: s => s } };
 globalThis.game = { user: { id: "owner", isGM: true }, users: { get: () => ({ name: "Owner" }) } };
 globalThis.ui = { notifications: { warn: text => warnings.push(text), info: text => text } };
 import {
@@ -44,7 +44,6 @@ import {
   gcDiceController,
   recoverGCBookkeeping
 } from "../module/services/gc-dice.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const copy = structuredClone;
 class NativeActor {
   constructor(id, balance = 1, { source = null, uuid = `Actor.${id}`, isToken = false } = {}) {

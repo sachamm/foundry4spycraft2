@@ -5,7 +5,6 @@ import { weaponAttack } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { clock, sword, prep } from "./fixtures/feint.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const flail = (patch = {}) => ({
     ...sword({ meleeFamily: "flail", proficiency: "exoticBlunt", qualities: "", ...patch }),
     name: "Flail"
@@ -152,7 +151,7 @@ await import("../module/apps/actor-prompts/index.mjs");
 const { limitedUseAbilities } = await import("../module/rules/limited-uses.mjs");
 const { takeMissTrick: take } = await import("../module/apps/miss-tricks.mjs");
 let seq = 0;
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 foundry.utils.randomID = () => "missTrick" + ++seq;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 ui.notifications.warn = () => null;

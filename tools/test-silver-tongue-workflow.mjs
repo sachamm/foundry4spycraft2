@@ -12,7 +12,6 @@ import {
   attributeDamagePlan,
   attributeMissionRecoveryPlan
 } from "../module/rules/attribute-damage.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const reverse = v =>
   v && typeof v === "object"
     ? Array.isArray(v)
@@ -86,7 +85,7 @@ globalThis.game = {
   actors: new Map()
 };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => dialog } } }
 };
 globalThis.ui = { notifications: { warn: s => notices.push(s) } };

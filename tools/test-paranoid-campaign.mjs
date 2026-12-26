@@ -5,7 +5,6 @@ import { campaignSkillChecks, moraleSkillPenalty } from "../module/rules/campaig
 import { campaignEffects, activeQualities } from "../module/rules/gc/campaign.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { rollNpcSkill } from "../module/apps/gc/npc-play.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const effects = campaignEffects(activeQualities(["paranoid"])).effects;
 const state = (conditionContext = {}) => ({
   conditionContext,
@@ -143,7 +142,7 @@ test("the PC roll forwards campaign evidence and guards both adding and removing
     i18n: { localize: String },
     actors: []
   };
-  globalThis.foundry = { utils: { escapeHTML } };
+  globalThis.foundry = { utils: { escapeHTML: String } };
   globalThis.ui = { notifications: { warn: () => null } };
   await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),

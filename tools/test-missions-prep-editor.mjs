@@ -31,12 +31,11 @@ import {
   quickRowArgs
 } from "../module/apps/gc/missions/console/prep/rows.mjs";
 import { showPage } from "../module/apps/gc/missions/console/prep/show.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 globalThis.foundry ??= {
   utils: {
     randomID: () => Math.random().toString(36).slice(2, 18),
-    escapeHTML
+    escapeHTML: text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
   }
 };
 const { antagonistArgs, antagonistForm, antagonistKindsLine, gradeXP, objectiveForm } =
@@ -586,7 +585,7 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
     { uuid: "Actor.kray" }
   );
   assert.equal(count(form, /<optgroup /g), 2);
-  assert.match(form, /<option value="Actor.kray" selected>Dr. &lt;Kray&gt; \(special, 120 XP\)<\/option>/);
+  assert.match(form, /<option value="Actor.kray" selected>Dr. &#60;Kray&#62; \(special, 120 XP\)<\/option>/);
   assert.match(form, /<option value="">No NPC actor: name it below<\/option>/);
   assert.ok(form.includes(antagonistKindsLine()));
   assert.match(form, /name="place" min="0" max="99" value="1"/);

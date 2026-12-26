@@ -103,11 +103,10 @@ import {
   shakenCombatantClass,
   installShakenInitiativeHooks
 } from "../module/apps/shaken-initiative.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let sequence = 0;
 function fixture({ grade = 0, count = 20, legacy = false } = {}) {
   globalThis.foundry = {
-    utils: { randomID: () => `op${++sequence}`, escapeHTML },
+    utils: { randomID: () => `op${++sequence}`, escapeHTML: String },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ui = { notifications: { warn: () => {} } };

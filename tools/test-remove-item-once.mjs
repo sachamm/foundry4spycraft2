@@ -2,7 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 class StubSheet {}
 class Field {}
@@ -19,7 +18,7 @@ globalThis.foundry = {
       )
     )
   },
-  utils: { escapeHTML }
+  utils: { escapeHTML: String }
 };
 globalThis.CONFIG = { SPYCRAFT };
 const { SpycraftAgentSheet, SpycraftNpcSheet } = await import("../module/sheets/actor-sheet.mjs");

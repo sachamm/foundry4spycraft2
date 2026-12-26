@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { checkCandidates, adjudicateCheck, checkFlavor } from "../module/rules/outcomes.mjs";
 import { actionDieBoostPlan, actionDieBoostResult } from "../module/rules/action-dice.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const check = {
   checkKind: "skill",
   checkMethod: "roll",
@@ -103,7 +102,7 @@ globalThis.Actor = class {
 };
 globalThis.game = { user: { isGM: true } };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => s } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const weapon = {
   type: "weapon",

@@ -10,7 +10,6 @@ import {
 } from "../module/rules/safe-house.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let mission = "m",
   scene = "s",
   serial = 0,
@@ -184,7 +183,7 @@ globalThis.game = {
   messages: { find: fn => posts.find(fn) }
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML },
+  utils: { randomID: () => String(++serial), escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => dialogHook?.() ?? null } } }
 };
 globalThis.ui = { notifications: { warn: () => ({ native: true }) } };

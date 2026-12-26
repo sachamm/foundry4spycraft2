@@ -10,10 +10,9 @@ import {
   reviewTripOutcome as review,
   manageTripOutcomes
 } from "../module/apps/trip-outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 for (const id of ["sprawled", "flat-footed"])
   if (!CONFIG.statusEffects.some(s => s.id === id)) CONFIG.statusEffects.push({ id, name: id });
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 const attack = tripAttackSkillChecks("acrobatics")[0],
   defend = tripDefenseSkillChecks("acrobatics")[0],
   opts = { opposedConfirmed: true };

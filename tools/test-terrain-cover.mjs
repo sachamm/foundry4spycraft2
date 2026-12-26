@@ -118,7 +118,6 @@ import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { superiorCoverPlan, superiorCoverState, superiorCoverReviewPlan } from "../module/rules/superior-cover.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const clock = () => ({ id: "combat", started: true, round: 1, turn: 0, combatantId: "self", ownTurnIndex: 0 }),
   complete = () => ({
     ...sys(),
@@ -289,7 +288,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");

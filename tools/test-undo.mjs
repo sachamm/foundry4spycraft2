@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.game = { combats: [], user: { id: "gm", isGM: true }, i18n: { localize: String } };
 const { flatten, differences, snapshot, undoEntry, movedSince, restoreUpdate, poolsGivenBack, applyUndo } =
   await import("../module/apps/undo.mjs");

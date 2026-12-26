@@ -5,7 +5,6 @@ import { temporaryFocusPlan } from "../module/rules/training.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const defs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   scientist = defs.find(c => c.key === "scientist"),
   cls = {
@@ -173,7 +172,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML, deepClone: structuredClone },
+  utils: { escapeHTML: s => String(s), deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ mission: "a" }) }, combat: null };

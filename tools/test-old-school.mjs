@@ -5,7 +5,6 @@ import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 
 import { oldSchoolPlan, oldSchoolEligible } from "../module/rules/old-school.mjs";
 import { rollEvidence, rollEvidenceMatches, adjudicateCheck } from "../module/rules/outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0,
   posts = [],
   actors = [],
@@ -97,7 +96,7 @@ globalThis.game = {
   combats: []
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML },
+  utils: { randomID: () => String(++serial), escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };

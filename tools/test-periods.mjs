@@ -147,7 +147,7 @@ function reset() {
       }
     }
   };
-  globalThis.foundry = { utils: { randomID: () => `epoch${++serial}`, escapeHTML } };
+  globalThis.foundry = { utils: { randomID: () => `epoch${++serial}`, escapeHTML: s => String(s) } };
   globalThis.ui = { notifications: { warn: s => warnings.push(s) } };
 }
 test("session startup replaces surplus/empty ordinary balances with current starting counts and leaves NPCs, XP and other epochs alone", async () => {
@@ -268,7 +268,6 @@ test("period-change derivation refresh reaches each world/unlinked actor once, k
 
 import { queueResources } from "../module/services/transactions.mjs";
 import { spendGCDice } from "../module/services/gc-dice.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 async function pendingStart() {
   reset();
   const a = game.actors[0],

@@ -23,7 +23,6 @@ import {
 } from "../module/migrations/index.mjs";
 import { agentTokenDefaults, linkedImport } from "../module/rules/creation-defaults.mjs";
 import { RESOURCE_LOCK_ID } from "../module/rules/resource-locks.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 /** An ActorDelta source as Foundry stores it for a token with no changes of its own. */
 const emptyDelta = () => ({
@@ -278,7 +277,7 @@ test("the GC review links ticked rows and remembers unticked ones", async () => 
   };
   globalThis.ui = { notifications: { info() {}, error() {} } };
   globalThis.foundry = {
-    utils: { escapeHTML },
+    utils: { escapeHTML: s => String(s) },
     applications: {
       api: {
         DialogV2: {

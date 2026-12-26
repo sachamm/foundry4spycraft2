@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { weaponDamageExpression as parse } from "../module/rules/weapon-damage-expression.mjs";
 import { weaponDamage } from "../module/rules/gear.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
 const rows = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons;
 test("all458catalog entries preserve existing numeric damage, add three fixed formats and retain explicit separate/special/ammunition cases", () => {
@@ -167,7 +166,7 @@ test("constant plus a separately labelled dice type requires component resolutio
   assert.equal(p.formula, undefined);
   assert.equal(weaponDamage(system(), { ...w, damage: "1 + 1d6" }).formula, "max(1, 1+1d6 + (2))");
 });
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

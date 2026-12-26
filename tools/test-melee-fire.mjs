@@ -6,7 +6,6 @@ import { standardAttackContextInput } from "../module/apps/standard-attack-conte
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -104,7 +103,7 @@ test("the typed shared inputs refuse truthy strings and preserve both factual fl
     }
 });
 let response = null;
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 foundry.applications.api.DialogV2.input = async () => {
   return response;
 };

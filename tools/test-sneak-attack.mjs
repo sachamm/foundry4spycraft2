@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { sneakAttackSources, hasSneakAttackSource, sneakAttackDamagePlan } from "../module/rules/sneak-attack.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { sniperWeapon } from "../module/rules/sniper.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   classLevels: { scout: 4 },
   activeFeatNames: [],
@@ -137,7 +136,7 @@ globalThis.game = {
   settings: { get: () => ({ scene: "s", session: "s" }) }
 };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => String(s) },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: s => ({ warning: s }) } };

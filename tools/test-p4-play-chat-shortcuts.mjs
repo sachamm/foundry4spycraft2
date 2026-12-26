@@ -4,7 +4,6 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const notices = [];
 globalThis.ui = {
@@ -14,7 +13,7 @@ globalThis.ui = {
     error: text => notices.push(["error", text])
   }
 };
-globalThis.foundry = { utils: { escapeHTML, randomID: () => "rid" } };
+globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "rid" } };
 globalThis.game = {
   user: { id: "pat", isGM: false },
   users: [],

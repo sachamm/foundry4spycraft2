@@ -10,7 +10,6 @@ import {
 } from "../module/rules/limited-uses.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const context = {
   checkKind: "skill",
   checkMethod: "roll",
@@ -208,7 +207,7 @@ globalThis.ChatMessage = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => s },
   applications: { api: { DialogV2: { input: async () => ({ chosen: 1 }) } } }
 };
 let outcomes = [4],

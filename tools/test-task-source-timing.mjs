@@ -9,7 +9,6 @@ import {
   validateAnalysisTaskReceipt,
   validateAnalysisTaskRoll
 } from "../module/rules/analysis-tasks.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0,
   posts = [],
   actors = [],
@@ -100,7 +99,7 @@ globalThis.game = {
   combats: []
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML },
+  utils: { randomID: () => String(++serial), escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };

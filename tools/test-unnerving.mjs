@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { unnervingGrade, unnervingEligible, unnervingPlan } from "../module/rules/unnerving.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = (n = 2) => ({
     originEffects: Array.from({ length: n }, () => ({ qualityKey: "unnerving" })),
     actionDice: { value: 0 }
@@ -97,7 +96,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => [] }, i18n: { localize: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => String(s) },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");

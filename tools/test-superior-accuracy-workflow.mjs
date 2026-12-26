@@ -4,7 +4,6 @@ import { weaponAttack } from "../module/rules/gear.mjs";
 import { validateSuperiorAccuracyWeaponProof as validate } from "../module/rules/superior-accuracy-weapon.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (trained = true) => ({
     size: "Medium",
     bab: 3,
@@ -113,7 +112,7 @@ test("optional attack evidence rejects late SPA additions/removals/changes and k
   }
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

@@ -45,14 +45,13 @@ import {
   addNpcHitDefenseDie,
   npcHitDefenseOutcome
 } from "../../module/rules/gc/post-hit-defense.mjs";
-import { escapeHTML } from "../lib/fake-foundry.mjs";
 // Capture the actual skill dialog content. Rendering/geometry is exercised by Chromium below.
 globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { settings: { get: () => false } };
 let content = "";
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: value => String(value) },
   applications: {
     api: {
       DialogV2: {

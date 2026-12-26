@@ -4,7 +4,6 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const notices = [];
 globalThis.ui = { notifications: { info: text => notices.push(text), warn() {}, error() {} } };
@@ -20,7 +19,7 @@ globalThis.Hooks = { on() {}, once() {}, callAll() {} };
 /** A stand-in for Foundry's dialog: it draws when asked and stays open until the test answers it. */
 const opened = [];
 globalThis.foundry = {
-  utils: { escapeHTML, randomID: () => "rid" },
+  utils: { escapeHTML: String, randomID: () => "rid" },
   applications: {
     instances: new Map(),
     api: {

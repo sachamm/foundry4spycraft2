@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { roundReminders } from "../module/rules/round-reminders.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const who = (name, extra = {}) => ({ actorUuid: `Actor.${name}`, name, special: true, wounds: 5, ...extra });
 
@@ -26,7 +25,7 @@ test("a burning character is reminded when its own turn begins", () => {
 test("at a new round the burning reminder waits for fluid initiative and goes to the new leader once", async () => {
   const hooks = {};
   globalThis.Hooks = { on: (name, fn) => (hooks[name] ??= []).push(fn), once() {} };
-  globalThis.foundry = { utils: { escapeHTML, randomID: () => "id", deepClone: x => structuredClone(x) } };
+  globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id", deepClone: x => structuredClone(x) } };
   globalThis.ui = { notifications: { warn() {}, info() {} }, combat: null };
   const gm = { id: "gm", isGM: true };
   const settings = { fluidInitiative: true, roundReminders: true };

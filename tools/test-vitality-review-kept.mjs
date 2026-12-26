@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.game = { i18n: { localize: String } };
 const { latestVitalityReview } = await import("../module/rules/vitality.mjs");
 

@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
-globalThis.foundry = { utils: { escapeHTML, randomID: () => "id" } };
+globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id" } };
 globalThis.CONFIG = {
   statusEffects: ["fatigued", "unconscious", "dying", "dead"].map(id => ({ id, name: id }))
 };

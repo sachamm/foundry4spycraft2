@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { numericalAdvantagePlan as plan } from "../module/rules/numerical-advantage.mjs";
 import { numericalAdvantageCandidates, checkNumericalAdvantage } from "../module/apps/numerical-advantage.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const row = (id, patch = {}) => ({
     id,
     name: id,
@@ -101,7 +100,7 @@ let response = null,
   documents;
 globalThis.game = { user: { isGM: true }, actors: [], scenes: { active: null } };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => String(s) },
   applications: {
     api: {
       DialogV2: {

@@ -4,7 +4,6 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { analysisTaskValid } from "../module/rules/analysis-tasks.mjs";
 import { taskPressureState, taskPressureUseSpec } from "../module/rules/task-pressure.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let serial = 0,
   posts = [],
@@ -96,7 +95,7 @@ globalThis.game = {
   combats: []
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML },
+  utils: { randomID: () => String(++serial), escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };

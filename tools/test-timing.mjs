@@ -3,7 +3,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { skillTimingPlan, requiredSkillSeconds } from "../module/rules/timing.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const analysis = {
   timeMultiplier: 0.5,
   timeSource: "Intelligence Analysis",
@@ -361,7 +360,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");

@@ -7,7 +7,6 @@ import {
 } from "../module/rules/stress-defense.mjs";
 import { characterSurvivalStats } from "../module/rules/terrain.mjs";
 import { reviewDamageLedger, applyAccumulatedDamage } from "../module/apps/damage-ledger.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (resistance = 2) => ({
   stressThreshold: 12,
   subdualThreshold: 14,
@@ -100,7 +99,7 @@ function actor(resistance = 2) {
     spycraft2: {}
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML },
+    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
     applications: {
       api: {
         DialogV2: {

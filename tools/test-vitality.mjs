@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { rollCareerVitality, reviewCareerVitality } from "../module/apps/vitality.mjs";
 import { vitalitySource } from "../module/rules/vitality.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0,
   rng = 0,
   raw = 4,
@@ -70,7 +69,7 @@ function actor() {
     messages: []
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML },
+    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
     applications: {
       api: {
         DialogV2: {

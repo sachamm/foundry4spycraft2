@@ -11,7 +11,6 @@ import {
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const definitions = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
   classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url)));
 const trees = {
@@ -247,7 +246,7 @@ globalThis.game = {
   settings: { get: () => ({ mission, session: "s" }) }
 };
 globalThis.foundry = {
-  utils: { escapeHTML, deepClone: structuredClone },
+  utils: { escapeHTML: s => String(s), deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = {

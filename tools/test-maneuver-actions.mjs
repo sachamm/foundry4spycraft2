@@ -5,7 +5,6 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { skillTagPlan } from "../module/rules/skill-tags.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let scene = "s",
   posts = [],
   failPost = false,
@@ -146,7 +145,7 @@ globalThis.game = {
   i18n: { localize: String, format: String }
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML },
+  utils: { randomID: () => String(++serial), escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: () => ({ native: true }) } };

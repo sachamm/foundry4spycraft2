@@ -4,7 +4,6 @@ import { littleDetailsSource, littleDetailsSkillPlan } from "../module/rules/lit
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const smash = cfg.skills.athletics.checks.find(c => c.id === "smash"),
   state = (level = 7) => ({
     classLevels: { sleuth: level },
@@ -92,7 +91,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => periods }, i18n: { localize: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => String(s) },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ChatMessage = {

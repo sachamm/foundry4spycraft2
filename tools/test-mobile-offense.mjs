@@ -8,7 +8,6 @@ import { weaponAttack } from "../module/rules/gear.mjs";
 import { checkFlavor, rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -100,7 +99,7 @@ test("movement restrictions govern the trigger, including threatening adjacency,
   );
 });
 let seq = 0;
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 foundry.utils.randomID = () => "mobile" + ++seq;
 ui.notifications.warn = () => null;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };

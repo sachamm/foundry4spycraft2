@@ -1,7 +1,6 @@
 // The vehicle sheet's remove button asks once, through the question the character sheets use (#655).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 class StubSheet {}
 globalThis.foundry = {
@@ -10,7 +9,7 @@ globalThis.foundry = {
     sheets: { ActorSheetV2: StubSheet }
   },
   abstract: { TypeDataModel: class {} },
-  utils: { escapeHTML }
+  utils: { escapeHTML: text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") }
 };
 const { SpycraftVehicleSheet } = await import("../module/sheets/vehicle-sheet.mjs");
 const { removeSheetItem } = await import("../module/sheets/remove-item.mjs");

@@ -6,7 +6,6 @@ import { checkCandidates, adjudicateCheck } from "../module/rules/outcomes.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const skills = cfg.classFeatures.intruder.classSkills;
 const state = () => ({
   classOptionSelections: [{ classId: "intruder", name: "Master Thief" }],
@@ -86,7 +85,7 @@ globalThis.Actor = class {
 };
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ session }) } };
 globalThis.CONFIG = { SPYCRAFT: cfg };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;") } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.Roll = class {

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { coverPlan, saveCoverPlan } from "../module/rules/cover.mjs";
 import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { checkIncomingDefense } from "../module/apps/incoming-defense.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const sharp = { activeFeatNames: ["Sharpshooter Basics"], classLevels: {} },
   gun = { proficiency: "handgun" },
   defender = {
@@ -108,7 +107,7 @@ function setup() {
     }
   };
   globalThis.foundry = {
-    utils: { escapeHTML },
+    utils: { escapeHTML: String },
     applications: {
       api: {
         DialogV2: {

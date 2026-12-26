@@ -14,7 +14,6 @@ import {
   reviewMultipartActionDice,
   markMultipartActionDieReview
 } from "../module/apps/action-die-payments.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 const clone = structuredClone;
 globalThis.game = {
@@ -24,7 +23,7 @@ globalThis.game = {
   messages: new Map()
 };
 globalThis.foundry = {
-  utils: { randomID: () => `id${++serial}`, escapeHTML },
+  utils: { randomID: () => `id${++serial}`, escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: () => {} } };

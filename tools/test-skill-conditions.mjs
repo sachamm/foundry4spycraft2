@@ -7,7 +7,6 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { substituteSkillBonus, nestPlan } from "../module/rules/breakthrough.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const defs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   soldier = defs.find(c => c.key === "soldier"),
   items = [
@@ -210,7 +209,7 @@ globalThis.Actor = class {
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: String },
   applications: { api: { DialogV2: { input: async () => ({ resistingBaffled: true }) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

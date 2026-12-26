@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import { weaponDamage } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = String;
 const system = () => ({
   activeFeatNames: [],
   classLevels: {},

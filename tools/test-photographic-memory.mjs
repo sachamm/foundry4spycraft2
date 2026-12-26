@@ -5,7 +5,6 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url)));
 function state({ photo = true, level = 1, career = 1 } = {}) {
@@ -110,7 +109,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");

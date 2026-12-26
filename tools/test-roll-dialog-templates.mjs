@@ -8,7 +8,6 @@ import { ROLL_DIALOG_TEMPLATES, renderRollDialog, setRollDialogTemplate } from "
 import { installRollDialogTemplates } from "./lib/roll-dialog-templates.mjs";
 import { actorPrompt } from "../module/documents/actor/prompts.mjs";
 import "../module/apps/actor-prompts/attack-rolls.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const names = html => [...html.matchAll(/name="([^"]+)"/g)].map(m => m[1]);
 
@@ -95,7 +94,7 @@ test("the Knowledge dialog lists skills, Bright Idea sources and its fields, wit
         { id: "e1", name: "10-Second Solution", remaining: 1, workflow: "tenSecondSolution" }
       ]
     };
-    const html = rollPipeline.dialog({ dialog: "knowledge", actor, esc: escapeHTML });
+    const html = rollPipeline.dialog({ dialog: "knowledge", actor, esc: String });
     for (const name of ["topic", "skill", "gamblingKnowledge", "focus", "method", "breakthroughAbility", "cunningPlan"])
       assert.ok(names(html).includes(name), name);
     assert.match(html, /<option value="science">Science &lt;x&gt;<\/option>/);
@@ -105,7 +104,7 @@ test("the Knowledge dialog lists skills, Bright Idea sources and its fields, wit
     const plain = rollPipeline.dialog({
       dialog: "knowledge",
       actor: { system: {}, limitedUseStatus: [] },
-      esc: escapeHTML
+      esc: String
     });
     assert.ok(!names(plain).includes("gamblingKnowledge"));
     // A character without the feat or the class abilities is asked only what any Knowledge check needs.
@@ -121,7 +120,7 @@ test("the Knowledge dialog lists skills, Bright Idea sources and its fields, wit
         system: {},
         limitedUseStatus: [{ id: "a1", name: "Bright Idea", remaining: 1, workflow: "brightIdea" }]
       },
-      esc: escapeHTML
+      esc: String
     });
     assert.deepEqual(
       names(bright).filter(name => name !== "allOrNothing"),
@@ -311,7 +310,7 @@ test("the real skill dialog closes its wrapper after the secret box and keeps th
     dialog: "skill",
     actor,
     key: "bluff",
-    esc: escapeHTML,
+    esc: String,
     restraintRollSource: { sources: [] }
   });
   assert.match(html, /^<div class="spycraft2-roll-options">/);
@@ -390,7 +389,7 @@ test("attack-rolls.rollAttack loads both attack and rangedAttack templates for r
   setRollDialogTemplate("attack", null);
   setRollDialogTemplate("rangedAttack", null);
   globalThis.foundry = {
-    utils: { escapeHTML },
+    utils: { escapeHTML: s => String(s) },
     applications: {
       api: {
         DialogV2: {

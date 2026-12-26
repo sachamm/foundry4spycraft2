@@ -13,7 +13,6 @@ import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
 import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rules/drained-timed-benefits.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 });
 const basics = "Two-Weapon Basics",
   mastery = "Two-Weapon Mastery";
@@ -225,7 +224,7 @@ let notices = [],
   postFail = false,
   sequence = 0;
 game.user = { id: "gc", isGM: true };
-foundry.utils.escapeHTML = escapeHTML;
+foundry.utils.escapeHTML = s => String(s);
 foundry.utils.randomID = () => "style" + ++sequence;
 foundry.applications.api.DialogV2.input = async () => {
   await hook?.();

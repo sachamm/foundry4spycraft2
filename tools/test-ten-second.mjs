@@ -6,7 +6,6 @@ import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { checkCandidates } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   classLevels: { scientist: 14 },
   actionDice: { value: 2 },
@@ -117,7 +116,7 @@ globalThis.game = {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => s } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.Roll = class {
   constructor(formula, data) {

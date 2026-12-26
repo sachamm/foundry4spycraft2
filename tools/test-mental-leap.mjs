@@ -13,7 +13,6 @@ import {
 } from "../module/rules/mental-leap.mjs";
 import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const bare = (level = 9) => ({
     classLevels: { schemer: level },
     worldTime: 0,
@@ -246,7 +245,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML, deepClone: structuredClone, randomID: () => `record${++seq}` },
+  utils: { escapeHTML: s => String(s), deepClone: structuredClone, randomID: () => `record${++seq}` },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.game = {

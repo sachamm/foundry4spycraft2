@@ -13,7 +13,6 @@ import {
   confirmRestraintEscapeMove
 } from "../module/apps/restraint-release.mjs";
 import { attributeActionBlock } from "../module/rules/attributes.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 globalThis.game = {
   user: { id: "gc", isGM: true },
   time: { worldTime: 0 },
@@ -22,7 +21,7 @@ globalThis.game = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML },
+  utils: { escapeHTML: s => s },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 let sequence = 0;

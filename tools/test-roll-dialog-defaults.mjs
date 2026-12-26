@@ -12,7 +12,6 @@ import { bullRushDefenseContent } from "../module/apps/bull-rush.mjs";
 import { conveyanceBullRushContent } from "../module/apps/conveyance-bull-rush.mjs";
 import { cheapShotTrickContent, meleeTrickContent } from "../module/apps/standard-attack-context.mjs";
 import { disarmResponseContent } from "../module/apps/disarm-response.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const skillState = () => ({
   activeFeatNames: [],
@@ -58,7 +57,7 @@ test("skill roll dialog defaults gearStatus to available so gear-requiring check
       key: "analysis",
       choices: '<option value="appraise" selected>Appraise</option>',
       abilities: '<option value="int" selected>INT</option>',
-      esc: escapeHTML,
+      esc: String,
       restraintRollSource: { sources: [] }
     });
     const defaultGear = defaultSelectValue(html, "gearStatus");
@@ -254,7 +253,7 @@ test("markRequiredFields auto-ticks unconditional and newly active conditional r
 test("audited action/roll dialog builders mark mandatory prerequisites required and preselect single valid choices (#443)", () => {
   const priorFoundry = globalThis.foundry,
     priorGame = globalThis.game;
-  globalThis.foundry = { utils: { escapeHTML } };
+  globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
   globalThis.game = {
     user: { isGM: true },
     actors: [{ uuid: "Actor.foe", type: "npc", name: "Guard", system: {}, visible: true }],

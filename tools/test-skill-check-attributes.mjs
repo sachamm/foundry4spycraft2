@@ -11,12 +11,11 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { orderSkillChecks } from "../module/rules/skill-check-order.mjs";
 import { skillBreakdown } from "../module/rules/bonus-breakdown.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const warnings = [];
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML }, applications: { api: { DialogV2: {} } } };
+globalThis.foundry = { utils: { escapeHTML: s => String(s) }, applications: { api: { DialogV2: {} } } };
 globalThis.ui = { notifications: { warn: message => warnings.push(String(message)) } };
 
 const FEATS = ["Fan Service", "Local Hero"];

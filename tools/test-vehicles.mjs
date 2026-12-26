@@ -15,7 +15,6 @@ import {
   vehicleDefense
 } from "../module/rules/vehicles.mjs";
 import { GEAR_RULES, VEHICLE_RULES } from "../module/rules/tables.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const read = name => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url)));
 const gear = read("gear"),
@@ -356,7 +355,7 @@ const posts = [];
 let nextRoll = 10,
   created = null;
 globalThis.foundry = {
-  utils: { escapeHTML, deepClone: structuredClone },
+  utils: { escapeHTML: String, deepClone: structuredClone },
   data: {
     fields: new Proxy(
       {},

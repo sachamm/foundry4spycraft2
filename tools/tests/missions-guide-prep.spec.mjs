@@ -155,7 +155,7 @@ class FakeApp {
   }
 }
 globalThis.foundry = {
-  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10) },
+  utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10), escapeHTML: text => text },
   applications: {
     api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: FakeApp },
     sidebar: { AbstractSidebarTab: FakeTab },
@@ -235,7 +235,6 @@ async function openPrep(page, world, { popout = true, width = 480, height = 752,
     async ({ setup, world, popout, origin }) => {
       globalThis.__world = world;
       new Function(setup)();
-      foundry.utils.escapeHTML = (await import(`${origin}/tools/lib/fake-foundry.mjs`)).escapeHTML;
       const registry = await import(`${origin}/module/apps/gc/missions/console/registry.mjs`);
       const note = name => (event, target) => globalThis.__pressed.push([name, { ...target.dataset }]);
       // The actions other workstreams own, standing in for their views.

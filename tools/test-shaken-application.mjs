@@ -9,7 +9,6 @@ import {
   shakenApplicationPlan,
   shakenSourceEntries
 } from "../module/rules/shaken.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 const merge = (a, b) =>
   Object.fromEntries(
@@ -31,7 +30,7 @@ function actor() {
     spycraft2: {}
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML },
+    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   const a = {

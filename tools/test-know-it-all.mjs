@@ -10,7 +10,6 @@ import {
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 const definitions = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
   classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   scientist = classes.find(c => c.key === "scientist"),
@@ -260,7 +259,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML, deepClone: structuredClone },
+  utils: { escapeHTML: s => String(s), deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.game = {

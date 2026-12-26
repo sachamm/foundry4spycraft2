@@ -220,7 +220,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML } };
+globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -332,7 +332,6 @@ test("multiclass duplicate sources keep the one +20 bonus while preserving both 
 });
 
 import { fogSmokePlan } from "../module/rules/senses.mjs";
-import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("all fog/smoke density rows match Table 5.14; Firefighter halves only smoke visual range and never the skill/Defense columns", () => {
   for (const [density, visual, skill, defense] of [
     ["light", -10, -1, 1],
