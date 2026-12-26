@@ -37,7 +37,7 @@ import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
-import { FOR_USERS } from "../writers.mjs";
+import { FOR_USERS, serving } from "../writers.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -75,8 +75,6 @@ const autoApprove = () => {
   return readSetting("relayAutoApprove", false) === true;
 };
 
-/** The players whose requests this GC's client is carrying out right now, one entry for each request. */
-const serving = [];
 /**
  * Mark what this client writes while it carries out a request as made for the player who asked. A change the GC makes
  * by hand in that same moment is marked too; one made while the request still waits for Allow is not.

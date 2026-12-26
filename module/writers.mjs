@@ -11,6 +11,8 @@ export const isLeadGM = (game = globalThis.game) =>
  * with the write as one of its options, so the player's own client can tell the write belongs to its step (undo.mjs).
  */
 export const FOR_USERS = "spycraft2ForUsers";
+/** The players whose requests this GC's client is carrying out right now, one entry for each request. */
+export const serving = [];
 
 /**
  * Orders user ids by code unit, so every client agrees whatever its language: localeCompare follows each browser's

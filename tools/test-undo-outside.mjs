@@ -514,18 +514,89 @@ test("in any order, an Undo without a warning leaves exactly what the other user
         !last.startsWith("-=") || Object.hasOwn(keys.reduce((value, key) => value?.[key], doc) ?? {}, last.slice(2))
       );
     };
-    const theirs = [];
+    const theirs = [],
+      done = [];
     const { warnings } = await stepThenUndo(actor, async () => {
       for (const { by, change } of writes) {
         if (!lands(actor, change)) continue;
         if (by === "gm") theirs.push(change);
+        done.push({ by, change });
         await actor.by(by).update(change);
       }
     });
     for (const change of theirs) if (lands(alone, change)) await alone.by("gm").update(change);
+    // With or without a warning: where the other user wrote last, their value is there.
+    const spot = change => Object.keys(change)[0].replace("-=", "");
+    const last = done.at(-1);
+    if (last?.by === "gm") {
+      const at = doc =>
+        spot(last.change)
+          .split(".")
+          .reduce((value, key) => value?.[key], doc);
+      assert.deepEqual(at(actor), at(alone), JSON.stringify({ round, start, writes }));
+    }
     if (warnings.length) continue;
     quiet += 1;
     assert.deepEqual(actor.system, alone.system, JSON.stringify({ round, start, writes }));
   }
   assert.ok(quiet > 1000, `${quiet} rounds had nothing to warn about`);
+});
+
+test("a record that was empty, filled by the step and then removed by another user stays removed", async () => {
+  const actor = makeDocument({ log: {}, wealth: 3 });
+  await stepThenUndo(actor, async () => {
+    await actor.update({ "system.log.a": 1, "system.wealth": 1 });
+    await actor.by("gm").update({ "system.-=log": null });
+  });
+  assert.deepEqual(actor.system, { wealth: 3 });
+});
+
+test("vitality and an NPC's wounds are never given back below zero; an agent's wounds can be", async () => {
+  for (const [type, pool, left] of [
+    ["agent", "vitality", 0],
+    ["npc", "wounds", 0],
+    ["agent", "wounds", -7]
+  ])
+    for (const during of [true, false]) {
+      const actor = Object.assign(makeDocument({ [pool]: { value: 5, max: 20 } }), { type });
+      const hurt = () => actor.by("gm").update({ [`system.${pool}.value`]: 3 });
+      await stepThenUndo(
+        actor,
+        async () => {
+          await actor.update({ [`system.${pool}.value`]: 15 });
+          if (during) await hurt();
+        },
+        { between: during ? null : hurt }
+      );
+      assert.equal(actor.system[pool].value, left, `${type} ${pool}`);
+    }
+});
+
+test("a step a player's request began on the GC's client leaves its note, beside one the GC has open", async () => {
+  const actor = makeDocument({ wealth: 3, notes: "old" });
+  const posted = [];
+  const asGC = async change => {
+    const options = {};
+    fire("preUpdateActor", actor, change, options, "gm");
+    await actor.by("gm", options).update(change);
+  };
+  registerRelay("testStep", {
+    run: async () => {
+      await withUndo([actor], "Relayed step", () => asGC({ "system.wealth": 1 }));
+      return true;
+    }
+  });
+  game.user = users.get("gm");
+  globalThis.ChatMessage = { create: async data => void posted.push(data), getWhisperRecipients: () => [] };
+  await withUndo([actor], "The GC's step", async () => {
+    await handleRelay({ action: "testStep", data: {}, userId: "me" }, { user: users.get("me") });
+    await asGC({ "system.notes": "step" });
+  });
+  assert.deepEqual(
+    posted.map(({ flags }) => [flags.spycraft2.undo.label, flags.spycraft2.undo.entries[0].restore]),
+    [
+      ["Relayed step", [["system.wealth", 3]]],
+      ["The GC's step", [["system.notes", "old"]]]
+    ]
+  );
 });

@@ -14,7 +14,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { setDamageUndo } from "../documents/actor/damage-applications.mjs";
 import { undoHook } from "../documents/undo-hook.mjs";
 import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
-import { FOR_USERS } from "../writers.mjs";
+import { FOR_USERS, serving } from "../writers.mjs";
 
 // An empty record is a value too: without it, a record the step created could not be told from one it filled.
 const leaf = value => value === null || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length;
@@ -211,6 +211,8 @@ export function movedSince(entry, source) {
 }
 
 const POOLS = ["vitality", "wounds"];
+/** The least a pool can hold: only an agent's wounds are recorded below zero (module/data/actor.mjs). */
+const lowest = (actor, pool) => (pool === "wounds" && actor.type === "agent" ? -Infinity : 0);
 /**
  * Vitality and wounds that moved again after the step (a maximum followed a new Threat Level, or more damage came
  * in): Undo gives back what the step took, counted from where the pool stands now, instead of the old number.
@@ -226,7 +228,7 @@ export function poolsGivenBack(entry, actor) {
       now = actor.system?.[pool]?.value,
       max = actor.system?.[pool]?.max;
     if (![was, left, now].every(Number.isFinite) || now === left) continue;
-    const back = now + (was - left);
+    const back = Math.max(now + (was - left), lowest(actor, pool));
     out[path] = Number.isFinite(max) && was <= max ? Math.min(back, Math.max(max, now)) : back;
   }
   return out;
@@ -330,6 +332,7 @@ function keepOutside(actor, before, was, now) {
     if (!(path in now.data))
       for (const top of [path, ...holders(path)]) {
         if (top in now.data || under(now.data, top).length) break;
+        if (top in data && !(top in was.data)) takeOut(data, top, now.data);
         for (const part of under(data, top).filter(key => !(key in was.data))) {
           before.kept = true;
           takeOut(data, part, now.data);
@@ -353,8 +356,9 @@ function keepOutside(actor, before, was, now) {
     if (!(path in now.data) && emptyRecord(was.data[path]) && under(data, path).length) continue;
     const [had, left, holds] = [data, was.data, now.data].map(map => map[path] ?? 0);
     if (COUNTED.includes(path) && [had, left, holds].every(Number.isFinite)) {
-      const max = path === DICE || path === DICE_PAID ? NaN : actor.system?.[path.split(".")[1]]?.max,
-        value = holds + had - left;
+      const pool = POOLS.find(name => path === `system.${name}.value`),
+        max = pool ? actor.system?.[pool]?.max : NaN,
+        value = Math.max(holds + had - left, pool ? lowest(actor, pool) : -Infinity);
       counted.set(path, Number.isFinite(max) ? Math.min(value, Math.max(max, holds, had)) : value);
       continue;
     }
@@ -389,12 +393,16 @@ function keepOutside(actor, before, was, now) {
   }
 }
 
-/** The characters of every step running on this client: { actor, before, was }, `was` being the latest picture. */
+/**
+ * The characters of every step running on this client: { actor, before, was, askedBy }, `was` being the latest picture
+ * and `askedBy` the players whose requests a GC's client was carrying out as the step began.
+ */
 const watched = new Set();
 const watch = (actor, before) => {
   const row = {
     actor,
     before,
+    askedBy: [...serving],
     was: {
       data: { ...before.data },
       effects: new Map(before.effects),
@@ -408,16 +416,20 @@ const watch = (actor, before) => {
 /**
  * A document changed: Foundry's hooks say who did it. This user's writes are the step's, and so are those a GC's
  * client made because this user asked (FOR_USERS); anybody else's are kept out of the note. What a GC's client
- * writes for a player is that player's alone, not part of a step the GC has open.
+ * writes for a player belongs to a step that request began there, and to no other step the GC has open.
  */
 function followChange(subject, options, userId) {
   if (!watched.size || !subject) return;
   const me = game.user?.id,
-    served = options?.[FOR_USERS],
-    mine =
-      Array.isArray(served) && served.length && game.users?.get?.(userId)?.isGM ? served.includes(me) : userId === me;
+    marked = options?.[FOR_USERS],
+    served = Array.isArray(marked) && marked.length && game.users?.get?.(userId)?.isGM ? marked : null;
   for (const row of watched) {
     const { actor } = row,
+      mine = !served
+        ? userId === me
+        : userId === me
+          ? row.askedBy.some(id => served.includes(id))
+          : served.includes(me),
       // An unlinked token's character also follows the one it was made from.
       copy =
         (actor.isToken || actor.parent?.isToken) &&
