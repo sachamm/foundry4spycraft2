@@ -84,9 +84,10 @@ const usesLeft = actor => (actor.limitedUseStatus ?? []).find(s => s.id === "gun
  * The GC's side, on the GC's client: check the request, read the target, show the GC its three details, then spend
  * the use, note the target for this mission and whisper the details the GC did not keep hidden to the player and
  * the GC. Everything that limits the ability is checked here, not trusted from the player's client. Returns true
- * once whispered, or null when the GC closes the review (nothing is shown or spent).
+ * once whispered, or null when the GC closes the review (nothing is shown or spent). A review confirmed after the
+ * request ran out of time is refused by `stillAsked` (gc-relay.mjs), with nothing shown or spent either.
  */
-export async function sizeUpForGC({ actorUuid, targetUuid } = {}, user) {
+export async function sizeUpForGC({ actorUuid, targetUuid } = {}, user, { stillAsked } = {}) {
   const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null,
     target = typeof targetUuid === "string" ? await fromUuid(targetUuid) : null;
   if (!actor || !actor.testUserPermission?.(user, "OWNER"))
@@ -116,6 +117,7 @@ export async function sizeUpForGC({ actorUuid, targetUuid } = {}, user) {
     }))
   });
   if (!answer) return null;
+  stillAsked?.();
   const shown = gunslingerShown(
     reading,
     GUNSLINGER_DETAILS.filter(key => answer[hideField(key)] === true)
