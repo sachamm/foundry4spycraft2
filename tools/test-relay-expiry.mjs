@@ -388,7 +388,12 @@ function coverShot({ grade = 2, ...request } = {}) {
   for (const document of [attacker, target, card]) documents.set(document.uuid, document);
   game.messages = new Map([[card.id, card]]);
   const action = request.kind === "lowered" ? "resolveLoweredCover" : "resolveCoverAttack";
-  return { attacker, card, check: () => card.flags.spycraft2, ask: () => send(action, { messageId: card.id, input }) };
+  return {
+    attacker,
+    card,
+    check: () => card.flags.spycraft2,
+    ask: () => send(action, { messageId: card.id, input: card.flags.spycraft2.coverRequest.input })
+  };
 }
 const WALL = { name: "Wall", characterType: "object" };
 
@@ -428,9 +433,10 @@ for (const [ruling, answer] of [
     assert.equal(check().coverRequest.state, "complete");
   });
 
-for (const [how, cover] of [
-  ["the same way", 2],
-  ["for other cover", 3]
+for (const [how, cover, ruling] of [
+  ["the same way", 2, WALL],
+  ["for other cover", 3, WALL],
+  ["for other cover the GC says stops it", 3, "coverStops"]
 ])
   test(`cover asked again ${how} while its first review is still open`, async () => {
     const { card, check, ask } = coverShot();
@@ -450,7 +456,7 @@ for (const [how, cover] of [
     await cardUp(2);
     await press(cards[1]);
     await settle();
-    finish(WALL);
+    finish(ruling);
     const answers = await Promise.all([first, second]);
     assert.equal(dialogs.length, 1);
     if (cover === 2) {
@@ -459,6 +465,8 @@ for (const [how, cover] of [
       assert.equal(check().coverRequest.state, "complete");
     } else {
       assert.match(answers[1].error, /attack changed/);
+      assert.match(check().coverRequest.reason, /attack changed/);
+      assert.equal(check().attackResolution, undefined);
       assert.equal(check().coverAwaiting, undefined);
       assert.equal(check().coverRequest.state, "failed");
     }

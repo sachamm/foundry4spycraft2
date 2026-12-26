@@ -151,7 +151,7 @@ export async function prepareCoverAttack(
       // settled as a miss on the old total.
       check = checkOf(message);
       if (!sameValues(ruledOn(check), ruledOn(original)) || check.resolved || check.superseded)
-        return refuse(loc`The attack changed while the cover was being ruled on. Resolve it again.`);
+        throw new Refusal(loc`The attack changed while the cover was being ruled on. Resolve it again.`);
       return COVER_STOPS;
     }
   }
