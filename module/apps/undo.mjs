@@ -14,6 +14,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { setDamageUndo } from "../documents/actor/damage-applications.mjs";
 import { undoHook } from "../documents/undo-hook.mjs";
 import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
+import { FOR_USERS } from "../writers.mjs";
 
 // An empty record is a value too: without it, a record the step created could not be told from one it filled.
 const leaf = value => value === null || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length;
@@ -31,6 +32,8 @@ export function flatten(object, prefix = "", out = {}) {
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const hasGCSession = record => typeof record?.gcDiceSession === "string" && record.gcDiceSession.trim().length > 0;
 
+/** Of a value in a flat map, where a record is listed as a value only while it is empty. */
+const emptyRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const under = (map, path) => Object.keys(map).filter(key => key.startsWith(`${path}.`));
 /** The nested value at `path`, rebuilt from the flat paths below it. */
 const rebuilt = (map, path) => {
@@ -73,7 +76,6 @@ export function differences(before, after) {
   const filled = Object.keys(before).filter(path => !(path in after) && under(after, path).length),
     emptied = Object.keys(after).filter(path => !(path in before) && under(before, path).length);
   const covered = path => [...filled, ...emptied].some(top => path.startsWith(`${top}.`));
-  const emptyRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
   for (const path of filled) {
     for (const key of under(after, path)) expect[key] = after[key];
     // An empty record that gained parts: each new part is removed at its own key and the record stays.
@@ -170,7 +172,15 @@ export function undoEntry(actor, before, after) {
       entry.left = left;
       return entry;
     });
-  if (!Object.keys(restore).length && !unset.length && !created.length && !removed.length && !combatants.length)
+  const kept = before.kept === true;
+  if (
+    !Object.keys(restore).length &&
+    !unset.length &&
+    !created.length &&
+    !removed.length &&
+    !combatants.length &&
+    !kept
+  )
     return null;
   // Stored as pairs: a chat message expands dotted keys in its flags, which would turn each path into a nest.
   return {
@@ -182,7 +192,9 @@ export function undoEntry(actor, before, after) {
     whole,
     created,
     removed,
-    combatants
+    combatants,
+    // Someone else wrote over part of the step while it ran, and Undo says that part stays (see keepOutside).
+    ...(kept ? { kept } : {})
   };
 }
 
@@ -258,6 +270,117 @@ export function restoreUpdate(entry) {
   return update;
 }
 
+/* -------------------------------------------- */
+/*  Changes other people make during a step      */
+/* -------------------------------------------- */
+
+/** Values Undo gives back as a difference, so points from two people add up instead of one replacing the other. */
+const COUNTED = [...POOLS.map(pool => `system.${pool}.value`), DICE, DICE_PAID];
+
+/** Put one value into a flat map, so that it never holds both a value and parts below that value. */
+function place(map, path, value) {
+  const parts = under(map, path);
+  // Emptied by the other user, but the step had already taken parts out: those are still to be put back.
+  if (parts.length && emptyRecord(value)) return;
+  for (const part of parts) delete map[part];
+  const keys = path.split(".");
+  for (let depth = 1; depth < keys.length; depth++) delete map[keys.slice(0, depth).join(".")];
+  map[path] = value;
+}
+
+/**
+ * Someone else changed a character while a step was running. The change is written into the step's "before" picture,
+ * as if it had been there all along, so it is no part of what the step did and Undo leaves it. Where it went over
+ * something the step had written, the step's own change is no longer there to take back: `before.kept` notes that.
+ * @param {object} actor
+ * @param {object} before  The step's picture of the character, corrected here
+ * @param {object} was     The character just before the other user's change
+ * @param {object} now     The character just after it
+ */
+function keepOutside(actor, before, was, now) {
+  const data = before.data,
+    changed = [...new Set([...Object.keys(was.data), ...Object.keys(now.data)])].filter(
+      path => path in was.data !== path in now.data || !same(was.data[path], now.data[path])
+    );
+  const counted = new Map(),
+    whole = new Set();
+  // Worked out against the picture as it stands, before any of it is corrected.
+  for (const path of changed) {
+    if (path in data === path in was.data && same(data[path], was.data[path])) continue;
+    const [had, left, holds] = [data, was.data, now.data].map(map => map[path] ?? 0);
+    if (COUNTED.includes(path) && [had, left, holds].every(Number.isFinite)) {
+      const max = path === DICE || path === DICE_PAID ? NaN : actor.system?.[path.split(".")[1]]?.max,
+        value = holds + had - left;
+      counted.set(path, Number.isFinite(max) ? Math.min(value, Math.max(max, holds)) : value);
+      continue;
+    }
+    before.kept = true;
+    // A record the step made and someone else then edited stays whole: half of it would read as a damaged record.
+    if (!(path in data) && path in was.data) whole.add(newRoot(data, path));
+  }
+  for (const path of changed) if (!(path in now.data)) delete data[path];
+  for (const path of changed) if (path in now.data) place(data, path, now.data[path]);
+  for (const root of whole)
+    for (const path of [root, ...under(now.data, root)]) if (path in now.data) place(data, path, now.data[path]);
+  for (const [path, value] of counted) place(data, path, value);
+
+  for (const [id, effect] of now.effects)
+    if (!was.effects.has(id) || (before.effects.has(id) && !same(was.effects.get(id), effect)))
+      before.effects.set(id, effect);
+  for (const id of was.effects.keys()) if (!now.effects.has(id)) before.effects.delete(id);
+
+  const find = (picture, row) => picture.combatants.find(entry => entry.id === row.id && entry.combat === row.combat);
+  for (const row of before.combatants) {
+    const left = find(was, row),
+      holds = find(now, row);
+    if (!left || !holds) continue;
+    for (const key of COMBATANT_FIELDS) {
+      if (same(left[key], holds[key])) continue;
+      if (!same(row[key], left[key])) before.kept = true;
+      row[key] = holds[key];
+    }
+  }
+}
+
+/** The characters of every step running on this client: { actor, before, was }, `was` being the latest picture. */
+const watched = new Set();
+const watch = (actor, before) => {
+  const row = {
+    actor,
+    before,
+    was: {
+      data: { ...before.data },
+      effects: new Map(before.effects),
+      combatants: before.combatants.map(c => ({ ...c }))
+    }
+  };
+  watched.add(row);
+  return row;
+};
+
+/**
+ * A document changed: Foundry's hooks say who did it. This user's writes are the step's, and so are those a GC's
+ * client made because this user asked (FOR_USERS); anybody else's are kept out of the note.
+ */
+function followChange(subject, options, userId) {
+  if (!watched.size || !subject) return;
+  const me = game.user?.id,
+    mine = userId === me || (!!options?.[FOR_USERS]?.includes?.(me) && !!game.users?.get?.(userId)?.isGM);
+  for (const row of watched) {
+    const { actor } = row,
+      // An unlinked token's character also follows the one it was made from.
+      copy = (actor.isToken || actor.parent?.isToken) && subject.id === actor.id;
+    if (subject.uuid !== actor.uuid && !copy) continue;
+    try {
+      const now = snapshot(actor);
+      if (!mine) keepOutside(actor, row.before, row.was, now);
+      row.was = now;
+    } catch (error) {
+      console.warn("Field Agent's Handbook | A change made during a step could not be followed for Undo.", error);
+    }
+  }
+}
+
 const resultMessages = () => {
   const messages = globalThis.game?.messages;
   return messages?.contents ?? (Array.isArray(messages) ? messages : messages?.values ? [...messages.values()] : []);
@@ -273,7 +396,8 @@ const resultMessages = () => {
  */
 export async function withUndo(actors, label, work, extra = {}) {
   const list = (actors ?? []).filter(actor => actor?.uuid);
-  const before = list.map(snapshot);
+  const before = list.map(snapshot),
+    rows = list.map((actor, index) => watch(actor, before[index]));
   const earlierMessages = new Set(resultMessages().map(message => message.id));
   let result,
     failure = null;
@@ -282,6 +406,7 @@ export async function withUndo(actors, label, work, extra = {}) {
   } catch (error) {
     failure = error;
   }
+  for (const row of rows) watched.delete(row);
   try {
     const entries = list.map((actor, index) => undoEntry(actor, before[index], snapshot(actor))).filter(Boolean);
     // A step that failed part way still leaves a note for what it did write, without the extras it never reached.
@@ -831,6 +956,10 @@ async function undoRecord(message, record, { asked = null } = {}) {
       )
     });
   for (const [entry, actor] of targets) {
+    if (entry.kept)
+      ui.notifications.warn(
+        loc`Someone else also changed ${entry.name} during this step. Where they changed the same thing, their change was kept.`
+      );
     const update = restoreUpdate(entry);
     Object.assign(update, poolsGivenBack(entry, actor));
     const dice = actionDiceGivenBack(entry, actor.toObject?.() ?? actor);
@@ -1360,4 +1489,10 @@ export function installUndo() {
   Hooks.on("renderChatMessageHTML", renderUndo);
   Hooks.on("updateChatMessage", updateNpcUndoButtons);
   Hooks.on("updateActor", updateNpcUndoButtons);
+  Hooks.on("updateActor", (actor, _change, options, userId) => followChange(actor, options, userId));
+  Hooks.on("updateItem", (item, _change, options, userId) => followChange(item, options, userId));
+  Hooks.on("createActiveEffect", (effect, options, userId) => followChange(effect.parent, options, userId));
+  Hooks.on("updateActiveEffect", (effect, _change, options, userId) => followChange(effect.parent, options, userId));
+  Hooks.on("deleteActiveEffect", (effect, options, userId) => followChange(effect.parent, options, userId));
+  Hooks.on("updateCombatant", (combatant, _change, options, userId) => followChange(combatant.actor, options, userId));
 }
