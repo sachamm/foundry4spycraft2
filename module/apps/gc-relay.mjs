@@ -37,6 +37,7 @@ import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
+import { FOR_USERS, serving } from "../writers.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -73,6 +74,14 @@ export function registerRelay(action, handler) {
 const autoApprove = () => {
   return readSetting("relayAutoApprove", false) === true;
 };
+
+/**
+ * Mark what this client writes while it carries out a request as made for the player who asked. A change the GC makes
+ * by hand in that same moment is marked too; one made while the request still waits for Allow is not.
+ */
+function markServed(options) {
+  if (serving.length) options[FOR_USERS] = [...new Set(serving)];
+}
 
 /** How much longer than the GC's time to answer the player's client waits: for the work, and the way back. */
 const ASKER_GRACE_MS = 10000;
@@ -154,7 +163,13 @@ export async function handleRelay({ action, data, userId, expiresAt } = {}, { us
       if (!asked.allowed) throw Object.assign(new Error(loc`The GC declined the request.`), { relayState: "declined" });
       card = asked.message;
     }
-    const value = (await handler.run(data ?? {}, user, { stillAsked })) ?? null;
+    let value;
+    serving.push(user.id);
+    try {
+      value = (await handler.run(data ?? {}, user, { stillAsked })) ?? null;
+    } finally {
+      serving.splice(serving.indexOf(user.id), 1);
+    }
     // The card's last word is what happened, not only what the GC chose.
     if (card)
       await recordAnswer(
@@ -698,6 +713,11 @@ export function installGCRelay() {
     default: 110
   });
   CONFIG.queries[RELAY_QUERY] = handleRelay;
+  // The writes an Undo note can hold (undo.mjs).
+  for (const name of ["Actor", "Item", "ActiveEffect", "Combatant"])
+    Hooks.on(`preUpdate${name}`, (_document, _change, options) => markServed(options));
+  Hooks.on("preCreateActiveEffect", (_effect, _data, options) => markServed(options));
+  Hooks.on("preDeleteActiveEffect", (_effect, options) => markServed(options));
   Hooks.on("renderChatMessageHTML", renderRelayAsk);
   Hooks.on("updateChatMessage", message => settleAppliedRequests(message));
   Hooks.once("ready", () => {

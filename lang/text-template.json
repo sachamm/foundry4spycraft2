@@ -10786,6 +10786,7 @@
    "SomeChangesDidnTSave_13mwabf": "Some changes didn't save",
    "SomeKnowItAllFeatsMay_06oeisj": "Some Know It All feats may remain after cleanup failed. The mission use remains spent; review the granted feats before retrying.",
    "SomeTemporaryFeatsMayRemainAfter_1ex0su3": "Some temporary feats may remain after cleanup failed. The mission use remains spent; review the granted feats before retrying.",
+   "SomeoneElseAlsoChangedDuringThis_0s33rjn": "Someone else also changed {0} during this step. Where they changed the same thing, their change was kept.",
    "SomethingHasAlreadyBeenSettledFrom_04fpfk1": "Something has already been settled from this result, so it stays narrated.",
    "SomethingTheStartPreviewShowsChanged_1o6er5p": "Something the Start preview shows changed while it was open. Look again, then start.",
    "SomethingThisDialogShowsChangedWhile_1qx570k": "Something this dialog shows changed while it was open. Look again, then confirm.",

@@ -7,6 +7,14 @@ export const isLeadGM = (game = globalThis.game) =>
   game?.user?.isGM === true && game.users?.activeGM?.id === game.user.id;
 
 /**
+ * On a write a GC's client makes for a player who asked it to (gc-relay.mjs): the ids of those players. It travels
+ * with the write as one of its options, so the player's own client can tell the write belongs to its step (undo.mjs).
+ */
+export const FOR_USERS = "spycraft2ForUsers";
+/** The players whose requests this GC's client is carrying out right now, one entry for each request. */
+export const serving = [];
+
+/**
  * Orders user ids by code unit, so every client agrees whatever its language: localeCompare follows each browser's
  * collation and could put the same two ids in a different order on two players' clients.
  */
