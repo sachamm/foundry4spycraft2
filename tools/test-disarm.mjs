@@ -5,6 +5,7 @@ import { weaponAttack } from "../module/rules/gear.mjs";
 import { criticalPlan } from "../module/rules/criticals.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const context = () => ({
     lineOfSightConfirmed: true,
     rangeConfirmed: true,
@@ -120,7 +121,7 @@ test("Disarm evidence freezes every declared bonus and loss protection; absent l
 // The real controller is exercised without UI in Node; native dialog checks are recorded in the ledger.
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
 const { rollDisarm } = await import("../module/apps/disarm.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 function actor() {
   const a = makeFatigueActor();
   a.items = [{ id: "blade", name: "Sword", type: "weapon", system: { ...weapon(), equipped: true, carried: true } }];

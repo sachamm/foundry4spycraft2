@@ -15,6 +15,7 @@ import {
   createCompanion
 } from "../module/apps/companions.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let serial = 0,
   currentMission,
@@ -81,7 +82,7 @@ function setup({ freelance = false, feat = "Personal Lieutenant" } = {}) {
   globalThis.fromUuid = async uuid => fromUuidSync(uuid);
   globalThis.ui = { notifications: { warn() {}, info() {} } };
   globalThis.foundry = {
-    utils: { randomID: () => `event${++serial}`, escapeHTML: s => String(s) },
+    utils: { randomID: () => `event${++serial}`, escapeHTML },
     applications: { api: { DialogV2: { confirm: async () => confirm(), input: async () => input() } } }
   };
   globalThis.ChatMessage = {

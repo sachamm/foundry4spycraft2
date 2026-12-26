@@ -218,7 +218,7 @@ globalThis.Actor = class {
   }
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
@@ -240,6 +240,7 @@ test("Actor dispatch freezes the chosen associate and rechecks renamed contacts,
 });
 
 import { networkingContactFeatGrants } from "../module/rules/contact-feats.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const laterProgression = () =>
   [1, 2, 3, 4].map(level => ({
     classId: "soldier",

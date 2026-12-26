@@ -18,6 +18,7 @@ import { takeDartingFinalAttack } from "../module/apps/darting.mjs";
 import { dartingDeclarationPlan } from "../module/rules/darting.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -188,7 +189,7 @@ function reset() {
   game.actors = [];
   game.combats = [];
   game.messages = [];
-  foundry.utils.escapeHTML = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+  foundry.utils.escapeHTML = escapeHTML;
   foundry.applications.api.DialogV2.input = async () => (typeof answer === "function" ? answer() : answer);
   globalThis.fromUuid = async id => game.actors.find(a => a.uuid === id) ?? null;
 }
@@ -324,7 +325,7 @@ test("manual declarations, cancellation and typed shared inputs reject guessed c
     assert.throws(() => standardAttackContextInput(p));
   const t = target();
   t.name = "<b>Target</b>";
-  assert.match(characterTargetContent(a), /&lt;b>/);
+  assert.match(characterTargetContent(a), /&lt;b&gt;/);
   assert.doesNotMatch(characterTargetContent(a), /<b>Target/);
 });
 test("target facts and threat increment are frozen for outcome decisions, including a special target that grants no bonus", async () => {

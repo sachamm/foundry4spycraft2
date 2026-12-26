@@ -8,6 +8,7 @@ import {
   actionDicePaymentRefund
 } from "../module/rules/bonus-pools.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const clone = structuredClone;
 let sequence = 0,
   periods,
@@ -75,7 +76,7 @@ globalThis.game = {
   i18n: { localize: s => s }
 };
 globalThis.foundry = {
-  utils: { randomID: () => `strut${++sequence}`, escapeHTML: String },
+  utils: { randomID: () => `strut${++sequence}`, escapeHTML },
   applications: { api: { DialogV2: { input: async options => dialog?.(options) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

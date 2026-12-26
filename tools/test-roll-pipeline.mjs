@@ -22,6 +22,7 @@ import { combatOptionChecks } from "../module/rules/combat-options.mjs";
 import { threatenSkillChecks } from "../module/rules/threaten.mjs";
 import { tripAttackSkillChecks, tripCounterSkillCheck } from "../module/rules/trip-attack.mjs";
 import { tripDefenseSkillChecks } from "../module/rules/trip.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 /* ---------------------------------------------------------------------- */
 /*  The registry on its own                                                */
@@ -405,7 +406,7 @@ globalThis.game = {
   actors: [],
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id" } };
+globalThis.foundry = { utils: { escapeHTML, randomID: () => "id" } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const rolled = [],

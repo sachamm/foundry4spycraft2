@@ -11,6 +11,7 @@ import {
   validateDetectionObserverProof
 } from "../module/apps/detection-observer.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
     activeFeatNames: [],
     abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { value: 12, mod: 1 }])),
@@ -112,7 +113,7 @@ globalThis.game = {
   combats: [],
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");

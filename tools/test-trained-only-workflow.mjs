@@ -6,6 +6,7 @@ import { firearmDefaults } from "../module/rules/firearms.mjs";
 import { validateTrainedOnlyWeaponProof as validate } from "../module/rules/trained-only-weapon.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (trained = true) => ({
     size: "Medium",
     bab: 3,
@@ -126,7 +127,7 @@ test("modern optional TRO evidence rejects additions/removals/changes without al
   }
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

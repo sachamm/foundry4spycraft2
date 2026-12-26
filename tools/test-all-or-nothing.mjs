@@ -12,6 +12,7 @@ import { adjudicateCheck, errorDecisionPending, checkCandidates } from "../modul
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const feat = { activeFeatNames: ["All or Nothing"] };
 
@@ -108,7 +109,7 @@ test("the dialogs offer the declaration only to an owner of the feat", () => {
         item: { system: { proficiency: "edged", damage: "1d6" } },
         options: {},
         preview: { range: 10 },
-        esc: s => s
+        esc: escapeHTML
       });
   assert.match(html("attack", owner), /name="allOrNothing"/);
   assert.doesNotMatch(html("attack", other), /name="allOrNothing"/);

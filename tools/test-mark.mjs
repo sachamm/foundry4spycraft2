@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { markSource, markPlan, markRecordValid, markDisclosurePlan, markRows } from "../module/rules/mark.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let session = "s",
   serial = 0,
   posts = [],
@@ -166,7 +167,7 @@ globalThis.game = {
   messages: { find: fn => posts.find(fn) }
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML: s => String(s).replaceAll("<", "&lt;") },
+  utils: { randomID: () => String(++serial), escapeHTML },
   applications: { api: { DialogV2: { input: async () => dialogHook?.() ?? null } } }
 };
 globalThis.ui = { notifications: { warn: () => ({ native: true }) } };

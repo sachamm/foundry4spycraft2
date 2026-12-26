@@ -5,6 +5,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   level: 13,
   classLevels: { schemer: 10, scientist: 3 },
@@ -169,7 +170,7 @@ globalThis.game = {
   i18n: { localize: s => s, format: s => s }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => ({ chosen: "1" }) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

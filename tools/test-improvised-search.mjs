@@ -8,6 +8,7 @@ import {
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   level: 4,
   gearCheck: 7,
@@ -99,7 +100,7 @@ globalThis.game = {
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML: String, randomID: () => `receipt${++serial}`, deepClone: structuredClone },
+  utils: { escapeHTML, randomID: () => `receipt${++serial}`, deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };

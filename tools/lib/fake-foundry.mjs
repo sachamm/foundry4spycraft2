@@ -5,7 +5,8 @@
 /**
  * One stand-in for the Foundry globals a unit test needs, so tests stop writing their own and disagreeing about
  * them (an `escapeHTML` that escapes nothing cannot catch a missing escape). Use it in new tests and move an old
- * test to it when you touch that test.
+ * test to it when you touch that test. A test that keeps its own globals imports `escapeHTML` from here; lint rejects any
+ * other stand-in (tools/lint/escaping-stub.mjs).
  *
  *   const world = installFoundry({ user: { isGM: true }, settings: { trustTheTable: true } });
  *   ...

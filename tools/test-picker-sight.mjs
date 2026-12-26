@@ -5,8 +5,9 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
-globalThis.foundry = { utils: { escapeHTML: s => String(s) }, applications: { api: { DialogV2: {} } } };
+globalThis.foundry = { utils: { escapeHTML }, applications: { api: { DialogV2: {} } } };
 globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
 globalThis.CONFIG = { Canvas: { polygonBackends: { sight: { testCollision: () => false } } } };
 
@@ -593,7 +594,7 @@ test("Gunslinger's Eye on the GC's client: the GC sees the numbers, keeps the pa
   assert.deepEqual(note.whisper, ["gc"]);
   assert.match(
     note.content,
-    /Gunslinger's Eye on Guard: ranged attack bonus hidden, Initiative bonus 5, 1 Ranged Combat feats/
+    /Gunslinger&#x27;s Eye on Guard: ranged attack bonus hidden, Initiative bonus 5, 1 Ranged Combat feats/
   );
   assert.match(note.content, /1 action die/);
   assert.deepEqual(out.spent, ["gunslingersEye"]);
@@ -628,7 +629,7 @@ test("Gunslinger's Eye: the GC's client checks a player's request itself, and wh
   assert.deepEqual(note.whisper, ["p1", "gc"]);
   assert.match(
     note.content,
-    /^Gunslinger's Eye on Guard: ranged attack bonus 7, Initiative bonus 5, 1 Ranged Combat feats \(p\.182\)\.$/
+    /^Gunslinger&#x27;s Eye on Guard: ranged attack bonus 7, Initiative bonus 5, 1 Ranged Combat feats \(p\.182\)\.$/
   );
   assert.deepEqual(out.spent, ["gunslingersEye"]);
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { coverPlan } from "../module/rules/cover.mjs";
 import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { checkIncomingDefense } from "../module/apps/incoming-defense.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const source = { activeFeatNames: ["CQB Supremacy"], cqbRange: 30 },
   gun = { proficiency: "handgun" };
 const options = {
@@ -128,7 +129,7 @@ function setup(input) {
     }
   };
   globalThis.foundry = {
-    utils: { escapeHTML: s => String(s).replaceAll("<", "&lt;") },
+    utils: { escapeHTML },
     applications: {
       api: {
         DialogV2: {

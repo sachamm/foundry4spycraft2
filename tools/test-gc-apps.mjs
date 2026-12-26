@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const settings = new Map(),
   registered = new Map(),
@@ -78,7 +79,7 @@ const makeActor = (id, type, system, extra = {}) => ({
 const actors = new Map();
 globalThis.foundry = {
   utils: {
-    escapeHTML: text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    escapeHTML,
     randomID: () => `id${++idCounter}`,
     deepClone: value => (value === undefined ? undefined : structuredClone(value)),
     getProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object)
@@ -1620,7 +1621,7 @@ test("chained chases go front to back, and a crash ends a pair", async () => {
   await conflicts.manageConflict(front);
   const ended = state.getConflicts()[front];
   assert.deepEqual([ended.winner, ended.crashed, ended.step], ["predator", "prey", "ended"]);
-  assert.ok(messages.some(message => /Roll Courier's crash: 1d4 lethal on foot/.test(message.content)));
+  assert.ok(messages.some(message => /Roll Courier&#x27;s crash: 1d4 lethal on foot/.test(message.content)));
   assert.match(lastMessage(), /Agents \(predator\) wins/);
   answer({ strategy: "redline", confirmOther: false });
   await conflicts.advanceConflict(rear);
@@ -1642,7 +1643,7 @@ test("a participant who crashes in one chained pair is out of every pair of the 
     { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
   );
   const rear = await conflicts.startConflictDialog();
-  const crashRolls = () => messages.filter(message => /Roll Agents's crash/.test(message.content)).length;
+  const crashRolls = () => messages.filter(message => /Roll Agents&#x27;s crash/.test(message.content)).length;
   const before = crashRolls();
   answer({ action: "crash-predator", lead: 5 });
   await conflicts.manageConflict(front);
@@ -1669,7 +1670,7 @@ test("a crash that fails part-way through the chain finishes from Next step with
     { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
   );
   const rear = await conflicts.startConflictDialog();
-  const crashRolls = () => messages.filter(message => /Roll Agents's crash/.test(message.content)).length;
+  const crashRolls = () => messages.filter(message => /Roll Agents&#x27;s crash/.test(message.content)).length;
   const before = crashRolls();
   const create = ChatMessage.create;
   let failed = false;
@@ -1810,11 +1811,11 @@ test("an interrupted crash resumes from Next step without rolling its damage twi
     { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
   );
   const id = await conflicts.startConflictDialog();
-  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  const crashRolls = () => messages.filter(message => /Roll Courier&#x27;s crash/.test(message.content)).length;
   // The crash's damage step fails: the end is saved with the crash still owed and marked as started.
   const create = ChatMessage.create;
   ChatMessage.create = async data =>
-    /Roll Courier's crash/.test(data.content) ? Promise.reject(new Error("chat offline")) : create(data);
+    /Roll Courier&#x27;s crash/.test(data.content) ? Promise.reject(new Error("chat offline")) : create(data);
   answer({ action: "crash-prey", lead: 5 });
   await assert.rejects(conflicts.manageConflict(id), /chat offline/);
   ChatMessage.create = create;
@@ -1863,7 +1864,7 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
       : { predator: { result: 10 }, prey: { result: 12 } };
     return { ...rules.resolveCheck(c, results), name: "Rooftops" };
   };
-  const crashRolls = () => messages.filter(message => /Roll Runner's crash/.test(message.content)).length;
+  const crashRolls = () => messages.filter(message => /Roll Runner&#x27;s crash/.test(message.content)).length;
   const create = ChatMessage.create;
   const failOn = pattern => {
     ChatMessage.create = async data =>
@@ -1871,7 +1872,7 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
   };
   for (const [label, pattern, started] of [
     ["the Advantages announcement", /Victory\. Lead/, false],
-    ["the crash damage", /Roll Runner's crash/, true]
+    ["the crash damage", /Roll Runner&#x27;s crash/, true]
   ]) {
     const id = `bail-${label.replace(/\W+/g, "-")}`;
     await state.saveConflict(id, atAdvantages());
@@ -2034,7 +2035,7 @@ test("two GCs resuming the same owed crash at once roll it once", async () => {
     { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
   );
   const id = await conflicts.startConflictDialog();
-  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  const crashRolls = () => messages.filter(message => /Roll Courier&#x27;s crash/.test(message.content)).length;
   // Two calls on this client (two clicks, or the end of a step and a click) overlap.
   await state.saveConflict(id, owed());
   let before = crashRolls();
@@ -2083,7 +2084,7 @@ test("two GCs choosing a crash from Manage at once record and roll it once", asy
     { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
   );
   const id = await conflicts.startConflictDialog();
-  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  const crashRolls = () => messages.filter(message => /Roll Courier&#x27;s crash/.test(message.content)).length;
   const before = crashRolls();
   answer({ action: "crash-prey", lead: 5 }, { action: "crash-prey", lead: 5 });
   const results = await Promise.all([conflicts.manageConflict(id), conflicts.manageConflict(id)]);
@@ -2106,7 +2107,8 @@ test("a crash chosen from Manage is refused when the roles swapped while the dia
     { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
   );
   const id = await conflicts.startConflictDialog();
-  const crashRolls = () => messages.filter(message => /Roll (Courier|Agents)'s crash/.test(message.content)).length;
+  const crashRolls = () =>
+    messages.filter(message => /Roll (Courier|Agents)&#x27;s crash/.test(message.content)).length;
   const before = crashRolls();
   let opened = false,
     release;
@@ -2235,7 +2237,7 @@ test("a shared vehicle's unconfirmed or handed-off fuel charge in one chained pa
     assert.deepEqual([cars["Actor.van"].charges, cars["Actor.bike"].charges], [0, 1]);
     // The first pair hands the van to the GC to check, and records it as settled for the round.
     await conflicts.settleFuel(first);
-    assert.match(lastMessage(), /Courier's fuel for round 2 was interrupted/);
+    assert.match(lastMessage(), /Courier&#x27;s fuel for round 2 was interrupted/);
     assert.deepEqual(state.getConflicts()[first].fuelCharged, { round: 2, actors: ["Actor.van"] });
     // A handoff made first is a receipt too: the next pair does not charge the van for that round.
     await owe(first, "Actor.car", "Actor.van", { round: 3, sides: ["prey"], started: "prey" });

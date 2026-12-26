@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyElectricalOutcome } from "../module/apps/electrical-outcomes.mjs";
 import { snapshot } from "../module/apps/undo.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 function set(object, path, value) {
   const keys = path.split(".");
@@ -13,7 +14,7 @@ function setup({ count = 20, player = false } = {}) {
     rolls = 0,
     failCount = false;
   const notes = [];
-  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML: String } };
+  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML } };
   globalThis.CONFIG = { statusEffects: ["nauseated", "unconscious"].map(id => ({ id, name: id })) };
   globalThis.Roll = class {
     async evaluate() {

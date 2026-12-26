@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { evasionSaveContext } from "../module/rules/save-avoidance.mjs";
 import { damageResistanceSource } from "../module/rules/resistances.mjs";
 import { acidAttackPlan, halveAcidSource } from "../module/rules/acid-sources.mjs";
-import { rollMessageData } from "./lib/fake-foundry.mjs";
+import { escapeHTML, rollMessageData } from "./lib/fake-foundry.mjs";
 
 /* Foundry stand-ins: enough for the attack, damage, ammunition and opposed-check workflows to run. */
 const registry = new Map();
@@ -12,7 +12,7 @@ const posted = [],
 const warnings = [];
 globalThis.foundry = {
   utils: {
-    escapeHTML: value => String(value),
+    escapeHTML,
     randomID: (() => {
       let n = 0;
       return () => `id${++n}`;

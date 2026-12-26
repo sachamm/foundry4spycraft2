@@ -117,7 +117,7 @@ test("Test Subject selections derive mixed and repeated grades and recalculate u
   }
 });
 globalThis.Actor = class {};
-globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { settings: { get: () => [] } };
 globalThis.ui = { notifications: { warn: () => null } };
@@ -207,6 +207,7 @@ test("Seductive remains a check adjustment, stacks with different selected quali
 
 import { CAMOUFLAGE_TERRAINS, camouflageTerrain } from "../module/rules/quality-checks.mjs";
 import { resolveOriginChoices } from "../module/rules/origins.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("Camouflaged supports exactly eight explicit terrains, preserves incomplete legacy details and rejects duplicate same-terrain selections", () => {
   assert.equal(Object.keys(CAMOUFLAGE_TERRAINS).length, 8);
   for (const terrain of Object.keys(CAMOUFLAGE_TERRAINS))

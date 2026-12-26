@@ -5,6 +5,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { closedCoursePlan } from "../module/rules/closed-course.mjs";
 import { MANEUVER_SKILLS } from "../module/rules/maneuver-actions.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const source = "Professional Driver - Closed Course",
   visible = { closedCourseSeesYou: true, closedCourseSeesVehicle: true },
   opts = { gearStatus: "available", ...visible };
@@ -67,7 +68,7 @@ globalThis.game = {
   i18n: { localize: String, format: String }
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML: String },
+  utils: { randomID: () => String(++serial), escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: () => ({ native: true }) } };

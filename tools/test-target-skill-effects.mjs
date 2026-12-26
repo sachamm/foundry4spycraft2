@@ -12,6 +12,7 @@ import {
   targetSkillEffectContent,
   validateTargetSkillEffectProof
 } from "../module/apps/target-skill-effects.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
     activeFeatNames: [],
     abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { value: 12, mod: 1 }])),
@@ -170,7 +171,7 @@ globalThis.game = {
   i18n: { localize: String },
   actors: []
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");

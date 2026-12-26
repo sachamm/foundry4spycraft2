@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const handlers = new Map();
 const listen = (name, fn) => {
@@ -63,7 +64,7 @@ let serial = 0;
 function world() {
   const player = { id: "player", name: "Player", isGM: false },
     gc = { id: "gc", isGM: true };
-  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML: String } };
+  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML } };
   globalThis.CONFIG = { statusEffects: [] };
   const actor = {
     uuid: "Actor.pc",

@@ -167,7 +167,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
   utils: {
     randomID: () => String(++awardSequence) + "award",
-    escapeHTML: s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    escapeHTML
   }
 };
 globalThis.ChatMessage = {
@@ -323,6 +323,7 @@ test("only the GC may award dice or settle XP, and awards require the session GC
 
 import { actionDiceFundingContext } from "../module/rules/bonus-pools.mjs";
 import { spendGCDice } from "../module/services/gc-dice.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const awardInput = { count: 1, reason: "QA ordinary award" };
 async function pendingAward(kind = "player") {
   reset();

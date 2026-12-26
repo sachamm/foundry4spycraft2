@@ -11,6 +11,7 @@ import { limitedUseAbilities, resourceStatus } from "../module/rules/limited-use
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
 import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rules/drained-timed-benefits.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 }),
@@ -148,7 +149,7 @@ test("final attack permits any currently usable melee/unarmed/hurled weapon, inc
 });
 let serial = 0,
   response = null;
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 foundry.utils.randomID = () => `dart${++serial}`;
 foundry.applications.api.DialogV2.input = async () => (typeof response === "function" ? response() : response);
 game.messages = [];

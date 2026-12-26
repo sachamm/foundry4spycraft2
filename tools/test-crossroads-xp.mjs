@@ -15,6 +15,7 @@ import {
   crossroadsXPContext
 } from "../module/apps/crossroads-xp.mjs";
 import { crossroadsSessionPolicy } from "../module/rules/crossroads-session.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (crossroadsTitle = "weathered", level = 7) => ({
   actorUuid: "Actor.a",
   level,
@@ -166,7 +167,7 @@ function controller() {
     settings: { get: () => ({}) }
   };
   globalThis.foundry = {
-    utils: { randomID: () => `review${++id}`, escapeHTML: String },
+    utils: { randomID: () => `review${++id}`, escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ChatMessage = {

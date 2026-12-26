@@ -6,6 +6,7 @@ import { classCheckEffects } from "../module/rules/class-checks.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url)));
 const selected = (...pairs) => ({ classOptionSelections: pairs.map(([classId, name]) => ({ classId, name })) });
 const check = {
@@ -160,7 +161,7 @@ test("all eight class-option cases become active only at their earned, valid sou
 globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { settings: { get: () => false }, i18n: { localize: s => s, format: s => s } };
-globalThis.foundry = { utils: { escapeHTML: s => s } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.Roll = class {

@@ -10,6 +10,7 @@ import {
   rollCombatPersuasion,
   settleCombatPersuasion
 } from "../module/apps/gc/combat-persuasion.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const patchDocument = (document, patch) => {
   for (const [path, value] of Object.entries(patch)) {
@@ -56,7 +57,7 @@ function fixture({ grade = "neutral", total = 30 } = {}) {
     messages,
     settings: { get: () => ({}) }
   };
-  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML: String } };
+  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML } };
   globalThis.ChatMessage = {
     getWhisperRecipients: () => [],
     create: async data => {

@@ -90,6 +90,7 @@ import {
   fireActionInput,
   validateCoverFireFinalOptions
 } from "../module/apps/combat-actions.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 test("Cover Fire final attacks retain their original opponent and cannot regain Aim in the attack dialog", () => {
   const options = {
@@ -424,7 +425,7 @@ test("the quick attack dialog reads an optional distance for a ranged weapon", a
 
 test("the ordinary attack dialog offers a firearm's fire actions and reads them (B-028)", async () => {
   const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
-  globalThis.foundry ??= { utils: { escapeHTML: String } };
+  globalThis.foundry ??= { utils: { escapeHTML } };
   globalThis.game ??= { user: { targets: new Set() }, actors: [], scenes: [], canvas: null };
   const item = { name: "Carbine", system: { ammo: "30 box" } };
   const actor = { system: { activeFeatNames: [] }, weaponAttack: () => ({ firearm: true, modes: ["single", "auto"] }) };
@@ -453,7 +454,8 @@ test("attack dialogs hide unearned class and feat choices and explain exhausted 
   const item = { system: { range: 30, sizeHands: "Medium/2h", proficiency: "rifle" } };
   const preview = { range: 30, modes: ["single"], firearm: true, fireMode: "single" };
   const actor = { system: { activeFeatNames: [] }, limitedUseStatus: [], weaponAttack: () => preview };
-  const content = () => rollPipeline.dialog({ dialog: "rangedAttack", actor, item, preview, options: {}, esc: String });
+  const content = () =>
+    rollPipeline.dialog({ dialog: "rangedAttack", actor, item, preview, options: {}, esc: escapeHTML });
   assert.doesNotMatch(
     content(),
     /name="(?:oneInAMillion|millionDollarSkill|cunningPlan|targetAnimal|targetFlatFooted|targetOpponentConfirmed|targetCharacter)"/
@@ -496,7 +498,7 @@ test("a ranged weapon's attack dialog folds in the measured-shot fields and read
   await import("../module/rolls/index.mjs");
   const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
   const { measuredShotFields } = await import("../module/rolls/dialogs/attack.mjs");
-  globalThis.foundry ??= { utils: { escapeHTML: String } };
+  globalThis.foundry ??= { utils: { escapeHTML } };
   globalThis.game ??= { user: { targets: new Set() }, actors: [], scenes: [], canvas: null };
   const item = { name: "Carbine", system: { ammo: "30 box", range: 100, qualities: "", weaponCategory: "rifle" } };
   const actor = {

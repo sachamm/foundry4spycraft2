@@ -4,6 +4,7 @@ import { hardCoreInfluencePlan } from "../module/rules/hard-core.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   activeFeatNames: ["Hard Core"],
   skillTotals: Object.fromEntries(
@@ -123,7 +124,7 @@ globalThis.Actor = class {
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

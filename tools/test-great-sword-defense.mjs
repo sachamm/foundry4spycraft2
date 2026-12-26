@@ -8,6 +8,7 @@ import {
 import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const ready = () => ({
     id: "sword",
     uuid: "Item.sword",
@@ -218,7 +219,7 @@ globalThis.ui = {
   }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: String },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

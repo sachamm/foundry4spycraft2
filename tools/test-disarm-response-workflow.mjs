@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readiedDisarmWeapons } from "../module/rules/disarm-response.mjs";
 import { rollDisarmResponse, disarmResponseContent } from "../module/apps/disarm-response.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

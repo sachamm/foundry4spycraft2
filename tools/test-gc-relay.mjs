@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { blastExposurePlan } from "../module/rules/blast-exposure.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 // The relay talks to Foundry globals; give it the few it needs before it loads.
 const updates = [];
@@ -28,7 +29,7 @@ const confirms = [];
 let confirmAnswer = true;
 let nextId = 0;
 globalThis.foundry = {
-  utils: { escapeHTML: text => String(text).replaceAll("<", "&lt;"), randomID: () => `id${++nextId}` },
+  utils: { escapeHTML, randomID: () => `id${++nextId}` },
   applications: {
     api: {
       DialogV2: {
@@ -287,7 +288,7 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   );
   assert.deepEqual(batch.value.outcomes, outcomes);
   assert.match(cards.at(-1).content, /Applied to First.*Vitality reduced by 2/);
-  assert.match(cards.at(-1).content, /Second needs GC review.*Interrupted &lt;write>/);
+  assert.match(cards.at(-1).content, /Second needs GC review.*Interrupted &lt;write&gt;/);
   assert.match(cards.at(-1).content, /Not applied to Third/);
   assert.equal((cards.at(-1).content.match(/<li>/g) ?? []).length, 3);
   const { settleAppliedRequests } = await import("../module/apps/gc-relay.mjs");
@@ -490,7 +491,7 @@ test("a request card the GC's reload dropped says it was lost, and the timeout i
     update: async change => updated.push(change)
   };
   assert.equal(await markLostRequests([card, { flags: {} }]), 1);
-  assert.match(updated[0].content, /Lost when this GC's client reloaded/);
+  assert.match(updated[0].content, /Lost when this GC&#x27;s client reloaded/);
   assert.equal(updated[0]["flags.spycraft2.relayState"], "lost");
   const interrupted = {
     ...card,

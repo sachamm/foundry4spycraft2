@@ -16,6 +16,7 @@ import {
   declaredDCOutcome,
   declaredDCScope
 } from "../module/rules/gc/declared-skill-dc.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const declaration = (extra = {}) =>
   declaredDCRecord({
@@ -138,7 +139,7 @@ function appContext({ dramatic = false } = {}) {
   globalThis.fromUuid = async uuid => [actor, ...messages].find(d => d.uuid === uuid);
   globalThis.fromUuidSync = uuid => [actor, ...messages].find(d => d.uuid === uuid);
   globalThis.foundry = {
-    utils: { escapeHTML: String, randomID: () => `id${++serial}` },
+    utils: { escapeHTML, randomID: () => `id${++serial}` },
     applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
   };
   globalThis.ui = { notifications: { warn: () => null, error: () => null } };

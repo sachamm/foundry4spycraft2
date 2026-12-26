@@ -7,6 +7,7 @@ import { applyUndo } from "../module/apps/undo.mjs";
 import { rollDrainedRecovery, settleDrainedRecoveryCheck, reviewDrainedRecovery } from "../module/apps/drained.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { applyNpcStressDrained } from "../module/apps/stress-drained.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 function fixture(npcType = "standard") {
   const notes = [],
@@ -76,7 +77,7 @@ function fixture(npcType = "standard") {
     messages: []
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `id${++serial}`, escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };

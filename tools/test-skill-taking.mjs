@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const check = {
   name: "Test Check",
   id: "test",
@@ -124,7 +125,7 @@ test("taking a fixed result still rejects a result cap below 5", () => {
 
 globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
-globalThis.foundry = { utils: { escapeHTML: s => s } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.game = { i18n: { localize: s => s, format: s => s } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const notices = [];

@@ -223,7 +223,7 @@ let serial = 0,
   postFails = false;
 globalThis.game = { user: { isGM: true } };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.foundry = { utils: { randomID: () => String(++serial), escapeHTML: s => s } };
+globalThis.foundry = { utils: { randomID: () => String(++serial), escapeHTML } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.Roll = class {
   constructor(formula) {
@@ -2384,6 +2384,7 @@ test("losing the home feat or changing its Gear selection count during RNG preve
 });
 
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 function stashSystem() {
   const s = withStash(system());
   s.resourceUses = {};

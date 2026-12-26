@@ -162,7 +162,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
-globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -197,6 +197,7 @@ test("actor rejects unknown or missing Gear Only before rolling and freezes sele
 });
 
 import { computeAgent } from "../module/rules/engine.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("introducing a non-portable kit requires recording its fixed location and cannot silently treat it as carried weight", () => {
   const kit = item(kits.find(k => k.name === "Appraisal Kit III"));
   kit.system.kitLocation = "";

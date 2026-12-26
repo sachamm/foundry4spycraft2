@@ -6,6 +6,7 @@ import { reachContextContent, reachContextInput } from "../module/apps/reach.mjs
 import { standardAttackContextInput } from "../module/apps/standard-attack-context.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (trained = true) => ({
     size: "Medium",
     bab: 3,
@@ -192,7 +193,7 @@ test("shared input retains strict explicit adjacency without accepting caller-cr
   assert.match(reachContextContent(), /measured or moved/);
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

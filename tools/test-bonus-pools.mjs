@@ -15,6 +15,7 @@ import {
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const base = () => ({
   level: 9,
   classLevels: { stuntman: 8 },
@@ -245,7 +246,7 @@ globalThis.game = {
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
   utils: {
-    escapeHTML: s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    escapeHTML,
     randomID: () => `pool${++serial}`
   },
   applications: {

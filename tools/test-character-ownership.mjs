@@ -12,6 +12,7 @@ import {
   appliedMessage,
   announceNewOwnership
 } from "../module/apps/character-ownership.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const gm = { id: "gm", name: "Game Control", isGM: true };
 const sacha = { id: "u1", name: "Sacha", isGM: false };
@@ -110,13 +111,13 @@ test("new agents get the default ownership unless their data already grants as m
 });
 
 test("the ranged attack dialog defaults to a Standard Attack", async () => {
-  globalThis.foundry ??= { utils: { escapeHTML: s => String(s) } };
+  globalThis.foundry ??= { utils: { escapeHTML } };
   const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
   await import("../module/rolls/dialogs/rangedAttack.mjs");
   const html = rollPipeline.dialog({
     dialog: "rangedAttack",
     actor: { system: {}, items: [] },
-    esc: s => String(s),
+    esc: escapeHTML,
     item: { system: {} },
     options: {},
     preview: { range: 30, firearm: true, modes: ["single"], fireMode: "single" }
@@ -133,7 +134,7 @@ test("a row that changed while the review was open is not applied or remembered"
   };
   globalThis.ui = { notifications: { info() {} } };
   globalThis.foundry = {
-    utils: { escapeHTML: s => String(s) },
+    utils: { escapeHTML },
     applications: { api: { DialogV2: { input: async () => ({ "apply-a": true, "apply-b": true }) } } }
   };
   const updates = [];
@@ -189,7 +190,7 @@ test("New agent for a player creates an agent the player owns, assigns it and op
     notes = [];
   const player = { ...sacha, update: async data => updates.push(data) };
   const previous = { game: globalThis.game, Actor: globalThis.Actor, ui: globalThis.ui, foundry: globalThis.foundry };
-  globalThis.foundry = { utils: { escapeHTML: String } };
+  globalThis.foundry = { utils: { escapeHTML } };
   globalThis.ui = { notifications: { info: note => notes.push(note), warn: note => notes.push(note) } };
   globalThis.Actor = {
     create: async data => {

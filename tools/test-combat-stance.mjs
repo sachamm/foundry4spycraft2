@@ -16,7 +16,8 @@ import {
 } from "../module/apps/combat-stance.mjs";
 import { rollEvidence } from "../module/rules/outcomes.mjs";
 import { clock, sword, prep } from "./fixtures/feint.mjs";
-foundry.utils.escapeHTML = String;
+import { escapeHTML } from "./lib/fake-foundry.mjs";
+foundry.utils.escapeHTML = escapeHTML;
 const record = () => ({ version: 1, key: "punishing", id: "stance1", enteredAt: 0 });
 function actor() {
   const a = makeFatigueActor();

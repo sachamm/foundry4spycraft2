@@ -10,7 +10,8 @@ import {
 import { grantFeintCriticalBonus, validateFeintAttackBonusProof } from "../module/apps/feint-bonus.mjs";
 import { rollEvidence } from "../module/rules/outcomes.mjs";
 import { queueResources } from "../module/services/transactions.mjs";
-foundry.utils.escapeHTML = String;
+import { escapeHTML } from "./lib/fake-foundry.mjs";
+foundry.utils.escapeHTML = escapeHTML;
 let draw = async () => {},
   mode = "normal",
   sequence = 0;

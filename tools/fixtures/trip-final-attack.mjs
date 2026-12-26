@@ -10,8 +10,9 @@ import { tripDefensePlan, tripDefenseSkillChecks } from "../../module/rules/trip
 import { tripOutcomePlan } from "../../module/rules/trip-outcomes.mjs";
 import { rollEvidence } from "../../module/rules/outcomes.mjs";
 import { validateTripFinalAttackProof } from "../../module/apps/trip-final-attack.mjs";
+import { escapeHTML } from "../lib/fake-foundry.mjs";
 let seq = 0;
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 foundry.utils.randomID = () => "tripFinal" + ++seq;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 ui.notifications.warn = () => null;

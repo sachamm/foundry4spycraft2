@@ -13,6 +13,7 @@ import {
   reviewUndoGCDice,
   spendGCDiceOnce
 } from "../module/services/gc-dice.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let settings = { usagePeriods: { session: "session1" }, gcActionDice: {} };
 globalThis.game = {
   user: { isGM: true },
@@ -396,7 +397,7 @@ test("GC reconciliation freezes balance, session, receipt and role while its dia
       })
     );
     globalThis.foundry = {
-      utils: { escapeHTML: String },
+      utils: { escapeHTML },
       applications: {
         api: {
           DialogV2: {
@@ -416,7 +417,7 @@ test("GC reconciliation freezes balance, session, receipt and role while its dia
 
 test("RAW p.398 ordinary helpful hints add one GC die and no character dice, XP or awards", async () => {
   fresh();
-  foundry.utils.escapeHTML = s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  foundry.utils.escapeHTML = escapeHTML;
   const posts = [];
   game.messages = posts;
   globalThis.ChatMessage = {

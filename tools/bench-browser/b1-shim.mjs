@@ -5,6 +5,7 @@
  */
 import { SPYCRAFT } from "../../module/config.mjs";
 import { registerSystemHelpers } from "../../module/handlebars-helpers.mjs";
+import { escapeHTML } from "../lib/fake-foundry.mjs";
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" };
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ESCAPES[ch]);
@@ -451,7 +452,7 @@ export async function installBrowserShim({ langUrl = "/lang/en.json", templatesU
 
   globalThis.foundry = {
     utils: {
-      escapeHTML: escapeHtml,
+      escapeHTML,
       randomID: nextId,
       deepClone: v => structuredClone(v),
       duplicate: v => JSON.parse(JSON.stringify(v)),

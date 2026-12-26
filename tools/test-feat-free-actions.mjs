@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { featFreeActionPlan as plan, QUICK_DRAW_ACTIONS } from "../module/rules/feat-free-actions.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const clock = () => ({ id: "combat", started: true, round: 1, turn: 1, combatantId: "self", ownTurnIndex: 1 }),
   sys = () => ({
     activeFeatNames: ["Quick Draw", "Surge of Speed"],
@@ -57,7 +58,7 @@ test("both feats require earned sources, a valid own Count, bounded descriptions
 
 globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
-globalThis.foundry = { utils: { escapeHTML: String, randomID: () => String(++serial) } };
+globalThis.foundry = { utils: { escapeHTML, randomID: () => String(++serial) } };
 globalThis.ui = { notifications: { warn: () => null } };
 let serial = 0,
   fail = "",

@@ -161,7 +161,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, i18n: { localize: s => s }, settings: { get: () => ({}) }, combat: null };
 let countSequence = 0;
 globalThis.foundry = {
-  utils: { randomID: () => `count${++countSequence}`, escapeHTML: s => String(s), deepClone: structuredClone },
+  utils: { randomID: () => `count${++countSequence}`, escapeHTML, deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => input } } }
 };
 globalThis.ui = {
@@ -341,6 +341,7 @@ test("Pinned grants adjacent melee/unarmed attackers +4, while Held alone and ra
   assert.equal(p.helplessAttackerBonus, 0);
 });
 import { weaponAttack } from "../module/rules/gear.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("the pinned-target bonus is applied once across every catalog weapon without changing damage, range, threat, error or restrictions", () => {
   const equipment = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))),
     s = calculate();

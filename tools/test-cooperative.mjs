@@ -13,9 +13,10 @@ import {
 } from "../module/rules/cooperative.mjs";
 import { cooperativeChecks } from "../module/rules/cooperative.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 globalThis.CONFIG = { SPYCRAFT: cfg };
-globalThis.foundry ??= { utils: { escapeHTML: String } };
+globalThis.foundry ??= { utils: { escapeHTML } };
 const { cooperativeContent, cooperativeInput, helperChecks, openLeaderChecks, applyHelpers } =
   await import("../module/apps/cooperative.mjs");
 const { rollPipeline } = await import("../module/rolls/index.mjs");
