@@ -15,6 +15,9 @@ const steps = withoutComments
   .split(/\n(?= {6}- )/)
   .slice(1);
 const stepWith = pattern => steps.findIndex(step => pattern.test(step));
+const testBuild = readFileSync(new URL("../.github/workflows/test-build.yml", import.meta.url), "utf8")
+  .replace(/\r\n/g, "\n")
+  .replace(/^[ \t]*#.*$/gm, "");
 
 test("the release workflow starts from a pushed tag, not from a release that is already public", () => {
   assert.match(triggers, /\n {2}push:\n {4}tags:\n {6}- "v\[0-9\]\*"\n/);
@@ -62,4 +65,23 @@ test("the archive is uploaded before the manifest that points at it", () => {
   const archive = uploads.findIndex(line => line.includes("spycraft2.zip"));
   const manifest = uploads.findIndex(line => line.includes("system.json"));
   assert.ok(archive >= 0 && manifest > archive);
+});
+
+// Releases are immutable once published: files cannot be added or replaced, and a deleted release's tag cannot be reused.
+test("a tag that is already published stops the run before anything is uploaded", () => {
+  const attach = steps[stepWith(/gh release upload/)];
+  const published = attach.slice(attach.indexOf("\n            published)"), attach.indexOf("\n            *)"));
+  assert.match(published, /::error::/);
+  assert.match(published, /\n\s+exit 1\n\s+;;/);
+  assert.ok(attach.indexOf("published)") < attach.indexOf("gh release upload"));
+});
+
+test("the test build never creates its rolling release, and checks it can still be changed before building", () => {
+  assert.doesNotMatch(testBuild, /gh release create/, "a release created now is locked as soon as it is published");
+  const check = testBuild.indexOf('releases/tags/${TEST_TAG}" --jq .immutable');
+  assert.ok(check >= 0, "expected a lookup of the rolling release");
+  assert.ok(check < testBuild.indexOf("actions/checkout"), "the lookup runs before the build");
+  const guard = testBuild.slice(check, testBuild.indexOf("actions/checkout"));
+  assert.equal(guard.match(/\n\s+exit 1\n/g)?.length, 2, "a failed lookup and an immutable release both stop the run");
+  assert.match(guard, /\[ "\$IMMUTABLE" != "false" \]/);
 });
