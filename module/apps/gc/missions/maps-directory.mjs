@@ -65,12 +65,6 @@ export function drawMapBadges(root, badges) {
   }
 }
 
-/** Redraw the Scenes directory, and its popped-out window when there is one. */
-const renderScenes = () => {
-  ui.scenes.render();
-  if (ui.scenes.popout?.rendered) ui.scenes.popout.render();
-};
-
 let drawn = "";
 let waiting = null;
 /** Redraw the Scenes directory when what the badges say has changed (GC clients). */
@@ -79,7 +73,8 @@ function refreshBadges() {
   waiting = setTimeout(() => {
     waiting = null;
     if (!active() || !ui.scenes?.rendered) return;
-    if (JSON.stringify(mapBadges(mapsWorld())) !== drawn) renderScenes();
+    // `AbstractSidebarTab#render` also redraws the popped-out directory when there is one.
+    if (JSON.stringify(mapBadges(mapsWorld())) !== drawn) ui.scenes.render();
   }, 50);
 }
 
