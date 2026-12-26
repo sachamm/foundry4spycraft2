@@ -339,36 +339,58 @@ const targetOptions = (actors, selected, label, disabled = () => false) => {
  * @param {object} [options]     { targetUuid, defense } to skip the dialog; { ask: true } to always show it.
  *                               With neither, an attack that recorded no target is settled straight away against
  *                               the one token the user has targeted, and the dialog opens only when there is none.
+ * @param {object} [relay]       { stillAsked } for a player's request (gc-relay.mjs): throws when the GC's first cover
+ *                               ruling comes after it ran out of time. A review saved on the card continues at any time.
  */
 const resolvingAttacks = new Map();
-export function resolveAttack(message, options = {}) {
+export function resolveAttack(message, options = {}, { stillAsked } = {}) {
   const key = message.uuid ?? message.id;
-  if (resolvingAttacks.has(key)) return resolvingAttacks.get(key);
+  const open = resolvingAttacks.get(key);
+  if (open) {
+    // Asked again while the first review is still open (its own request may have run out): one review answers both,
+    // and counts as long as the newer request does, or at any time once the GC resolves the attack directly.
+    if (game.user?.isGM) {
+      if (open.stillAsked) open.stillAsked = stillAsked;
+      open.request = message.flags?.spycraft2?.coverRequest;
+    }
+    return open.work;
+  }
   if (!game.user?.isGM && coverRequestPending(message.flags?.spycraft2))
     return Promise.resolve(refuse(loc`The GC is already ruling on the cover for this shot.`));
-  const request = message.flags?.spycraft2?.coverRequest;
-  const work = Promise.resolve()
+  const review = { request: message.flags?.spycraft2?.coverRequest, stillAsked, work: null };
+  review.work = Promise.resolve()
     .then(async () => {
-      let state = "failed";
+      let state = "failed",
+        reason = "";
       try {
-        const result = await resolveAttackOnce(message, options);
+        const result = await resolveAttackOnce(message, options, { stillAsked: () => review.stillAsked?.() });
         state = result ? "complete" : "cancelled";
         return result;
+      } catch (error) {
+        // Kept on the card, which otherwise says the GC declined. A lowered cover ruled on too late leaves the card
+        // ready to resolve again, as one nobody ruled on does (held-requests.mjs).
+        reason = String(error?.message ?? "");
+        if (error?.relayState === "expired" && review.request?.kind === "lowered") state = "cancelled";
+        throw error;
       } finally {
+        const { request } = review;
         if (
           game.user?.isGM &&
           ["waiting", "queued", "failed"].includes(request?.state) &&
           message.flags?.spycraft2?.coverRequest?.id === request.id
         )
-          await message.update({ "flags.spycraft2.coverRequest.state": state });
+          await message.update({
+            "flags.spycraft2.coverRequest.state": state,
+            ...(state === "failed" ? { "flags.spycraft2.coverRequest.reason": reason } : {})
+          });
       }
     })
     .finally(() => resolvingAttacks.delete(key));
-  resolvingAttacks.set(key, work);
-  return work;
+  resolvingAttacks.set(key, review);
+  return review.work;
 }
 
-async function resolveAttackOnce(message, options = {}) {
+async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   const check = message.flags?.spycraft2,
     attacker = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!attacker?.isOwner || check.checkKind !== "attack" || !Number.isFinite(check.effectiveTotal)) return null;
@@ -763,7 +785,7 @@ async function resolveAttackOnce(message, options = {}) {
   }
   const review = await beginNpcDefenseReview(message, attacker, target, resolution);
   if (review) return review;
-  return settleAttackResolution(message, attacker, target, resolution);
+  return settleAttackResolution(message, attacker, target, resolution, { stillAsked });
 }
 
 /** A paid boost keeps the checked Defense and target, and runs the usual hit effects after the payment releases its locks. */
@@ -808,7 +830,7 @@ export async function settleAttackResolution(
   attacker,
   target,
   resolution,
-  { npcDefenseReviewId = "", coverReviewId = "" } = {}
+  { npcDefenseReviewId = "", coverReviewId = "", stillAsked } = {}
 ) {
   const check = message.flags.spycraft2,
     pending = check.npcDefensePending,
@@ -850,7 +872,7 @@ export async function settleAttackResolution(
     JSON.stringify(check.attackResolution) === JSON.stringify(resolution);
   if (check.resolved && !alreadySettled) return refuse(loc`This attack has already been settled.`);
   if (!check.coverAwaiting && interceptedBasis(message, attacker, resolution)) {
-    const prepared = await prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId });
+    const prepared = await prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId, stillAsked });
     if (prepared !== COVER_STOPS) return prepared;
     // The GC's one-press ruling: the cover stopped the shot. It settles as a miss with nothing left to review.
     return settleAttackResolution(
@@ -968,10 +990,10 @@ registerRelay("endFlatFooted", {
   }
 });
 
-async function resolveRelayedCover({ messageId, input }) {
+async function resolveRelayedCover({ messageId, input }, _user, { stillAsked } = {}) {
   const message = game.messages.get(messageId);
   if (!message) throw new Refusal(loc`The original attack is unavailable.`);
-  return !!(await resolveAttack(message, input));
+  return !!(await resolveAttack(message, input, { stillAsked }));
 }
 
 registerRelay("resolveLoweredCover", {

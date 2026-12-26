@@ -4527,7 +4527,7 @@ test("the GC's one-press ruling settles a shot the cover stopped as a miss with 
       boosted.flags.spycraft2.effectiveTotal = 24;
       return "coverStops";
     };
-    assert.ok(!(await resolveAttack(boosted, { targetUuid: target.uuid, defense: 12, cover: 2 })));
+    await assert.rejects(resolveAttack(boosted, { targetUuid: target.uuid, defense: 12, cover: 2 }), /attack changed/);
     assert.equal(boosted.flags.spycraft2.attackResolution, undefined);
     // Any later resolution writes the field again, so a corrected result never keeps the old ruling.
     const plain = card("plain-miss-source", {
