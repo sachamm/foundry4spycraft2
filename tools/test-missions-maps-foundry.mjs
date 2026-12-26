@@ -859,3 +859,31 @@ test("File's effect fails when a module strips the flag from a folder it makes",
   assert.equal(await maps.fileMaps({ journalId: "sf" }), true);
   assert.equal(folders.get(sfFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
 });
+
+test("a badge change draws the Scenes directory once, and its popout once", async t => {
+  reset();
+  // A redraw an earlier test asked for is still waiting on the real clock; the next one is not asked for until it ends.
+  await new Promise(resolve => setTimeout(resolve, 60));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const drawn = [];
+  // As Foundry's sidebar tab does, the directory passes its redraw on to a popout that is open.
+  const popout = { rendered: true, render: () => drawn.push("popout") };
+  globalThis.ui.scenes = {
+    rendered: true,
+    popout,
+    render() {
+      if (this.popout?.rendered) this.popout.render();
+      drawn.push("sidebar");
+    }
+  };
+  t.after(() => delete globalThis.ui.scenes);
+  const change = () => {
+    drawn.length = 0;
+    hooks.updateSetting.forEach(fn => fn({ key: "spycraft2.sceneState" }));
+    t.mock.timers.tick(50);
+    return drawn;
+  };
+  assert.deepEqual(change(), ["popout", "sidebar"]);
+  popout.rendered = false;
+  assert.deepEqual(change(), ["sidebar"]);
+});

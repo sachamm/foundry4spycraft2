@@ -374,7 +374,8 @@ function redrawCampaignSoon() {
       return;
     }
     redrawTimer = null;
-    for (const app of open) app.render();
+    // The sidebar's console comes first when it shows the list, and `AbstractSidebarTab#render` redraws its open popout.
+    open[0]?.render();
   }, 150);
 }
 function watchMissionJournals() {
