@@ -2726,8 +2726,12 @@ export async function applyDamage(message, options = {}) {
       await markCard(attackMessage, "criticalShotApplied", { damageMessageId: message.id }, { quiet: true });
     return result ?? true;
   } finally {
-    const undoEntry = completed ? null : step.entry();
-    step.stop();
+    let undoEntry = null;
+    try {
+      if (!completed) undoEntry = step.entry();
+    } finally {
+      step.stop();
+    }
     if (!completed)
       await finishDamageApplication(application, false, {
         undoEntry,

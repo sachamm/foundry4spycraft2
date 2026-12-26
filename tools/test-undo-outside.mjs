@@ -263,7 +263,8 @@ test("a record filled, emptied or removed from outside never leaves a value and 
     await nulled.update({ "system.==log": { a: 1 } });
     await nulled.by("gm").update({ "system.log.b": 2 });
   });
-  assert.deepEqual(nulled.system, { log: { b: 2 } });
+  // The record is the step's, so it stays whole with their part in it.
+  assert.deepEqual(nulled.system, { log: { a: 1, b: 2 } });
 });
 
 test("Items keep outside changes too", async () => {
@@ -630,6 +631,14 @@ test("a record the step put where there was none (null) stays whole once another
   });
   assert.deepEqual(actor.system, { boost: { rounds: 9, id: "step", note: "the GC" }, wealth: 3 });
   assert.equal(warnings.length, 1);
+
+  const added = makeDocument({ boost: null, wealth: 3 });
+  const over = await stepThenUndo(added, async () => {
+    await added.update({ "system.boost": { rounds: 3 }, "system.wealth": 1 });
+    await added.by("gm").update({ "system.boost.note": "the GC" });
+  });
+  assert.deepEqual(added.system, { boost: { rounds: 3, note: "the GC" }, wealth: 3 });
+  assert.equal(over.warnings.length, 1);
 });
 
 test("a record another user puts where there was none, untouched by the step, is no overlap (#741)", async () => {

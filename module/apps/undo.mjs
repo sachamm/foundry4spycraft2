@@ -347,8 +347,8 @@ function keepOutside(actor, before, was, now) {
     if (path in data === path in was.data && same(data[path], was.data[path])) {
       if (path in data || !(path in now.data)) continue;
       // Something new from the other user: inside a record the step made, or in place of a record it took parts from.
-      const root = newRoot(data, path),
-        inside = root in was.data || under(was.data, root).length > 0;
+      const root = madeRoot(data, path),
+        inside = (root in was.data && !(root in data)) || under(was.data, root).length > 0;
       if (inside) whole.add(root);
       const over =
         (!emptyRecord(now.data[path]) && under(data, path).some(part => !(part in was.data))) ||
