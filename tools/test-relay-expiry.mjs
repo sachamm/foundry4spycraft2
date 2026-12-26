@@ -4,6 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const clock = { now: 500_000 };
 const cards = [],
@@ -22,7 +23,7 @@ const merge = (target, patch) => {
   }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: text => String(text), randomID: () => `id${++ids}` },
+  utils: { escapeHTML, randomID: () => `id${++ids}` },
   applications: {
     api: {
       DialogV2: {
