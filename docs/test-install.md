@@ -8,6 +8,11 @@ On GitHub open **Actions → Test build → Run workflow** and pick the branch. 
 must pass, then puts a ZIP and a manifest on the rolling `test-build` prerelease. Each run has a higher version than
 the last (the system's version with the run number added), and its own ZIP, uploaded before the manifest is replaced.
 
+Never delete the `test-build` release or its tag. This repository's releases are immutable, and `test-build` can
+still be updated only because it was published before that was turned on. A replacement would be locked as soon as
+it was published, and the tag name could not be used again, so the Manifest URL below would stop working for good.
+The workflow stops with an error rather than recreate the release.
+
 ## Install it
 
 In Foundry's Setup screen, open **Game Systems → Install System**, paste this Manifest URL, and click Install:
