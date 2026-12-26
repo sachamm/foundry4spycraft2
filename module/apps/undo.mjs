@@ -306,7 +306,18 @@ function keepOutside(actor, before, was, now) {
     whole = new Set();
   // Worked out against the picture as it stands, before any of it is corrected.
   for (const path of changed) {
-    if (path in data === path in was.data && same(data[path], was.data[path])) continue;
+    if (path in data === path in was.data && same(data[path], was.data[path])) {
+      if (path in data || !(path in now.data)) continue;
+      // Something new from the other user: inside a record the step made, or in place of a record it took parts from.
+      const root = newRoot(data, path),
+        inside = root in was.data || under(was.data, root).length > 0;
+      if (inside) whole.add(root);
+      if (inside || (!emptyRecord(now.data[path]) && under(data, path).some(part => !(part in was.data))))
+        before.kept = true;
+      continue;
+    }
+    // The step emptied a record and the other user put something else in it: two separate changes.
+    if (!(path in now.data) && emptyRecord(was.data[path]) && under(data, path).length) continue;
     const [had, left, holds] = [data, was.data, now.data].map(map => map[path] ?? 0);
     if (COUNTED.includes(path) && [had, left, holds].every(Number.isFinite)) {
       const max = path === DICE || path === DICE_PAID ? NaN : actor.system?.[path.split(".")[1]]?.max,
@@ -318,15 +329,30 @@ function keepOutside(actor, before, was, now) {
     // A record the step made and someone else then edited stays whole: half of it would read as a damaged record.
     if (!(path in data) && path in was.data) whole.add(newRoot(data, path));
   }
-  for (const path of changed) if (!(path in now.data)) delete data[path];
+  for (const path of changed) {
+    if (path in now.data || !(path in data)) continue;
+    delete data[path];
+    // The record it was in may now hold only the step's own parts: without them it is empty, not gone.
+    let top = path;
+    while (top.includes(".")) {
+      top = top.slice(0, top.lastIndexOf("."));
+      if (top in data || under(data, top).length) break;
+      if (!under(now.data, top).length) continue;
+      data[top] = {};
+      break;
+    }
+  }
   for (const path of changed) if (path in now.data) place(data, path, now.data[path]);
   for (const root of whole)
     for (const path of [root, ...under(now.data, root)]) if (path in now.data) place(data, path, now.data[path]);
   for (const [path, value] of counted) place(data, path, value);
 
-  for (const [id, effect] of now.effects)
-    if (!was.effects.has(id) || (before.effects.has(id) && !same(was.effects.get(id), effect)))
-      before.effects.set(id, effect);
+  for (const [id, effect] of now.effects) {
+    if (same(was.effects.get(id), effect)) continue;
+    // An effect the step made and someone else then edited stays, as a record does.
+    if (was.effects.has(id) && !before.effects.has(id)) before.kept = true;
+    before.effects.set(id, effect);
+  }
   for (const id of was.effects.keys()) if (!now.effects.has(id)) before.effects.delete(id);
 
   const find = (picture, row) => picture.combatants.find(entry => entry.id === row.id && entry.combat === row.combat);
@@ -360,16 +386,22 @@ const watch = (actor, before) => {
 
 /**
  * A document changed: Foundry's hooks say who did it. This user's writes are the step's, and so are those a GC's
- * client made because this user asked (FOR_USERS); anybody else's are kept out of the note.
+ * client made because this user asked (FOR_USERS); anybody else's are kept out of the note. What a GC's client
+ * writes for a player is that player's alone, not part of a step the GC has open.
  */
 function followChange(subject, options, userId) {
   if (!watched.size || !subject) return;
   const me = game.user?.id,
-    mine = userId === me || (!!options?.[FOR_USERS]?.includes?.(me) && !!game.users?.get?.(userId)?.isGM);
+    served = options?.[FOR_USERS],
+    mine =
+      Array.isArray(served) && served.length && game.users?.get?.(userId)?.isGM ? served.includes(me) : userId === me;
   for (const row of watched) {
     const { actor } = row,
       // An unlinked token's character also follows the one it was made from.
-      copy = (actor.isToken || actor.parent?.isToken) && subject.id === actor.id;
+      copy =
+        (actor.isToken || actor.parent?.isToken) &&
+        subject.id === actor.id &&
+        !(subject.isToken || subject.parent?.isToken);
     if (subject.uuid !== actor.uuid && !copy) continue;
     try {
       const now = snapshot(actor);

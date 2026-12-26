@@ -371,3 +371,85 @@ test("only a GC's writes can be made on a player's behalf", async () => {
   );
   assert.equal(record, null);
 });
+
+test("a record that loses its last earlier part from outside goes back to empty, not away", async () => {
+  for (const log of [{ b: 2 }, {}]) {
+    const actor = makeDocument({ log, wealth: 1 });
+    const { warnings } = await stepThenUndo(actor, async () => {
+      await actor.update({ "system.log.a": 1 });
+      if (!("b" in log)) await actor.by("gm").update({ "system.log.b": 2 });
+      await actor.by("gm").update({ "system.log.-=b": null });
+    });
+    assert.deepEqual(actor.system, { log: {}, wealth: 1 });
+    assert.deepEqual(warnings, []);
+  }
+});
+
+test("a part added from outside to a record the step made keeps that record whole", async () => {
+  const actor = makeDocument({ log: {} });
+  const { warnings } = await stepThenUndo(actor, async () => {
+    await actor.update({ "system.log.one": { state: "open", count: 1 } });
+    await actor.by("gm").update({ "system.log.one.note": "checked" });
+  });
+  assert.deepEqual(actor.system.log, { one: { state: "open", count: 1, note: "checked" } });
+  assert.equal(warnings.length, 1);
+});
+
+test("separate parts of one record are no overlap; replacing the record is", async () => {
+  const actor = makeDocument({ log: { a: 1 } });
+  const apart = await stepThenUndo(actor, async () => {
+    await actor.update({ "system.log.-=a": null });
+    await actor.by("gm").update({ "system.log.b": 2 });
+  });
+  assert.deepEqual(actor.system.log, { a: 1, b: 2 });
+  assert.deepEqual(apart.warnings, []);
+
+  const replaced = await stepThenUndo(actor, async () => {
+    await actor.update({ "system.log.-=a": null });
+    await actor.by("gm").update({ "system.==log": null });
+  });
+  assert.equal(actor.system.log, null);
+  assert.equal(replaced.warnings.length, 1);
+});
+
+test("an Active Effect the step made stays once another user has edited it", async () => {
+  const actor = makeDocument({});
+  const { warnings } = await stepThenUndo(actor, async () => {
+    await actor.by("me").addEffect("edited", { label: "step" });
+    await actor.by("me").addEffect("plain", { label: "step" });
+    await actor.by("gm").changeEffect("edited", { label: "theirs" });
+  });
+  assert.deepEqual(
+    actor.effects.map(effect => effect.row),
+    [{ _id: "edited", label: "theirs" }]
+  );
+  assert.equal(warnings.length, 1);
+});
+
+test("what a GC's client writes for a player is no part of a step the GC has open", async () => {
+  const { FOR_USERS } = await import("../module/writers.mjs");
+  game.user = users.get("gm");
+  const actor = makeDocument({ wealth: 3, notes: "old" });
+  await stepThenUndo(actor, async () => {
+    await actor.by("gm", { [FOR_USERS]: ["me"] }).update({ "system.wealth": 1 });
+    await actor.by("gm").update({ "system.notes": "step" });
+  });
+  assert.deepEqual(actor.system, { wealth: 1, notes: "old" });
+});
+
+test("a record taken out from outside takes only itself; one the step made is not left behind empty", async () => {
+  const nested = makeDocument({ log: { x: { b: 1 } } });
+  await stepThenUndo(nested, async () => {
+    await nested.update({ "system.log.a": 1 });
+    await nested.by("gm").update({ "system.log.-=x": null });
+  });
+  assert.deepEqual(nested.system, { log: {} });
+
+  const made = makeDocument({ wealth: 1 });
+  await stepThenUndo(made, async () => {
+    await made.update({ "system.log": { a: 1, b: 2 } });
+    await made.by("gm").update({ "system.log.-=b": null });
+  });
+  assert.equal(made.system.wealth, 1);
+  assert.notDeepEqual(made.system.log, {}, "never an empty shell");
+});
