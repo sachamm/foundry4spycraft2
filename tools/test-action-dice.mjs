@@ -8,6 +8,7 @@ import {
   improvedFortuneBonus
 } from "../module/rules/action-dice.mjs";
 import { resolveSkillResult } from "../module/rules/checks.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (cores = []) => ({
   coreClassIds: cores,
   abilities: { int: { mod: 4 } },
@@ -177,7 +178,7 @@ test("the boost dialog holds nothing: another spend on the character goes ahead 
     "outcomes.boostCheck"
   );
   const priorFoundry = globalThis.foundry;
-  globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+  globalThis.foundry ??= { utils: { escapeHTML } };
   const actor = new SpycraftActor(),
     msg = message();
   let other = null;
@@ -206,7 +207,7 @@ test("a Shaken grade that changes while the boost dialog is open stops the boost
   const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
   const boostDialog = registeredActorPrompt("outcomes.boostCheck"),
     priorFoundry = globalThis.foundry;
-  globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+  globalThis.foundry ??= { utils: { escapeHTML } };
   const actor = new SpycraftActor(),
     msg = message();
   registerActorPrompts({
@@ -529,7 +530,7 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     {
       const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
       const seen = [];
-      globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+      globalThis.foundry ??= { utils: { escapeHTML } };
       registerActorPrompts({
         "outcomes.boostCheck": (_actor, args) => {
           seen.push(args);

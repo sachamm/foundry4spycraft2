@@ -7,6 +7,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const defs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   equipment = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))),
   keys = ["str", "dex", "con", "int", "wis", "cha"],
@@ -121,7 +122,7 @@ globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, i18n: { localize: s => s }, settings: { get: () => false } };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
+globalThis.foundry = { utils: { escapeHTML } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
 function actor() {

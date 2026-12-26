@@ -5,6 +5,7 @@ import { accumulatedDamagePlan as plan } from "../module/rules/accumulated-damag
 import { checkAccumulatedDamage } from "../module/apps/accumulated-damage.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = () => ({
     stressThreshold: 12,
     subdualThreshold: 10,
@@ -135,7 +136,7 @@ function setup(request) {
     }
   };
   globalThis.foundry = {
-    utils: { escapeHTML: s => String(s) },
+    utils: { escapeHTML },
     applications: {
       api: {
         DialogV2: {
@@ -225,7 +226,7 @@ function ledgerActor() {
     spycraft2: {}
   };
   globalThis.foundry = {
-    utils: { randomID: () => `event${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `event${++serial}`, escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   return {

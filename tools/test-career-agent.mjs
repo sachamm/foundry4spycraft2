@@ -9,6 +9,7 @@ import {
 } from "../module/rules/career-agent.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const confirmed = { missionCompleteConfirmed: true, activeAtMissionEndConfirmed: true },
   source = (affiliationType = "faction") => ({
     activeFeatNames: ["Career Agent"],
@@ -162,7 +163,7 @@ globalThis.game = {
   messages: { find: fn => posts.find(fn) }
 };
 globalThis.foundry = {
-  utils: { randomID: () => `reward${++serial}`, escapeHTML: String },
+  utils: { randomID: () => `reward${++serial}`, escapeHTML },
   applications: { api: { DialogV2: { input: async () => dialogHook?.() ?? null } } }
 };
 globalThis.ui = { notifications: { warn: () => ({ native: true }) } };

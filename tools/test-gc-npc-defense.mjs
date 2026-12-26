@@ -4,6 +4,7 @@ import { npcDefensePlan, npcDefenseResult } from "../module/rules/gc/npc-defense
 import { activeDefenseBoost } from "../module/rules/health.mjs";
 import { boostNpcDefense, recoverNpcDefense } from "../module/apps/gc/npc-defense.mjs";
 import { applyUndo, reviewLegacyGCRefund } from "../module/apps/undo.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let settings, values, rng, serial, applyFailure, saveFailure, warnings, afterRoll;
 function patch(doc, update) {
@@ -68,7 +69,7 @@ function setup() {
     }
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `id${++serial}`, escapeHTML },
     applications: {
       api: {
         DialogV2: { input: async () => null, confirm: async () => true }

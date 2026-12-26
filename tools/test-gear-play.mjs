@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseStandingCost, standingPayment, VEHICLE_NET_WORTH_PER_REPUTATION } from "../module/rules/standing.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 test("standing costs parse from both printed formats", () => {
   assert.deepEqual(parseStandingCost("15/$750,000"), { reputation: 15, netWorth: 750000 });
@@ -33,7 +34,7 @@ const posts = [],
   warnings = [];
 globalThis.foundry = {
   utils: {
-    escapeHTML: String,
+    escapeHTML,
     setProperty: (o, path, v) => {
       const keys = path.split(".");
       let t = o;

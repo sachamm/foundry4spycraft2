@@ -6,6 +6,7 @@ import { fencingDisarmPlan as plan, validateFencingDisarmProof as validate } fro
 import { weaponAttack } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const sword = (id = "blade", patch = {}) => ({
     id,
     uuid: "Actor.fencing.Item." + id,
@@ -140,7 +141,7 @@ test("owned validation catches source loss/gain, family, intrinsic/optional FIN 
   validate(a, { active: true }, c);
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [],

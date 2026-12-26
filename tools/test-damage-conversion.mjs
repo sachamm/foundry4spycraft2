@@ -12,6 +12,7 @@ import {
 import { damageProfile } from "../module/rules/damage-application.mjs";
 import { quickApplyInput } from "../module/apps/damage-application.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 // The three compendium weapons the two readers used to disagree about (src/data/equipment.json).
 const SHIELD = { proficiency: "blunt", damage: "1d4 sub", qualities: "INA (–2)" },
@@ -48,7 +49,7 @@ test("a weapon that already deals subdual damage is offered lethal instead, neve
     item: { system: SHIELD },
     options: {},
     preview: { range: 10 },
-    esc: s => s
+    esc: escapeHTML
   });
   assert.match(html, /name="damageConversion"[^<]*\/> Deal lethal damage instead of subdual/);
   assert.doesNotMatch(html, /Deal subdual damage instead of lethal/);
@@ -62,7 +63,7 @@ test("damage whose type settles its kind offers no conversion and refuses a decl
       item: { system },
       options: {},
       preview: { range: 10 },
-      esc: s => s
+      esc: escapeHTML
     });
   for (const weapon of [
     STUN_MELEE,

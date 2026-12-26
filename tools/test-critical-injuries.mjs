@@ -7,6 +7,7 @@ import {
   recoveredInjuryRollJSON
 } from "../module/rules/critical-injuries.mjs";
 import { rollCriticalInjury, reviewCriticalInjury, criticalInjuryReviews } from "../module/apps/critical-injuries.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const input = () => ({
   id: "injury",
   damage: 30,
@@ -73,7 +74,7 @@ test("every printed table boundary resolves its exact injury, surgery DC and hea
 let draws, posts, postFailure, dieResult, response, dialogHook, rollFailure;
 globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => ({}) }, messages: [] };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

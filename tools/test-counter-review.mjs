@@ -7,6 +7,7 @@ import {
   brightIdeaLegacyReviewSpec
 } from "../module/rules/bright-idea.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const spec = { id: "cunningPlan", name: "Cunning Plan", period: "scene", limit: 2, cost: 0 };
 const record = () => ({ epoch: "a", used: "1" });
 test("review requires an explicit count/reason, preserves over-allowance use history and never invents an unused count", () => {
@@ -105,7 +106,7 @@ globalThis.Actor = class {
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { id: "gm", isGM: true }, settings: { get: () => periods }, i18n: { localize: s => s } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = {

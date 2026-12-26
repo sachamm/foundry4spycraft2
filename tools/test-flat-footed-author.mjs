@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 /* Foundry stand-ins: enough for a queued flat-footed removal to be delivered on the GC's client. */
 const registry = new Map();
@@ -9,7 +10,7 @@ const gc = { id: "gc", name: "GC", isGM: true },
 const users = Object.assign(new Map([gc, owner, other].map(user => [user.id, user])), { activeGM: gc });
 globalThis.foundry = {
   utils: {
-    escapeHTML: String,
+    escapeHTML,
     randomID: (() => {
       let n = 0;
       return () => `id${++n}`;

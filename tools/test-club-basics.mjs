@@ -16,6 +16,7 @@ import {
 import { furiousMeleeAttackCount, furiousStanceRoundPlan } from "../module/rules/furious-stance.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const make = (feats = ["Club Basics"], system = {}) => {
     const a = actor(),
@@ -163,7 +164,7 @@ test("the attack and ranged-attack dialogs offer conversion only where it is leg
       item: { system },
       options: {},
       preview: { range: 10 },
-      esc: s => s
+      esc: escapeHTML
     });
   assert.match(html("attack", { proficiency: "blunt", damage: "1d6" }), /name="damageConversion"/);
   assert.doesNotMatch(html("attack", { proficiency: "handgun", damage: "2d6" }), /name="damageConversion"/);

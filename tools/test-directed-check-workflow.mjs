@@ -8,6 +8,7 @@ import {
   reviewDirectedBenefit
 } from "../module/apps/directed-checks.mjs";
 import { snapshot, undoEntry, restoreUpdate } from "../module/apps/undo.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let serial = 0;
 function patch(object, changes) {
@@ -35,7 +36,7 @@ function fixture() {
     time: { worldTime: 100 },
     settings: { get: () => ({ scene: "sceneA", sceneSequence: 4 }) }
   };
-  globalThis.foundry = { utils: { escapeHTML: String, randomID: () => `id${++serial}` } };
+  globalThis.foundry = { utils: { escapeHTML, randomID: () => `id${++serial}` } };
   globalThis.ui = { notifications: { warn() {}, info() {} } };
   const state = { failTarget: false, loseTargetAck: false, loseReserveAck: false, loseSettleAck: false };
   const actor = (id, ranks) => ({

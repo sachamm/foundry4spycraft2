@@ -25,6 +25,7 @@ import { applyUndo } from "../module/apps/undo.mjs";
 import { combatTurnMark, turnStartedSince } from "../module/apps/flat-footed-delivery.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const check = (total = 18) => ({
   actorUuid: "Actor.attacker",
   checkKind: "attack",
@@ -368,7 +369,7 @@ function appContext() {
   globalThis.fromUuid = async uuid => [attacker, npc, ...messages].find(d => d.uuid === uuid);
   globalThis.fromUuidSync = uuid => [attacker, npc, ...messages].find(d => d.uuid === uuid);
   globalThis.foundry = {
-    utils: { escapeHTML: String, randomID: () => `id${++appSerial}` },
+    utils: { escapeHTML, randomID: () => `id${++appSerial}` },
     applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
   };
   globalThis.ui = { notifications: { warn: () => null, error: () => null } };

@@ -6,6 +6,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { createAnalysisTaskPlan, analysisTaskValid, analysisTaskCheckPlan } from "../module/rules/analysis-tasks.mjs";
 import { analysisTaskReview } from "../module/apps/analysis-tasks.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let scene = "s",
   posts = [],
   failPost = false,
@@ -65,7 +66,7 @@ globalThis.game = {
   i18n: { localize: String, format: String }
 };
 globalThis.foundry = {
-  utils: { randomID: () => String(++serial), escapeHTML: String },
+  utils: { randomID: () => String(++serial), escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: () => ({ native: true }) } };

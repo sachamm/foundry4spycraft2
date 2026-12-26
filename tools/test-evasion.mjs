@@ -7,6 +7,7 @@ import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-abi
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { checkCandidates } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const context = (grade, flatFooted = false, reflexReducesDamage = true) => ({
     version: 1,
     grade,
@@ -124,7 +125,7 @@ globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, i18n: { localize: s => s }, settings: { get: () => ({}) } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => input } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

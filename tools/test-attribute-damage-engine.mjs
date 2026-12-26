@@ -11,6 +11,7 @@ import {
 import { attributeActionBlock } from "../module/rules/attributes.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { sufferAttributeLoss } from "../module/apps/hazards.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const keys = ["str", "dex", "con", "int", "wis", "cha"],
   cls = {
     id: "test",
@@ -264,7 +265,7 @@ globalThis.game = {
   combats: [],
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let posts = [],

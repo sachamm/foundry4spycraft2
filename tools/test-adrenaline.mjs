@@ -9,6 +9,7 @@ import {
 import { resourceStatus, limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { actionDiceFundingContext, unrestrictedBonusPoolStatus } from "../module/rules/bonus-pools.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let periods,
   posts,
   postFailure,
@@ -80,7 +81,7 @@ globalThis.game = {
   i18n: { localize: String }
 };
 globalThis.foundry = {
-  utils: { randomID: () => `adrenaline${++sequence}`, escapeHTML: s => String(s).replaceAll("<", "&lt;") },
+  utils: { randomID: () => `adrenaline${++sequence}`, escapeHTML },
   applications: { api: { DialogV2: { input: async opts => dialog?.(opts) } } }
 };
 globalThis.ui = { notifications: { warn: s => warnings.push(s) } };

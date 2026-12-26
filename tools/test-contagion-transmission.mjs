@@ -10,6 +10,7 @@ import {
 } from "../module/apps/contagion-transmission.mjs";
 import { hazardsView } from "../module/apps/hazards.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const cold = CONTAGIONS.find(row => row.name === "Cold");
 let serial = 0;
@@ -38,7 +39,7 @@ function fixture(disease = cold) {
     settings: { get: () => ({}) }
   };
   globalThis.foundry = {
-    utils: { escapeHTML: String, randomID: () => `id${++serial}` },
+    utils: { escapeHTML, randomID: () => `id${++serial}` },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ui = { notifications: { warn: message => warnings.push(message), info() {} } };

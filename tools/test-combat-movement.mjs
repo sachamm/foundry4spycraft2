@@ -5,6 +5,7 @@ import { armorTotals } from "../module/rules/gear.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { checkCombatMovement } from "../module/apps/combat-movement.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = () => ({
     activeFeatNames: [],
     speed: 30,
@@ -185,7 +186,7 @@ let response = null,
   warnings = [],
   hook = null;
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

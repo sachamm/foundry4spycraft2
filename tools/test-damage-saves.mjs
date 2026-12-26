@@ -15,6 +15,7 @@ import {
 } from "../module/rules/damage-saves.mjs";
 import { rollPendingDamageSave } from "../module/apps/damage-saves.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0,
   rolls = 0,
   responses = [],
@@ -74,7 +75,7 @@ function actor(kind = "stress") {
     messages: []
   };
   globalThis.foundry = {
-    utils: { escapeHTML: String, randomID: () => `receipt${++serial}` },
+    utils: { escapeHTML, randomID: () => `receipt${++serial}` },
     applications: { api: { DialogV2: { input: async () => responses.shift() ?? null } } }
   };
   const a = new SpycraftActor();

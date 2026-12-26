@@ -12,6 +12,7 @@ import {
   dispositionTargetCandidates,
   validateDispositionSkillProof
 } from "../module/apps/target-skill-effects.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   activeFeatNames: [],
   abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { value: 12, mod: 1 }])),
@@ -438,7 +439,7 @@ test("PC combat roll automatically binds the reserved NPC and frozen attitude wi
   const { npc } = npcContext();
   globalThis.game.settings = { get: () => false };
   globalThis.game.i18n = { localize: String };
-  globalThis.foundry = { utils: { escapeHTML: String } };
+  globalThis.foundry = { utils: { escapeHTML } };
   globalThis.ui = { notifications: { warn: () => null } };
   await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),

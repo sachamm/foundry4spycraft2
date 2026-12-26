@@ -5,6 +5,7 @@ import { axeDisarmPlan, validateAxeDisarmProof as validate } from "../module/rul
 import { weaponAttack } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const held = (id = "axe") => ({
     id,
     name: "Reviewed axe",
@@ -154,7 +155,7 @@ test("existing Disarm receipt evidence freezes the added gear/source details wit
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
 const { rollDisarm } = await import("../module/apps/disarm.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 function actor() {
   const a = makeFatigueActor();
   a.system = state();

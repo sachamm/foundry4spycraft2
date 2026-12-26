@@ -7,9 +7,10 @@ import { computeAgent } from "../module/rules/engine.mjs";
 import { attackBreakdown } from "../module/rules/bonus-breakdown.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import "./fixtures/fatigue-actor.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 game.user = { isGM: true, targets: new Set() };
 const system = () => ({
   bab: 5,

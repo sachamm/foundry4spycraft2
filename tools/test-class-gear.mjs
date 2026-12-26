@@ -10,6 +10,7 @@ import {
 import { reserveInitialization } from "../module/rules/gear-acquisition.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   classOptionSelections: [{ classId: "intruder", name: "Improvisation" }],
   classGearGrants: {},
@@ -134,7 +135,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
   utils: {
     randomID: () => `grant${++serial}`,
-    escapeHTML: s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    escapeHTML
   }
 };
 globalThis.ChatMessage = {

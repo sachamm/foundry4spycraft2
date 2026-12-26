@@ -12,7 +12,7 @@ globalThis.game = { user: { isGM: true }, i18n: { localize: s => s } };
 globalThis.Actor = class {};
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => s, randomID: () => String(++sequence) },
+  utils: { escapeHTML, randomID: () => String(++sequence) },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 let sequence = 0;
@@ -306,6 +306,7 @@ import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
 test("an unresolved event blocks skill/Knowledge resolution and Baffled resistance saves, while unrelated saves remain available", async () => {

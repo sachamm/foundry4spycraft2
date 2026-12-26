@@ -5,6 +5,7 @@ import { burrowCapabilities, burrowMaterialPlan } from "../module/rules/environm
 import { computeAgent } from "../module/rules/engine.mjs";
 import { checkBurrowMaterial } from "../module/apps/burrow-material.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = strength => ({ originEffects: [{ qualityKey: "burrow" }], abilities: { str: { value: strength } } });
 test("Burrow uses rounded-up half of the Strength score for every boundary and never permits Run actions", () => {
   for (let strength = 0; strength <= 60; strength++) {
@@ -75,7 +76,7 @@ let responses = [],
   warnings = [],
   change = null;
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

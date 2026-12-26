@@ -5,6 +5,7 @@ import { readiedMeleeWeapons } from "../module/rules/readied-weapons.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { clock, input, sword, prep, acting, defending } from "./fixtures/feint.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const flail = (patch = {}) => ({
     ...sword({ meleeFamily: "flail", proficiency: "exoticBlunt", qualities: "", ...patch }),
     id: "flail",
@@ -117,7 +118,7 @@ test("version1 Feint receipts preserve historical source scope while version2 pr
   assert.throws(() => validate(a, forged, scope));
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [];

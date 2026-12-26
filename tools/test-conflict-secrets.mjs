@@ -9,6 +9,7 @@ import {
   publicConflict,
   splitConflict
 } from "../module/rules/gc/conflict-secrets.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const base = (extra = {}) => ({
   version: 1,
@@ -372,7 +373,7 @@ test("Roll Initiative rolls for the sheet's own combatant, joins when allowed, a
   };
   const posted = [];
   try {
-    globalThis.foundry = { utils: { escapeHTML: text => text } };
+    globalThis.foundry = { utils: { escapeHTML } };
     globalThis.Roll = class {
       async evaluate() {
         return this;

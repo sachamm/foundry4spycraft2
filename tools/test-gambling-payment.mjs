@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   level: 18,
   actorUuid: "Actor.gambling-payment",
@@ -69,7 +70,7 @@ globalThis.game = {
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML: String, randomID: () => `receipt${++serial}`, deepClone: structuredClone }
+  utils: { escapeHTML, randomID: () => `receipt${++serial}`, deepClone: structuredClone }
 };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.Roll = class {

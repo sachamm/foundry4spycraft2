@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 // A player's grapple asks the GC's client to set conditions on a character the player does not own.
 const created = [];
@@ -15,7 +16,7 @@ const npc = {
   }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: text => String(text), randomID: () => "op1", deepClone: x => structuredClone(x) },
+  utils: { escapeHTML, randomID: () => "op1", deepClone: x => structuredClone(x) },
   applications: { api: { DialogV2: { confirm: async () => true, input: async () => null } } }
 };
 globalThis.CONFIG = { statusEffects: [{ id: "held", name: "Held", img: "held.svg" }], SPYCRAFT: {} };

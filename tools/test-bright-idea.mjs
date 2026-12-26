@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { brightIdeaSources, brightIdeaPoolStatus, brightIdeaMigrationPlan } from "../module/rules/bright-idea.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   classLevels: { scientist: 7, fieldAnalyst: 4 },
   actionDice: { value: 0 },
@@ -113,7 +114,7 @@ globalThis.game = {
   i18n: { localize: s => s, format: s => s }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async opts => (dialog ? dialog(opts) : { chosen: "1" }) } } }
 };
 globalThis.ui = {

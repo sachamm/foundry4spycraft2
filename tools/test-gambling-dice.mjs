@@ -10,6 +10,7 @@ import {
 import { strutPool } from "../module/rules/strut.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const periods = { scene: "scene", session: "session", mission: "mission" },
   gambling = cfg.skills.streetwise.checks.find(c => c.id === "gambling");
 const state = () => ({
@@ -206,7 +207,7 @@ globalThis.game = {
   settings: { get: (_s, key) => (key === "usagePeriods" ? periods : {}) },
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
