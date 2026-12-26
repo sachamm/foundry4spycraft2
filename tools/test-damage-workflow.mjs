@@ -3433,6 +3433,128 @@ test("the real GC batch relay retains successful targets around an interrupted t
   assert.match(response.value.outcomes[1].label, /BatchInterrupted/);
 });
 
+test("the GC's Allow card names the armor-piercing, type, critical size and Juggernaut a player's request brings", async t => {
+  reset();
+  const { handleRelay } = await import("../module/apps/gc-relay.mjs");
+  const before = { user: game.user, users: game.users, messages: game.messages, settings: game.settings };
+  const escapeHTML = foundry.utils.escapeHTML,
+    create = ChatMessage.create;
+  t.after(() => {
+    Object.assign(game, before);
+    foundry.utils.escapeHTML = escapeHTML;
+    ChatMessage.create = create;
+  });
+  // The card is read as it is posted, and the request ends there: no answer is waited for.
+  let asked = null;
+  ChatMessage.create = async data => {
+    asked = data;
+    throw Error("Card read");
+  };
+  foundry.utils.escapeHTML = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  const player = { id: "asking-player", name: "Player", isGM: false };
+  game.user = { id: "gc", isGM: true, targets: [] };
+  game.users = Object.assign([player], { activeGM: game.user, get: id => (id === player.id ? player : null) });
+  game.settings = { get: (_id, key) => (key === "relayAutoApprove" ? false : {}) };
+  const health = { vitality: { value: 20, max: 20 }, wounds: { value: 12, max: 12 } };
+  const attacker = character("CardAttacker", {}),
+    guard = character("CardGuard", { npcType: "standard", dr: { melee: 4, other: 4 } }, { type: "npc" }),
+    brawler = character("CardBrawler", { ...health, dr: { melee: 4, other: 4 }, classLevels: { brawler: 10 } }),
+    van = character("CardVan", { damageSave: 5 }, { type: "vehicle" });
+  const damage = card("card-relay", {
+    actorUuid: attacker.uuid,
+    checkKind: "damage",
+    effectiveTotal: 12,
+    damageProfile: { kind: "lethal", type: "", armorPiercing: 0, blast: false }
+  });
+  damage.author = player;
+  game.messages = Object.assign([damage], { get: id => registry.get(`ChatMessage.${id}`) });
+  const ask = async (action, data, message = damage) => {
+    asked = null;
+    const response = await handleRelay(
+      { action, userId: player.id, data: { messageId: message.id, ...data } },
+      { user: player }
+    );
+    assert.equal(response.error, "Card read");
+    return asked.content.match(/<p>(.*?)<\/p>/s)[1];
+  };
+  const hit = (target, extra = {}) => ({ targetUuid: target.uuid, damage: 12, kind: "lethal", ...extra });
+  const one = (target, extra, message) => ask("applyDamage", { input: hit(target, extra) }, message);
+  const question = (name, kind = "lethal", critical = "") =>
+    `Player applies 12 ${kind} damage, before DR and saves, to ${name}${critical}. Allow it?`;
+
+  // A plain request reads as it always has, zeroes and empty fields included.
+  assert.equal(await one(guard), question("CardGuard"));
+  assert.equal(
+    await one(guard, { armorPiercing: 0, armorPiercingAll: false, type: "", criticalDice: 0, juggernaut: 0 }),
+    question("CardGuard")
+  );
+  assert.equal(await one(guard, { armorPiercing: 4 }), question("CardGuard") + "<br>AP 4");
+  assert.equal(await one(guard, { armorPiercing: 4, armorPiercingAll: true }), question("CardGuard") + "<br>AP (all)");
+  assert.equal(
+    await one(guard, { critical: true, criticalDice: 3 }),
+    question("CardGuard", "lethal", " (a critical hit)") + "<br>Critical hit size 3 (action dice)"
+  );
+  // The size says nothing without a critical hit, or on a character whose wounds take the hit.
+  assert.equal(await one(guard, { criticalDice: 3 }), question("CardGuard"));
+  assert.equal(
+    await one(brawler, { critical: true, criticalDice: 3 }),
+    question("CardBrawler", "lethal", " (a critical hit)")
+  );
+
+  // The type's own kind and armor-piercing are what gets applied, so they are what is shown.
+  assert.equal(await one(guard, { type: "acid" }), question("CardGuard") + "<br>Acid · AP 1");
+  assert.equal(await one(guard, { type: "laser" }), question("CardGuard") + "<br>Laser · AP 12");
+  assert.equal(await one(guard, { type: "cold" }), question("CardGuard", "subdual") + "<br>Cold · AP (all)");
+  assert.equal(await one(guard, { type: "flashBang", armorPiercing: 4 }), question("CardGuard") + "<br>Flash and bang");
+  assert.equal(await one(guard, { kind: "stress", armorPiercing: 4 }), question("CardGuard", "stress"));
+
+  // Juggernaut: half of the 8 points past DR 4 at most, and only for a character that has it.
+  assert.equal(await one(brawler, { juggernaut: 99 }), question("CardBrawler") + "<br>Juggernaut: 4 taken as subdual");
+  assert.equal(
+    await one(brawler, { juggernaut: 99, armorPiercing: 4 }),
+    question("CardBrawler") + "<br>AP 4 · Juggernaut: 6 taken as subdual"
+  );
+  assert.equal(await one(guard, { juggernaut: 4 }), question("CardGuard"));
+  assert.equal(await one(brawler, { juggernaut: 4, type: "fire" }), question("CardBrawler") + "<br>Fire");
+
+  // A vehicle's save bonus drops by the numeric value; "all" does nothing to it.
+  assert.equal(await one(van, { armorPiercing: 4, armorPiercingAll: true }), question("CardVan") + "<br>AP 4");
+
+  // A card settled from an attack applies that attack's critical hit, whatever the request says.
+  const settled = card("card-settled", {
+    ...damage.flags.spycraft2,
+    sourceAttack: { claimId: "claim", targetUuid: guard.uuid, criticalSource: {} }
+  });
+  settled.author = player;
+  assert.equal(await one(guard, { critical: true, criticalDice: 3 }, settled), question("CardGuard"));
+
+  // Nothing from the player's client reaches the card as markup.
+  const hostile = "<img src=x>";
+  assert.equal(
+    await one(guard, { type: hostile, armorPiercing: hostile, criticalDice: hostile, juggernaut: hostile }),
+    question("CardGuard")
+  );
+  assert.equal(await one(guard, { kind: hostile }), question("CardGuard", "&lt;img src=x>"));
+
+  const many = await ask("applyDamageMany", {
+    inputs: [
+      hit(guard),
+      hit(guard, { type: "acid", critical: true, criticalDice: 2 }),
+      hit(brawler, { armorPiercing: 2, juggernaut: 3 }),
+      hit(van, { type: hostile, armorPiercing: hostile }),
+      { targetUuid: "Actor.CardGone", damage: 12, kind: "lethal", armorPiercing: 4 }
+    ]
+  });
+  assert.deepEqual(many.split("<br>"), [
+    "Player applies damage to 5 targets (figures before DR and saves). Allow it?",
+    "CardGuard: 12 lethal",
+    "CardGuard: 12 lethal (a critical hit) · Acid · AP 1 · Critical hit size 2 (action dice)",
+    "CardBrawler: 12 lethal · AP 2 · Juggernaut: 3 taken as subdual",
+    "CardVan: 12 lethal",
+    "Unavailable target: 12 lethal"
+  ]);
+});
+
 test("wound loss from applied damage records its end-of-round Initiative change", async () => {
   reset();
   const hurt = character("Hurt", { vitality: { value: 0, max: 20 }, wounds: { value: 12, max: 12 }, dr: {} });
