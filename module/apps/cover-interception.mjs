@@ -45,8 +45,16 @@ export function interceptedBasis(message, attacker, resolution) {
   return basis.interceptedHits ? basis : null;
 }
 
-/** Identify the actual first contact before critical activation or any damage roll. */
-export async function prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId = "", input } = {}) {
+/**
+ * Identify the actual first contact before critical activation or any damage roll.
+ * `stillAsked`, for a player's request (gc-relay.mjs), throws when the GC's ruling comes after it ran out of time.
+ */
+export async function prepareCoverAttack(
+  message,
+  attacker,
+  resolution,
+  { npcDefenseReviewId = "", input, stillAsked } = {}
+) {
   requireGC();
   let check = checkOf(message);
   if (check.coverAwaiting) return confirmPreparedCover(message, attacker);
@@ -125,6 +133,8 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       })
     });
     if (!input || input === "cancel") return null;
+    // Either ruling, with nothing yet written: too late, the player has been told that nobody ruled.
+    stillAsked?.();
     if (input === "coverStops") {
       // Only ever offered here, where no shot reached the target directly (initial.directHits === 0): an attack
       // with direct hits never opens this dialog, so the ruling cannot take those hits away.
