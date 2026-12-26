@@ -7,6 +7,7 @@ import { weaponAttack } from "../module/rules/gear.mjs";
 import { checkFlavor, rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -89,7 +90,7 @@ test("known flat-footed sources require GC timing review unless Uncanny Dodge V 
   );
 });
 let seq = 0;
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 foundry.utils.randomID = () => "reaction" + ++seq;
 ui.notifications.warn = () => null;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };

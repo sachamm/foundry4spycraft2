@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const messages = new Map();
 const actors = new Map();
@@ -83,7 +84,7 @@ const makeMessage = (id, flags, { isOwner = true, speaker = {} } = {}) => {
 };
 
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s), randomID: () => "id1", deepClone: x => structuredClone(x) }
+  utils: { escapeHTML, randomID: () => "id1", deepClone: x => structuredClone(x) }
 };
 globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, ALTERNATING_1: 2 } };
 globalThis.CONFIG = { Canvas: { polygonBackends: {} } };

@@ -3,9 +3,10 @@ import { sword, prep } from "./feint.mjs";
 import { tripAttackPlan, tripAttackSkillChecks } from "../../module/rules/trip-attack.mjs";
 import { tripDefensePlan, tripDefenseSkillChecks } from "../../module/rules/trip.mjs";
 import { settleTripOutcome } from "../../module/apps/trip-outcomes.mjs";
+import { escapeHTML } from "../lib/fake-foundry.mjs";
 export const controls = { natural: 10, draws: 0, hook: async () => {}, post: "normal" };
 let sequence = 0;
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 ui.notifications.warn = () => null;
 for (const id of ["sprawled", "flat-footed"])

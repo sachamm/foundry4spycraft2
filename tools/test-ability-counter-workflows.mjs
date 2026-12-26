@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { SPYCRAFT } from "../module/config.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { scopedUseSpec } from "../module/rules/manual-uses.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0,
   failure = null,
   postCommittedError = false;
@@ -52,7 +53,7 @@ globalThis.Actor = class {
   }
 };
 globalThis.foundry = {
-  utils: { randomID: () => `id${++serial}`, escapeHTML: String, deepClone: structuredClone },
+  utils: { randomID: () => `id${++serial}`, escapeHTML, deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.CONFIG = { SPYCRAFT };

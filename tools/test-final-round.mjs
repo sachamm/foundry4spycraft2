@@ -13,10 +13,11 @@ import { skillTagPlan } from "../module/rules/skill-tags.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
 let serial = 0;
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 game.user = { id: "gc", isGM: true };
 ui.notifications.warn = () => undefined;
 function actor({ nauseated = false, known = false } = {}) {

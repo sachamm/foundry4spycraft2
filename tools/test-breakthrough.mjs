@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { breakthroughPlan } from "../module/rules/breakthrough.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = () => ({
   classLevels: { virtuoso: 10, scientist: 3 },
   actionDice: { value: 3 },
@@ -112,7 +113,7 @@ globalThis.game = {
   i18n: { localize: s => s, format: s => s }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => ({ chosen: "1" }) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

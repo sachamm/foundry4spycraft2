@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const catalog = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons,
   feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
   cls = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))).find(c => c.key === "soldier");
@@ -151,7 +152,7 @@ globalThis.ui = {
   }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: String },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

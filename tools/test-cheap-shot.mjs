@@ -8,6 +8,7 @@ import {
 import { weaponAttack } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { clock, sword, prep } from "./fixtures/feint.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const flail = (patch = {}) => ({
     ...sword({
       meleeFamily: "flail",
@@ -127,7 +128,7 @@ globalThis.fromUuid = async () => ({
   usagePeriods: {}
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},
   posts = [];

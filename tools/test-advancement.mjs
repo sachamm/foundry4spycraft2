@@ -7,6 +7,7 @@ import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollCareerVitality, reviewCareerVitality } from "../module/apps/vitality.mjs";
 import { drainedApplicationPlan } from "../module/rules/drained.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const source = (level = 1, xp = 1000000) => ({
   xp,
@@ -308,7 +309,7 @@ test("removing and rebuilding a career level preserves its original roll, identi
   game.messages = [];
   game.spycraft2 = {};
   foundry.utils.randomID = () => `retained${++serial}`;
-  foundry.utils.escapeHTML = String;
+  foundry.utils.escapeHTML = escapeHTML;
   globalThis.ChatMessage = { getSpeaker: () => ({}) };
   globalThis.Roll = class {
     constructor(formula) {

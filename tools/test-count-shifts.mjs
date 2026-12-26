@@ -15,6 +15,7 @@ import {
   countRequestReason,
   countRequest
 } from "../module/apps/dueling.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let actor,
   combat,
@@ -33,7 +34,7 @@ function set(object, path, value) {
 function setup(count = 20) {
   loseCombatantResponse = loseMessageResponse = failCondition = false;
   globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => false }, combats: [] };
-  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML: String } };
+  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML } };
   globalThis.CONFIG = { statusEffects: ["reeling", "flat-footed"].map(id => ({ id, name: id })) };
   globalThis.ChatMessage = { create: async data => data, getWhisperRecipients: () => [] };
   actor = {

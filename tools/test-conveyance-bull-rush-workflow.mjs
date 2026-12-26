@@ -8,6 +8,7 @@ import {
   conveyanceBullRushSkillChecks
 } from "../module/rules/conveyance-bull-rush.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = (feats = []) => ({
   activeFeatNames: feats,
   speed: 30,
@@ -147,7 +148,7 @@ globalThis.game = {
   actors: [],
   i18n: { localize: String }
 };
-globalThis.foundry = { utils: { escapeHTML: String } };
+globalThis.foundry = { utils: { escapeHTML } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 let hook = async () => {},

@@ -8,6 +8,7 @@ import {
   fortunesFoolEligible
 } from "../module/rules/chance-reactions.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const chance = names => ({
   activeFeatNames: names,
@@ -99,7 +100,7 @@ test("Misfortune discards only an available die and never forgives a roll overdr
   };
   globalThis.fromUuidSync = () => target;
   globalThis.ChatMessage = { create: v => v, getSpeaker: () => ({}) };
-  globalThis.foundry = { utils: { escapeHTML: s => s } };
+  globalThis.foundry = { utils: { escapeHTML } };
   const check = {
     checkKind: "attack",
     resolved: true,

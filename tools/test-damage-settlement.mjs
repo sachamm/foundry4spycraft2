@@ -10,6 +10,7 @@ import {
 import { damageSaveContext } from "../module/rules/damage-saves.mjs";
 import { shakenStateFromActor } from "../module/rules/shaken.mjs";
 import { criticalPlan } from "../module/rules/criticals.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 const merge = (a, b) =>
   Object.fromEntries(
@@ -31,7 +32,7 @@ function actor() {
     spycraft2: {}
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `id${++serial}`, escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   const a = {

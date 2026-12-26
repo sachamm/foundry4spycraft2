@@ -6,10 +6,11 @@ import { criticalPlan } from "../module/rules/criticals.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 game.user = { isGM: true, targets: new Set() };
 const melee = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);
 const system = (activeFeatNames = []) => ({

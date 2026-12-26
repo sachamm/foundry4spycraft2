@@ -16,6 +16,7 @@ import { quickAttackHasTarget } from "../module/apps/remembered-choices.mjs";
 import { attackResolutionNote } from "../module/rules/damage-application.mjs";
 import { rememberedPlacement, rememberSheetPlacement } from "../module/sheets/sheet-placement.mjs";
 import { createEnvironment, SYSTEM_PATH } from "./lib/hbs-harness.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 /** The skill dialog's options as they render, from the real template. */
 const renderSkillOptions = context =>
@@ -34,7 +35,7 @@ test("a damage roll reuses the distance its attack card recorded", () => {
 test("flat-footed ends as a combatant's turn begins, except in a surprise round its side lost", async () => {
   const hooks = {};
   globalThis.Hooks = { on: (name, fn) => (hooks[name] ??= []).push(fn), once() {} };
-  globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id" } };
+  globalThis.foundry = { utils: { escapeHTML, randomID: () => "id" } };
   globalThis.ui = { notifications: { warn() {}, info() {} }, combat: null };
   const notes = [],
     creations = [];
@@ -454,7 +455,7 @@ test("a sheet opens where this user last left one, fitted to the window", () => 
 });
 
 test("Add NPC lists world NPCs before compendium ones, reuses an imported copy and centres the token", async () => {
-  globalThis.foundry = { ...globalThis.foundry, utils: { ...globalThis.foundry?.utils, escapeHTML: String } };
+  globalThis.foundry = { ...globalThis.foundry, utils: { ...globalThis.foundry?.utils, escapeHTML } };
   const { npcChoices, importedCopy, viewCentreCorner } = await import("../module/apps/gc/add-npc.mjs");
   const actors = [
     { uuid: "Actor.b", name: "Thug", type: "npc" },

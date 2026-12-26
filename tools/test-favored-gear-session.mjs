@@ -17,6 +17,7 @@ import {
 import { bonusPoolForCheck, actionDiceFundingContext, possessedActionDice } from "../module/rules/bonus-pools.mjs";
 import { actionDieBenefitQuote } from "../module/rules/benefit-payments.mjs";
 import { multipartActionDicePlan } from "../module/rules/action-die-payments.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 function fixture(calibers = [1, 3]) {
   const items = calibers.map((caliber, i) => ({
@@ -398,7 +399,7 @@ function controllerFixture() {
   globalThis.game = { ready: false, user: { id: "gc", isGM: true }, combats: [], settings: { get: () => ({}) } };
   globalThis.CONFIG = { SPYCRAFT: { tables: { levels: { 9: { actionDie: 6 } } } } };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `id${++serial}`, escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ChatMessage = {

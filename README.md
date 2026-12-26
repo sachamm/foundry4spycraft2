@@ -206,8 +206,11 @@ Seeing high GPU use or a low frame rate? See [troubleshooting](docs/troubleshoot
    and update URL keeps serving the previous release. If the run fails, nothing was published: fix the cause and
    re-run it, or delete the tag and push it again from the corrected commit.
 
-Do not press **Publish release** yourself. The release would be public, and the one Foundry installs from, for the
-minutes it takes the workflow to build and attach the files.
+Releases are immutable. Once one is published, its files cannot be added, replaced or removed, and its tag cannot
+be moved, or used again if the release is deleted. Fix a published release by releasing a new version.
+
+Do not press **Publish release** yourself. The release would be locked without its manifest and archive, the
+workflow could not attach them, and that version number could not be released again.
 
 ## Gear catalog and vehicles
 

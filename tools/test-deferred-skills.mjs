@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { deferredSkillPools, deferredSkillPlan, deferredSkillDeadline } from "../module/rules/deferred-skills.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   defs = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
   scientist = classes.find(c => c.key === "scientist"),
@@ -151,7 +152,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s), deepClone: structuredClone, randomID: () => "deferred-career-entry" },
+  utils: { escapeHTML, deepClone: structuredClone, randomID: () => "deferred-career-entry" },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ mission }) }, combat: null };

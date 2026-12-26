@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { hasFinalDeduction, finalDeductionStudy, finalDeductionPlan } from "../module/rules/final-deduction.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = (level = 14) => ({
     classLevels: { sleuth: level },
     activeFeatNames: [],
@@ -129,7 +130,7 @@ Object.defineProperty(game, "actors", {
 });
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ChatMessage = {

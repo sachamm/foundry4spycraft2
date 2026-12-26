@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = (level = 8) => ({
   classLevels: { fieldAnalyst: level },
   actionDice: { value: 0 },
@@ -120,7 +121,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s, format: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
-  utils: { escapeHTML: s => s },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

@@ -12,6 +12,7 @@ import {
 } from "../module/rules/health.mjs";
 import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = () => ({
   size: "Medium",
   deathThreshold: -10,
@@ -710,7 +711,7 @@ test("Fast Healing changes rates rather than doubling action-die healing quantit
   assert.equal(h.healedWounds, 2);
 });
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 const { calculateRecoveryRates } = await import("../module/apps/recovery-rates.mjs");

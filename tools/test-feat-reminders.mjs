@@ -22,8 +22,9 @@ import {
   featReminderUpdate,
   migrateWorld
 } from "../module/migrations/index.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
-globalThis.foundry ??= { utils: { escapeHTML: String } };
+globalThis.foundry ??= { utils: { escapeHTML } };
 globalThis.game ??= { user: { isGM: true, targets: new Set() }, actors: [], combats: [], i18n: { localize: String } };
 
 const data = name => JSON.parse(readFileSync(new URL(`../src/data/${name}`, import.meta.url), "utf8"));

@@ -9,10 +9,11 @@ import { SPYCRAFT as cfg } from "../../module/config.mjs";
 import { SpycraftActor } from "../../module/documents/actor.mjs";
 import "../../module/apps/actor-prompts/index.mjs";
 import { limitedUseAbilities } from "../../module/rules/limited-uses.mjs";
+import { escapeHTML } from "../lib/fake-foundry.mjs";
 
 export function finalAttackActor(feats = []) {
   let seq = 0;
-  foundry.utils.escapeHTML = String;
+  foundry.utils.escapeHTML = escapeHTML;
   foundry.utils.randomID = () => "final" + ++seq;
   globalThis.ChatMessage = { getSpeaker: () => ({}) };
   game.user = { id: "gc", isGM: true };

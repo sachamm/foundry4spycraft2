@@ -5,6 +5,7 @@ import { everydayGeniusSource, everydayGeniusPlan } from "../module/rules/tempor
 import { limitedUseAbilities, resourceStatus } from "../module/rules/limited-uses.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const fs = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
   cs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   scientist = cs.find(c => c.key === "scientist"),
@@ -150,7 +151,7 @@ globalThis.Actor = class {
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s), deepClone: structuredClone },
+  utils: { escapeHTML, deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.game = {

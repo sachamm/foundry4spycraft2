@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ActorProgression } from "../module/documents/actor/progression.mjs";
 import "../module/apps/actor-prompts/index.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 let input = null;
 globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => false } };
 globalThis.foundry = {
-  utils: { escapeHTML: String },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => (typeof input === "function" ? input() : input) } } }
 };
 class Base {

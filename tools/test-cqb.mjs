@@ -6,6 +6,7 @@ import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs"
 import { standardAttackContextInput } from "../module/apps/standard-attack-context.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
@@ -82,7 +83,7 @@ test("CQB bonuses combine once with forte and unrelated animal/flanking threat e
 });
 let response = null,
   dialogs = 0;
-foundry.utils.escapeHTML = String;
+foundry.utils.escapeHTML = escapeHTML;
 foundry.applications.api.DialogV2.input = async () => {
   dialogs++;
   return response;

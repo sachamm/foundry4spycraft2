@@ -1940,6 +1940,73 @@ const damageFacts = message => {
     applied: appliedDamageEntries(check)
   };
 };
+const hitProficiency = ({ check, attack, weapon }) =>
+  check.weaponProficiency ?? attack?.weaponProficiency ?? weapon?.system?.proficiency ?? "";
+
+/**
+ * The hit an application makes of its fields: the damage type's own kind and armor-piercing are added, and a damage
+ * card settled from an attack keeps that attack's critical hit. The GC's Allow card reads the same figures.
+ */
+function settledHit(message, input, target) {
+  const { check, attack, profile, attackKind: kindOfAttack } = damageFacts(message),
+    crit = criticalDamageDefaults(check.sourceAttack?.criticalSource ?? attack, message.id, {
+      hitIndex: check.sourceAttack?.hitIndex,
+      targetUuid: target.uuid
+    }),
+    claimed = !!check.sourceAttack?.claimId,
+    damage = Number(input.damage),
+    type = TYPED.includes(input.type ?? profile.type) ? (input.type ?? profile.type) : "",
+    critical = check.grappleDamage ? false : claimed ? crit.critical : input.critical === true;
+  return {
+    damage,
+    type,
+    kind: DAMAGE_TYPES[type]?.damage === "subdual" ? "subdual" : (input.kind ?? profile.kind ?? "lethal"),
+    attackKind: Object.hasOwn(SUBDUAL_ATTACK_KINDS, input.attackKind) ? input.attackKind : kindOfAttack,
+    armorPiercing: Math.max(
+      0,
+      Math.trunc(Number(input.armorPiercing) || 0),
+      DAMAGE_TYPES[type]?.minimumArmorPiercing ?? 0,
+      DAMAGE_TYPES[type]?.armorPiercing === "damage" ? damage : 0
+    ),
+    armorPiercingAll:
+      input.armorPiercingAll === true ||
+      (["agent", "npc"].includes(target.type) && DAMAGE_TYPES[type]?.armorPiercing === "all"),
+    critical,
+    criticalDice: critical
+      ? claimed
+        ? crit.criticalDice
+        : Math.max(1, Math.trunc(Number(input.criticalDice) || 0))
+      : 0
+  };
+}
+
+/** The target's damage reduction against this hit, before armor-piercing. */
+function hitReduction(attack, target, attackKind, weaponProficiency) {
+  // A Called Shot's hit ignores the damage reduction of the target's armor and gear (p.355), on its own target.
+  // The settled target counts: one corrected at Resolve is the one the shot was called against.
+  const calledAt = attack?.attackResolution?.targetUuid || attack?.attackContext?.targetActorUuid || "",
+    calledShot = !!attack?.attackContext?.calledShot && (!calledAt || calledAt === target.uuid),
+    armorDR = drForAttack(target.system, attackKind, weaponProficiency);
+  let baseDR = armorDR;
+  if (calledShot)
+    try {
+      baseDR = Math.min(baseDR, drWithoutWornArmor(target.system, attackKind, weaponProficiency));
+    } catch {
+      // A target whose other protection cannot be told apart keeps its full reduction; the GC reviews it.
+    }
+  return { armorDR, baseDR, calledShot };
+}
+
+/** Juggernaut: how much of a lethal hit is taken as subdual. Only what gets past damage reduction can be converted. */
+const juggernautConverted = (target, input, { damage, dr, armorPiercing, armorPiercingAll }) =>
+  Math.min(
+    Math.max(0, Math.trunc(Number(input.juggernaut) || 0)),
+    juggernautConversion(
+      target.system,
+      armorPiercingAll ? damage : Math.max(0, damage - Math.max(0, (dr ?? 0) - armorPiercing))
+    )
+  );
+
 const option = (value, label, chosen) =>
   `<option value="${value}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`;
 /** The fields every way of applying damage shares: kind, special type, DR column and armor-piercing. */
@@ -2276,49 +2343,24 @@ export async function applyDamage(message, options = {}) {
       return refuseOrThrow(error);
     }
   }
-  const damage = Number(input.damage),
-    type = TYPED.includes(input.type ?? profile.type) ? (input.type ?? profile.type) : "",
-    kind = DAMAGE_TYPES[type]?.damage === "subdual" ? "subdual" : (input.kind ?? profile.kind ?? "lethal"),
-    attackKind = Object.hasOwn(SUBDUAL_ATTACK_KINDS, input.attackKind) ? input.attackKind : kindOfAttack,
-    armorPiercing = Math.max(
-      0,
-      Math.trunc(Number(input.armorPiercing) || 0),
-      DAMAGE_TYPES[type]?.minimumArmorPiercing ?? 0,
-      DAMAGE_TYPES[type]?.armorPiercing === "damage" ? damage : 0
-    ),
-    armorPiercingAll =
-      input.armorPiercingAll === true ||
-      (["agent", "npc"].includes(target.type) && DAMAGE_TYPES[type]?.armorPiercing === "all"),
-    critical = check.grappleDamage ? false : check.sourceAttack?.claimId ? crit.critical : input.critical === true,
-    criticalDice = critical
-      ? check.sourceAttack?.claimId
-        ? crit.criticalDice
-        : Math.max(1, Math.trunc(Number(input.criticalDice) || 0))
-      : 0;
+  const { damage, type, kind, attackKind, armorPiercing, armorPiercingAll, critical, criticalDice } = settledHit(
+    message,
+    input,
+    target
+  );
   if (!Number.isSafeInteger(damage) || damage < 0) return refuse(loc`Enter the damage as a whole number, 0 or more.`);
   if (!["lethal", "subdual", "stress"].includes(kind)) return refuse(loc`Choose lethal, subdual or stress damage.`);
   if (type === "fire" && kind !== "lethal") return refuse(loc`Fire damage must remain lethal.`);
   if (DAMAGE_TYPES[type]?.convertible === false && kind !== "lethal")
     return refuse(loc`Acid and laser damage cannot be converted to subdual or stress damage.`);
   const source = loc`${weapon?.name ?? loc`Damage`} (${message.id ?? "roll"})`;
-  const weaponProficiency = check.weaponProficiency ?? attack?.weaponProficiency ?? weapon?.system?.proficiency ?? "";
+  const weaponProficiency = hitProficiency({ check, attack, weapon });
   const specialistDR = specialistDefense(target.system, weaponProficiency).damageReduction;
-  // A Called Shot's hit ignores the damage reduction of the target's armor and gear (p.355), on its own target.
-  // The settled target counts: one corrected at Resolve is the one the shot was called against.
-  const calledAt = attack?.attackResolution?.targetUuid || attack?.attackContext?.targetActorUuid || "";
-  const calledShot = !!attack?.attackContext?.calledShot && (!calledAt || calledAt === target.uuid);
+  const { armorDR, baseDR, calledShot } = hitReduction(attack, target, attackKind, weaponProficiency);
   if (calledShot) {
     const problem = calledShotArmorConflict(attack, target.uuid, target.system);
     if (problem) return refuse(problem);
   }
-  let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
-  const armorDR = baseDR;
-  if (calledShot)
-    try {
-      baseDR = Math.min(baseDR, drWithoutWornArmor(target.system, attackKind, weaponProficiency));
-    } catch {
-      // A target whose other protection cannot be told apart keeps its full reduction; the GC reviews it.
-    }
   const hit = {
     campaignStressAdjusted: kind === "stress" && profile.campaignStressAdjusted === true,
     damage,
@@ -2514,14 +2556,7 @@ export async function applyDamage(message, options = {}) {
         }
       } else if (kind === "lethal") {
         // Juggernaut: the brawler may take up to half of the hit as subdual damage instead.
-        const converted = Math.min(
-          Math.max(0, Math.trunc(Number(input.juggernaut) || 0)),
-          // Only what gets past damage reduction can be converted.
-          juggernautConversion(
-            target.system,
-            armorPiercingAll ? damage : Math.max(0, damage - Math.max(0, (hit.dr ?? 0) - armorPiercing))
-          )
-        );
+        const converted = juggernautConverted(target, input, hit);
         if (converted) hit.damage = damage - converted;
         ({ plan: result, lines, pendingSave } = await lethalOnSpecial(target, hit, source));
         if (converted) {
@@ -2799,13 +2834,45 @@ export function damageRequestNote(message) {
   }
 }
 
+/**
+ * One hit of a player's request as the GC is asked to allow it: the figures applyDamage will use, not the ones sent,
+ * and only those its rules read for this kind of target. Values from the player's client are coerced or escaped here.
+ */
+function requestedHit(message, input, target) {
+  const hit = settledHit(message, input, target),
+    { check, weapon, attack, profile } = damageFacts(message),
+    { damage, kind, armorPiercing, critical } = hit,
+    vehicle = target.type === "vehicle",
+    // A vehicle has no hazard rules of its own, but burns when the card's damage is fire.
+    type = hit.type || (vehicle && profile.type === "fire" ? "fire" : ""),
+    // Flash and bang set a save DC: nothing is reduced, and no Damage save is failed automatically.
+    saveOnly = !vehicle && (type === "flashBang" || DAMAGE_TYPES[type]?.damage === "save"),
+    // Stress ignores damage reduction.
+    reduced = !saveOnly && (vehicle || type || kind !== "stress"),
+    details = [];
+  if (type) details.push(typeLabel(type));
+  if (reduced) {
+    if (hit.armorPiercingAll && !vehicle) details.push(loc`AP (all)`);
+    else if (armorPiercing > 0) details.push(loc`AP ${armorPiercing}`);
+  }
+  if (critical && !vehicle && !saveOnly && !isSpecial(target))
+    details.push(loc`Critical hit size ${hit.criticalDice} (action dice)`);
+  if (kind === "lethal" && !type && !vehicle && isSpecial(target)) {
+    const { baseDR } = hitReduction(attack, target, hit.attackKind, hitProficiency({ check, attack, weapon })),
+      converted = juggernautConverted(target, input, { ...hit, dr: baseDR });
+    if (converted) details.push(loc`Juggernaut: ${converted} taken as subdual`);
+  }
+  return { damage: esc(damage || 0), kind: esc(kind), critical, details: details.map(esc).join(" · ") };
+}
+
 registerRelay("applyDamage", {
   concerns: ({ messageId, input = {} }, user) => damageConcerns(game.messages.get(messageId), [input], user),
   async describe({ messageId, input = {} }, user) {
     const message = game.messages.get(messageId),
       target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
     if (!message || !target) throw new Refusal(loc`The damage card or its target is no longer there.`);
-    return `${loc`${esc(user.name)} applies ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")} damage, before DR and saves, to ${esc(tokenName(target))}${input.critical === true ? loc` (a critical hit)` : ""}. Allow it?`}${damageRequestNote(message)}`;
+    const hit = requestedHit(message, input, target);
+    return `${loc`${esc(user.name)} applies ${hit.damage} ${hit.kind} damage, before DR and saves, to ${esc(tokenName(target))}${hit.critical ? loc` (a critical hit)` : ""}. Allow it?`}${hit.details ? `<br>${hit.details}` : ""}${damageRequestNote(message)}`;
   },
   async run({ messageId, input = {} }) {
     const message = game.messages.get(messageId);
@@ -2832,8 +2899,16 @@ registerRelay("applyDamageMany", {
       } catch {
         /* Unavailable targets stay in the review. */
       }
+      const hit = target
+        ? requestedHit(message, input, target)
+        : {
+            damage: esc(Number(input?.damage) || 0),
+            kind: esc(input?.kind ?? "lethal"),
+            critical: input?.critical === true,
+            details: ""
+          };
       rows.push(
-        `${target ? esc(tokenName(target)) : esc(loc`Unavailable target`)}: ${esc(Number(input?.damage) || 0)} ${esc(input?.kind ?? "lethal")}${input?.critical === true ? loc` (a critical hit)` : ""}`
+        `${target ? esc(tokenName(target)) : esc(loc`Unavailable target`)}: ${hit.damage} ${hit.kind}${hit.critical ? loc` (a critical hit)` : ""}${hit.details ? ` · ${hit.details}` : ""}`
       );
     }
     return `${loc`${esc(user.name)} applies damage to ${inputs.length} targets (figures before DR and saves). Allow it?`}<br>${rows.join("<br>")}${damageRequestNote(message)}`;

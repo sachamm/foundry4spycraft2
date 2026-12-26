@@ -1,6 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
-import { ASK_SECONDS_MAX } from "../rules/held-clock.mjs";
+import { ASK_SECONDS_MAX, heldDeadline, heldNow, heldTimeOver } from "../rules/held-clock.mjs";
 /**
  * Requests a player's client hands to the GC's.
  *
@@ -15,6 +15,12 @@ import { ASK_SECONDS_MAX } from "../rules/held-clock.mjs";
  * A GC who leaves: Foundry ends a query early only when its sender leaves, so a request whose GC has gone would
  * wait out its whole time. `askGC` ends it as soon as that GC is seen to leave, and says so. It is not sent on to
  * another GC by itself: the first GC may have carried out part of it, which the player checks on the card first.
+ *
+ * An answer that comes too late: the player's client waits a set time and then says the request failed, so nothing
+ * may be done after that. The request carries when the player stops waiting, on the server's clock; the GC's answer
+ * counts until ten seconds before. It is checked as the GC presses Allow, and an action with a review of its own
+ * checks it once more as the GC confirms (`stillAsked`), before it changes anything. Late, it does nothing and tells
+ * the GC. In time, it is carried out whole, however long that takes.
  *
  * Trust: Foundry supplies the querying User in the handler context. The payload's user id must match that sender;
  * it never establishes identity. A GC runs askGC locally, so a GC sender is refused here. `concerns` lists what does
@@ -53,11 +59,13 @@ async function resolveRelayHandler(action) {
 
 /**
  * @param {string} action
- * @param {object} handler { run: async (data, user) => result, describe?: (data, user) => string|null,
+ * @param {object} handler { run: async (data, user, { stillAsked }) => result, describe?: (data, user) => string|null,
  *                         concerns?: (data, user) => string[], alwaysAsk?: boolean, acceptLabel?: string,
  *                         resultLabel?: result => string }
  *                         describe returns the question put to the GC, or null to run without asking; concerns are
- *                         reasons to ask even when requests are applied without asking
+ *                         reasons to ask even when requests are applied without asking. A run that asks the GC
+ *                         something more calls stillAsked() with the answer in hand and nothing yet changed: it
+ *                         throws when the request has run out of time. (No third argument when a GC acts directly.)
  */
 export function registerRelay(action, handler) {
   actions.set(action, handler);
@@ -77,8 +85,39 @@ function markServed(options) {
   if (serving.length) options[FOR_USERS] = [...new Set(serving)];
 }
 
+/** How much longer than the GC's time to answer the player's client waits: for the work, and the way back. */
+const ASKER_GRACE_MS = 10000;
+/** How long a player's client waits for a request, from when it is sent. */
+const askerWait = () => askTimeoutSeconds() * 1000 + ASKER_GRACE_MS;
+
+/**
+ * Until when the GC's answer to a request counts, on the server's clock (NaN while that is unknown). `expiresAt` is
+ * the player's word for when they stop waiting: never taken for longer than a request that arrived just now has.
+ */
+function answerDeadline(expiresAt) {
+  const latest = heldDeadline(askerWait());
+  return (Number.isFinite(expiresAt) ? Math.min(expiresAt, latest) : latest) - ASKER_GRACE_MS;
+}
+
+/** The end of a request nobody answered in time, as the player who asked is told it. */
+const expiredError = () =>
+  Object.assign(new Refusal(loc`The GC did not answer in time. Ask again, or ask the GC at the table.`), {
+    relayState: "expired"
+  });
+
+/** The GC answered after the time ran out: said on the request's card, and to the GC who has just pressed a button. */
+const lateAnswerNote = () =>
+  loc`Your answer came after this request expired. Nothing was changed; the player can ask again.`;
+const tellLateAnswer = () => {
+  globalThis.ui?.notifications?.warn?.(lateAnswerNote());
+};
+
 /** The GC's side: check the request, ask if needed, do it. Always answers with { value } or { error }. */
-export async function handleRelay({ action, data, userId } = {}, { user: sender } = {}) {
+export async function handleRelay({ action, data, userId, expiresAt } = {}, { user: sender } = {}) {
+  const deadline = answerDeadline(expiresAt),
+    stillAsked = () => {
+      if (heldTimeOver(deadline)) throw expiredError();
+    };
   let card = null,
     marked = null;
   try {
@@ -93,6 +132,8 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     if (!handler) throw new Error(loc`The GC's client does not know this request.`);
     const question = handler.describe ? await handler.describe(data ?? {}, user) : null;
     const concerns = handler.concerns ? ((await handler.concerns(data ?? {}, user)) ?? []).filter(Boolean) : [];
+    // Held up on the way here (a page in the background, a computer asleep): the player has stopped waiting.
+    stillAsked();
     if (question && (handler.alwaysAsk || !autoApprove() || concerns.length)) {
       // A request that shows on its source card while it waits (style guide 8.5): marked there now, so a reload of
       // the asker's client still shows it, and cleared once it is answered whichever way.
@@ -103,7 +144,12 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
       const asked = await askInChat(
         [question, ...concerns.map(concern => `<span class="bad">${esc(concern)}</span>`)].join("<br>"),
         user,
-        { concern: concerns.length > 0, subject: damageSubject(action, data), acceptLabel: handler.acceptLabel }
+        {
+          concern: concerns.length > 0,
+          subject: damageSubject(action, data),
+          acceptLabel: handler.acceptLabel,
+          deadline
+        }
       );
       // The GC applied the same damage from the card or the Console while the request waited: nothing is left to do.
       if (asked.allowed === "done") {
@@ -115,21 +161,14 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
         );
         return { value: action === "applyDamageMany" ? asked.result : true };
       }
-      if (!asked.allowed)
-        throw Object.assign(
-          new Error(
-            asked.timedOut
-              ? loc`The GC did not answer in time. Ask again, or ask the GC at the table.`
-              : loc`The GC declined the request.`
-          ),
-          { relayState: asked.timedOut ? "expired" : "declined" }
-        );
+      if (asked.timedOut) throw expiredError();
+      if (!asked.allowed) throw Object.assign(new Error(loc`The GC declined the request.`), { relayState: "declined" });
       card = asked.message;
     }
     let value;
     serving.push(user.id);
     try {
-      value = (await handler.run(data ?? {}, user)) ?? null;
+      value = (await handler.run(data ?? {}, user, { stillAsked })) ?? null;
     } finally {
       serving.splice(serving.indexOf(user.id), 1);
     }
@@ -147,7 +186,10 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     return { value };
   } catch (error) {
     const reason = error?.message || loc`The request failed on the GC's client.`;
-    if (card) await recordAnswer(card, loc`Allowed, but it failed: ${reason}`);
+    if (card && error?.relayState === "expired") {
+      await recordAnswer(card, lateAnswerNote(), "expired");
+      tellLateAnswer();
+    } else if (card) await recordAnswer(card, loc`Allowed, but it failed: ${reason}`);
     return { error: reason, state: error.relayState ?? "failed" };
   } finally {
     if (marked?.settled)
@@ -163,7 +205,10 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
 /*  Asking the GC without stopping play          */
 /* -------------------------------------------- */
 
-/** Requests waiting for the GC's answer on this client: id → resolve(boolean, or "done" once settled another way). */
+/**
+ * Requests waiting for the GC's answer on this client: id → { resolve, deadline }. Resolved with true or false, with
+ * "done" once settled another way, or with "expired".
+ */
 const waiting = new Map();
 /** What a waiting damage request applies: id → { messageId, targets, message } (the targets' uuids). */
 const subjects = new Map();
@@ -238,13 +283,20 @@ const pendingChanged = () => {
  * Put a request to the GC as a card in the GC's own chat, with Allow and Decline, rather than a dialog that blocks
  * the screen. Requests made during a busy round line up in the chat log and are answered in any order. The card is
  * kept as a record: its flags say whether it is still waiting, and a GC reload marks the ones it loses.
- * @returns {Promise<{allowed: boolean, message: object|null}>}
+ * `deadline` is until when an answer counts, on the server's clock; without it, the GC's whole time from now.
+ * @returns {Promise<{allowed: boolean|"done", timedOut: boolean, message: object|null}>}
  */
-export async function askInChat(question, user, { concern = false, subject = null, acceptLabel = "" } = {}) {
+export async function askInChat(
+  question,
+  user,
+  { concern = false, subject = null, acceptLabel = "", deadline = NaN } = {}
+) {
   const id = foundry.utils.randomID(12),
-    seconds = askTimeoutSeconds(),
-    by = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const answer = new Promise(resolve => waiting.set(id, resolve));
+    left = deadline - heldNow(),
+    wait = Number.isFinite(left) ? Math.max(0, left) : askTimeoutSeconds() * 1000,
+    // The time of day on this GC's own clock, for the GC to read; nothing is judged by it.
+    by = new Date(Date.now() + wait).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const answer = new Promise(resolve => waiting.set(id, { resolve, deadline }));
   pendingChanged();
   // Registered before the card exists, so damage the GC applies while it is being posted is not missed.
   const tracked = subject ? { ...subject, message: null } : null;
@@ -269,15 +321,12 @@ export async function askInChat(question, user, { concern = false, subject = nul
     const card = globalThis.game?.messages?.get?.(tracked.messageId);
     if (card) settleAppliedRequests(card);
   }
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    settleAsk(id, false, message, loc`No answer in time. Ask again.`, "expired");
-  }, seconds * 1000);
-  const allowed = await answer;
+  const timer = setTimeout(() => settleAsk(id, "expired", message, loc`No answer in time. Ask again.`), wait);
+  const settled = await answer,
+    timedOut = settled === "expired";
   clearTimeout(timer);
   return {
-    allowed,
+    allowed: timedOut ? false : settled,
     message,
     timedOut,
     ...(tracked?.applied ? { applied: tracked.applied, result: tracked.result } : {})
@@ -298,19 +347,26 @@ async function recordAnswer(message, note, state = "done") {
   }
 }
 
-async function settleAsk(id, allowed, message, note, state = "declined") {
-  const resolve = waiting.get(id);
-  if (!resolve) return;
+async function settleAsk(id, allowed, message, note) {
+  const asked = waiting.get(id);
+  if (!asked) return;
   waiting.delete(id);
   subjects.delete(id);
   pendingChanged();
+  // The timer that ends a request can run late on a page in the background: the time itself decides.
+  if (allowed === true && heldTimeOver(asked.deadline)) {
+    allowed = "expired";
+    note = lateAnswerNote();
+    tellLateAnswer();
+  }
+  const going = allowed === true || allowed === "done";
   // Remove the question and controls before the requested work begins; its final result replaces this status.
   await recordAnswer(
     message,
-    allowed ? (message.flags?.spycraft2?.relayAcceptLabel ? loc`Review in progress…` : loc`Allowed. Applying…`) : note,
-    allowed ? "applying" : state
+    going ? (message.flags?.spycraft2?.relayAcceptLabel ? loc`Review in progress…` : loc`Allowed. Applying…`) : note,
+    going ? "applying" : allowed === "expired" ? "expired" : "declined"
   );
-  resolve(allowed);
+  asked.resolve(allowed);
 }
 
 /** Allow and Decline on a waiting request card (the `renderChatMessageHTML` hook). */
@@ -404,7 +460,7 @@ function untilGCLeaves(gm, query) {
  * Have the GC's client do something this user may not.
  * @returns {Promise<*>} the action's result; throws with the reason when it is refused or cannot be sent
  */
-export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() * 1000 + 10000 } = {}) {
+export async function askGC(action, data = {}, { timeout = askerWait() } = {}) {
   const handler = await resolveRelayHandler(action);
   if (!handler) throw new Error(loc`The GC's client does not know this request.`);
   if (game.user.isGM) return handler.run(data, game.user);
@@ -428,16 +484,27 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   // A chat button's status line says the request is now with the GC (chat-action-feedback.mjs).
   globalThis.Hooks?.callAll?.("spycraft2.relaySent", action, request);
   outgoing += 1;
+  const expiresAt = heldDeadline(timeout);
   try {
-    answer = await untilGCLeaves(gm, gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout }));
+    answer = await untilGCLeaves(
+      gm,
+      gm.query(RELAY_QUERY, { action, data, userId: game.user.id, expiresAt }, { timeout })
+    );
   } catch (error) {
     outgoing = Math.max(0, outgoing - 1);
-    const reason = !error?.gcLeft
-      ? loc`The request did not reach the GC (${error.message}).`
-      : gcAvailable()
-        ? loc`The GC left before answering. If nothing has changed, ask again.`
-        : loc`The GC left before answering. If nothing has changed, ask again when a GC is here.`;
-    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
+    // The wait itself ended. A second's leeway: the wait is timed elsewhere than this clock is read.
+    const ranOut = !error?.gcLeft && heldTimeOver(expiresAt - 1000);
+    const reason = ranOut
+      ? loc`The GC did not answer in time. If nothing has changed, ask again.`
+      : !error?.gcLeft
+        ? loc`The request did not reach the GC (${error.message}).`
+        : gcAvailable()
+          ? loc`The GC left before answering. If nothing has changed, ask again.`
+          : loc`The GC left before answering. If nothing has changed, ask again when a GC is here.`;
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, {
+      ...request,
+      state: ranOut ? "expired" : "failed"
+    });
     throw new Error(reason, { cause: error });
   }
   outgoing = Math.max(0, outgoing - 1);

@@ -14,6 +14,7 @@ import {
   reviewGrappleDamage,
   validateGrappleDamageDelivery
 } from "../module/documents/actor/grapple-damage.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = (strength = 2) => ({
   size: "Medium",
   abilities: { str: { mod: strength } },
@@ -171,7 +172,7 @@ function update(patch) {
 }
 let serial = 0;
 globalThis.game = { user: { isGM: true, id: "gc" }, messages, settings: { get: () => ({}) } };
-globalThis.foundry = { utils: { randomID: () => "claim" + ++serial, escapeHTML: String } };
+globalThis.foundry = { utils: { randomID: () => "claim" + ++serial, escapeHTML } };
 globalThis.fromUuid = async uuid => registry.get(uuid);
 globalThis.fromUuidSync = uuid => registry.get(uuid);
 globalThis.Roll = {

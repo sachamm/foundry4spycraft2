@@ -10,6 +10,7 @@ import {
 } from "../module/apps/drained.mjs";
 import { drainedState } from "../module/rules/drained.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 let serial = 0;
 function fixture() {
   const notes = [],
@@ -23,7 +24,7 @@ function fixture() {
     settings: { get: () => ({}) }
   };
   globalThis.foundry = {
-    utils: { randomID: () => `id${++serial}`, escapeHTML: String },
+    utils: { randomID: () => `id${++serial}`, escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };

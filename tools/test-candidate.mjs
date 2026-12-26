@@ -7,6 +7,7 @@ import {
   captureCandidateBasis,
   reviewedCandidateBasis
 } from "../module/rules/candidate.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = scores => ({ level: 1, candidateScores: Object.fromEntries(keys.map(k => [k, scores?.[k] ?? 14])) }),
   feat = (sys, choice) => ({
     name: "Candidate",
@@ -183,7 +184,7 @@ test("GC corrections reject non-owning or non-GC callers, invalid original pairs
   const { reviewCandidate } = await import("../module/apps/candidate.mjs");
   globalThis.game = { user: { isGM: true, id: "gc" }, time: { worldTime: 126 } };
   globalThis.foundry = {
-    utils: { escapeHTML: String },
+    utils: { escapeHTML },
     applications: { api: { DialogV2: { input: async () => null } } }
   };
   const item = {

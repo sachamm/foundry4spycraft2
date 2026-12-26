@@ -5,6 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const handlers = new Map();
 const listen = (name, fn) => {
@@ -63,7 +64,7 @@ let serial = 0;
 function world() {
   const player = { id: "player", name: "Player", isGM: false },
     gc = { id: "gc", isGM: true };
-  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML: String } };
+  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML } };
   globalThis.CONFIG = { statusEffects: [] };
   const actor = {
     uuid: "Actor.pc",
@@ -324,4 +325,41 @@ test("a combat update redraws the fight's cards only when its round changes, and
   fire("updateCombat", combat, { round: 2, turn: 0 });
   await settled();
   assert.deepEqual(log.redrawn, ["a", "b"], "the round change redraws this fight's drawn cards only");
+});
+
+test("an answer to a team check redraws each card once, with the chat popped out or not", async () => {
+  const { installCheckRequests } = await import("../module/apps/gc/request-check.mjs");
+  installCheckRequests();
+  const { card } = world();
+  const request = card("request", { flags: { checkRequest: { id: "team", team: true, actorUuids: [] } } });
+  request.author = { isGM: true };
+  const answers = ["first", "second", "older"].map(id => card(id, { flags: { checkRequestId: "team" } }));
+  const arrives = async () => {
+    fire("createChatMessage", answers[1]);
+    await settled();
+  };
+  const main = chatLog(["request", "first", "second"]),
+    popout = chatLog(["request", "first", "second"]);
+  // As Foundry's log does, the main one passes its redraw on to a pop-out that is open.
+  main.updateMessage = async message => {
+    main.redrawn.push(message.id);
+    if (main.popout?.rendered) await main.popout.updateMessage(message);
+  };
+  globalThis.ui.chat = main;
+
+  await arrives();
+  assert.deepEqual(main.redrawn, ["request", "first"], "a card no log shows is not posted again");
+
+  main.popout = popout;
+  main.redrawn.length = 0;
+  await arrives();
+  assert.deepEqual(main.redrawn, ["request", "first"]);
+  assert.deepEqual(popout.redrawn, ["request", "first"], "the pop-out draws each card once");
+
+  // Where only the pop-out shows the cards, it still follows.
+  main.drawn.clear();
+  main.redrawn.length = popout.redrawn.length = 0;
+  await arrives();
+  assert.deepEqual(main.redrawn, []);
+  assert.deepEqual(popout.redrawn, ["request", "first"]);
 });

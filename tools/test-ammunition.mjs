@@ -209,6 +209,7 @@ test("special ammunition modes and footnotes remain distinct from ordinary damag
 import { ammunitionProfile, compatibleAmmunition, ammunitionStockpilePlan } from "../module/rules/ammunition.mjs";
 import { firearmDefaults } from "../module/rules/firearms.mjs";
 import { planAmmunitionStockpile } from "../module/apps/ammunition-planner.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const weapon = name => {
     const w = weapons.find(w => w.name === name);
     assert.ok(w, name);
@@ -337,7 +338,7 @@ test("every canonical mortar/grenade and variable-ammunition rocket has the corr
 });
 globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

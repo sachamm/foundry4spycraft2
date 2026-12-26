@@ -10,6 +10,9 @@ name: Release
 #
 # A draft saved by hand for the tag is the one published, with its title and notes. With no draft, the workflow makes
 # one from the changelog entry.
+#
+# This repository's releases are immutable: once one is published, its files cannot be added, replaced or removed, and
+# its tag cannot be reused. So a run for a tag that is already published stops before it uploads anything.
 on:
   push:
     tags:
@@ -77,7 +80,8 @@ jobs:
               ;;
             draft) echo "Using the draft release saved for $GITHUB_REF_NAME." ;;
             published)
-              echo "::warning::$GITHUB_REF_NAME was published by hand, so it was public without a manifest and an archive until this step. Push the tag and let this workflow publish the release."
+              echo "::error::$GITHUB_REF_NAME is already published, and a published release cannot be given new files. If it lacks its manifest or archive, delete it and release the fix as a new version: its tag cannot be reused."
+              exit 1
               ;;
             *)
               echo "::error::More than one release uses the tag $GITHUB_REF_NAME. Delete the extra drafts and run this again."

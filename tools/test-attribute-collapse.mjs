@@ -9,6 +9,7 @@ import {
 import { computeAgent } from "../module/rules/engine.mjs";
 import { healingPlan, refreshPlan } from "../module/rules/health.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const keys = ["str", "dex", "con", "int", "wis", "cha"],
   state = (key, value) => ({ abilities: Object.fromEntries(keys.map(k => [k, { value: k === key ? value : 12 }])) }),
   expected = {
@@ -126,7 +127,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, i18n: { localize: s => s }, settings: { get: () => ({}) } };
 globalThis.foundry = {
   applications: { api: { DialogV2: { input: async () => input } } },
-  utils: { escapeHTML: s => String(s) }
+  utils: { escapeHTML }
 };
 globalThis.ui = {
   notifications: {

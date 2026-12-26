@@ -6,6 +6,7 @@ import { resolveFallingDamage, recordUncontrolledFall } from "../module/apps/fal
 import { quickApplyInput } from "../module/apps/damage-application.mjs";
 import { campaignFallingDamageDivisor } from "../module/rules/campaign-combat.mjs";
 import { trackFall, currentFall, reviewFallTiming } from "../module/apps/falling-time.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const proof = (feet, extras = {}) =>
   fallDistancePlan(
@@ -89,7 +90,7 @@ function fixture(total = 10, feet = 30) {
     calls = [];
   globalThis.game = { ready: false, user: { isGM: true, id: "gc" }, messages, settings: { get: () => ({}) } };
   let serial = 0;
-  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML: String } };
+  globalThis.foundry = { utils: { randomID: () => `id${++serial}`, escapeHTML } };
   globalThis.CONFIG = { statusEffects: [{ id: "sprawled", name: "Sprawled" }] };
   globalThis.Roll = class {
     async evaluate() {

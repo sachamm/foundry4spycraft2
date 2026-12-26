@@ -5,6 +5,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { clock, input, sword, prep, acting, defending } from "./fixtures/feint.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const state = (names = ["Fencing Basics"]) => ({
     activeFeatNames: names,
     size: "Medium",
@@ -112,7 +113,7 @@ globalThis.game = {
   i18n: { localize: String }
 };
 globalThis.foundry = {
-  utils: { escapeHTML: String },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };

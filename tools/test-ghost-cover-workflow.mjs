@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ghostCoverContent, ghostCoverPreview, validateGhostCoverPreview } from "../module/apps/ghost-cover.mjs";
 import { checkIncomingDefense } from "../module/apps/incoming-defense.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 const system = () => ({
     activeFeatNames: [],
     classLevels: {},
@@ -32,7 +33,7 @@ let warnings = [],
   reply;
 globalThis.game = { user: { id: "gm", isGM: true }, actors: [] };
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s).replaceAll("<", "&lt;") },
+  utils: { escapeHTML },
   applications: {
     api: {
       DialogV2: {

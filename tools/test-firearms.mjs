@@ -479,6 +479,7 @@ test("launcher source footnotes keep blank ammunition-dependent damage, automati
 
 import { launcherOperationPlan } from "../module/rules/firearms.mjs";
 import { weaponDamage } from "../module/rules/gear.mjs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 test("each grenade launcher enforces its exact printed underbarrel or integral-tripod/vehicle requirement with strict declarations", () => {
   const expected = {
     "RSA BS-1": "underbarrel",
@@ -587,7 +588,7 @@ test("mount restrictions guard both attacks and damage; integral tripods also sa
 });
 globalThis.Actor = class {};
 globalThis.foundry = {
-  utils: { escapeHTML: s => String(s) },
+  utils: { escapeHTML },
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 globalThis.CONFIG = { SPYCRAFT: cfg };
