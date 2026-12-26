@@ -1,6 +1,6 @@
 import { characterName, codeName } from "../../rules/token-numbers.mjs";
 /** Spending GC action dice (pp.397–399, 424, 452): pay from the session pool, roll the right die and apply what can be applied. */
-import { snapshot, undoEntry, postUndo, withUndo } from "../undo.mjs";
+import { followStep, postUndo, withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { adjustGCDice, gcDiceStatus } from "../../services/gc-dice.mjs";
@@ -285,10 +285,9 @@ export async function spendGCDice(input = {}) {
       loc`That costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)}; the GC has ${status.value}.`
     );
 
-  // What the spend changes on the NPC is pictured first; scene and mission changes have their own way back.
+  // What the spend changes on the NPC goes on its note; scene and mission changes have their own way back.
   // A spend made from a chat card changes that card's own result, which a note cannot take back: no note is left.
-  const undoable = !input.onCard && !["dramaticScene", "campaignQuality"].includes(input.id),
-    beforeSpend = actor && undoable ? snapshot(actor) : null;
+  const undoable = !input.onCard && !["dramaticScene", "campaignQuality"].includes(input.id);
   let antagonistBefore = null,
     dcBoostMade = null;
   const event = input.id === "event" ? GC_DATA.tables.events.find(entry => entry.id === input.eventId) : null;
@@ -301,96 +300,101 @@ export async function spendGCDice(input = {}) {
     }
   }
 
-  const die = plan.die ? await rollGCDie(plan.die, { explodeLow: plan.explodeLow }) : null;
-  const lines = [
-    `<b>${esc(reason)}</b>`,
-    plan.cost === 1
-      ? loc`Cost: 1 GC action die (p.${plan.page}).`
-      : loc`Cost: ${plan.cost} ${countNoun(plan.cost, loc`GC action die`, loc`GC action dice`)} (p.${plan.page}).`
-  ];
-  if (die)
-    lines.push(
-      `d${die.faces}${plan.explodeLow ? loc` (explodes on 1 and maximum)` : ""}: ${die.rolls.join(" + ")} = <b>${die.total}</b>`
-    );
-  lines.push(...plan.notes.map(esc));
-
-  // Apply the outcomes that are plain bookkeeping; the rest is reported for the GC to apply to the roll in question.
+  const step = actor && undoable ? followStep(actor) : null;
   try {
-    switch (input.id) {
-      case "dramaticScene":
-        await todayWrite("setDramatic", { scene: sceneEpoch(), dramatic: true, source: "spent" });
-        lines.push(
-          loc`The scene is now dramatic: GC dice explode on 1 and maximum, opponents’ Initiative doubles (maximum 50), and up to 3 dice may boost one DC.`
-        );
-        break;
-      case "campaignQuality":
-        await todayWrite("addSpentQuality", { id: quality.id });
-        lines.push(esc(quality.summary));
-        break;
-      case "promote":
-        // Undo puts the antagonist row back as it was, or takes it off when the promotion recorded it.
-        // The mission period is kept, so Undo puts the row back only within this run of the mission.
-        antagonistBefore = { entry: antagonistRowFor(actor), period: missionEpoch() };
-        await actor.update({
-          "system.promotion": { mission: String(actor.system.usagePeriods?.mission ?? "initial") }
-        });
-        // A promoted antagonist's XP is worked out as a full special NPC's, per scene (pp.398, 452).
-        lines.push(await markAntagonistPromoted(actor));
-        antagonistBefore.id = antagonistRowFor(actor)?.id ?? null;
-        break;
-      case "healNpc": {
-        if (npcIsSpecial(actor)) {
-          // Vitality equal to the die, or 2 wounds, as an agent heals with an action die (pp.62, 398); never past the
-          // maximum. The spend's Undo note puts it back.
-          const pool = input.healAs === "wounds" ? "wounds" : "vitality",
-            now = Math.trunc(Number(actor.system[pool]?.value) || 0),
-            max = Number(actor.system[pool]?.max),
-            raised = now + (pool === "wounds" ? 2 : die.total),
-            value = Number.isFinite(max) ? Math.max(now, Math.min(max, raised)) : raised;
-          await actor.update({ [`system.${pool}.value`]: value });
-          lines.push(pool === "wounds" ? loc`Wounds ${now} → ${value}.` : loc`Vitality ${now} → ${value}.`);
-        } else {
-          await resetDamageTrack(actor, { heal: die.total });
-          lines.push(loc`Accumulated damage is now ${damageSaveState(actor).track.accumulated}.`);
-        }
-        break;
-      }
-      case "boostInitiative": {
-        const combatant = game.combat?.combatants.find(entry => entry.actor === actor);
-        if (combatant && Number.isFinite(combatant.initiative)) {
-          await combatant.update({ initiative: combatant.initiative + die.total });
-          lines.push(loc`Initiative Count ${combatant.initiative}.`);
-        }
-        break;
-      }
-      case "event":
-        if (event) lines.push(esc(event.summary));
-        break;
-      default:
-    }
-  } catch (error) {
-    lines.push(`<span class="bad">${loc`Not applied automatically: ${esc(error.message)}`}</span>`);
-  }
-  await ChatMessage.create({
-    speaker: { alias: loc`Game Control` },
-    content: lines.join("<br>"),
-    ...(die?.rollObjects?.length ? { rolls: die.rollObjects } : {}),
-    // A private spend stays private: whispered to the GC, and its dice shown only there.
-    ...(input.public ? {} : { whisper: gmWhisper(), blind: true })
-  });
-  if (undoable)
+    const die = plan.die ? await rollGCDie(plan.die, { explodeLow: plan.explodeLow }) : null;
+    const lines = [
+      `<b>${esc(reason)}</b>`,
+      plan.cost === 1
+        ? loc`Cost: 1 GC action die (p.${plan.page}).`
+        : loc`Cost: ${plan.cost} ${countNoun(plan.cost, loc`GC action die`, loc`GC action dice`)} (p.${plan.page}).`
+    ];
+    if (die)
+      lines.push(
+        `d${die.faces}${plan.explodeLow ? loc` (explodes on 1 and maximum)` : ""}: ${die.rolls.join(" + ")} = <b>${die.total}</b>`
+      );
+    lines.push(...plan.notes.map(esc));
+
+    // Apply the outcomes that are plain bookkeeping; the rest is reported for the GC to apply to the roll in question.
     try {
-      const entry = beforeSpend ? undoEntry(actor, beforeSpend, snapshot(actor)) : null;
-      if (entry || plan.cost > 0)
-        await postUndo(loc`GC action dice spent: ${reason}`, entry ? [entry] : [], {
-          gcDice: plan.cost,
-          antagonist: antagonistBefore?.id ? antagonistBefore : null,
-          dcBoost: dcBoostMade
-        });
+      switch (input.id) {
+        case "dramaticScene":
+          await todayWrite("setDramatic", { scene: sceneEpoch(), dramatic: true, source: "spent" });
+          lines.push(
+            loc`The scene is now dramatic: GC dice explode on 1 and maximum, opponents’ Initiative doubles (maximum 50), and up to 3 dice may boost one DC.`
+          );
+          break;
+        case "campaignQuality":
+          await todayWrite("addSpentQuality", { id: quality.id });
+          lines.push(esc(quality.summary));
+          break;
+        case "promote":
+          // Undo puts the antagonist row back as it was, or takes it off when the promotion recorded it.
+          // The mission period is kept, so Undo puts the row back only within this run of the mission.
+          antagonistBefore = { entry: antagonistRowFor(actor), period: missionEpoch() };
+          await actor.update({
+            "system.promotion": { mission: String(actor.system.usagePeriods?.mission ?? "initial") }
+          });
+          // A promoted antagonist's XP is worked out as a full special NPC's, per scene (pp.398, 452).
+          lines.push(await markAntagonistPromoted(actor));
+          antagonistBefore.id = antagonistRowFor(actor)?.id ?? null;
+          break;
+        case "healNpc": {
+          if (npcIsSpecial(actor)) {
+            // Vitality equal to the die, or 2 wounds, as an agent heals with an action die (pp.62, 398); never past the
+            // maximum. The spend's Undo note puts it back.
+            const pool = input.healAs === "wounds" ? "wounds" : "vitality",
+              now = Math.trunc(Number(actor.system[pool]?.value) || 0),
+              max = Number(actor.system[pool]?.max),
+              raised = now + (pool === "wounds" ? 2 : die.total),
+              value = Number.isFinite(max) ? Math.max(now, Math.min(max, raised)) : raised;
+            await actor.update({ [`system.${pool}.value`]: value });
+            lines.push(pool === "wounds" ? loc`Wounds ${now} → ${value}.` : loc`Vitality ${now} → ${value}.`);
+          } else {
+            await resetDamageTrack(actor, { heal: die.total });
+            lines.push(loc`Accumulated damage is now ${damageSaveState(actor).track.accumulated}.`);
+          }
+          break;
+        }
+        case "boostInitiative": {
+          const combatant = game.combat?.combatants.find(entry => entry.actor === actor);
+          if (combatant && Number.isFinite(combatant.initiative)) {
+            await combatant.update({ initiative: combatant.initiative + die.total });
+            lines.push(loc`Initiative Count ${combatant.initiative}.`);
+          }
+          break;
+        }
+        case "event":
+          if (event) lines.push(esc(event.summary));
+          break;
+        default:
+      }
     } catch (error) {
-      console.warn("Field Agent's Handbook | No Undo note could be left for this spend.", error);
+      lines.push(`<span class="bad">${loc`Not applied automatically: ${esc(error.message)}`}</span>`);
     }
-  return { plan, die };
+    await ChatMessage.create({
+      speaker: { alias: loc`Game Control` },
+      content: lines.join("<br>"),
+      ...(die?.rollObjects?.length ? { rolls: die.rollObjects } : {}),
+      // A private spend stays private: whispered to the GC, and its dice shown only there.
+      ...(input.public ? {} : { whisper: gmWhisper(), blind: true })
+    });
+    if (undoable)
+      try {
+        const entry = step?.entry() ?? null;
+        if (entry || plan.cost > 0)
+          await postUndo(loc`GC action dice spent: ${reason}`, entry ? [entry] : [], {
+            gcDice: plan.cost,
+            antagonist: antagonistBefore?.id ? antagonistBefore : null,
+            dcBoost: dcBoostMade
+          });
+      } catch (error) {
+        console.warn("Field Agent's Handbook | No Undo note could be left for this spend.", error);
+      }
+    return { plan, die };
+  } finally {
+    step?.stop();
+  }
 }
 
 /** The GC declares the circumstances; the agent pays from ordinary dice, including any Shaken surcharge. */
