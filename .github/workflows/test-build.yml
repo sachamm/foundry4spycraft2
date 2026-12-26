@@ -3,6 +3,9 @@ name: Test build
 # Publishes an installable build of any branch for the test server, without touching the stable release.
 # Run it by hand (Actions → Test build → Run workflow) and pick the branch. Each run replaces the manifest on the
 # rolling "test-build" prerelease, so Foundry's Update System picks up the newest run. See docs/test-install.md.
+#
+# That release dates from before this repository made its releases immutable, which is why its manifest can still be
+# replaced. One created now would be locked the moment it was published, so this workflow never creates it.
 on:
   workflow_dispatch:
 
@@ -28,6 +31,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TEST_TAG: test-build
     steps:
+      - name: The rolling release exists and can still be changed
+        # Before anything is built. A lookup that fails stops the run here rather than being taken for "no release yet".
+        run: |
+          if ! IMMUTABLE="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TEST_TAG}" --jq .immutable)"; then
+            echo "::error::Could not read the $TEST_TAG release. If it was deleted, do not recreate it: a release published now is immutable, so its manifest could not be replaced. See docs/test-install.md."
+            exit 1
+          fi
+          if [ "$IMMUTABLE" != "false" ]; then
+            echo "::error::The $TEST_TAG release is immutable, so its manifest cannot be replaced. See docs/test-install.md."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -58,10 +73,6 @@ jobs:
         run: |
           printf 'Test build of %s.\n\nCommit: %s\nVersion: %s\n\nInstall manifest: https://github.com/%s/releases/download/%s/system.json\n\nRequires Foundry 14. Uses the spycraft2 system ID and replaces the installed copy of the system. Not a stable release.\n' \
             "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$GITHUB_REPOSITORY" "$TEST_TAG" > release-notes.md
-          if ! gh release view "$TEST_TAG" >/dev/null 2>&1; then
-            gh release create "$TEST_TAG" --target "$GITHUB_SHA" --title 'Test builds' \
-              --notes-file release-notes.md --prerelease --latest=false
-          fi
           # The archive goes up first, so a manifest never points at a file that is not there yet.
           gh release upload "$TEST_TAG" "dist/release/$ARCHIVE"
           gh release upload "$TEST_TAG" dist/release/system.json --clobber
