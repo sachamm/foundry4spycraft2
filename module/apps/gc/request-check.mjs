@@ -5,6 +5,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
  * follows carries a roll button for each agent, shown to whoever owns that agent, which opens the agent's ordinary
  * skill roll. The DC stays with the GC: the card asks for the roll and the GC reads the totals.
  */
+import { redrawDrawnCard } from "../../chat-redraw.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { raiseOpenDialog, rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
@@ -399,12 +400,6 @@ export function renderSupersededTeamRoll(message, html) {
   content.append(line);
 }
 
-/** Draw a card again where it is shown, without writing to it. */
-function redrawCard(message) {
-  for (const log of [globalThis.ui?.chat, globalThis.ui?.chat?.popout])
-    Promise.resolve(log?.updateMessage?.(message)).catch(() => null);
-}
-
 /** Redraw the open sheets of the agents a request names, so the standing line on Play follows the cards. */
 function redrawSheets(request) {
   for (const uuid of request?.actorUuids ?? []) {
@@ -439,11 +434,11 @@ export function installCheckRequests() {
     if (!id) return;
     const card = [...(globalThis.game?.messages ?? [])].find(other => requestOf(other)?.id === id);
     if (!card) return;
-    redrawCard(card);
+    redrawDrawnCard(card);
     // A team check's other rolls say which of them stands, and that changes when one arrives or is taken back.
     if (requestOf(card).team)
       for (const other of globalThis.game?.messages ?? [])
-        if (other !== message && other?.flags?.spycraft2?.checkRequestId === id) redrawCard(other);
+        if (other !== message && other?.flags?.spycraft2?.checkRequestId === id) redrawDrawnCard(other);
     redrawSheets(requestOf(card));
   };
   Hooks.on("createChatMessage", follow);
