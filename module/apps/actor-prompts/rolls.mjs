@@ -7,7 +7,8 @@ import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
-import { buildDialogPills, installModifierPillStrip } from "../modifier-pills.mjs";
+import { buildDialogPills } from "../modifier-pills.mjs";
+import { mountDialogModifierPills } from "./pill-strip-bridge.mjs";
 
 registerActorPrompts({
   "rolls.rollCheck": (actor, { choiceSource, alternatives }) =>
@@ -31,12 +32,15 @@ registerActorPrompts({
       window: { title: game.i18n.localize(CONFIG.SPYCRAFT.saves[key].label) },
       rejectClose: false,
       render: (event, dialog) => {
-        installModifierPillStrip(dialog?.element ?? event?.target, {
-          pills: buildDialogPills({
-            kind: "save",
-            actor,
-            braceActive: !!actor.getFlag?.("spycraft2", "brace")
-          })
+        mountDialogModifierPills(dialog?.element ?? event?.target, {
+          dialog,
+          actor,
+          buildPills: () =>
+            buildDialogPills({
+              kind: "save",
+              actor,
+              braceActive: !!actor.getFlag?.("spycraft2", "brace")
+            })
         });
       },
       content: rollPipeline.dialog({ dialog: "save", actor: actor, feats, key, stillStandingContent, options })

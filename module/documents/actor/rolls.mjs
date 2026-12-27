@@ -317,10 +317,14 @@ export const ActorRolls = Base =>
         )
           throw new Refusal(loc`The Shaken condition changed before this paid check.`);
       await rollPipeline.validate(rollContext);
-      // W2.2(c) Take 10 / Take 20 gate (preserving Evasion III's Reflex save Take 10 exception).
+      // W2.2(c) Take 10 / Take 20 gate (preserving Evasion III's Reflex save Take 10 exception and pre-validated skill rules).
       const isEvasionReflexTake10 =
         checkKind === "save" && checkMethod === "take10" && checkId === "ref" && evasionPlan(this.system).canTake10;
-      if ((checkMethod === "take10" || checkMethod === "take20") && !isEvasionReflexTake10) {
+      if (
+        (checkMethod === "take10" || checkMethod === "take20") &&
+        !isEvasionReflexTake10 &&
+        options.takeFixedValidated !== true
+      ) {
         const takeGate = evaluateTakeFixedGate({
           method: checkMethod,
           checkKind,

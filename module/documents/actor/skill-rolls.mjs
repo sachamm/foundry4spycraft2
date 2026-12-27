@@ -736,6 +736,7 @@ export const ActorSkillRolls = Base =>
               cost: fresh.actionDiceCost
             },
             checkMethod: fresh.method,
+            takeFixedValidated: true,
             checkKind: "skill",
             // The listed time, kept only while nothing multiplies it: the card offers to mark that one action.
             actionTime: (fresh.timeMultiplier ?? 1) === 1 ? (fresh.listedTime ?? "") : "",
@@ -1107,6 +1108,7 @@ export const ActorSkillRolls = Base =>
             rollMode: fresh.rollMode,
             actionDiceAllowed: fresh.actionDiceAllowed,
             checkMethod: fresh.method,
+            takeFixedValidated: true,
             checkKind: "knowledge",
             ...(Object.hasOwn(input, "oldSchool") ? { oldSchool: input.oldSchool } : {}),
             skillBonusCondition: fresh.skillBonusCondition,

@@ -160,8 +160,12 @@ export function combineEnvironmentModifiers({
   // 1. Cover: max(wallGrade, regionGrade)
   if (wallCover || regionCover) {
     const wallUnknown = wallCover?.status === "unknown" || wallCover?.id === "unknown";
-    const regSources = (Array.isArray(regionCover?.sources) ? regionCover.sources : []).filter(s => !s?.concealed);
-    const regionUnknown = regionCover?.status === "unknown" || regionCover?.id === "unknown";
+    const regConcealed = regionCover?.concealed === true;
+    const regHasConcealed = regionCover?.hasConcealedSources === true;
+    const regSources = regConcealed
+      ? []
+      : (Array.isArray(regionCover?.sources) ? regionCover.sources : []).filter(s => !s?.concealed);
+    const regionUnknown = !regConcealed && (regionCover?.status === "unknown" || regionCover?.id === "unknown");
     const wallGrade =
       wallCover && !wallUnknown
         ? Number.isInteger(wallCover.grade)
@@ -169,10 +173,12 @@ export function combineEnvironmentModifiers({
           : (COVER_GRADE_BY_ID[wallCover.id] ?? 0)
         : 0;
     const regionGrade =
-      regionCover && !regionUnknown
-        ? Number.isInteger(regionCover.grade)
-          ? regionCover.grade
-          : regSources.reduce((best, s) => Math.max(best, Number(s.grade) || 0), 0)
+      !regConcealed && regionCover && !regionUnknown
+        ? regHasConcealed
+          ? regSources.reduce((best, s) => Math.max(best, Number(s.grade) || 0), 0)
+          : Number.isInteger(regionCover.grade)
+            ? regionCover.grade
+            : regSources.reduce((best, s) => Math.max(best, Number(s.grade) || 0), 0)
         : 0;
     const maxKnownGrade = Math.max(wallGrade, regionGrade);
     const anyUnknown = wallUnknown || regionUnknown;
@@ -181,7 +187,7 @@ export function combineEnvironmentModifiers({
       wallCover && (wallGrade > 0 || wallUnknown) ? wallCover.sourceLabel || loc`Wall` : "",
       ...(regSources.length
         ? regSources.map(s => s.name || s.sourceLabel || loc`Region`)
-        : regionCover && (regionGrade > 0 || regionUnknown)
+        : !regConcealed && !regHasConcealed && regionCover && (regionGrade > 0 || regionUnknown)
           ? [regionCover.sourceLabel || loc`Region`]
           : [])
     ]);
@@ -190,6 +196,9 @@ export function combineEnvironmentModifiers({
       pills.push({
         id: "cover",
         kind: "cover",
+        field: "coverOverride",
+        fieldValue: "none",
+        inactiveValue: "none",
         label: loc`? Cover not measured`,
         effect: loc`confirm before quick roll`,
         source: "unknown",
@@ -207,6 +216,9 @@ export function combineEnvironmentModifiers({
       pills.push({
         id: "cover",
         kind: "cover",
+        field: "coverOverride",
+        fieldValue: id,
+        inactiveValue: "none",
         label: COVER_LABEL_BY_GRADE[maxKnownGrade],
         effect: COVER_EFFECT_BY_GRADE[maxKnownGrade],
         source: sourceKind,
@@ -746,6 +758,7 @@ export function installModifierPillStrip(
     id: String(p.id),
     field: p.field ?? "",
     fieldValue: p.fieldValue,
+    inactiveValue: p.inactiveValue ?? "",
     label: String(p.label ?? p.id),
     effect: String(p.effect ?? ""),
     source: p.source ?? "unknown",
@@ -781,8 +794,21 @@ export function installModifierPillStrip(
 
   const syncField = item => {
     if (!item.field) return;
-    const control = form.querySelector?.(`[name="${globalThis.CSS?.escape?.(item.field) ?? item.field}"]`);
-    if (!control || control.disabled) return;
+    const escaped = globalThis.CSS?.escape?.(item.field) ?? item.field;
+    let control = form.querySelector?.(`[name="${escaped}"]`);
+    if (!control) {
+      if (!item.humanEdited && !item.humanConfirmed) return;
+      control = doc.createElement("input");
+      control.type = "hidden";
+      control.name = item.field;
+      control.dataset.sc2PillHidden = "true";
+      strip.append(control);
+    }
+    if (control.disabled) return;
+    if (control.dataset?.sc2PillHidden === "true" && !item.humanEdited && !item.humanConfirmed) {
+      control.remove();
+      return;
+    }
     const effectiveActive = item.humanEdited ? item.humanActive : item.active;
     if (control.type === "checkbox") {
       if (control.checked !== Boolean(effectiveActive)) {
@@ -790,7 +816,9 @@ export function installModifierPillStrip(
         control.dispatchEvent?.(new Event("change", { bubbles: true }));
       }
     } else if (control.tagName === "SELECT" || control.tagName === "INPUT") {
-      const targetVal = effectiveActive ? String(item.fieldValue ?? item.value ?? "") : "";
+      const targetVal = effectiveActive
+        ? String(item.fieldValue ?? item.value ?? "")
+        : String(item.inactiveValue ?? "");
       if (control.tagName === "SELECT" && targetVal && ![...control.options].some(opt => opt.value === targetVal))
         return;
       if (String(control.value) !== targetVal) {
@@ -989,10 +1017,15 @@ export function installModifierPillStrip(
         prevMeasured.source !== next.source;
       measuredState.set(id, { ...next });
       if (!current) {
-        state.set(id, { ...next, changed: true });
+        const added = { ...next, changed: true };
+        state.set(id, added);
+        syncField(added);
         changedLabels.push(next.label);
       } else if (differed) {
         current.changed = true;
+        current.field = next.field;
+        current.fieldValue = next.fieldValue;
+        current.inactiveValue = next.inactiveValue;
         current.source = next.source;
         current.sourceLabel = next.sourceLabel;
         current.label = next.label;

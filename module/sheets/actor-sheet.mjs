@@ -179,6 +179,7 @@ import {
   aimAfterActionRefund,
   braceAfterActionRefund,
   createAimState,
+  createBraceState,
   attackActionCost
 } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -1400,6 +1401,55 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           return { cost };
         },
         () => loc`Aim`
+      ),
+      // Brace from the Play sheet: persists canonical Brace state with origin, cone orientation, surface, and receipt.
+      takeBrace: costsAction(
+        result => result?.cost ?? null,
+        async function (_event, target) {
+          const combat = this.actor.participatingCombat;
+          if (!combat?.started) {
+            ui.notifications.info(loc`Brace is tracked during an active combat.`);
+            return null;
+          }
+          const weaponId = target?.dataset?.itemId ?? target?.closest?.("[data-item-id]")?.dataset.itemId;
+          const weapon = weaponId ? this.actor.items.get(weaponId) : null;
+          if (weapon && weaponErrorState(weapon.system)) return refuse(weaponErrorState(weapon.system).reason);
+          const attackerTok = this._sceneToken()?.document ?? this.token ?? null;
+          const orientation = Number(target?.dataset?.orientation ?? attackerTok?.rotation ?? 0) || 0;
+          const surface = target?.dataset?.surface === "true";
+          await this.actor.setFlag(
+            "spycraft2",
+            "brace",
+            createBraceState({
+              origin: attackerTok
+                ? {
+                    x: attackerTok.x,
+                    y: attackerTok.y,
+                    elevation: Number(attackerTok.elevation) || 0,
+                    sceneUuid: attackerTok.parent?.uuid ?? ""
+                  }
+                : null,
+              weaponUuid: weapon?.uuid ?? "",
+              weaponId: weapon?.id ?? null,
+              combatUuid: combat.uuid ?? "",
+              combatId: combat.id,
+              round: combat.round,
+              attackerTokenUuid: attackerTok?.uuid ?? "",
+              orientation,
+              surface,
+              actionCost: "half",
+              actionReceipt: {
+                combatantUuid: this._roundCombatant()?.uuid ?? "",
+                firstPip: this._roundActionsSpent(),
+                cost: 1,
+                round: combat.round
+              }
+            })
+          );
+          ui.notifications.info(loc`${characterName(this.actor)} braces for ranged fire (p.355).`);
+          return { cost: "half" };
+        },
+        () => loc`Brace`
       ),
       takeTotalDefense: costsAction(
         "full",

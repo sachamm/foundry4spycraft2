@@ -26,7 +26,11 @@ import {
   revalidateBraceState,
   targetWithinBraceCone
 } from "../module/rules/combat-actions.mjs";
-import { reconcileAimBraceAfterMovementUndo, reconcileAimBraceOnReload } from "../module/apps/called-shot.mjs";
+import {
+  handleTokenMoveStances,
+  reconcileAimBraceAfterMovementUndo,
+  reconcileAimBraceOnReload
+} from "../module/apps/called-shot.mjs";
 
 const ENV_FIELDS = [
   "ambientLight",
@@ -80,6 +84,22 @@ test("W2.2(a): verifyVehicleMounted requires an installed mount and an aboard gu
     flags: { spycraft2: { mountedOn: { vehicleUuid: vehicle.uuid, itemUuid: "Actor.veh1.Item.removed" } } }
   };
   assert.equal(verifyVehicleMounted({ uuid: "Actor.gunner" }, unmountedItem, { resolveUuid }).verified, false);
+  // Non-weapon vehicle item with matching UUID -> refused (P3 #4)
+  const vehicleWithNonWeapon = {
+    ...vehicle,
+    items: [{ id: "g1", uuid: "Actor.veh1.Item.g1", type: "gear" }]
+  };
+  assert.equal(
+    verifyVehicleMounted(
+      { uuid: "Actor.gunner" },
+      {
+        type: "weapon",
+        flags: { spycraft2: { mountedOn: { vehicleUuid: vehicle.uuid, itemUuid: "Actor.veh1.Item.g1" } } }
+      },
+      { resolveUuid: uuid => (uuid === vehicle.uuid ? vehicleWithNonWeapon : null) }
+    ).verified,
+    false
+  );
   // Plain carried weapon without mountedOn flag -> refused
   assert.equal(verifyVehicleMounted({ uuid: "Actor.gunner" }, { flags: {} }, { resolveUuid }).verified, false);
 });
@@ -151,6 +171,13 @@ test("W2.2(b): W2.1(b) Region + map combination keeps unknown as unknown unless 
   assert.equal(totalCover[0].unknown, false);
   assert.equal(totalCover[0].blocksOneClick, false);
   assert.equal(totalCover[0].value, "total");
+
+  // Concealed aggregate region cover never leaks its grade or label (P3 #1).
+  const concealedAgg = combineEnvironmentModifiers({
+    wallCover: { status: "known", grade: 0, id: "none", sourceLabel: "Wall" },
+    regionCover: { status: "known", grade: 3, id: "threeQuarters", sourceLabel: "Secret Bunker", concealed: true }
+  });
+  assert.equal(concealedAgg.length, 0);
 
   // Obscurants: same-kind takes max; cross-kind adds; concealed sources ignored.
   const obscurants = combineEnvironmentModifiers({
@@ -356,4 +383,66 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
   // No-op when no stashed invalidated stance exists.
   const undoNoop = await reconcileAimBraceAfterMovementUndo(fakeActor, { x: 200, y: 100, elevation: 0 }, { combat });
   assert.equal(undoNoop.restoredAim, false);
+
+  // Multi-combat reload reconciliation: viewing a different active combat never clears a valid stance (P2 #5).
+  const combatOther = { id: "c2", uuid: "Combat.c2", started: true, round: 1 };
+  const priorGame = globalThis.game;
+  globalThis.game = {
+    user: { id: "u1", isGM: true, active: true },
+    users: [{ id: "u1", isGM: true, active: true }],
+    combat: combatOther,
+    combats: new Map([
+      [combat.id, combat],
+      [combatOther.id, combatOther]
+    ]),
+    actors: []
+  };
+  try {
+    const multiFlags = { aim: { ...aim }, brace: { ...brace } };
+    const multiActor = {
+      uuid: "Actor.multi",
+      isOwner: true,
+      testUserPermission: () => true,
+      getFlag: (_ns, k) => multiFlags[k] ?? null,
+      setFlag: async (_ns, k, v) => {
+        multiFlags[k] = v;
+      },
+      unsetFlag: async (_ns, k) => {
+        delete multiFlags[k];
+      }
+    };
+    const multiRes = await reconcileAimBraceOnReload(multiActor, {
+      tokens: [
+        { uuid: "Scene.s1.Token.tgt", x: 200, y: 100, elevation: 0 },
+        { uuid: "Scene.s1.Token.atk", x: 100, y: 100, elevation: 0 }
+      ],
+      grid: { size: 100, distance: 5 }
+    });
+    assert.equal(multiRes.aimValid, true);
+    assert.equal(multiRes.braceValid, true);
+    assert.ok(multiFlags.aim);
+    assert.ok(multiFlags.brace);
+
+    // Live updateToken invalidation followed by movement Undo restores Aim & Brace (P2 #4).
+    globalThis.game.actors = [multiActor];
+    const tgtToken = {
+      uuid: "Scene.s1.Token.tgt",
+      name: "Target",
+      actor: { uuid: "Actor.tgt" },
+      x: 200,
+      y: 100,
+      elevation: 0,
+      parent: { grid: { size: 100, distance: 5 }, tokens: [] }
+    };
+    // Target moves 10 ft away -> clears Aim and stashes it.
+    handleTokenMoveStances(tgtToken, { x: 400, y: 100 });
+    await Promise.resolve();
+    assert.equal(multiFlags.aim, undefined);
+    // Movement Undo returns target to origin -> restores Aim.
+    handleTokenMoveStances(tgtToken, { x: 200, y: 100 }, { isUndo: true });
+    await Promise.resolve();
+    assert.ok(multiFlags.aim);
+  } finally {
+    globalThis.game = priorGame;
+  }
 });

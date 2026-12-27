@@ -91,7 +91,10 @@ rollPipeline.register({
     askContext: false,
     targetPinnedAdjacent: entered.targetPinnedAdjacent === true,
     targetAnimal: !!entered.targetAnimal,
-    targetFlanked: !!entered.targetFlanked
+    targetFlanked: !!entered.targetFlanked,
+    ...(typeof entered.coverOverride === "string" && entered.coverOverride
+      ? { coverOverride: entered.coverOverride }
+      : {})
   })
 });
 

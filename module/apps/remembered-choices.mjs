@@ -37,8 +37,10 @@ export function verifyVehicleMounted(actor, item, { resolveUuid = globalThis.fro
   if (!vehicle || vehicle.type !== "vehicle")
     return { verified: false, vehicleUuid, itemUuid, reason: "vehicle-missing" };
   const items = vehicle.items ? [...vehicle.items] : [];
-  const installed = items.some(entry => entry && (entry.uuid === itemUuid || entry.id === itemUuid));
-  if (!installed) return { verified: false, vehicleUuid, itemUuid, reason: "weapon-unmounted" };
+  const installed = items.find(entry => entry && (entry.uuid === itemUuid || entry.id === itemUuid));
+  if (!installed || (installed.type && installed.type !== "weapon"))
+    return { verified: false, vehicleUuid, itemUuid, reason: "weapon-unmounted" };
+  if (item.type && item.type !== "weapon") return { verified: false, vehicleUuid, itemUuid, reason: "not-weapon" };
   const driver = vehicle.system?.driver ?? "";
   const occupants = Array.isArray(vehicle.system?.occupants) ? vehicle.system.occupants : [];
   const aboard = driver === actor.uuid || occupants.some(entry => entry?.uuid === actor.uuid);
@@ -280,6 +282,7 @@ export function quickAttackOptions(actor, item) {
         entered.firingOutOfMelee = measured.engaged === true;
         entered.firingIntoMelee = measured.targetEngaged === true;
         if (measured.targetActorUuid) entered.targetActorUuid = measured.targetActorUuid;
+        if (measured.coverStatus === "unknown" || measured.coverId === "unknown") entered.quickBlockedByUnknown = true;
       }
     } catch {
       /* the map could not be read: the roll goes ahead without it */

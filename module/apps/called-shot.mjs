@@ -42,13 +42,24 @@ function tokenDistanceFn(grid) {
   return (from, to) => distanceFeet(box(from), box(to), { square: feet, diagonal });
 }
 
+function combatForStance(stance, fallbackCombat = null) {
+  if (!stance) return fallbackCombat;
+  if (stance.combatId && globalThis.game?.combats?.get) {
+    return globalThis.game.combats.get(stance.combatId) ?? null;
+  }
+  if (stance.combatUuid && globalThis.fromUuidSync) {
+    return globalThis.fromUuidSync(stance.combatUuid) ?? null;
+  }
+  return fallbackCombat;
+}
+
 /**
  * Reconcile a persisted Aim or Brace flag after a page reload or action-budget update.
- * Clears stale Aim/Brace flags whose combat ended, whose action was refunded, or whose token displaced.
+ * Resolves each stance's own recorded combat so viewing another combat never clears a valid stance.
  */
 export async function reconcileAimBraceOnReload(
   actor,
-  { combat = globalThis.game?.combat ?? null, tokens = [], actionsUsed = null, grid = globalThis.canvas?.grid } = {}
+  { combat = null, tokens = [], actionsUsed = null, grid = globalThis.canvas?.grid } = {}
 ) {
   if (!actor?.getFlag || !actor?.unsetFlag) return { aimValid: false, braceValid: false };
   const dist = tokenDistanceFn(grid);
@@ -63,10 +74,11 @@ export async function reconcileAimBraceOnReload(
   let aimValid = false;
   const aim = actor.getFlag("spycraft2", "aim");
   if (aim) {
+    const aimCombat = combat ?? combatForStance(aim, globalThis.game?.combat ?? null);
     const targetTok =
       aim.targetTokenUuid || aim.targetAt?.uuid ? tokenByUuid(aim.targetTokenUuid || aim.targetAt?.uuid) : null;
     const res = revalidateAimState(aim, {
-      combat,
+      combat: aimCombat,
       targetPos: targetTok ? posOf(targetTok) : null,
       distanceFn: dist,
       actionsUsed
@@ -81,9 +93,10 @@ export async function reconcileAimBraceOnReload(
   let braceValid = false;
   const brace = actor.getFlag("spycraft2", "brace");
   if (brace) {
+    const braceCombat = combat ?? combatForStance(brace, globalThis.game?.combat ?? null);
     const atkTok = brace.attackerTokenUuid ? tokenByUuid(brace.attackerTokenUuid) : null;
     const res = revalidateBraceState(brace, {
-      combat,
+      combat: braceCombat,
       attackerPos: atkTok ? posOf(atkTok) : null,
       distanceFn: dist,
       actionsUsed
@@ -315,7 +328,8 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
     .catch(() => null);
 });
 // The target moving more than 5 ft. from where it stood ends Aim (p.354); the attacker moving ends Brace (p.355).
-globalThis.Hooks?.on?.("updateToken", (token, changed) => {
+// A movement Undo (options.isUndo === true) reconciles and restores recently invalidated Aim/Brace when legal.
+export function handleTokenMoveStances(token, changed, options = {}) {
   const moved = token.actor?.uuid;
   if (!moved || !["x", "y", "elevation"].some(key => key in (changed ?? {}))) return;
   const grid = token.parent?.grid ?? globalThis.canvas?.grid;
@@ -334,6 +348,26 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
   );
   for (const actor of actors.values()) {
     if (!actor.isOwner) continue;
+    const stashed = invalidatedStances.get(actor.uuid);
+    if (options?.isUndo === true && stashed && primaryWriterFor(actor)?.id === globalThis.game?.user?.id) {
+      if (stashed.aim && (!stashed.aim.targetTokenUuid || stashed.aim.targetTokenUuid === token.uuid)) {
+        reconcileAimBraceAfterMovementUndo(actor, to, {
+          kind: "aim",
+          combat: combatForStance(stashed.aim, globalThis.game?.combat ?? null),
+          grid
+        }).catch(() => null);
+      }
+      if (
+        stashed.brace &&
+        (stashed.brace.attackerTokenUuid === token.uuid || (!stashed.brace.attackerTokenUuid && actor.uuid === moved))
+      ) {
+        reconcileAimBraceAfterMovementUndo(actor, to, {
+          kind: "brace",
+          combat: combatForStance(stashed.brace, globalThis.game?.combat ?? null),
+          grid
+        }).catch(() => null);
+      }
+    }
     const aim = actor.getFlag?.("spycraft2", "aim");
     if (aim?.targetAt && aim.targetUuid === moved) {
       // The aimed token itself: another token of the same linked actor moving leaves the Aim alone.
@@ -369,16 +403,16 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
       }
     }
   }
-});
-// Revalidate persisted Aim/Brace on load after a client reload.
+}
+globalThis.Hooks?.on?.("updateToken", handleTokenMoveStances);
+// Revalidate persisted Aim/Brace on load after a client reload (resolving each stance's own combat).
 globalThis.Hooks?.once?.("ready", () => {
-  const combat = globalThis.game?.combat ?? null;
   const tokens = [...(globalThis.canvas?.tokens?.placeables ?? [])];
   for (const actor of globalThis.game?.actors ?? []) {
     if (!actor?.isOwner) continue;
     if (actor.getFlag?.("spycraft2", "aim") || actor.getFlag?.("spycraft2", "brace")) {
       if (primaryWriterFor(actor)?.id === globalThis.game?.user?.id) {
-        reconcileAimBraceOnReload(actor, { combat, tokens }).catch(() => null);
+        reconcileAimBraceOnReload(actor, { tokens }).catch(() => null);
       }
     }
   }

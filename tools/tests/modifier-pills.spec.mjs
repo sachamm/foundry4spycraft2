@@ -29,6 +29,9 @@ test("modifier pill strip renders aria-pressed buttons, 1-row +N more cap, tab o
       pills: [
         {
           id: "cover",
+          field: "coverOverride",
+          fieldValue: "none",
+          inactiveValue: "none",
           label: "? Cover not measured",
           effect: "confirm before quick roll",
           source: "unknown",
@@ -77,11 +80,12 @@ test("modifier pill strip renders aria-pressed buttons, 1-row +N more cap, tab o
   await expect(coverBtn).toHaveAttribute("aria-pressed", "mixed");
   await expect(coverBtn).toHaveAttribute("aria-label", /Cover not measured.*unknown/);
 
-  // Unknown pill blocks one-click until confirmed.
+  // Unknown pill blocks one-click until confirmed, and writes coverOverride into FormData.
   expect(await page.evaluate(() => window.__strip.blocksOneClick())).toBe(true);
   await coverBtn.click();
   expect(await page.evaluate(() => window.__strip.blocksOneClick())).toBe(false);
   await expect(coverBtn).toHaveAttribute("aria-pressed", "true");
+  expect(await page.locator("form").evaluate(form => new FormData(form).get("coverOverride"))).toBe("none");
 
   // 1-row cap hides overflow non-total pills behind +N more; expanding reveals them.
   const moreBtn = page.locator("button.sc2-pill-more");
