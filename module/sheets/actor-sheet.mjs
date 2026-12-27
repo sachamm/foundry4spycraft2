@@ -3078,6 +3078,58 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // A step waiting on the Play tab shows on its tab label while another tab is open.
     context.playWaiting =
       context.waitingDefenses.length + context.waitingDamage.length + context.waitingCheckRequests.length;
+    // W4.2b: Consolidate active context banners so at most ONE primary context line occupies the Play budget above
+    // Weapons, collapsing additional waiting/context items into "N waiting" (most urgent first).
+    const contextQueue = [
+      ...context.waitingDefenses.map(item => ({
+        kind: "defense",
+        line: item.line,
+        action: "checkWaitingDefense",
+        messageId: item.messageId,
+        label: game.i18n.localize("SPYCRAFT.Play.CheckDefense")
+      })),
+      ...context.waitingDamage.map(item => ({
+        kind: "damage",
+        line: item.line,
+        action: "applyWaitingDamage",
+        messageId: item.messageId,
+        label: item.label
+      })),
+      ...context.waitingCheckRequests.map(item => ({
+        kind: "check",
+        line: item.line,
+        action: "answerCheckRequest",
+        messageId: item.messageId,
+        label: item.label,
+        tip: item.tip
+      })),
+      ...(context.conflictStrips ?? []).map(strip => ({
+        kind: "conflict",
+        ...strip
+      })),
+      ...(context.readiedLine ? [{ kind: "readied", line: context.readiedLine }] : []),
+      ...(context.missionGear?.briefing
+        ? [
+            {
+              kind: "mission",
+              name: context.missionGear.name,
+              caliberLabel: context.missionGear.caliberLabel,
+              briefingTip: context.missionGear.briefingTip,
+              briefingLabel: context.missionGear.briefingLabel
+            }
+          ]
+        : [])
+    ];
+    context.playContextPrimary = contextQueue[0] ?? null;
+    context.playContextExtras = contextQueue.slice(1);
+    context.playContextExtrasLabel =
+      context.playContextExtras.length === 1
+        ? loc`1 more waiting`
+        : context.playContextExtras.length
+          ? loc`${context.playContextExtras.length} waiting`
+          : "";
+    context.playMoreActionsLabel = loc`More actions`;
+    context.playSkillActionLabel = loc`Skill…`;
     // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
     context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
       .filter(row => Number.isFinite(row.cost) && row.score >= 8)
@@ -4479,10 +4531,16 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     );
     const special = npcIsSpecial(this.actor);
     const healthChip = special
-      ? loc`vitality ${sys.vitality?.value ?? 0}/${sys.vitality?.max ?? 0} · wounds ${sys.wounds?.value ?? 0}/${sys.wounds?.max ?? 0}`
-      : loc`damage track ${damage.stateLabel}`;
+      ? loc`Vitality ${sys.vitality?.value ?? 0}/${sys.vitality?.max ?? 0} · Wounds ${sys.wounds?.value ?? 0}/${sys.wounds?.max ?? 0}`
+      : damage.track.accumulated > 0 || damage.track.failures > 0
+        ? loc`Damage save ${signedNumber(damage.bonus)} · DC ${damage.nextDC} (${damage.stateLabel})`
+        : loc`Damage save ${signedNumber(damage.bonus)} · ${damage.stateLabel}`;
+    const showVulnerableNote =
+      !!sys.defenseConditions?.vulnerable &&
+      (Number(sys.defense?.dexterity ?? 0) > 0 || Number(sys.defense?.dodgeLost ?? 0) > 0);
     Object.assign(context, {
       actor: this.actor,
+      showVulnerableNote,
       // Prefix for element ids: a token's copy of an actor shares the actor's id, but not the sheet's.
       appId: this.id,
       system: sys,

@@ -56,6 +56,7 @@ export function installStrategyChoice(root, choices) {
     put("requirement", choice?.confirm ? loc`Confirm the requirement or consequence: ${choice.confirm}` : "");
     const button = root.querySelector('button[data-action="ok"]');
     if (!button) return;
+    button.textContent = choice?.available ? loc`Lock in ${choice.name}` : loc`Lock in this Strategy`;
     const reason = validateStrategyChoice(choices, { strategy: select.value, confirmOther: confirm.checked });
     button.disabled = !!reason;
     if (reason) {
@@ -75,6 +76,18 @@ export function installStrategyChoice(root, choices) {
 export const STRATEGY_QUERY = "spycraft2.conflictStrategy";
 /** How long the GC waits for the player's choice before choosing on the GC's own screen. */
 export const STRATEGY_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Client-local memory of this player's own submitted Strategy name so the Play strip shows their own choice
+ * without ever persisting or replicating it to other players. */
+const ownSubmittedStrategies = new Map();
+const ownStrategyKey = (id, side, round) => `${id ?? ""}:${side ?? ""}:${round ?? ""}`;
+export const ownSubmittedStrategy = (id, side, round) =>
+  ownSubmittedStrategies.get(ownStrategyKey(id, side, round)) ?? "";
+export function recordOwnSubmittedStrategy(id, side, round, strategyName) {
+  if (!id || !side || !strategyName) return;
+  ownSubmittedStrategies.set(ownStrategyKey(id, side, round), String(strategyName));
+  promptChanged();
+}
 
 /** Strategy prompts open on this client, so the Play strip says so and does not ask for another. */
 const promptsOpen = new Map();
@@ -138,6 +151,10 @@ export async function answerStrategyQuery(
     });
   try {
     const answer = await strategyPrompt(title, choices);
+    if (answer) {
+      const picked = choices.find(row => row.id === answer.strategy);
+      if (picked?.name) recordOwnSubmittedStrategy(conflictId, side, round, picked.name);
+    }
     // The GC's wait began before this prompt opened, so a choice made in its last seconds counts as late too: an
     // answer to a GC who has just stopped waiting would be dropped without a word. The asking GC, if still waiting,
     // gets no answer here and finds the choice saved (askPlayerForStrategy in gc/conflicts.mjs).
@@ -157,9 +174,10 @@ export async function answerStrategyQuery(
 }
 
 async function strategyPrompt(title, choices) {
+  const initial = firstChoice(choices);
   const input = await formDialog({
     title,
-    ok: loc`Lock in this Strategy`,
+    ok: initial ? loc`Lock in ${initial.name}` : loc`Lock in this Strategy`,
     fields: [
       raw(
         `<p>${loc`Only you and the GC see this choice. It cannot be changed once locked in.`}</p>${strategyChoiceContent(choices)}`

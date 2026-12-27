@@ -214,6 +214,12 @@ export async function gearReadinessContext(sheet, context, { catalog = loadGearC
     gearLoadoutLabel: loc`Mission gear picks`,
     gearBarLabel: loc`Mission gear actions`,
     pickPools: rows.map(row => poolRow(row, uid)),
+    activePickPools: rows.filter(row => row.available > 0 || row.spent > 0).map(row => poolRow(row, uid)),
+    emptyPickPools: rows.filter(row => row.available === 0 && row.spent === 0).map(row => poolRow(row, uid)),
+    emptyPickPoolsLabel: (() => {
+      const count = rows.filter(row => row.available === 0 && row.spent === 0).length;
+      return count === 1 ? loc`1 empty pool` : count ? loc`${count} empty pools` : "";
+    })(),
     pickPoolsLabel: loc`Mission gear picks by pool`,
     commonItemsLine: loc`Common Items ${system.commonItems?.used ?? 0}/${system.commonItems?.count ?? 0}`,
     reserveLine: loc`Reserve capacity ${system.reserveUsed ?? 0}/${system.reserveCapacity ?? 0}`,

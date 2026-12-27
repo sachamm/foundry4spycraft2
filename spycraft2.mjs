@@ -481,7 +481,7 @@ Hooks.once("init", () => {
   Object.assign(CONFIG.Item.dataModels, dataModels.item);
   CONFIG.Actor.trackableAttributes = {
     agent: { bar: ["vitality", "wounds", "actionDice"], value: [] },
-    npc: { bar: ["vitality", "wounds"], value: [] },
+    npc: { bar: ["vitality", "wounds"], value: ["damageSave", "damageAccumulated", "failedSaves"] },
     vehicle: { bar: [], value: ["failedSaves", "defense", "damageSave"] }
   };
 
