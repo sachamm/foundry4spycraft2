@@ -1145,10 +1145,11 @@ export function mobFoes(combat, group) {
 }
 
 /** Why the mob button cannot run now, or "" when it can. */
-export function mobAttackBlocked(combat, group) {
+export function mobAttackBlocked(combat, group, { ignorePending = false } = {}) {
   if (!combat?.started) return loc`Start the combat first.`;
   if (!group.members.some(member => member.id === combat.combatant?.id))
     return loc`Mob attack is for the group's own turn: wait until one of ${group.name} is acting.`;
+  if (!ignorePending && inspectPendingMobBatch(combat, { groupKey: group.key })) return "";
   if (!mobWeapons(group.members).length) return loc`${group.name} has no weapon on its sheet.`;
   if (!mobFoes(combat, group).length) return loc`There is nobody on another side in the fight to attack.`;
   return "";
@@ -1242,8 +1243,12 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
         continue;
       }
       if (!sameTurn()) {
-        pair.state = "omitted";
-        pair.reason = loc`Turn changed`;
+        for (const rest of batch.pairs) {
+          if (rest.state === "pending") {
+            rest.state = "omitted";
+            rest.reason = loc`Turn changed`;
+          }
+        }
         leftOut.push(loc`Turn changed: remaining members did not attack`);
         await saveBatch();
         break;
@@ -1358,6 +1363,13 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
       await saveBatch();
       await finishMobAction(attacker, message, { operationId: pair.operationId });
       pair.actionPaid = true;
+      if (!pair.ammoPaid) {
+        pair.state = "review-required";
+        pair.reason = loc`Ammunition spend could not be reconciled.`;
+        leftOut.push(loc`${combatantName(attacker)} (${pair.reason})`);
+        await saveBatch();
+        continue;
+      }
       pair.state = "action-paid";
       await saveBatch();
       await resolveQuickAttack(message);
@@ -1368,7 +1380,7 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
         (check.coverAwaiting && check.coverInterception?.state !== "complete")
       ) {
         waiting.push(message.id);
-      } else {
+      } else if (pair.ammoPaid) {
         pair.resolved = true;
         pair.state = "resolved";
         await saveBatch();
@@ -1426,29 +1438,28 @@ export async function mobAttackDialog(combat, key = null) {
   const sameTurn = () =>
     combat.started && JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]) === openedTurn;
   const groups = mobGroups(combat);
-  if (!groups.length) return refuse(loc`No group of two or more standard NPCs of one kind is in this fight.`);
   // A group that has since fallen below two members is not replaced by another one.
   const group = key ? groups.find(entry => entry.key === key) : groups[0];
-  if (!group) return refuse(loc`That group no longer has two standing members.`);
-  const blocked = mobAttackBlocked(combat, group);
-  if (blocked) return refuse(blocked);
-  // Members on a later Count act on their own turn, so only those on this Count attack now.
-  const attackers = mobAttackers(combat, group),
-    weapons = mobWeapons(attackers),
-    foes = mobFoes(combat, group);
-  // If an interrupted mob batch exists on this turn for this group, reconcile it first so already-rolled attacks are
-  // never repeated and another group on the same Count never adopts this batch.
-  const interrupted = inspectPendingMobBatch(combat, { groupKey: group.key });
+  // Check for an interrupted mob batch BEFORE enforcing new-attack prerequisites (e.g. living foes or two standing
+  // members) so pending payments or saved group advancement always remain recoverable.
+  const interrupted = inspectPendingMobBatch(combat, { groupKey: group?.key ?? key ?? "" });
   if (interrupted) {
     await combat.update({ "flags.spycraft2.mobAttack": structuredClone(interrupted.batch) });
-    const pendingCount = interrupted.pendingPairs.length;
+    const pendingCount = interrupted.unfinishedPairs.length;
     const reviewCount = interrupted.needsReviewPairs.length;
+    const titleName = group?.name ?? combat.combatant?.name ?? loc`Mob`;
+    const summaryParts = [
+      pendingCount ? loc`${pendingCount} unfinished` : "",
+      interrupted.completedMemberIds.length ? loc`${interrupted.completedMemberIds.length} already rolled` : "",
+      interrupted.advancePending && !pendingCount ? loc`group turn advancement pending` : "",
+      reviewCount ? loc`${reviewCount} needing GC review` : ""
+    ].filter(Boolean);
     const resumeChoice = await formDialog({
-      title: loc`${group.name}: unfinished mob attack`,
+      title: loc`${titleName}: unfinished mob attack`,
       ok: loc`Continue`,
       fields: [
-        raw(`<p>${loc`This turn has an unfinished mob attack (${pendingCount} left, ${interrupted.completedMemberIds.length} already rolled${reviewCount ? `, ${reviewCount} needing GC review` : ""}).`}</p>
-        <label><input type="radio" name="recovery" value="resume" checked /> ${loc`Resume remaining pairs without re-rolling completed attacks`}</label>
+        raw(`<p>${loc`This turn has an unfinished mob attack (${summaryParts.join(", ")}).`}</p>
+        <label><input type="radio" name="recovery" value="resume" checked /> ${loc`Resume remaining steps without re-rolling completed attacks`}</label>
         <label><input type="radio" name="recovery" value="fresh" /> ${loc`Discard saved progress and start a new mob attack`}</label>`)
       ]
     });
@@ -1459,14 +1470,23 @@ export async function mobAttackDialog(combat, key = null) {
       const batchAttackers = interrupted.batch.members
         .map(id => combat.combatants?.get?.(id) ?? combat.turns?.find?.(c => c.id === id))
         .filter(Boolean);
+      const fallbackAttackers = group ? mobAttackers(combat, group) : [];
       return executeMobBatchPairs({
         combat,
         batch: interrupted.batch,
-        attackers: batchAttackers.length ? batchAttackers : attackers,
+        attackers: batchAttackers.length ? batchAttackers : fallbackAttackers,
         sameTurn
       });
     }
   }
+  if (!groups.length) return refuse(loc`No group of two or more standard NPCs of one kind is in this fight.`);
+  if (!group) return refuse(loc`That group no longer has two standing members.`);
+  const blocked = mobAttackBlocked(combat, group, { ignorePending: true });
+  if (blocked) return refuse(blocked);
+  // Members on a later Count act on their own turn, so only those on this Count attack now.
+  const attackers = mobAttackers(combat, group),
+    weapons = mobWeapons(attackers),
+    foes = mobFoes(combat, group);
   // The group check counts every member's weapons; those acting on this Count may carry none of them.
   if (!weapons.length) return refuse(loc`None of ${group.name} acting on this Count has a weapon on its sheet.`);
   const down = combatant => ["dead", "dying", "unconscious"].some(state => combatant.actor.statuses?.has?.(state));

@@ -13,6 +13,7 @@ import {
   createMobBatchRecord,
   finishMobAction,
   inspectPendingMobBatch,
+  mobAttackBlocked,
   reconcileMobBatch,
   validateMobPair
 } from "../module/apps/gc/console-turn.mjs";
@@ -412,6 +413,49 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
       }),
       null
     );
+
+    // 3e. mobAttackBlocked stays unblocked for recovery when an interrupted batch exists even if no foes remain,
+    // while ignorePending enforces new-attack prerequisites.
+    const noFoesCombat = {
+      ...combatAdvancePending,
+      turns: [m1],
+      combatants: Object.assign([m1], { get: id => (id === "c1" ? m1 : null) })
+    };
+    const groupA = { key: "group-a", name: "Guards", members: [m1] };
+    assert.equal(mobAttackBlocked(noFoesCombat, groupA), "");
+    assert.notEqual(mobAttackBlocked(noFoesCombat, groupA, { ignorePending: true }), "");
+
+    // 3f. validateMobPair rejects an empty real tracked-ammo weapon (ammo: "12M2", shotsLoaded: 0).
+    const emptyTrackedWpn = {
+      id: "w-empty",
+      type: "weapon",
+      name: "Pistol",
+      parent: m1.actor,
+      update: async () => {},
+      system: { equipped: true, carried: true, ammo: "12M2", shotsLoaded: 0, shotsSpare: 12 }
+    };
+    const emptyTrackedMember = {
+      ...m1,
+      actor: {
+        ...m1.actor,
+        items: Object.assign([emptyTrackedWpn], { get: id => (id === "w-empty" ? emptyTrackedWpn : null) })
+      }
+    };
+    const emptyTrackedCombat = {
+      ...combat,
+      combatant: emptyTrackedMember,
+      turns: [emptyTrackedMember, target],
+      combatants: Object.assign([emptyTrackedMember, target], {
+        get: id => (id === "c1" ? emptyTrackedMember : id === "t1" ? target : null)
+      })
+    };
+    const emptyRes = validateMobPair(
+      emptyTrackedCombat,
+      batch,
+      { ...batch.pairs[0], weaponId: "w-empty" },
+      { allowOverBudget: true }
+    );
+    assert.equal(emptyRes.ok, false);
 
     // 4. finishMobAction persists the action-budget spend and mobActionReceipts in one atomic combatant.update call.
     const updates = [];
