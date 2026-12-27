@@ -163,11 +163,13 @@ export function wireCardTokenLink(element, ref) {
     event?.preventDefault?.();
     pan();
   });
-  element.addEventListener?.("keydown", event => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    pan();
-  });
+  if (!["BUTTON", "A"].includes(element.tagName)) {
+    element.addEventListener?.("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      pan();
+    });
+  }
   return true;
 }
 
@@ -194,7 +196,12 @@ function wireSpeakerAndTargetLinks(message, html, check) {
   const targetRef = {
     tokenUuid:
       check.attackContext?.target?.tokenUuid || check.targetTokenUuid || check.attackResolution?.targetTokenUuid || "",
-    actorUuid: check.attackResolution?.targetUuid || check.declaredTargetUuid || ""
+    actorUuid:
+      check.attackResolution?.targetUuid ||
+      check.declaredTargetUuid ||
+      check.attackContext?.targetActorUuid ||
+      check.sourceAttack?.targetUuid ||
+      ""
   };
   if (!targetRef.tokenUuid && !targetRef.actorUuid) return;
   const targetToken = resolveVisibleCardToken(targetRef);
