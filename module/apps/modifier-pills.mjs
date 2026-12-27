@@ -172,49 +172,50 @@ export function combineEnvironmentModifiers({
           : [])
     ]);
     const sourceKind = regionGrade >= wallGrade && regionGrade > 0 ? "region" : wallGrade > 0 ? "map" : "unknown";
+    const mk = extra => ({
+      id: "cover",
+      kind: "cover",
+      field: "coverOverride",
+      active: true,
+      affectsTotal: true,
+      sources,
+      ...extra
+    });
     if (staysUnknown) {
       const minKnownId = maxKnownGrade > 0 ? (COVER_ID_BY_GRADE[maxKnownGrade] ?? "none") : "none";
-      pills.push({
-        id: "cover",
-        kind: "cover",
-        field: "coverOverride",
-        fieldValue: minKnownId,
-        inactiveValue: minKnownId,
-        label: loc`? Cover not measured`,
-        effect:
-          maxKnownGrade > 0
-            ? loc`at least ${COVER_LABEL_BY_GRADE[maxKnownGrade]}; confirm`
-            : loc`confirm before quick roll`,
-        source: "unknown",
-        sourceLabel: sources.length ? sources.join(" & ") : loc`Map`,
-        sources,
-        value: "unknown",
-        grade: maxKnownGrade > 0 ? maxKnownGrade : null,
-        active: true,
-        unknown: true,
-        blocksOneClick: true,
-        affectsTotal: true
-      });
+      pills.push(
+        mk({
+          fieldValue: minKnownId,
+          inactiveValue: minKnownId,
+          label: loc`? Cover not measured`,
+          effect:
+            maxKnownGrade > 0
+              ? loc`at least ${COVER_LABEL_BY_GRADE[maxKnownGrade]}; confirm`
+              : loc`confirm before quick roll`,
+          source: "unknown",
+          sourceLabel: sources.join(" & ") || loc`Map`,
+          value: "unknown",
+          grade: maxKnownGrade > 0 ? maxKnownGrade : null,
+          unknown: true,
+          blocksOneClick: true
+        })
+      );
     } else if (maxKnownGrade > 0) {
       const id = COVER_ID_BY_GRADE[maxKnownGrade] ?? "none";
-      pills.push({
-        id: "cover",
-        kind: "cover",
-        field: "coverOverride",
-        fieldValue: id,
-        inactiveValue: "none",
-        label: COVER_LABEL_BY_GRADE[maxKnownGrade],
-        effect: COVER_EFFECT_BY_GRADE[maxKnownGrade],
-        source: sourceKind,
-        sourceLabel: sources.length ? sources.join(" & ") : sourceKind === "region" ? loc`Region` : loc`Map`,
-        sources,
-        value: id,
-        grade: maxKnownGrade,
-        active: true,
-        unknown: false,
-        blocksOneClick: false,
-        affectsTotal: true
-      });
+      pills.push(
+        mk({
+          fieldValue: id,
+          inactiveValue: "none",
+          label: COVER_LABEL_BY_GRADE[maxKnownGrade],
+          effect: COVER_EFFECT_BY_GRADE[maxKnownGrade],
+          source: sourceKind,
+          sourceLabel: sources.join(" & ") || (sourceKind === "region" ? loc`Region` : loc`Map`),
+          value: id,
+          grade: maxKnownGrade,
+          unknown: false,
+          blocksOneClick: false
+        })
+      );
     }
   }
 

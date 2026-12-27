@@ -254,8 +254,6 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
   assert.equal(aim.weaponUuid, "Actor.a1.Item.w1");
   assert.equal(aim.combatUuid, "Combat.c1");
   assert.equal(aim.targetTokenUuid, "Scene.s1.Token.tgt");
-
-  // Aim stays valid at <= 5 ft displacement (100 px), ends at > 5 ft (200 px = 10 ft).
   assert.equal(
     revalidateAimState(aim, { combat, targetPos: { x: 300, y: 100, elevation: 0 }, distanceFn: euclidFeet }).valid,
     true
@@ -265,7 +263,6 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
     true
   );
 
-  // Brace: attacker movement ends Brace; declared 90° cone (±45°) allows inside, rejects outside without ending Brace.
   const brace = createBraceState({
     origin: { x: 100, y: 100, elevation: 0 },
     weaponUuid: "Actor.a1.Item.w1",
@@ -273,7 +270,7 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
     combatId: combat.id,
     round: 2,
     attackerTokenUuid: "Scene.s1.Token.atk",
-    orientation: 0, // facing +X (east)
+    orientation: 0,
     surface: true,
     actionReceipt: { combatantUuid: "Combat.c1.Combatant.1", firstPip: 1, cost: 1, round: 2, receiptId: "r2" }
   });
@@ -288,12 +285,7 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
   assert.equal(outsideCone.valid, false);
   assert.equal(outsideCone.ended, false);
   assert.equal(outsideCone.reason, "outside-cone");
-
-  const movedAttacker = revalidateBraceState(brace, {
-    combat,
-    attackerPos: { x: 200, y: 100, elevation: 0 },
-    distanceFn: euclidFeet
-  });
+  const movedAttacker = revalidateBraceState(brace, { combat, attackerPos: { x: 150, y: 100, elevation: 0 } });
   assert.equal(movedAttacker.valid, false);
   assert.equal(movedAttacker.ended, true);
 
