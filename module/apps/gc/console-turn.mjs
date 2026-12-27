@@ -1117,14 +1117,20 @@ export async function finishMobAction(combatant, message, { operationId = "" } =
     Array.isArray(savedReceipts.ops) &&
     savedReceipts.ops.includes(operationId);
   if (!alreadyRecorded) {
-    if (combatant.id === combat.combatant?.id)
-      await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
-    else await spendTurnAction(combatant, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
-    if (operationId && typeof combatant.update === "function") {
+    let extraUpdate = null;
+    if (operationId) {
       const ops = savedReceipts?.key === turnKey && Array.isArray(savedReceipts.ops) ? [...savedReceipts.ops] : [];
       if (!ops.includes(operationId)) ops.push(operationId);
-      await combatant.update({ "flags.spycraft2.mobActionReceipts": { key: turnKey, ops } });
+      extraUpdate = { "flags.spycraft2.mobActionReceipts": { key: turnKey, ops } };
     }
+    if (combatant.id === combat.combatant?.id)
+      await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack`, extraUpdate });
+    else
+      await spendTurnAction(combatant, attackActionCost(message), {
+        quiet: true,
+        label: loc`Mob attack`,
+        extraUpdate
+      });
   }
   if (!actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
   if (

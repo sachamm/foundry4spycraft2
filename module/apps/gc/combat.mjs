@@ -737,17 +737,21 @@ export const halfActionsLeft = combatant =>
   HALF_ACTIONS_PER_TURN + extraHalfActions(combatant) - actionsOf(combatant).used;
 
 /** Spend a half or full action from a combatant's turn, or give the turn's actions back with kind "reset". */
-export async function spendTurnAction(combatant, kind, { quiet = false, label = loc`the GC Console` } = {}) {
+export async function spendTurnAction(
+  combatant,
+  kind,
+  { quiet = false, label = loc`the GC Console`, extraUpdate = null } = {}
+) {
   if (!combatant) return null;
   if (triggeredReadied(combatant)) {
     if (kind !== "half")
       return refuse(loc`A triggered readied action supplies one half action; finish or spend that action first.`);
-    await combatant.update({ "flags.spycraft2.readiedTriggered.used": true });
+    await combatant.update({ "flags.spycraft2.readiedTriggered.used": true, ...(extraUpdate ?? {}) });
     return { ok: true, readied: true };
   }
   const state = actionsOf(combatant);
   if (kind === "reset") {
-    const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state) });
+    const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state), ...(extraUpdate ?? {}) });
     const actor = combatant.actor;
     const before = actor?.getFlag?.("spycraft2", "aim");
     const after = aimAfterActionRefund(before, {
@@ -767,11 +771,13 @@ export async function spendTurnAction(combatant, kind, { quiet = false, label = 
       );
     if (result.left > 0)
       await combatant.update({
-        "flags.spycraft2.actions": setActionsUsed(state, state.used + result.left, label)
+        "flags.spycraft2.actions": setActionsUsed(state, state.used + result.left, label),
+        ...(extraUpdate ?? {})
       });
+    else if (extraUpdate) await combatant.update(extraUpdate);
     return null;
   }
-  await combatant.update({ "flags.spycraft2.actions": result.state });
+  await combatant.update({ "flags.spycraft2.actions": result.state, ...(extraUpdate ?? {}) });
   return result;
 }
 
@@ -806,13 +812,13 @@ export function warnBeforeOverspend(actor, need = 1) {
  * @param {"half"|"full"} kind
  * @returns {Promise<object|null>} the spend, or null when nothing was marked
  */
-export async function markActionSpent(actor, kind, { label = "", warned = false } = {}) {
+export async function markActionSpent(actor, kind, { label = "", warned = false, extraUpdate = null } = {}) {
   const combat = actor?.participatingCombat;
   const ready = combat?.started
     ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
     : null;
   if (ready?.isOwner) {
-    await ready.update({ "flags.spycraft2.readiedTriggered.used": true });
+    await ready.update({ "flags.spycraft2.readiedTriggered.used": true, ...(extraUpdate ?? {}) });
     return { ok: true, readied: true };
   }
   const combatant = combat?.started ? combat.combatant : null;
@@ -830,11 +836,13 @@ export async function markActionSpent(actor, kind, { label = "", warned = false 
     // The turn is recorded as used up, so anything further this turn warns as well.
     if (result.left > 0)
       await combatant.update({
-        "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), actionsOf(combatant).used + result.left, label)
+        "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), actionsOf(combatant).used + result.left, label),
+        ...(extraUpdate ?? {})
       });
+    else if (extraUpdate) await combatant.update(extraUpdate);
     return null;
   }
-  await combatant.update({ "flags.spycraft2.actions": result.state });
+  await combatant.update({ "flags.spycraft2.actions": result.state, ...(extraUpdate ?? {}) });
   return result;
 }
 

@@ -11,6 +11,7 @@ import {
 import { gcBoostable } from "../module/apps/gc/npc-card-dice.mjs";
 import {
   createMobBatchRecord,
+  finishMobAction,
   inspectPendingMobBatch,
   reconcileMobBatch,
   validateMobPair
@@ -322,6 +323,52 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
     assert.equal(recPaid.batch.pairs[0].ammoPaid, true);
     assert.equal(recPaid.batch.pairs[0].state, "action-paid");
     assert.equal(recPaid.unfinishedPairs.length, 1);
+
+    // 4. finishMobAction persists the action-budget spend and mobActionReceipts in one atomic combatant.update call.
+    const updates = [];
+    const atomicActor = {
+      id: "a-atomic",
+      uuid: "Actor.a-atomic",
+      name: "Guard Atomic",
+      statuses: new Set(),
+      hasPlayerOwner: false
+    };
+    const atomicCombatant = {
+      id: "c-atomic",
+      isOwner: true,
+      actor: atomicActor,
+      flags: { spycraft2: {} },
+      async update(data) {
+        updates.push(data);
+        for (const [path, val] of Object.entries(data)) {
+          const parts = path.split(".");
+          let cur = atomicCombatant;
+          for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]] ??= {};
+          cur[parts.at(-1)] = val;
+        }
+      }
+    };
+    const atomicCombat = {
+      id: "cmb-atomic",
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant: atomicCombatant,
+      combatants: [atomicCombatant]
+    };
+    atomicCombatant.parent = atomicCombat;
+    atomicActor.participatingCombat = atomicCombat;
+    await finishMobAction(
+      atomicCombatant,
+      { flags: { spycraft2: { attackAction: "standard" } } },
+      { operationId: "batch-atomic:0:c-atomic" }
+    );
+    assert.equal(updates.length, 1, "action spend and operation receipt must commit in one atomic update");
+    assert.equal(updates[0]["flags.spycraft2.actions"].used, 1);
+    assert.deepEqual(updates[0]["flags.spycraft2.mobActionReceipts"], {
+      key: "1:0",
+      ops: ["batch-atomic:0:c-atomic"]
+    });
   } finally {
     globalThis.game = prevGame;
     globalThis.ui = prevUi;
