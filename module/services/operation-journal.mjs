@@ -311,27 +311,48 @@ function trimJournalData(data) {
       eventIndex: data?.eventIndex ?? {}
     };
   }
-  const kept = new Set();
-  const addWithAncestors = startId => {
+  // Build undirected adjacency so dependency-connected groups (ancestors AND descendants)
+  // are always retained or evicted together — never leaving a retained parent missing its child.
+  const neighbors = new Map();
+  const link = (a, b) => {
+    if (!a || !b || a === b || !entries[a] || !entries[b]) return;
+    if (!neighbors.has(a)) neighbors.set(a, new Set());
+    if (!neighbors.has(b)) neighbors.set(b, new Set());
+    neighbors.get(a).add(b);
+    neighbors.get(b).add(a);
+  };
+  for (const entry of Object.values(entries)) {
+    const id = entry?.operationId;
+    if (!id) continue;
+    for (const dep of [entry.parentId, ...(entry.dependencies ?? [])]) link(id, dep);
+  }
+
+  const componentOf = startId => {
+    const comp = [];
+    const seen = new Set();
     const queue = [startId];
     while (queue.length) {
       const id = queue.shift();
-      if (!id || kept.has(id) || !entries[id]) continue;
-      kept.add(id);
-      const entry = entries[id];
-      for (const dep of [entry.parentId, ...(entry.dependencies ?? [])]) {
-        if (dep && entries[dep] && !kept.has(dep)) queue.push(dep);
+      if (!id || seen.has(id) || !entries[id]) continue;
+      seen.add(id);
+      comp.push(id);
+      for (const next of neighbors.get(id) ?? []) {
+        if (!seen.has(next)) queue.push(next);
       }
     }
+    return comp;
   };
 
-  // 1. Always keep every unfinished entry and its full ancestor chain.
+  const kept = new Set();
+  // 1. Always keep every unfinished entry and its entire dependency-connected group.
   for (const entry of Object.values(entries)) {
-    if (!TERMINAL_STATES.has(entry?.state)) addWithAncestors(entry.operationId);
+    if (!TERMINAL_STATES.has(entry?.state)) {
+      for (const id of componentOf(entry.operationId)) kept.add(id);
+    }
   }
 
-  // 2. Keep newest terminal entries by journal-monotonic order (immune to client clock skew),
-  // preserving full ancestor chains up to MAX_JOURNAL_ENTRIES.
+  // 2. Keep newest terminal groups by journal-monotonic order (immune to client clock skew),
+  // retaining or evicting each connected dependency group atomically up to MAX_JOURNAL_ENTRIES.
   const newestTerminal = keys
     .filter(id => !kept.has(id))
     .sort(
@@ -341,8 +362,11 @@ function trimJournalData(data) {
         (entries[b]?.updatedAt ?? 0) - (entries[a]?.updatedAt ?? 0)
     );
   for (const id of newestTerminal) {
+    if (kept.has(id)) continue;
     if (kept.size >= MAX_JOURNAL_ENTRIES) break;
-    addWithAncestors(id);
+    const comp = componentOf(id).filter(cid => !kept.has(cid));
+    if (kept.size > 0 && kept.size + comp.length > MAX_JOURNAL_ENTRIES) continue;
+    for (const cid of comp) kept.add(cid);
   }
 
   const keptEntries = {};
@@ -430,6 +454,7 @@ export class OperationJournal {
     nextState,
     {
       expectedRevision,
+      expectedClaimToken = undefined,
       patch = {},
       writer = null,
       reason = undefined,
@@ -450,6 +475,13 @@ export class OperationJournal {
         return {
           status: "stale",
           reason: loc`This operation changed before your step ran (expected revision ${expectedRevision}, found ${current.revision}).`,
+          entry: current
+        };
+      }
+      if (expectedClaimToken !== undefined && current.claimToken !== expectedClaimToken) {
+        return {
+          status: "conflict",
+          reason: loc`Another user is already running this operation.`,
           entry: current
         };
       }
@@ -477,6 +509,16 @@ export class OperationJournal {
       data.entries[id] = updated;
       if (updated.eventId) data.eventIndex[updated.eventId] = id;
       await this._store.write(data);
+      if (expectedClaimToken !== undefined) {
+        const verified = (await this._store.read()).entries[id];
+        if (!verified || verified.claimToken !== expectedClaimToken || verified.revision !== updated.revision) {
+          return {
+            status: "conflict",
+            reason: loc`Another user is already running this operation.`,
+            entry: verified ?? updated
+          };
+        }
+      }
       return { status: "ok", entry: updated };
     });
   }
@@ -636,11 +678,13 @@ export class OperationJournal {
 
       const now = this._clock();
       const journalOrder = nextJournalOrder(data);
+      const claimToken = makeId("claim");
       const claimed = existing
         ? {
             ...existing,
             revision: existing.revision + 1,
             eventId: evtId,
+            claimToken,
             writer: actingWriter,
             state: OPERATION_STATES.CLAIMED,
             journalOrder,
@@ -650,6 +694,7 @@ export class OperationJournal {
             operationId: opId,
             revision: 1,
             eventId: evtId,
+            claimToken,
             parentId: parentId ?? null,
             kind: String(kind),
             writer: actingWriter,
@@ -670,8 +715,18 @@ export class OperationJournal {
       data.entries[opId] = claimed;
       data.eventIndex[evtId] = opId;
       await this._store.write(data);
+      // Verify the persisted claim token after write so concurrent clients/tabs of the same
+      // lead GC sharing one world setting cannot both claim and execute the same operation.
+      const verified = (await this._store.read()).entries[opId];
+      if (!verified || verified.claimToken !== claimToken || verified.revision !== claimed.revision) {
+        return {
+          status: "conflict",
+          reason: loc`Another user is already running this operation.`,
+          entry: verified ?? claimed
+        };
+      }
       this._coord.inFlightOps.add(opId);
-      return { status: "claimed", entry: claimed };
+      return { status: "claimed", entry: claimed, claimToken };
     });
 
     if (claim.status !== "claimed") return claim;
@@ -704,6 +759,7 @@ export class OperationJournal {
       const before = typeof captureBefore === "function" ? clone(await captureBefore()) : claim.entry.before;
       const applyingRes = await this.transition(opId, OPERATION_STATES.APPLYING, {
         expectedRevision: claim.entry.revision,
+        expectedClaimToken: claim.claimToken,
         patch: { before },
         writer: actingWriter,
         requireLeadGC: false
@@ -772,6 +828,7 @@ export class OperationJournal {
         const nextState = error instanceof Refusal ? OPERATION_STATES.DECLINED : OPERATION_STATES.INTERRUPTED;
         const released = await this.transition(opId, nextState, {
           expectedRevision: claim.entry.revision,
+          expectedClaimToken: claim.claimToken,
           reason: String(error?.message ?? error),
           writer: actingWriter,
           requireLeadGC: false

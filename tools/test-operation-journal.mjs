@@ -1111,3 +1111,89 @@ test("undoOrderFor traverses declined intermediates to discover and restore live
   assert.equal(cascaded.status, "undone");
   assert.deepEqual(restored, ["r-leaf", "r-root"]);
 });
+
+test("two separate client-local settings facades for the same lead GC do not both execute the same operation", async () => {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const makeClientWorld = () => ({
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        await Promise.resolve();
+        shared = structuredClone(value);
+      }
+    }
+  });
+
+  const tabA = makeClientWorld();
+  const tabB = makeClientWorld();
+  const jA = new OperationJournal({ store: createWorldJournalStore(tabA), world: () => tabA, requireLeadGC: true });
+  const jB = new OperationJournal({ store: createWorldJournalStore(tabB), world: () => tabB, requireLeadGC: true });
+
+  let runs = 0;
+  const [rA, rB] = await Promise.all([
+    jA.execute({
+      operationId: "op-two-tabs",
+      eventId: "evt-two-tabs",
+      work: async () => {
+        runs += 1;
+        return { from: "A" };
+      }
+    }),
+    jB.execute({
+      operationId: "op-two-tabs",
+      eventId: "evt-two-tabs",
+      work: async () => {
+        runs += 1;
+        return { from: "B" };
+      }
+    })
+  ]);
+
+  assert.equal(runs, 1, "only one client tab may execute the operation");
+  const statuses = [rA.status, rB.status].sort();
+  assert.deepEqual(statuses, [OPERATION_STATES.COMPLETE, "conflict"]);
+});
+
+test("trimJournalData keeps or evicts dependency-connected parent/child groups together", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+
+  // Parent runs a nested child so child completes before parent (older journalOrder).
+  await journal.execute({
+    operationId: "grp-parent",
+    eventId: "evt-grp-parent",
+    work: async () => {
+      await journal.execute({
+        operationId: "grp-child",
+        eventId: "evt-grp-child",
+        parentId: "grp-parent",
+        work: async () => ({ child: true })
+      });
+      return { parent: true };
+    }
+  });
+
+  // Run 299 unrelated operations (so total = 301 > MAX_JOURNAL_ENTRIES = 300).
+  for (let i = 0; i < 299; i++) {
+    await journal.execute({
+      operationId: `unrel-${i}`,
+      eventId: `evt-unrel-${i}`,
+      work: async () => ({ ok: true })
+    });
+  }
+
+  const after = await journal.readAll();
+  const hasParent = Boolean(after.entries["grp-parent"]);
+  const hasChild = Boolean(after.entries["grp-child"]);
+  assert.equal(hasParent, hasChild, "parent and child must never be split by trimming");
+  if (hasParent) {
+    const order = await journal.undoOrderFor("grp-parent");
+    assert.deepEqual(
+      order.map(e => e.operationId),
+      ["grp-child", "grp-parent"]
+    );
+  }
+});
