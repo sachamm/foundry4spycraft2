@@ -943,6 +943,37 @@ export function validateMobPair(combat, batch, pair, { currentSceneId = null, al
 }
 
 /**
+ * Follow an explicit `superseded` chain among matching mob cards. Returns the sole live replacement card if every
+ * other matching card supersedes into that chain; returns `{ ambiguous: true }` for genuine duplicate writes.
+ */
+function resolveMobOperationCard(matching) {
+  if (matching.length === 0) return { card: null, ambiguous: false };
+  if (matching.length === 1) return { card: matching[0], ambiguous: false };
+  const byKey = new Map();
+  for (const m of matching) {
+    if (m.id) byKey.set(m.id, m);
+    if (m.uuid) byKey.set(m.uuid, m);
+  }
+  const live = matching.filter(m => !m?.flags?.spycraft2?.superseded);
+  if (live.length !== 1) return { card: null, ambiguous: true };
+  const terminal = live[0];
+  for (const m of matching) {
+    if (m === terminal) continue;
+    const seen = new Set([m]);
+    let cur = m;
+    while (cur !== terminal) {
+      const nextKey = cur?.flags?.spycraft2?.superseded;
+      if (typeof nextKey !== "string" || !nextKey) return { card: null, ambiguous: true };
+      const next = byKey.get(nextKey);
+      if (!next || seen.has(next)) return { card: null, ambiguous: true };
+      seen.add(next);
+      cur = next;
+    }
+  }
+  return { card: terminal, ambiguous: false };
+}
+
+/**
  * Reconcile a persisted mob batch against existing chat cards and combatant receipts after a reload or interruption.
  * Retries only proven pending pairs, flags ambiguous duplicate writes as `review-required`, and never repeats dice.
  */
@@ -954,10 +985,11 @@ export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) 
   const nextPairs = batch.pairs.map(pair => {
     if (pair.state === "review-required") return { ...pair };
     const matching = msgList.filter(m => m?.flags?.spycraft2?.mobOperationId === pair.operationId);
-    if (matching.length > 1) {
+    const resolvedCard = resolveMobOperationCard(matching);
+    if (resolvedCard.ambiguous) {
       return { ...pair, state: "review-required", reason: loc`More than one attack was logged for this pair.` };
     }
-    const card = matching[0] ?? (pair.cardId ? (msgList.find(m => m?.id === pair.cardId) ?? null) : null);
+    const card = resolvedCard.card ?? (pair.cardId ? (msgList.find(m => m?.id === pair.cardId) ?? null) : null);
     if (!card) {
       if (pair.state === "omitted") return { ...pair };
       if (pair.state === "rolled" || pair.state === "action-paid" || pair.state === "resolved") {
@@ -1348,7 +1380,10 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
     canvas?.tokens?.releaseAll?.();
     for (const id of selected) canvas?.tokens?.get?.(id)?.control?.({ releaseOthers: false });
   }
-  const completedTotal = batch.pairs.filter(pair => ["action-paid", "resolved"].includes(pair.state)).length;
+  const survivingIds = new Set(attackers.map(c => c.id));
+  const completedTotal = batch.pairs.filter(
+    pair => survivingIds.has(pair.attackerCombatantId) && ["action-paid", "resolved"].includes(pair.state)
+  ).length;
   // One line says who attacked whom and who did not, whether or not every roll went through.
   if (attacked.length || leftOut.length)
     ui.notifications.info(

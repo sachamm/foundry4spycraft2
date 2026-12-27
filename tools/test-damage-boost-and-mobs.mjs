@@ -352,6 +352,43 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
     const recPreserved = reconcileMobBatch(recMissingWpn.batch, { messages: [unresolvedCard], combat });
     assert.equal(recPreserved.batch.pairs[0].state, "review-required");
 
+    // 3c. A rerolled mob card whose original is marked superseded reconciles cleanly to the live replacement,
+    // while genuine duplicate (unsuperseded) cards still flag review-required.
+    const supersededOrig = {
+      id: "msg-orig",
+      uuid: "ChatMessage.msg-orig",
+      flags: {
+        spycraft2: {
+          mobOperationId: opId,
+          shotsFired: 1,
+          superseded: "ChatMessage.msg-repl",
+          resolved: true
+        }
+      }
+    };
+    const replacementCard = {
+      id: "msg-repl",
+      uuid: "ChatMessage.msg-repl",
+      flags: {
+        spycraft2: {
+          mobOperationId: opId,
+          shotsFired: 1,
+          attackResolution: { hit: true }
+        }
+      }
+    };
+    const recReroll = reconcileMobBatch(batch, { messages: [supersededOrig, replacementCard], combat });
+    assert.equal(recReroll.batch.pairs[0].cardId, "msg-repl");
+    assert.equal(recReroll.batch.pairs[0].state, "resolved");
+
+    const duplicateCard = {
+      id: "msg-dup",
+      uuid: "ChatMessage.msg-dup",
+      flags: { spycraft2: { mobOperationId: opId, shotsFired: 1 } }
+    };
+    const recDup = reconcileMobBatch(batch, { messages: [replacementCard, duplicateCard], combat });
+    assert.equal(recDup.batch.pairs[0].state, "review-required");
+
     // 4. finishMobAction persists the action-budget spend and mobActionReceipts in one atomic combatant.update call.
     const updates = [];
     const atomicActor = {
