@@ -202,7 +202,7 @@ export function createWorldJournalStore(world = globalThis.game) {
     coordinatorKey: world?.settings ?? world ?? null,
     async read() {
       if (!hasSettings()) return clone(memory);
-      const worldData = readWorld();
+      const worldData = readWorld() ?? (world?.user?.isGM ? null : { version: 1, seq: 0, entries: {}, eventIndex: {} });
       if (!worldData) return clone(memory);
       lastWorldEntries = clone(worldData.entries);
       if (world?.user?.isGM) return worldData;
@@ -244,9 +244,17 @@ export function createWorldJournalStore(world = globalThis.game) {
         memory = clone(trimmed);
         return clone(trimmed);
       }
-      // Non-GM write: record ONLY entries that differ from the last replicated world snapshot.
+      // Non-GM write: record ONLY entries that differ from the last replicated world snapshot,
+      // and prune evicted entries so the local overlay stays bounded.
       memory.seq = Math.max(Number(memory.seq) || 0, Number(trimmed.seq) || 0);
-      for (const [id, entry] of Object.entries(trimmed.entries ?? {})) {
+      const keptEntries = trimmed.entries ?? {};
+      for (const id of [...localEntries.keys()]) {
+        if (!Object.hasOwn(keptEntries, id)) localEntries.delete(id);
+      }
+      for (const [evId, opId] of [...localEvents.entries()]) {
+        if (!Object.hasOwn(keptEntries, opId)) localEvents.delete(evId);
+      }
+      for (const [id, entry] of Object.entries(keptEntries)) {
         if (!stableEqual(entry, lastWorldEntries[id])) {
           localEntries.set(id, clone(entry));
           if (entry.eventId) localEvents.set(entry.eventId, id);
@@ -488,7 +496,24 @@ export class OperationJournal {
         if (existingByEvent.state === OPERATION_STATES.COMPLETE) {
           return { status: "deduplicated", entry: existingByEvent, result: existingByEvent.result };
         }
-        if (existingByEvent.state === OPERATION_STATES.NEEDS_REVIEW || hasCompletedReceipt(existingByEvent)) {
+        const inFlightEvent =
+          this._coord.inFlightOps.has(existingByEvent.operationId) ||
+          existingByEvent.state === OPERATION_STATES.CLAIMED ||
+          existingByEvent.state === OPERATION_STATES.APPLYING ||
+          existingByEvent.state === OPERATION_STATES.UNDOING;
+        if (inFlightEvent) {
+          return {
+            status: "conflict",
+            reason: loc`This event is already in progress or awaiting review.`,
+            entry: existingByEvent
+          };
+        }
+        if (
+          existingByEvent.state === OPERATION_STATES.NEEDS_REVIEW ||
+          ((existingByEvent.state === OPERATION_STATES.INTERRUPTED ||
+            existingByEvent.state === OPERATION_STATES.DECLINED) &&
+            hasCompletedReceipt(existingByEvent))
+        ) {
           return {
             status: "needsReview",
             reason: loc`This operation already completed earlier steps or awaits review. Reconcile it before retrying.`,
@@ -498,7 +523,6 @@ export class OperationJournal {
         const retryable =
           (existingByEvent.state === OPERATION_STATES.DECLINED ||
             existingByEvent.state === OPERATION_STATES.INTERRUPTED) &&
-          !this._coord.inFlightOps.has(existingByEvent.operationId) &&
           existingByEvent.operationId === opId;
         if (!retryable) {
           return {
@@ -533,8 +557,12 @@ export class OperationJournal {
             entry: existing
           };
         }
-        // Protect partially completed or review-flagged operations regardless of eventId or failure type.
-        if (existing.state === OPERATION_STATES.NEEDS_REVIEW || hasCompletedReceipt(existing)) {
+        // Protect partially completed failed operations or review-flagged entries regardless of eventId.
+        if (
+          existing.state === OPERATION_STATES.NEEDS_REVIEW ||
+          ((existing.state === OPERATION_STATES.INTERRUPTED || existing.state === OPERATION_STATES.DECLINED) &&
+            hasCompletedReceipt(existing))
+        ) {
           return {
             status: "needsReview",
             reason: loc`This operation already completed earlier steps or awaits review. Reconcile it before retrying.`,

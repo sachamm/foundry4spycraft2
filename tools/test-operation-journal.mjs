@@ -617,6 +617,10 @@ test("live Undo reserves its operation against concurrent reconcileInterrupted",
 
   let restoreCalls = 0;
   let releaseRestore;
+  let markStarted;
+  const restoreStarted = new Promise(resolve => {
+    markStarted = resolve;
+  });
   const hold = new Promise(resolve => {
     releaseRestore = resolve;
   });
@@ -624,9 +628,14 @@ test("live Undo reserves its operation against concurrent reconcileInterrupted",
   const undoPromise = journal.undo("op-live-undo", {
     applyRestore: async () => {
       restoreCalls += 1;
+      markStarted();
       await hold;
     }
   });
+
+  // Wait until applyRestore has actually been entered (state is UNDOING + reserved in inFlightOps).
+  await restoreStarted;
+  assert.equal((await journal.get("op-live-undo")).state, OPERATION_STATES.UNDOING);
 
   // Concurrent reconciler MUST skip the actively restoring operation.
   const recOutcomes = await journal.reconcileInterrupted({
