@@ -385,11 +385,11 @@ export function tokenReachFeet(actor, { explicitReachFeet = null, duelingReach =
   for (const item of actor?.items ?? []) {
     if (item?.type !== "weapon") continue;
     if (item.system?.equipped !== true || item.system?.carried === false) continue;
-    const match = String(item.system?.qualities ?? "").match(/\bRCH\s*\(\s*(\d+)\s*\)/i);
+    // Canonical RCH format (p.314): "RCH (1)" / "RCH 1" / "RCH (+1)" adds 5 ft. per listed Reach step.
+    const match = String(item.system?.qualities ?? "").match(/\bRCH\s*(?:\(\s*\+?(\d+)\s*\)|\+?(\d+)\b)/i);
     if (match) {
-      const extra = Number(match[1]) || 0;
-      // RCH(n) lists extra squares (5 ft. each) or total feet when >= 5.
-      const bonusFeet = extra >= 5 ? extra - 5 : extra * 5;
+      const steps = Number(match[1] ?? match[2]) || 0;
+      const bonusFeet = steps * 5;
       if (bonusFeet > weaponBonus) weaponBonus = bonusFeet;
     }
   }
@@ -445,7 +445,14 @@ export function flankingEligibilityPlan({
     immunityReason: ""
   };
   if (!attacker?.box || !target?.box) return empty;
-  if (isInactiveForEngagement(attacker) || isGrapplingParticipant(attacker)) return empty;
+  if (attacker.hidden === true || attacker.defeated === true || attacker.isDefeated === true) return empty;
+  // An active attacker may flank even if hidden/invisible in fiction; non-acting conditions and grappling bar flanking.
+  const attackerStatuses = attacker.statuses ?? attacker.actor?.statuses;
+  for (const cond of NON_ENGAGING_CONDITIONS) {
+    if (cond === "hidden" || cond === "invisible") continue;
+    if (hasCondition(attackerStatuses, cond)) return empty;
+  }
+  if (isGrapplingParticipant(attacker)) return empty;
   if (typeof wallBlocked === "function" && wallBlocked(attacker, target)) return empty;
 
   const isAdjacentToTarget = adjacent(attacker.box, target.box);
@@ -462,9 +469,11 @@ export function flankingEligibilityPlan({
   for (const partner of partners) {
     if (!partner?.box) continue;
     if (partner.id && (partner.id === attacker.id || partner.id === target.id)) continue;
+    // Foundry document-hidden tokens are staged/unrevealed and never participate in flanking for any viewer.
+    if (partner.hidden === true) continue;
     if (partner.disposition !== attacker.disposition) continue;
     if (partner.defeated === true || partner.isDefeated === true) continue;
-    // Check inactive conditions (allow hidden partners on the GC-only private track, never on player track).
+    // Check inactive conditions (in-fiction hidden/invisible statuses route through the GC-only private review track).
     const statuses = partner.statuses ?? partner.actor?.statuses;
     let inactiveNonHidden = false;
     if (statuses) {
@@ -492,10 +501,7 @@ export function flankingEligibilityPlan({
     if (!hasMeleeThreat && !hasRangedThreat) continue;
 
     const isHiddenFromViewer =
-      partner.hidden === true ||
-      partner.seenByViewer === false ||
-      hasCondition(statuses, "hidden") ||
-      hasCondition(statuses, "invisible");
+      partner.seenByViewer === false || hasCondition(statuses, "hidden") || hasCondition(statuses, "invisible");
 
     allFlankers.push(partner);
     if (isHiddenFromViewer) hiddenFlankerCount += 1;
@@ -540,8 +546,11 @@ export function flankingEligibilityPlan({
     };
   }
 
+  // Keep public `flanked` strictly based on visible partners so hidden-only contributors never leak onto a shared card;
+  // hidden-only flanking is surfaced privately via `hiddenFlankerCount` + `requiresPrivateGCReview` for GC adjudication.
   return {
-    flanked: allFlankers.length > 0 && !immunityBlocked,
+    flanked: visibleHasFlank && !immunityBlocked,
+    privateFlanked: allFlankers.length > 0 && !immunityBlocked,
     visibleFlankers,
     allFlankers,
     hiddenFlankerCount,

@@ -34,7 +34,15 @@ export function checkedDefenseInput(check, targetUuid = check?.attackContext?.ta
   const grade = reported.cover ?? 0;
   const bonus = reported.coverBonus ?? grade * 2;
   const sensoryBonus = Number.isSafeInteger(reported.sensoryDefenseBonus) ? reported.sensoryDefenseBonus : 0;
-  if (!whole(grade) || grade > 4 || !whole(bonus) || bonus > grade * 2 || reported.total < bonus) return null;
+  if (
+    !whole(grade) ||
+    grade > 4 ||
+    !whole(bonus) ||
+    bonus > grade * 2 ||
+    reported.total < bonus ||
+    reported.total - bonus - sensoryBonus < 0
+  )
+    return null;
   return {
     targetUuid,
     defense: reported.total - bonus - sensoryBonus,

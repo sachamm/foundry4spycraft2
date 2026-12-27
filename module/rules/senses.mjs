@@ -528,12 +528,14 @@ export function sensoryDefensePlan(system = {}, options = {}) {
   // Decision D ruling 5: when Blinded, target Defense takes max(8, environmentalTotal), never their sum.
   const targetDefenseBonus = blinded ? Math.max(8, environmentalDefenseTotal) : environmentalDefenseTotal;
   if (blinded) {
-    breakdown.push({
-      kind: "blinded",
-      key: "blinded",
-      label: loc`Blinded`,
-      defense: 8
-    });
+    if (environmentalDefenseTotal < 8) {
+      breakdown.push({
+        kind: "blinded",
+        key: "blinded",
+        label: loc`Blinded (greater of +8 or environment)`,
+        defense: 8
+      });
+    }
     if (environmentalDefenseTotal > 0 && targetDefenseBonus === 8) {
       notes.push(loc`Blinded: target Defense takes the greater of +8 or environmental modifiers (p.351).`);
     } else if (environmentalDefenseTotal === 0) {

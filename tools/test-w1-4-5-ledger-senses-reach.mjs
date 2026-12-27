@@ -87,8 +87,9 @@ test("W1.4 modifier ledger prevents double-counting pinned/crouched/prone and re
   assert.equal(overridden.measuredSensoryDefense, 4);
   assert.equal(overridden.appliedSensoryDefense, 2);
 
-  // incomingDefensePlan emits canonical includedModifierIds and checkedDefenseInput preserves sensoryDefense cleanly.
+  // incomingDefensePlan includes cover + sensoryDefenseBonus in total and emits canonical includedModifierIds.
   const inc = incomingDefensePlan(baseSystem(), { cover: { sceneryCover: 1 }, sensoryDefenseBonus: 2 });
+  assert.equal(inc.total, 14 + 2 + 2);
   assert.ok(inc.includedModifierIds.includes(MODIFIER_IDS.COVER));
   assert.ok(inc.includedModifierIds.includes(MODIFIER_IDS.SENSORY_DEFENSE));
   const parsed = checkedDefenseInput(
@@ -266,8 +267,28 @@ test("W1.5 flankingEligibilityPlan enforces own Reach (Decision D ruling 1), obs
     false
   );
 
-  // Hidden partner: never leaks to players, flags private GC review; GC sees the hidden partner.
-  const hiddenPartner = { ...reachPartner, id: "p-hid", name: "Ghost", hidden: true, seenByViewer: false };
+  // Foundry document-hidden (staged/unrevealed) tokens NEVER grant flanking for either players or GC.
+  const docHiddenPartner = { ...reachPartner, id: "p-doc-hid", name: "Staged", hidden: true, seenByViewer: false };
+  const gcDocHidden = flankingEligibilityPlan({
+    attacker,
+    target,
+    partners: [docHiddenPartner],
+    melee: true,
+    viewerIsGM: true
+  });
+  assert.equal(gcDocHidden.flanked, false);
+  assert.equal(gcDocHidden.privateFlanked, false);
+  assert.equal(gcDocHidden.hiddenFlankerCount, 0);
+
+  // In-fiction hidden/invisible partner: never leaks onto public `flanked`; GC sees privateFlanked + requiresPrivateGCReview.
+  const hiddenPartner = {
+    ...reachPartner,
+    id: "p-hid",
+    name: "Ghost",
+    hidden: false,
+    seenByViewer: false,
+    statuses: new Set(["hidden"])
+  };
   const playerView = flankingEligibilityPlan({
     attacker,
     target,
@@ -287,8 +308,10 @@ test("W1.5 flankingEligibilityPlan enforces own Reach (Decision D ruling 1), obs
     melee: true,
     viewerIsGM: true
   });
-  assert.equal(gcView.flanked, true);
+  assert.equal(gcView.flanked, false, "hidden-only contributor must not leak into public flanked");
+  assert.equal(gcView.privateFlanked, true);
   assert.equal(gcView.hiddenFlankerCount, 1);
+  assert.equal(gcView.requiresPrivateGCReview, true);
 
   // Unrevealed NPC Uncanny Dodge: hidden from player (private GC review), blocked for GC.
   const uncannyTarget = { ...target, cannotBeFlanked: true, immunityRevealed: false };
