@@ -456,6 +456,11 @@ const TURN_COSTS = [
   ],
   ['[data-action="takeTotalDefense"]', 2, () => loc`Total Defense takes a full action, and less is left this turn.`],
   [
+    '.tool-actions [data-action="setMovementCondition"][data-condition="standUp"]',
+    1,
+    () => loc`No half actions left this turn to drop prone or stand up.`
+  ],
+  [
     '.tool-actions [data-action="setMovementCondition"][data-condition="prone"]',
     1,
     () => loc`No half actions left this turn to drop prone or stand up.`
@@ -506,12 +511,12 @@ async function clearErrorFromRow(event, target) {
   return clearWeaponError(item);
 }
 /** Why a player cannot drop prone or stand up now, or "": it is their own half action, taken on their turn. */
-export function postureReason(actor) {
+export function postureReason(actor, { standingUp = false } = {}) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started) return "";
   if (combat.combatant?.actor?.uuid !== actor.uuid)
     return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
-  if (standUpPlan(actor).actionCost === "free") return "";
+  if (standingUp && standUpPlan(actor).actionCost === "free") return "";
   return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
 }
 /**
@@ -610,13 +615,15 @@ function markTurnCosts(root, actor) {
     button.dataset.tooltip = short;
   }
   for (const [selector, need, reason] of TURN_COSTS) {
-    const short = selector.includes("prone")
-      ? postureReason(actor)
-      : selector.includes("takeTotalDefense")
-        ? totalDefenseReason(actor)
-        : turnCostReason(actor, need)
-          ? reason()
-          : "";
+    const short = selector.includes("standUp")
+      ? postureReason(actor, { standingUp: true })
+      : selector.includes("prone")
+        ? postureReason(actor, { standingUp: false })
+        : selector.includes("takeTotalDefense")
+          ? totalDefenseReason(actor)
+          : turnCostReason(actor, need)
+            ? reason()
+            : "";
     for (const button of root?.querySelectorAll?.(selector) ?? []) {
       if (!short || button.getAttribute("aria-disabled") === "true") continue;
       button.setAttribute("aria-disabled", "true");
@@ -1173,19 +1180,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             return void (await this.actor.setReviewedCondition(condition));
           const isProne = !!this.actor.system.postureMovement?.prone || this.actor.statuses?.has?.("prone") === true;
           if (condition === "standUp" || (condition === "prone" && isProne)) {
-            const { standUpPlan } = await import("../rules/combat-movement.mjs");
-            const plan = standUpPlan(this.actor);
-            if (plan.actionCost === "half") {
-              const short = postureReason(this.actor);
-              if (short) {
-                ui.notifications.info(short);
-                return null;
-              }
+            const short = postureReason(this.actor, { standingUp: true });
+            if (short) {
+              ui.notifications.info(short);
+              return null;
             }
             return standUp(this.actor);
           }
           // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
-          const short = postureReason(this.actor);
+          const short = postureReason(this.actor, { standingUp: false });
           if (short) {
             ui.notifications.info(short);
             return null;
@@ -3088,7 +3091,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       .map(row => `${row.score}: ${row.cost}`)
       .join(", ");
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
-    context.standUpFree = standUpPlan(actor).actionCost === "free";
+    const standPlan = standUpPlan(actor);
+    context.canStandUp = standPlan.canStandUp;
+    context.standUpFree = standPlan.canStandUp && standPlan.actionCost === "free";
     context.moveLine =
       actionsOpen &&
       Number(sys.speed) > 0 &&

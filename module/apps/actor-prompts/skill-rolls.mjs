@@ -24,9 +24,10 @@ registerActorPrompts({
     const gearDefaultFor = checkId => {
       const targetCheck = (checks ?? []).find(c => c.id === checkId);
       if (!targetCheck) return null;
+      const rememberedCheckMatch = rememberedSceneMatch && (saved.gearCheck ?? saved.check ?? "") === checkId;
       return skillGearDefault(targetCheck, actor.items, {
-        rememberedStatus: saved.gearStatus ?? "",
-        rememberedSceneMatch,
+        rememberedStatus: rememberedCheckMatch ? (saved.gearStatus ?? "") : "",
+        rememberedSceneMatch: rememberedCheckMatch,
         system: actor.system
       });
     };

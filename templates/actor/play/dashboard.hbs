@@ -44,12 +44,17 @@
         class="sc2-action"
         data-action="checkCombatMovement"{{#if startedCharacterCombat}}
         data-sc2-cost="{{localize 'SPYCRAFT.ActionTime.free'}}"{{/if}}
-        data-tooltip="{{localize 'SPYCRAFT.Play.MoveHint' speed=system.speed}}">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckCombatMovement"}}</button> <button type="button"
+        data-tooltip="{{localize 'SPYCRAFT.Play.MoveHint' speed=system.speed}}">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckCombatMovement"}}</button>{{#if canStandUp}} <button type="button"
+        class="sc2-action"
+        data-action="setMovementCondition"
+        data-condition="standUp"{{#if startedCharacterCombat}}
+        data-sc2-cost="{{#if standUpFree}}{{localize 'SPYCRAFT.ActionTime.free'}}{{else}}{{localize 'SPYCRAFT.ActionTime.half'}}{{/if}}"{{/if}}
+        data-tooltip="{{localize 'SPYCRAFT.Play.ProneHint'}}">{{localize "SPYCRAFT.Play.StandUp"}}</button>{{/if}}{{#unless system.postureMovement.prone}} <button type="button"
         class="sc2-action"
         data-action="setMovementCondition"
         data-condition="prone"{{#if startedCharacterCombat}}
-        data-sc2-cost="{{#if standUpFree}}{{localize 'SPYCRAFT.ActionTime.free'}}{{else}}{{localize 'SPYCRAFT.ActionTime.half'}}{{/if}}"{{/if}}
-        data-tooltip="{{localize 'SPYCRAFT.Play.ProneHint'}}">{{#if system.postureMovement.prone}}{{localize "SPYCRAFT.Play.StandUp"}}{{else}}{{localize "SPYCRAFT.Play.DropProne"}}{{/if}}</button>{{#if startedCharacterCombat}} <button type="button" class="sc2-action" data-action="readyAction"{{#if readyActionUnavailable}} aria-disabled="true" aria-description="{{readyActionUnavailable}}" data-tooltip="{{readyActionUnavailable}}"{{/if}}>{{readyActionLabel}}</button> <button type="button" class="sc2-action" data-action="delayAction"{{#if delayActionUnavailable}} aria-disabled="true" aria-description="{{delayActionUnavailable}}" data-tooltip="{{delayActionUnavailable}}"{{/if}}>{{delayActionLabel}}</button>{{/if}}{{/unless}}{{#if startedCharacterCombat}} <button type="button"
+        data-sc2-cost="{{localize 'SPYCRAFT.ActionTime.half'}}"{{/if}}
+        data-tooltip="{{localize 'SPYCRAFT.Play.ProneHint'}}">{{localize "SPYCRAFT.Play.DropProne"}}</button>{{/unless}}{{#if startedCharacterCombat}} <button type="button" class="sc2-action" data-action="readyAction"{{#if readyActionUnavailable}} aria-disabled="true" aria-description="{{readyActionUnavailable}}" data-tooltip="{{readyActionUnavailable}}"{{/if}}>{{readyActionLabel}}</button> <button type="button" class="sc2-action" data-action="delayAction"{{#if delayActionUnavailable}} aria-disabled="true" aria-description="{{delayActionUnavailable}}" data-tooltip="{{delayActionUnavailable}}"{{/if}}>{{delayActionLabel}}</button>{{/if}}{{/unless}}{{#if startedCharacterCombat}} <button type="button"
         class="{{#if endTurnPrimary}}sc2-primary-action {{/if}}sc2-action"
         data-action="endTurn"{{#if canEndTurn}} data-tooltip="{{endTurnTip}}"{{#if endTurnKey}} aria-keyshortcuts="{{endTurnKey}}"{{/if}}{{else}} disabled
         data-tooltip="{{localize 'SPYCRAFT.Play.EndTurnNotYours'}}"{{/if}}>{{endTurnLabel}}</button>{{/if}}{{#unless turnUnable}} <button type="button"

@@ -93,14 +93,18 @@ export function skillGearDefault(
 
   // Row 7: non-portable kit requires location confirmation in dialog.
   if (allMatched && anyNonPortable) {
-    const first = matched[0].item;
+    const nonPortableItems = matched
+      .filter(entry => entry?.item?.system?.kitNonPortable === true)
+      .map(entry => entry.item);
+    const primary = nonPortableItems[0];
     return {
       required: true,
       only,
       requirements,
       gearStatus: "available",
-      gearItemId: first.id ?? first._id ?? "",
-      gearItem: first,
+      gearItemId: primary.id ?? primary._id ?? "",
+      gearItem: primary,
+      nonPortableItems,
       quickCanRoll: false,
       autoFail: false,
       requiresLocationPrompt: true,

@@ -233,7 +233,7 @@ export const ActorSkillRolls = Base =>
       const sceneId = String(this.system.usagePeriods?.scene ?? globalThis.game?.scenes?.viewed?.id ?? "");
       const kept = actorWorkflow("rememberedChoices", memoryKey);
       if (kept?.gearStatus && (kept.gearScene ?? "") !== sceneId) {
-        const { gearStatus: _stale, gearScene: _scene, ...rest } = kept;
+        const { gearStatus: _stale, gearScene: _scene, gearCheck: _check, ...rest } = kept;
         actorWorkflow("rememberChoices", memoryKey, rest);
       }
       // Use the same current rules before closing the dialog and again before posting the check.
@@ -320,7 +320,10 @@ export const ActorSkillRolls = Base =>
         const checkId = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
         const selectedCheck = checks.find(c => c.id === checkId);
         // Reuse line 232's sceneId (play scene or viewed scene) so dialog saves (line 417) and quick rolls agree.
-        const rememberedSceneMatch = !!saved.gearStatus && (saved.gearScene ?? "") === sceneId;
+        const rememberedSceneMatch =
+          !!saved.gearStatus &&
+          (saved.gearScene ?? "") === sceneId &&
+          (saved.gearCheck ?? saved.check ?? "") === checkId;
         const stoneCold = stoneColdSkillPlan(this.system, key, selectedCheck);
         const effectiveQuickCheck = stoneCold?.waived
           ? { ...selectedCheck, tags: stoneCold.tagsAfter ?? [] }
@@ -420,7 +423,7 @@ export const ActorSkillRolls = Base =>
             method: input.method,
             // The gear answer and the focus stand for the next check with this skill, and for a quick roll (XP6-02).
             ...(input.gearStatus && input.gearStatus !== "unknown"
-              ? { gearStatus: input.gearStatus, gearScene: sceneId }
+              ? { gearStatus: input.gearStatus, gearScene: sceneId, gearCheck: input.check }
               : {}),
             ...(input.focus ? { focus: input.focus } : {})
           });

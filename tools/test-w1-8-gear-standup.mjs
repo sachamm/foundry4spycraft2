@@ -91,6 +91,26 @@ test("W1.8a 7-row Skill Gear decision table covers carried kits, multi-tag, unan
   assert.equal(row7.quickCanRoll, false);
   assert.equal(row7.gearItemId, "np");
 
+  // Row 7 (multi-tag): when tag 1 is portable and tag 2 is non-portable, gearItem selects the non-portable kit
+  // so skillGearPlan enforces location confirmation.
+  const portableMech = kit("p1", "Mechanics Kit", 2);
+  const nonPortableElec = kit("np2", "Electronics Kit", 3, {
+    kitNonPortable: true,
+    kitLocation: "Lab Bench",
+    carried: false
+  });
+  const row7Multi = skillGearDefault(multi, [portableMech, nonPortableElec]);
+  assert.equal(row7Multi.requiresLocationPrompt, true);
+  assert.equal(row7Multi.quickCanRoll, false);
+  assert.equal(row7Multi.gearItemId, "np2");
+  assert.equal(row7Multi.gearItem, nonPortableElec);
+  const plan7Blocked = skillGearPlan(multi, {
+    gearStatus: "available",
+    gearItem: row7Multi.gearItem,
+    kitAtLocation: false
+  });
+  assert.match(plan7Blocked.blockedReason, /location/i);
+
   // Decision A: skill-options.hbs defaults gearStatus to unknown unless gearStatusDefault explicitly selects another state.
   const hbs = readFileSync(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
   assert.match(hbs, /<option value="unknown"[^<]*selected/);
@@ -308,7 +328,156 @@ test("W1.8a row 6: Shift-click on Gear Only with same-scene missing posts an aut
     assert.equal(posted.length, 1);
     assert.equal(result.flags.spycraft2.autoFail, true);
     assert.equal(result.flags.spycraft2.skillGear.status, "missing");
+
+    // Cross-check remembered gear isolation: memory for one check must NOT reuse gearStatus on a different check.
+    const otherMedCheck = cfg.skills.medicine.checks.find(c => c.id !== firstAid.id && /Gear/.test(c.tags ?? ""));
+    if (otherMedCheck) {
+      rememberChoices(choiceKey("skill", actor, "medicine"), {
+        check: otherMedCheck.id,
+        ability: "wis",
+        gearStatus: "available",
+        gearScene: "scene-6",
+        gearCheck: firstAid.id
+      });
+      await actor.rollSkill("medicine", "wis", { quick: true });
+      assert.equal(dialogOpened, 1, "mismatched gearCheck must open dialog instead of reusing prior check gearStatus");
+    }
   } finally {
     Object.assign(globalThis, prev);
+  }
+});
+
+test("W1.8b dashboard Stand Up split, postureReason Rolling Basics scoping, and shared standUp() execution", async () => {
+  const dashboard = readFileSync(new URL("../templates/actor/play/dashboard.hbs", import.meta.url), "utf8");
+  assert.match(dashboard, /data-condition="standUp"/);
+  assert.match(dashboard, /data-condition="prone"/);
+
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const prevConfig = globalThis.CONFIG;
+  const world = installFoundry({ user: { id: "p1", isGM: false } });
+  try {
+    class StubSheet {}
+    Object.assign(globalThis.foundry.applications.api, {
+      ApplicationV2: StubSheet,
+      HandlebarsApplicationMixin: Base => Base
+    });
+    globalThis.foundry.applications.sheets = { ActorSheetV2: StubSheet, ItemSheetV2: StubSheet };
+    globalThis.foundry.applications.ux = { TextEditor: { implementation: { enrichHTML: async text => text } } };
+    globalThis.CONFIG = {
+      ...(globalThis.CONFIG ?? {}),
+      statusEffects: [
+        { id: "flat-footed", name: "Flat-footed" },
+        { id: "crouched", name: "Crouched" },
+        { id: "prone", name: "Prone" },
+        { id: "sprawled", name: "Sprawled" }
+      ]
+    };
+    const { postureReason } = await import("../module/sheets/actor-sheet.mjs");
+    const { standUp } = await import("../module/apps/combat-actions.mjs");
+    const combatant = {
+      id: "cmb-p1",
+      actor: null,
+      isOwner: true,
+      flags: { spycraft2: { actions: { round: 1, used: 2, sources: ["Move", "Attack"] } } },
+      update: async patch => {
+        if (patch["flags.spycraft2.actions"]) combatant.flags.spycraft2.actions = patch["flags.spycraft2.actions"];
+      }
+    };
+    const combat = {
+      id: "c-posture",
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant,
+      combatants: [combatant],
+      flags: {}
+    };
+    combatant.parent = combat;
+
+    const statuses = new Set(["crouched"]);
+    const effects = [];
+    const flags = { spycraft2: {} };
+    const posted = [];
+    globalThis.ChatMessage = {
+      getSpeaker: () => ({}),
+      create: async data => {
+        posted.push(data);
+        return data;
+      }
+    };
+    const actor = {
+      id: "a-posture",
+      uuid: "Actor.posture",
+      name: "Agent Posture",
+      type: "agent",
+      isOwner: true,
+      statuses,
+      effects: Object.assign(effects, { has: id => effects.some(e => e.id === id) }),
+      flags,
+      items: [],
+      system: { activeFeatNames: ["Rolling Basics"] },
+      participatingCombat: combat,
+      createEmbeddedDocuments: async (_type, docs) => {
+        const created = [];
+        for (const d of docs) {
+          const id = `ef-${effects.length + 1}`;
+          const st = new Set(d.statuses ?? []);
+          for (const s of st) statuses.add(s);
+          const ef = { id, active: true, statuses: st, changes: [], toObject: () => ({ _id: id, ...d }) };
+          effects.push(ef);
+          created.push(ef);
+        }
+        return created;
+      },
+      deleteEmbeddedDocuments: async (_type, ids) => {
+        for (const id of ids) {
+          const idx = effects.findIndex(e => e.id === id);
+          if (idx >= 0) {
+            for (const s of effects[idx].statuses) statuses.delete(s);
+            effects.splice(idx, 1);
+          }
+        }
+      },
+      setReviewedCondition: async (condition, { active }) => {
+        if (active) statuses.add(condition);
+        else statuses.delete(condition);
+        return true;
+      },
+      update: async patch => {
+        if ("flags.spycraft2.flatFootedSource" in patch)
+          flags.spycraft2.flatFootedSource = patch["flags.spycraft2.flatFootedSource"];
+      }
+    };
+    combatant.actor = actor;
+
+    // Crouched + Rolling Basics + 0 half actions left: Stand Up is allowed (free), Drop Prone is refused (half)!
+    assert.equal(postureReason(actor, { standingUp: true }), "");
+    assert.notEqual(postureReason(actor, { standingUp: false }), "");
+
+    // Off-turn: even with Rolling Basics, Stand Up is refused for a player.
+    combat.combatant = { id: "other", actor: { uuid: "Actor.other" } };
+    assert.notEqual(postureReason(actor, { standingUp: true }), "");
+    combat.combatant = combatant;
+
+    // Execute standUp() with Rolling Basics from crouched: clears crouched, no flat-footed, 0 actions spent.
+    const freeRes = await standUp(actor);
+    assert.equal(statuses.has("crouched"), false);
+    assert.equal(statuses.has("flat-footed"), false);
+    assert.equal(freeRes.actionSpent, null);
+    assert.equal(posted.length, 1);
+
+    // Without Rolling Basics from sprawled: clears sprawled, applies flat-footed, spends 1 half action.
+    actor.system.activeFeatNames = [];
+    statuses.add("sprawled");
+    combatant.flags.spycraft2.actions = { round: 1, used: 0, sources: [] };
+    const paidRes = await standUp(actor);
+    assert.equal(statuses.has("sprawled"), false);
+    assert.equal(statuses.has("flat-footed"), true);
+    assert.equal(paidRes.actionSpent, "half");
+    assert.equal(combatant.flags.spycraft2.actions.used, 1);
+    assert.equal(flags.spycraft2.flatFootedSource?.source, "standUp");
+  } finally {
+    world.restore();
+    globalThis.CONFIG = prevConfig;
   }
 });
