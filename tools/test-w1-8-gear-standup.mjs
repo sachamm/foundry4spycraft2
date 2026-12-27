@@ -90,9 +90,9 @@ test("W1.8a 7-row Skill Gear decision table covers carried kits, multi-tag, unan
   assert.equal(row7.quickCanRoll, false);
   assert.equal(row7.gearItemId, "np");
 
-  // Decision A: skill-options.hbs defaults gearStatus to unknown, never optimistically available.
+  // Decision A: skill-options.hbs defaults gearStatus to unknown unless gearStatusDefault explicitly selects another state.
   const hbs = readFileSync(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
-  assert.match(hbs, /<option value="unknown" selected>/);
+  assert.match(hbs, /<option value="unknown"[^<]*selected/);
   assert.doesNotMatch(hbs, /<option value="available" selected>/);
 });
 
