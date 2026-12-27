@@ -409,7 +409,7 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
     <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
     <details><summary>Time and class circumstances</summary>
       <label><input type="checkbox" name="inCombat" /> In combat</label>
-      <template data-sc2-take-distractions><label><input type="checkbox" name="combatInSight" /> Combat in sight</label><label><input type="checkbox" name="complexTaskNearby" /> Complex task nearby</label><label><input type="checkbox" name="dramaticConflictNearby" /> Dramatic conflict nearby</label></template>
+      <template data-sc2-take-distractions><label><input type="checkbox" name="safeToTake" /> Safe to take</label><label><input type="checkbox" name="combatInSight" /> Combat in sight</label><label><input type="checkbox" name="complexTaskNearby" /> Complex task nearby</label><label><input type="checkbox" name="dramaticConflictNearby" /> Dramatic conflict nearby</label></template>
       <label>Method <select name="method"><option value="roll">Roll</option><option value="take10">Take 10</option><option value="take20">Take 20</option></select></label>
       <label><input type="checkbox" name="blinded" /> Blinded</label>
       <template data-sc2-blinded-detail><label><input type="checkbox" name="requiresEyesight" /> Requires eyesight</label></template>
@@ -485,6 +485,18 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
   await page.locator('[name="method"]').selectOption("roll");
   await page.locator('[name="blinded"]').uncheck();
   await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(0);
+  // Reverse order: enabling GC "Show all options" BEFORE Take 10 / Blinded also deduplicates and preserves
+  // active dynamic controls when "Show all options" is toggled back off.
+  await page.locator("[data-sc2-show-all]").click();
+  await page.locator('[name="method"]').selectOption("take10");
+  await page.locator('[name="blinded"]').check();
+  await expect(page.locator('[name="safeToTake"]')).toHaveCount(1);
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="safeToTake"]')).toHaveCount(1);
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
 });
 
 test("W2.4b: attack dialog merges Action selects, aligns Target + Range in 2 columns, and surfaces 4 primary controls + collapsed Special circumstances", async ({

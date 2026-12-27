@@ -121,7 +121,9 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   const hasFieldName = name => Boolean(name && root.querySelector(`[name="${name}"]`));
   const stripDuplicateControls = el => {
     for (const ctrl of [...el.querySelectorAll("[name]")]) {
-      if (hasFieldName(ctrl.name)) (ctrl.closest("label") ?? ctrl).remove();
+      if (!hasFieldName(ctrl.name)) continue;
+      const wrapper = ctrl.closest("label");
+      (wrapper && wrapper !== el ? wrapper : ctrl).remove();
     }
     return el.matches("[name]") ? !hasFieldName(el.name) : Boolean(el.querySelector("[name]") || el.matches("option"));
   };
@@ -133,13 +135,14 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     if (!takeDistractionsTpl || !methodSelect) return;
     const taking = methodSelect.value === "take10" || methodSelect.value === "take20";
     const existing = [...root.querySelectorAll('[data-sc2-from-take-distractions="true"]')];
-    if (taking && !existing.length) {
+    if (taking) {
       const frag = takeDistractionsTpl.content.cloneNode(true);
-      const anchor = root.querySelector('input[name="inCombat"]')?.closest("label") ?? takeDistractionsTpl;
+      const anchor =
+        existing.at(-1) ?? root.querySelector('input[name="inCombat"]')?.closest("label") ?? takeDistractionsTpl;
       const added = [...frag.children].filter(stripDuplicateControls);
       for (const el of added) el.dataset.sc2FromTakeDistractions = "true";
       if (added.length) anchor.after(...added);
-    } else if (!taking && existing.length) {
+    } else if (existing.length) {
       for (const el of existing) el.remove();
     }
   };
@@ -156,13 +159,13 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     if (!blindedDetailTpl || (!blindedBox && !ambientSelect)) return;
     const needsDetail = Boolean(blindedBox?.checked) || ambientSelect?.value === "none";
     const existing = [...root.querySelectorAll('[data-sc2-from-blinded-detail="true"]')];
-    if (needsDetail && !existing.length) {
+    if (needsDetail) {
       const frag = blindedDetailTpl.content.cloneNode(true);
-      const anchor = blindedBox?.closest("label") ?? blindedDetailTpl;
+      const anchor = existing.at(-1) ?? blindedBox?.closest("label") ?? blindedDetailTpl;
       const added = [...frag.children].filter(stripDuplicateControls);
       for (const el of added) el.dataset.sc2FromBlindedDetail = "true";
       if (added.length) anchor.after(...added);
-    } else if (!needsDetail && existing.length) {
+    } else if (existing.length) {
       for (const el of existing) el.remove();
     }
   };
