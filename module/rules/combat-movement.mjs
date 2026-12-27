@@ -170,3 +170,42 @@ export function combatMovementPlan(
     ]
   };
 }
+
+const STAND_UP_POSTURES = ["crouched", "prone", "sprawled"];
+
+/**
+ * Unified Stand Up plan from crouched, prone or sprawled for both agents and NPCs (pp.353, 356, 360).
+ * Standing up costs 1 half action and applies flat-footed, unless the character has Rolling Basics (p.187).
+ */
+export function standUpPlan(actor) {
+  const statuses = actor?.statuses instanceof Set ? actor.statuses : new Set(actor?.statuses ?? []);
+  const postureMovement = actor?.system?.postureMovement ?? {};
+  const fromPostures = STAND_UP_POSTURES.filter(
+    id => statuses.has(id) || postureMovement[id] === true || actor?.system?.conditionContext?.[id] === true
+  );
+  if (!fromPostures.length) {
+    return {
+      canStandUp: false,
+      fromPostures: [],
+      actionCost: null,
+      appliesFlatFooted: false,
+      featExemption: null,
+      reason: loc`Already standing.`
+    };
+  }
+  const activeFeats = new Set(actor?.system?.activeFeatNames ?? []);
+  const hasRollingBasics =
+    activeFeats.has("Rolling Basics") ||
+    [...(actor?.items ?? [])].some(
+      item =>
+        item?.type === "feat" && (item.flags?.spycraft2?.ruleName ?? item.ruleName ?? item.name) === "Rolling Basics"
+    );
+  return {
+    canStandUp: true,
+    fromPostures,
+    actionCost: hasRollingBasics ? "free" : "half",
+    appliesFlatFooted: !hasRollingBasics,
+    featExemption: hasRollingBasics ? "Rolling Basics" : null,
+    reason: ""
+  };
+}

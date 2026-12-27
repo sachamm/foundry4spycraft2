@@ -28,6 +28,7 @@ import {
   strafeHits
 } from "../rules/combat-actions.mjs";
 import { parseAmmunitionCode } from "../rules/ammunition.mjs";
+import { standUpPlan } from "../rules/combat-movement.mjs";
 import { grappleTrickLines } from "../rules/grapple-tricks.mjs";
 import { attackCharacterTargetChoices, observedAttackTargetChoices } from "./character-target.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -165,7 +166,7 @@ function steelRainContent() {
 
 /** What the section's fields mean for the roll. */
 export function fireActionInput(input = {}) {
-  // Burst chosen in the Fire mode select alone means the Burst action: the two are one choice (p.353).
+  // Burst chosen in the Fire mode select alone means the Burst action: the two are one choice (p.355).
   const action = input.fireAction || (input.fireMode === "burst" ? "burst" : "");
   if (!action) return null;
   const countEntered = whole(input.fireCount);
@@ -1301,4 +1302,50 @@ export async function settleGrapple(actor, options = {}) {
         : null
     );
   return outcome;
+}
+
+const POSTURE_LABELS = () => ({
+  crouched: loc`Crouched`,
+  prone: loc`Prone`,
+  sprawled: loc`Sprawled`
+});
+
+/**
+ * Shared Stand Up operation from crouched, prone or sprawled for both agents and NPCs (pp.353, 356, 360).
+ * Costs 1 half action and applies flat-footed unless Rolling Basics makes it free and safe (p.187), with Undo.
+ */
+export async function standUp(actor) {
+  const plan = standUpPlan(actor);
+  if (!plan.canStandUp) return null;
+  const labels = POSTURE_LABELS();
+  const name = esc(characterName(actor));
+  await withUndo([actor], loc`Stand up: ${characterName(actor)}`, async () => {
+    for (const condition of plan.fromPostures) {
+      if (typeof actor.setReviewedCondition === "function" && actor.type === "agent") {
+        await actor.setReviewedCondition(condition, { confirmed: true, active: false });
+      } else {
+        await setConditionStatus(actor, condition, false, { label: labels[condition] ?? condition });
+      }
+    }
+    if (plan.appliesFlatFooted) {
+      await setConditionStatus(actor, "flat-footed", true, {
+        label: loc`Flat-footed`,
+        aliases: ["flatFooted"]
+      });
+    }
+  });
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    flags: { spycraft2: { postureNote: true } },
+    content: `<p>${
+      plan.featExemption
+        ? loc`${name} stands up (${plan.featExemption}: free action, not flat-footed, p.187).`
+        : loc`${name} stands up (half action) and is flat-footed (p.360).`
+    }</p>`
+  });
+  return {
+    posture: plan.actionCost === "half" ? "half" : null,
+    preserveFlatFooted: plan.appliesFlatFooted,
+    plan
+  };
 }

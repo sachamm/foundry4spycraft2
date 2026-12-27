@@ -248,6 +248,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     gearStatus = "unknown",
     gearItem = null,
     kitAtLocation = false,
+    gearFromThisScene = false,
     oneHanded = false,
     noSharedLanguage = false,
     bound = false,
@@ -384,7 +385,13 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   check = spider.check;
   const skillTags = skillTagPlan(system, key, check, { oneHanded, noSharedLanguage, bound, conveyingMessage });
   const stoneCold = stoneColdSkillPlan(system, key, check);
-  const skillGear = skillGearPlan(stoneCold.check, { gearStatus, gearItem, kitAtLocation, system });
+  const skillGear = skillGearPlan(stoneCold.check, {
+    gearStatus,
+    gearItem,
+    kitAtLocation,
+    fromThisScene: !!gearFromThisScene,
+    system
+  });
   // A non-kit item adds its result cap and any gear bonus to the checks it supports (pp.276–288).
   const gearUse = gearUsePlan(key, stoneCold.check?.id, gearItem);
   const light = ambientLightPlan(system, { ambientLight, visionCheck: check.tags.includes("Vision") });

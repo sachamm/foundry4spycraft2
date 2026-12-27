@@ -154,7 +154,7 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   }
 });
 
-// Aim taken from the Your turn strip lasts while its target moves no more than 5 ft. (p.356): the first
+// Aim taken from the Your turn strip lasts while its target moves no more than 5 ft. (p.354): the first
 // aimed attack names the target.
 globalThis.Hooks?.on?.("createChatMessage", async message => {
   const check = message?.flags?.spycraft2;
@@ -173,7 +173,7 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
     })
     .catch(() => null);
 });
-// The target moving more than 5 ft. from where it stood ends the Aim (p.356).
+// The target moving more than 5 ft. from where it stood ends the Aim (p.354).
 globalThis.Hooks?.on?.("updateToken", (token, changed) => {
   const moved = token.actor?.uuid;
   if (!moved || !["x", "y", "elevation"].some(key => key in (changed ?? {}))) return;
@@ -220,11 +220,11 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     // One client writes (see primaryWriterFor); every client that owns the aimer is told.
     if (primaryWriterFor(actor)?.id === globalThis.game.user.id) actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
-      loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
+      loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.354).`
     );
   }
 });
-// The aimer moving does not end Aim (p.356): only the target moving more than 5 ft. does.
+// The aimer moving does not end Aim (p.354): only the target moving more than 5 ft. does.
 
 // Card buttons that wait on a GC (a player's Count change) say so while none is connected: a GC joining or leaving
 // redraws the system's cards drawn in the log, so those buttons follow at once.

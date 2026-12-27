@@ -285,8 +285,8 @@ export async function shiftCount(message, actor, amount, flag, label) {
     return message.update({
       content: foundry.utils.escapeHTML(
         message.flags.spycraft2.aimTargetName
-          ? loc`${characterName(actor)} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
-          : loc`${characterName(actor)} aims: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+          ? loc`${characterName(actor)} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.354), queued for the end of round ${row.round}.`
+          : loc`${characterName(actor)} aims: Initiative Count +1 (p.354), queued for the end of round ${row.round}.`
       ),
       "flags.spycraft2.aimCountPending": false
     });
@@ -366,7 +366,7 @@ rollPipeline.register({
         ...(quietAim ? { emphasis: "quiet" } : {}),
         run: () => reviewCountDialog(message)
       });
-    // Aim's Count +1 (p.356) that could not be set when Aim was taken (no GC connected): the card offers it again.
+    // Aim's Count +1 (p.354) that could not be set when Aim was taken (no GC connected): the card offers it again.
     const aimKey = `${check.countContext?.triggerId}-aimCount`;
     if (
       check.aimReceipt === true &&

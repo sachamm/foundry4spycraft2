@@ -223,7 +223,7 @@ export function actingBlock(combat) {
         : "",
     // Delay is off, with its reason, when no lower Count is left to reach this round.
     delayOut: ready ? loc`Finish the triggered readied action first.` : defeated ? "" : delayUnavailable(combatant),
-    // Readying takes a full action (p.355): with less left, the button is off and says so.
+    // Readying takes a full action (p.359): with less left, the button is off and says so.
     readyOut:
       !defeated && left < 2 ? loc`Readying an action takes a full action; less than that is left this turn.` : "",
     halfActions: ready
