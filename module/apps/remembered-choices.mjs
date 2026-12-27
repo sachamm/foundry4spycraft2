@@ -206,8 +206,10 @@ export function quickAttackOptions(actor, item) {
   const remembered = rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {};
   const entered = { attackAction: "standard", ...remembered };
   const targeted = [...(game.user?.targets ?? [])];
-  // A character is never its own target: a token targeted by mistake under an open sheet is ignored.
+  // Shift-click executes ONLY against an intentionally targeted, still-visible token: never silently substitute a
+  // remembered target or soleOpponent() when the map target is missing or has left sight (W2.3a).
   if (quickAttackHasTarget(actor, targeted)) entered.targetActorUuid = targeted[0].actor.uuid;
+  else delete entered.targetActorUuid;
   if (mapAvailable())
     try {
       // A melee weapon flanks only from within its Reach (p.341).

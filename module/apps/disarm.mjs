@@ -1,7 +1,10 @@
 import { Refusal } from "../error-notices.mjs";
-import { completeCharacterTarget } from "./character-target.mjs";
+import { completeCharacterTarget, observedAttackTargetChoices } from "./character-target.mjs";
+import { opposedPickerMarkup, wireOpposedPickers } from "./opposed-picker.mjs";
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
 import { DISARM_SIZES } from "../rules/disarm.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { reachIncreaseFeet } from "../rules/reach.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
@@ -12,16 +15,31 @@ export async function rollDisarm(actor, options = {}) {
   let input = options;
   if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
-      choices = actor.items
-        .filter(i => i.type === "weapon")
-        .map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`)
-        .join("");
+      weapons = actor.items.filter(i => i.type === "weapon"),
+      initialWeapon = weapons.find(i => i.system?.equipped === true) ?? weapons[0] ?? null,
+      choices = weapons.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join("");
+    const initialRanged = initialWeapon ? cqbRangedWeapon(initialWeapon.system) : false;
+    const initialReach = initialWeapon ? 5 + (reachIncreaseFeet(initialWeapon.system?.qualities ?? "") || 0) : 5;
     input = await formDialog({
       title: loc`Disarm opposed attack check`,
       intro: loc`This rolls your side of the opposed Standard Attack; the GC checks the foe's weapon Size. Ranged: in CQB Range, no Size bonus. Melee: in Reach. No final attack.`,
+      dialog: {
+        render: (_event, app) => wireOpposedPickers(app?.element)
+      },
       fields: [
         { select: "weaponId", label: loc`Your readied weapon (or Unarmed Gear entry)`, optionsHtml: raw(choices) },
-        { text: "opponentLabel", label: loc`Opponent / weapon`, maxlength: 160 },
+        raw(
+          opposedPickerMarkup({
+            actor,
+            action: "disarm",
+            role: "attacker",
+            selectName: "disarmOpponentUuid",
+            label: loc`Opponent`,
+            nameField: "opponentLabel",
+            nameLabel: loc`Someone not on the map`,
+            eligibilityOptions: { ranged: initialRanged, reachFeet: initialReach, weapon: initialWeapon }
+          })
+        ),
         raw(standardAttackContextContent(actor, { includeCheapShot: false })),
         {
           select: "opponentWeaponSize",
@@ -43,6 +61,10 @@ export async function rollDisarm(actor, options = {}) {
       ]
     });
     if (!input) return null;
+    if (input.disarmOpponentUuid && !String(input.opponentLabel ?? "").trim()) {
+      const picked = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === input.disarmOpponentUuid);
+      if (picked) input = { ...input, opponentLabel: picked.name };
+    }
   }
   const context = Object.fromEntries(
       ["opponentLabel", "opponentWeaponSize", "opponentArmedConfirmed", "lineOfSightConfirmed", "rangeConfirmed"].map(

@@ -1,7 +1,9 @@
-import { fieldsMarkup } from "./dialog-kit.mjs";
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
+import { observedAttackTargetChoices } from "./character-target.mjs";
+import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-export function bullRushDefenseContent(key) {
+export function bullRushDefenseContent(key, actor = null) {
   if (key !== "athletics") return "";
   return fieldsMarkup([
     {
@@ -10,7 +12,18 @@ export function bullRushDefenseContent(key) {
         {
           note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty, error +0. The larger gets +4 per Size category; Still Standing adds +4. Both must be on foot.`
         },
-        { text: "bullRushOpponentName", label: loc`Rushing opponent`, maxlength: 200 },
+        raw(
+          opposedPickerMarkup({
+            actor,
+            action: "bull-rush",
+            role: "defender",
+            selectName: "bullRushOpponentUuid",
+            label: loc`Rushing opponent`,
+            nameField: "bullRushOpponentName",
+            nameLabel: loc`Someone not on the map`,
+            showSize: true
+          })
+        ),
         {
           number: "bullRushSizeDifference",
           label: loc`My Size categories minus the attacker’s`,
@@ -36,5 +49,11 @@ export function bullRushDefenseContent(key) {
 rollPipeline.register({
   id: "bullRushDefenseContent:skill",
   dialogs: ["skill"],
-  dialog: ({ key }) => [{ at: 270, html: bullRushDefenseContent(key) }]
+  dialog: ({ key, actor }) => [{ at: 270, html: bullRushDefenseContent(key, actor) }],
+  read: ({ actor }, input) => {
+    const uuid = input.bullRushOpponentUuid ?? "";
+    if (!uuid || String(input.bullRushOpponentName ?? "").trim()) return {};
+    const target = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === uuid);
+    return target ? { bullRushOpponentName: target.name } : {};
+  }
 });

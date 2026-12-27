@@ -3,7 +3,8 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { diversionOutcome } from "../rules/diversion.mjs";
-import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
+import { observedAttackTargetChoices } from "./character-target.mjs";
+import { hasSuccessfulDiversionThisRound, opposedPickerMarkup } from "./opposed-picker.mjs";
 import { shiftCount } from "./dueling.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -18,20 +19,21 @@ const opponentChoices = actor => observedAttackTargetChoices(actor, { world: tru
 export function diversionContent(key, actor) {
   const fan = key === "impress" && actor?.system?.activeFeatNames?.includes("Fan Service");
   if (!["bluff", "senseMotive"].includes(key) && !fan) return "";
-  const acting = key !== "senseMotive",
-    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
-    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
+  const acting = key !== "senseMotive";
   return fieldsMarkup([
     {
       details: acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`,
       fields: [
-        {
-          select: "diversionOpponentUuid",
-          label: acting ? loc`Opponent` : loc`The diverting opponent`,
-          blank: loc`Choose`,
-          options
-        },
-        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
+        raw(
+          opposedPickerMarkup({
+            actor,
+            action: "diversion",
+            role: acting ? "attacker" : "defender",
+            selectName: "diversionOpponentUuid",
+            label: acting ? loc`Opponent` : loc`The diverting opponent`,
+            blankLabel: loc`Someone not on the map`
+          })
+        )
       ]
     }
   ]);
@@ -41,12 +43,17 @@ rollPipeline.register({
   id: "diversionContent:skill",
   dialogs: ["skill"],
   dialog: ({ key, actor }) => [{ at: 209, html: diversionContent(key, actor) }],
-  read: ({ actor }, input) => {
+  read: ({ actor, key }, input) => {
     const uuid = input.diversionOpponentUuid ?? "";
     if (!uuid) return {};
     const target = opponentChoices(actor).find(a => a.uuid === uuid);
     if (!target)
       throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Diversion.`);
+    if (key !== "senseMotive") {
+      const targetActor = globalThis.fromUuidSync?.(target.uuid) ?? null;
+      if (targetActor && hasSuccessfulDiversionThisRound(targetActor))
+        throw new Refusal(loc`This character has already been targeted by a successful Diversion this round.`);
+    }
     return { diversionOpponentUuid: target.uuid, diversionOpponentName: target.name };
   }
 });

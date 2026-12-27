@@ -2,6 +2,7 @@ import { loc } from "../i18n.mjs";
 import { organizeOptions } from "./dialog-sections.mjs";
 import { installResolutionGuide } from "./resolution-guide.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
+import { wireOpposedPickers } from "./opposed-picker.mjs";
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -21,6 +22,7 @@ const CHECK_SECTIONS = {
   threatenOpponentName: ["threaten", "resist-threaten"],
   tauntOpponentUuid: ["taunt", "resist-taunt"],
   diversionOpponentUuid: ["diversion", "resist-diversion"],
+  tireOpponentUuid: ["tire"],
   skillTrick: ["trip", "bull-rush", "feint", "grapple"],
   // This section is generated only for Athletics; holding two opponents affects every use of that skill.
   grappleHoldingTwo: ["*"],
@@ -61,6 +63,7 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
+  wireOpposedPickers(root);
   const check = root.querySelector('[name="check"]');
   if (!check) return;
   const gearStatusEl = root.querySelector('[name="gearStatus"]');

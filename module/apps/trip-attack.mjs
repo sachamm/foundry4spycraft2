@@ -1,6 +1,7 @@
 import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { responseOwnSize } from "../rules/trip.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
@@ -10,21 +11,18 @@ export function tripAttackContent(key, actor) {
   return (
     `<details><summary>${loc`Trip action (attacking)`}</summary><p>${loc`Choose Trip Action above: half action, opposed Acrobatics (Dex), armor check penalty, error +1. Larger: +4 per Size; the target may be 1 Size larger at most.`}</p><p>${loc`My current Size:`} ` +
     esc(responseOwnSize(actor?.system) ?? loc`GC review`) +
-    `</p><label>${loc`Opposing character`} <select name="tripAttackOpponentUuid"><option value="">${loc`Unrecorded character (manual outcomes)`}</option>` +
-    attackCharacterTargetChoices()
-      .filter(a => a.uuid !== actor?.uuid)
-      .map(
-        a =>
-          '<option value="' +
-          esc(a.uuid) +
-          '">' +
-          esc(a.name + " — Size " + (responseOwnSize(a.system) ?? "GC review")) +
-          "</option>"
-      )
-      .join("") +
+    `</p>` +
+    opposedPickerMarkup({
+      actor,
+      action: "trip",
+      role: "attacker",
+      selectName: "tripAttackOpponentUuid",
+      label: loc`Opposing character`,
+      nameField: "tripAttackOpponentName",
+      nameLabel: loc`Someone not on the map`,
+      showSize: true
+    }) +
     fieldsMarkup([
-      raw(`</select></label>`),
-      { text: "tripAttackOpponentName", label: loc`Unrecorded opponent name`, maxlength: 200 },
       {
         number: "tripAttackSizeDifference",
         label: loc`My Size categories minus the target’s`,

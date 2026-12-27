@@ -3,7 +3,8 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
-import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
+import { observedAttackTargetChoices } from "./character-target.mjs";
+import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { formDialog, raw, fieldsMarkup } from "./dialog-kit.mjs";
@@ -15,9 +16,7 @@ const opponentChoices = actor => observedAttackTargetChoices(actor, { world: tru
 
 export function tauntContent(key, actor) {
   if (!["manipulate", "senseMotive"].includes(key)) return "";
-  const acting = key === "manipulate",
-    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
-    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
+  const acting = key === "manipulate";
   return fieldsMarkup([
     {
       details: acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`,
@@ -27,13 +26,16 @@ export function tauntContent(key, actor) {
             ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).`
             : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`
         },
-        {
-          select: "tauntOpponentUuid",
-          label: acting ? loc`Opponent` : loc`The taunting opponent`,
-          blank: loc`Choose`,
-          options
-        },
-        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
+        raw(
+          opposedPickerMarkup({
+            actor,
+            action: "taunt",
+            role: acting ? "attacker" : "defender",
+            selectName: "tauntOpponentUuid",
+            label: acting ? loc`Opponent` : loc`The taunting opponent`,
+            blankLabel: loc`Someone not on the map`
+          })
+        )
       ]
     }
   ]);

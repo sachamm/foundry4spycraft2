@@ -1,0 +1,687 @@
+/**
+ * Deterministic unit tests for W2.3:
+ *  - Stale unseen target recovery (`tokenSeen()`, `role="status"` announcement, zero secret disclosure,
+ *    intentional confirmation on `soleOpponent()`, focus on ambiguous target, live hook & pre-submit revalidation,
+ *    and no silent Shift-click substitution).
+ *  - Unified 9-action opposed picker (`Diversion`, `Feint`, `Trip`, `Bull Rush`, `Threaten`, `Taunt`, `Grapple`,
+ *    `Tire`, `Disarm`) enforcing identical per-action eligibility in both picker and `soleOpposedOpponent()`,
+ *    opponents-first sorting with allies folded, editable map prefill, and "Someone not on the map" fallback.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
+
+globalThis.foundry = { utils: { escapeHTML }, applications: { api: { DialogV2: {} } } };
+globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
+
+let sightBlockedBetween = () => false;
+globalThis.CONFIG = {
+  Canvas: {
+    polygonBackends: {
+      sight: {
+        testCollision: (a, b) => sightBlockedBetween(a, b)
+      },
+      move: {
+        testCollision: () => false
+      }
+    }
+  }
+};
+
+const { hasStaleUnseenTarget, measureInto, soleOpponent, staleTargetNoticeText, visibleTargetedTokens } =
+  await import("../module/apps/map.mjs");
+const { characterTargetContent, observedAttackTargetContent } = await import("../module/apps/character-target.mjs");
+const { quickAttackHasTarget, quickAttackOptions, rememberChoices, choiceKey } =
+  await import("../module/apps/remembered-choices.mjs");
+const {
+  OPPOSED_ACTIONS,
+  applyOpposedOptionPrefill,
+  evaluateOpposedEligibility,
+  opposedPickerMarkup,
+  opposedTargetChoices,
+  soleOpposedOpponent,
+  wireOpposedPickers
+} = await import("../module/apps/opposed-picker.mjs");
+const { diversionContent } = await import("../module/apps/diversion.mjs");
+const { feintContent } = await import("../module/apps/feint.mjs");
+const { tripAttackContent } = await import("../module/apps/trip-attack.mjs");
+const { tripDefenseContent } = await import("../module/apps/trip.mjs");
+const { bullRushAttackContent } = await import("../module/apps/bull-rush-attack.mjs");
+const { bullRushDefenseContent } = await import("../module/apps/bull-rush.mjs");
+const { tauntContent } = await import("../module/apps/taunt.mjs");
+
+function makePiece(
+  id,
+  col,
+  {
+    row = 0,
+    seen = true,
+    hidden = false,
+    disposition = -1,
+    size = "Medium",
+    cqbRange = 30,
+    activeFeatNames = [],
+    items = [],
+    feintHistory = [],
+    diversionHistory = [],
+    statuses = [],
+    flags = {},
+    name = id
+  } = {}
+) {
+  const actor = {
+    id,
+    uuid: `Actor.${id}`,
+    name,
+    type: id === "hero" || disposition === 1 ? "agent" : "npc",
+    system: {
+      size,
+      cqbRange,
+      activeFeatNames,
+      feintHistory,
+      diversionHistory,
+      readiedRangedWeapons: items
+        .filter(i => i.type === "weapon" && i.system?.equipped && Number(i.system?.range) > 0)
+        .map(i => ({ id: i.id, name: i.name }))
+    },
+    items,
+    flags,
+    statuses: new Set(statuses),
+    isOwner: id === "hero",
+    testUserPermission: () => true
+  };
+  const document = {
+    id: `t-${id}`,
+    uuid: `Scene.s1.Token.t-${id}`,
+    actorId: id,
+    name,
+    x: col * 100,
+    y: row * 100,
+    width: 1,
+    height: 1,
+    elevation: 0,
+    disposition,
+    hidden,
+    actor
+  };
+  const object = { id: document.id, name, document, actor, visible: seen && !hidden, controlled: id === "hero" };
+  document.object = object;
+  actor.getActiveTokens = () => [object];
+  return { actor, document, object };
+}
+
+function setupScene(pieces, { gm = false, tokenVision = true, combat = null, targets = [], messages = [] } = {}) {
+  const scene = { id: "s1", uuid: "Scene.s1", tokenVision, grid: { distance: 5 }, tokens: pieces.map(p => p.document) };
+  for (const p of pieces) p.document.parent = scene;
+  const byUuid = new Map(pieces.map(p => [p.actor.uuid, p.actor]));
+  globalThis.fromUuidSync = uuid => byUuid.get(uuid) ?? null;
+  globalThis.canvas = {
+    ready: true,
+    scene,
+    visibility: { tokenVision },
+    grid: { size: 100, distance: 5, diagonals: 4 },
+    tokens: { placeables: pieces.map(p => p.object) }
+  };
+  globalThis.game = {
+    settings: { get: () => true },
+    user: { isGM: gm, targets: new Set(targets.map(p => p.object)) },
+    actors: pieces.map(p => p.actor),
+    combat,
+    combats: combat ? [combat] : [],
+    messages
+  };
+}
+
+function makeCombat(pieces, { id = "c1", round = 1, started = true } = {}) {
+  const turns = pieces.map(p => ({
+    actor: p.actor,
+    token: p.document,
+    name: p.document.name,
+    hidden: p.document.hidden,
+    defeated: false,
+    isDefeated: false
+  }));
+  return {
+    id,
+    round,
+    started,
+    turns,
+    get combatants() {
+      return this.turns;
+    }
+  };
+}
+
+/** Minimal DOM mock for testing `measureInto()` and `wireOpposedPickers()` without a browser. */
+function makeFakeNode(tag, { name = "", type = "", value = "", checked = false, className = "", dataset = {} } = {}) {
+  const listeners = new Map();
+  const attrs = new Map();
+  const children = [];
+  const node = {
+    tagName: tag.toUpperCase(),
+    name,
+    type,
+    value,
+    checked,
+    className,
+    dataset: { ...dataset },
+    hidden: false,
+    isConnected: true,
+    textContent: "",
+    focused: false,
+    children,
+    options: [],
+    parentElement: null,
+    ownerDocument: null,
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.get(k) ?? null;
+    },
+    addEventListener(ev, fn) {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    dispatchEvent(ev) {
+      const list = listeners.get(ev.type) ?? [];
+      for (const fn of list) fn(ev);
+      return !ev.defaultPrevented;
+    },
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === "string") continue;
+        item.parentElement = node;
+        children.push(item);
+      }
+    },
+    prepend(...items) {
+      for (const item of items.reverse()) {
+        if (typeof item === "string") continue;
+        item.parentElement = node;
+        children.unshift(item);
+      }
+    },
+    after(other) {
+      other.parentElement = node.parentElement ?? node;
+      (node.parentElement ?? node).children.push(other);
+    },
+    replaceChildren(...items) {
+      children.length = 0;
+      node.append(...items);
+    },
+    remove() {
+      if (node.parentElement) {
+        const idx = node.parentElement.children.indexOf(node);
+        if (idx >= 0) node.parentElement.children.splice(idx, 1);
+      }
+      node.isConnected = false;
+    },
+    focus() {
+      node.focused = true;
+    },
+    closest(sel) {
+      if (sel === "form" && node.tagName === "FORM") return node;
+      if (sel === "label" && node.tagName === "LABEL") return node;
+      return node.parentElement?.closest?.(sel) ?? null;
+    },
+    querySelector(sel) {
+      return node.querySelectorAll(sel)[0] ?? null;
+    },
+    querySelectorAll(sel) {
+      const out = [];
+      const match = el => {
+        if (sel.startsWith(".")) return (el.className || "").split(/\s+/).includes(sel.slice(1));
+        const nameMatch = sel.match(/^\[name="([^"]+)"\]$/);
+        if (nameMatch) return el.name === nameMatch[1];
+        if (sel === "[data-sc2-measured]") return Boolean(el.dataset?.sc2Measured);
+        if (sel === "select") return el.tagName === "SELECT";
+        return el.tagName === sel.toUpperCase();
+      };
+      const walk = el => {
+        for (const c of el.children ?? []) {
+          if (match(c)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(node);
+      return out;
+    }
+  };
+  return node;
+}
+
+function makeFakeDocument() {
+  const doc = {
+    createElement(tag) {
+      const el = makeFakeNode(tag);
+      el.ownerDocument = doc;
+      return el;
+    }
+  };
+  return doc;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  W2.3(a): Stale Unseen Target Recovery & Shift-Click Safety                */
+/* -------------------------------------------------------------------------- */
+
+test("W2.3(a): stale unseen target recovery announces via role=status without leaking secrets", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, name: "Hero" });
+  const guard = makePiece("guard", 2, { disposition: -1, name: "Guard" });
+  const ghost = makePiece("ghost", 5, { disposition: -1, seen: false, name: "Secret Sniper" });
+  const combat = makeCombat([hero, guard, ghost]);
+  setupScene([hero, guard, ghost], { combat, targets: [ghost] });
+
+  assert.equal(visibleTargetedTokens().length, 0);
+  assert.equal(hasStaleUnseenTarget(), true);
+
+  const attackHtml = observedAttackTargetContent(hero.actor);
+  assert.match(attackHtml, /role="status"/);
+  assert.ok(attackHtml.includes(escapeHTML(staleTargetNoticeText())));
+  assert.doesNotMatch(attackHtml, /Secret Sniper/, "never discloses the unseen target's identity");
+  assert.doesNotMatch(attackHtml, /selected/, "never preselects an unseen target");
+
+  hero.actor.system.activeFeatNames = ["Cleave Mastery"];
+  const cleaveHtml = characterTargetContent(hero.actor);
+  assert.match(cleaveHtml, /role="status"/);
+  assert.doesNotMatch(cleaveHtml, /Secret Sniper/);
+});
+
+test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, focuses when ambiguous, and revalidates on hooks and submit", () => {
+  sightBlockedBetween = () => false;
+  const hooks = new Map();
+  let seq = 1;
+  globalThis.Hooks = {
+    on(name, fn) {
+      const id = seq++;
+      if (!hooks.has(name)) hooks.set(name, new Map());
+      hooks.get(name).set(id, fn);
+      return id;
+    },
+    off(name, id) {
+      hooks.get(name)?.delete(id);
+    },
+    callAll(name) {
+      for (const fn of hooks.get(name)?.values() ?? []) fn();
+    }
+  };
+
+  const hero = makePiece("hero", 0, { disposition: 1, name: "Hero" });
+  const guard = makePiece("guard", 2, { disposition: -1, name: "Guard" });
+  const ghost = makePiece("ghost", 5, { disposition: -1, seen: false, name: "Hidden Foe" });
+  const combat = makeCombat([hero, guard, ghost]);
+  setupScene([hero, guard, ghost], { combat, targets: [ghost] });
+
+  const doc = makeFakeDocument();
+  globalThis.document = doc;
+  const form = doc.createElement("form");
+  const holder = doc.createElement("div");
+  holder.className = "spycraft2-roll-options";
+  const select = doc.createElement("select");
+  select.name = "targetActorUuid";
+  const blankOpt = doc.createElement("option");
+  blankOpt.value = "";
+  blankOpt.textContent = "No target on the map";
+  const guardOpt = doc.createElement("option");
+  guardOpt.value = "Actor.guard";
+  guardOpt.textContent = "Guard";
+  select.options = [blankOpt, guardOpt];
+  select.value = "";
+  holder.append(select);
+  form.append(holder);
+
+  const dialogListeners = new Map();
+  const dialog = {
+    element: form,
+    addEventListener(ev, fn) {
+      dialogListeners.set(ev, fn);
+    }
+  };
+
+  measureInto(hero.actor)(null, dialog);
+
+  // Stale unseen target announced via role="status"; soleOpponent offered as suggestion button, NOT auto-selected.
+  const statusEl = form.querySelector(".sc2-target-status");
+  assert.ok(statusEl);
+  assert.equal(statusEl.getAttribute("role"), "status");
+  assert.equal(statusEl.hidden, false);
+  assert.equal(statusEl.textContent, staleTargetNoticeText());
+  assert.doesNotMatch(statusEl.textContent, /Hidden Foe/);
+  assert.equal(select.value, "", "never auto-selects soleOpponent silently");
+
+  const confirmBtn = form.querySelector(".sc2-confirm-suggestion");
+  assert.ok(confirmBtn, "soleOpponent is offered as an intentional confirmation button");
+  assert.equal(confirmBtn.dataset.sc2SuggestTarget, "Actor.guard");
+
+  // Intentional click confirms Guard.
+  confirmBtn.dispatchEvent({ type: "click" });
+  assert.equal(select.value, "Actor.guard");
+  assert.equal(statusEl.hidden, true);
+
+  // Now Guard leaves sight while dialog is open -> live sightRefresh hook clears selection & announces.
+  guard.object.visible = false;
+  globalThis.Hooks.callAll("sightRefresh");
+  assert.equal(select.value, "", "clears selection when target leaves sight");
+  assert.equal(statusEl.hidden, false);
+  assert.equal(statusEl.textContent, staleTargetNoticeText());
+
+  // Revalidate immediately before submit blocks submission if a selected target just went unseen.
+  select.options = [blankOpt, guardOpt];
+  select.value = "Actor.guard";
+  let prevented = false;
+  form.dispatchEvent({
+    type: "submit",
+    preventDefault() {
+      prevented = true;
+    },
+    stopImmediatePropagation() {}
+  });
+  assert.equal(prevented, true, "pre-submit revalidation blocks attacking a newly unseen target");
+  assert.equal(select.value, "");
+  assert.equal(select.focused, true, "focuses Target control when ambiguous / no suggestion remains");
+
+  // Cleanup removes all hook listeners on dialog close.
+  dialogListeners.get("close")?.();
+  for (const map of hooks.values()) assert.equal(map.size, 0);
+  delete globalThis.Hooks;
+});
+
+test("W2.3(a): Shift-click never silently substitutes soleOpponent or a remembered target when map target is unseen", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, name: "Hero" });
+  const guard = makePiece("guard", 2, { disposition: -1, name: "Guard" });
+  const ghost = makePiece("ghost", 5, { disposition: -1, seen: false, name: "Ghost" });
+  const combat = makeCombat([hero, guard, ghost]);
+  const weapon = { id: "pistol", system: { range: 20 } };
+
+  // Remember a prior attack against Guard.
+  rememberChoices(choiceKey("attack", hero.actor, weapon.id), { targetActorUuid: "Actor.guard" });
+
+  // Target Ghost (who has now left sight): Shift-click must NOT silently substitute Guard!
+  setupScene([hero, guard, ghost], { combat, targets: [ghost] });
+  assert.equal(soleOpponent(hero.actor, combat), "Actor.guard");
+  assert.equal(quickAttackHasTarget(hero.actor), false);
+  const opts = quickAttackOptions(hero.actor, weapon);
+  assert.equal(opts.quickEntered.targetActorUuid, undefined, "remembered target is stripped on stale unseen target");
+});
+
+/* -------------------------------------------------------------------------- */
+/*  W2.3(b): All 9 Opposed Actions Eligibility (Picker + soleOpponent)        */
+/* -------------------------------------------------------------------------- */
+
+test("W2.3(b): Diversion enforces mutual LoS and one successful Diversion per target per round", () => {
+  const hero = makePiece("hero", 0, { disposition: 1, name: "Hero" });
+  const openFoe = makePiece("open", 3, { disposition: -1, name: "Open Foe" });
+  const walledFoe = makePiece("walled", 2, { disposition: -1, name: "Walled Foe" });
+  const blindFoe = makePiece("blind", 1, { disposition: -1, statuses: ["blinded"], name: "Blinded Foe" });
+  const combat = makeCombat([hero, openFoe, walledFoe, blindFoe]);
+
+  // Wall blocks sight to column 2 (x = 250).
+  sightBlockedBetween = (a, b) => Math.round(a.x) === 250 || Math.round(b.x) === 250;
+  setupScene([hero, openFoe, walledFoe, blindFoe], { combat });
+
+  const choices = opposedTargetChoices(hero.actor, "diversion", { combat });
+  assert.deepEqual(
+    choices.allEligible.map(e => e.uuid),
+    ["Actor.open"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "diversion", { combat }), "Actor.open");
+
+  // Once Open Foe has already been successfully Diverted this round, both picker & soleOpponent exclude it.
+  game.messages = [
+    {
+      flags: {
+        spycraft2: {
+          diversion: { role: "attacker", opponentUuid: "Actor.open", combat: { id: "c1", round: 1 } },
+          diversionOutcome: { attackerWon: true }
+        }
+      }
+    }
+  ];
+  assert.equal(opposedTargetChoices(hero.actor, "diversion", { combat }).allEligible.length, 0);
+  assert.equal(soleOpposedOpponent(hero.actor, "diversion", { combat }), null);
+  sightBlockedBetween = () => false;
+});
+
+test("W2.3(b): Feint enforces adjacency and one successful Feint per target per round", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, name: "Hero" });
+  const nearFoe = makePiece("near", 1, { disposition: -1, name: "Near Foe" });
+  const farFoe = makePiece("far", 3, { disposition: -1, name: "Far Foe" });
+  const alreadyFeinted = makePiece("done", 1, {
+    row: 1,
+    disposition: -1,
+    name: "Feinted Foe",
+    feintHistory: [{ version: 1, sourceMessage: "m1", combatId: "c1", round: 1 }]
+  });
+  const combat = makeCombat([hero, nearFoe, farFoe, alreadyFeinted]);
+  setupScene([hero, nearFoe, farFoe, alreadyFeinted], { combat });
+
+  const choices = opposedTargetChoices(hero.actor, "feint", { combat });
+  assert.deepEqual(
+    choices.allEligible.map(e => e.uuid),
+    ["Actor.near"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "feint", { combat }), "Actor.near");
+});
+
+test("W2.3(b): Trip, Grapple, and Bull Rush enforce Size limits (and adjacency for Trip/Grapple)", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, size: "Medium", name: "Hero" });
+  const largeAdj = makePiece("large", 1, { disposition: -1, size: "Large", name: "Large Guard" });
+  const hugeAdj = makePiece("huge", 1, { row: 1, disposition: -1, size: "Huge", name: "Huge Mech" });
+  const medFar = makePiece("far", 4, { disposition: -1, size: "Medium", name: "Far Guard" });
+  const combat = makeCombat([hero, largeAdj, hugeAdj, medFar]);
+  setupScene([hero, largeAdj, hugeAdj, medFar], { combat });
+
+  // Trip & Grapple: adjacent AND at most 1 Size larger -> only Large Guard.
+  for (const action of ["trip", "grapple"]) {
+    const c = opposedTargetChoices(hero.actor, action, { combat });
+    assert.deepEqual(
+      c.allEligible.map(e => e.uuid),
+      ["Actor.large"],
+      `${action} enforces adjacency and <= 1 Size larger`
+    );
+    assert.equal(soleOpposedOpponent(hero.actor, action, { combat }), "Actor.large");
+  }
+
+  // Bull Rush: does not require adjacency, but still excludes Huge (> 1 Size larger).
+  const br = opposedTargetChoices(hero.actor, "bull-rush", { combat });
+  assert.deepEqual(
+    br.allEligible.map(e => e.uuid),
+    ["Actor.large", "Actor.far"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "bull-rush", { combat }), "Actor.large");
+
+  // Tire: adjacency only (no Size limit) -> both Large Guard and Huge Mech qualify.
+  const tire = opposedTargetChoices(hero.actor, "tire", { combat });
+  assert.deepEqual(tire.allEligible.map(e => e.uuid).sort(), ["Actor.huge", "Actor.large"]);
+  assert.equal(soleOpposedOpponent(hero.actor, "tire", { combat }), null, "ambiguous with 2 adjacent foes");
+});
+
+test("W2.3(b): Taunt enforces CQB Range; Threaten enforces CQB Range and prior damage unless waived", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, cqbRange: 20, name: "Hero" });
+  const injured = makePiece("injured", 3, {
+    disposition: -1,
+    name: "Injured Guard",
+    flags: { spycraft2: { damageByAttacker: { "Actor.hero": { vitalityLoss: 5, woundLoss: 0 } } } }
+  });
+  const uninjured = makePiece("fresh", 2, { disposition: -1, name: "Fresh Guard" });
+  const farInjured = makePiece("far", 6, {
+    disposition: -1,
+    name: "Far Guard",
+    flags: { spycraft2: { damageByAttacker: { "Actor.hero": { vitalityLoss: 10, woundLoss: 1 } } } }
+  });
+  const combat = makeCombat([hero, injured, uninjured, farInjured]);
+  setupScene([hero, injured, uninjured, farInjured], { combat });
+
+  // Taunt: within 20 ft. CQB Range -> Fresh Guard (10 ft.) and Injured Guard (15 ft.), nearest first.
+  const taunt = opposedTargetChoices(hero.actor, "taunt", { combat });
+  assert.deepEqual(
+    taunt.allEligible.map(e => e.uuid),
+    ["Actor.fresh", "Actor.injured"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "taunt", { combat }), "Actor.fresh");
+
+  // Threaten without waiver: only Injured Guard (within 20 ft. AND >= 5 vitality loss).
+  const threaten = opposedTargetChoices(hero.actor, "threaten", { combat });
+  assert.deepEqual(
+    threaten.allEligible.map(e => e.uuid),
+    ["Actor.injured"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "threaten", { combat }), "Actor.injured");
+
+  // Threaten with Glint of Madness waiver: Fresh Guard also qualifies.
+  hero.actor.system.activeFeatNames = ["Glint of Madness"];
+  const waived = opposedTargetChoices(hero.actor, "threaten", { combat });
+  assert.deepEqual(
+    waived.allEligible.map(e => e.uuid),
+    ["Actor.fresh", "Actor.injured"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "threaten", { combat }), "Actor.fresh");
+});
+
+test("W2.3(b): Disarm enforces LoS, armed target, and Reach (melee/unarmed) vs CQB Range (ranged)", () => {
+  const armedItem = [{ id: "w1", type: "weapon", name: "Pistol", system: { equipped: true, proficiency: "handgun" } }];
+  const unarmedOnly = [
+    { id: "u1", type: "weapon", name: "Unarmed", system: { equipped: true, proficiency: "unarmed" } }
+  ];
+  const hero = makePiece("hero", 0, { disposition: 1, cqbRange: 25, name: "Hero" });
+  const armedNear = makePiece("near", 1, { disposition: -1, items: armedItem, name: "Armed Near" });
+  const unarmedNear = makePiece("unarmed", 1, { row: 1, disposition: -1, items: unarmedOnly, name: "Unarmed Near" });
+  const armedMid = makePiece("mid", 3, { disposition: -1, items: armedItem, name: "Armed Mid" });
+  const armedWalled = makePiece("walled", 1, { row: -1, disposition: -1, items: armedItem, name: "Armed Walled" });
+  const armedFar = makePiece("far", 7, { disposition: -1, items: armedItem, name: "Armed Far" });
+  const combat = makeCombat([hero, armedNear, unarmedNear, armedMid, armedWalled, armedFar]);
+
+  // Wall blocks sight to row -1 (y = -50).
+  sightBlockedBetween = (_a, b) => Math.round(b.y) === -50;
+  setupScene([hero, armedNear, unarmedNear, armedMid, armedWalled, armedFar], { combat });
+
+  // Melee/unarmed Disarm (Reach 5 ft.): only Armed Near (Unarmed Near is unarmed, Armed Walled has no LoS, Mid is 15 ft.).
+  const meleeChoices = opposedTargetChoices(hero.actor, "disarm", { combat, ranged: false, reachFeet: 5 });
+  assert.deepEqual(
+    meleeChoices.allEligible.map(e => e.uuid),
+    ["Actor.near"]
+  );
+  assert.equal(soleOpposedOpponent(hero.actor, "disarm", { combat, ranged: false, reachFeet: 5 }), "Actor.near");
+
+  // Ranged Disarm (CQB Range 25 ft.): Armed Near (5 ft.) and Armed Mid (15 ft.), excluding Unarmed, Walled, and Far (35 ft.).
+  const rangedChoices = opposedTargetChoices(hero.actor, "disarm", { combat, ranged: true });
+  assert.deepEqual(
+    rangedChoices.allEligible.map(e => e.uuid),
+    ["Actor.near", "Actor.mid"]
+  );
+  sightBlockedBetween = () => false;
+});
+
+/* -------------------------------------------------------------------------- */
+/*  Opponents-First Sorting, Allies Folded, Map Prefill & Off-Map Fallback    */
+/* -------------------------------------------------------------------------- */
+
+test("W2.3(b): opponents are listed first, allies are folded in optgroup, and Someone not on the map is the sole text entry", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, size: "Medium", name: "Hero" });
+  const ally = makePiece("ally", 1, { disposition: 1, size: "Medium", name: "Ally" });
+  const foeClose = makePiece("close", 1, { row: 1, disposition: -1, size: "Large", name: "Close Guard" });
+  const foeFar = makePiece("far", 3, { disposition: -1, size: "Small", name: "Far Guard" });
+  const combat = makeCombat([hero, ally, foeClose, foeFar]);
+  setupScene([hero, ally, foeClose, foeFar], { combat });
+
+  const html = opposedPickerMarkup({
+    actor: hero.actor,
+    action: "bull-rush",
+    selectName: "bullRushAttackOpponentUuid",
+    nameField: "bullRushAttackOpponentName"
+  });
+  const selectHtml = html.slice(html.indexOf("<select"), html.indexOf("</select>"));
+  const closePos = selectHtml.indexOf('<option value="Actor.close">');
+  const farPos = selectHtml.indexOf('<option value="Actor.far">');
+  const allyGroupPos = selectHtml.indexOf('<optgroup label="Allies">');
+  const allyPos = selectHtml.indexOf('<option value="Actor.ally">');
+  assert.ok(closePos > 0 && farPos > closePos, "opponents sorted nearest first");
+  assert.ok(allyGroupPos > farPos && allyPos > allyGroupPos, "allies folded after opponents");
+  assert.match(html, /<option value="">Someone not on the map<\/option>/);
+  assert.match(html, /name="bullRushAttackOpponentName"/);
+
+  // All 9 opposed actions are defined in OPPOSED_ACTIONS and wired in their dialogs.
+  assert.equal(OPPOSED_ACTIONS.length, 9);
+  for (const snippet of [
+    diversionContent("bluff", hero.actor),
+    feintContent("sleightOfHand", hero.actor),
+    tripAttackContent("acrobatics", hero.actor),
+    tripDefenseContent("acrobatics", hero.actor),
+    bullRushAttackContent("athletics", hero.actor),
+    bullRushDefenseContent("athletics", hero.actor),
+    tauntContent("manipulate", hero.actor)
+  ]) {
+    assert.match(snippet, /data-sc2-opposed-picker=/);
+    assert.match(snippet, /Someone not on the map/);
+  }
+});
+
+test("W2.3(b): map prefill populates editable size difference, distance, adjacency, and name from selected target", () => {
+  sightBlockedBetween = () => false;
+  const hero = makePiece("hero", 0, { disposition: 1, size: "Medium", name: "Hero" });
+  const largeAdj = makePiece("large", 1, { disposition: -1, size: "Large", name: "Large Guard" });
+  setupScene([hero, largeAdj], { combat: makeCombat([hero, largeAdj]) });
+
+  const evalRes = evaluateOpposedEligibility(hero.actor, largeAdj.actor, "trip");
+  assert.equal(evalRes.eligible, true);
+  assert.equal(evalRes.map.sizeDifference, -1);
+  assert.equal(evalRes.map.distanceFeet, 5);
+  assert.equal(evalRes.map.adjacent, true);
+
+  const doc = makeFakeDocument();
+  const form = doc.createElement("form");
+  const wrapper = doc.createElement("div");
+  wrapper.className = "sc2-opposed-picker";
+  wrapper.dataset.sc2MapPrefill = JSON.stringify({
+    "Actor.large": { name: "Large Guard", sizeDiff: -1, distance: 5, adjacent: true }
+  });
+  const select = doc.createElement("select");
+  select.name = "tripAttackOpponentUuid";
+  select.value = "Actor.large";
+  const nameInput = doc.createElement("input");
+  nameInput.name = "tripAttackOpponentName";
+  const sizeInput = doc.createElement("input");
+  sizeInput.name = "tripAttackSizeDifference";
+  sizeInput.value = "0";
+  const adjInput = doc.createElement("input");
+  adjInput.name = "tripAttackAdjacent";
+  adjInput.type = "checkbox";
+  const distInput = doc.createElement("input");
+  distInput.name = "bullRushAttackDistanceFeet";
+  wrapper.append(select, nameInput);
+  form.append(wrapper, sizeInput, adjInput, distInput);
+
+  applyOpposedOptionPrefill(wrapper, select, {
+    nameField: "tripAttackOpponentName",
+    sizeDiffField: "tripAttackSizeDifference",
+    adjacentField: "tripAttackAdjacent",
+    distanceField: "bullRushAttackDistanceFeet"
+  });
+  assert.equal(nameInput.value, "Large Guard");
+  assert.equal(sizeInput.value, "-1");
+  assert.equal(adjInput.checked, true);
+  assert.equal(distInput.value, "5");
+
+  // Manual edits remain editable and are not clobbered.
+  sizeInput.value = "2";
+  applyOpposedOptionPrefill(wrapper, select, { sizeDiffField: "tripAttackSizeDifference" });
+  assert.equal(sizeInput.value, "2", "manual size edit is preserved");
+
+  // Wire picker also handles suggestion confirmation button.
+  const suggestBtn = doc.createElement("button");
+  suggestBtn.className = "sc2-confirm-suggestion";
+  suggestBtn.dataset.sc2SuggestTarget = "Actor.large";
+  select.options = [{ value: "" }, { value: "Actor.large" }];
+  select.value = "";
+  wrapper.append(suggestBtn);
+  wireOpposedPickers(form);
+  suggestBtn.dispatchEvent({ type: "click" });
+  assert.equal(select.value, "Actor.large");
+});
