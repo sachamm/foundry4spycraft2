@@ -408,7 +408,11 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
     <label>Attribute <select name="ability"><option value="int">INT</option><option value="dex">DEX</option></select></label>
     <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
     <details><summary>Time and class circumstances</summary>
-      <label>Method <select name="method"><option value="roll">Roll</option></select></label>
+      <label><input type="checkbox" name="inCombat" /> In combat</label>
+      <template data-sc2-take-distractions><label><input type="checkbox" name="combatInSight" /> Combat in sight</label><label><input type="checkbox" name="complexTaskNearby" /> Complex task nearby</label><label><input type="checkbox" name="dramaticConflictNearby" /> Dramatic conflict nearby</label></template>
+      <label>Method <select name="method"><option value="roll">Roll</option><option value="take10">Take 10</option><option value="take20">Take 20</option></select></label>
+      <label><input type="checkbox" name="blinded" /> Blinded</label>
+      <template data-sc2-blinded-detail><label><input type="checkbox" name="requiresEyesight" /> Requires eyesight</label></template>
     </details>
     <div class="sc2-auto-spend" data-sc2-auto-spend data-sc2-carried="2">
       <label class="sc2-auto-spend-label" data-tooltip="Spent one at a time once the GC sets the DC.">Auto-spend: <input type="number" name="spendUpTo" min="0" max="4" step="1" value="2" /></label>
@@ -456,6 +460,21 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
   await expect(page.locator('[name="homeTurf"]')).toHaveCount(1);
   await page.locator("[data-sc2-show-all]").click();
   await expect(page.locator('[name="weaponWork"]')).toHaveCount(0);
+  // Non-GM player gets Take 10/20 distraction checkboxes dynamically when switching Method to Take 10,
+  // and gets requiresEyesight dynamically when checking Blinded.
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(0);
+  await page.locator('[name="method"]').selectOption("take10");
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="complexTaskNearby"]')).toHaveCount(1);
+  await expect(page.locator('[name="dramaticConflictNearby"]')).toHaveCount(1);
+  await page.locator('[name="method"]').selectOption("roll");
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(0);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(0);
+  await page.getByText("Time and class circumstances", { exact: true }).click();
+  await page.locator('[name="blinded"]').check();
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator('[name="blinded"]').uncheck();
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(0);
 });
 
 test("W2.4b: attack dialog merges Action selects, aligns Target + Range in 2 columns, and surfaces 4 primary controls + collapsed Special circumstances", async ({

@@ -538,6 +538,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
     forte: hasForte,
     bound: boundNow || ["athletics", "acrobatics"].includes(key),
     gear: hasTag(/\bGear\b/i),
+    // combatInSight, complexTaskNearby, dramaticConflictNearby are read solely by medicalSkillPlan (Medicine pp.141-143).
     medical: key === "medicine",
     handsOn: hasTag(/\bHands-On\b/i),
     language: hasTag(/\bLanguage\b/i),
