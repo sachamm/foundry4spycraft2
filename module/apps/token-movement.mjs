@@ -534,7 +534,8 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     const startEl = Number.isFinite(fromPoint.elevation) ? fromPoint.elevation : endEl;
     const dx = point.x - startX;
     const dy = point.y - startY;
-    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / gridSize));
+    const dElSteps = Math.round(Math.abs(endEl - startEl) / square);
+    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / gridSize), dElSteps);
     const { stepDistances } = segmentStepDistances(dx, dy, steps, {
       gridSize,
       square,
@@ -573,28 +574,36 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
       );
     }
     if (maxMult <= 1 + EPSILON) return baseCost;
-    // Combine native and tactical costs per traversed step before summing so sparse and subdivided routes agree.
-    const nativeExtra = hasNative ? Math.max(0, nativeCost - distance) : 0;
+    // Combine native and tactical costs per traversed step before summing (preserving both surcharges and discounts).
+    const nativeDelta = hasNative ? nativeCost - distance : 0;
     const hasExplicitAll =
       nativeBehaviorDistance > EPSILON && samples.every(s => !s.hasNativeCostBehavior || s.explicitNativeMult > 0);
     let combinedTotal = 0;
     for (const s of samples) {
       let stepNative = s.stepDistance;
-      if (nativeExtra > EPSILON) {
+      if (nativeDelta > EPSILON) {
         if (nativeBehaviorDistance > EPSILON) {
           if (s.hasNativeCostBehavior) {
-            const nMult = hasExplicitAll ? Math.max(1, s.explicitNativeMult) : 1 + nativeExtra / nativeBehaviorDistance;
+            const nMult = hasExplicitAll ? Math.max(1, s.explicitNativeMult) : 1 + nativeDelta / nativeBehaviorDistance;
             stepNative = s.stepDistance * nMult;
           }
         } else if (ordinaryStepsDistance > EPSILON) {
           if (s.mult <= 1 + EPSILON) {
-            stepNative = s.stepDistance * (1 + nativeExtra / ordinaryStepsDistance);
+            stepNative = s.stepDistance * (1 + nativeDelta / ordinaryStepsDistance);
+          }
+        } else if (distance > EPSILON) {
+          stepNative = s.stepDistance * (nativeCost / distance);
+        }
+      } else if (nativeDelta < -EPSILON) {
+        if (ordinaryStepsDistance > EPSILON) {
+          if (s.mult <= 1 + EPSILON) {
+            stepNative = Math.max(0, s.stepDistance + nativeDelta * (s.stepDistance / ordinaryStepsDistance));
           }
         } else if (distance > EPSILON) {
           stepNative = s.stepDistance * (nativeCost / distance);
         }
       }
-      combinedTotal += Math.max(stepNative, s.stepDistance * s.mult);
+      combinedTotal += s.mult <= 1 + EPSILON ? stepNative : Math.max(stepNative, s.stepDistance * s.mult);
     }
     return Math.max(baseCost, combinedTotal);
   }

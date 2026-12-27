@@ -1161,6 +1161,34 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     histRuler._preparePath([h0, h1, h2]);
     assert.equal(h2.sc2Feet, 30, "ruler deducts terrain-adjusted historical receipt (20) so total is 30, not 40");
 
+    // Vertical climb from elevation 0 to 15 through a 2x region spanning elevations 4..11 charges 25 ft.
+    // (steps at elev 5 -> 10 ft., elev 10 -> 10 ft., elev 15 -> 5 ft. = 25 ft.).
+    const midAirMud = {
+      id: "mid-air-mud",
+      name: "Dense Updraft",
+      elevation: { bottom: 4, top: 11 },
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 200, height: 200 }],
+      behaviors: [{ id: "b-air", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [midAirMud];
+    const verticalCost = waypointTerrainCost(
+      token,
+      { x: 0, y: 0, elevation: 15, distance: 15, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(verticalCost, 25, "vertical movement samples intermediate elevation-bounded terrain");
+
+    // Native discount on non-tactical step 1 (cost 2.5) + tactical 2x on step 2 (cost 10) -> total 12.5 (not 15).
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [disjointTactical];
+    const discountedMixed = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 7.5, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(discountedMixed, 12.5, "preserves native discount on ordinary step when combining with tactical step");
+
     // Movement ruler carries alternating diagonal parity across waypoints identically to validation/recording:
     // Waypoint 1 = 1st diagonal (5 ft. open), Waypoint 2 = 2nd+3rd diagonals (10 ft. in 2x mud + 5 ft. open = 25 ft.) -> total 30 ft.
     const diag2Mud = {

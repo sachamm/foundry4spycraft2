@@ -888,6 +888,22 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
   assert.equal(resTwo.grade, 2, "distant second barrier still grants half cover");
   assert.equal(resTwo.ignoredBarriers.length, 1, "only the hugged first barrier is ignored");
 
+  // 6b. Elliptical partial-cover barrier contained entirely inside attacker footprint is detected as hugged.
+  const smallEllipse = makeRegion({
+    id: "small-ellipse",
+    shapes: [{ type: "ellipse", x: 80, y: 50, radiusX: 10, radiusY: 10 }],
+    behaviors: [{ cover: "half", coverMode: "barrier" }]
+  });
+  const resEllipse = evaluateRegionCover({
+    regions: [smallEllipse],
+    attackerBox: boxAt(0, 0), // [0..100, 0..100] contains the entire ellipse at (80,50) r=10
+    targetBox: boxAt(3, 0),
+    grid: GRID,
+    allowPartialBarrierHugging: true
+  });
+  assert.equal(resEllipse.grade, 0, "contained elliptical partial-cover barrier is ignored under ruling 8");
+  assert.equal(resEllipse.ignoredBarriers.length, 1);
+
   // 7. Detached/cloned concealed cover, obscurant, and environment payloads strip all derived concealed values.
   const concealedCoverRegion = makeRegion({
     id: "hid-cover",

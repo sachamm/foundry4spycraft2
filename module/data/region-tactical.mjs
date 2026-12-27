@@ -739,6 +739,18 @@ function boxTouchesSolidMinusHoles(boxPx, solid, holes, tolerancePx = 2) {
   if (solid.kind === "polygon" && solid.vertices.some(v => pointInPolygon(v, rectVerts) && pointInGeometry(v, geom))) {
     return true;
   }
+  if (solid.kind === "ellipse") {
+    const ellipseProbes = [
+      { x: solid.x, y: solid.y },
+      rotatePoint({ x: solid.x + solid.rx, y: solid.y }, solid.x, solid.y, solid.rotation || 0),
+      rotatePoint({ x: solid.x - solid.rx, y: solid.y }, solid.x, solid.y, solid.rotation || 0),
+      rotatePoint({ x: solid.x, y: solid.y + solid.ry }, solid.x, solid.y, solid.rotation || 0),
+      rotatePoint({ x: solid.x, y: solid.y - solid.ry }, solid.x, solid.y, solid.rotation || 0)
+    ];
+    if (ellipseProbes.some(pt => pointInPolygon(pt, rectVerts) && pointInGeometry(pt, geom))) {
+      return true;
+    }
+  }
   for (let i = 0; i < 4; i++) {
     if (segmentIntersectsSolidMinusHoles(rectVerts[i], rectVerts[(i + 1) % 4], solid, holes)) return true;
   }
