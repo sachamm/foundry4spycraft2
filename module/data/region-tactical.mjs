@@ -640,24 +640,23 @@ function collectShapeCutParameters(a, b, shape, params) {
   }
 }
 
-/** Test whether segment `[a, b]` intersects `solid` outside of `holes`. */
+/** Test whether segment `[a, b]` intersects `solid` outside of `holes` (excluding zero-thickness hole boundaries). */
 function segmentIntersectsSolidMinusHoles(a, b, solid, holes) {
   if (!segmentIntersectsSingleShape(a, b, solid)) return false;
   if (!holes.length) return true;
+  if (Math.hypot(b.x - a.x, b.y - a.y) <= EPSILON) {
+    return pointInGeometry(a, { solids: [solid], holes });
+  }
   const params = [0, 1];
   collectShapeCutParameters(a, b, solid, params);
   for (const h of holes) collectShapeCutParameters(a, b, h, params);
   params.sort((u, v) => u - v);
   const geom = { solids: [solid], holes };
-  for (let i = 0; i < params.length; i++) {
-    const t = params[i];
-    const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-    if (pointInGeometry(pt, geom)) return true;
-    if (i + 1 < params.length) {
-      const mid = (t + params[i + 1]) / 2;
-      const midPt = { x: a.x + (b.x - a.x) * mid, y: a.y + (b.y - a.y) * mid };
-      if (pointInGeometry(midPt, geom)) return true;
-    }
+  for (let i = 0; i + 1 < params.length; i++) {
+    if (params[i + 1] - params[i] <= EPSILON) continue;
+    const mid = (params[i] + params[i + 1]) / 2;
+    const midPt = { x: a.x + (b.x - a.x) * mid, y: a.y + (b.y - a.y) * mid };
+    if (pointInGeometry(midPt, geom)) return true;
   }
   return false;
 }

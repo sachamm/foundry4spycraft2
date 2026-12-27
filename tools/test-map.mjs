@@ -828,6 +828,23 @@ test("coverCheckTokens, measureAttack and buildAttackContext integrate v14 tacti
     assert.equal(ctxCloned.environment.hasConcealedSources, false);
     assert.equal(ctxCloned.environment.lighting.status, "unknown");
     assert.deepEqual(ctxCloned.environment.tags, []);
+
+    // Night Training attacker targeting an NPC 5 ft. away in pitch-dark region waives blindness & +8 Defense.
+    clearTacticalEnvironmentCache();
+    const darkRoom = {
+      id: "dark-room",
+      name: "Pitch Dark",
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 300, height: 200 }],
+      behaviors: [{ id: "b-dark", type: TACTICAL_REGION_TYPE, disabled: false, system: { ambientLight: "none" } }]
+    };
+    globalThis.canvas.scene.regions = [darkRoom];
+    attacker.document.x = 0;
+    target.document.x = 100;
+    atkActor.system.activeFeatNames = ["Night Training"];
+    const nightEnv = measureTacticalEnvironment(attacker, target, { viewerIsGM: false });
+    assert.equal(nightEnv.sensoryDefense.nightTrainingException, true);
+    assert.equal(nightEnv.sensoryDefense.blinded, false);
+    assert.equal(nightEnv.sensoryDefense.targetDefenseBonus, 0);
   } finally {
     clearTacticalEnvironmentCache();
     Object.assign(globalThis, before);

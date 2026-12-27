@@ -9,7 +9,7 @@ import {
   isThreateningOpponent,
   occupiedSquareLegality
 } from "../rules/combat-movement.mjs";
-import { adjacent, tokenBox } from "../rules/map.mjs";
+import { adjacent, normalizeDiagonalRule, tokenBox } from "../rules/map.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
 import { totalDefensePlan, totalDefenseState } from "../rules/total-defense.mjs";
 import { restraintSourceSnapshot } from "../rules/restraints.mjs";
@@ -21,7 +21,7 @@ import { halfActionsLeft } from "./gc/combat.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { interceptMovement } from "./movement-interceptors.mjs";
-import { effectiveTerrainStepCost, getCachedPointEnvironment } from "../data/region-tactical.mjs";
+import { effectiveTerrainStepCost, getCachedPointEnvironment, regionContainsPoint } from "../data/region-tactical.mjs";
 
 export const FREE_MOVEMENT = "spycraftFree";
 export const STANDARD_MOVE_ACTION = "spycraftStandard";
@@ -438,13 +438,46 @@ function qualifiesAsFreeBonusStep(c, state, { routeAction, costFeet, physicalFee
   return check.eligible;
 }
 /**
- * Compute a movement waypoint's effective terrain cost, stepping across every traversed square from `fromPoint` to
- * `point` so sparse drags and subdivided drags agree, applying tactical Scene Region terrain multipliers **once**
- * (never double-multiplying native v14 terrain costs), preserving discounted/zero-cost native movement when no
- * tactical multiplier applies, and using public visible terrain (`viewerIsGM: false`) consistently across player
- * validation and GM recording.
+ * Compute per-step grid distances along a segment preserving 5/10 alternating diagonal parity.
+ * Returns `{ stepDistances, nextDiagonals }`.
  */
-export function waypointTerrainCost(token, point, { fromPoint = null, grid = null } = {}) {
+function segmentStepDistances(dx, dy, steps, { gridSize, square, diagonal, priorDiagonals = 0, totalDistance = 0 }) {
+  const dxSteps = Math.round(Math.abs(dx) / gridSize);
+  const dySteps = Math.round(Math.abs(dy) / gridSize);
+  const diagSteps = Math.min(dxSteps, dySteps);
+  if (steps <= 1 || diagonal !== "alternating" || diagSteps === 0) {
+    return {
+      stepDistances: Array.from({ length: steps }, () => totalDistance / steps),
+      nextDiagonals: priorDiagonals + diagSteps
+    };
+  }
+  let diagCount = priorDiagonals;
+  const raw = [];
+  for (let step = 1; step <= steps; step++) {
+    const isDiag = step <= diagSteps;
+    if (isDiag) {
+      diagCount += 1;
+      raw.push(diagCount % 2 === 0 ? square * 2 : square);
+    } else {
+      raw.push(square);
+    }
+  }
+  const rawSum = raw.reduce((a, b) => a + b, 0);
+  if (rawSum > EPSILON && Math.abs(rawSum - totalDistance) > EPSILON) {
+    const scale = totalDistance / rawSum;
+    return { stepDistances: raw.map(d => d * scale), nextDiagonals: diagCount };
+  }
+  return { stepDistances: raw, nextDiagonals: diagCount };
+}
+
+/**
+ * Compute a movement waypoint's effective terrain cost, stepping across every traversed square from `fromPoint` to
+ * `point` (preserving alternating 5/10 diagonal distances and unsnapped offsets), applying tactical Scene Region
+ * terrain multipliers **once** (inspecting all overlapping regions for native `modifyMovementCost` behaviors),
+ * preserving discounted/zero-cost native movement when no tactical multiplier applies, and using public visible
+ * terrain (`viewerIsGM: false`) consistently across player validation and GM recording.
+ */
+export function waypointTerrainCost(token, point, { fromPoint = null, grid = null, priorDiagonals = 0 } = {}) {
   if (!point || point.action === FREE_MOVEMENT) return 0;
   const hasNative = point.cost !== null && point.cost !== undefined && Number.isFinite(Number(point.cost));
   const nativeCost = hasNative ? Math.max(0, Number(point.cost)) : 0;
@@ -456,26 +489,34 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     return baseCost;
   }
   const gridSize = Number(grid?.size ?? globalThis.canvas?.grid?.size) || 100;
+  const square = Number(grid?.distance ?? globalThis.canvas?.grid?.distance ?? scene?.grid?.distance) || 5;
+  const diagonal = normalizeDiagonalRule(
+    grid?.diagonals ?? globalThis.canvas?.grid?.diagonals ?? scene?.grid?.diagonals
+  );
   const doc = token.document ?? token;
   const widthPx = (Number(doc.width) || 1) * gridSize;
   const heightPx = (Number(doc.height) || 1) * gridSize;
   const levelId = point.level ?? doc.level ?? doc.flags?.spycraft2?.level ?? null;
 
   const sampleAt = (x, y, elevation) => {
+    const pointPx = { x: x + widthPx / 2, y: y + heightPx / 2 };
     const env = getCachedPointEnvironment({
       scene,
       regions,
-      pointPx: { x: x + widthPx / 2, y: y + heightPx / 2 },
+      pointPx,
       gridSize,
       elevation,
       levelId,
       viewerIsGM: false
     });
     const mult = Math.max(1, Number(env.terrainMultiplier) || 1);
-    const hasNativeCostBehavior = (env.regions ?? []).some(entry => {
-      const reg = regions.find(r => r.id === entry.regionId);
-      return [...(reg?.behaviors ?? [])].some(b => !b?.disabled && b?.type === "modifyMovementCost");
-    });
+    // Check ALL applicable regions at this point (including separate Region documents that only hold Foundry's
+    // native `modifyMovementCost` behavior) so overlapping native + tactical regions are never double-charged.
+    const hasNativeCostBehavior = regions.some(
+      reg =>
+        regionContainsPoint(reg, pointPx, { elevation, levelId }) &&
+        [...(reg?.behaviors ?? [])].some(b => !b?.disabled && b?.type === "modifyMovementCost")
+    );
     return { mult, hasNativeCostBehavior };
   };
 
@@ -487,7 +528,13 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     const dx = point.x - startX;
     const dy = point.y - startY;
     const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / gridSize));
-    const stepDistance = distance / steps;
+    const { stepDistances } = segmentStepDistances(dx, dy, steps, {
+      gridSize,
+      square,
+      diagonal,
+      priorDiagonals,
+      totalDistance: distance
+    });
     const stepNativeCosts = Array.isArray(point.stepCosts) && point.stepCosts.length === steps ? point.stepCosts : null;
     let regionCostTotal = 0;
     let combinedStepTotal = 0;
@@ -500,6 +547,7 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
       const sx = startX + dx * ratio;
       const sy = startY + dy * ratio;
       const sel = startEl + (endEl - startEl) * ratio;
+      const stepDistance = stepDistances[step - 1];
       const { mult, hasNativeCostBehavior } = sampleAt(sx, sy, sel);
       if (mult > maxMult) maxMult = mult;
       if (mult <= 1 + EPSILON) ordinaryStepsDistance += stepDistance;
@@ -516,7 +564,7 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     if (stepNativeCosts) return combinedStepTotal;
     if (maxMult <= 1 + EPSILON) return baseCost;
     if (hasNative && nativeCost > distance + EPSILON && ordinaryStepsDistance > EPSILON && !tacticalHasNativeBehavior) {
-      // Disjoint native terrain (on ordinary steps) and tactical terrain (without native modifyMovementCost):
+      // Disjoint native terrain (on ordinary steps) and tactical terrain (without overlapping native modifyMovementCost):
       // add tactical surcharge onto native cost so sparse and subdivided routes agree.
       return nativeCost + (regionCostTotal - distance);
     }
@@ -536,14 +584,21 @@ function measuredFeet(movement, token = null) {
   if (!["dragging", "keyboard"].includes(movement.method)) return 0;
   const points = movement.passed?.waypoints ?? [];
   if (!points.length) return movement.passed?.cost ?? 0;
+  const gridSize = Number(globalThis.canvas?.grid?.size) || 100;
   let prev =
     movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
       ? movement.origin
       : null;
+  let priorDiagonals = 0;
   let sum = 0;
   for (const point of points) {
     if (point.action !== FREE_MOVEMENT) {
-      sum += waypointTerrainCost(token, point, { fromPoint: prev });
+      sum += waypointTerrainCost(token, point, { fromPoint: prev, priorDiagonals });
+      if (prev && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
+        const dxSteps = Math.round(Math.abs(point.x - prev.x) / gridSize);
+        const dySteps = Math.round(Math.abs(point.y - prev.y) / gridSize);
+        priorDiagonals += Math.min(dxSteps, dySteps);
+      }
     }
     if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) prev = point;
   }

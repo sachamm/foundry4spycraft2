@@ -665,42 +665,43 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
     4
   );
 
-  // 2. Region hole: ray passing wholly through a cutout hole gets 0 cover — both via `shapes` and via Foundry
-  // v14 `polygonTree` (`isHole: true`) even when `polygons` lacks hole metadata.
+  // 2. Region hole: ray passing wholly through a full-thickness cutout hole gets 0 cover even with a non-hugging
+  // attacker and total cover — both via `shapes` and via Foundry v14 `polygonTree` (`isHole: true`).
   const windowWall = makeRegion({
     id: "cutout",
     shapes: [
-      { type: "rectangle", x: 100, y: 0, width: 200, height: 300 },
-      { type: "rectangle", x: 100, y: 100, width: 200, height: 100, hole: true }
+      { type: "rectangle", x: 200, y: 0, width: 200, height: 300 },
+      { type: "rectangle", x: 200, y: 100, width: 200, height: 100, hole: true }
     ],
-    behaviors: [{ cover: "half", coverMode: "barrier" }]
+    behaviors: [{ cover: "total", coverMode: "barrier" }]
   });
   assert.equal(
     evaluateRegionCover({
       regions: [windowWall],
       attackerBox: boxAt(0, 1),
-      targetBox: boxAt(4, 1),
+      targetBox: boxAt(6, 1),
       grid: GRID
     }).grade,
-    0
+    0,
+    "ray passing through full-thickness opening in total-cover barrier gets 0 cover"
   );
 
   // Real Foundry v14 RegionDocument exposes plain PIXI.Polygons in `region.polygons` alongside `region.polygonTree`
   // where `node.isHole` marks holes: verify `polygonTree` holes are respected even when `polygons` has no hole flag.
   const treeHoleRegion = makeRegion({
     id: "tree-cutout",
-    behaviors: [{ cover: "half", coverMode: "barrier" }]
+    behaviors: [{ cover: "total", coverMode: "barrier" }]
   });
   treeHoleRegion.polygons = [
-    { points: [100, 0, 300, 0, 300, 300, 100, 300] },
-    { points: [100, 100, 300, 100, 300, 200, 100, 200] }
+    { points: [200, 0, 400, 0, 400, 300, 200, 300] },
+    { points: [200, 100, 400, 100, 400, 200, 200, 200] }
   ];
   treeHoleRegion.polygonTree = {
     children: [
       {
         isHole: false,
-        points: [100, 0, 300, 0, 300, 300, 100, 300],
-        children: [{ isHole: true, points: [100, 100, 300, 100, 300, 200, 100, 200], children: [] }]
+        points: [200, 0, 400, 0, 400, 300, 200, 300],
+        children: [{ isHole: true, points: [200, 100, 400, 100, 400, 200, 200, 200], children: [] }]
       }
     ]
   };
@@ -708,7 +709,7 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
     evaluateRegionCover({
       regions: [treeHoleRegion],
       attackerBox: boxAt(0, 1),
-      targetBox: boxAt(4, 1),
+      targetBox: boxAt(6, 1),
       grid: GRID
     }).grade,
     0,

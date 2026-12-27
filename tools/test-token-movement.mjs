@@ -1040,6 +1040,57 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     );
     assert.equal(sparseDisjoint, 20, "sparse drag preserves disjoint native terrain surcharge + tactical surcharge");
 
+    // Overlapping separate native modifyMovementCost Region + tactical 2x Region on square 2:
+    // sparse drag (distance 10, native cost 15) must stay 15 (NOT 20), matching subdivided drag.
+    const separateNativeRegion = {
+      id: "native-only",
+      name: "Native Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 100, height: 100 }],
+      behaviors: [{ id: "b-nat", type: "modifyMovementCost", disabled: false, system: {} }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [disjointTactical, separateNativeRegion];
+    const sparseOverlappingNative = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(
+      sparseOverlappingNative,
+      15,
+      "overlapping separate native modifyMovementCost region prevents double-charging"
+    );
+
+    // Alternating 5/10 diagonal drag: 2 diagonal steps (1st = 5 ft. ordinary, 2nd = 10 ft. in 2x tactical mud)
+    // costs 5 + 20 = 25 ft. for both sparse (distance 15) and subdivided drags.
+    const diagMud = {
+      id: "diag-mud",
+      name: "Diagonal Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 200, width: 100, height: 100 }],
+      behaviors: [{ id: "b-dm", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.grid.diagonals = 4;
+    globalThis.canvas.scene.regions = [diagMud];
+    const sparseDiag = waypointTerrainCost(
+      token,
+      { x: 200, y: 200, elevation: 0, distance: 15, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    const subdividedDiag =
+      waypointTerrainCost(
+        token,
+        { x: 100, y: 100, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 0, y: 0, elevation: 0 }, priorDiagonals: 0 }
+      ) +
+      waypointTerrainCost(
+        token,
+        { x: 200, y: 200, elevation: 0, distance: 10, cost: 10, action: "walk" },
+        { fromPoint: { x: 100, y: 100, elevation: 0 }, priorDiagonals: 1 }
+      );
+    assert.equal(sparseDiag, 25, "sparse alternating diagonal drag charges 5 + 2*10 = 25 ft.");
+    assert.equal(subdividedDiag, sparseDiag, "subdivided alternating diagonal drag matches sparse drag");
+
     // Unsnapped horizontal movement from (0,60) to (200,60) travels along center y=110 and avoids a strip at y=140..160.
     const lowStrip = {
       id: "low-strip",

@@ -313,7 +313,15 @@ export function measureTacticalEnvironment(
   });
   const lighting = tgtEnv.lighting.status !== "unknown" ? tgtEnv.lighting : atkEnv.lighting;
   const tags = stripConcealedTags([...(tgtEnv.tags ?? []), ...(atkEnv.tags ?? [])], { viewerIsGM });
-  const sensoryDefense = evaluateTacticalSensoryDefense(attacker.actor?.system ?? {}, { lighting, obscurants });
+  const measuredDistance = distanceFeet(a, t, { square: grid.distance, diagonal: diagonalRule() });
+  const targetType = target.actor?.type ?? "";
+  const targetCharacter = targetType === "agent" || targetType === "npc";
+  const sensoryDefense = evaluateTacticalSensoryDefense(attacker.actor?.system ?? {}, {
+    lighting,
+    obscurants,
+    targetCharacter,
+    distanceFeet: measuredDistance
+  });
   const hasConcealedSources =
     atkEnv.hasConcealedSources || tgtEnv.hasConcealedSources || obscurants.hasConcealedSources;
   const result = {
