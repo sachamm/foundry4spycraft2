@@ -804,14 +804,14 @@ test("NPC and Vehicle templates expose keyboard-focusable breakdown tooltips wit
   assert.match(npc, /\{\{sc2tip tips\.initiative focus=true\}\}/);
   assert.match(npc, /\{\{sc2tip tips\.damageSave focus=true\}\}/);
   assert.match(npc, /\{\{sc2tip tips\.nextDC focus=true\}\}/);
+  assert.match(npc, /\{\{sc2tip tips\.vitality focus=true\}\}/);
+  assert.match(npc, /\{\{sc2tip tips\.wounds focus=true\}\}/);
 
   const builder = readFileSync(new URL("../templates/actor/npc-builder.hbs", import.meta.url), "utf8");
   assert.match(builder, /\{\{sc2tip tips\.effectiveThreatLevel focus=true\}\}/);
 
   const graded = readFileSync(new URL("../templates/actor/npc-graded-play.hbs", import.meta.url), "utf8");
   assert.match(graded, /\{\{sc2tip tips\.resilience focus=true\}\}/);
-  assert.match(graded, /\{\{sc2tip tips\.vitality focus=true\}\}/);
-  assert.match(graded, /\{\{sc2tip tips\.wounds focus=true\}\}/);
 
   const vehicle = readFileSync(new URL("../templates/actor/vehicle-sheet.hbs", import.meta.url), "utf8");
   assert.match(vehicle, /\{\{sc2tip tips\.defense focus=true\}\}/);

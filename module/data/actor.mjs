@@ -430,12 +430,6 @@ export class NpcData extends BaseActorData {
       ...(partnerOwner ? animalPartnerReview(partnerOwner.system, this).warnings : [])
     ];
     this.reviewCreationRules();
-    const damageTrack = this.parent?.flags?.spycraft2?.damageTrack ?? {};
-    this.damageAccumulated = Math.max(0, Number(damageTrack.accumulated) || 0);
-    this.failedSaves = Math.max(0, Number(damageTrack.failures) || 0);
-    this.damageSave = Number.isFinite(this.npcBuild?.damageSave)
-      ? this.npcBuild.damageSave
-      : Number(this.manualDamageSave) || 0;
   }
 
   reviewCreationRules() {

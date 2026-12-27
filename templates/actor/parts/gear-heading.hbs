@@ -1,7 +1,7 @@
 {{!-- A gear heading with its actions. Hash: title, type, browse, add, collapsible.
   When collapsible, only the actions are drawn: the caller puts them beside the section's <details> inside a
   .gear-section-frame and writes a plain <summary>, because controls never go inside a summary. --}}
-{{#if collapsible}}<div class="controls gear-banner-actions edit-only" role="group" aria-label="{{localize title}}" data-expand-actions>
+{{#if collapsible}}<div class="controls gear-banner-actions" role="group" aria-label="{{localize title}}" data-expand-actions>
 {{else}}<h3 aria-label="{{localize title}}">{{localize title}}
   <span class="controls">{{/if}}
     <button type="button" class="sc2-action" data-action="browse" data-type="{{type}}">
