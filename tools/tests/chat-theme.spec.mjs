@@ -133,6 +133,16 @@ test("a popped-out log with its own theme overrides the application theme even w
   }
 });
 
+test("sidebar chat inherits body.theme-dark when #interface has no theme class", async ({ page }) => {
+  await page.setContent(
+    `<style>${foundryV14Base}${css}</style><body class="theme-dark"><div id="interface"><section id="chat"><ol class="chat-log themed theme-light">${messages}</ol><div class="sc2-chat-dice" data-testid="dice">1d4</div></section></div></body>`
+  );
+  for (const id of ["card", "nested", "note", "outside", "dice"]) {
+    expect(await token(page, id, "--sc2-ink"), `unthemed interface ${id} ink`).toBe(DARK_INK);
+    expect(await token(page, id, "--sc2-surface"), `unthemed interface ${id} surface`).toBe(DARK_SURFACE);
+  }
+});
+
 test("system sheets still follow the application theme, not the interface theme", async ({ page }) => {
   await page.setContent(
     `<style>${css}</style><body class="theme-dark"><div id="interface" class="themed theme-light"></div><div class="spycraft2 application" data-testid="sheet"><div class="spycraft2-roll-options" data-testid="inner"></div></div></body>`

@@ -123,13 +123,25 @@ export function resolveVisibleCardToken({ sceneId = "", tokenId = "", tokenUuid 
 /** Wire hover highlight and click-to-pan on a chat card chip, re-checking canvas readiness and visibility on each event. */
 export function wireCardTokenLink(element, ref) {
   if (!element || element.dataset?.sc2TokenLink || !resolveVisibleCardToken(ref)) return false;
+  let hoveredToken = null;
   const hover = on => {
+    const EventCtor = element.ownerDocument?.defaultView?.PointerEvent ?? globalThis.PointerEvent ?? Event;
+    if (!on) {
+      if (!hoveredToken) return;
+      const prior = hoveredToken;
+      hoveredToken = null;
+      try {
+        prior._onHoverOut?.(new EventCtor("pointerleave"));
+      } catch {
+        /* a token mid-redraw */
+      }
+      return;
+    }
     const token = resolveVisibleCardToken(ref);
     if (!token) return;
     try {
-      const EventCtor = element.ownerDocument?.defaultView?.PointerEvent ?? globalThis.PointerEvent ?? Event;
-      if (on) token._onHoverIn?.(new EventCtor("pointerenter"), { hoverOutOthers: true });
-      else token._onHoverOut?.(new EventCtor("pointerleave"));
+      token._onHoverIn?.(new EventCtor("pointerenter"), { hoverOutOthers: true });
+      hoveredToken = token;
     } catch {
       /* a token mid-redraw */
     }
@@ -141,7 +153,10 @@ export function wireCardTokenLink(element, ref) {
   };
   element.dataset.sc2TokenLink = "true";
   element.classList?.add?.("sc2-card-token-link");
-  if (!["BUTTON", "A"].includes(element.tagName) && element.tabIndex < 0) element.tabIndex = 0;
+  if (!["BUTTON", "A"].includes(element.tagName)) {
+    if (element.tabIndex < 0) element.tabIndex = 0;
+    if (!element.getAttribute?.("role")) element.setAttribute?.("role", "button");
+  }
   element.addEventListener?.("pointerenter", () => hover(true));
   element.addEventListener?.("pointerleave", () => hover(false));
   element.addEventListener?.("click", event => {
@@ -154,6 +169,15 @@ export function wireCardTokenLink(element, ref) {
     pan();
   });
   return true;
+}
+
+function canDisplayTokenName(token) {
+  if (globalThis.game?.user?.isGM || token?.actor?.isOwner) return true;
+  const display = token?.document?.displayName;
+  if (display === undefined || display === null) return true;
+  const modes = globalThis.CONST?.TOKEN_DISPLAY_MODES ?? {};
+  const publicModes = new Set([modes.HOVER ?? 30, modes.ALWAYS ?? 50]);
+  return publicModes.has(display);
 }
 
 function wireSpeakerAndTargetLinks(message, html, check) {
@@ -181,10 +205,9 @@ function wireSpeakerAndTargetLinks(message, html, check) {
   const chip = doc.createElement("button");
   chip.type = "button";
   chip.className = "sc2-card-target-chip";
-  const targetName = shortSpeakerName(
-    targetToken.document?.name ?? targetToken.name ?? "",
-    targetToken.actor?.system?.codename
-  );
+  const targetName = canDisplayTokenName(targetToken)
+    ? shortSpeakerName(targetToken.document?.name ?? targetToken.name ?? "", targetToken.actor?.system?.codename)
+    : loc`Target`;
   if (!targetName) return;
   chip.textContent = loc`→ ${targetName}`;
   chip.setAttribute("aria-label", loc`Locate ${targetName} on the map`);

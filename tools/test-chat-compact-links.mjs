@@ -8,10 +8,13 @@ import { resolveVisibleCardToken, wireCardTokenLink } from "../module/rolls/chat
 function makeElement() {
   const listeners = new Map();
   const classes = new Set();
+  const attrs = new Map();
   return {
     tagName: "SPAN",
     tabIndex: -1,
     dataset: {},
+    getAttribute: k => attrs.get(k) ?? null,
+    setAttribute: (k, v) => attrs.set(k, v),
     classList: {
       add: name => classes.add(name),
       has: name => classes.has(name)
@@ -82,10 +85,17 @@ test("chat-to-canvas token resolution is noCanvas-safe and strictly visibility-g
     assert.equal(wireCardTokenLink(el, { tokenUuid: "Scene.s1.Token.t-vis" }), true);
     assert.equal(el.classList.has("sc2-card-token-link"), true);
     assert.equal(el.tabIndex, 0);
+    assert.equal(el.getAttribute("role"), "button");
     el.emit("pointerenter");
     assert.equal(visibleObj.hovered, true);
+    // Even if the token becomes hidden while hovered, pointerleave still clears the hover highlight.
+    tokens[2].hidden = true;
+    visibleObj.visible = false;
     el.emit("pointerleave");
     assert.equal(visibleObj.hovered, false);
+    // Restore visibility to verify click-to-pan, then hide again to verify pan is blocked.
+    tokens[2].hidden = false;
+    visibleObj.visible = true;
     el.emit("click", { preventDefault() {} });
     assert.deepEqual(pannedTo, { x: 300, y: 400, duration: 250 });
 
