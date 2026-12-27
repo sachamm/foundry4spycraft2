@@ -601,6 +601,16 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       viewerIsGM: game.user?.isGM === true,
       tokenId: message.speaker?.token
     });
+    if (dialogFlank.blockedForPlayer) {
+      if (gcAvailable()) {
+        ui.notifications.info(loc`Sent to the GC to resolve.`);
+        return await askGC("resolveFlankingAttack", {
+          messageId: message.id,
+          input: { targetUuid: chosenActor?.uuid ?? "" }
+        });
+      }
+      return refuse(loc`Wait for the GC to resolve this attack.`);
+    }
     input = await systemDialog.input({
       window: { title: loc`Attack result ${check.effectiveTotal}: against Defense` },
       rejectClose: false,
@@ -798,7 +808,19 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     override: Number.isSafeInteger(rawFlankAdj) ? rawFlankAdj : null
   });
   if (flankReview.blockedForPlayer) {
-    return refuse(loc`This attack requires GC review before it can be resolved.`);
+    if (gcAvailable()) {
+      ui.notifications.info(loc`Sent to the GC to resolve.`);
+      return await askGC("resolveFlankingAttack", {
+        messageId: message.id,
+        input: {
+          targetUuid: target?.uuid ?? "",
+          defense: baseDefense,
+          ...(cover ? { cover: cover.grade, coverBonus: cover.bonus } : {}),
+          sensoryDefense: resolvedSensory
+        }
+      });
+    }
+    return refuse(loc`Wait for the GC to resolve this attack.`);
   }
   const sensoryDefenseBonus = ledger.appliedSensoryDefense;
   const defense = Math.max(0, baseDefense + (cover?.bonus ?? 0) + sensoryDefenseBonus + flankReview.defenseAdjustment);
@@ -1194,6 +1216,29 @@ async function resolveRelayedCover({ messageId, input }, _user, { stillAsked } =
   if (!message) throw new Refusal(loc`The original attack is unavailable.`);
   return !!(await resolveAttack(message, input, { stillAsked }));
 }
+
+registerRelay("resolveFlankingAttack", {
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Resolve attack`;
+  },
+  resultLabel: value =>
+    value ? loc`The attack card is resolved.` : loc`Nothing changed. Continue from the attack card.`,
+  async describe({ messageId }, user) {
+    const message = game.messages.get(messageId);
+    const check = message?.flags?.spycraft2;
+    if (!check || check.checkKind !== "attack") throw new Refusal(loc`The attack card is no longer there.`);
+    return loc`${esc(user.name)} asks to resolve the attack (${check.effectiveTotal}). Review and resolve?`;
+  },
+  async run({ messageId, input = {} }, user) {
+    const message = game.messages.get(messageId);
+    const check = message?.flags?.spycraft2;
+    const attacker = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
+    if (!message || !attacker || (!attacker.testUserPermission?.(user, "OWNER") && !user?.isGM))
+      throw new Refusal(loc`Only the attacker's owner or the GC can request this resolution.`);
+    return resolveAttack(message, { ...input, ask: false });
+  }
+});
 
 registerRelay("resolveLoweredCover", {
   alwaysAsk: true,

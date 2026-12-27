@@ -507,6 +507,61 @@ test("W1.4 sensoryDefenseFromCheck reads attackContext.sensoryConditions frozen 
       game.user.targets = new Set([whirlTok]);
       const m = measureAttack(heroTok.actor, { melee: true });
       assert.ok(m, "NPC with Whirling Stance and effectiveThreatLevel must not throw in measureAttack");
+
+      // Player-view measureAttack must be completely indistinguishable between an unrevealed immune NPC and an
+      // identical non-immune NPC (no flankingPrivateGCReview, privateFlanked, hiddenFlankerCount, or immunity fields).
+      const prevGM = game.user.isGM;
+      game.user.isGM = false;
+      try {
+        const partnerTok = {
+          id: "t-part",
+          name: "Partner",
+          visible: true,
+          document: { id: "t-part", x: 200, y: 0, width: 1, height: 1, elevation: 0, disposition: 1, hidden: false },
+          actor: {
+            uuid: "Actor.part",
+            name: "Partner",
+            type: "agent",
+            statuses: new Set(),
+            items: [],
+            system: { reach: 1, level: 4 }
+          }
+        };
+        const plainNpc = {
+          uuid: "Actor.plain-npc",
+          name: "Guard",
+          type: "npc",
+          hasPlayerOwner: false,
+          statuses: new Set(),
+          items: [],
+          system: { reach: 1, effectiveThreatLevel: 6 },
+          getActiveTokens: () => [plainTok]
+        };
+        const plainTok = {
+          id: "t-plain",
+          name: "Guard",
+          visible: true,
+          document: { id: "t-plain", x: 100, y: 0, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+          actor: plainNpc
+        };
+        globalThis.canvas.tokens.placeables = [heroTok, whirlTok, partnerTok];
+        game.user.targets = new Set([whirlTok]);
+        const mImmune = measureAttack(heroTok.actor, { melee: true });
+        globalThis.canvas.tokens.placeables = [heroTok, plainTok, partnerTok];
+        game.user.targets = new Set([plainTok]);
+        const mPlain = measureAttack(heroTok.actor, { melee: true });
+        assert.equal("flankingPrivateGCReview" in mImmune, false);
+        assert.equal("privateFlanked" in mImmune, false);
+        assert.equal("hiddenFlankerCount" in mImmune, false);
+        assert.equal("flankingImmunityBlocked" in mImmune, false);
+        const stripTarget = obj => {
+          const { targetName: _n, targetActorUuid: _u, ...rest } = obj;
+          return rest;
+        };
+        assert.deepEqual(stripTarget(mImmune), stripTarget(mPlain));
+      } finally {
+        game.user.isGM = prevGM;
+      }
     } finally {
       globalThis.canvas = prevCanvasWhirl;
       game.user.targets = prevTargets;

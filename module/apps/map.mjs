@@ -426,7 +426,14 @@ function tokenParticipant(token, { explicitReachFeet = null, viewerIsGM = global
     actor?.type === "npc"
       ? (actor?.system?.effectiveThreatLevel ?? actor?.system?.threatLevel ?? null)
       : (actor?.system?.level ?? null);
-  const uncanny = actor?.system ? uncannyDodgePlan(actor.system) : { cannotBeFlanked: false };
+  let uncanny = { cannotBeFlanked: false };
+  if (actor?.system) {
+    try {
+      uncanny = uncannyDodgePlan(actor.system);
+    } catch {
+      uncanny = { cannotBeFlanked: false };
+    }
+  }
   let whirling = { stance: false };
   if (actor?.system) {
     try {
@@ -582,13 +589,7 @@ export function measureAttack(actor, { melee = false, reachFeet = null } = {}, c
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
     targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
     flanked: flankPlan.flanked,
-    privateFlanked: flankPlan.privateFlanked,
-    hiddenFlankerCount: flankPlan.hiddenFlankerCount,
     flankers: flankPlan.visibleFlankers.map(p => p.name),
-    flankingPrivateGCReview: flankPlan.requiresPrivateGCReview,
-    // Never expose an unrevealed NPC's flanking immunity onto the public attack context (route through private GC review).
-    flankingImmunityBlocked: targetPart.isNpc && !targetPart.immunityRevealed ? false : flankPlan.immunityBlocked,
-    flankingImmunityReason: targetPart.isNpc && !targetPart.immunityRevealed ? "" : flankPlan.immunityReason,
     cover,
     coverStatus: coverResult.status,
     coverId: coverResult.status === "known" ? COVER[cover].id : "unknown",
@@ -642,8 +643,7 @@ export function flankingResolutionAssessment(
     viewerIsGM: true
   });
   const immunityBlocksDeclaredFlank = declaredFlanked === true && flankPlan.immunityBlocked === true;
-  const hiddenGrantsFlank =
-    declaredFlanked !== true && flankPlan.privateFlanked === true && flankPlan.hiddenFlankerCount > 0;
+  const hiddenGrantsFlank = declaredFlanked !== true && flankPlan.privateFlanked === true;
   const defenseAdjustment = immunityBlocksDeclaredFlank ? 2 : hiddenGrantsFlank ? -2 : 0;
   return {
     requiresPrivateGCReview: immunityBlocksDeclaredFlank || hiddenGrantsFlank,
