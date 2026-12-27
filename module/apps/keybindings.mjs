@@ -317,7 +317,7 @@ function describePress(button) {
  */
 export function pressNewestCard(
   selector,
-  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false, since = 0 } = {}
+  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false, since = 0, event = null } = {}
 ) {
   const authorOf = card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
   const mine = card => (authorOf(card)?.id ?? authorOf(card)) === game.user?.id;
@@ -337,7 +337,7 @@ export function pressNewestCard(
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
   }
   showPressed(button);
-  clickShortcut(button);
+  clickShortcut(button, event);
   return true;
 }
 
@@ -701,16 +701,17 @@ export function pressNextStep(selector, { event } = {}) {
     const { label, who } = describePress(damage);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(damage);
-    clickShortcut(damage);
+    clickShortcut(damage, event);
     return true;
   }
   if (pressAnnounced()) return true;
-  if (ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
-  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
+  if (ownTurn && pressActorCard(acting, selector, { quiet: true, event })) return true;
+  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card), event }))
+    return true;
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
   if (!acting) {
-    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: fightEndedAt })) return true;
+    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: fightEndedAt, event })) return true;
     ui.notifications.info(game.user?.isGM ? loc`No chat card is waiting for a next step.` : noPlayerStepNotice());
     return true;
   }
@@ -723,7 +724,7 @@ export function pressNextStep(selector, { event } = {}) {
       ui.notifications.info(loc`Waiting for the GC to answer your request.`);
       return true;
     }
-    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) {
+    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true, event })) {
       // A card of theirs with buttons but no single next step (a threat: ask for the critical, or roll damage and give
       // it up) is a choice, not nothing: the keyboard is put on it.
       const choice = newestChatButton(
@@ -1001,7 +1002,11 @@ export async function chooseAgentStep(selector, steps, { find = agentSteps, take
  * Another combatant's card, or a player's card about someone else, is never pressed in its place.
  * @param {Combatant} combatant
  */
-export function pressActorCard(combatant, selector, { quiet = false, keep = () => true, dry = false } = {}) {
+export function pressActorCard(
+  combatant,
+  selector,
+  { quiet = false, keep = () => true, dry = false, event = null } = {}
+) {
   const actorId = combatant?.actor?.id,
     tokenId = combatant?.tokenId ?? combatant?.token?.id;
   const about = card => {
@@ -1045,7 +1050,7 @@ export function pressActorCard(combatant, selector, { quiet = false, keep = () =
       const { label } = describePress(button);
       ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
       showPressed(button);
-      clickShortcut(button);
+      clickShortcut(button, event);
       return true;
     }
   }

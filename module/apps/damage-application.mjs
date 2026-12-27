@@ -119,6 +119,7 @@ import {
 } from "./gc/post-hit-defense.mjs";
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
+import { getOperationJournal } from "../services/operation-journal.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { redrawDrawnCard } from "../chat-redraw.mjs";
@@ -818,7 +819,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       if (checked.status === "known") {
         measured = checked.grade;
         measuredStatus = "known";
-      } else if (checked.reason === "map-unavailable") {
+      } else if (checked.reason === "map-unavailable" && !globalThis.canvas?.scene) {
         measured = coverBetween(attacker, target, { tokenId: message.speaker?.token });
         measuredStatus = check.attackContext?.geometry?.cover?.status === "unknown" ? "unknown" : "known";
       } else {
@@ -835,20 +836,36 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     : Number.isSafeInteger(check.attackContext?.environment?.regionCover)
       ? check.attackContext.environment.regionCover
       : 0;
-  const personalCover = Number.isSafeInteger(input.personalCover)
-    ? input.personalCover
-    : Number.isSafeInteger(check.incomingDefense?.personalCover)
-      ? check.incomingDefense.personalCover
-      : 0;
+  const reportedDef = check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null;
   const explicitCoverGrade =
     input.cover !== undefined && input.cover !== "" && input.cover !== null ? Number(input.cover) : null;
+  // Split personal vs scenery cover cleanly so a combined reported grade is NEVER double-added with personalCover.
+  let personalCover = 0;
+  let explicitSceneryCover = null;
+  if (Number.isSafeInteger(input.personalCover) || Number.isSafeInteger(input.sceneryCover)) {
+    personalCover = Number.isSafeInteger(input.personalCover) ? input.personalCover : 0;
+    explicitSceneryCover = Number.isSafeInteger(input.sceneryCover) ? input.sceneryCover : null;
+  } else if (Number.isSafeInteger(explicitCoverGrade)) {
+    const reportedPersonal = Number.isSafeInteger(reportedDef?.personalCover) ? reportedDef.personalCover : 0;
+    const reportedScenery = Number.isSafeInteger(reportedDef?.sceneryCover) ? reportedDef.sceneryCover : null;
+    if (reportedDef && reportedPersonal + (reportedScenery ?? 0) === explicitCoverGrade && reportedScenery !== null) {
+      personalCover = reportedPersonal;
+      explicitSceneryCover = reportedScenery;
+    } else {
+      personalCover = 0;
+      explicitSceneryCover = explicitCoverGrade;
+    }
+  } else if (reportedDef) {
+    personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
+    if (Number.isSafeInteger(reportedDef.sceneryCover)) explicitSceneryCover = reportedDef.sceneryCover;
+  }
   const attackerWeapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
   const plannedCover = resolveCoverPlan({
     personalCover,
     sceneryWallCover: Number.isSafeInteger(measured) ? measured : 0,
     sceneryRegionCover: regionCover,
-    sceneryCover: Number.isSafeInteger(explicitCoverGrade) ? explicitCoverGrade : null,
-    coverStatus: Number.isSafeInteger(explicitCoverGrade) ? "overridden" : measuredStatus,
+    sceneryCover: explicitSceneryCover,
+    coverStatus: Number.isSafeInteger(explicitSceneryCover) ? "overridden" : measuredStatus,
     ranged: check.attackContext?.ranged === true,
     attacker,
     attackerWeapon,
@@ -1003,7 +1020,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
           }
         : null,
     modifierLedger: ledger.entries.length ? ledger.entries : null,
-    hitsCover: cover ? !outcome.hit && check.effectiveTotal >= defense - cover.bonus : false,
+    hitsCover: cover ? cover.grade >= 4 || (!outcome.hit && check.effectiveTotal >= defense - cover.bonus) : false,
     // The card is public: an NPC's Defense stays off it when the GC keeps it from players or applies a private flanking ruling.
     ...(flankReview.hideDefense || (target && !target.hasPlayerOwner && !defenseVisibleToPlayers())
       ? { defenseHidden: true }
@@ -1016,6 +1033,16 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
+  // Combined cover (personal + scenery): pick which part is struck when the shot hits cover (p.345).
+  if (resolution.hitsCover && resolution.cover?.combinedCover) {
+    const chosenStruck = ["personal", "scenery", "both"].includes(input.combinedCoverStruck)
+      ? input.combinedCoverStruck
+      : pickCombinedCoverStruck();
+    resolution.cover = {
+      ...resolution.cover,
+      combinedCover: { ...resolution.cover.combinedCover, struck: chosenStruck }
+    };
+  }
   // A player who chose less cover than the map reads does not settle the attack alone (Sacha's ruling, 2026-12-10):
   // the GC gets the same cover request as for a shot into cover, and allows the choice or keeps the map's.
   const lowered =
@@ -1164,6 +1191,17 @@ export async function recheckBoostedAttack(message) {
 
 /** Attack cards whose cover question this client has sent to the GC and not yet heard back on. */
 const coverAsked = new Set();
+const messageInstanceIds = new WeakMap();
+let nextMessageInstanceId = 0;
+function journalMessageKey(message) {
+  if (!message || typeof message !== "object") return "msg";
+  let key = messageInstanceIds.get(message);
+  if (!key) {
+    key = `${message.uuid || message.id || "msg"}#${++nextMessageInstanceId}`;
+    messageInstanceIds.set(message, key);
+  }
+  return key;
+}
 
 export async function settleAttackResolution(
   message,
@@ -1224,6 +1262,10 @@ export async function settleAttackResolution(
     );
   }
   if (!alreadySettled) {
+    const journal = getOperationJournal();
+    const baseOpId = `${check.attackContext?.operationId || journalMessageKey(message)}:resolve`;
+    const reopenCount = Array.isArray(check.npcDefenseReopenHistory) ? check.npcDefenseReopenHistory.length : 0;
+    const evtId = `${baseOpId}:${reopenCount}:${resolution.total}:${resolution.targetUuid ?? ""}:${resolution.defense}:${resolution.cover?.grade ?? 0}:${resolution.coverStopped === true ? "stopped" : "open"}:${coverReviewId || npcDefenseReviewId || ""}`;
     const finalizedSnapshot =
       npcDefenseReviewId && pending && !completingCover
         ? npcDefenseFinalizedSnapshot(
@@ -1234,32 +1276,48 @@ export async function settleAttackResolution(
             !!(target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted"))
           )
         : null;
-    await message.update({
-      "flags.spycraft2.attackResolution": resolution,
-      ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
-      ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
-    });
-    try {
-      if (!completingCover)
-        await attacker.confirmCheckOutcome(message, {
-          succeeded: outcome.hit,
-          difficultyClass: defense,
-          ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
+    const commit = await journal.execute({
+      operationId: evtId,
+      eventId: evtId,
+      parentId: check.attackContext?.operationId || null,
+      kind: "resolve",
+      rollEvidence: resolution.total,
+      captureBefore: () => ({ attackResolution: before }),
+      captureAfter: () => ({ attackResolution: resolution }),
+      work: async ({ recordReceipt }) => {
+        await message.update({
+          "flags.spycraft2.attackResolution": resolution,
+          ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
+          ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
         });
-    } catch (error) {
-      await message.update({
-        ...(before
-          ? { "flags.spycraft2.attackResolution": before }
-          : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
-        ...(npcDefenseReviewId
-          ? beforeBoost
-            ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
-            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
-          : {}),
-        ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
-      });
-      return refuse(error.message);
-    }
+        await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
+        try {
+          if (!completingCover) {
+            await attacker.confirmCheckOutcome(message, {
+              succeeded: outcome.hit,
+              difficultyClass: defense,
+              ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
+            });
+            await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
+          }
+        } catch (error) {
+          await message.update({
+            ...(before
+              ? { "flags.spycraft2.attackResolution": before }
+              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
+            ...(npcDefenseReviewId
+              ? beforeBoost
+                ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
+                : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
+              : {}),
+            ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
+          });
+          throw new Refusal(error.message);
+        }
+        return true;
+      }
+    });
+    if (commit.status === "declined" || commit.status === "interrupted") return refuse(commit.reason);
     if (!completingCover && npcDefenseReviewId && message.flags.spycraft2.successConfirmed !== outcome.hit) return null;
   }
   // Gunplay: each handgun hit moves the triggerman up the order, once per attack card.
@@ -1627,25 +1685,24 @@ export function evaluateQuickSneakAttack({
     const reason = loc`target was not flanked, helpless, or vulnerable at declaration`;
     return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
   }
+  const canReadTarget =
+    viewerIsGM === true ||
+    target.isOwner === true ||
+    target.testUserPermission?.(globalThis.game?.user, "OBSERVER") === true;
   const immunity = knownSneakAttackImmunity(target.system ?? {});
-  if (immunity.immune) {
-    const canReadTarget =
-      viewerIsGM === true ||
-      target.isOwner === true ||
-      target.testUserPermission?.(globalThis.game?.user, "OBSERVER") === true;
-    if (!canReadTarget) {
-      return {
-        include: false,
-        openDialog: false,
-        gcReview: true,
-        hiddenImmunity: true,
-        reason: loc`GC review`,
-        cardLabel: loc`Sneak attack: GC review`,
-        privateReason: loc`Target is immune to sneak attack (${immunity.sources.join(", ")}).`
-      };
-    }
+  if (canReadTarget && immunity.immune) {
     const reason = loc`target is immune to sneak attack`;
-    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+    return {
+      include: false,
+      openDialog: false,
+      hiddenImmunity: target.hasPlayerOwner === false && viewerIsGM === true,
+      privateReason: loc`Target is immune to sneak attack (${immunity.sources.join(", ")}).`,
+      reason,
+      cardLabel:
+        target.hasPlayerOwner === false && viewerIsGM === true
+          ? loc`Sneak attack: GC review`
+          : loc`Sneak not included: ${reason}`
+    };
   }
   const isUnarmed = weaponSystem.proficiency === "unarmed" || /\bNKL\b/.test(weaponSystem.qualities ?? "");
   const isMelee =
@@ -1736,7 +1793,7 @@ export function evaluateQuickSneakAttack({
       damageType: dType,
       distanceFeet: isMelee ? null : dist,
       braced: braced ?? ctx.braced === true,
-      targetSystem: target.system ?? null,
+      targetSystem: canReadTarget ? (target.system ?? null) : null,
       targetSneakAttackImmune: false,
       sideStanceDie,
       trickSneak,
@@ -1745,6 +1802,17 @@ export function evaluateQuickSneakAttack({
     if (!plan.active || !plan.dice) {
       const reason = nq > 0 ? loc`all sneak attack dice given up to No Quarter` : loc`no earned sneak attack dice`;
       return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+    }
+    // Wire-level confidentiality (§1.3): for an unobservable NPC target on a player's client, NEVER branch on
+    // target immunity (which would create an immunity oracle). Always route to uniform "GC review" on the player client.
+    if (!canReadTarget) {
+      return {
+        include: false,
+        openDialog: false,
+        gcReview: true,
+        reason: loc`GC review`,
+        cardLabel: loc`Sneak attack: GC review`
+      };
     }
     return {
       include: true,
@@ -2103,7 +2171,7 @@ rollPipeline.register({
           });
           if (checked.status === "known") {
             grade = Math.max(0, checked.grade, regionCover);
-          } else if (checked.reason === "map-unavailable") {
+          } else if (checked.reason === "map-unavailable" && !globalThis.canvas?.scene) {
             grade = Math.max(
               0,
               coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0,
@@ -2263,11 +2331,25 @@ rollPipeline.register({
             }
           };
           if (!quick) return actor.rollDamage(weapon, baseOptions);
+          const attackBonusHits = globalThis.game?.messages
+            ? [...globalThis.game.messages].filter(m => {
+                const f = m.flags?.spycraft2;
+                return (
+                  f?.checkKind === "attack" &&
+                  f.actorUuid === actor.uuid &&
+                  f.attackResolution?.hit === true &&
+                  !f.resolved &&
+                  !f.superseded &&
+                  (f.attackDamageBonus > 0 || f.trickSneakDice > 0)
+                );
+              })
+            : [];
           const evalSneak = evaluateQuickSneakAttack({
             attacker: actor,
             weapon,
             target,
             sourceCheck: check,
+            attackBonusHits,
             viewerIsGM: user?.isGM === true
           });
           if (evalSneak.openDialog) {

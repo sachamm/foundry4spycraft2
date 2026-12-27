@@ -441,7 +441,7 @@ test("W3.1(d): Sneak Attack auto-includes only when all gates pass, preserving 1
     name: "9mm Pistol",
     system: { proficiency: "handgun", damage: "1d10+1", qualities: "", range: 20 }
   };
-  const target = makeNpc({ uuid: "Actor.guard", visible: true });
+  const target = makeNpc({ uuid: "Actor.guard", visible: true, testUserPermission: () => true });
   const sourceCheck = {
     successConfirmed: true,
     attackResolution: { hit: true, hits: 1, targetUuid: target.uuid },
@@ -474,7 +474,7 @@ test("W3.1(d): Sniper extends ranged Sneak Attack only for helpless/vulnerable โ
     name: "Sniper Rifle",
     system: { proficiency: "rifle", sizeHands: "L/2h", damage: "2d10", qualities: "", range: 50 }
   };
-  const target = makeNpc({ uuid: "Actor.guard", visible: true });
+  const target = makeNpc({ uuid: "Actor.guard", visible: true, testUserPermission: () => true });
 
   // Beyond CQB (80 ft) with flanking ONLY -> MUST be refused!
   const flankedFar = evaluateQuickSneakAttack({
@@ -523,7 +523,7 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
     name: "Heavy Club",
     system: { proficiency: "blunt", damage: "1d8", qualities: "" }
   };
-  const target = makeNpc({ uuid: "Actor.guard", visible: true });
+  const target = makeNpc({ uuid: "Actor.guard", visible: true, testUserPermission: () => true });
   const baseCheck = {
     successConfirmed: true,
     attackResolution: { hit: true, hits: 1 },
@@ -550,7 +550,8 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
   assert.equal(withBludgeon.include, true);
   assert.equal(withBludgeon.stress, 1);
 
-  // Hidden target immunity (Construct NPC, player cannot read sheet): player sees ONLY "GC review".
+  // Unobservable NPC targets (immune OR non-immune) MUST produce the exact same player-facing "GC review"
+  // so there is zero immunity oracle (ยง1.3).
   const construct = makeNpc({
     uuid: "Actor.drone",
     isOwner: false,
@@ -558,7 +559,14 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
     testUserPermission: () => false,
     system: { npcProfile: { enabled: true, qualities: [{ id: "construct" }] } }
   });
-  const playerView = evaluateQuickSneakAttack({
+  const hiddenGuard = makeNpc({
+    uuid: "Actor.hidden-guard",
+    isOwner: false,
+    visible: false,
+    testUserPermission: () => false,
+    system: { npcProfile: { enabled: true, qualities: [] } }
+  });
+  const immunePlayerView = evaluateQuickSneakAttack({
     attacker: plainScout,
     weapon: baton,
     target: construct,
@@ -569,10 +577,41 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
       attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
     }
   });
-  assert.equal(playerView.include, false);
-  assert.equal(playerView.gcReview, true);
-  assert.equal(playerView.cardLabel, "Sneak attack: GC review");
-  assert.doesNotMatch(playerView.cardLabel, /immune|construct/i);
+  const nonImmunePlayerView = evaluateQuickSneakAttack({
+    attacker: plainScout,
+    weapon: baton,
+    target: hiddenGuard,
+    viewerIsGM: false,
+    sourceCheck: {
+      successConfirmed: true,
+      attackResolution: { hit: true, hits: 1 },
+      attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
+    }
+  });
+  assert.equal(immunePlayerView.include, false);
+  assert.equal(immunePlayerView.gcReview, true);
+  assert.equal(immunePlayerView.cardLabel, "Sneak attack: GC review");
+  assert.equal(nonImmunePlayerView.include, false);
+  assert.equal(nonImmunePlayerView.gcReview, true);
+  assert.equal(nonImmunePlayerView.cardLabel, "Sneak attack: GC review");
+  assert.doesNotMatch(immunePlayerView.cardLabel, /immune|construct/i);
+
+  // On the GC client, hidden immunity resolves privately while keeping "GC review" public.
+  const gcView = evaluateQuickSneakAttack({
+    attacker: plainScout,
+    weapon: baton,
+    target: construct,
+    viewerIsGM: true,
+    sourceCheck: {
+      successConfirmed: true,
+      attackResolution: { hit: true, hits: 1 },
+      attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
+    }
+  });
+  assert.equal(gcView.include, false);
+  assert.equal(gcView.hiddenImmunity, true);
+  assert.match(gcView.privateReason, /Construct/);
+  assert.equal(gcView.cardLabel, "Sneak attack: GC review");
 
   // Unknown vitals or multiple qualifying hits open the dialog focused on that question.
   const unknownVitals = evaluateQuickSneakAttack({

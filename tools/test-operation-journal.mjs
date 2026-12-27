@@ -290,3 +290,108 @@ test("dependency-ordered Undo blocks partial parent undo, blocks conflicting aft
   assert.equal(undoneParent.recoveryEvidence.receipts.length, 1);
   assert.deepEqual(undoneParent.recoveryEvidence.before, { attackResolved: false, flatFooted: true });
 });
+
+test("concurrent reconnect reconcilers never repeat damage or expenditure across shared store handles", async () => {
+  const store = createMemoryJournalStore();
+  const journalA = new OperationJournal({ store });
+  const journalB = new OperationJournal({ store });
+
+  await journalA.execute({
+    operationId: "op-race-reconcile",
+    eventId: "evt-race-reconcile",
+    work: async ({ recordReceipt }) => {
+      await recordReceipt({ stepId: "roll", status: "complete", summary: "Rolled 18" });
+      throw new Error("Connection dropped mid-damage");
+    }
+  });
+
+  let damageCalls = 0;
+  let releaseRetry;
+  const hold = new Promise(resolve => {
+    releaseRetry = resolve;
+  });
+
+  const pA = journalA.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["roll", "apply-damage"], after: { hp: 10 } }),
+    retryStep: async () => {
+      damageCalls += 1;
+      await hold;
+      return { applied: true };
+    }
+  });
+  const pB = journalB.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["roll", "apply-damage"], after: { hp: 10 } }),
+    retryStep: async () => {
+      damageCalls += 1;
+      return { applied: true };
+    }
+  });
+
+  releaseRetry();
+  const [resA, resB] = await Promise.all([pA, pB]);
+  assert.equal(damageCalls, 1, "retryStep must execute exactly once across concurrent reconcilers");
+  assert.equal(
+    resA.filter(r => r.status === "retried-complete").length + resB.filter(r => r.status === "retried-complete").length,
+    1
+  );
+});
+
+test("cascade Undo restores successive mutations of the same resource in reverse order", async () => {
+  const store = createMemoryJournalStore();
+  let ticks = 200;
+  const journal = new OperationJournal({ store, clock: () => ++ticks });
+  let hp = 10;
+
+  await journal.execute({
+    operationId: "op-hit-1",
+    eventId: "evt-hit-1",
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async () => {
+      hp = 8;
+      return { hp };
+    }
+  });
+  await journal.execute({
+    operationId: "op-hit-2",
+    eventId: "evt-hit-2",
+    parentId: "op-hit-1",
+    dependencies: ["op-hit-1"],
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async () => {
+      hp = 5;
+      return { hp };
+    }
+  });
+
+  const restored = await journal.undo("op-hit-1", {
+    cascade: true,
+    readCurrentState: () => ({ hp }),
+    applyRestore: async (_entry, before) => {
+      hp = before.hp;
+    }
+  });
+  assert.equal(restored.status, "undone");
+  assert.equal(hp, 10);
+});
+
+test("requireLeadGC blocks non-lead GC on execute, transition, reconcileInterrupted, and undo", async () => {
+  const store = createMemoryJournalStore();
+  const nonLeadWorld = () => ({
+    user: { id: "gm-2", isGM: true, active: true },
+    users: [
+      { id: "gm-1", isGM: true, active: true },
+      { id: "gm-2", isGM: true, active: true }
+    ]
+  });
+  const journal = new OperationJournal({ store, world: nonLeadWorld, requireLeadGC: true });
+  const exec = await journal.execute({ operationId: "op-1", eventId: "evt-1", work: async () => ({ ok: true }) });
+  assert.equal(exec.status, "refused");
+  const trans = await journal.transition("op-1", OPERATION_STATES.COMPLETE);
+  assert.equal(trans.status, "refused");
+  const rec = await journal.reconcileInterrupted({ verify: () => ({ status: "complete" }) });
+  assert.equal(rec[0].status, "refused");
+  const und = await journal.undo("op-1", { applyRestore: async () => {} });
+  assert.equal(und.status, "refused");
+});

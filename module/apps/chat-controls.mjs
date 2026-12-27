@@ -43,7 +43,7 @@ import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
-import { getOperationJournal } from "../services/operation-journal.mjs";
+import { refuse } from "../error-notices.mjs";
 
 rollPipeline.register({
   id: "temporaryShareControls",
@@ -1130,6 +1130,20 @@ export function nextCardStep(
   }
 
   const { operation, stage } = classifyControlStage(control, check);
+  const guardedRun = control.run
+    ? async event => {
+        const recheck = nextCardStep(message, {
+          user,
+          handoff,
+          gcException,
+          expectedRevision: currentRevision
+        });
+        if (!recheck || recheck.permission !== "allowed" || recheck.controlId !== (control.key || control.id || "")) {
+          return refuse(recheck?.reason || loc`This card changed before your step ran. Review the card and try again.`);
+        }
+        return control.run(event);
+      }
+    : null;
   return {
     messageUuid,
     operation,
@@ -1140,7 +1154,7 @@ export function nextCardStep(
     expectedRevision: currentRevision,
     label: localizedLabel(control),
     controlId: control.key || control.id || "",
-    run: control.run ?? null
+    run: guardedRun
   };
 }
 
@@ -1157,7 +1171,6 @@ export function resolveNextCardStep(
   messages = globalThis.game?.messages ?? [],
   { user = globalThis.game?.user, handoff = false, gcException = false } = {}
 ) {
-  void getOperationJournal;
   for (const message of [...messages].reverse()) {
     const step = nextCardStep(message, { user, handoff, gcException });
     if (step) return step;

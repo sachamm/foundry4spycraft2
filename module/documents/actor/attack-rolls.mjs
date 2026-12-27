@@ -887,10 +887,10 @@ export const ActorAttackRolls = Base =>
             ? attackBonusHits[0]
             : null;
       // Shift-click: roll with what applies by itself (a single recorded attack bonus), and no optional extras.
-      if (options.quick === true && options.includeSneakAttack === undefined)
+      if (options.quick === true)
         options = {
           ...options,
-          includeSneakAttack: false,
+          ...(options.includeSneakAttack === undefined ? { includeSneakAttack: false } : {}),
           ...(automaticAttackBonus && !options.attackDamageSourceUuid
             ? { attackDamageSourceUuid: automaticAttackBonus.message.uuid }
             : {})

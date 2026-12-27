@@ -9,11 +9,13 @@
  * - Strict legal state transitions across `pending | claimed | applying | complete | declined | interrupted | needsReview | undoing | undone`.
  * - Single lead-GC serialized execution with expected-revision checks, fresh authoritative reads,
  *   existing `queueResources` transaction guards, and cross-client event-ID deduplication.
+ * - Cross-instance store-level serialization so two journal handles over the same store cannot race.
  * - Racing second GC receives the existing committed result (if complete) or a stale-state refusal.
- * - Reconnect reconciliation inspects receipts before resuming and retries only proven unfinished work,
- *   never repeating dice, ammunition, expenditure, movement, or damage.
- * - Reverse dependency & commit-order Undo with after-image conflict checks, blocking conflicting
- *   partial Undo with review and preserving recovery evidence after Finish.
+ * - Reconnect reconciliation acquires an atomic claim before inspecting receipts, persists every retry receipt
+ *   immediately, and retries only proven unfinished work (never repeating dice, ammo, expenditure, movement, or damage).
+ * - Reverse dependency & commit-order Undo checks each entry's after-image immediately before restoring it
+ *   (handling successive mutations of one resource), blocks conflicting partial Undo with review, and preserves
+ *   recovery evidence after Finish.
  */
 
 import { queueResources } from "./transactions.mjs";
@@ -37,6 +39,7 @@ export const OPERATION_STATES = Object.freeze({
 });
 
 const ALL_STATES = new Set(Object.values(OPERATION_STATES));
+const TERMINAL_STATES = new Set([OPERATION_STATES.COMPLETE, OPERATION_STATES.DECLINED, OPERATION_STATES.UNDONE]);
 
 export const ALLOWED_STATE_TRANSITIONS = Object.freeze({
   [OPERATION_STATES.PENDING]: new Set([
@@ -108,15 +111,44 @@ const clone = value => (value === undefined ? undefined : structuredClone(value)
 
 const stableEqual = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+/** Shared per-store synchronization so multiple OperationJournal handles over one store never race. */
+const storeCoordinators = new WeakMap();
+function coordinatorFor(store) {
+  let coord = storeCoordinators.get(store);
+  if (!coord) {
+    coord = { tail: Promise.resolve(), inFlightOps: new Set() };
+    storeCoordinators.set(store, coord);
+  }
+  return coord;
+}
+
+/** Lazily register the world-scoped setting if Foundry settings are ready and it is not yet registered. */
+function ensureSettingRegistered(world) {
+  if (!world?.settings?.register) return;
+  if (world.settings.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)) return;
+  try {
+    world.settings.register("spycraft2", OPERATION_JOURNAL_SETTING, {
+      scope: "world",
+      config: false,
+      type: Object,
+      default: { version: 1, seq: 0, entries: {}, eventIndex: {} }
+    });
+  } catch {
+    /* ignore if already registered or headless */
+  }
+}
+
 /** Default Foundry world-setting storage adapter (falls back to memory when headless). */
 export function createWorldJournalStore(world = globalThis.game) {
   let memory = { version: 1, seq: 0, entries: {}, eventIndex: {} };
-  const hasSettings = () =>
-    Boolean(
+  const hasSettings = () => {
+    ensureSettingRegistered(world);
+    return Boolean(
       world?.settings?.get &&
       world?.settings?.set &&
       world?.settings?.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)
     );
+  };
   return {
     async read() {
       if (!hasSettings()) return clone(memory);
@@ -163,6 +195,11 @@ export function createMemoryJournalStore(initial = null) {
   };
 }
 
+/**
+ * Trim only oldest terminal entries that are not referenced by any unfinished entry or active dependency chain.
+ * Unfinished entries (`pending | claimed | applying | interrupted | needsReview | undoing`) and their ancestor
+ * dependencies are NEVER evicted.
+ */
 function trimJournalData(data) {
   const entries = data?.entries ?? {};
   const keys = Object.keys(entries);
@@ -174,8 +211,31 @@ function trimJournalData(data) {
       eventIndex: data?.eventIndex ?? {}
     };
   }
-  const ordered = keys.sort((a, b) => (entries[a]?.updatedAt ?? 0) - (entries[b]?.updatedAt ?? 0));
-  const drop = new Set(ordered.slice(0, keys.length - MAX_JOURNAL_ENTRIES));
+  // Protect all non-terminal entries and every transitive dependency/parent they reference.
+  const pinned = new Set();
+  const queue = [];
+  for (const entry of Object.values(entries)) {
+    if (!TERMINAL_STATES.has(entry?.state)) {
+      pinned.add(entry.operationId);
+      queue.push(entry.operationId);
+    }
+  }
+  while (queue.length) {
+    const id = queue.shift();
+    const entry = entries[id];
+    if (!entry) continue;
+    for (const dep of [entry.parentId, ...(entry.dependencies ?? [])]) {
+      if (dep && entries[dep] && !pinned.has(dep)) {
+        pinned.add(dep);
+        queue.push(dep);
+      }
+    }
+  }
+  const evictable = keys
+    .filter(id => !pinned.has(id))
+    .sort((a, b) => (entries[a]?.updatedAt ?? 0) - (entries[b]?.updatedAt ?? 0));
+  const excess = Math.max(0, keys.length - MAX_JOURNAL_ENTRIES);
+  const drop = new Set(evictable.slice(0, excess));
   const kept = {};
   for (const [id, entry] of Object.entries(entries)) if (!drop.has(id)) kept[id] = entry;
   const eventIndex = {};
@@ -199,19 +259,32 @@ function makeId(prefix = "op") {
  * reconnect reconciliation, and reverse-dependency Undo.
  */
 export class OperationJournal {
-  constructor({ store = null, clock = () => Date.now(), world = () => globalThis.game } = {}) {
+  constructor({ store = null, clock = () => Date.now(), world = () => globalThis.game, requireLeadGC = false } = {}) {
     this._store = store ?? createWorldJournalStore();
     this._clock = clock;
     this._world = world;
-    this._serialTail = Promise.resolve();
-    this._inFlightOps = new Set();
+    this._requireLeadGC = requireLeadGC;
+    this._coord = coordinatorFor(this._store);
   }
 
-  /** Serialize critical sections on this executor to prevent concurrent races. */
+  /** Serialize critical sections across all handles sharing the same store. */
   _serialize(task) {
-    const run = this._serialTail.catch(() => {}).then(task);
-    this._serialTail = run.catch(() => {});
+    const run = this._coord.tail.catch(() => {}).then(task);
+    this._coord.tail = run.catch(() => {});
     return run;
+  }
+
+  _checkLeadGC(override) {
+    const enforce = override ?? this._requireLeadGC;
+    const world = this._world();
+    if (enforce && world?.user && !isLeadGC(world)) {
+      return {
+        status: "refused",
+        reason: loc`Only the lead GC can commit this operation.`,
+        entry: null
+      };
+    }
+    return null;
   }
 
   async readAll() {
@@ -236,8 +309,17 @@ export class OperationJournal {
   async transition(
     operationId,
     nextState,
-    { expectedRevision, patch = {}, writer = null, reason = undefined, recordCommitOrder = false } = {}
+    {
+      expectedRevision,
+      patch = {},
+      writer = null,
+      reason = undefined,
+      recordCommitOrder = false,
+      requireLeadGC = undefined
+    } = {}
   ) {
+    const authFail = this._checkLeadGC(requireLeadGC);
+    if (authFail) return authFail;
     return this._serialize(async () => {
       const data = await this._store.read();
       const id = String(operationId);
@@ -280,11 +362,6 @@ export class OperationJournal {
 
   /**
    * Execute a consequential operation through the single lead-GC serialized executor.
-   *
-   * - Deduplicates by `eventId` across clients (returning the committed result without re-running).
-   * - Rejects stale `expectedRevision` or concurrent races from a second GC.
-   * - Wraps actor mutations in `queueResources` when `actors` are supplied.
-   * - Persists `before`, `after`, `receipts`, `rollEvidence`, and `commitOrder`.
    */
   async execute({
     operationId = makeId("op"),
@@ -297,26 +374,21 @@ export class OperationJournal {
     writer = null,
     actors = [],
     messages = [],
-    requireLeadGC = false,
+    requireLeadGC = undefined,
     captureBefore = null,
     captureAfter = null,
     work
   } = {}) {
     if (typeof work !== "function") throw new Refusal(loc`An operation requires work to run.`);
+    const authFail = this._checkLeadGC(requireLeadGC);
+    if (authFail) return authFail;
     const world = this._world();
     const actingWriter = writer ?? world?.user?.id ?? "unknown";
-    if (requireLeadGC && world?.user && !isLeadGC(world)) {
-      return {
-        status: "refused",
-        reason: loc`Only the lead GC can commit this operation.`,
-        entry: null
-      };
-    }
 
     const opId = String(operationId);
     const evtId = String(eventId);
 
-    // Phase 1: atomic claim & deduplication check under serializer.
+    // Phase 1: atomic claim & deduplication check under store serializer.
     const claim = await this._serialize(async () => {
       const data = await this._store.read();
       const existingByEvent = data.eventIndex?.[evtId] ? data.entries[data.eventIndex[evtId]] : null;
@@ -344,7 +416,7 @@ export class OperationJournal {
           return { status: "deduplicated", entry: existing, result: existing.result };
         }
         if (
-          this._inFlightOps.has(opId) ||
+          this._coord.inFlightOps.has(opId) ||
           existing.state === OPERATION_STATES.CLAIMED ||
           existing.state === OPERATION_STATES.APPLYING ||
           existing.state === OPERATION_STATES.UNDOING
@@ -409,7 +481,7 @@ export class OperationJournal {
       data.entries[opId] = claimed;
       data.eventIndex[evtId] = opId;
       await this._store.write(data);
-      this._inFlightOps.add(opId);
+      this._coord.inFlightOps.add(opId);
       return { status: "claimed", entry: claimed };
     });
 
@@ -442,7 +514,8 @@ export class OperationJournal {
       const applyingRes = await this.transition(opId, OPERATION_STATES.APPLYING, {
         expectedRevision: claim.entry.revision,
         patch: { before },
-        writer: actingWriter
+        writer: actingWriter,
+        requireLeadGC: false
       });
       if (applyingRes.status !== "ok") return applyingRes;
 
@@ -464,7 +537,8 @@ export class OperationJournal {
             reason: ""
           },
           writer: actingWriter,
-          recordCommitOrder: true
+          recordCommitOrder: true,
+          requireLeadGC: false
         });
         if (completed.status !== "ok") return completed;
         return { status: "complete", entry: completed.entry, result: completed.entry.result };
@@ -476,7 +550,8 @@ export class OperationJournal {
             receipts: clone(receipts),
             reason: String(error?.message ?? error)
           },
-          writer: actingWriter
+          writer: actingWriter,
+          requireLeadGC: false
         });
         return {
           status: nextState,
@@ -493,22 +568,24 @@ export class OperationJournal {
       }
       return await runBody();
     } finally {
-      this._inFlightOps.delete(opId);
+      this._coord.inFlightOps.delete(opId);
     }
   }
 
   /**
    * Reconcile interrupted/in-flight operations after a reconnect or reload.
    *
-   * `reconcilers` may provide:
-   * - `verify(entry)`: returns `{ status: "complete" | "retry" | "needsReview", unfinishedSteps?: string[], after?: any, result?: any, reason?: string }`
-   * - `retryStep(entry, stepId, { recordReceipt })`: runs ONLY proven unfinished work (never repeating completed receipts)
+   * Acquires an atomic per-operation claim before reconciling so concurrent reconcilers never
+   * repeat work, persists each retried step receipt immediately, and never reports success if the
+   * final state transition fails.
    */
-  async reconcileInterrupted({ verify, retryStep = null, writer = null } = {}) {
+  async reconcileInterrupted({ verify, retryStep = null, writer = null, requireLeadGC = undefined } = {}) {
     if (typeof verify !== "function") throw new Refusal(loc`A verification callback is required for reconciliation.`);
+    const authFail = this._checkLeadGC(requireLeadGC);
+    if (authFail) return [authFail];
     const actingWriter = writer ?? this._world()?.user?.id ?? "unknown";
     const data = await this._store.read();
-    const candidates = Object.values(data.entries)
+    const candidateIds = Object.values(data.entries)
       .filter(entry =>
         [
           OPERATION_STATES.CLAIMED,
@@ -517,139 +594,197 @@ export class OperationJournal {
           OPERATION_STATES.UNDOING
         ].includes(entry.state)
       )
-      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+      .map(e => e.operationId);
 
     const outcomes = [];
-    for (const entry of candidates) {
-      if (this._inFlightOps.has(entry.operationId)) continue;
-      const verdict = await verify(clone(entry));
-      if (!verdict || verdict.status === "needsReview") {
-        const res = await this.transition(entry.operationId, OPERATION_STATES.NEEDS_REVIEW, {
-          expectedRevision: entry.revision,
-          reason: verdict?.reason || loc`Uncertain write after reconnect; GC review required.`,
-          writer: actingWriter
-        });
-        outcomes.push({ operationId: entry.operationId, status: "needsReview", entry: res.entry });
-        continue;
-      }
-      if (verdict.status === "complete") {
-        // Ensure legal transition path: claimed -> applying -> complete if needed.
-        let current = entry;
-        if (current.state === OPERATION_STATES.CLAIMED) {
-          const step = await this.transition(current.operationId, OPERATION_STATES.APPLYING, {
-            expectedRevision: current.revision,
-            writer: actingWriter
-          });
-          if (step.status !== "ok") {
-            outcomes.push({ operationId: current.operationId, status: step.status, entry: step.entry });
-            continue;
-          }
-          current = step.entry;
+    for (const opId of candidateIds) {
+      // Atomically reserve this operationId before reading/verifying so concurrent reconcilers cannot race.
+      const reserved = await this._serialize(async () => {
+        if (this._coord.inFlightOps.has(opId)) return null;
+        const fresh = (await this._store.read()).entries[opId];
+        if (
+          !fresh ||
+          ![
+            OPERATION_STATES.CLAIMED,
+            OPERATION_STATES.APPLYING,
+            OPERATION_STATES.INTERRUPTED,
+            OPERATION_STATES.UNDOING
+          ].includes(fresh.state)
+        ) {
+          return null;
         }
-        const done = await this.transition(current.operationId, OPERATION_STATES.COMPLETE, {
-          expectedRevision: current.revision,
-          patch: {
-            ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
-            ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
-            reason: ""
-          },
-          writer: actingWriter,
-          recordCommitOrder: current.commitOrder == null
-        });
-        outcomes.push({ operationId: current.operationId, status: "reconciled-complete", entry: done.entry });
-        continue;
-      }
-      if (verdict.status === "retry") {
-        const doneStepIds = new Set(
-          (entry.receipts ?? []).filter(r => r.status === "complete").map(r => String(r.stepId))
-        );
-        const remaining = (verdict.unfinishedSteps ?? []).filter(stepId => !doneStepIds.has(String(stepId)));
-        if (!remaining.length) {
-          const done = await this.transition(entry.operationId, OPERATION_STATES.COMPLETE, {
+        this._coord.inFlightOps.add(opId);
+        return fresh;
+      });
+      if (!reserved) continue;
+
+      try {
+        const entry = reserved;
+        const verdict = await verify(clone(entry));
+        if (!verdict || verdict.status === "needsReview") {
+          const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
             expectedRevision: entry.revision,
+            reason: verdict?.reason || loc`Uncertain write after reconnect; GC review required.`,
+            writer: actingWriter,
+            requireLeadGC: false
+          });
+          outcomes.push({
+            operationId: opId,
+            status: res.status === "ok" ? "needsReview" : res.status,
+            entry: res.entry
+          });
+          continue;
+        }
+        if (verdict.status === "complete") {
+          let current = entry;
+          if (current.state === OPERATION_STATES.CLAIMED) {
+            const step = await this.transition(opId, OPERATION_STATES.APPLYING, {
+              expectedRevision: current.revision,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            if (step.status !== "ok") {
+              outcomes.push({ operationId: opId, status: step.status, entry: step.entry });
+              continue;
+            }
+            current = step.entry;
+          }
+          const done = await this.transition(opId, OPERATION_STATES.COMPLETE, {
+            expectedRevision: current.revision,
             patch: {
               ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
               ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
               reason: ""
             },
             writer: actingWriter,
-            recordCommitOrder: entry.commitOrder == null
-          });
-          outcomes.push({ operationId: entry.operationId, status: "reconciled-complete", entry: done.entry });
-          continue;
-        }
-        if (typeof retryStep !== "function") {
-          const res = await this.transition(entry.operationId, OPERATION_STATES.NEEDS_REVIEW, {
-            expectedRevision: entry.revision,
-            reason: loc`Unfinished steps require manual GC review.`,
-            writer: actingWriter
-          });
-          outcomes.push({ operationId: entry.operationId, status: "needsReview", entry: res.entry });
-          continue;
-        }
-        let current = entry;
-        if (current.state !== OPERATION_STATES.APPLYING) {
-          const toApplying = await this.transition(current.operationId, OPERATION_STATES.APPLYING, {
-            expectedRevision: current.revision,
-            writer: actingWriter
-          });
-          if (toApplying.status !== "ok") {
-            outcomes.push({ operationId: current.operationId, status: toApplying.status, entry: toApplying.entry });
-            continue;
-          }
-          current = toApplying.entry;
-        }
-        const receipts = [...(current.receipts ?? [])];
-        const recordReceipt = async receipt => {
-          const item = {
-            stepId: String(receipt?.stepId ?? makeId("step")),
-            status: receipt?.status ?? "complete",
-            summary: String(receipt?.summary ?? ""),
-            data: clone(receipt?.data ?? null),
-            at: this._clock()
-          };
-          receipts.push(item);
-          return item;
-        };
-        try {
-          let lastResult = current.result;
-          for (const stepId of remaining) {
-            lastResult = await retryStep(clone(current), stepId, { recordReceipt });
-            if (!receipts.some(r => r.stepId === String(stepId) && r.status === "complete")) {
-              await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
-            }
-          }
-          const done = await this.transition(current.operationId, OPERATION_STATES.COMPLETE, {
-            expectedRevision: current.revision,
-            patch: {
-              receipts: clone(receipts),
-              result: clone(lastResult ?? null),
-              ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
-              reason: ""
-            },
-            writer: actingWriter,
-            recordCommitOrder: current.commitOrder == null
+            recordCommitOrder: current.commitOrder == null,
+            requireLeadGC: false
           });
           outcomes.push({
-            operationId: current.operationId,
-            status: "retried-complete",
-            retriedSteps: remaining,
+            operationId: opId,
+            status: done.status === "ok" ? "reconciled-complete" : done.status,
             entry: done.entry
           });
-        } catch (error) {
-          const review = await this.transition(current.operationId, OPERATION_STATES.NEEDS_REVIEW, {
-            expectedRevision: current.revision,
-            patch: { receipts: clone(receipts) },
-            reason: String(error?.message ?? error),
-            writer: actingWriter
-          });
-          outcomes.push({
-            operationId: current.operationId,
-            status: "needsReview",
-            reason: String(error?.message ?? error),
-            entry: review.entry
-          });
+          continue;
         }
+        if (verdict.status === "retry") {
+          const doneStepIds = new Set(
+            (entry.receipts ?? []).filter(r => r.status === "complete").map(r => String(r.stepId))
+          );
+          const remaining = (verdict.unfinishedSteps ?? []).filter(stepId => !doneStepIds.has(String(stepId)));
+          if (!remaining.length) {
+            const done = await this.transition(opId, OPERATION_STATES.COMPLETE, {
+              expectedRevision: entry.revision,
+              patch: {
+                ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
+                ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
+                reason: ""
+              },
+              writer: actingWriter,
+              recordCommitOrder: entry.commitOrder == null,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: done.status === "ok" ? "reconciled-complete" : done.status,
+              entry: done.entry
+            });
+            continue;
+          }
+          if (typeof retryStep !== "function") {
+            const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
+              expectedRevision: entry.revision,
+              reason: loc`Unfinished steps require manual GC review.`,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: res.status === "ok" ? "needsReview" : res.status,
+              entry: res.entry
+            });
+            continue;
+          }
+          let current = entry;
+          if (current.state !== OPERATION_STATES.APPLYING) {
+            const toApplying = await this.transition(opId, OPERATION_STATES.APPLYING, {
+              expectedRevision: current.revision,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            if (toApplying.status !== "ok") {
+              outcomes.push({ operationId: opId, status: toApplying.status, entry: toApplying.entry });
+              continue;
+            }
+            current = toApplying.entry;
+          }
+          const receipts = [...(current.receipts ?? [])];
+          const recordReceipt = async receipt => {
+            const item = {
+              stepId: String(receipt?.stepId ?? makeId("step")),
+              status: receipt?.status ?? "complete",
+              summary: String(receipt?.summary ?? ""),
+              data: clone(receipt?.data ?? null),
+              at: this._clock()
+            };
+            receipts.push(item);
+            // Persist immediately so a crash mid-reconciliation never repeats this step.
+            await this._serialize(async () => {
+              const latest = await this._store.read();
+              const cur = latest.entries[opId];
+              if (!cur) return;
+              cur.receipts = clone(receipts);
+              cur.updatedAt = this._clock();
+              latest.entries[opId] = cur;
+              await this._store.write(latest);
+            });
+            return item;
+          };
+          try {
+            let lastResult = current.result;
+            for (const stepId of remaining) {
+              lastResult = await retryStep(clone(current), stepId, { recordReceipt });
+              if (!receipts.some(r => r.stepId === String(stepId) && r.status === "complete")) {
+                await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
+              }
+            }
+            const done = await this.transition(opId, OPERATION_STATES.COMPLETE, {
+              expectedRevision: current.revision,
+              patch: {
+                receipts: clone(receipts),
+                result: clone(lastResult ?? null),
+                ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
+                reason: ""
+              },
+              writer: actingWriter,
+              recordCommitOrder: current.commitOrder == null,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: done.status === "ok" ? "retried-complete" : done.status,
+              retriedSteps: remaining,
+              entry: done.entry
+            });
+          } catch (error) {
+            const review = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
+              expectedRevision: current.revision,
+              patch: { receipts: clone(receipts) },
+              reason: String(error?.message ?? error),
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: review.status === "ok" ? "needsReview" : review.status,
+              reason: String(error?.message ?? error),
+              entry: review.entry
+            });
+          }
+        }
+      } finally {
+        this._coord.inFlightOps.delete(opId);
       }
     }
     return outcomes;
@@ -681,7 +816,6 @@ export class OperationJournal {
       }
     }
     const items = [...visited].map(id => data.entries[id]).filter(Boolean);
-    // Topological sort: dependents before dependencies; break ties by commitOrder descending.
     const inSet = new Set(items.map(i => i.operationId));
     const depth = new Map();
     const computeDepth = id => {
@@ -702,105 +836,121 @@ export class OperationJournal {
   }
 
   /**
-   * Dependency-ordered Undo with after-image conflict checks.
-   *
-   * - Blocks partial Undo when live dependents exist unless `cascade: true`.
-   * - Checks `readCurrentState(entry)` against `entry.after` before restoring; on mismatch, marks `needsReview`
-   *   and refuses conflicting partial Undo.
-   * - Preserves `before`, `after`, `receipts`, `rollEvidence`, and `undoneAt` as recovery evidence after Finish.
+   * Dependency-ordered Undo with per-step after-image conflict checks (supporting successive mutations
+   * of the same resource during cascade Undo) and optional `queueResources` actor locking.
    */
   async undo(
     operationId,
-    { readCurrentState = null, applyRestore, cascade = false, writer = null, force = false } = {}
+    {
+      readCurrentState = null,
+      applyRestore,
+      cascade = false,
+      writer = null,
+      force = false,
+      actors = [],
+      messages = [],
+      requireLeadGC = undefined
+    } = {}
   ) {
     if (typeof applyRestore !== "function") throw new Refusal(loc`A restore handler is required for Undo.`);
+    const authFail = this._checkLeadGC(requireLeadGC);
+    if (authFail) return { ...authFail, undone: [] };
     const actingWriter = writer ?? this._world()?.user?.id ?? "unknown";
-    const order = await this.undoOrderFor(operationId);
-    if (!order.length) {
-      return { status: "missing", reason: loc`Operation not found.`, undone: [] };
-    }
-    const targetId = String(operationId);
-    const dependents = order.filter(e => e.operationId !== targetId);
-    if (dependents.length && !cascade) {
-      return {
-        status: "blocked-dependents",
-        reason: loc`Undo later dependent operations first, or undo the full chain in reverse order.`,
-        dependents: dependents.map(d => d.operationId),
-        order: order.map(e => e.operationId),
-        undone: []
-      };
-    }
 
-    // Check every after-image before mutating anything so a conflict stops the chain cleanly.
-    if (typeof readCurrentState === "function" && !force) {
+    const runUndo = async () => {
+      const order = await this.undoOrderFor(operationId);
+      if (!order.length) {
+        return { status: "missing", reason: loc`Operation not found.`, undone: [] };
+      }
+      const targetId = String(operationId);
+      const dependents = order.filter(e => e.operationId !== targetId);
+      if (dependents.length && !cascade) {
+        return {
+          status: "blocked-dependents",
+          reason: loc`Undo later dependent operations first, or undo the full chain in reverse order.`,
+          dependents: dependents.map(d => d.operationId),
+          order: order.map(e => e.operationId),
+          undone: []
+        };
+      }
+
+      const undone = [];
       for (const entry of order) {
-        if (entry.after === null || entry.after === undefined) continue;
-        const current = await readCurrentState(clone(entry));
-        if (!stableEqual(current, entry.after)) {
+        if (entry.state === OPERATION_STATES.UNDONE) continue;
+        // Check each entry's after-image immediately before restoring it, so cascading undo of
+        // successive mutations on the same resource (e.g. HP 10->8->5) sees 5->8 then 8->10.
+        if (typeof readCurrentState === "function" && !force && entry.after !== null && entry.after !== undefined) {
+          const current = await readCurrentState(clone(entry));
+          if (!stableEqual(current, entry.after)) {
+            await this.transition(entry.operationId, OPERATION_STATES.NEEDS_REVIEW, {
+              expectedRevision: entry.revision,
+              reason: loc`State changed after this operation finished; GC review is required before Undo.`,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            return {
+              status: "conflict",
+              operationId: entry.operationId,
+              expectedAfter: clone(entry.after),
+              actualCurrent: clone(current),
+              reason: loc`State changed after this operation finished; GC review is required before Undo.`,
+              undone
+            };
+          }
+        }
+        const toUndoing = await this.transition(entry.operationId, OPERATION_STATES.UNDOING, {
+          expectedRevision: entry.revision,
+          writer: actingWriter,
+          requireLeadGC: false
+        });
+        if (toUndoing.status !== "ok") {
+          return {
+            status: toUndoing.status,
+            operationId: entry.operationId,
+            reason: toUndoing.reason,
+            undone
+          };
+        }
+        try {
+          await applyRestore(clone(toUndoing.entry), clone(toUndoing.entry.before));
+          const finished = await this.transition(entry.operationId, OPERATION_STATES.UNDONE, {
+            expectedRevision: toUndoing.entry.revision,
+            patch: {
+              undoneAt: this._clock(),
+              undoneBy: actingWriter,
+              recoveryEvidence: {
+                before: clone(toUndoing.entry.before),
+                after: clone(toUndoing.entry.after),
+                receipts: clone(toUndoing.entry.receipts),
+                rollEvidence: clone(toUndoing.entry.rollEvidence)
+              }
+            },
+            writer: actingWriter,
+            requireLeadGC: false
+          });
+          undone.push(finished.entry);
+        } catch (error) {
           await this.transition(entry.operationId, OPERATION_STATES.NEEDS_REVIEW, {
-            expectedRevision: entry.revision,
-            reason: loc`State changed after this operation finished; GC review is required before Undo.`,
-            writer: actingWriter
+            expectedRevision: toUndoing.entry.revision,
+            reason: String(error?.message ?? error),
+            writer: actingWriter,
+            requireLeadGC: false
           });
           return {
-            status: "conflict",
+            status: "needsReview",
             operationId: entry.operationId,
-            expectedAfter: clone(entry.after),
-            actualCurrent: clone(current),
-            reason: loc`State changed after this operation finished; GC review is required before Undo.`,
-            undone: []
+            reason: String(error?.message ?? error),
+            undone
           };
         }
       }
-    }
+      return { status: "undone", undone };
+    };
 
-    const undone = [];
-    for (const entry of order) {
-      if (entry.state === OPERATION_STATES.UNDONE) continue;
-      const toUndoing = await this.transition(entry.operationId, OPERATION_STATES.UNDOING, {
-        expectedRevision: entry.revision,
-        writer: actingWriter
-      });
-      if (toUndoing.status !== "ok") {
-        return {
-          status: toUndoing.status,
-          operationId: entry.operationId,
-          reason: toUndoing.reason,
-          undone
-        };
-      }
-      try {
-        await applyRestore(clone(toUndoing.entry), clone(toUndoing.entry.before));
-        const finished = await this.transition(entry.operationId, OPERATION_STATES.UNDONE, {
-          expectedRevision: toUndoing.entry.revision,
-          patch: {
-            undoneAt: this._clock(),
-            undoneBy: actingWriter,
-            recoveryEvidence: {
-              before: clone(toUndoing.entry.before),
-              after: clone(toUndoing.entry.after),
-              receipts: clone(toUndoing.entry.receipts),
-              rollEvidence: clone(toUndoing.entry.rollEvidence)
-            }
-          },
-          writer: actingWriter
-        });
-        undone.push(finished.entry);
-      } catch (error) {
-        await this.transition(entry.operationId, OPERATION_STATES.NEEDS_REVIEW, {
-          expectedRevision: toUndoing.entry.revision,
-          reason: String(error?.message ?? error),
-          writer: actingWriter
-        });
-        return {
-          status: "needsReview",
-          operationId: entry.operationId,
-          reason: String(error?.message ?? error),
-          undone
-        };
-      }
+    if (Array.isArray(actors) && actors.length > 0) {
+      return queueResources(actors, runUndo, { messages, throwBusy: true });
     }
-    return { status: "undone", undone };
+    return runUndo();
   }
 }
 
@@ -814,10 +964,5 @@ export function getOperationJournal() {
 
 /** Register the world-scoped Operation Journal setting during `init`. */
 export function registerOperationJournal() {
-  globalThis.game?.settings?.register?.("spycraft2", OPERATION_JOURNAL_SETTING, {
-    scope: "world",
-    config: false,
-    type: Object,
-    default: { version: 1, seq: 0, entries: {}, eventIndex: {} }
-  });
+  ensureSettingRegistered(globalThis.game);
 }

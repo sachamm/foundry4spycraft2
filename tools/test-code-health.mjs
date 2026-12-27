@@ -60,6 +60,7 @@ const SETTINGS = {
   missionsMigration: "spycraft2.mjs",
   missionDrafts: "module/apps/gc/state.mjs",
   npcDamageCanvasBadge: "module/apps/token-labels.mjs",
+  operationJournal: "module/services/operation-journal.mjs",
   organizations: "module/apps/gc/state.mjs",
   ownershipReviewDismissed: "module/apps/character-ownership.mjs",
   quickNpcResolve: "module/apps/damage-application.mjs",

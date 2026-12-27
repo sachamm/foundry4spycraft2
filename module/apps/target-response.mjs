@@ -8,7 +8,7 @@ import { characterName } from "../rules/token-numbers.mjs";
  * agent's sheet offers; nothing is settled here.
  */
 import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
 import { coverFireResponseControls } from "./combat-actions.mjs";
@@ -29,6 +29,7 @@ import { coverBetween, coverCheck, adjacentBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, applyDamageLabel, attackResolutionNote } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
+import { getOperationJournal } from "../services/operation-journal.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
 const playerPresent = actor =>
@@ -102,7 +103,22 @@ export async function reportIncomingDefense(
   }
   // The card's line beside the button says what came of the request.
   try {
-    await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    const journal = getOperationJournal();
+    const baseOpId = `${message.uuid || message.id}:defense:${target.uuid}`;
+    const evtId = `${baseOpId}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
+    const exec = await journal.execute({
+      operationId: evtId,
+      eventId: evtId,
+      parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
+      kind: "defense",
+      rollEvidence: evidence,
+      work: async ({ recordReceipt }) => {
+        await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+        await recordReceipt({ stepId: "send-defense", summary: loc`Defense ${plan.total} sent` });
+        return true;
+      }
+    });
+    if (exec.status === "declined" || exec.status === "interrupted") throw exec.error ?? new Refusal(exec.reason);
     plan.cardStatus = loc`Defense ${plan.total} sent to this card${plan.verdict ?? ""}.`;
     // There is no result window: a notice says it too, for a player whose chat is out of sight.
     globalThis.ui?.notifications?.info?.(loc`Defense ${plan.total} sent to the attack card${plan.verdict ?? ""}.`);
@@ -288,7 +304,7 @@ export function targetResponseControls({ message, check, user }) {
         if (measuredCover.status === "known") {
           sceneryCover = measuredCover.grade;
           coverStatus = "known";
-        } else if (measuredCover.reason === "map-unavailable") {
+        } else if (measuredCover.reason === "map-unavailable" && !globalThis.canvas?.scene) {
           // No active map scene: fall back to coverBetween if present, otherwise 0 (no map cover to measure).
           const fallback = coverBetween(attacker, target, { tokenId: message.speaker?.token });
           sceneryCover = Number.isSafeInteger(fallback) ? fallback : 0;
@@ -305,13 +321,6 @@ export function targetResponseControls({ message, check, user }) {
       if (check.attackContext?.geometry?.cover?.status === "unknown") {
         sceneryCover = null;
         coverStatus = "unknown";
-      } else if (
-        coverStatus === "unknown" &&
-        check.attackContext?.geometry?.cover?.status === "known" &&
-        Number.isSafeInteger(check.attackContext.geometry.cover.grade)
-      ) {
-        sceneryCover = check.attackContext.geometry.cover.grade;
-        coverStatus = "known";
       }
       return {
         ...incomingFacts(check),
