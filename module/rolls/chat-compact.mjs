@@ -84,11 +84,123 @@ function guideLines(kind, doc) {
   });
 }
 
+/**
+ * Resolve a card speaker or target token on the currently viewed canvas scene only when the canvas is ready and the
+ * token is visible to the current viewer (`noCanvas`-safe and recipient-visibility-gated).
+ */
+export function resolveVisibleCardToken({ sceneId = "", tokenId = "", tokenUuid = "", actorUuid = "" } = {}) {
+  const canvasRef = globalThis.canvas;
+  if (!canvasRef?.ready || !canvasRef.scene) return null;
+  const scene = canvasRef.scene;
+  const tokens =
+    typeof scene.tokens?.values === "function"
+      ? [...scene.tokens.values()]
+      : Array.isArray(scene.tokens)
+        ? scene.tokens
+        : [];
+  let doc = null;
+  if (tokenUuid) {
+    doc = tokens.find(t => t?.uuid === tokenUuid) ?? null;
+  } else if (tokenId) {
+    if (sceneId && scene.id && sceneId !== scene.id) return null;
+    doc = scene.tokens?.get?.(tokenId) ?? tokens.find(t => (t?.id ?? t?._id) === tokenId) ?? null;
+  } else if (actorUuid) {
+    const matches = tokens.filter(t => t?.actor?.uuid === actorUuid);
+    if (matches.length === 1) doc = matches[0];
+  }
+  if (!doc) return null;
+  const obj = doc.object ?? null;
+  if (!obj) return null;
+  const isGM = globalThis.game?.user?.isGM === true;
+  if (!isGM) {
+    if (doc.hidden === true) return null;
+    const visionLimited = (canvasRef.visibility?.tokenVision ?? scene.tokenVision) === true;
+    if (visionLimited ? obj.visible !== true : obj.visible === false) return null;
+  }
+  return obj;
+}
+
+/** Wire hover highlight and click-to-pan on a chat card chip, re-checking canvas readiness and visibility on each event. */
+export function wireCardTokenLink(element, ref) {
+  if (!element || element.dataset?.sc2TokenLink || !resolveVisibleCardToken(ref)) return false;
+  const hover = on => {
+    const token = resolveVisibleCardToken(ref);
+    if (!token) return;
+    try {
+      const EventCtor = element.ownerDocument?.defaultView?.PointerEvent ?? globalThis.PointerEvent ?? Event;
+      if (on) token._onHoverIn?.(new EventCtor("pointerenter"), { hoverOutOthers: true });
+      else token._onHoverOut?.(new EventCtor("pointerleave"));
+    } catch {
+      /* a token mid-redraw */
+    }
+  };
+  const pan = () => {
+    const token = resolveVisibleCardToken(ref);
+    if (!token?.center) return;
+    globalThis.canvas?.animatePan?.({ x: token.center.x, y: token.center.y, duration: 250 });
+  };
+  element.dataset.sc2TokenLink = "true";
+  element.classList?.add?.("sc2-card-token-link");
+  if (!["BUTTON", "A"].includes(element.tagName) && element.tabIndex < 0) element.tabIndex = 0;
+  element.addEventListener?.("pointerenter", () => hover(true));
+  element.addEventListener?.("pointerleave", () => hover(false));
+  element.addEventListener?.("click", event => {
+    event?.preventDefault?.();
+    pan();
+  });
+  element.addEventListener?.("keydown", event => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    pan();
+  });
+  return true;
+}
+
+function wireSpeakerAndTargetLinks(message, html, check) {
+  const speaker = message.speaker ?? {};
+  const sender = html.querySelector?.(".message-header .message-sender");
+  if (sender) {
+    wireCardTokenLink(sender, {
+      sceneId: speaker.scene ?? "",
+      tokenId: speaker.token ?? "",
+      actorUuid: speaker.actor ? `Actor.${speaker.actor}` : ""
+    });
+  }
+  if (resultHiddenFrom(message)) return;
+  const targetRef = {
+    tokenUuid:
+      check.attackContext?.target?.tokenUuid || check.targetTokenUuid || check.attackResolution?.targetTokenUuid || "",
+    actorUuid: check.attackResolution?.targetUuid || check.declaredTargetUuid || ""
+  };
+  if (!targetRef.tokenUuid && !targetRef.actorUuid) return;
+  const targetToken = resolveVisibleCardToken(targetRef);
+  if (!targetToken) return;
+  const header = html.querySelector?.(".message-header");
+  if (!header || header.querySelector?.(".sc2-card-target-chip")) return;
+  const doc = header.ownerDocument;
+  const chip = doc.createElement("button");
+  chip.type = "button";
+  chip.className = "sc2-card-target-chip";
+  const targetName = shortSpeakerName(
+    targetToken.document?.name ?? targetToken.name ?? "",
+    targetToken.actor?.system?.codename
+  );
+  if (!targetName) return;
+  chip.textContent = loc`→ ${targetName}`;
+  chip.setAttribute("aria-label", loc`Locate ${targetName} on the map`);
+  if (wireCardTokenLink(chip, targetRef)) {
+    const flavor = header.querySelector?.(".flavor-text");
+    if (flavor) header.insertBefore(chip, flavor);
+    else header.append(chip);
+  }
+}
+
 /** Shorten a rendered system card (the `renderChatMessageHTML` hook). Runs after the buttons are added. */
 export function compactChatCard(message, html) {
   const check = message.flags?.spycraft2;
   if (!check || !html?.querySelector) return;
   shortenSender(message, html);
+  wireSpeakerAndTargetLinks(message, html, check);
   if (!CHECK_KINDS.has(check.checkKind)) return;
   const content = html.querySelector(".message-content");
   // A boosted result shows its new total where the dice total stands, with the roll's own total beside it, so the
