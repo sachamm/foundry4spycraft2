@@ -92,5 +92,23 @@ test("a contained blast adds its bonus at Ground Zero before halving outward, br
   );
   assert.equal(covered.targets[0].smotherer, true);
   assert.ok(validBlastExposureReview(covered));
+  // Completely smothered or 0-damage blasts cannot be revived by a contained-space bonus.
+  const fullySmothered = blastExposurePlan(12, targets, 5, {
+    containedBonus: 14,
+    smothered: 14,
+    smothererUuid: "Actor.a"
+  });
+  assert.equal(fullySmothered.effectiveDamage, 0);
+  assert.deepEqual(
+    fullySmothered.targets.map(row => row.damage),
+    [12, 0, 0, 0]
+  );
+  assert.ok(validBlastExposureReview(fullySmothered));
+  const zeroBlast = blastExposurePlan(0, targets, 5, { containedBonus: 14 });
+  assert.equal(zeroBlast.effectiveDamage, 0);
+  assert.deepEqual(
+    zeroBlast.targets.map(row => row.damage),
+    [0, 0, 0, 0]
+  );
   assert.throws(() => blastExposurePlan(40, targets, 5, { containedBonus: -1 }), /contained/);
 });

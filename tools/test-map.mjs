@@ -607,6 +607,18 @@ test("blastOnMap keeps uniform replicated flags for GC blasts and marks player b
     assert.doesNotMatch(playerCard.content, /Ambush/);
     assert.match(playerCard.content, /GC review: confirm hidden or unseen occupants/);
     assert.equal(playerCard.flags.spycraft2.blastReview.gcUnseenCheckRequired, true);
+
+    // GC run when Ground Zero itself is a hidden token: neither its name nor UUID leaks in public chat/flags;
+    // the real originTokenUuid stays sealed in the GC-local secret store.
+    canvas.tokens.placeables = [hidden, zero];
+    game.user = { id: "gm1", isGM: true, targets: new Set([hidden]) };
+    await blastOnMap({ ...msg, id: "m4" });
+    const hiddenOriginCard = posted.pop();
+    assert.doesNotMatch(hiddenOriginCard.content, /Hidden/);
+    assert.match(hiddenOriginCard.content, /selected square/);
+    assert.equal(hiddenOriginCard.flags.spycraft2.blastReview.originTokenUuid, "");
+    const sealed = hiddenOriginCard.flags.spycraft2.blastSealed;
+    assert.equal(stored[`w1::${sealed.operationId}::${sealed.revision}`].payload.originTokenUuid, "Scene.s1.Token.h");
   } finally {
     Object.assign(globalThis, before);
   }

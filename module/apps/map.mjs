@@ -987,9 +987,11 @@ export async function blastOnMap(message, options = {}) {
     const reviewId = globalThis.foundry?.utils?.randomID?.() ?? `${Date.now()}-${++blastReviewSeq}`;
     const allCaught =
       blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: true, includeHidden: true }) ?? [];
+    const zeroUuid = zero?.document?.uuid ?? zero?.uuid ?? "";
     sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? "msg"}:${reviewId}`, {
       messageId: message.id ?? "",
       reviewId,
+      originTokenUuid: zeroUuid,
       total,
       increment,
       allTargets: allCaught.map(({ id, name, tokenUuid, ring, damage, behindWall, wallStatus }) => ({
@@ -1005,7 +1007,8 @@ export async function blastOnMap(message, options = {}) {
   }
   drawBlast(zero, total, increment, options);
   const esc = globalThis.foundry?.utils?.escapeHTML ?? (v => String(v ?? ""));
-  const originLabel = zero ? esc(zero.name) : loc`selected square`;
+  const zeroHidden = zero?.document?.hidden === true;
+  const originLabel = zero && !zeroHidden ? esc(zero.name) : loc`selected square`;
   const wallNote = row =>
     row.wallStatus === "unknown"
       ? ` <i>${loc`(wall cover unmeasured — confirm)`}</i>`
@@ -1019,7 +1022,7 @@ export async function blastOnMap(message, options = {}) {
         ...(sealed ? { blastSealed: sealed } : {}),
         blastReview: {
           messageId: message.id ?? "",
-          originTokenUuid: zero?.document?.uuid ?? zero?.uuid ?? "",
+          originTokenUuid: zeroHidden ? "" : (zero?.document?.uuid ?? zero?.uuid ?? ""),
           total,
           increment,
           gcUnseenCheckRequired: true

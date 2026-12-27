@@ -20,7 +20,9 @@ export function blastExposurePlan(
   const baseDamage = Math.max(0, damage);
   const appliedContainedBonus = containedBreached ? 0 : containedBonus;
   // p.345: effective Ground Zero damage = rolled - smothering Con + unbreached contained bonus, then halve per ring.
-  const effectiveDamage = Math.max(0, baseDamage - smothered + appliedContainedBonus);
+  // A completely smothered or 0-damage blast does not spread and cannot be revived by a contained-space bonus.
+  const spreading = Math.max(0, baseDamage - smothered);
+  const effectiveDamage = spreading > 0 ? spreading + appliedContainedBonus : 0;
   if (!["circle", "cone"].includes(shape)) throw new Refusal(loc`Choose a circle or cone blast shape.`);
   if (!Array.isArray(targets) || !targets.length) throw new Refusal(loc`Choose the characters caught in the blast.`);
   const seen = new Set();
