@@ -131,7 +131,6 @@ export async function reconcileAimBraceOnReload(
       combat: braceCombat,
       requireCombat: true,
       attackerPos: atkTok ? posOf(atkTok) : null,
-      distanceFn: dist,
       actionsUsed: actionsUsed ?? actionsUsedForStance(brace, braceCombat)
     });
     if (!res.valid && res.ended) {
@@ -180,8 +179,7 @@ export async function reconcileAimBraceAfterMovementUndo(
       currentPos: tokenPos,
       combat,
       requireCombat: true,
-      actionsUsed,
-      distanceFn: dist
+      actionsUsed
     });
     if (restored) {
       await actor.setFlag("spycraft2", "brace", restored).catch(() => null);
@@ -429,7 +427,7 @@ export function handleTokenMoveStances(token, changed, options = {}) {
       brace?.origin &&
       (brace.attackerTokenUuid === token.uuid || (!brace.attackerTokenUuid && actor.uuid === moved))
     ) {
-      const res = revalidateBraceState(brace, { attackerPos: to, distanceFn: dist });
+      const res = revalidateBraceState(brace, { attackerPos: to });
       if (!res.valid && res.ended) {
         const stash = invalidatedStances.get(actor.uuid) ?? {};
         stash.brace = brace;

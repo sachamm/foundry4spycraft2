@@ -35,6 +35,19 @@ export const ACTION_COSTS = Object.freeze({
 /** Dynamic Aim action cost (p.354): untrained Aim takes a Full action; trained Aim takes a Half action. */
 export const aimActionCost = ({ trained = true } = {}) => (trained === false ? "full" : "half");
 
+const normalizeActionReceipt = (r, actionCost, round) =>
+  r
+    ? {
+        combatantUuid: r.combatantUuid ?? "",
+        firstPip: Number.isInteger(r.firstPip) ? r.firstPip : 0,
+        cost: Number.isInteger(r.cost) ? r.cost : actionCost === "full" ? 2 : 1,
+        round: r.round ?? round ?? null,
+        receiptId: r.receiptId ?? ""
+      }
+    : null;
+
+const originOfReceipt = r => (r ? { combatantUuid: r.combatantUuid, firstPip: r.firstPip, cost: r.cost } : null);
+
 /** Build a canonical persistent Aim state record (W2.2(d)). */
 export function createAimState({
   origin = null,
@@ -52,15 +65,7 @@ export function createAimState({
   actionCost = "half",
   actionReceipt = null
 } = {}) {
-  const receipt = actionReceipt
-    ? {
-        combatantUuid: actionReceipt.combatantUuid ?? "",
-        firstPip: Number.isInteger(actionReceipt.firstPip) ? actionReceipt.firstPip : 0,
-        cost: Number.isInteger(actionReceipt.cost) ? actionReceipt.cost : actionCost === "full" ? 2 : 1,
-        round: actionReceipt.round ?? round ?? null,
-        receiptId: actionReceipt.receiptId ?? ""
-      }
-    : null;
+  const receipt = normalizeActionReceipt(actionReceipt, actionCost, round);
   return {
     origin: origin
       ? { ...origin }
@@ -80,9 +85,7 @@ export function createAimState({
     surface: surface ?? null,
     actionCost: actionCost === "full" ? "full" : "half",
     actionReceipt: receipt,
-    actionOrigin: receipt
-      ? { combatantUuid: receipt.combatantUuid, firstPip: receipt.firstPip, cost: receipt.cost }
-      : null
+    actionOrigin: originOfReceipt(receipt)
   };
 }
 
@@ -102,15 +105,7 @@ export function createBraceState({
   actionCost = "half",
   actionReceipt = null
 } = {}) {
-  const receipt = actionReceipt
-    ? {
-        combatantUuid: actionReceipt.combatantUuid ?? "",
-        firstPip: Number.isInteger(actionReceipt.firstPip) ? actionReceipt.firstPip : 0,
-        cost: Number.isInteger(actionReceipt.cost) ? actionReceipt.cost : actionCost === "full" ? 2 : 1,
-        round: actionReceipt.round ?? round ?? null,
-        receiptId: actionReceipt.receiptId ?? ""
-      }
-    : null;
+  const receipt = normalizeActionReceipt(actionReceipt, actionCost, round);
   return {
     origin: origin
       ? {
@@ -132,9 +127,7 @@ export function createBraceState({
     surface: Boolean(surface),
     actionCost: actionCost === "full" ? "full" : "half",
     actionReceipt: receipt,
-    actionOrigin: receipt
-      ? { combatantUuid: receipt.combatantUuid, firstPip: receipt.firstPip, cost: receipt.cost }
-      : null
+    actionOrigin: originOfReceipt(receipt)
   };
 }
 

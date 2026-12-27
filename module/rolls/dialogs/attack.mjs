@@ -96,7 +96,10 @@ rollPipeline.register({
       ? { coverOverride: entered.coverOverride }
       : {}),
     ...(typeof entered.precipitation === "string" ? { precipitation: entered.precipitation } : {}),
-    ...(entered.storm !== undefined ? { storm: entered.storm === true || entered.storm === "storm" } : {})
+    ...(entered.storm !== undefined ? { storm: entered.storm === true || entered.storm === "storm" } : {}),
+    ...(entered.override_blinded === "off" ? { override_blinded: "off" } : {}),
+    ...(entered.override_deafened === "off" ? { override_deafened: "off" } : {}),
+    ...(entered.override_bound === "off" ? { override_bound: "off" } : {})
   })
 });
 

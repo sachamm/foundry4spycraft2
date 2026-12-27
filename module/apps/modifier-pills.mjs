@@ -282,6 +282,10 @@ export function combineEnvironmentModifiers({
             : bucket === "precipitation"
               ? "precipitation"
               : "storm";
+      const precipKey =
+        bucket === "precipitation"
+          ? bestEntry.key || `${bestEntry.density}${bestEntry.kind[0].toUpperCase()}${bestEntry.kind.slice(1)}`
+          : "";
       pills.push({
         id: `obscurant:${bucket}`,
         kind: "obscurant",
@@ -293,7 +297,14 @@ export function combineEnvironmentModifiers({
         sources,
         value: `${bestEntry.kind}:${bestEntry.density}`,
         field: fieldName,
-        fieldValue: bucket === "underwater" ? true : bucket === "storm" ? "storm" : bestEntry.density,
+        fieldValue:
+          bucket === "underwater"
+            ? true
+            : bucket === "storm"
+              ? "storm"
+              : bucket === "precipitation"
+                ? precipKey
+                : bestEntry.density,
         inactiveValue: "",
         ...(bucket === "fogSmoke" ? { companionField: { name: "obscurant", value: bestEntry.kind } } : {}),
         defenseBonus: def,
@@ -307,27 +318,24 @@ export function combineEnvironmentModifiers({
 
   // 3. Terrain: max(mapMultiplier, regionMultiplier)
   if (mapTerrain || regionTerrain) {
-    const mapUnknown = mapTerrain?.status === "unknown";
-    const regUnknown = regionTerrain?.status === "unknown" && !regionTerrain?.concealed;
-    const mapMult = !mapUnknown && mapTerrain ? Number(mapTerrain.multiplier) || 1 : 1;
-    const regMult =
-      !regUnknown && regionTerrain && !regionTerrain.concealed ? Number(regionTerrain.multiplier) || 1 : 1;
-    const bestMult = Math.max(mapMult, regMult);
-    const staysUnknown = (mapUnknown || regUnknown) && bestMult < MAX_TERRAIN_MULTIPLIER;
+    const mapU = mapTerrain?.status === "unknown";
+    const regU = regionTerrain?.status === "unknown" && !regionTerrain?.concealed;
+    const mapM = !mapU && mapTerrain ? Number(mapTerrain.multiplier) || 1 : 1;
+    const regM = !regU && regionTerrain && !regionTerrain.concealed ? Number(regionTerrain.multiplier) || 1 : 1;
+    const best = Math.max(mapM, regM);
     const sources = sourceNames([
-      mapTerrain && (mapMult > 1 || mapUnknown) ? mapTerrain.sourceLabel || loc`Map` : "",
-      regionTerrain && !regionTerrain.concealed && (regMult > 1 || regUnknown)
-        ? regionTerrain.sourceLabel || loc`Region`
-        : ""
+      mapTerrain && (mapM > 1 || mapU) ? mapTerrain.sourceLabel || loc`Map` : "",
+      regionTerrain && !regionTerrain.concealed && (regM > 1 || regU) ? regionTerrain.sourceLabel || loc`Region` : ""
     ]);
-    if (staysUnknown) {
+    const source = regM >= mapM ? "region" : "map";
+    if ((mapU || regU) && best < MAX_TERRAIN_MULTIPLIER) {
       pills.push({
         id: "terrain",
         kind: "terrain",
         label: loc`? Terrain not measured`,
         effect: loc`confirm before quick roll`,
         source: "unknown",
-        sourceLabel: sources.length ? sources.join(" & ") : loc`Map`,
+        sourceLabel: sources.join(" & ") || loc`Map`,
         sources,
         value: "unknown",
         active: true,
@@ -335,17 +343,16 @@ export function combineEnvironmentModifiers({
         blocksOneClick: true,
         affectsTotal: true
       });
-    } else if (bestMult > 1) {
-      const source = regMult >= mapMult ? "region" : "map";
+    } else if (best > 1) {
       pills.push({
         id: "terrain",
         kind: "terrain",
-        label: loc`Difficult terrain (×${bestMult})`,
-        effect: loc`×${bestMult} movement cost`,
+        label: loc`Difficult terrain (×${best})`,
+        effect: loc`×${best} movement cost`,
         source,
-        sourceLabel: sources.length ? sources.join(" & ") : source === "region" ? loc`Region` : loc`Map`,
+        sourceLabel: sources.join(" & ") || (source === "region" ? loc`Region` : loc`Map`),
         sources,
-        value: bestMult,
+        value: best,
         active: true,
         unknown: false,
         blocksOneClick: false,
@@ -628,8 +635,9 @@ export function installModifierPillStrip(
     if (!item.field) return;
     const escaped = globalThis.CSS?.escape?.(item.field) ?? item.field;
     let control = form.querySelector?.(`[name="${escaped}"]`);
+    const needsHidden = item.active || item.humanEdited || item.humanConfirmed;
     if (!control) {
-      if (!item.humanEdited && !item.humanConfirmed) return;
+      if (!needsHidden) return;
       control = doc.createElement("input");
       control.type = "hidden";
       control.name = item.field;
@@ -637,11 +645,27 @@ export function installModifierPillStrip(
       strip.append(control);
     }
     if (control.disabled) return;
-    if (control.dataset?.sc2PillHidden === "true" && !item.humanEdited && !item.humanConfirmed) {
+    if (control.dataset?.sc2PillHidden === "true" && !needsHidden) {
       control.remove();
       return;
     }
     const effectiveActive = item.humanEdited ? item.humanActive : item.active;
+    // Record an explicit approved override for mandatory sheet conditions so roll rules do not re-apply them.
+    if (item.mandatory && ["blinded", "deafened", "bound"].includes(item.field)) {
+      const ovName = `override_${item.field}`;
+      let ov = strip.querySelector?.(`input[name="${ovName}"]`);
+      if (item.humanEdited && !effectiveActive) {
+        if (!ov) {
+          ov = doc.createElement("input");
+          ov.type = "hidden";
+          ov.name = ovName;
+          strip.append(ov);
+        }
+        ov.value = "off";
+      } else if (ov) {
+        ov.remove();
+      }
+    }
     const effectiveValue = effectiveActive
       ? item.humanEdited && item.humanValue !== undefined
         ? item.humanValue

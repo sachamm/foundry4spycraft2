@@ -22,54 +22,35 @@ test("modifier pill strip renders aria-pressed buttons, 1-row +N more cap, tab o
   await page.evaluate(async url => {
     const { installModifierPillStrip } = await import(url);
     window.__approvalCalls = [];
+    const p = (id, label, effect, source, sourceLabel, extra = {}) => ({
+      id,
+      label,
+      effect,
+      source,
+      sourceLabel,
+      active: true,
+      ...extra
+    });
     window.__strip = installModifierPillStrip(document.querySelector("dialog"), {
       isGM: false,
       maxVisible: 2,
       onRequestGCApproval: payload => window.__approvalCalls.push(payload),
       pills: [
-        {
-          id: "cover",
+        p("cover", "? Cover not measured", "confirm before quick roll", "unknown", "Wall", {
           field: "coverOverride",
           fieldValue: "none",
           inactiveValue: "none",
-          label: "? Cover not measured",
-          effect: "confirm before quick roll",
-          source: "unknown",
-          sourceLabel: "Wall",
           unknown: true,
           blocksOneClick: true,
           affectsTotal: true
-        },
-        {
-          id: "blinded",
+        }),
+        p("blinded", "Blinded", "target +8 Defense", "sheet", "Sheet condition", {
           field: "blinded",
-          label: "Blinded",
-          effect: "target +8 Defense",
-          source: "sheet",
-          sourceLabel: "Sheet condition",
-          active: true,
           mandatory: true,
           affectsTotal: true
-        },
-        {
-          id: "flanking",
-          field: "targetFlanked",
-          label: "Flanking",
-          effect: "+2 attack",
-          source: "map",
-          sourceLabel: "Map",
-          active: true,
-          affectsTotal: false
-        },
-        {
-          id: "extra1",
-          label: "In combat",
-          effect: "note",
-          source: "map",
-          sourceLabel: "Combat",
-          active: true,
-          affectsTotal: false
-        }
+        }),
+        p("flanking", "Flanking", "+2 attack", "map", "Map", { field: "targetFlanked", affectsTotal: false }),
+        p("extra1", "In combat", "note", "map", "Combat", { affectsTotal: false })
       ]
     });
   }, uiModuleUrl("module/apps/modifier-pills.mjs"));

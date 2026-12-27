@@ -826,9 +826,15 @@ export const ActorRolls = Base =>
         taskWorldTime: game.time?.worldTime ?? null,
         maneuverCombat: this.mentalLeapCombatContext(),
         inCombat: options.inCombat === true || !!this.participatingCombat,
-        bound: options.bound === true || !!this.statuses?.has("bound"),
-        blinded: !!options.blinded || !!this.statuses?.has("blind") || !!this.statuses?.has("blinded"),
-        deafened: !!options.deafened || !!this.statuses?.has("deaf") || !!this.statuses?.has("deafened")
+        bound: options.override_bound === "off" ? false : options.bound === true || !!this.statuses?.has("bound"),
+        blinded:
+          options.override_blinded === "off"
+            ? false
+            : !!options.blinded || !!this.statuses?.has("blind") || !!this.statuses?.has("blinded"),
+        deafened:
+          options.override_deafened === "off"
+            ? false
+            : !!options.deafened || !!this.statuses?.has("deaf") || !!this.statuses?.has("deafened")
       };
     }
 
@@ -852,8 +858,21 @@ export const ActorRolls = Base =>
     }
 
     weaponAttack(item, options = {}) {
+      const hasCondOverride =
+        options.override_blinded === "off" || options.override_deafened === "off" || options.override_bound === "off";
+      const sys = hasCondOverride
+        ? {
+            ...this.system,
+            conditionContext: {
+              ...(this.system.conditionContext ?? {}),
+              ...(options.override_blinded === "off" ? { blinded: false } : {}),
+              ...(options.override_deafened === "off" ? { deafened: false } : {}),
+              ...(options.override_bound === "off" ? { bound: false } : {})
+            }
+          }
+        : this.system;
       return weaponAttack(
-        this.system,
+        sys,
         {
           ...item.system,
           favoredGearUnavailableReason: item.system.favoredGearUnavailableReason,
