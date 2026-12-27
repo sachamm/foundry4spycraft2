@@ -1126,31 +1126,24 @@ export function movementRulerClass(Base) {
         0,
         state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
       );
-      const totalPlannedCost = path.reduce((sum, pt, idx) => {
+      const stepCosts = path.map((pt, idx) => {
         const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
+        if (!counted) return 0;
         const prev = pt.previous ?? (idx > 0 ? path[idx - 1] : null);
-        const ptCost =
-          counted && typeof waypointTerrainCost === "function"
-            ? waypointTerrainCost(this.token.document, pt, { fromPoint: prev })
-            : counted
-              ? Math.max(0, pt.cost ?? 0)
-              : 0;
-        return sum + ptCost;
-      }, 0);
+        return typeof waypointTerrainCost === "function"
+          ? waypointTerrainCost(this.token.document, pt, { fromPoint: prev })
+          : Math.max(0, pt.cost ?? 0);
+      });
+      const totalPlannedCost = stepCosts.reduce((sum, cVal) => sum + cVal, 0);
       let physicalTotal = total;
+      let stepIdx = 0;
       for (let i = 0; i < path.length; i++) {
         const point = path[i],
           before = total,
           beforePhysical = physicalTotal;
         const counted =
           point.action !== FREE_MOVEMENT && (point.stage !== "passed" || state.receipts[point.movementId] != null);
-        const prev = point.previous ?? (i > 0 ? path[i - 1] : null);
-        const stepCost =
-          counted && typeof waypointTerrainCost === "function"
-            ? waypointTerrainCost(this.token.document, point, { fromPoint: prev })
-            : counted
-              ? Math.max(0, point.cost ?? 0)
-              : 0;
+        const stepCost = stepCosts[stepIdx++] ?? 0;
         const stepPhysical = counted ? Math.max(0, point.distance ?? point.cost ?? 0) : 0;
         total += stepCost;
         physicalTotal += stepPhysical;

@@ -51,7 +51,7 @@
       "mission": {}
     },
     "RegionBehavior": {
-      "tacticalZone": {}
+      "spycraft2.tacticalZone": {}
     },
     "Actor": {
       "agent": {

@@ -521,24 +521,52 @@ function buildSingleShape(shape) {
   return null;
 }
 
-/** Partition a region's shapes/polygons into `{ solids, holes }` preserving rotation and hole semantics. */
+function collectPolygonTree(node, solids, holes) {
+  if (!node) return;
+  const poly = node.polygon ?? (Array.isArray(node.points) ? node.points : null);
+  if (poly) {
+    const verts = polygonVertices(poly);
+    if (verts.length >= 3) {
+      if (node.isHole === true) holes.push({ kind: "polygon", vertices: verts });
+      else solids.push({ kind: "polygon", vertices: verts });
+    }
+  }
+  for (const child of node.children ?? []) {
+    collectPolygonTree(child, solids, holes);
+  }
+}
+
+/**
+ * Partition a region's geometry into `{ solids, holes }` preserving rotation and hole semantics.
+ * Prefers Foundry v14's `region.polygonTree` (which carries explicit `node.isHole`), then `region.shapes`
+ * (which carry `hole` and `rotation`), and falls back to `region.polygons` when neither is present.
+ */
 function regionGeometry(region) {
   const solids = [];
   const holes = [];
+  if (region?.polygonTree) {
+    collectPolygonTree(region.polygonTree, solids, holes);
+    if (solids.length || holes.length) return { solids, holes };
+  }
+  if (Array.isArray(region?.shapes) && region.shapes.length) {
+    for (const shape of region.shapes) {
+      const built = buildSingleShape(shape);
+      if (!built) continue;
+      if (shape.hole === true) holes.push(built);
+      else solids.push(built);
+    }
+    if (solids.length || holes.length) return { solids, holes };
+  }
   if (Array.isArray(region?.polygons) && region.polygons.length) {
     for (const poly of region.polygons) {
       const verts = polygonVertices(poly);
       if (verts.length < 3) continue;
-      if (poly.positive === false || poly.hole === true) holes.push({ kind: "polygon", vertices: verts });
-      else solids.push({ kind: "polygon", vertices: verts });
+      if (poly.isHole === true || poly.positive === false || poly.hole === true) {
+        holes.push({ kind: "polygon", vertices: verts });
+      } else {
+        solids.push({ kind: "polygon", vertices: verts });
+      }
     }
-    if (solids.length || holes.length) return { solids, holes };
-  }
-  for (const shape of region?.shapes ?? []) {
-    const built = buildSingleShape(shape);
-    if (!built) continue;
-    if (shape.hole === true) holes.push(built);
-    else solids.push(built);
   }
   return { solids, holes };
 }
@@ -1606,7 +1634,7 @@ export function getCachedPointEnvironment({
   const cacheKey = `${sceneId}|${cellKey}|${pxKey}|${elevKey}|${levelKey}|${envRevision}|${viewerIsGM ? "gm" : "player"}`;
 
   if (pointEnvCache.has(cacheKey)) {
-    return pointEnvCache.get(cacheKey);
+    return structuredClone(pointEnvCache.get(cacheKey));
   }
   const computed = evaluatePointEnvironment({
     scene,
@@ -1621,7 +1649,7 @@ export function getCachedPointEnvironment({
     if (oldest !== undefined) pointEnvCache.delete(oldest);
   }
   pointEnvCache.set(cacheKey, computed);
-  return computed;
+  return structuredClone(computed);
 }
 
 const INVALIDATION_HOOKS = Object.freeze([

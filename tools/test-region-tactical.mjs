@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { installFoundry } from "./lib/fake-foundry.mjs";
 import { tokenBox } from "../module/rules/map.mjs";
 import {
@@ -131,6 +132,18 @@ test("registerTacticalRegionBehavior registers the v14 RegionBehavior DataModel,
   assert.ok(world.hooks.updateRegion?.length > 0);
   assert.ok(world.hooks.updateLevel?.length > 0);
   assert.ok(tacticalZoneDataModel(BaseRegionBehaviorType, globalThis.foundry.data.fields));
+
+  // Verify system.json documentTypes.RegionBehavior and lang/en.json TYPES.RegionBehavior match TACTICAL_REGION_TYPE.
+  const manifest = JSON.parse(readFileSync(new URL("../system.json", import.meta.url), "utf8"));
+  const en = JSON.parse(readFileSync(new URL("../lang/en.json", import.meta.url), "utf8"));
+  assert.ok(
+    Object.hasOwn(manifest.documentTypes?.RegionBehavior ?? {}, TACTICAL_REGION_TYPE),
+    `system.json documentTypes.RegionBehavior must declare "${TACTICAL_REGION_TYPE}"`
+  );
+  assert.ok(
+    typeof en.TYPES?.RegionBehavior?.[TACTICAL_REGION_TYPE] === "string",
+    `lang/en.json TYPES.RegionBehavior must localize "${TACTICAL_REGION_TYPE}"`
+  );
 });
 
 test("cover modes distinguish occupant vs barrier vs both and honor v14 elevation and levels", () => {
@@ -528,7 +541,7 @@ test("multi-level cache keys by (sceneId, cellKey, elevation, levelId, envRevisi
   assert.equal(first.lighting.ambientLight, "dim");
   assert.equal(testCalls, 1);
 
-  // Second identical lookup at same point hits cache (no extra testPoint call).
+  // Second identical lookup at same point hits cache (no extra testPoint call) and returns a mutation-safe clone.
   const second = getCachedPointEnvironment({
     scene,
     pointPx: { x: 50, y: 50 },
@@ -537,8 +550,18 @@ test("multi-level cache keys by (sceneId, cellKey, elevation, levelId, envRevisi
     levelId: "L1",
     viewerIsGM: true
   });
-  assert.equal(second, first);
+  assert.deepEqual(second, first);
   assert.equal(testCalls, 1);
+  second.tags.push("mutated-by-caller");
+  const third = getCachedPointEnvironment({
+    scene,
+    pointPx: { x: 50, y: 50 },
+    gridSize: 100,
+    elevation: 0,
+    levelId: "L1",
+    viewerIsGM: true
+  });
+  assert.deepEqual(third.tags, []);
 
   // Different elevation or different levelId misses cache and computes independently.
   getCachedPointEnvironment({
@@ -642,7 +665,8 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
     4
   );
 
-  // 2. Region hole: ray passing wholly through a cutout hole gets 0 cover.
+  // 2. Region hole: ray passing wholly through a cutout hole gets 0 cover — both via `shapes` and via Foundry
+  // v14 `polygonTree` (`isHole: true`) even when `polygons` lacks hole metadata.
   const windowWall = makeRegion({
     id: "cutout",
     shapes: [
@@ -659,6 +683,36 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
       grid: GRID
     }).grade,
     0
+  );
+
+  // Real Foundry v14 RegionDocument exposes plain PIXI.Polygons in `region.polygons` alongside `region.polygonTree`
+  // where `node.isHole` marks holes: verify `polygonTree` holes are respected even when `polygons` has no hole flag.
+  const treeHoleRegion = makeRegion({
+    id: "tree-cutout",
+    behaviors: [{ cover: "half", coverMode: "barrier" }]
+  });
+  treeHoleRegion.polygons = [
+    { points: [100, 0, 300, 0, 300, 300, 100, 300] },
+    { points: [100, 100, 300, 100, 300, 200, 100, 200] }
+  ];
+  treeHoleRegion.polygonTree = {
+    children: [
+      {
+        isHole: false,
+        points: [100, 0, 300, 0, 300, 300, 100, 300],
+        children: [{ isHole: true, points: [100, 100, 300, 100, 300, 200, 100, 200], children: [] }]
+      }
+    ]
+  };
+  assert.equal(
+    evaluateRegionCover({
+      regions: [treeHoleRegion],
+      attackerBox: boxAt(0, 1),
+      targetBox: boxAt(4, 1),
+      grid: GRID
+    }).grade,
+    0,
+    "polygonTree hole cutout blocks neither barrier cover nor obscurants"
   );
 
   // 3. Rotated rectangular barrier (90° around center (250, 150)): a thin 200x20 wall rotated 90° becomes 20x200 vertical.
