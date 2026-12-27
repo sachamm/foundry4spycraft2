@@ -43,6 +43,7 @@ import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { meleeReachBetween } from "../map.mjs";
+import { spendWeaponShots, weaponAmmunition } from "../ammunition-use.mjs";
 
 export { combatantLabels };
 import { attackActionCost } from "../../rules/combat-actions.mjs";
@@ -918,6 +919,8 @@ export function validateMobPair(combat, batch, pair, { currentSceneId = null, al
     null;
   if (!item) return { ok: false, reason: loc`Weapon no longer carried.` };
   if (item.system?.destroyed === true) return { ok: false, reason: loc`Weapon destroyed.` };
+  const trackedAmmo = weaponAmmunition(item);
+  if (trackedAmmo && trackedAmmo.loaded <= 0) return { ok: false, reason: loc`Out of ammunition.` };
   const ammoCap = Number(item.system?.ammo?.max ?? 0);
   if (ammoCap > 0 && Number(item.system?.ammo?.value ?? 0) <= 0) return { ok: false, reason: loc`Out of ammunition.` };
   const halfLeft = halfActionsLeft(attacker);
@@ -959,13 +962,29 @@ export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) 
     const combatant =
       combat?.combatants?.get?.(pair.attackerCombatantId) ??
       combat?.turns?.find?.(c => c.id === pair.attackerCombatantId);
+    const turnKey = `${batch.round}:${batch.turn}`;
+    const actionReceipts = combatant?.flags?.spycraft2?.mobActionReceipts;
     const paidByReceipt =
-      pair.actionPaid || (combatant && Number.isFinite(halfActionsLeft(combatant)) && halfActionsLeft(combatant) < 2);
+      pair.actionPaid === true ||
+      (actionReceipts?.key === turnKey &&
+        Array.isArray(actionReceipts.ops) &&
+        actionReceipts.ops.includes(pair.operationId));
+    const shotsNeeded = Number(check.shotsFired ?? 0);
+    const weaponItem =
+      combatant?.actor?.items?.get?.(pair.weaponId) ??
+      [...(combatant?.actor?.items ?? [])].find(entry => entry.type === "weapon" && entry.id === pair.weaponId) ??
+      null;
+    const ammoTracked = shotsNeeded > 0 && weaponItem ? !!weaponAmmunition(weaponItem) : false;
+    const ammoByReceipt =
+      !ammoTracked ||
+      pair.ammoPaid === true ||
+      Boolean(weaponItem?.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]);
     const state = settled ? "resolved" : paidByReceipt ? "action-paid" : "rolled";
     return {
       ...pair,
       cardId: card.id ?? pair.cardId,
       actionPaid: paidByReceipt,
+      ammoPaid: ammoByReceipt,
       resolved: settled,
       state
     };
@@ -974,10 +993,13 @@ export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) 
   const reconciled = { ...batch, cards, pairs: nextPairs };
   const pendingPairs = nextPairs.filter(pair => pair.state === "pending");
   const needsReviewPairs = nextPairs.filter(pair => pair.state === "review-required");
+  const unfinishedPairs = nextPairs.filter(
+    pair => pair.state === "pending" || pair.state === "rolled" || (pair.state === "action-paid" && !pair.resolved)
+  );
   const completedMemberIds = nextPairs
     .filter(pair => ["action-paid", "resolved"].includes(pair.state))
     .map(pair => pair.attackerCombatantId);
-  return { batch: reconciled, pendingPairs, completedMemberIds, needsReviewPairs };
+  return { batch: reconciled, pendingPairs, unfinishedPairs, completedMemberIds, needsReviewPairs };
 }
 
 /** Share targets among attackers in turn: the first attacker takes the first target, and so on round the list. */
@@ -1078,12 +1100,26 @@ export function mobAttackBlocked(combat, group) {
  * Act for a mob: every standing member of one group on the acting Count makes one attack with the same weapon, the
  * targets shared out in order, and the turn then moves past those members.
  */
-export async function finishMobAction(combatant, message) {
+export async function finishMobAction(combatant, message, { operationId = "" } = {}) {
   const combat = combatant.parent ?? combatant.combat,
     actor = combatant.actor;
-  if (combatant.id === combat.combatant?.id)
-    await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
-  else await spendTurnAction(combatant, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+  const turnKey = `${combat.round}:${combat.turn}`;
+  const savedReceipts = combatant.flags?.spycraft2?.mobActionReceipts;
+  const alreadyRecorded =
+    !!operationId &&
+    savedReceipts?.key === turnKey &&
+    Array.isArray(savedReceipts.ops) &&
+    savedReceipts.ops.includes(operationId);
+  if (!alreadyRecorded) {
+    if (combatant.id === combat.combatant?.id)
+      await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
+    else await spendTurnAction(combatant, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+    if (operationId && typeof combatant.update === "function") {
+      const ops = savedReceipts?.key === turnKey && Array.isArray(savedReceipts.ops) ? [...savedReceipts.ops] : [];
+      if (!ops.includes(operationId)) ops.push(operationId);
+      await combatant.update({ "flags.spycraft2.mobActionReceipts": { key: turnKey, ops } });
+    }
+  }
   if (!actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
   if (
     !flatFootedEndsOnTurn(
@@ -1111,10 +1147,7 @@ export function inspectPendingMobBatch(combat, { messages = globalThis.game?.mes
   if (saved.combatId && saved.combatId !== combat.id) return null;
   if (saved.round !== combat.round || saved.actingCombatantId !== combat.combatant?.id) return null;
   const reconciled = reconcileMobBatch(saved, { messages, combat });
-  const hasUnfinished =
-    reconciled.pendingPairs.length > 0 ||
-    reconciled.needsReviewPairs.length > 0 ||
-    reconciled.batch.pairs.some(pair => pair.state === "rolled");
+  const hasUnfinished = reconciled.unfinishedPairs.length > 0 || reconciled.needsReviewPairs.length > 0;
   return hasUnfinished ? reconciled : null;
 }
 
@@ -1130,7 +1163,7 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
     // The GC's own target must not stand in for a ticked one whose token is not on this map.
     for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
     for (const pair of batch.pairs) {
-      if (pair.state === "action-paid" || pair.state === "resolved") continue;
+      if (pair.state === "resolved") continue;
       if (pair.state === "omitted" || pair.state === "review-required") {
         const memberName = combat.combatants?.get?.(pair.attackerCombatantId)?.name ?? pair.attackerCombatantId;
         leftOut.push(loc`${memberName} (${pair.reason || pair.state})`);
@@ -1143,31 +1176,61 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
         await saveBatch();
         break;
       }
-      // If a card was already created before an interruption, reconcile payment/resolution without re-rolling.
-      if (pair.state === "rolled" && pair.cardId) {
+      // If a card was already created before an interruption (`rolled` or `action-paid` awaiting resolution), reconcile
+      // ammunition, action payment, and resolution without re-rolling.
+      if ((pair.state === "rolled" || pair.state === "action-paid") && pair.cardId) {
         const existingMessage = game.messages?.get?.(pair.cardId) ?? null;
         const attacker =
           combat.combatants?.get?.(pair.attackerCombatantId) ??
           combat.turns?.find?.(c => c.id === pair.attackerCombatantId);
         if (existingMessage && attacker) {
+          const checkBefore = existingMessage.flags?.spycraft2 ?? {};
+          const shotsNeeded = Number(checkBefore.shotsFired ?? 0);
+          if (shotsNeeded > 0 && !pair.ammoPaid) {
+            const weaponItem =
+              attacker.actor?.items?.get?.(pair.weaponId) ??
+              [...(attacker.actor?.items ?? [])].find(entry => entry.type === "weapon" && entry.id === pair.weaponId) ??
+              null;
+            if (!weaponItem) {
+              pair.state = "review-required";
+              pair.reason = loc`Ammunition spend could not be verified: weapon missing.`;
+              leftOut.push(loc`${combatantName(attacker)} (${pair.reason})`);
+              await saveBatch();
+              continue;
+            }
+            if (weaponAmmunition(weaponItem) && !weaponItem.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]) {
+              const spent = await spendWeaponShots(weaponItem, shotsNeeded, { mobOperationId: pair.operationId });
+              if (!spent && !weaponItem.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]) {
+                pair.state = "review-required";
+                pair.reason = loc`Ammunition spend could not be reconciled.`;
+                leftOut.push(loc`${combatantName(attacker)} (${pair.reason})`);
+                await saveBatch();
+                continue;
+              }
+            }
+            pair.ammoPaid = true;
+            await saveBatch();
+          }
           if (!pair.actionPaid) {
-            await finishMobAction(attacker, existingMessage);
+            await finishMobAction(attacker, existingMessage, { operationId: pair.operationId });
             pair.actionPaid = true;
             pair.state = "action-paid";
             await saveBatch();
           }
-          await resolveQuickAttack(existingMessage);
-          const check = existingMessage.flags?.spycraft2;
-          if (
-            !check?.attackResolution ||
-            check.npcDefensePending ||
-            (check.coverAwaiting && check.coverInterception?.state !== "complete")
-          ) {
-            waiting.push(existingMessage.id);
-          } else {
-            pair.resolved = true;
-            pair.state = "resolved";
-            await saveBatch();
+          if (!pair.resolved) {
+            await resolveQuickAttack(existingMessage);
+            const check = existingMessage.flags?.spycraft2;
+            if (
+              !check?.attackResolution ||
+              check.npcDefensePending ||
+              (check.coverAwaiting && check.coverInterception?.state !== "complete")
+            ) {
+              waiting.push(existingMessage.id);
+            } else {
+              pair.resolved = true;
+              pair.state = "resolved";
+              await saveBatch();
+            }
           }
         }
         continue;
@@ -1205,10 +1268,11 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
         continue;
       }
       pair.cardId = message.id;
+      pair.ammoPaid = true;
       pair.state = "rolled";
       if (!batch.cards.includes(message.id)) batch.cards.push(message.id);
       await saveBatch();
-      await finishMobAction(attacker, message);
+      await finishMobAction(attacker, message, { operationId: pair.operationId });
       pair.actionPaid = true;
       pair.state = "action-paid";
       await saveBatch();

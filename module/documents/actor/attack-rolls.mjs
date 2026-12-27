@@ -642,6 +642,7 @@ export const ActorAttackRolls = Base =>
           checkKind: "attack",
           mobBatchId: options.mobBatchId ?? null,
           mobOperationId: options.mobOperationId ?? null,
+          shotsFired: shotsFired || 0,
           ability: atk.ability,
           weaponUuid: item.uuid,
           weaponProficiency: atk.proficiency ?? w.proficiency,
@@ -757,7 +758,10 @@ export const ActorAttackRolls = Base =>
       // A villain role is the GC's knowledge: the note goes to the GC alone (pp.447–448).
       // A player's own client would see the whisper it writes: the GC's client posts it for a player's attack.
       if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
-      if (message && shotsFired) await actorWorkflow("spendWeaponShots", item, shotsFired);
+      if (message && shotsFired)
+        await actorWorkflow("spendWeaponShots", item, shotsFired, {
+          mobOperationId: options.mobOperationId ?? null
+        });
       return message;
     }
 

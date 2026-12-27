@@ -15,6 +15,7 @@ import {
   reconcileMobBatch,
   validateMobPair
 } from "../module/apps/gc/console-turn.mjs";
+import { spendWeaponShots } from "../module/apps/ammunition-use.mjs";
 
 const ALL_16_BANNED_TYPES = [
   "acid",
@@ -208,4 +209,108 @@ test("durable mob batches persist stable pair operationIds, revalidate before ro
   assert.equal(pending.completedMemberIds.length, 1);
   assert.equal(pending.pendingPairs.length, 1);
   assert.equal(pending.pendingPairs[0].operationId, "batch-1:p1");
+});
+
+test("mob reconciliation uses operation-specific action and ammo receipts and resumes unfinished action-paid cards", async () => {
+  const prevGame = globalThis.game;
+  const prevUi = globalThis.ui;
+  globalThis.game = { settings: { get: () => true } };
+  globalThis.ui = { notifications: { info: () => {}, warn: () => {} } };
+  try {
+    const w1 = {
+      id: "w1",
+      name: "9mm Pistol",
+      type: "weapon",
+      parent: { id: "a1" },
+      flags: { spycraft2: {} },
+      system: {
+        range: 20,
+        qualities: "",
+        ammo: "12M2",
+        shotsLoaded: 6,
+        shotsSpare: 6
+      },
+      async update(patch) {
+        if ("system.shotsLoaded" in patch) this.system.shotsLoaded = patch["system.shotsLoaded"];
+        if ("system.shotsSpare" in patch) this.system.shotsSpare = patch["system.shotsSpare"];
+        if ("flags.spycraft2.mobAmmoReceipts" in patch)
+          this.flags.spycraft2.mobAmmoReceipts = patch["flags.spycraft2.mobAmmoReceipts"];
+      }
+    };
+    const m1 = {
+      id: "c1",
+      name: "Guard 1",
+      initiative: 12,
+      isDefeated: false,
+      flags: { spycraft2: { actions: { round: 1, used: 1 } } }, // earlier half action spent BEFORE mob attack
+      actor: {
+        uuid: "Actor.g1",
+        statuses: new Set(),
+        items: Object.assign([w1], { get: id => (id === "w1" ? w1 : null) })
+      },
+      token: { uuid: "Scene.s1.Token.g1", x: 0, y: 0, width: 1, height: 1, disposition: -1 }
+    };
+    const target = {
+      id: "c2",
+      name: "Agent",
+      initiative: 10,
+      isDefeated: false,
+      actor: { uuid: "Actor.a1", statuses: new Set(), items: [] },
+      token: { uuid: "Scene.s1.Token.a1", x: 300, y: 0, width: 1, height: 1, disposition: 1 }
+    };
+    const combatants = [m1, target];
+    const combat = {
+      id: "cmb2",
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant: m1,
+      scene: { id: "s1" },
+      turns: combatants,
+      combatants: Object.assign(combatants, { get: id => combatants.find(c => c.id === id) })
+    };
+    m1.parent = combat;
+    const weaponGroup = { id: "w1", name: "9mm Pistol", items: new Map([["c1", w1]]), without: [] };
+    const batch = createMobBatchRecord({
+      combat,
+      weapon: weaponGroup,
+      attackers: [m1],
+      targets: [target],
+      batchId: "batch-2"
+    });
+    const opId = batch.pairs[0].operationId;
+
+    // 1. An earlier half action (used: 1) must NOT mark this mob pair as action-paid without a matching operation receipt.
+    const unresolvedCard = {
+      id: "msg-unsettled",
+      flags: { spycraft2: { mobOperationId: opId, shotsFired: 1 } }
+    };
+    const recBeforeReceipt = reconcileMobBatch(batch, { messages: [unresolvedCard], combat });
+    assert.equal(recBeforeReceipt.batch.pairs[0].actionPaid, false);
+    assert.equal(recBeforeReceipt.batch.pairs[0].ammoPaid, false);
+    assert.equal(recBeforeReceipt.batch.pairs[0].state, "rolled");
+
+    // 2. Operation-specific ammo spending records mobAmmoReceipts[opId] and is idempotent on retry.
+    const firstSpend = await spendWeaponShots(w1, 1, { mobOperationId: opId });
+    assert.ok(firstSpend);
+    assert.equal(w1.system.shotsLoaded, 5);
+    assert.equal(w1.flags.spycraft2.mobAmmoReceipts[opId], 1);
+    const secondSpend = await spendWeaponShots(w1, 1, { mobOperationId: opId });
+    assert.equal(secondSpend, null);
+    assert.equal(w1.system.shotsLoaded, 5);
+
+    // 3. Once the operation-specific action receipt is recorded, state becomes action-paid, and inspectPendingMobBatch
+    // STILL reports the batch as unfinished because the card has not settled yet.
+    m1.flags.spycraft2.mobActionReceipts = { key: "1:0", ops: [opId] };
+    combat.flags = { spycraft2: { mobAttack: batch } };
+    const recPaid = inspectPendingMobBatch(combat, { messages: [unresolvedCard] });
+    assert.ok(recPaid);
+    assert.equal(recPaid.batch.pairs[0].actionPaid, true);
+    assert.equal(recPaid.batch.pairs[0].ammoPaid, true);
+    assert.equal(recPaid.batch.pairs[0].state, "action-paid");
+    assert.equal(recPaid.unfinishedPairs.length, 1);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.ui = prevUi;
+  }
 });

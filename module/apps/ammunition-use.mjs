@@ -72,9 +72,10 @@ export function weaponShotsLeft(item) {
 }
 
 /** Take shots out of a weapon after an attack. Returns the plan, or null when shots are not counted. */
-export async function spendWeaponShots(item, shots) {
+export async function spendWeaponShots(item, shots, { mobOperationId = null } = {}) {
   const state = weaponAmmunition(item);
   if (!state || !shots) return null;
+  if (mobOperationId && item.flags?.spycraft2?.mobAmmoReceipts?.[mobOperationId]) return null;
   let plan;
   try {
     plan = spendShotsPlan(state, shots);
@@ -82,7 +83,17 @@ export async function spendWeaponShots(item, shots) {
     ui.notifications.warn(`${item.name}: ${error.message}`);
     return null;
   }
-  await item.update({ "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare });
+  const update = { "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare };
+  if (mobOperationId) {
+    const receipts = { ...(item.flags?.spycraft2?.mobAmmoReceipts ?? {}) };
+    receipts[mobOperationId] = shots;
+    const keys = Object.keys(receipts);
+    if (keys.length > 32) {
+      for (const oldKey of keys.slice(0, keys.length - 32)) delete receipts[oldKey];
+    }
+    update["flags.spycraft2.mobAmmoReceipts"] = receipts;
+  }
+  await item.update(update);
   if (plan.shotsLoaded === 0) ui.notifications.info(loc`${item.name} is empty.`);
   return plan;
 }
