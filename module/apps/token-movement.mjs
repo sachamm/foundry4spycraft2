@@ -627,6 +627,8 @@ export function movementRulerClass(Base) {
         point.sc2PhysicalFeet = physicalTotal;
         point.sc2Speed = state.speed;
         point.sc2Free = point.action === FREE_MOVEMENT;
+        const pointRouteAction = MOVEMENT_ACTION_MAP[point.action] ?? "standardMove";
+        point.sc2RouteAction = pointRouteAction;
         point.sc2BonusStep =
           !point.sc2Free &&
           total > 0 &&
@@ -636,12 +638,7 @@ export function movementRulerClass(Base) {
           total <= physicalTotal + EPSILON &&
           (c
             ? qualifiesAsFreeBonusStep(c, state, {
-                routeAction:
-                  point.action === BONUS_STEP_ACTION
-                    ? "bonusStep"
-                    : point.action === PRONE_CRAWL_ACTION
-                      ? "proneCrawl"
-                      : "standardMove",
+                routeAction: pointRouteAction,
                 costFeet: total,
                 physicalFeet: physicalTotal
               })
@@ -729,6 +726,7 @@ export function movementRulerClass(Base) {
       const feetSummary = hasTerrainCost
         ? loc`${physText} ft. (${costText} ft. cost) / ${point.sc2Speed} ft.`
         : loc`${costText} / ${point.sc2Speed} ft.`;
+      const isFullMode = ["run", "withdraw", "totalDefense"].includes(point.sc2RouteAction);
       return {
         ...context,
         sc2MovementLabel: point.sc2Free
@@ -737,7 +735,9 @@ export function movementRulerClass(Base) {
             ? loc`Bonus 5-ft. step (free)`
             : point.sc2Feet == null
               ? loc`${point.cost ?? 0} ft.`
-              : loc`${feetSummary} · ${moves(point.sc2Feet / point.sc2Speed)} ${countNoun(moves(point.sc2Feet / point.sc2Speed), loc`move action`, loc`move actions`)}`
+              : isFullMode
+                ? loc`${feetSummary} · full action`
+                : loc`${feetSummary} · ${moves(point.sc2Feet / point.sc2Speed)} ${countNoun(moves(point.sc2Feet / point.sc2Speed), loc`move action`, loc`move actions`)}`
       };
     }
   };

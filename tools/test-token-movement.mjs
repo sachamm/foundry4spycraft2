@@ -458,4 +458,14 @@ test("W1.7 pre-review fixes: repeated explicit Bonus Step is refused and multi-s
   const runTooFar = move("run3", 70, { method: "keyboard" });
   runTooFar.passed.waypoints[1].action = RUN_ACTION;
   assert.equal(preTokenMovement(token, runTooFar), false);
+
+  // Ruler never mislabels a 5-ft. Withdraw, Run or Total Defense route as a free bonus step.
+  own.flags.spycraft2 = {};
+  const ruler = new (movementRulerClass(BaseRuler))();
+  ruler.token = { document: token };
+  const withdraw5 = pathFor(5);
+  withdraw5[1].action = WITHDRAW_ACTION;
+  ruler._preparePath(withdraw5);
+  assert.equal(withdraw5[1].sc2BonusStep, false);
+  assert.match(ruler._getWaypointLabelContext(withdraw5[1], {}).sc2MovementLabel, /full action/);
 });
