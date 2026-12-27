@@ -743,6 +743,43 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
     "polygonTree hole cutout blocks neither barrier cover nor obscurants"
   );
 
+  // Solid island nested inside a polygonTree hole remains occupied solid geometry (total cover applies).
+  const islandHoleRegion = makeRegion({
+    id: "tree-island",
+    behaviors: [{ cover: "total", coverMode: "barrier" }]
+  });
+  islandHoleRegion.polygonTree = {
+    children: [
+      {
+        isHole: false,
+        points: [200, 0, 500, 0, 500, 400, 200, 400],
+        children: [
+          {
+            isHole: true,
+            points: [200, 100, 500, 100, 500, 300, 200, 300],
+            children: [
+              {
+                isHole: false,
+                points: [300, 120, 400, 120, 400, 280, 300, 280],
+                children: []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  assert.equal(
+    evaluateRegionCover({
+      regions: [islandHoleRegion],
+      attackerBox: boxAt(0, 1),
+      targetBox: boxAt(6, 1),
+      grid: GRID
+    }).grade,
+    4,
+    "solid island nested inside a polygonTree hole still grants total cover"
+  );
+
   // 3. Rotated rectangular barrier (90° around center (250, 150)): a thin 200x20 wall rotated 90° becomes 20x200 vertical.
   const rotatedBarrier = makeRegion({
     id: "rot",

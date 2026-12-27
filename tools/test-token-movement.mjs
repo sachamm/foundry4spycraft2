@@ -1114,6 +1114,53 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     );
     assert.equal(sparsePartialOverlap, 30, "partially overlapping native + tactical terrain charges 30 ft.");
 
+    // Stronger tactical 3x on step 1 overlapping native 2x on steps 1-2:
+    // sparse 2-step drag (distance 10, native cost 20) combines per step: max(10, 15) + max(10, 5) = 25.
+    const tactical3xStep1 = {
+      id: "tact-3x-s1",
+      name: "Tactical 3x Step 1",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 100, height: 100 }],
+      behaviors: [{ id: "b-t3", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 3 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [nativeSteps12, tactical3xStep1];
+    const sparseStrongerOverlap = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 20, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(sparseStrongerOverlap, 25, "stronger tactical 3x on step 1 + native 2x on steps 1-2 charges 25 ft.");
+
+    // Ruler deducts terrain-adjusted historical receipt (20 ft.) before adding back history + new step (10 ft.) = 30 ft.
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [mud2x];
+    own.flags.spycraft2 = {
+      movement: { key: "1:0", feet: 20, receipts: { hist1: 20 }, physicalReceipts: { hist1: 10 } }
+    };
+    const HistRuler = movementRulerClass(
+      class {
+        constructor(tok) {
+          this.token = tok;
+        }
+        _preparePath() {}
+      }
+    );
+    const histRuler = new HistRuler({ document: token });
+    const h0 = { x: 0, y: 0, cost: 0, distance: 0, action: "walk", stage: "passed", movementId: "hist1" };
+    const h1 = {
+      x: 200,
+      y: 0,
+      cost: 10,
+      distance: 10,
+      action: "walk",
+      stage: "passed",
+      movementId: "hist1",
+      previous: h0
+    };
+    const h2 = { x: 300, y: 0, cost: 5, distance: 5, action: "walk", stage: "pending", previous: h1 };
+    histRuler._preparePath([h0, h1, h2]);
+    assert.equal(h2.sc2Feet, 30, "ruler deducts terrain-adjusted historical receipt (20) so total is 30, not 40");
+
     // Movement ruler carries alternating diagonal parity across waypoints identically to validation/recording:
     // Waypoint 1 = 1st diagonal (5 ft. open), Waypoint 2 = 2nd+3rd diagonals (10 ft. in 2x mud + 5 ft. open = 25 ft.) -> total 30 ft.
     const diag2Mud = {

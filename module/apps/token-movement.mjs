@@ -511,13 +511,20 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     });
     const mult = Math.max(1, Number(env.terrainMultiplier) || 1);
     // Check ALL applicable regions at this point (including separate Region documents that only hold Foundry's
-    // native `modifyMovementCost` behavior) so overlapping native + tactical regions are never double-charged.
-    const hasNativeCostBehavior = regions.some(
-      reg =>
-        regionContainsPoint(reg, pointPx, { elevation, levelId }) &&
-        [...(reg?.behaviors ?? [])].some(b => !b?.disabled && b?.type === "modifyMovementCost")
-    );
-    return { mult, hasNativeCostBehavior };
+    // native `modifyMovementCost` behavior) so overlapping native + tactical regions combine accurately per step.
+    let hasNativeCostBehavior = false;
+    let explicitNativeMult = 0;
+    const actionKey = point.action || "walk";
+    for (const reg of regions) {
+      if (!regionContainsPoint(reg, pointPx, { elevation, levelId })) continue;
+      for (const b of reg?.behaviors ?? []) {
+        if (b?.disabled || b?.type !== "modifyMovementCost") continue;
+        hasNativeCostBehavior = true;
+        const m = Number(b.system?.difficulties?.[actionKey] ?? b.system?.difficulty ?? b.system?.multiplier);
+        if (Number.isFinite(m) && m > explicitNativeMult) explicitNativeMult = m;
+      }
+    }
+    return { mult, hasNativeCostBehavior, explicitNativeMult };
   };
 
   const endEl = Number.isFinite(point.elevation) ? point.elevation : Number(doc.elevation) || 0;
@@ -536,12 +543,10 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
       totalDistance: distance
     });
     const stepNativeCosts = Array.isArray(point.stepCosts) && point.stepCosts.length === steps ? point.stepCosts : null;
-    let regionCostTotal = 0;
-    let combinedStepTotal = 0;
-    let ordinaryStepsDistance = 0;
-    let tacticalOnlyExtra = 0;
-    let hasAnyNativeRegion = false;
+    const samples = [];
     let maxMult = 1;
+    let nativeBehaviorDistance = 0;
+    let ordinaryStepsDistance = 0;
     for (let step = 1; step <= steps; step++) {
       const ratio = step / steps;
       // Preserve actual segment coordinates (including unsnapped offsets) instead of snapping to grid multiples.
@@ -549,33 +554,49 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
       const sy = startY + dy * ratio;
       const sel = startEl + (endEl - startEl) * ratio;
       const stepDistance = stepDistances[step - 1];
-      const { mult, hasNativeCostBehavior } = sampleAt(sx, sy, sel);
-      if (mult > maxMult) maxMult = mult;
-      if (hasNativeCostBehavior) hasAnyNativeRegion = true;
-      if (mult <= 1 + EPSILON) ordinaryStepsDistance += stepDistance;
-      else if (!hasNativeCostBehavior) tacticalOnlyExtra += stepDistance * (mult - 1);
-      regionCostTotal += stepDistance * mult;
-      if (stepNativeCosts) {
-        combinedStepTotal += effectiveTerrainStepCost({
-          distance: stepDistance,
-          nativeCost: stepNativeCosts[step - 1],
-          regionMultiplier: mult
-        });
-      }
+      const sample = sampleAt(sx, sy, sel);
+      if (sample.mult > maxMult) maxMult = sample.mult;
+      if (sample.hasNativeCostBehavior) nativeBehaviorDistance += stepDistance;
+      if (sample.mult <= 1 + EPSILON) ordinaryStepsDistance += stepDistance;
+      samples.push({ stepDistance, ...sample });
     }
-    if (stepNativeCosts) return combinedStepTotal;
+    if (stepNativeCosts) {
+      return samples.reduce(
+        (sum, s, i) =>
+          sum +
+          effectiveTerrainStepCost({
+            distance: s.stepDistance,
+            nativeCost: stepNativeCosts[i],
+            regionMultiplier: s.mult
+          }),
+        0
+      );
+    }
     if (maxMult <= 1 + EPSILON) return baseCost;
-    if (
-      hasNative &&
-      nativeCost > distance + EPSILON &&
-      tacticalOnlyExtra > EPSILON &&
-      (hasAnyNativeRegion || ordinaryStepsDistance > EPSILON)
-    ) {
-      // Disjoint or partially overlapping native terrain + tactical-only steps: add only the tactical-only surcharge
-      // onto the native cost so sparse and subdivided routes agree without double-charging overlapping squares.
-      return Math.max(regionCostTotal, nativeCost + tacticalOnlyExtra);
+    // Combine native and tactical costs per traversed step before summing so sparse and subdivided routes agree.
+    const nativeExtra = hasNative ? Math.max(0, nativeCost - distance) : 0;
+    const hasExplicitAll =
+      nativeBehaviorDistance > EPSILON && samples.every(s => !s.hasNativeCostBehavior || s.explicitNativeMult > 0);
+    let combinedTotal = 0;
+    for (const s of samples) {
+      let stepNative = s.stepDistance;
+      if (nativeExtra > EPSILON) {
+        if (nativeBehaviorDistance > EPSILON) {
+          if (s.hasNativeCostBehavior) {
+            const nMult = hasExplicitAll ? Math.max(1, s.explicitNativeMult) : 1 + nativeExtra / nativeBehaviorDistance;
+            stepNative = s.stepDistance * nMult;
+          }
+        } else if (ordinaryStepsDistance > EPSILON) {
+          if (s.mult <= 1 + EPSILON) {
+            stepNative = s.stepDistance * (1 + nativeExtra / ordinaryStepsDistance);
+          }
+        } else if (distance > EPSILON) {
+          stepNative = s.stepDistance * (nativeCost / distance);
+        }
+      }
+      combinedTotal += Math.max(stepNative, s.stepDistance * s.mult);
     }
-    return Math.max(baseCost, regionCostTotal);
+    return Math.max(baseCost, combinedTotal);
   }
 
   const { mult } = sampleAt(point.x, point.y, endEl);
@@ -1180,14 +1201,6 @@ export function movementRulerClass(Base) {
         typeof MOVEMENT_ACTION_MAP !== "undefined"
           ? MOVEMENT_ACTION_MAP
           : { walk: "standardMove", [FREE_MOVEMENT]: "free" };
-      const represented = new Map();
-      for (const point of path)
-        if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null)
-          represented.set(point.movementId, (represented.get(point.movementId) ?? 0) + Math.max(0, point.cost ?? 0));
-      let total = Math.max(
-        0,
-        state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
-      );
       const rulerGridSize = Number(globalThis.canvas?.grid?.size) || 100;
       let rulerDiagonals = 0;
       const stepCosts = path.map((pt, idx) => {
@@ -1211,6 +1224,17 @@ export function movementRulerClass(Base) {
         }
         return costVal;
       });
+      const represented = new Map();
+      for (let i = 0; i < path.length; i++) {
+        const point = path[i];
+        if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null) {
+          represented.set(point.movementId, (represented.get(point.movementId) ?? 0) + stepCosts[i]);
+        }
+      }
+      let total = Math.max(
+        0,
+        state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
+      );
       const totalPlannedCost = stepCosts.reduce((sum, cVal) => sum + cVal, 0);
       let physicalTotal = total;
       let stepIdx = 0;

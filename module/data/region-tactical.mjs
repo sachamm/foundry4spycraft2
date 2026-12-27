@@ -558,33 +558,49 @@ function buildSingleShape(shape) {
   return null;
 }
 
-function collectPolygonTree(node, solids, holes) {
+function collectPolygonTreeComponents(node, components) {
   if (!node) return;
   const poly = node.polygon ?? (Array.isArray(node.points) ? node.points : null);
-  if (poly) {
+  if (poly && node.isHole !== true) {
     const verts = polygonVertices(poly);
     if (verts.length >= 3) {
-      if (node.isHole === true) holes.push({ kind: "polygon", vertices: verts });
-      else solids.push({ kind: "polygon", vertices: verts });
+      const immediateHoles = [];
+      for (const child of node.children ?? []) {
+        if (child?.isHole === true) {
+          const hPoly = child.polygon ?? (Array.isArray(child.points) ? child.points : null);
+          const hVerts = hPoly ? polygonVertices(hPoly) : [];
+          if (hVerts.length >= 3) immediateHoles.push({ kind: "polygon", vertices: hVerts });
+          // Solid islands nested inside a hole become their own independent solid components.
+          for (const grandChild of child.children ?? []) {
+            collectPolygonTreeComponents(grandChild, components);
+          }
+        } else {
+          collectPolygonTreeComponents(child, components);
+        }
+      }
+      components.push({ solid: { kind: "polygon", vertices: verts }, holes: immediateHoles });
+      return;
     }
   }
   for (const child of node.children ?? []) {
-    collectPolygonTree(child, solids, holes);
+    collectPolygonTreeComponents(child, components);
   }
 }
 
 /**
- * Partition a region's geometry into `{ solids, holes }` preserving rotation and hole semantics.
- * Prefers Foundry v14's `region.polygonTree` (which carries explicit `node.isHole`), then `region.shapes`
- * (which carry `hole` and `rotation`), and falls back to `region.polygons` when neither is present.
+ * Partition a region's geometry into `{ components: [{ solid, holes }] }` preserving rotation, hole cutouts,
+ * and nested solid islands inside polygon-tree holes.
+ * Prefers Foundry v14's `region.polygonTree` (`node.isHole`), then `region.shapes` (`hole` + `rotation`),
+ * and falls back to `region.polygons` when neither is present.
  */
 function regionGeometry(region) {
+  const components = [];
+  if (region?.polygonTree) {
+    collectPolygonTreeComponents(region.polygonTree, components);
+    if (components.length) return { components };
+  }
   const solids = [];
   const holes = [];
-  if (region?.polygonTree) {
-    collectPolygonTree(region.polygonTree, solids, holes);
-    if (solids.length || holes.length) return { solids, holes };
-  }
   if (Array.isArray(region?.shapes) && region.shapes.length) {
     for (const shape of region.shapes) {
       const built = buildSingleShape(shape);
@@ -592,7 +608,7 @@ function regionGeometry(region) {
       if (shape.hole === true) holes.push(built);
       else solids.push(built);
     }
-    if (solids.length || holes.length) return { solids, holes };
+    if (solids.length) return { components: solids.map(solid => ({ solid, holes })) };
   }
   if (Array.isArray(region?.polygons) && region.polygons.length) {
     for (const poly of region.polygons) {
@@ -605,7 +621,7 @@ function regionGeometry(region) {
       }
     }
   }
-  return { solids, holes };
+  return { components: solids.map(solid => ({ solid, holes })) };
 }
 
 function pointInSingleShape(point, shape, { includeBoundary = true } = {}) {
@@ -624,6 +640,10 @@ function pointInGeometry(point, { solids, holes }) {
   if (!solids.some(s => pointInSingleShape(point, s, { includeBoundary: true }))) return false;
   if (holes.some(h => pointInSingleShape(point, h, { includeBoundary: false }))) return false;
   return true;
+}
+
+function pointInComponents(point, components) {
+  return components.some(({ solid, holes }) => pointInGeometry(point, { solids: [solid], holes }));
 }
 
 function segmentIntersectsSingleShape(a, b, shape) {
@@ -740,7 +760,7 @@ export function regionContainsPoint(region, pointPx, { elevation = 0, levelId = 
     }
   }
   const geom = regionGeometry(region);
-  return geom.solids.length ? pointInGeometry(pointPx, geom) : false;
+  return geom.components.length ? pointInComponents(pointPx, geom.components) : false;
 }
 
 /**
@@ -771,8 +791,10 @@ export function segmentIntersectsRegion(
   if (!clipped) return false;
 
   const geom = regionGeometry(region);
-  if (geom.solids.length) {
-    return geom.solids.some(solid => segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, geom.holes));
+  if (geom.components.length) {
+    return geom.components.some(({ solid, holes }) =>
+      segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, holes)
+    );
   }
   if (typeof region.testPoint === "function") {
     const dist = Math.hypot(clipped.to.x - clipped.from.x, clipped.to.y - clipped.from.y);
@@ -800,8 +822,8 @@ export function boxTouchesRegion(boxPx, region, { elevation = 0, levelId = null,
   if (!boxPx || !region) return false;
   if (!regionMatchesLevelAndElevation(region, elevation, levelId)) return false;
   const geom = regionGeometry(region);
-  if (geom.solids.length) {
-    return geom.solids.some(solid => boxTouchesSolidMinusHoles(boxPx, solid, geom.holes, tolerancePx));
+  if (geom.components.length) {
+    return geom.components.some(({ solid, holes }) => boxTouchesSolidMinusHoles(boxPx, solid, holes, tolerancePx));
   }
   if (typeof region.testPoint === "function") {
     const expanded = {
@@ -911,19 +933,20 @@ export function evaluateRegionCover({
           override === "allow" ? true : override === "deny" ? false : allowPartialBarrierHugging === true;
         const isPartial = configuredGrade < 4;
 
-        if (geom.solids.length > 0) {
+        if (geom.components.length > 0) {
           // Evaluate Decision D ruling 8 per solid component so hugging one shape never suppresses a distant shape.
-          const activeSolids = [];
-          for (const solid of geom.solids) {
+          const activeComponents = [];
+          for (const component of geom.components) {
+            const { solid, holes } = component;
             const attackerHugging =
               isPartial &&
               rulingEnabled &&
               regionMatchesLevelAndElevation(region, attackerElevation, attackerLevelId) &&
-              boxTouchesSolidMinusHoles(attackerBoxPx, solid, geom.holes);
+              boxTouchesSolidMinusHoles(attackerBoxPx, solid, holes);
             const targetHugging =
               attackerHugging &&
               regionMatchesLevelAndElevation(region, targetElevation, targetLevelId) &&
-              boxTouchesSolidMinusHoles(targetBoxPx, solid, geom.holes);
+              boxTouchesSolidMinusHoles(targetBoxPx, solid, holes);
             if (attackerHugging && !targetHugging) {
               // Check if any ray actually crosses this hugged component before recording it as ignored.
               const componentCrossed = targetPointsPx.some(pt => {
@@ -935,7 +958,7 @@ export function evaluateRegionCover({
                   bounds.bottom,
                   bounds.top
                 );
-                return clipped && segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, geom.holes);
+                return clipped && segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, holes);
               });
               if (componentCrossed) {
                 ignoredAnyComponent = true;
@@ -949,10 +972,10 @@ export function evaluateRegionCover({
                 });
               }
             } else {
-              activeSolids.push(solid);
+              activeComponents.push(component);
             }
           }
-          if (activeSolids.length) {
+          if (activeComponents.length) {
             const levelOk = segmentMatchesLevels(region, attackerLevelId, targetLevelId);
             let blocked = 0;
             if (levelOk) {
@@ -967,8 +990,8 @@ export function evaluateRegionCover({
                 );
                 if (
                   clipped &&
-                  activeSolids.some(solid =>
-                    segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, geom.holes)
+                  activeComponents.some(({ solid, holes }) =>
+                    segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, holes)
                   )
                 ) {
                   blocked += 1;
