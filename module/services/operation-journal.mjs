@@ -152,13 +152,23 @@ export function createWorldJournalStore(world = globalThis.game) {
   return {
     async read() {
       if (!hasSettings()) return clone(memory);
+      // Foundry world settings are read-only for non-GM clients: overlay local client journal entries on top of the
+      // replicated world setting so player-initiated operations persist their claimed -> applying -> complete transitions.
+      let worldData = null;
       try {
         const raw = world.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
-        if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") return clone(raw);
+        if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") worldData = clone(raw);
       } catch {
         /* fall back to memory */
       }
-      return clone(memory);
+      if (!worldData) return clone(memory);
+      if (world?.user?.isGM) return worldData;
+      return {
+        version: 1,
+        seq: Math.max(Number(worldData.seq) || 0, Number(memory.seq) || 0),
+        entries: { ...worldData.entries, ...clone(memory.entries) },
+        eventIndex: { ...worldData.eventIndex, ...clone(memory.eventIndex) }
+      };
     },
     async write(next) {
       const trimmed = trimJournalData(next);
@@ -396,11 +406,18 @@ export class OperationJournal {
         if (existingByEvent.state === OPERATION_STATES.COMPLETE) {
           return { status: "deduplicated", entry: existingByEvent, result: existingByEvent.result };
         }
-        return {
-          status: "conflict",
-          reason: loc`This event is already in progress or awaiting review.`,
-          entry: existingByEvent
-        };
+        const retryable =
+          (existingByEvent.state === OPERATION_STATES.DECLINED ||
+            existingByEvent.state === OPERATION_STATES.INTERRUPTED) &&
+          !this._coord.inFlightOps.has(existingByEvent.operationId) &&
+          existingByEvent.operationId === opId;
+        if (!retryable) {
+          return {
+            status: "conflict",
+            reason: loc`This event is already in progress or awaiting review.`,
+            entry: existingByEvent
+          };
+        }
       }
 
       const existing = data.entries[opId];

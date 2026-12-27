@@ -118,7 +118,9 @@ export async function reportIncomingDefense(
         return true;
       }
     });
-    if (exec.status === "declined" || exec.status === "interrupted") throw exec.error ?? new Refusal(exec.reason);
+    if (exec.status !== "complete" && exec.status !== "deduplicated") {
+      throw exec.error ?? new Refusal(exec.reason || loc`Could not send Defense to this card.`);
+    }
     plan.cardStatus = loc`Defense ${plan.total} sent to this card${plan.verdict ?? ""}.`;
     // There is no result window: a notice says it too, for a player whose chat is out of sight.
     globalThis.ui?.notifications?.info?.(loc`Defense ${plan.total} sent to the attack card${plan.verdict ?? ""}.`);

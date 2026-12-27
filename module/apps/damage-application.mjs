@@ -120,6 +120,8 @@ import {
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { getOperationJournal } from "../services/operation-journal.mjs";
+import { eligibleAttackDamageHits } from "./attack-damage-benefits.mjs";
+import { eligibleSideStanceHits } from "./side-stance-damage.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { redrawDrawnCard } from "../chat-redraw.mjs";
@@ -1317,7 +1319,9 @@ export async function settleAttackResolution(
         return true;
       }
     });
-    if (commit.status === "declined" || commit.status === "interrupted") return refuse(commit.reason);
+    if (commit.status !== "complete" && commit.status !== "deduplicated") {
+      return refuse(commit.reason || loc`This attack could not be settled right now. Review the card and try again.`);
+    }
     if (!completingCover && npcDefenseReviewId && message.flags.spycraft2.successConfirmed !== outcome.hit) return null;
   }
   // Gunplay: each handgun hit moves the triggerman up the order, once per attack card.
@@ -1689,20 +1693,22 @@ export function evaluateQuickSneakAttack({
     viewerIsGM === true ||
     target.isOwner === true ||
     target.testUserPermission?.(globalThis.game?.user, "OBSERVER") === true;
-  const immunity = knownSneakAttackImmunity(target.system ?? {});
-  if (canReadTarget && immunity.immune) {
-    const reason = loc`target is immune to sneak attack`;
-    return {
-      include: false,
-      openDialog: false,
-      hiddenImmunity: target.hasPlayerOwner === false && viewerIsGM === true,
-      privateReason: loc`Target is immune to sneak attack (${immunity.sources.join(", ")}).`,
-      reason,
-      cardLabel:
-        target.hasPlayerOwner === false && viewerIsGM === true
-          ? loc`Sneak attack: GC review`
-          : loc`Sneak not included: ${reason}`
-    };
+  if (canReadTarget) {
+    const immunity = knownSneakAttackImmunity(target.system ?? {});
+    if (immunity.immune) {
+      const reason = loc`target is immune to sneak attack`;
+      return {
+        include: false,
+        openDialog: false,
+        hiddenImmunity: target.hasPlayerOwner === false && viewerIsGM === true,
+        privateReason: loc`Target is immune to sneak attack (${immunity.sources.join(", ")}).`,
+        reason,
+        cardLabel:
+          target.hasPlayerOwner === false && viewerIsGM === true
+            ? loc`Sneak attack: GC review`
+            : loc`Sneak not included: ${reason}`
+      };
+    }
   }
   const isUnarmed = weaponSystem.proficiency === "unarmed" || /\bNKL\b/.test(weaponSystem.qualities ?? "");
   const isMelee =
@@ -2331,25 +2337,15 @@ rollPipeline.register({
             }
           };
           if (!quick) return actor.rollDamage(weapon, baseOptions);
-          const attackBonusHits = globalThis.game?.messages
-            ? [...globalThis.game.messages].filter(m => {
-                const f = m.flags?.spycraft2;
-                return (
-                  f?.checkKind === "attack" &&
-                  f.actorUuid === actor.uuid &&
-                  f.attackResolution?.hit === true &&
-                  !f.resolved &&
-                  !f.superseded &&
-                  (f.attackDamageBonus > 0 || f.trickSneakDice > 0)
-                );
-              })
-            : [];
+          const attackBonusHits = eligibleAttackDamageHits(actor, weapon);
+          const sideHits = eligibleSideStanceHits(actor, weapon);
           const evalSneak = evaluateQuickSneakAttack({
             attacker: actor,
             weapon,
             target,
             sourceCheck: check,
             attackBonusHits,
+            sideHits,
             viewerIsGM: user?.isGM === true
           });
           if (evalSneak.openDialog) {

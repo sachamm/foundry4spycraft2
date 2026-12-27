@@ -5,6 +5,7 @@ import {
   OPERATION_STATES,
   OperationJournal,
   createMemoryJournalStore,
+  createWorldJournalStore,
   isValidOperationTransition,
   leadGC,
   isLeadGC
@@ -394,4 +395,45 @@ test("requireLeadGC blocks non-lead GC on execute, transition, reconcileInterrup
   assert.equal(rec[0].status, "refused");
   const und = await journal.undo("op-1", { applyRestore: async () => {} });
   assert.equal(und.status, "refused");
+});
+
+test("non-GM client executes operations cleanly over read-only world setting and can retry declined eventId", async () => {
+  const backing = { version: 1, seq: 0, entries: {}, eventIndex: {} };
+  const playerWorld = {
+    user: { id: "player-1", isGM: false, active: true },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(backing),
+      set: async () => {
+        throw new Error("Non-GM cannot write world settings");
+      }
+    }
+  };
+  const store = createWorldJournalStore(playerWorld);
+  const journal = new OperationJournal({ store, world: () => playerWorld });
+
+  let calls = 0;
+  const first = await journal.execute({
+    operationId: "op-player-def",
+    eventId: "evt-player-def",
+    work: async () => {
+      calls += 1;
+      throw new Refusal("Temporary failure");
+    }
+  });
+  assert.equal(first.status, OPERATION_STATES.DECLINED);
+  assert.equal(calls, 1);
+
+  // Retrying the same declined eventId succeeds instead of returning conflict.
+  const retry = await journal.execute({
+    operationId: "op-player-def",
+    eventId: "evt-player-def",
+    work: async () => {
+      calls += 1;
+      return { sent: true };
+    }
+  });
+  assert.equal(retry.status, OPERATION_STATES.COMPLETE);
+  assert.deepEqual(retry.result, { sent: true });
+  assert.equal(calls, 2);
 });
