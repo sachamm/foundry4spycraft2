@@ -80,10 +80,7 @@ function sourceNames(list) {
   return [...new Set(list.map(item => String(item ?? "").trim()).filter(Boolean))];
 }
 
-/**
- * Resolve precedence among candidate modifier states:
- *   human (GC-approved when overriding mandatory condition or GC ruling) > gcRuling > region > map > sheet > unknown
- */
+/** Precedence: human (GC-approved if mandatory/GC ruling) > gcRuling > region > map > sheet > unknown. */
 export function resolveModifierPrecedence(
   candidates = [],
   { isGM = false, gcApproved = false, mandatory = false, hasGCRuling = false } = {}
@@ -379,10 +376,7 @@ export function pillAccessibleName(pill) {
   return parts.join(" ");
 }
 
-/**
- * Derive initial modifier pills from actor sheet conditions, map measurements, and W2.1 tactical regions.
- * Concealed region data is never included.
- */
+/** Derive initial modifier pills from sheet, map, and non-concealed W2.1 tactical regions. */
 export function buildDialogPills({
   kind = "attack",
   actor = null,
@@ -530,10 +524,7 @@ export function buildDialogPills({
   return pills;
 }
 
-/**
- * Mount the interactive Modifier Pill Strip into a roll dialog.
- * Tab order: primary fields -> modifier pills -> special circumstances (<details>) -> footer.
- */
+/** Mount Modifier Pill Strip (Tab order: primary -> pills -> special circumstances -> footer). */
 export function installModifierPillStrip(
   root,
   {
@@ -929,10 +920,7 @@ export function installModifierPillStrip(
   // Initial sync so bound form controls match initial derived pills on mount.
   for (const item of state.values()) syncField(item);
 
-  /**
-   * Update live sources while the dialog is open:
-   * marks changed pills with `Changed`, preserves human edits, and announces once.
-   */
+  /** Update live sources while open: mark Changed, preserve human edits, announce once. */
   const updateLiveSources = (nextPills = []) => {
     const incoming = new Map();
     for (const raw of nextPills) {

@@ -84,10 +84,7 @@ function combatForStance(stance, fallbackCombat = null) {
   return fallbackCombat;
 }
 
-/**
- * Reconcile a persisted Aim or Brace flag after a page reload or action-budget update.
- * Resolves each stance's own recorded combat so viewing another combat never clears a valid stance.
- */
+/** Reconcile persisted Aim/Brace on reload, resolving each stance's own combat. */
 export async function reconcileAimBraceOnReload(
   actor,
   { combat = null, tokens = [], actionsUsed = null, grid = globalThis.canvas?.grid } = {}
@@ -142,9 +139,7 @@ export async function reconcileAimBraceOnReload(
   return { aimValid, braceValid };
 }
 
-/**
- * Reconcile recently invalidated Aim/Brace records when a movement Undo restores a token back to its prior position.
- */
+/** Reconcile recently invalidated Aim/Brace when a movement Undo restores a token. */
 export async function reconcileAimBraceAfterMovementUndo(
   actor,
   tokenPos,
