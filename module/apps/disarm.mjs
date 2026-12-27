@@ -4,6 +4,7 @@ import { opposedPickerMarkup, refreshOpposedPicker, wireOpposedPickers } from ".
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
 import { DISARM_SIZES } from "../rules/disarm.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { baseReachFeet } from "../rules/map.mjs";
 import { reachIncreaseFeet } from "../rules/reach.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { loc } from "../i18n.mjs";
@@ -22,9 +23,10 @@ export async function rollDisarm(actor, options = {}) {
           i => `<option value="${esc(i.id)}"${i.id === initialWeapon?.id ? " selected" : ""}>${esc(i.name)}</option>`
         )
         .join("");
+    const naturalReach = baseReachFeet(actor.system);
     const eligibilityForWeapon = weapon => ({
       ranged: weapon ? cqbRangedWeapon(weapon.system) : false,
-      reachFeet: weapon ? 5 + (reachIncreaseFeet(weapon.system?.qualities ?? "") || 0) : 5,
+      reachFeet: weapon ? naturalReach + (reachIncreaseFeet(weapon.system?.qualities ?? "") || 0) : naturalReach,
       weapon
     });
     input = await formDialog({

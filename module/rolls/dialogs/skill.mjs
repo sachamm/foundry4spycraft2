@@ -12,6 +12,7 @@ import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { LOCAL_HERO_OPPOSITION_SKILLS, TERRAIN_TYPES } from "../../rules/terrain.mjs";
 import { TRACKING_SURFACES } from "../../rules/tracking.mjs";
 import { attributeCollapsePlan } from "../../rules/attributes.mjs";
+import { Refusal } from "../../error-notices.mjs";
 import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { raw } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
@@ -574,9 +575,11 @@ rollPipeline.register({
       ["grappleOpponentUuid", "grappleOpponentName"],
       ["tireOpponentUuid", "tireOpponentName"]
     ]) {
-      if (input[uuidField] && !String(input[nameField] ?? "").trim()) {
+      if (input[uuidField]) {
         const name = opposedPickerProvider?.lookupName?.(actor, input[uuidField]) ?? "";
-        if (name) patch[nameField] = name;
+        if (!name && opposedPickerProvider?.lookupName)
+          throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents.`);
+        if (name && !String(input[nameField] ?? "").trim()) patch[nameField] = name;
       }
     }
     return patch;

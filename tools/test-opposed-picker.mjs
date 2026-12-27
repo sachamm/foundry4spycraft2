@@ -369,10 +369,25 @@ test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, f
   assert.equal(select.value, "", "clears selection when target leaves sight");
   assert.equal(statusEl.hidden, false);
   assert.equal(statusEl.textContent, staleTargetNoticeText());
+  assert.equal(
+    select.options.some(o => o.value === "Actor.guard"),
+    false,
+    "unseen option is detached"
+  );
+
+  // Guard returns to sight -> option is restored cleanly while staying unselected until explicitly chosen.
+  guard.object.visible = true;
+  globalThis.Hooks.callAll("sightRefresh");
+  assert.equal(
+    select.options.some(o => o.value === "Actor.guard"),
+    true,
+    "restores option when visibility returns"
+  );
+  assert.equal(select.value, "", "recovered option remains unselected until chosen");
 
   // Revalidate immediately before submit blocks submission if a selected target just went unseen.
-  select.replaceChildren(blankOpt, guardOpt);
   select.value = "Actor.guard";
+  guard.object.visible = false;
   let prevented = false;
   form.dispatchEvent({
     type: "submit",
@@ -541,9 +556,7 @@ test("W2.3(b): Taunt enforces CQB Range; Threaten enforces CQB Range and product
       flags: {
         spycraft2: {
           actorUuid: "Actor.hero",
-          damageApplied: [
-            { targetUuid: "Actor.legacy", damage: 3, kind: "lethal", report: ["Legacy Guard: wounds 10 → 9"] }
-          ]
+          damageApplied: [{ targetUuid: "Actor.legacy", damage: 1, kind: "lethal", report: ["Wounds –1, now 9."] }]
         }
       }
     }
@@ -833,10 +846,14 @@ test("W2.3(b): map prefill populates editable size difference, distance, adjacen
   assert.equal(adjInput.checked, true);
   assert.equal(distInput.value, "5");
 
-  // Manual edits remain editable and are not clobbered.
-  sizeInput.value = "2";
-  applyOpposedOptionPrefill(wrapper, select, { sizeDiffField: "tripAttackSizeDifference" });
-  assert.equal(sizeInput.value, "2", "manual size edit is preserved");
+  // Manual edits remain editable and are not clobbered by refresh or pre-submit revalidation.
+  sizeInput.value = "0";
+  sizeInput.dispatchEvent({ type: "input", isTrusted: true });
+  adjInput.checked = false;
+  adjInput.dispatchEvent({ type: "change", isTrusted: true });
+  refreshOpposedPicker(wrapper, hero.actor);
+  assert.equal(sizeInput.value, "0", "manual size edit of 0 is preserved on refresh");
+  assert.equal(adjInput.checked, false, "manual unchecked adjacent box is preserved on refresh");
 
   // Wire picker also handles suggestion confirmation button.
   const suggestBtn = doc.createElement("button");

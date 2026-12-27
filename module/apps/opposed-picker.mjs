@@ -154,13 +154,22 @@ function parseAppliedDamageLoss(entry) {
   const lines = Array.isArray(entry.report) ? entry.report : [];
   for (const line of lines) {
     const text = String(line ?? "");
+    // Production `lethalHitLines()` emits "Vitality −6, now 14." / "Wounds −1, now 9." (en-dash, minus, or hyphen).
+    const vitDelta = text.match(/vitality[^0-9−–-]*[−–-]\s*(\d+)/i);
     const vitArrow = text.match(/vitality[^0-9]*(\d+)\s*[→>-]+\s*(-?\d+)/i);
-    if (vitArrow) {
+    if (vitDelta) {
+      vitalityLoss += Math.max(0, Number(vitDelta[1]));
+      parsedReport = true;
+    } else if (vitArrow) {
       vitalityLoss += Math.max(0, Number(vitArrow[1]) - Number(vitArrow[2]));
       parsedReport = true;
     }
+    const wndDelta = text.match(/wounds?[^0-9−–-]*[−–-]\s*(\d+)/i);
     const wndArrow = text.match(/wounds?[^0-9]*(\d+)\s*[→>-]+\s*(-?\d+)/i);
-    if (wndArrow) {
+    if (wndDelta) {
+      woundLoss += Math.max(0, Number(wndDelta[1]));
+      parsedReport = true;
+    } else if (wndArrow) {
       woundLoss += Math.max(0, Number(wndArrow[1]) - Number(wndArrow[2]));
       parsedReport = true;
     }
@@ -246,6 +255,7 @@ export function threatenInjuryWaived(actor, target, options = {}) {
 
 /** Sight-based line of sight check between two scene tokens. */
 function checkSight(fromToken, toToken, { mutual = false } = {}) {
+  if (!toToken) return { known: false, clear: true };
   if (!tokenSeen(toToken)) return { known: true, clear: false };
   if (fromToken?.actor?.statuses?.has?.("blinded")) return { known: true, clear: false };
   if (mutual && toToken?.actor?.statuses?.has?.("blinded")) return { known: true, clear: false };
@@ -578,7 +588,7 @@ export function opposedPickerMarkup({
  * Prefill editable opposed fields (size difference, distance, adjacency, name) from the selected option's map data.
  * Fields the user edited by hand stay untouched until a different character is chosen.
  */
-export function applyOpposedOptionPrefill(container, select, fieldMap = {}) {
+export function applyOpposedOptionPrefill(container, select, fieldMap = {}, { force = false } = {}) {
   if (!container || !select) return false;
   const form = container.closest?.("form") ?? container;
   const get = name => (name ? form.querySelector?.(`[name="${name}"]`) : null);
@@ -590,6 +600,27 @@ export function applyOpposedOptionPrefill(container, select, fieldMap = {}) {
   const losInput = get(fieldMap.losField);
   const rangeInput = get(fieldMap.rangeField);
 
+  const trackable = [nameInput, sizeInput, distInput, adjInput, armedInput, losInput, rangeInput].filter(Boolean);
+  for (const field of trackable) {
+    if (field.dataset?.sc2EditTracked === "true") continue;
+    if (field.dataset) field.dataset.sc2EditTracked = "true";
+    const markEdited = ev => {
+      if (ev?.isTrusted !== false && field.dataset) field.dataset.sc2UserEdited = "true";
+    };
+    field.addEventListener?.("input", markEdited);
+    field.addEventListener?.("change", markEdited);
+  }
+
+  const prevUuid = container.dataset?.sc2LastPrefilledUuid ?? "";
+  const targetChanged = select.value !== prevUuid;
+  if (!force && !targetChanged) return false;
+  if (container.dataset) container.dataset.sc2LastPrefilledUuid = select.value ?? "";
+  if (targetChanged) {
+    for (const field of trackable) {
+      if (field.dataset) field.dataset.sc2UserEdited = "";
+    }
+  }
+
   let prefill;
   try {
     const map = JSON.parse(container.dataset?.sc2MapPrefill ?? "{}");
@@ -599,50 +630,50 @@ export function applyOpposedOptionPrefill(container, select, fieldMap = {}) {
   }
 
   if (!select.value || !prefill) {
-    if (nameInput && nameInput.dataset?.sc2Prefilled === "true") {
+    if (nameInput && nameInput.dataset?.sc2Prefilled === "true" && nameInput.dataset?.sc2UserEdited !== "true") {
       nameInput.value = "";
       nameInput.dataset.sc2Prefilled = "";
     }
     return false;
   }
 
-  if (nameInput && prefill.name) {
+  if (nameInput && prefill.name && nameInput.dataset?.sc2UserEdited !== "true") {
     if (!nameInput.value || nameInput.dataset?.sc2Prefilled === "true") {
       nameInput.value = prefill.name;
       if (nameInput.dataset) nameInput.dataset.sc2Prefilled = "true";
     }
   }
-  if (sizeInput && Number.isSafeInteger(prefill.sizeDiff)) {
+  if (sizeInput && Number.isSafeInteger(prefill.sizeDiff) && sizeInput.dataset?.sc2UserEdited !== "true") {
     if (sizeInput.value === "" || sizeInput.value === "0" || sizeInput.dataset?.sc2Measured === sizeInput.value) {
       sizeInput.value = String(prefill.sizeDiff);
       if (sizeInput.dataset) sizeInput.dataset.sc2Measured = sizeInput.value;
     }
   }
-  if (distInput && Number.isFinite(prefill.distance)) {
+  if (distInput && Number.isFinite(prefill.distance) && distInput.dataset?.sc2UserEdited !== "true") {
     if (distInput.value === "" || distInput.dataset?.sc2Measured === distInput.value) {
       distInput.value = String(prefill.distance);
       if (distInput.dataset) distInput.dataset.sc2Measured = distInput.value;
     }
   }
-  if (adjInput && typeof prefill.adjacent === "boolean") {
+  if (adjInput && typeof prefill.adjacent === "boolean" && adjInput.dataset?.sc2UserEdited !== "true") {
     if (!adjInput.checked || adjInput.dataset?.sc2Measured === "true") {
       adjInput.checked = prefill.adjacent;
       if (adjInput.dataset) adjInput.dataset.sc2Measured = prefill.adjacent ? "true" : "";
     }
   }
-  if (armedInput && typeof prefill.armed === "boolean") {
+  if (armedInput && typeof prefill.armed === "boolean" && armedInput.dataset?.sc2UserEdited !== "true") {
     if (!armedInput.checked || armedInput.dataset?.sc2Measured === "true") {
       armedInput.checked = prefill.armed;
       if (armedInput.dataset) armedInput.dataset.sc2Measured = prefill.armed ? "true" : "";
     }
   }
-  if (losInput && typeof prefill.los === "boolean") {
+  if (losInput && typeof prefill.los === "boolean" && losInput.dataset?.sc2UserEdited !== "true") {
     if (!losInput.checked || losInput.dataset?.sc2Measured === "true") {
       losInput.checked = prefill.los;
       if (losInput.dataset) losInput.dataset.sc2Measured = prefill.los ? "true" : "";
     }
   }
-  if (rangeInput && typeof prefill.withinReach === "boolean") {
+  if (rangeInput && typeof prefill.withinReach === "boolean" && rangeInput.dataset?.sc2UserEdited !== "true") {
     const inRange = prefill.withinReach || prefill.withinCqb === true;
     if (!rangeInput.checked || rangeInput.dataset?.sc2Measured === "true") {
       rangeInput.checked = inRange;
@@ -731,51 +762,64 @@ export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, 
   const prevToken = prevValue ? anySceneTokenForUuid(prevValue) : null;
   const leftSight = Boolean(prevValue && prevToken && !tokenSeen(prevToken));
 
-  // Rebuild select options via replaceChildren() (never assign read-only HTMLSelectElement.options).
+  // Rebuild select options via replaceChildren() ONLY when the option set actually changed (preserves open dropdowns).
   if (doc?.createElement) {
-    const blankText = select.options?.[0]?.textContent || loc`Someone not on the map`;
-    const newOptions = [];
-    const makeOpt = (val, text) => {
-      const opt = doc.createElement("option");
-      opt.value = val;
-      opt.textContent = text;
-      return opt;
-    };
-    newOptions.push(makeOpt("", blankText));
-    for (const e of choices.opponents) newOptions.push(makeOpt(e.uuid, optionLabel(e, { showSize })));
-    if (stillAllowed && choices.allies.some(e => e.uuid === prevValue)) {
-      const ally = choices.allies.find(e => e.uuid === prevValue);
-      newOptions.push(makeOpt(ally.uuid, optionLabel(ally, { showSize })));
-    }
-    if (isGM) {
-      for (const e of choices.ineligible) newOptions.push(makeOpt(e.uuid, optionLabel(e, { showSize })));
-    }
-    select.replaceChildren?.(...newOptions);
-
-    // Rebuild folded allies disclosure so allies that left sight or became ineligible are removed immediately.
-    const existingAllies = wrapper.querySelector(".sc2-opposed-allies");
-    if (choices.allies.length) {
-      const details = existingAllies ?? doc.createElement("details");
-      details.className = "sc2-opposed-allies";
-      const summary = doc.createElement("summary");
-      summary.textContent = loc`Allies (${choices.allies.length})`;
-      const list = doc.createElement("div");
-      list.className = "sc2-ally-list";
-      for (const ally of choices.allies) {
-        const allyLabel = optionLabel(ally, { showSize });
-        const allyBtn = doc.createElement("button");
-        allyBtn.type = "button";
-        allyBtn.className = "sc2-pick-ally";
-        allyBtn.dataset.sc2AllyUuid = ally.uuid;
-        allyBtn.dataset.sc2AllyLabel = allyLabel;
-        allyBtn.textContent = allyLabel;
-        wireAllyButton(allyBtn, select, wrapper);
-        list.append(allyBtn);
+    const selectedAlly = stillAllowed ? (choices.allies.find(e => e.uuid === prevValue) ?? null) : null;
+    const nextSignature = JSON.stringify({
+      opps: choices.opponents.map(e => e.uuid),
+      ally: selectedAlly?.uuid ?? "",
+      gm: isGM ? choices.ineligible.map(e => e.uuid) : []
+    });
+    if (wrapper.dataset?.sc2OptionSig !== nextSignature) {
+      if (wrapper.dataset) wrapper.dataset.sc2OptionSig = nextSignature;
+      const blankText = select.options?.[0]?.textContent || loc`Someone not on the map`;
+      const newNodes = [];
+      const makeOpt = (val, text) => {
+        const opt = doc.createElement("option");
+        opt.value = val;
+        opt.textContent = text;
+        return opt;
+      };
+      newNodes.push(makeOpt("", blankText));
+      for (const e of choices.opponents) newNodes.push(makeOpt(e.uuid, optionLabel(e, { showSize })));
+      if (selectedAlly) newNodes.push(makeOpt(selectedAlly.uuid, optionLabel(selectedAlly, { showSize })));
+      if (isGM && choices.ineligible.length) {
+        const group = doc.createElement("optgroup");
+        group.label = loc`Other characters (GC override)`;
+        for (const e of choices.ineligible) group.append(makeOpt(e.uuid, optionLabel(e, { showSize })));
+        newNodes.push(group);
       }
-      details.replaceChildren?.(summary, list);
-      if (!existingAllies) (select.closest?.("label") ?? select).after?.(details);
-    } else {
-      existingAllies?.remove?.();
+      select.replaceChildren?.(...newNodes);
+    }
+
+    // Rebuild folded allies disclosure only when the ally list changes.
+    const allySig = JSON.stringify(choices.allies.map(a => a.uuid));
+    const existingAllies = wrapper.querySelector(".sc2-opposed-allies");
+    if (wrapper.dataset?.sc2AllySig !== allySig) {
+      if (wrapper.dataset) wrapper.dataset.sc2AllySig = allySig;
+      if (choices.allies.length) {
+        const details = existingAllies ?? doc.createElement("details");
+        details.className = "sc2-opposed-allies";
+        const summary = doc.createElement("summary");
+        summary.textContent = loc`Allies (${choices.allies.length})`;
+        const list = doc.createElement("div");
+        list.className = "sc2-ally-list";
+        for (const ally of choices.allies) {
+          const allyLabel = optionLabel(ally, { showSize });
+          const allyBtn = doc.createElement("button");
+          allyBtn.type = "button";
+          allyBtn.className = "sc2-pick-ally";
+          allyBtn.dataset.sc2AllyUuid = ally.uuid;
+          allyBtn.dataset.sc2AllyLabel = allyLabel;
+          allyBtn.textContent = allyLabel;
+          wireAllyButton(allyBtn, select, wrapper);
+          list.append(allyBtn);
+        }
+        details.replaceChildren?.(summary, list);
+        if (!existingAllies) (select.closest?.("label") ?? select).after?.(details);
+      } else {
+        existingAllies?.remove?.();
+      }
     }
   }
 
@@ -786,7 +830,8 @@ export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, 
   const nextValue = stillAllowed && !leftSight ? prevValue : "";
   select.value = nextValue;
   const fields = DEFAULT_FIELD_MAP[select.name] ?? {};
-  applyOpposedOptionPrefill(wrapper, select, fields);
+  // Only prefill when the selected character actually changed; never clobber manual edits on refresh/submit.
+  if (nextValue !== prevValue) applyOpposedOptionPrefill(wrapper, select, fields);
 
   const statusEl = wrapper.querySelector(".sc2-target-status");
   const stale = leftSight || (choices.staleTarget && !nextValue);
@@ -920,9 +965,11 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
     );
   }
 
-  // Live revalidation on target/token/vision updates while the dialog is open, cleaned up on close.
+  // Live revalidation on target/token/vision updates (coalesced via rAF; never on hover/frame refreshToken).
   if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
-    const onLiveChange = () => {
+    let scheduled = false;
+    const runRefresh = () => {
+      scheduled = false;
       if (root.isConnected === false) {
         cleanup();
         return;
@@ -939,7 +986,16 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
         });
       }
     };
-    const hookIds = ["targetToken", "updateToken", "sightRefresh", "refreshToken"].map(name => [
+    const onLiveChange = () => {
+      if (typeof globalThis.requestAnimationFrame === "function") {
+        if (scheduled) return;
+        scheduled = true;
+        globalThis.requestAnimationFrame(runRefresh);
+      } else {
+        runRefresh();
+      }
+    };
+    const hookIds = ["targetToken", "updateToken", "sightRefresh"].map(name => [
       name,
       globalThis.Hooks.on(name, onLiveChange)
     ]);

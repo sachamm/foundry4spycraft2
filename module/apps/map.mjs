@@ -990,15 +990,35 @@ export function measureInto(actor, reach = {}) {
         null
       );
     };
+    // Track removed options so if a target returns to sight while the dialog stays open, its option is restored
+    // (unselected until the player explicitly chooses it again).
+    const detachedOptions = new Map();
+    const syncOptionVisibility = () => {
+      if (!select) return;
+      for (const [uuid, opt] of [...detachedOptions.entries()]) {
+        const tok = tokenForUuid(uuid);
+        if (!tok || tokenSeen(tok)) {
+          if (![...(select.options ?? [])].some(o => o.value === uuid)) select.append?.(opt);
+          detachedOptions.delete(uuid);
+        }
+      }
+      for (const opt of [...(select.options ?? [])]) {
+        if (!opt.value) continue;
+        const tok = tokenForUuid(opt.value);
+        if (tok && !tokenSeen(tok)) {
+          detachedOptions.set(opt.value, opt);
+          opt.remove?.();
+        }
+      }
+    };
     const revalidateTarget = ({ focusOnAmbiguous = false } = {}) => {
       if (!select) return true;
       const currentUuid = select.value;
       const currentToken = currentUuid ? tokenForUuid(currentUuid) : null;
       const selectedLeftSight = !!currentUuid && !!currentToken && !tokenSeen(currentToken);
       const mapTargetLeftSight = hasStaleUnseenTarget();
+      syncOptionVisibility();
       if (selectedLeftSight) {
-        const staleOption = [...(select.options ?? [])].find(o => o.value === currentUuid);
-        staleOption?.remove?.();
         select.value = "";
         clearMeasurement(element);
       }
@@ -1058,16 +1078,27 @@ export function measureInto(actor, reach = {}) {
       },
       true
     );
-    // Live revalidation on target/token/vision updates while the dialog is open, cleaned up on close.
+    // Live revalidation on target/token/vision updates (coalesced via rAF; never on hover/frame refreshToken).
     if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
-      const onLiveChange = () => {
+      let scheduled = false;
+      const runRevalidate = () => {
+        scheduled = false;
         if (element && element.isConnected === false) {
           cleanup();
           return;
         }
         revalidateTarget({ focusOnAmbiguous: false });
       };
-      const hookIds = ["targetToken", "updateToken", "sightRefresh", "refreshToken"].map(name => [
+      const onLiveChange = () => {
+        if (typeof globalThis.requestAnimationFrame === "function") {
+          if (scheduled) return;
+          scheduled = true;
+          globalThis.requestAnimationFrame(runRevalidate);
+        } else {
+          runRevalidate();
+        }
+      };
+      const hookIds = ["targetToken", "updateToken", "sightRefresh"].map(name => [
         name,
         globalThis.Hooks.on(name, onLiveChange)
       ]);
