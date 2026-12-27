@@ -17,12 +17,16 @@ import {
   coverGrade,
   coverPoints,
   distanceFeet,
-  flanking,
+  engagedInMelee,
+  flankingEligibilityPlan,
   normalizeDiagonalRule,
   occupiedGridDistance,
   tokenBox,
+  tokenReachFeet,
   withinReach
 } from "../rules/map.mjs";
+import { uncannyDodgePlan } from "../rules/save-avoidance.mjs";
+import { whirlingStancePlan } from "../rules/whirling-stance.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { sealGCAdjudicationSecret } from "./gc/client-secrets.mjs";
@@ -400,22 +404,83 @@ export function recheckAttackContext(snapshot) {
   };
 }
 
-/** Whether this character's token stands next to an opponent still able to fight, on the scene shown. */
-export function besideOpponent(actor) {
+/** Build an engagement/flanking participant descriptor for a canvas token. */
+function tokenParticipant(token, { explicitReachFeet = null, viewerIsGM = globalThis.game?.user?.isGM === true } = {}) {
+  const actor = token?.actor;
+  const items = [...(actor?.items ?? [])];
+  let ranged = [];
+  let weaponReadOk = true;
+  try {
+    ranged = readiedRangedWeapons(actor?.system, items);
+  } catch {
+    weaponReadOk = false;
+  }
+  const hasMeleeWeapon = items.some(
+    item =>
+      item.type === "weapon" &&
+      item.system?.equipped === true &&
+      item.system?.carried !== false &&
+      !cqbRangedWeapon(item.system ?? {})
+  );
+  const careerLevel =
+    actor?.type === "npc"
+      ? (actor?.system?.effectiveThreatLevel ?? actor?.system?.threatLevel ?? null)
+      : (actor?.system?.level ?? null);
+  let uncanny = { cannotBeFlanked: false };
+  if (actor?.system) {
+    try {
+      uncanny = uncannyDodgePlan(actor.system);
+    } catch {
+      uncanny = { cannotBeFlanked: false };
+    }
+  }
+  let whirling = { stance: false };
+  if (actor?.system) {
+    try {
+      const whirlingSystem =
+        actor.type === "npc"
+          ? { ...actor.system, level: Number.isSafeInteger(careerLevel) ? careerLevel : (actor.system.level ?? 1) }
+          : actor.system;
+      whirling = whirlingStancePlan(whirlingSystem);
+    } catch {
+      whirling = { stance: false };
+    }
+  }
+  return {
+    id: token.id,
+    name: numberedName(token.name, token.document),
+    token,
+    actor,
+    box: boxOf(token),
+    disposition: token.document?.disposition ?? 0,
+    hidden: token.document?.hidden === true,
+    defeated: tokenUnable(token),
+    statuses: actor?.statuses,
+    seenByViewer: viewerIsGM ? true : tokenSeen(token),
+    reachFeet: tokenReachFeet(actor, { explicitReachFeet }),
+    cqbFeet: actor?.system?.cqbRange ?? 30,
+    canFlankMelee: weaponReadOk && (hasMeleeWeapon || ranged.length === 0),
+    canFlankRanged: weaponReadOk && ranged.length > 0,
+    cannotBeFlanked: uncanny.cannotBeFlanked === true,
+    whirlingStance: Boolean(whirling.stance),
+    careerLevel,
+    isNpc: actor?.type === "npc",
+    immunityRevealed: token.document?.flags?.spycraft2?.flankingImmunityRevealed === true
+  };
+}
+
+/** Whether this character's token is engaged in melee on the scene shown (within its own Reach, unobstructed, p.326). */
+export function besideOpponent(actor, { reachFeet = null } = {}) {
   try {
     const own = actorToken(actor);
     if (!own) return false;
-    const box = boxOf(own);
-    return (globalThis.canvas?.tokens?.placeables ?? []).some(
-      token =>
-        token !== own &&
-        !token.document.hidden &&
-        token.document.disposition * own.document.disposition < 0 &&
-        !tokenUnable(token) &&
-        adjacent(box, boxOf(token)) &&
-        // A wall between the two stops the threat, as it stops the move.
-        !wallBetween(boxCentre(box), boxCentre(boxOf(token)), "move")
-    );
+    const subject = tokenParticipant(own, { explicitReachFeet: reachFeet });
+    const others = (globalThis.canvas?.tokens?.placeables ?? [])
+      .filter(token => token !== own)
+      .map(token => tokenParticipant(token));
+    return engagedInMelee(subject, others, {
+      wallBlocked: (a, b) => wallBetween(boxCentre(a.box), boxCentre(b.box), "move")
+    });
   } catch {
     return false;
   }
@@ -459,28 +524,39 @@ export function adjacentBetween(attackerActor, targetActor, { tokenId = null } =
  * of sight are left out of the flanking partners, the line of fire and the melee around the two.
  * @returns {object|null} null when it cannot be measured
  */
-export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chosen = null) {
+export function measureAttack(actor, { melee = false, reachFeet = null } = {}, chosen = null) {
   const attacker = actorToken(actor),
     target = chosen ?? targetedToken();
   if (!attacker || !target || attacker === target || !tokenSeen(target)) return null;
+  const viewerIsGM = globalThis.game?.user?.isGM === true;
   const a = boxOf(attacker),
     t = boxOf(target),
-    square = gridFacts().distance;
+    square = gridFacts().distance,
+    diag = diagonalRule();
   const isAdjacent = adjacent(a, t),
-    distance = distanceFeet(a, t, { square, diagonal: diagonalRule() });
-  // Flanking partners: tokens on the attacker's side, near enough to the target, standing opposite the attacker.
+    distance = distanceFeet(a, t, { square, diagonal: diag });
   const cqb = actor.system?.cqbRange ?? 30;
-  const partners = canvas.tokens.placeables.filter(token => {
-    if (token === attacker || token === target || token.document.hidden || !tokenSeen(token)) return false;
-    if (token.document.disposition !== attacker.document.disposition) return false;
-    if (tokenUnable(token)) return false;
-    const box = boxOf(token);
-    // Each partner flanks from its own CQB Range, not the attacker's (p.341).
-    const partnerCqb = token.actor?.system?.cqbRange ?? 30;
-    return (
-      distanceFeet(box, t, { square }) <= partnerCqb && flanking(a, box, t) && flanksFrom(token.actor, adjacent(box, t))
-    );
+  const atkReach = melee && Number.isFinite(reachFeet) && reachFeet >= 5 ? reachFeet : tokenReachFeet(actor);
+  const attackerPart = tokenParticipant(attacker, { explicitReachFeet: atkReach, viewerIsGM });
+  const targetPart = tokenParticipant(target, { viewerIsGM });
+  const allParts = (canvas.tokens.placeables ?? []).map(token =>
+    token === attacker ? attackerPart : token === target ? targetPart : tokenParticipant(token, { viewerIsGM })
+  );
+  const moveWallBlocked = (p, q) => wallBetween(boxCentre(p.box), boxCentre(q.box), "move");
+  const flankPlan = flankingEligibilityPlan({
+    attacker: attackerPart,
+    target: targetPart,
+    partners: allParts.filter(p => p.id !== attackerPart.id && p.id !== targetPart.id),
+    melee,
+    attackerReachFeet: atkReach,
+    attackerCqbFeet: cqb,
+    attackerLevel: attackerPart.careerLevel,
+    square,
+    diagonal: diag,
+    wallBlocked: moveWallBlocked,
+    viewerIsGM
   });
+  const visibleOthersForEngagement = allParts.filter(p => p.seenByViewer && !p.hidden);
   const coverResult = coverCheckTokens(attacker, target),
     cover = coverResult.status === "known" ? coverResult.grade : null;
   // Other characters standing between the two: the GC rules on the cover they give.
@@ -503,38 +579,17 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     // CQB Basics waives the penalty for shooting out of melee, CQB Mastery the one for shooting into it (pp.180–181).
     cqbBasics: actor?.system?.activeFeatNames?.includes?.("CQB Basics") === true,
     cqbMastery: actor?.system?.activeFeatNames?.includes?.("CQB Mastery") === true,
-    ...(melee ? { reachFeet, withinReach: withinReach(a, t, reachFeet) } : {}),
+    ...(melee ? { reachFeet: atkReach, withinReach: withinReach(a, t, atkReach) } : {}),
     adjacent: isAdjacent,
     // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
-    // A token on another side is an opponent; next to one, the attacker is in melee.
+    // A token on another side is an opponent; within its own Reach, the character is engaged in melee (R-07, Decision D 7).
     targetOpponent: target.document?.disposition !== attacker.document?.disposition,
-    // In melee: next to any opponent on the scene, whichever one this attack is aimed at.
-    engaged: canvas.tokens.placeables.some(
-      token =>
-        token !== attacker &&
-        !token.document.hidden &&
-        tokenSeen(token) &&
-        // A friendly and a hostile token are opponents; a neutral one is not.
-        token.document.disposition * attacker.document.disposition < 0 &&
-        !tokenUnable(token) &&
-        adjacent(a, boxOf(token))
-    ),
-    // The target is in melee when an opponent of its own stands next to it, the attacker included (p.328).
-    targetEngaged: canvas.tokens.placeables.some(
-      token =>
-        token !== target &&
-        !token.document.hidden &&
-        tokenSeen(token) &&
-        token.document.disposition * target.document.disposition < 0 &&
-        !tokenUnable(token) &&
-        adjacent(boxOf(token), t)
-    ),
+    engaged: engagedInMelee(attackerPart, visibleOthersForEngagement, { wallBlocked: moveWallBlocked }),
+    targetEngaged: engagedInMelee(targetPart, visibleOthersForEngagement, { wallBlocked: moveWallBlocked }),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
     targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
-    // A melee attacker flanks only from within Reach; a ranged one from within CQB Range (p.341).
-    // A ranged attacker flanks only from beyond adjacency (p.341).
-    flanked: (melee ? withinReach(a, t, reachFeet) : distance <= cqb && !isAdjacent) && partners.length > 0,
-    flankers: partners.map(token => numberedName(token.name, token.document)),
+    flanked: flankPlan.flanked,
+    flankers: flankPlan.visibleFlankers.map(p => p.name),
     cover,
     coverStatus: coverResult.status,
     coverId: coverResult.status === "known" ? COVER[cover].id : "unknown",
@@ -543,27 +598,71 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
 }
 
 /**
- * Whether a partner can flank from where it stands (p.341): next to the target only unarmed or with a readied melee
- * weapon, and from further off only with a readied ranged weapon. A partner with no weapons at all is unarmed.
+ * GM-authoritative flanking assessment for attack resolution (W1.5, S1-OB1/S1-OB6).
+ * Detects (a) an unrevealed NPC flanking immunity that negates a player's declared +2 flank (+2 Defense adjustment)
+ * and (b) a hidden ally granting flanking that was not declared on the attack (−2 Defense adjustment).
  */
-function flanksFrom(actor, isAdjacent) {
-  const items = [...(actor?.items ?? [])];
-  let ranged;
-  try {
-    ranged = readiedRangedWeapons(actor?.system, items);
-  } catch {
-    // Weapons that cannot be read prove nothing: the partner is not counted, and the GC can tick flanking by hand.
-    return false;
-  }
-  // Any melee weapon in hand counts, whether or not a feat recognises its family.
-  const melee = items.some(
-    item =>
-      item.type === "weapon" &&
-      item.system?.equipped === true &&
-      item.system?.carried !== false &&
-      !cqbRangedWeapon(item.system ?? {})
+export function flankingResolutionAssessment(
+  attackerActor,
+  targetActor,
+  { melee = true, reachFeet = null, tokenId = null, declaredFlanked = false, flankingBonus = null } = {}
+) {
+  const none = {
+    requiresPrivateGCReview: false,
+    immunityBlocksDeclaredFlank: false,
+    hiddenGrantsFlank: false,
+    defenseAdjustment: 0,
+    flankingBonus: 0,
+    immunityReason: "",
+    hiddenFlankerCount: 0,
+    privateFlanked: false
+  };
+  const pair = tokensBetween(attackerActor, targetActor, tokenId);
+  if (!pair) return none;
+  const { attacker, target } = pair;
+  const square = gridFacts().distance,
+    diag = diagonalRule();
+  const cqb = attackerActor.system?.cqbRange ?? 30;
+  const atkReach = melee && Number.isFinite(reachFeet) && reachFeet >= 5 ? reachFeet : tokenReachFeet(attackerActor);
+  const attackerPart = tokenParticipant(attacker, { explicitReachFeet: atkReach, viewerIsGM: true });
+  const targetPart = tokenParticipant(target, { viewerIsGM: true });
+  const allParts = (globalThis.canvas?.tokens?.placeables ?? []).map(token =>
+    token === attacker ? attackerPart : token === target ? targetPart : tokenParticipant(token, { viewerIsGM: true })
   );
-  return isAdjacent ? melee || ranged.length === 0 : ranged.length > 0;
+  const moveWallBlocked = (p, q) => wallBetween(boxCentre(p.box), boxCentre(q.box), "move");
+  const flankPlan = flankingEligibilityPlan({
+    attacker: attackerPart,
+    target: targetPart,
+    partners: allParts.filter(p => p.id !== attackerPart.id && p.id !== targetPart.id),
+    melee,
+    attackerReachFeet: atkReach,
+    attackerCqbFeet: cqb,
+    attackerLevel: attackerPart.careerLevel,
+    square,
+    diagonal: diag,
+    wallBlocked: moveWallBlocked,
+    viewerIsGM: true
+  });
+  const bonus = Number.isSafeInteger(flankingBonus) && flankingBonus > 0 ? flankingBonus : melee ? 2 : 1;
+  const immunityBlocksDeclaredFlank = declaredFlanked === true && flankPlan.immunityBlocked === true;
+  // Only restore undeclared flanking when hidden contributors supply it without a visible flanker; never override
+  // a player or GC who deliberately declined a visible flanking bonus.
+  const hiddenGrantsFlank =
+    declaredFlanked !== true &&
+    !flankPlan.flanked &&
+    flankPlan.privateFlanked === true &&
+    flankPlan.hiddenFlankerCount > 0;
+  const defenseAdjustment = immunityBlocksDeclaredFlank ? bonus : hiddenGrantsFlank ? -bonus : 0;
+  return {
+    requiresPrivateGCReview: immunityBlocksDeclaredFlank || hiddenGrantsFlank,
+    immunityBlocksDeclaredFlank,
+    hiddenGrantsFlank,
+    defenseAdjustment,
+    flankingBonus: bonus,
+    immunityReason: flankPlan.immunityReason,
+    hiddenFlankerCount: flankPlan.hiddenFlankerCount,
+    privateFlanked: flankPlan.privateFlanked
+  };
 }
 
 /**

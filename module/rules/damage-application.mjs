@@ -33,8 +33,25 @@ export function checkedDefenseInput(check, targetUuid = check?.attackContext?.ta
   if (!targetUuid || reported?.targetUuid !== targetUuid || !whole(reported.total)) return null;
   const grade = reported.cover ?? 0;
   const bonus = reported.coverBonus ?? grade * 2;
-  if (!whole(grade) || grade > 4 || !whole(bonus) || bonus > grade * 2 || reported.total < bonus) return null;
-  return { targetUuid, defense: reported.total - bonus, cover: grade, coverBonus: bonus };
+  if (reported.sensoryDefenseBonus != null && !Number.isSafeInteger(reported.sensoryDefenseBonus)) return null;
+  const sensoryBonus = Number.isSafeInteger(reported.sensoryDefenseBonus) ? reported.sensoryDefenseBonus : 0;
+  if (
+    !whole(grade) ||
+    grade > 4 ||
+    !whole(bonus) ||
+    bonus > grade * 2 ||
+    reported.total < bonus ||
+    reported.total - bonus - sensoryBonus < 0
+  )
+    return null;
+  return {
+    targetUuid,
+    defense: reported.total - bonus - sensoryBonus,
+    cover: grade,
+    coverBonus: bonus,
+    ...(Number.isSafeInteger(reported.sensoryDefenseBonus) ? { sensoryDefense: sensoryBonus } : {}),
+    ...(Array.isArray(reported.includedModifierIds) ? { includedModifierIds: [...reported.includedModifierIds] } : {})
+  };
 }
 
 /**

@@ -4,7 +4,9 @@ import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
-import { meleeReach } from "./map.mjs";
+import { flankingResolutionAssessment, meleeReach } from "./map.mjs";
+import { baseReachFeet, tokenReachFeet } from "../rules/map.mjs";
+import { flankingAttackEffects } from "../rules/class-checks.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
@@ -53,6 +55,8 @@ import {
 import { convertedDamageProfile } from "../rules/damage-conversion.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
 import { incomingDefensePlan } from "../rules/defense.mjs";
+import { reconcileAttackDefenseModifiers } from "../rules/attack-defense-ledger.mjs";
+import { sensoryDefensePlan } from "../rules/senses.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
@@ -211,6 +215,162 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
   return {
     actors: opponentsFirst([...actors.values()], exclude ? globalThis.fromUuidSync?.(exclude) : null),
     selected: targeted.length === 1 ? targeted[0].actor.uuid : ""
+  };
+}
+
+/** Derive the measured Table 5.14 sensory Defense modifier recorded on an attack check (W1.4, p.351). */
+export function sensoryDefenseFromCheck(check = {}, attacker = null, { target = null } = {}) {
+  const empty = { specified: false, blinded: false, targetDefenseBonus: 0, breakdown: [], notes: [] };
+  const rawLight = check?.ambientLight ?? check?.attackContext?.ambientLight ?? null;
+  const ambientLight =
+    typeof rawLight === "string"
+      ? rawLight
+      : rawLight && typeof rawLight === "object" && rawLight.specified !== false
+        ? (rawLight.ambientLight ?? "")
+        : "";
+  const rawFog = check?.fogSmoke ?? check?.attackContext?.fogSmoke ?? null;
+  const fogSmoke = rawFog && typeof rawFog === "object" && rawFog.specified !== false ? rawFog : null;
+  const precipitation = check?.precipitation ?? check?.attackContext?.precipitation ?? "";
+  const storm = check?.storm ?? check?.attackContext?.storm ?? false;
+  const underwater = check?.underwater ?? check?.attackContext?.underwater ?? "";
+  const recordedSensory = check?.sensoryConditions ?? check?.attackContext?.sensoryConditions ?? null;
+  const blinded =
+    recordedSensory?.blinded === true ||
+    check?.attackContext?.sensoryConditions?.blinded === true ||
+    check?.attackContext?.blinded === true;
+  const deafened =
+    recordedSensory?.deafened === true ||
+    check?.attackContext?.sensoryConditions?.deafened === true ||
+    check?.attackContext?.deafened === true;
+  const distanceFeet = check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null;
+  const resolvedTarget =
+    target ??
+    (check?.attackContext?.targetActorUuid ? globalThis.fromUuidSync?.(check.attackContext.targetActorUuid) : null);
+  const targetCharacter =
+    typeof check?.attackContext?.targetCharacter === "boolean"
+      ? check.attackContext.targetCharacter
+      : typeof recordedSensory?.targetCharacter === "boolean"
+        ? recordedSensory.targetCharacter
+        : resolvedTarget
+          ? resolvedTarget.type === "agent" || resolvedTarget.type === "npc"
+          : check?.attackContext?.targetKind !== "object" && check?.attackContext?.targetKind !== "vehicle";
+  const systemSnapshot =
+    recordedSensory && attacker?.system
+      ? {
+          ...attacker.system,
+          conditionContext: {
+            ...(attacker.system.conditionContext ?? {}),
+            blinded,
+            deafened
+          }
+        }
+      : (attacker?.system ?? {});
+  try {
+    return sensoryDefensePlan(systemSnapshot, {
+      ambientLight,
+      obscurant: fogSmoke?.obscurant ?? "",
+      obscurantDensity: fogSmoke?.obscurantDensity ?? "",
+      precipitation,
+      storm,
+      underwater,
+      blinded,
+      deafened,
+      targetCharacter,
+      distanceFeet
+    });
+  } catch {
+    return empty;
+  }
+}
+
+/**
+ * Evaluate GM-private flanking resolution adjustments (unrevealed NPC flanking immunity or hidden allies).
+ * Players cannot settle attacks that require private GC flanking review; GCs receive the exact adjustment (+2 to
+ * neutralize a negated flank, −2 to credit a hidden flanker) without leaking hidden facts onto the public card.
+ */
+export function resolveFlankingAdjustment(
+  check,
+  attacker,
+  target,
+  { viewerIsGM = false, tokenId = null, override = null } = {}
+) {
+  const empty = {
+    requiresPrivateGCReview: false,
+    blockedForPlayer: false,
+    defenseAdjustment: 0,
+    hideDefense: false,
+    gcNote: ""
+  };
+  if (!attacker || !target) return empty;
+  const melee = check?.attackContext?.ranged === false;
+  const rawDueling = check?.attackContext?.duelingReach;
+  const hasDuelingReach =
+    rawDueling === true || (Boolean(rawDueling) && typeof rawDueling === "object" && !rawDueling.blocked);
+  const recordedExtraReach = Number(check?.attackContext?.reach?.extraReachFeet) || 0;
+  const reachFeet = melee
+    ? Number.isFinite(check?.attackContext?.reachFeet) && check.attackContext.reachFeet >= 5
+      ? check.attackContext.reachFeet
+      : Math.max(
+          tokenReachFeet(attacker, { duelingReach: hasDuelingReach }),
+          baseReachFeet(attacker) + recordedExtraReach + (hasDuelingReach ? 5 : 0)
+        )
+    : null;
+  const declaredFlanked = check?.attackContext?.targetFlanked === true;
+  const recordedBonus = check?.attackContext?.flanking?.attackBonus;
+  const weaponStub = {
+    proficiency: check?.weaponProficiency ?? (melee ? "unarmed" : "handgun"),
+    qualities: check?.weaponQualities ?? ""
+  };
+  let computedBonus = null;
+  if (declaredFlanked && Number.isSafeInteger(recordedBonus) && recordedBonus > 0) {
+    computedBonus = recordedBonus;
+  } else {
+    try {
+      const planned = flankingAttackEffects(attacker.system ?? {}, weaponStub, {
+        targetFlanked: true,
+        distanceFeet: check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null
+      });
+      if (planned.blocked && !declaredFlanked) return empty;
+      if (!planned.blocked && Number.isSafeInteger(planned.attackBonus) && planned.attackBonus > 0) {
+        computedBonus = planned.attackBonus;
+      }
+    } catch {
+      computedBonus = null;
+    }
+  }
+  let assessment;
+  try {
+    assessment = flankingResolutionAssessment(attacker, target, {
+      melee,
+      reachFeet,
+      tokenId,
+      declaredFlanked,
+      flankingBonus: computedBonus
+    });
+  } catch {
+    return empty;
+  }
+  if (!assessment.requiresPrivateGCReview) return empty;
+  if (!viewerIsGM) {
+    return {
+      requiresPrivateGCReview: true,
+      blockedForPlayer: true,
+      defenseAdjustment: 0,
+      hideDefense: true,
+      gcNote: ""
+    };
+  }
+  const adjustment = Number.isSafeInteger(override) ? override : assessment.defenseAdjustment;
+  const bonusMag = assessment.flankingBonus || Math.abs(assessment.defenseAdjustment) || 2;
+  const gcNote = assessment.immunityBlocksDeclaredFlank
+    ? loc`Private GC review: target cannot be flanked (${assessment.immunityReason || loc`immunity`}); +${bonusMag} Defense cancels the declared flanking bonus.`
+    : loc`Private GC review: hidden ally qualifies to flank; −${bonusMag} Defense applies the +${bonusMag} flanking bonus privately.`;
+  return {
+    requiresPrivateGCReview: true,
+    blockedForPlayer: false,
+    defenseAdjustment: adjustment,
+    hideDefense: adjustment !== 0,
+    gcNote
   };
 }
 
@@ -435,6 +595,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   // Whether the values came from this user's own dialog, not from a Defense check its target reported.
   let typedHere = false;
   const declared = check.attackContext?.targetActorUuid || "";
+  const measuredSensory = sensoryDefenseFromCheck(check, attacker);
   if (
     options.ask !== true &&
     !check.attackResolution &&
@@ -466,11 +627,22 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         : loc`Reach ${feet} ft.; map measurement unavailable. The GC checks the distance.`;
     };
     let mapCover = null;
+    const chosenActor = selected ? fromUuidSync(selected) : null;
     try {
-      const chosen = selected ? fromUuidSync(selected) : null;
-      mapCover = chosen ? coverBetween(attacker, chosen, { tokenId: message.speaker?.token }) : null;
+      mapCover = chosenActor ? coverBetween(attacker, chosenActor, { tokenId: message.speaker?.token }) : null;
     } catch {
       mapCover = null;
+    }
+    const dialogFlank = resolveFlankingAdjustment(check, attacker, chosenActor, {
+      viewerIsGM: game.user?.isGM === true,
+      tokenId: message.speaker?.token
+    });
+    if (dialogFlank.blockedForPlayer) {
+      if (gcAvailable()) {
+        ui.notifications.info(loc`Sent to the GC to resolve.`);
+        return await askGC("resolveFlankingAttack", { messageId: message.id });
+      }
+      return refuse(loc`Wait for the GC to resolve this attack.`);
     }
     input = await systemDialog.input({
       window: { title: loc`Attack result ${check.effectiveTotal}: against Defense` },
@@ -550,6 +722,34 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
                 `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
             ).join("")}</select></label>`
           ),
+          {
+            number: "sensoryDefense",
+            label: measuredSensory.specified
+              ? loc`Lighting and visibility Defense (measured ${measuredSensory.targetDefenseBonus >= 0 ? "+" : ""}${measuredSensory.targetDefenseBonus})`
+              : loc`Lighting and visibility Defense`,
+            value: measuredSensory.targetDefenseBonus,
+            step: 1
+          },
+          ...(dialogFlank.requiresPrivateGCReview && game.user?.isGM
+            ? [
+                raw(`<p class="hint" role="status">${esc(dialogFlank.gcNote)}</p>`),
+                {
+                  number: "flankingDefenseAdjustment",
+                  label: loc`Private flanking Defense adjustment`,
+                  value: dialogFlank.defenseAdjustment,
+                  step: 1
+                }
+              ]
+            : []),
+          raw(
+            measuredSensory.breakdown.length
+              ? `<p class="hint sc2-sensory-note">${esc(
+                  measuredSensory.breakdown
+                    .map(row => `${row.label} (${row.defense >= 0 ? "+" : ""}${row.defense})`)
+                    .join(" · ")
+                )}</p>`
+              : ""
+          ),
           { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
           raw(`<p class="hint">`),
           raw(
@@ -614,7 +814,41 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
   if (calledArmorProblem) return refuse(calledArmorProblem);
-  const defense = baseDefense + (cover?.bonus ?? 0);
+  const targetSensory = target ? sensoryDefenseFromCheck(check, attacker, { target }) : measuredSensory;
+  const rawSensory =
+    input.sensoryDefense !== undefined && input.sensoryDefense !== "" && input.sensoryDefense !== null
+      ? Number(input.sensoryDefense)
+      : null;
+  const resolvedSensory = Number.isSafeInteger(rawSensory) ? rawSensory : targetSensory.targetDefenseBonus;
+  const ledger = reconcileAttackDefenseModifiers({
+    check,
+    reportedDefense: check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null,
+    measuredCoverBonus:
+      Number.isSafeInteger(measured) && measured >= 0 ? Math.min(4, measured) * 2 : (cover?.bonus ?? 0),
+    resolvedCoverBonus: cover?.bonus ?? 0,
+    measuredSensoryDefense: targetSensory.targetDefenseBonus,
+    resolvedSensoryDefense: resolvedSensory
+  });
+  const rawFlankAdj =
+    input.flankingDefenseAdjustment !== undefined &&
+    input.flankingDefenseAdjustment !== "" &&
+    input.flankingDefenseAdjustment !== null
+      ? Number(input.flankingDefenseAdjustment)
+      : null;
+  const flankReview = resolveFlankingAdjustment(check, attacker, target, {
+    viewerIsGM: game.user?.isGM === true,
+    tokenId: message.speaker?.token,
+    override: Number.isSafeInteger(rawFlankAdj) ? rawFlankAdj : null
+  });
+  if (flankReview.blockedForPlayer) {
+    if (gcAvailable()) {
+      ui.notifications.info(loc`Sent to the GC to resolve.`);
+      return await askGC("resolveFlankingAttack", { messageId: message.id });
+    }
+    return refuse(loc`Wait for the GC to resolve this attack.`);
+  }
+  const sensoryDefenseBonus = ledger.appliedSensoryDefense;
+  const defense = Math.max(0, baseDefense + (cover?.bonus ?? 0) + sensoryDefenseBonus + flankReview.defenseAdjustment);
   let outcome;
   try {
     outcome = attackOutcome({
@@ -667,9 +901,20 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     total: check.effectiveTotal,
     // Updates merge, so resolving again without cover clears what an earlier resolution recorded.
     cover: cover ?? null,
+    sensoryDefense:
+      sensoryDefenseBonus !== 0 || targetSensory.targetDefenseBonus !== 0
+        ? {
+            measured: ledger.measuredSensoryDefense,
+            applied: sensoryDefenseBonus,
+            blinded: targetSensory.blinded
+          }
+        : null,
+    modifierLedger: ledger.entries.length ? ledger.entries : null,
     hitsCover: cover ? !outcome.hit && check.effectiveTotal >= defense - cover.bonus : false,
-    // The card is public: an NPC's Defense stays off it when the GC keeps it from players.
-    ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
+    // The card is public: an NPC's Defense stays off it when the GC keeps it from players or applies a private flanking ruling.
+    ...(flankReview.hideDefense || (target && !target.hasPlayerOwner && !defenseVisibleToPlayers())
+      ? { defenseHidden: true }
+      : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
     // Likewise the GC's one-press cover ruling: a corrected result does not keep saying the cover stopped it.
@@ -702,6 +947,8 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         defense: baseDefense,
         cover: cover?.grade ?? 0,
         ...(cover ? { coverBonus: cover.bonus } : {}),
+        sensoryDefense: sensoryDefenseBonus,
+        ...(Number.isSafeInteger(rawFlankAdj) ? { flankingDefenseAdjustment: rawFlankAdj } : {}),
         ...byHand
       },
       expiresAt: heldDeadline(askTimeoutSeconds() * 1000 + 10000)
@@ -995,6 +1242,31 @@ async function resolveRelayedCover({ messageId, input }, _user, { stillAsked } =
   if (!message) throw new Refusal(loc`The original attack is unavailable.`);
   return !!(await resolveAttack(message, input, { stillAsked }));
 }
+
+registerRelay("resolveFlankingAttack", {
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Resolve attack`;
+  },
+  resultLabel: value =>
+    value ? loc`The attack card is resolved.` : loc`Nothing changed. Continue from the attack card.`,
+  async describe({ messageId }, user) {
+    const message = game.messages.get(messageId);
+    const check = message?.flags?.spycraft2;
+    if (!check || check.checkKind !== "attack") throw new Refusal(loc`The attack card is no longer there.`);
+    return loc`${esc(user.name)} asks to resolve the attack (${check.effectiveTotal}). Review and resolve?`;
+  },
+  async run({ messageId }, user) {
+    const message = game.messages.get(messageId);
+    const check = message?.flags?.spycraft2;
+    const attacker = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
+    if (!message || !attacker || (!attacker.testUserPermission?.(user, "OWNER") && !user?.isGM))
+      throw new Refusal(loc`Only the attacker's owner or the GC can request this resolution.`);
+    // Never accept untrusted player Defense, cover, sensory or flanking overrides: open the GC's Resolve dialog
+    // directly so the GC sees the private flanking note and confirms the final numbers.
+    return resolveAttack(message, { ask: true });
+  }
+});
 
 registerRelay("resolveLoweredCover", {
   alwaysAsk: true,

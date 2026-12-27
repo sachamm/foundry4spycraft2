@@ -3,6 +3,7 @@ import { uncannyDodgePlan, reflexDamagePlan } from "./save-avoidance.mjs";
 export { uncannyDodgePlan, evasionPlan, evasionSaveContext, reflexDamagePlan } from "./save-avoidance.mjs";
 import { gladiatorsDefense } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { MODIFIER_IDS } from "./attack-defense-ledger.mjs";
 import { whirlingStancePlan } from "./whirling-stance.mjs";
 import { sharpshooterDefensePlan } from "./sharpshooter.mjs";
 import { guardDefensePlan } from "./guard.mjs";
@@ -38,8 +39,10 @@ export function incomingDefensePlan(system, options = {}) {
     withinMeleeRange = false,
     ranged = false,
     coupDeGraceException = false,
-    coupDeGraceExceptionSource = ""
+    coupDeGraceExceptionSource = "",
+    sensoryDefenseBonus = 0
   } = options;
+  const resolvedSensoryDefense = Number.isSafeInteger(sensoryDefenseBonus) ? sensoryDefenseBonus : 0;
   const whirling = whirlingStancePlan(system, {
     flanked: flanked && !uncannyDodgePlan(system).cannotBeFlanked,
     attackerLevel: options.whirlingAttackerLevel ?? null
@@ -118,6 +121,7 @@ export function incomingDefensePlan(system, options = {}) {
     { label: loc`DEX adjustment`, value: dexterity - (system.defense.dexterity ?? system.abilities.dex.mod) },
     { label: loc`Dodge removed for this attack`, value: -dodgeLost },
     { label: loc`Cover`, value: cover.defenseBonus },
+    { label: loc`Lighting and visibility`, value: resolvedSensoryDefense },
     { label: loc`Gladiators`, value: gladiators },
     { label: loc`Circling or Shifting Stance`, value: -circling.dodgeReduction },
     { label: loc`Sharpshooter Basics`, value: -sharpshooter.sizeReduction },
@@ -146,7 +150,18 @@ export function incomingDefensePlan(system, options = {}) {
   const pinnedAttackerBonus = manual.pinned === true && adjacent && !ranged ? 4 : 0;
   const crouchedAttackerPenalty = manual.crouched === true && ranged && !adjacent ? -1 : 0,
     proneAttackerPenalty = manual.prone === true && ranged && !adjacent ? -2 : 0;
+  const includedModifierIds = [];
+  if (cover.defenseBonus) includedModifierIds.push(MODIFIER_IDS.COVER);
+  if (resolvedSensoryDefense) includedModifierIds.push(MODIFIER_IDS.SENSORY_DEFENSE);
+  if (vulnerable) includedModifierIds.push(MODIFIER_IDS.VULNERABLE_TARGET);
+  if (pinnedAttackerBonus) includedModifierIds.push(MODIFIER_IDS.PINNED_ADJACENT_MELEE);
+  if (crouchedAttackerPenalty) includedModifierIds.push(MODIFIER_IDS.CROUCHED_RANGED_NON_ADJACENT);
+  if (proneAttackerPenalty) includedModifierIds.push(MODIFIER_IDS.PRONE_RANGED_NON_ADJACENT);
+  if (manual.blinded === true || manual.sleeping === true) includedModifierIds.push(MODIFIER_IDS.BLINDED_TARGET);
+  if (state.helpless && (withinMeleeRange || adjacent)) includedModifierIds.push(MODIFIER_IDS.HELPLESS_TARGET);
   return {
+    includedModifierIds,
+    sensoryDefenseBonus: resolvedSensoryDefense,
     circling,
     specialistDodge,
     specialistDR: foibles.damageReduction,
