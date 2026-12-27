@@ -81,6 +81,7 @@ import {
 } from "./chat-action-feedback.mjs";
 import { targetResponseControls, closedDamageTarget } from "./target-response.mjs";
 import { damageHitCount } from "../documents/actor/damage-hits.mjs";
+import { damageBoostEligibility } from "../rules/damage-types.mjs";
 import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
 
 /** The viewer rolled this check (or is the GC) and it carries a result. */
@@ -391,8 +392,6 @@ core("criticalControl", 9130, ctx => {
 });
 
 /** Only agents carry action dice: an NPC's card has no boost of its own (the GC's dice are spent from the GC tools). */
-// Electrical and explosive damage cannot be boosted (p.338).
-const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 // A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
 /** A player looking at their own secret roll: only its spend and done controls, and nothing that names its result. */
 const secretView = ({ message, user }) => !!message?.blind && !(user ?? globalThis.game?.user)?.isGM;
@@ -420,9 +419,8 @@ const spendsActionDice = ctx => {
       !(user ?? globalThis.game?.user)?.isGM
     ) &&
     check.actionDiceAllowed !== false &&
-    // One action die per damage result (p.61): once it is spent, the card offers no more.
-    !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
-    !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type)));
+    // Enforce all 16 banned damage types and the 1-die-per-damage-result limit (pp.61, 333–340).
+    damageBoostEligibility(check).allowed);
 };
 
 core("quickBoostControl", 9135, ctx => {

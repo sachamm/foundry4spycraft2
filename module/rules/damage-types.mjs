@@ -50,6 +50,131 @@ export function typedHitContext(input = {}) {
 export const INJURY_SAVE_DC = 15;
 
 /**
+ * All 16 damage types that action dice cannot boost (pp.333–340): acid, bang, cold, collision, contagion,
+ * electrical, explosive, falling, fire, flash, heat, laser, sneak attack, stress, subdual and vacuum (plus combined
+ * flashBang). Plain lethal weapon damage remains boostable (up to 1 action die per damage result, p.61).
+ */
+export const UNBOOSTED_DAMAGE_TYPES = Object.freeze(
+  new Set([
+    "acid",
+    "bang",
+    "cold",
+    "collision",
+    "contagion",
+    "electrical",
+    "explosive",
+    "falling",
+    "fire",
+    "flash",
+    "flashBang",
+    "heat",
+    "laser",
+    "sneak",
+    "sneak attack",
+    "stress",
+    "subdual",
+    "vacuum"
+  ])
+);
+
+function normalizeDamageToken(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (raw === "flashBang") return "flashBang";
+  const lower = raw.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  if (lower === "flash bang" || lower === "flash & bang" || lower === "flash and bang") return "flashBang";
+  if (lower === "sneak attack" || lower === "sneakattack" || lower === "sneak") return "sneak attack";
+  return lower;
+}
+
+/** Whether a single damage type/kind token is barred from action-die boosts (pp.333–340). */
+export function isUnboostedDamageType(typeOrKind) {
+  const normalized = normalizeDamageToken(typeOrKind);
+  return !!normalized && UNBOOSTED_DAMAGE_TYPES.has(normalized);
+}
+
+/**
+ * Determine whether action dice may boost a roll card's damage result (pp.61, 333–340).
+ * Supports both single-profile damage cards and mixed typed `damageComponents`, permitting boosting only on the
+ * permitted base component(s) and refusing when every component is barred or a die has already been spent.
+ */
+export function damageBoostEligibility(check) {
+  if (!check || check.checkKind !== "damage") {
+    return { allowed: true, partial: false, reason: "", boostableComponents: [], blockedTypes: [] };
+  }
+  if ((check.boostSpent ?? 0) >= 1 || (check.gcBoosts?.length ?? 0) >= 1) {
+    return {
+      allowed: false,
+      partial: false,
+      reason: loc`Only 1 action die may boost a damage result (p.61).`,
+      boostableComponents: [],
+      blockedTypes: []
+    };
+  }
+  if (Array.isArray(check.damageComponents) && check.damageComponents.length > 0) {
+    const boostableComponents = [];
+    const blockedTypes = [];
+    for (const component of check.damageComponents) {
+      const blockedByType = isUnboostedDamageType(component?.type);
+      const blockedByKind = isUnboostedDamageType(component?.kind);
+      if (blockedByType || blockedByKind) {
+        const label = normalizeDamageToken(blockedByType ? component.type : component.kind);
+        if (label && !blockedTypes.includes(label)) blockedTypes.push(label);
+      } else {
+        boostableComponents.push(component);
+      }
+    }
+    if (!boostableComponents.length) {
+      return {
+        allowed: false,
+        partial: false,
+        reason: loc`Action dice cannot boost ${blockedTypes.join(", ")} damage (pp.333–340).`,
+        boostableComponents: [],
+        blockedTypes
+      };
+    }
+    return {
+      allowed: true,
+      partial: blockedTypes.length > 0,
+      reason:
+        blockedTypes.length > 0
+          ? loc`Boost applies only to the permitted base damage component (not ${blockedTypes.join(", ")}).`
+          : "",
+      boostableComponents,
+      blockedTypes
+    };
+  }
+  const profile = check.damageProfile ?? {};
+  const blockedTypes = [];
+  for (const candidate of [profile.type, profile.kind, check.damageType, check.damageKind]) {
+    if (isUnboostedDamageType(candidate)) {
+      const label = normalizeDamageToken(candidate);
+      if (label && !blockedTypes.includes(label)) blockedTypes.push(label);
+    }
+  }
+  if (profile.sneakOnly === true || check.sneakOnly === true) {
+    if (!blockedTypes.includes("sneak attack")) blockedTypes.push("sneak attack");
+  }
+  if (blockedTypes.length > 0) {
+    return {
+      allowed: false,
+      partial: false,
+      reason: loc`Action dice cannot boost ${blockedTypes.join(", ")} damage (pp.333–340).`,
+      boostableComponents: [],
+      blockedTypes
+    };
+  }
+  const hasSneakAddon = Number(check.sneakDice) > 0 || Number(profile.sneakDice) > 0;
+  return {
+    allowed: true,
+    partial: hasSneakAddon,
+    reason: hasSneakAddon ? loc`Boost applies only to base damage, not sneak attack dice (p.339).` : "",
+    boostableComponents: [{ label: "base", type: profile.type || "", kind: profile.kind || "lethal" }],
+    blockedTypes: hasSneakAddon ? ["sneak attack"] : []
+  };
+}
+
+/**
  * What each type does. `stress` is the share of the vitality and wounds lost that also comes back as stress damage;
  * `injuries` are the totals that call for the injury save and what a failure costs.
  */

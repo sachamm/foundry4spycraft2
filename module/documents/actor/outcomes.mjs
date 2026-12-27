@@ -78,6 +78,7 @@ import { declaredDCOutcome } from "../../rules/gc/declared-skill-dc.mjs";
 import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
+import { damageBoostEligibility } from "../../rules/damage-types.mjs";
 import { same } from "../../rules/equal.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
@@ -154,8 +155,10 @@ export const ActorOutcomes = Base =>
         if (hiddenMissSettled(check) && !game.user?.isGM) return hiddenMissBoostReason();
         if (errorDecisionOpen(check) && !game.user?.isGM && !waitForError)
           return loc`The GC must finish the opponents' error decision before this result can be boosted.`;
-        if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
-          return loc`Action dice cannot boost electrical or explosive damage (p.338).`;
+        if (check.checkKind === "damage") {
+          const eligibility = damageBoostEligibility(check);
+          if (!eligibility.allowed) return eligibility.reason;
+        }
         const shaken = shakenRules(this.actionDiceFundingSystem);
         if (shaken.needsReview) return loc`Review the current Shaken sources before boosting.`;
         if (shaken.spendingForbidden) return loc`Shaken IV: no action dice may be spent at all (p.342).`;

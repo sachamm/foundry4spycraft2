@@ -38,6 +38,7 @@ import { deletionEntry, replacementEntry } from "../../rules/record-patch.mjs";
 import { heldRequestGcGone, redrawCardCopies, whileAsking } from "../held-requests.mjs";
 import { heldDeadline, heldTimeLeft } from "../../rules/held-clock.mjs";
 import { recheckBoostedAttack } from "../damage-application.mjs";
+import { damageBoostEligibility } from "../../rules/damage-types.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
 const npcCheckKind = check =>
@@ -75,6 +76,7 @@ function damageStarted(actor, message) {
  */
 export const gcBoostable = (check, actor = null, message = null) =>
   !(check?.checkKind === "attack" && damageStarted(actor, message)) &&
+  damageBoostEligibility(check).allowed &&
   Number.isFinite(check?.rawTotal) &&
   check.actionDiceAllowed !== false &&
   (check.checkMethod ?? "roll") === "roll" &&
