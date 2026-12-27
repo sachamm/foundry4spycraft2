@@ -81,14 +81,14 @@
   </details>
   <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.GearSection"}}</summary>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.GearStatus"}} <select name="gearStatus">
-      <option value="unknown" selected>{{localize "SPYCRAFT.RollDialog.Skill.GearUnknown"}}</option>
-      <option value="available">{{localize "SPYCRAFT.RollDialog.Skill.GearAvailable"}}</option>
-      <option value="missing">{{localize "SPYCRAFT.RollDialog.Skill.GearMissing"}}</option>
+      <option value="unknown"{{#unless (sc2eq gearStatusDefault "available")}}{{#unless (sc2eq gearStatusDefault "missing")}} selected{{/unless}}{{/unless}}>{{localize "SPYCRAFT.RollDialog.Skill.GearUnknown"}}</option>
+      <option value="available"{{#if (sc2eq gearStatusDefault "available")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Skill.GearAvailable"}}</option>
+      <option value="missing"{{#if (sc2eq gearStatusDefault "missing")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Skill.GearMissing"}}</option>
     </select></label>
     <label><input type="checkbox" name="kitAtLocation" /> {{localize "SPYCRAFT.RollDialog.Skill.KitAtLocation"}}</label>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.GearItem"}} <select name="gearItem">
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.None"}}</option>
-      {{sc2slot 510 520}}{{#each gear}}<option value="{{id}}">{{name}}</option>{{/each}}{{sc2slot 520 530}}
+      {{sc2slot 510 520}}{{#each gear}}<option value="{{id}}"{{#if (sc2eq id ../gearItemDefault)}} selected{{/if}}>{{name}}</option>{{/each}}{{sc2slot 520 530}}
     </select></label>
     {{sc2slot 530 540}}
   </details>

@@ -7,6 +7,7 @@ import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { combatStanceState } from "../../rules/combat-stance.mjs";
 import { isResourceLock } from "../../services/transactions.mjs";
 import { possessionUnavailable } from "../../rules/gear.mjs";
+import { skillGearDefault } from "../../rules/skill-gear.mjs";
 import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { LOCAL_HERO_OPPOSITION_SKILLS, TERRAIN_TYPES } from "../../rules/terrain.mjs";
 import { TRACKING_SURFACES } from "../../rules/tracking.mjs";
@@ -392,16 +393,35 @@ export function ownedFocusChoice(actor, key) {
 
 /** What the template shows, from the acting character, the check and the roll's values so far. */
 export function skillDialogContext(context) {
-  const { actor, key, choices = "", abilities = "", restraintRollSource = { sources: [] } } = context;
+  const {
+    actor,
+    key,
+    choices = "",
+    abilities = "",
+    restraintRollSource = { sources: [] },
+    checks = [],
+    options = {},
+    gearDefaultFor = null
+  } = context;
   const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
   const taskPressure = key === "resolve" && pressuredTask(actor);
   const { ownedFocuses, otherFocuses, focusTyped, focusListId, focusDefault } = ownedFocusChoice(actor, key);
+  const initialCheck =
+    (Array.isArray(checks) && (checks.find(c => c.id === options?.initialCheck) ?? checks[0])) || null;
+  const initialGear =
+    typeof gearDefaultFor === "function" && initialCheck
+      ? gearDefaultFor(initialCheck.id)
+      : initialCheck
+        ? skillGearDefault(initialCheck, actor?.items, { system: actor?.system })
+        : null;
   return {
     focusTyped,
     ownedFocuses,
     otherFocuses,
     focusListId,
     focusDefault,
+    gearStatusDefault: initialGear?.required ? initialGear.gearStatus : "unknown",
+    gearItemDefault: initialGear?.required ? (initialGear.gearItemId ?? "") : "",
     ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(context)])),
     choices,
     abilities,

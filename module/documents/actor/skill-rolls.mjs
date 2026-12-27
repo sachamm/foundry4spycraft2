@@ -400,7 +400,8 @@ export const ActorSkillRolls = Base =>
           options,
           restraintRollSource,
           memoryKey,
-          checks
+          checks,
+          sceneId
         });
         if (!input) {
           await options.onDrainedRecoveryContextCancelled?.();
