@@ -597,6 +597,90 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
     const label = ruler._getWaypointLabelContext(next5[1], {}).sc2MovementLabel;
     assert.doesNotMatch(label, /cost/);
     assert.match(label, /15 \/ 30 ft\./);
+
+    // 6. Codex P2 fixes:
+    // (a) Synthetic Speed boundary interpolates physicalTotal so a 60-ft. ordinary drag displays 30/30 ft. at boundary.
+    own.flags.spycraft2 = {};
+    const drag60 = pathFor(60);
+    drag60[1].distance = 60;
+    ruler._preparePath(drag60);
+    assert.equal(drag60[1].sc2Boundary, true);
+    assert.equal(drag60[1].sc2Feet, 30);
+    assert.equal(drag60[1].sc2PhysicalFeet, 30);
+    assert.doesNotMatch(ruler._getWaypointLabelContext(drag60[1], {}).sc2MovementLabel, /cost/);
+
+    // (b) Triggered Ready off-turn rejects full-action modes (Run, Withdraw, Total Defense).
+    const prevCombatant = actor.participatingCombat.combatant;
+    actor.participatingCombat.combatant = { id: "other" };
+    own.flags.spycraft2 = { readiedTriggered: { round: 1, turn: 0, used: false } };
+    const readyWithdraw = move("rw", 10);
+    readyWithdraw.passed.waypoints[1].action = WITHDRAW_ACTION;
+    assert.equal(preTokenMovement(token, readyWithdraw), false);
+    actor.participatingCombat.combatant = prevCombatant;
+
+    // (c) Native Run rejects a 90-degree turn without Combat Mobility.
+    own.flags.spycraft2 = {};
+    const bentRun = {
+      id: "bent-run",
+      method: "dragging",
+      origin: { x: 0, y: -500, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 0, y: -500, cost: 0 },
+          { x: 200, y: -500, cost: 10, distance: 10, action: RUN_ACTION },
+          { x: 200, y: -700, cost: 10, distance: 10, action: RUN_ACTION }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, bentRun), false);
+
+    // (d) Native Total Defense activates real actor.system.totalDefense state.
+    own.flags.spycraft2 = {};
+    const tdNative = move("td-native", 20);
+    tdNative.passed.waypoints[1].action = TOTAL_DEFENSE_ACTION;
+    await recordTokenMovement(token, tdNative);
+    assert.equal(actor.system.totalDefense?.dueRound, 2);
+
+    // (e) Held opponent (live grapple state) does not threaten adjacency.
+    foeA.actor.statuses.add("held");
+    token.document.x = 100;
+    token.document.y = 0;
+    assert.equal(inspectRouteAdjacency(token, stepAway).adjacentThreateningOpponent, false);
+    foeA.actor.statuses.delete("held");
+
+    // (f) Withdraw clearance uses physical distance, not multiplying terrain cost.
+    const foeLeft = {
+      id: "fl",
+      visible: true,
+      document: { id: "fl", x: 0, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    const foeRight = {
+      id: "fr",
+      visible: true,
+      document: { id: "fr", x: 200, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    globalThis.canvas.tokens.placeables = [token, foeLeft, foeRight];
+    token.document.x = 100;
+    token.document.y = 100;
+    const withdrawRough = {
+      id: "w-rough",
+      method: "dragging",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 10,
+        waypoints: [
+          { x: 100, y: 100, cost: 0 },
+          { x: 100, y: 200, cost: 10, distance: 5, action: WITHDRAW_ACTION },
+          { x: 100, y: 300, cost: 10, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.equal(inspectRouteAdjacency(token, withdrawRough).withdrawClearsFirstSquare, true);
   } finally {
     globalThis.canvas = prevCanvas;
   }

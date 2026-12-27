@@ -61,8 +61,20 @@ export function isThreateningOpponent(
     for (const cond of NON_THREATENING_CONDITIONS) {
       if (statuses.has?.(cond) || statuses.includes?.(cond)) return false;
     }
+    // Live grapple state (p.326): held/pinned opponents or active grapple participants do not threaten adjacency.
+    if (
+      statuses.has?.("held") ||
+      statuses.includes?.("held") ||
+      statuses.has?.("pinned") ||
+      statuses.includes?.("pinned")
+    )
+      return false;
   }
-  const activeGrapple = other.grappling === true || other.actor?.system?.conditionContext?.grappling === true;
+  const activeGrapple =
+    other.grappling === true ||
+    other.actor?.system?.conditionContext?.grappling === true ||
+    other.actor?.system?.conditionContext?.held === true ||
+    other.actor?.system?.conditionContext?.pinned === true;
   if (activeGrapple) return false;
   return true;
 }
@@ -226,6 +238,11 @@ export function combatMovementPlan(
       statuses
     });
     if (!step.eligible) throw new Refusal(step.reason);
+    // Enforce round-scoped stance movement caps (e.g. Side Stance 20 ft.) before granting a free 5-ft. step.
+    const stanceDistance = stanceDistanceFeet ?? distanceFeet;
+    if (stanceCombat && Number.isFinite(stanceDistance) && stanceDistance > 0) {
+      stanceMovementRoutePlan(system, { distanceFeet: stanceDistance, combat: stanceCombat });
+    }
     const rules = combatMovementRules(system);
     return {
       ...rules,

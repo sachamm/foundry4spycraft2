@@ -11,6 +11,8 @@ import {
 } from "../rules/combat-movement.mjs";
 import { adjacent, tokenBox } from "../rules/map.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
+import { totalDefensePlan, totalDefenseState } from "../rules/total-defense.mjs";
+import { restraintSourceSnapshot } from "../rules/restraints.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -63,6 +65,55 @@ function waypointBox(token, point, grid) {
   const y = Number.isFinite(point?.y) ? point.y : (doc?.y ?? 0);
   const elevation = Number.isFinite(point?.elevation) ? point.elevation : (doc?.elevation ?? 0);
   return tokenBox({ x, y, width: doc?.width ?? 1, height: doc?.height ?? 1, elevation }, grid);
+}
+
+function routeTurnGeometry(originPoint, points, initialHeading = null) {
+  const turns = [];
+  let prev = originPoint;
+  let prevHeading = Number.isFinite(initialHeading) ? initialHeading : null;
+  for (const pt of points) {
+    const dx = (pt?.x ?? prev?.x ?? 0) - (prev?.x ?? 0);
+    const dy = (pt?.y ?? prev?.y ?? 0) - (prev?.y ?? 0);
+    if (Math.hypot(dx, dy) > EPSILON) {
+      const heading = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (prevHeading !== null) {
+        let diff = Math.abs(heading - prevHeading) % 360;
+        if (diff > 180) diff = 360 - diff;
+        if (diff > 1) turns.push(Math.round(diff));
+      }
+      prevHeading = heading;
+    }
+    prev = pt;
+  }
+  return { turns, lastHeading: prevHeading };
+}
+
+function liveGrapplerIds(actor, placeables = []) {
+  const ids = new Set();
+  const addFrom = sourceActor => {
+    try {
+      const snap = sourceActor ? restraintSourceSnapshot(sourceActor) : null;
+      for (const entry of snap?.sources ?? []) {
+        if (entry?.grapplerId) ids.add(entry.grapplerId);
+        if (entry?.actorUuid) {
+          for (const token of placeables) {
+            if (token?.actor?.uuid === entry.actorUuid) ids.add(token.document?.id ?? token.id);
+          }
+        }
+      }
+    } catch {
+      /* actor lacks restraint data */
+    }
+  };
+  addFrom(actor);
+  for (const token of placeables) {
+    const statuses = token?.actor?.statuses;
+    if (statuses?.has?.("held") || statuses?.has?.("pinned")) {
+      ids.add(token.document?.id ?? token.id);
+      addFrom(token.actor);
+    }
+  }
+  return ids;
 }
 
 function boxesOverlap(a, b) {
@@ -185,6 +236,10 @@ export function inspectRouteAdjacency(
   }
   const originBox = waypointBox(token, originPoint, grid);
 
+  const derivedGrapplers = liveGrapplerIds(token.actor, others);
+  if (grapplerIds) {
+    for (const id of grapplerIds) derivedGrapplers.add(id);
+  }
   const threateningAt = box =>
     others.filter(other => {
       const oDoc = other.document ?? other;
@@ -201,7 +256,7 @@ export function inspectRouteAdjacency(
           statuses: other.actor?.statuses,
           actor: other.actor
         },
-        { grapplerIds, bullRushTargetId, grappleTargetId, wallBlocked }
+        { grapplerIds: derivedGrapplers, bullRushTargetId, grappleTargetId, wallBlocked }
       );
     });
 
@@ -215,7 +270,8 @@ export function inspectRouteAdjacency(
     let covered = 0;
     let checkPoint = routePoints[0];
     for (const pt of routePoints) {
-      covered += Math.max(0, pt.cost ?? pt.distance ?? grid.distance);
+      // Accumulate physical squares (not multiplying terrain cost) when testing Withdraw's 5/10-ft. clearance.
+      covered += Math.max(0, pt.distance ?? grid.distance);
       checkPoint = pt;
       if (covered >= clearFeet - EPSILON) break;
     }
@@ -405,13 +461,20 @@ export function preTokenMovement(token, movement) {
         costFeet: feet,
         priorMoveFeet: state.bonusStepUsed ? Math.max(5, state.feet) : state.feet,
         multiplyingTerrain: feet > physicalFeet + EPSILON,
-        statuses: c.actor.statuses
+        statuses: c.actor.statuses,
+        stanceDistanceFeet: movement.passed?.distance ?? physicalFeet,
+        stanceCombat: stanceClock(c)
       });
       movement.showRuler = true;
       return;
     }
 
     const fullModes = ["run", "withdraw", "totalDefense"];
+    if (ready && fullModes.includes(routeAction)) {
+      throw new Refusal(
+        loc`A triggered readied action supplies one half action and cannot be used for Run, Withdraw or Total Defense.`
+      );
+    }
     const points = movement?.passed?.waypoints ?? [];
     const lastExplicitRaw = [...points]
       .reverse()
@@ -482,10 +545,25 @@ export function preTokenMovement(token, movement) {
         ? state.feet + feet
         : feet;
     const planDistance = planAction === "standardMove" ? Math.min(cumulativeModeFeet, state.speed) : cumulativeModeFeet;
+    const runOrigin =
+      movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+        ? movement.origin
+        : (points[0] ?? { x: token.document?.x ?? 0, y: token.document?.y ?? 0 });
+    const runGeometry =
+      planAction === "run"
+        ? routeTurnGeometry(
+            runOrigin,
+            points.slice(movement?.origin ? 0 : 1),
+            continuingFullMode ? state.modeHeading : null
+          )
+        : { turns: [], lastHeading: null };
+    const turnDegrees =
+      planAction === "run" ? [...(continuingFullMode ? (state.modeTurns ?? []) : []), ...runGeometry.turns] : [];
     combatMovementPlan(c.actor.system, {
       action: planAction,
       distanceFeet: planDistance,
       costFeet: feet,
+      turnDegrees,
       statuses: c.actor.statuses,
       adjacentThreateningOpponent: combinedAdjacentThreat,
       passesThreateningAdjacency: combinedPassesThreat,
@@ -630,6 +708,24 @@ export async function recordTokenMovement(token, movement) {
             }
           });
       }
+      const runPoints = movement?.passed?.waypoints ?? [];
+      const runOrigin =
+        movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+          ? movement.origin
+          : (runPoints[0] ?? { x: token.document?.x ?? 0, y: token.document?.y ?? 0 });
+      const runGeometry =
+        planAction === "run"
+          ? routeTurnGeometry(
+              runOrigin,
+              runPoints.slice(movement?.origin ? 0 : 1),
+              continuingFullMode ? state.modeHeading : null
+            )
+          : null;
+      const nextModeTurns =
+        planAction === "run"
+          ? [...(continuingFullMode ? (state.modeTurns ?? []) : []), ...(runGeometry?.turns ?? [])]
+          : [];
+      const nextModeHeading = planAction === "run" ? (runGeometry?.lastHeading ?? state.modeHeading ?? null) : null;
       // One document write keeps the distance receipt, active full-action mode, diagonal reset, and action marks together.
       await c.own.update({
         "flags.spycraft2.movement": {
@@ -643,6 +739,8 @@ export async function recordTokenMovement(token, movement) {
           bonusStepFirstPoint: useFreeStep ? bonusStepFirstPoint : null,
           mode: nextMode,
           modeFeet: nextModeFeet,
+          modeHeading: nextModeHeading,
+          modeTurns: nextModeTurns,
           actionDiagonals: 0,
           ...(ready ? { ready: true } : {}),
           ...(planAction === "totalDefense" || state.totalDefenseBonus
@@ -655,6 +753,23 @@ export async function recordTokenMovement(token, movement) {
         ...(paid ? { "flags.spycraft2.actions": setActionsUsed(actions, actions.used + paid, actionLabel) } : {}),
         ...(ready ? { "flags.spycraft2.readiedTriggered.used": true } : {})
       });
+      // Activate the real `system.totalDefense` state so Defense calculations grant +4 (+ Equilibrium Basics) for 1 full round.
+      if (
+        planAction === "totalDefense" &&
+        c.onTurn &&
+        typeof c.actor.update === "function" &&
+        !totalDefenseState({ ...c.actor.system, totalDefenseCombatContext: stanceClock(c) }).active
+      ) {
+        try {
+          const tdRecord = totalDefensePlan(c.actor.system, stanceClock(c), {
+            actionConfirmed: true,
+            distanceFeet: nextModeFeet
+          });
+          await c.actor.update({ "system.totalDefense": tdRecord });
+        } catch {
+          /* fallback if actor already declared Total Defense or lacks own-count clock */
+        }
+      }
       // Apply linked Run flat-footed only AFTER the movement receipt commits so failed writes never leave orphan statuses.
       const rules = combatMovementRules(c.actor.system);
       if (
@@ -741,7 +856,8 @@ export function movementRulerClass(Base) {
       let physicalTotal = total;
       for (let i = 0; i < path.length; i++) {
         const point = path[i],
-          before = total;
+          before = total,
+          beforePhysical = physicalTotal;
         const counted =
           point.action !== FREE_MOVEMENT && (point.stage !== "passed" || state.receipts[point.movementId] != null);
         const stepCost = counted ? Math.max(0, point.cost ?? 0) : 0;
@@ -785,6 +901,7 @@ export function movementRulerClass(Base) {
             explicit: true,
             intermediate: false,
             sc2Feet: state.speed,
+            sc2PhysicalFeet: beforePhysical + (physicalTotal - beforePhysical) * ratio,
             sc2Boundary: true,
             previous,
             next: point
