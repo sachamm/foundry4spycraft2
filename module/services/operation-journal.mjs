@@ -549,11 +549,12 @@ export class OperationJournal {
   }
 
   /**
-   * Provably deadlock-free reentrant branch lock per owning ancestor context:
-   * - Groups inherited resources by the ancestor context that originally acquired them and acquires
-   *   one reentrant branch lock per owning ancestor in strict depth order (outermost ancestor first).
-   * - Eliminates both multi-resource `[A, B]` vs `[B, A]` deadlocks and cross-branch reciprocal
-   *   waits (`child1(A)->gc1(B)` vs `child2(B)->gc2(A)`), while genuine descendants reenter at any depth.
+   * Provably deadlock-free reentrant branch lock anchored on the tree's single root context:
+   * - Because every inherited-resource acquisition in an operation tree synchronizes on the single
+   *   root context's reentrant holder-stack lock, multi-resource and cross-ancestor lock cycles are
+   *   mathematically impossible.
+   * - Genuine descendants of the active holder reenter without waiting (supporting arbitrary nesting depth),
+   *   while competing sibling branches at any depth serialize cleanly.
    */
   async _withInheritedLocks(childCtx, inheritedEntries, work) {
     if (!inheritedEntries.length) return work();
@@ -563,36 +564,28 @@ export class OperationJournal {
       }
       return false;
     };
-    const uniqueOwners = [...new Set(inheritedEntries.map(e => e.ownerCtx))].sort(
-      (a, b) => a.depth - b.depth || (a.opId < b.opId ? -1 : a.opId > b.opId ? 1 : 0)
-    );
-    const acquired = [];
+    let rootCtx = childCtx;
+    while (rootCtx.parent) rootCtx = rootCtx.parent;
+    const lock = rootCtx.branchLock;
+    const top = lock.holders[lock.holders.length - 1] ?? null;
+    if (!top || isDescendant(childCtx, top)) {
+      lock.holders.push(childCtx);
+    } else {
+      await new Promise(resolve => {
+        lock.waiters.push({ ctx: childCtx, resolve });
+      });
+    }
     try {
-      for (const ownerCtx of uniqueOwners) {
-        const lock = ownerCtx.branchLock;
-        const top = lock.holders[lock.holders.length - 1] ?? null;
-        if (!top || isDescendant(childCtx, top)) {
-          lock.holders.push(childCtx);
-        } else {
-          await new Promise(resolve => {
-            lock.waiters.push({ ctx: childCtx, resolve });
-          });
-        }
-        acquired.push(lock);
-      }
       return await work();
     } finally {
-      for (let i = acquired.length - 1; i >= 0; i--) {
-        const lock = acquired[i];
-        const idx = lock.holders.lastIndexOf(childCtx);
-        if (idx !== -1) lock.holders.splice(idx, 1);
-        const top = lock.holders[lock.holders.length - 1] ?? null;
-        const nextIdx = lock.waiters.findIndex(w => !top || isDescendant(w.ctx, top));
-        if (nextIdx !== -1) {
-          const [next] = lock.waiters.splice(nextIdx, 1);
-          lock.holders.push(next.ctx);
-          next.resolve();
-        }
+      const idx = lock.holders.lastIndexOf(childCtx);
+      if (idx !== -1) lock.holders.splice(idx, 1);
+      const nextTop = lock.holders[lock.holders.length - 1] ?? null;
+      const nextIdx = lock.waiters.findIndex(w => !nextTop || isDescendant(w.ctx, nextTop));
+      if (nextIdx !== -1) {
+        const [next] = lock.waiters.splice(nextIdx, 1);
+        lock.holders.push(next.ctx);
+        next.resolve();
       }
     }
   }
@@ -1793,13 +1786,22 @@ export class OperationJournal {
         for (const entry of activeOrder) {
           if (typeof readCurrentState === "function" && !force && entry.after !== null && entry.after !== undefined) {
             const current = await readCurrentState(clone(entry));
-            // Account for nested child writes already restored earlier in this same cascade:
-            // when a parent's after-image included an awaited child's effects, stepping backward
-            // through restored descendants reconciles `entry.after` with the restored child's `before`.
+            // Account for nested child writes already restored earlier in this same cascade,
+            // restricting substitutions strictly to entries that share a declared resource (or
+            // when neither entry declares resource IDs).
+            const sharesResource = (a, b) => {
+              const aIds = [...(a.actorUuids ?? []), ...(a.messageIds ?? [])];
+              const bIds = [...(b.actorUuids ?? []), ...(b.messageIds ?? [])];
+              if (!aIds.length && !bIds.length) return true;
+              if (!aIds.length || !bIds.length) return false;
+              const bSet = new Set(bIds);
+              return aIds.some(id => bSet.has(id));
+            };
             let expectedAfter = entry.after;
             if (!stableEqual(current, expectedAfter) && undone.length) {
               for (const restored of undone) {
                 if (
+                  sharesResource(entry, restored) &&
                   restored.after !== null &&
                   restored.after !== undefined &&
                   restored.before !== null &&

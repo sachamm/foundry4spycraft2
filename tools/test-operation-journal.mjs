@@ -14,6 +14,78 @@ import {
 } from "../module/services/operation-journal.mjs";
 import { Refusal } from "../module/error-notices.mjs";
 
+function seedStore(entriesList) {
+  const entries = {};
+  const eventIndex = {};
+  for (const raw of entriesList) {
+    const entry = {
+      revision: 2,
+      parentId: null,
+      kind: "resolve",
+      writer: "gm-1",
+      dependencies: [],
+      rollEvidence: null,
+      before: null,
+      after: null,
+      receipts: [],
+      result: null,
+      reason: "",
+      commitOrder: null,
+      createdAt: 100,
+      updatedAt: 100,
+      ...raw
+    };
+    entries[entry.operationId] = entry;
+    if (entry.eventId) eventIndex[entry.eventId] = entry.operationId;
+  }
+  return createMemoryJournalStore({
+    version: 1,
+    seq: entriesList.length,
+    touchSeq: entriesList.length,
+    entries,
+    eventIndex
+  });
+}
+
+function makeSharedPair({
+  clock = () => 10_000,
+  heartbeatA = undefined,
+  heartbeatB = undefined,
+  asyncSet = false
+} = {}) {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const make = () => ({
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        if (asyncSet) await Promise.resolve();
+        shared = structuredClone(value);
+      }
+    }
+  });
+  const wA = make();
+  const wB = make();
+  return {
+    jA: new OperationJournal({
+      store: createWorldJournalStore(wA),
+      world: () => wA,
+      clock,
+      ...(heartbeatA !== undefined ? { heartbeatIntervalMs: heartbeatA } : {}),
+      requireLeadGC: true
+    }),
+    jB: new OperationJournal({
+      store: createWorldJournalStore(wB),
+      world: () => wB,
+      clock,
+      ...(heartbeatB !== undefined ? { heartbeatIntervalMs: heartbeatB } : {}),
+      requireLeadGC: true
+    })
+  };
+}
+
 test("Operation Journal enforces legal state transitions across all 9 states", () => {
   assert.equal(isValidOperationTransition(OPERATION_STATES.PENDING, OPERATION_STATES.CLAIMED), true);
   assert.equal(isValidOperationTransition(OPERATION_STATES.CLAIMED, OPERATION_STATES.APPLYING), true);
@@ -871,32 +943,15 @@ test("concurrent execute() of a dependent is rejected while its parent chain is 
 });
 
 test("reconcileInterrupted steps DECLINED entries with completed receipts through CLAIMED -> APPLYING -> COMPLETE", async () => {
-  const store = createMemoryJournalStore({
-    version: 1,
-    seq: 0,
-    entries: {
-      "op-dec": {
-        operationId: "op-dec",
-        revision: 2,
-        eventId: "evt-dec",
-        parentId: null,
-        kind: "resolve",
-        writer: "gm-1",
-        state: OPERATION_STATES.DECLINED,
-        dependencies: [],
-        rollEvidence: null,
-        before: null,
-        after: null,
-        receipts: [{ stepId: "ammo", status: "complete", summary: "Spent 1 shot", at: 100 }],
-        result: null,
-        reason: "Refused mid-step",
-        commitOrder: null,
-        createdAt: 100,
-        updatedAt: 100
-      }
-    },
-    eventIndex: { "evt-dec": "op-dec" }
-  });
+  const store = seedStore([
+    {
+      operationId: "op-dec",
+      eventId: "evt-dec",
+      state: OPERATION_STATES.DECLINED,
+      receipts: [{ stepId: "ammo", status: "complete", summary: "Spent 1 shot", at: 100 }],
+      reason: "Refused mid-step"
+    }
+  ]);
   const journal = new OperationJournal({ store });
   const outcomes = await journal.reconcileInterrupted({
     verify: () => ({ status: "complete", result: { ok: true } })
@@ -1115,24 +1170,7 @@ test("undoOrderFor traverses declined intermediates to discover and restore live
 });
 
 test("two separate client-local settings facades for the same lead GC do not both execute the same operation", async () => {
-  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
-  const makeClientWorld = () => ({
-    user: { id: "gm-1", isGM: true, active: true },
-    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
-    settings: {
-      settings: new Map([["spycraft2.operationJournal", {}]]),
-      get: () => structuredClone(shared),
-      set: async (_ns, _key, value) => {
-        await Promise.resolve();
-        shared = structuredClone(value);
-      }
-    }
-  });
-
-  const tabA = makeClientWorld();
-  const tabB = makeClientWorld();
-  const jA = new OperationJournal({ store: createWorldJournalStore(tabA), world: () => tabA, requireLeadGC: true });
-  const jB = new OperationJournal({ store: createWorldJournalStore(tabB), world: () => tabB, requireLeadGC: true });
+  const { jA, jB } = makeSharedPair({ asyncSet: true });
 
   let runs = 0;
   const [rA, rB] = await Promise.all([
@@ -1395,33 +1433,7 @@ test("delayed tab B settings.set() cannot overwrite tab A under exclusive writer
 });
 
 test("concurrent reconcileInterrupted on another client skips active leased APPLYING operation", async () => {
-  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
-  const makeFacade = () => ({
-    user: { id: "gm-1", isGM: true, active: true },
-    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
-    settings: {
-      settings: new Map([["spycraft2.operationJournal", {}]]),
-      get: () => structuredClone(shared),
-      set: async (_ns, _key, value) => {
-        shared = structuredClone(value);
-      }
-    }
-  });
-  let clock = 10_000;
-  const wA = makeFacade();
-  const wB = makeFacade();
-  const jA = new OperationJournal({
-    store: createWorldJournalStore(wA),
-    world: () => wA,
-    clock: () => clock,
-    requireLeadGC: true
-  });
-  const jB = new OperationJournal({
-    store: createWorldJournalStore(wB),
-    world: () => wB,
-    clock: () => clock,
-    requireLeadGC: true
-  });
+  const { jA, jB } = makeSharedPair();
 
   let entered;
   const inWork = new Promise(resolve => {
@@ -1546,33 +1558,9 @@ test("retrying a declined operation persists newly declared parentId for Undo di
 });
 
 test("reconcileInterrupted deduplicates repeated unfinishedSteps before calling retryStep", async () => {
-  const store = createMemoryJournalStore({
-    version: 1,
-    seq: 1,
-    touchSeq: 1,
-    entries: {
-      "op-dup-steps": {
-        operationId: "op-dup-steps",
-        revision: 2,
-        eventId: "evt-dup-steps",
-        parentId: null,
-        kind: "resolve",
-        writer: "gm-1",
-        state: OPERATION_STATES.INTERRUPTED,
-        dependencies: [],
-        rollEvidence: null,
-        before: null,
-        after: null,
-        receipts: [],
-        result: null,
-        reason: "disconnect",
-        commitOrder: null,
-        createdAt: 100,
-        updatedAt: 100
-      }
-    },
-    eventIndex: { "evt-dup-steps": "op-dup-steps" }
-  });
+  const store = seedStore([
+    { operationId: "op-dup-steps", eventId: "evt-dup-steps", state: OPERATION_STATES.INTERRUPTED, reason: "disconnect" }
+  ]);
   const journal = new OperationJournal({ store });
   const calls = [];
   const outcomes = await journal.reconcileInterrupted({
@@ -1591,34 +1579,8 @@ test("reconcileInterrupted deduplicates repeated unfinishedSteps before calling 
 });
 
 test("long-running active work (>15s) renews its lease via heartbeat and is not stolen by reconcileInterrupted", async () => {
-  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
-  const makeFacade = () => ({
-    user: { id: "gm-1", isGM: true, active: true },
-    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
-    settings: {
-      settings: new Map([["spycraft2.operationJournal", {}]]),
-      get: () => structuredClone(shared),
-      set: async (_ns, _key, value) => {
-        shared = structuredClone(value);
-      }
-    }
-  });
   let now = 10_000;
-  const wA = makeFacade();
-  const wB = makeFacade();
-  const jA = new OperationJournal({
-    store: createWorldJournalStore(wA),
-    world: () => wA,
-    clock: () => now,
-    heartbeatIntervalMs: 15,
-    requireLeadGC: true
-  });
-  const jB = new OperationJournal({
-    store: createWorldJournalStore(wB),
-    world: () => wB,
-    clock: () => now,
-    requireLeadGC: true
-  });
+  const { jA, jB } = makeSharedPair({ clock: () => now, heartbeatA: 15 });
 
   let entered;
   const inWork = new Promise(resolve => {
@@ -1661,34 +1623,8 @@ test("long-running active work (>15s) renews its lease via heartbeat and is not 
 });
 
 test("expired foreign lease blocks automatic retryStep and fences resumed stale work before applying effects", async () => {
-  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
-  const makeFacade = () => ({
-    user: { id: "gm-1", isGM: true, active: true },
-    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
-    settings: {
-      settings: new Map([["spycraft2.operationJournal", {}]]),
-      get: () => structuredClone(shared),
-      set: async (_ns, _key, value) => {
-        shared = structuredClone(value);
-      }
-    }
-  });
   let now = 10_000;
-  const wA = makeFacade();
-  const wB = makeFacade();
-  const jA = new OperationJournal({
-    store: createWorldJournalStore(wA),
-    world: () => wA,
-    clock: () => now,
-    heartbeatIntervalMs: 0,
-    requireLeadGC: true
-  });
-  const jB = new OperationJournal({
-    store: createWorldJournalStore(wB),
-    world: () => wB,
-    clock: () => now,
-    requireLeadGC: true
-  });
+  const { jA, jB } = makeSharedPair({ clock: () => now, heartbeatA: 0 });
 
   let hp = 20;
   let entered;
@@ -2024,6 +1960,63 @@ test("multi-resource [A,B] vs [B,A] and reciprocal child1(A)->gc1(B) vs child2(B
   assert.equal(res.status, OPERATION_STATES.COMPLETE);
   assert.equal(hpA, 10);
   assert.equal(hpB, 10);
+
+  // Test 3: cross-ancestor ownership — root owns A, mid owns B, grandchildren cross-request B->A and A->B.
+  const cross = await journal.execute({
+    operationId: "xa-root",
+    eventId: "evt-xa-root",
+    actors: [actorA],
+    work: async ({ executeChild }) =>
+      executeChild({
+        operationId: "xa-mid",
+        eventId: "evt-xa-mid",
+        actors: [actorB],
+        work: async ({ executeChild: runGC }) => {
+          await Promise.all([
+            runGC({
+              operationId: "xa-gc1",
+              eventId: "evt-xa-gc1",
+              actors: [actorB],
+              work: async ({ executeChild: runGGC }) => {
+                hpB -= 2;
+                await runGGC({
+                  operationId: "xa-ggc1",
+                  eventId: "evt-xa-ggc1",
+                  actors: [actorA],
+                  work: async () => {
+                    hpA -= 2;
+                    return { ok: true };
+                  }
+                });
+                return { ok: true };
+              }
+            }),
+            runGC({
+              operationId: "xa-gc2",
+              eventId: "evt-xa-gc2",
+              actors: [actorA],
+              work: async ({ executeChild: runGGC }) => {
+                hpA -= 2;
+                await runGGC({
+                  operationId: "xa-ggc2",
+                  eventId: "evt-xa-ggc2",
+                  actors: [actorB],
+                  work: async () => {
+                    hpB -= 2;
+                    return { ok: true };
+                  }
+                });
+                return { ok: true };
+              }
+            })
+          ]);
+          return { hpA, hpB };
+        }
+      })
+  });
+  assert.equal(cross.status, OPERATION_STATES.COMPLETE);
+  assert.equal(hpA, 6);
+  assert.equal(hpB, 6);
 });
 
 test("cascade Undo accounts for nested child writes in ancestor after-image while catching external edits", async () => {
@@ -2062,6 +2055,46 @@ test("cascade Undo accounts for nested child writes in ancestor after-image whil
   });
   assert.equal(undone.status, "undone");
   assert.equal(hp, 20);
+
+  // Distinct actors with identical after-images: external edit on actorA must NOT be masked by actorB's restore.
+  const actorA = { id: "u-a", uuid: "Actor.uA", name: "A" };
+  const actorB = { id: "u-b", uuid: "Actor.uB", name: "B" };
+  const state = { A: 20, B: 14 };
+  await journal.execute({
+    operationId: "dist-parent",
+    eventId: "evt-dist-p",
+    actors: [actorA],
+    captureBefore: () => ({ hp: state.A }),
+    captureAfter: () => ({ hp: state.A }),
+    work: async ({ executeChild }) => {
+      state.A = 8;
+      await executeChild({
+        operationId: "dist-child",
+        eventId: "evt-dist-c",
+        actors: [actorB],
+        captureBefore: () => ({ hp: state.B }),
+        captureAfter: () => ({ hp: state.B }),
+        work: async () => {
+          state.B = 8;
+          return { hp: state.B };
+        }
+      });
+      return { hp: state.A };
+    }
+  });
+  state.A = 14; // Unrelated external edit on actorA that happens to match actorB's before-image.
+  const blocked = await journal.undo("dist-parent", {
+    cascade: true,
+    readCurrentState: entry => ({ hp: entry.operationId === "dist-child" ? state.B : state.A }),
+    applyRestore: async (entry, before) => {
+      if (entry.operationId === "dist-child") state.B = before.hp;
+      else state.A = before.hp;
+    }
+  });
+  assert.equal(blocked.status, "conflict");
+  assert.equal(state.B, 14);
+  assert.equal(state.A, 14, "external edit on actorA must not be overwritten");
+  assert.equal((await journal.get("dist-parent")).state, OPERATION_STATES.NEEDS_REVIEW);
 });
 
 test("reconcileInterrupted acquires actor lock before retryStep so recovery serializes with live operations", async () => {
