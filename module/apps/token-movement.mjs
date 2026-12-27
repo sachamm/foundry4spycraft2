@@ -129,12 +129,22 @@ export function inspectRouteAdjacency(
   if (!others.length) return empty;
 
   const waypoints = movement?.passed?.waypoints ?? [];
-  const originPoint = waypoints[0] ?? {
-    x: moverDoc.x ?? 0,
-    y: moverDoc.y ?? 0,
-    elevation: moverDoc.elevation ?? 0
-  };
-  const routePoints = waypoints.length > 1 ? waypoints.slice(1) : [];
+  const hasExplicitOrigin =
+    movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y);
+  const originPoint = hasExplicitOrigin
+    ? movement.origin
+    : (waypoints[0] ?? {
+        x: moverDoc.x ?? 0,
+        y: moverDoc.y ?? 0,
+        elevation: moverDoc.elevation ?? 0
+      });
+  const routePoints = hasExplicitOrigin
+    ? waypoints.filter(
+        (pt, idx) => !(idx === 0 && pt?.x === originPoint.x && pt?.y === originPoint.y && (pt?.cost ?? 0) === 0)
+      )
+    : waypoints.length > 1
+      ? waypoints.slice(1)
+      : [];
   const originBox = waypointBox(token, originPoint, grid);
 
   const threateningAt = box =>
@@ -247,24 +257,35 @@ export function tokenMovementState(token) {
       receipts: {},
       bonusStepUsed: false,
       bonusStepActionsSnapshot: 0,
+      mode: null,
+      modeFeet: 0,
       actionDiagonals: 0,
       speed: combatMovementRules(token?.actor?.system ?? {}).speed
     };
   const saved = c.own.flags?.spycraft2?.movement;
   return {
     ...(saved?.key === c.key
-      ? saved
-      : { key: c.key, feet: 0, receipts: {}, bonusStepUsed: false, bonusStepActionsSnapshot: 0, actionDiagonals: 0 }),
+      ? { mode: null, modeFeet: 0, ...saved }
+      : {
+          key: c.key,
+          feet: 0,
+          receipts: {},
+          bonusStepUsed: false,
+          bonusStepActionsSnapshot: 0,
+          mode: null,
+          modeFeet: 0,
+          actionDiagonals: 0
+        }),
     speed: combatMovementRules(c.actor.system).speed
   };
 }
 
-/** Whether a planned or dragged 5-ft. movement automatically qualifies as a free bonus 5-ft. step. */
+/** Whether a planned or dragged 5-ft. movement qualifies as a free bonus 5-ft. step (once per round, no other move). */
 function qualifiesAsFreeBonusStep(c, state, { routeAction, costFeet, physicalFeet }) {
   if (!c?.onTurn) return false;
   if (routeAction === "run" || routeAction === "withdraw" || routeAction === "totalDefense") return false;
-  if (routeAction === "bonusStep" || routeAction === "proneCrawl") return true;
-  if (state.feet > EPSILON || state.bonusStepUsed) return false;
+  // Once any movement has been taken this turn (free or paid), no second free bonus step is permitted (pp.323, 325).
+  if (state.feet > EPSILON || state.bonusStepUsed || state.mode) return false;
   const check = bonusStepPlan(c.actor.system, {
     distanceFeet: physicalFeet,
     costFeet,
@@ -323,17 +344,21 @@ export function preTokenMovement(token, movement) {
     if (mapCheck.occupiedError) throw new Refusal(mapCheck.occupiedError);
 
     const actions = actionBudget(c.own.flags?.spycraft2?.actions, { round: c.combat.round });
+    const explicitBonusStep = routeAction === "bonusStep" || routeAction === "proneCrawl";
     const useFreeStep = qualifiesAsFreeBonusStep(c, state, {
       routeAction,
       costFeet: feet,
       physicalFeet
     });
 
-    if (useFreeStep) {
+    // If the user explicitly selected Bonus 5-ft. step / Prone crawl, enforce its eligibility rather than silently
+    // falling through to a paid Standard Move when already used or ineligible.
+    if (useFreeStep || explicitBonusStep) {
       combatMovementPlan(c.actor.system, {
         action: routeAction === "proneCrawl" || c.actor.statuses?.has?.("prone") ? "proneCrawl" : "bonusStep",
         distanceFeet: physicalFeet,
         costFeet: feet,
+        priorMoveFeet: state.bonusStepUsed ? Math.max(5, state.feet) : state.feet,
         multiplyingTerrain: feet > physicalFeet + EPSILON,
         statuses: c.actor.statuses
       });
@@ -341,14 +366,15 @@ export function preTokenMovement(token, movement) {
       return;
     }
 
+    const fullModes = ["run", "withdraw", "totalDefense"];
+    const planAction = fullModes.includes(routeAction) ? routeAction : "standardMove";
+    const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
+
     // Converting an earlier free 5-ft. bonus step into a paid move requires no intervening non-movement action.
     let priorPaidFeet = state.feet;
     if (state.bonusStepUsed) {
       const intervening = actions.used > (state.bonusStepActionsSnapshot ?? 0);
-      const neededAfterConvert =
-        routeAction === "run" || routeAction === "withdraw" || routeAction === "totalDefense"
-          ? 2
-          : moves((state.feet + feet) / state.speed);
+      const neededAfterConvert = fullModes.includes(planAction) ? 2 : moves((state.feet + feet) / state.speed);
       const convert = canConvertBonusStepToPaidMove({
         bonusStepUsed: true,
         interveningAction: intervening,
@@ -360,13 +386,12 @@ export function preTokenMovement(token, movement) {
       priorPaidFeet = 0;
     }
 
-    const planAction = ["run", "withdraw", "totalDefense"].includes(routeAction) ? routeAction : "standardMove";
-    const planDistance =
-      planAction === "standardMove"
-        ? Math.min(state.bonusStepUsed ? state.feet + feet : feet, state.speed)
-        : state.bonusStepUsed
-          ? state.feet + feet
-          : feet;
+    const cumulativeModeFeet = continuingFullMode
+      ? (state.modeFeet ?? 0) + feet
+      : state.bonusStepUsed
+        ? state.feet + feet
+        : feet;
+    const planDistance = planAction === "standardMove" ? Math.min(cumulativeModeFeet, state.speed) : cumulativeModeFeet;
     combatMovementPlan(c.actor.system, {
       action: planAction,
       distanceFeet: planDistance,
@@ -381,10 +406,11 @@ export function preTokenMovement(token, movement) {
     });
     if (ready && state.feet + feet > state.speed + EPSILON)
       throw new Refusal(loc`This movement exceeds the triggered readied action’s remaining Speed allowance.`);
-    const needed =
-      planAction === "run" || planAction === "withdraw" || planAction === "totalDefense"
-        ? 2
-        : moves((state.feet + feet) / state.speed) - moves(priorPaidFeet / state.speed);
+    const needed = fullModes.includes(planAction)
+      ? continuingFullMode
+        ? 0
+        : 2
+      : moves((state.feet + feet) / state.speed) - moves(priorPaidFeet / state.speed);
     if (c.onTurn && needed > halfActionsLeft(c.own))
       throw new Refusal(
         loc`This route needs ${needed} ${countNoun(needed, loc`more half action`, loc`more half actions`)}, but ${halfActionsLeft(c.own)} remain. Shorten the route or ask the GC to review the turn.`
@@ -440,21 +466,29 @@ export async function recordTokenMovement(token, movement) {
         costFeet: added,
         physicalFeet
       });
+      const fullModes = ["run", "withdraw", "totalDefense"];
       const planAction = useFreeStep
         ? routeAction === "proneCrawl" || c.actor.statuses?.has?.("prone")
           ? "proneCrawl"
           : "bonusStep"
-        : ["run", "withdraw", "totalDefense"].includes(routeAction)
+        : fullModes.includes(routeAction)
           ? routeAction
           : "standardMove";
+      const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
       const priorPaidFeet = state.bonusStepUsed ? 0 : state.feet;
       const needed =
         ready || useFreeStep
           ? 0
-          : planAction === "run" || planAction === "withdraw" || planAction === "totalDefense"
-            ? 2
+          : fullModes.includes(planAction)
+            ? continuingFullMode
+              ? 0
+              : 2
             : moves(total / state.speed) - moves(priorPaidFeet / state.speed);
       const paid = Math.min(needed, Math.max(0, halfActionsLeft(c.own)));
+      const nextMode = fullModes.includes(planAction) ? planAction : state.mode;
+      const nextModeFeet = fullModes.includes(planAction)
+        ? (continuingFullMode ? (state.modeFeet ?? 0) : state.bonusStepUsed ? state.feet : 0) + added
+        : (state.modeFeet ?? 0);
       const actionLabel =
         planAction === "run"
           ? loc`Run`
@@ -478,16 +512,7 @@ export async function recordTokenMovement(token, movement) {
             }
           });
       }
-      // Apply linked movement-mode effects (Run flat-footed, Total Defense +4 dodge) atomically alongside action cost.
-      const rules = combatMovementRules(c.actor.system);
-      if (planAction === "run" && rules.runFlatFooted && !c.actor.statuses?.has?.("flat-footed")) {
-        try {
-          await setConditionStatus(c.actor, "flat-footed", true, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
-        } catch {
-          /* unit stub without status toggle */
-        }
-      }
-      // One document write keeps the distance receipt, diagonal reset per move action, and action marks together.
+      // One document write keeps the distance receipt, active full-action mode, diagonal reset, and action marks together.
       await c.own.update({
         "flags.spycraft2.movement": {
           key,
@@ -495,13 +520,30 @@ export async function recordTokenMovement(token, movement) {
           receipts: { ...state.receipts, [movement.id]: feet },
           bonusStepUsed: useFreeStep,
           bonusStepActionsSnapshot: useFreeStep ? actions.used : 0,
+          mode: nextMode,
+          modeFeet: nextModeFeet,
           actionDiagonals: 0,
           ...(ready ? { ready: true } : {}),
-          ...(planAction === "totalDefense" ? { totalDefenseRound: c.combat.round, totalDefenseBonus: 4 } : {})
+          ...(planAction === "totalDefense" || state.totalDefenseBonus
+            ? {
+                totalDefenseRound: state.totalDefenseRound ?? c.combat.round,
+                totalDefenseBonus: state.totalDefenseBonus ?? 4
+              }
+            : {})
         },
         ...(paid ? { "flags.spycraft2.actions": setActionsUsed(actions, actions.used + paid, actionLabel) } : {}),
         ...(ready ? { "flags.spycraft2.readiedTriggered.used": true } : {})
       });
+      // Apply linked Run flat-footed only AFTER the movement receipt commits so failed writes never leave orphan statuses.
+      const rules = combatMovementRules(c.actor.system);
+      if (
+        planAction === "run" &&
+        rules.runFlatFooted &&
+        !c.actor.statuses?.has?.("flat-footed") &&
+        typeof c.actor.createEmbeddedDocuments === "function"
+      ) {
+        await setConditionStatus(c.actor, "flat-footed", true, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+      }
       if (paid < needed)
         globalThis.ui?.notifications?.warn(
           loc`Movement used more actions than remained. The turn is used up; the GC decides whether the move stands.`
@@ -567,6 +609,10 @@ export function movementRulerClass(Base) {
         0,
         state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
       );
+      const totalPlannedCost = path.reduce((sum, pt) => {
+        const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
+        return sum + (counted ? Math.max(0, pt.cost ?? 0) : 0);
+      }, 0);
       let physicalTotal = 0;
       for (let i = 0; i < path.length; i++) {
         const point = path[i],
@@ -584,18 +630,22 @@ export function movementRulerClass(Base) {
         point.sc2BonusStep =
           !point.sc2Free &&
           total > 0 &&
+          totalPlannedCost <= 5 + EPSILON &&
           total <= 5 + EPSILON &&
           physicalTotal <= 5 + EPSILON &&
           total <= physicalTotal + EPSILON &&
-          (point.action === BONUS_STEP_ACTION ||
-            point.action === PRONE_CRAWL_ACTION ||
-            (c
-              ? qualifiesAsFreeBonusStep(c, state, {
-                  routeAction: "standardMove",
-                  costFeet: total,
-                  physicalFeet: physicalTotal
-                })
-              : false));
+          (c
+            ? qualifiesAsFreeBonusStep(c, state, {
+                routeAction:
+                  point.action === BONUS_STEP_ACTION
+                    ? "bonusStep"
+                    : point.action === PRONE_CRAWL_ACTION
+                      ? "proneCrawl"
+                      : "standardMove",
+                costFeet: total,
+                physicalFeet: physicalTotal
+              })
+            : false);
         if (before < state.speed - EPSILON && total > state.speed + EPSILON && point.previous && point.ray) {
           const previous = point.previous,
             ratio = (state.speed - before) / (total - before);

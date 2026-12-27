@@ -415,3 +415,47 @@ test("W1.7 registers all native v14 movement modes, Run/Total Defense effects, a
   ruler._preparePath(roughPath);
   assert.match(ruler._getWaypointLabelContext(roughPath[1], {}).sc2MovementLabel, /10 ft\. \(20 ft\. cost\)/);
 });
+
+test("W1.7 pre-review fixes: repeated explicit Bonus Step is refused and multi-segment Run charges once up to runFeet", async t => {
+  const { token, own, actor } = setup(t, { gm: false });
+  actor.system.canRun = true;
+
+  // Explicit Bonus 5-ft. step succeeds once, then a second explicit Bonus 5-ft. step is refused (no infinite free movement).
+  const firstBonus = move("b1", 5);
+  firstBonus.passed.waypoints[1].action = BONUS_STEP_ACTION;
+  assert.notEqual(preTokenMovement(token, firstBonus), false);
+  await recordTokenMovement(token, firstBonus);
+  assert.equal(own.flags.spycraft2.actions, undefined);
+
+  const secondBonus = move("b2", 5);
+  secondBonus.passed.waypoints[1].action = BONUS_STEP_ACTION;
+  assert.equal(preTokenMovement(token, secondBonus), false);
+
+  // Explicit Bonus 5-ft. step after a paid Standard Move is also refused.
+  own.flags.spycraft2 = {};
+  await recordTokenMovement(token, move("std1", 15));
+  assert.equal(own.flags.spycraft2.actions.used, 1);
+  assert.equal(preTokenMovement(token, secondBonus), false);
+
+  // Multi-segment Run (keyboard / segmented drag) charges 2 half actions ONCE and enforces cumulative runFeet (120 ft.).
+  own.flags.spycraft2 = {};
+  const runSeg1 = move("run1", 30, { method: "keyboard" });
+  runSeg1.passed.waypoints[1].action = RUN_ACTION;
+  assert.notEqual(preTokenMovement(token, runSeg1), false);
+  await recordTokenMovement(token, runSeg1);
+  assert.equal(own.flags.spycraft2.actions.used, 2);
+  assert.equal(tokenMovementState(token).mode, "run");
+  assert.equal(tokenMovementState(token).modeFeet, 30);
+
+  const runSeg2 = move("run2", 30, { method: "keyboard" });
+  runSeg2.passed.waypoints[1].action = RUN_ACTION;
+  assert.notEqual(preTokenMovement(token, runSeg2), false);
+  await recordTokenMovement(token, runSeg2);
+  assert.equal(own.flags.spycraft2.actions.used, 2);
+  assert.equal(tokenMovementState(token).modeFeet, 60);
+
+  // Exceeding cumulative runFeet (60 + 70 = 130 > 120) is refused.
+  const runTooFar = move("run3", 70, { method: "keyboard" });
+  runTooFar.passed.waypoints[1].action = RUN_ACTION;
+  assert.equal(preTokenMovement(token, runTooFar), false);
+});

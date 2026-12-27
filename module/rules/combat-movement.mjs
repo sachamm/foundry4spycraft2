@@ -200,6 +200,7 @@ export function combatMovementPlan(
     action = "standardMove",
     distanceFeet,
     costFeet = distanceFeet,
+    priorMoveFeet = 0,
     multiplyingTerrain = false,
     statuses = null,
     turnDegrees = [],
@@ -220,6 +221,7 @@ export function combatMovementPlan(
     const step = bonusStepPlan(system, {
       distanceFeet,
       costFeet,
+      priorMoveFeet,
       multiplyingTerrain,
       statuses
     });
