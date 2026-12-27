@@ -54,14 +54,14 @@ export async function rollDisarm(actor, options = {}) {
             actor,
             action: "disarm",
             role: "attacker",
-            selectName: "disarmOpponentUuid",
+            selectName: "targetActorUuid",
             label: loc`Opponent`,
             nameField: "opponentLabel",
             nameLabel: loc`Someone not on the map`,
             eligibilityOptions: eligibilityForWeapon(initialWeapon)
           })
         ),
-        raw(standardAttackContextContent(actor, { includeCheapShot: false })),
+        raw(standardAttackContextContent(actor, { includeCheapShot: false, includeCharacterTarget: false })),
         {
           select: "opponentWeaponSize",
           label: loc`Opponent weapon Size`,
@@ -82,8 +82,9 @@ export async function rollDisarm(actor, options = {}) {
       ]
     });
     if (!input) return null;
-    if (input.disarmOpponentUuid && !String(input.opponentLabel ?? "").trim()) {
-      const picked = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === input.disarmOpponentUuid);
+    const chosenTargetUuid = input.targetActorUuid ?? input.disarmOpponentUuid ?? "";
+    if (chosenTargetUuid && !String(input.opponentLabel ?? "").trim()) {
+      const picked = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === chosenTargetUuid);
       if (picked) input = { ...input, opponentLabel: picked.name };
     }
   }

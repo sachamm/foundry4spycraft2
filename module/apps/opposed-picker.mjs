@@ -715,6 +715,13 @@ const DEFAULT_FIELD_MAP = {
   tireOpponentUuid: {
     nameField: "tireOpponentName"
   },
+  targetActorUuid: {
+    nameField: "opponentLabel",
+    distanceField: "distanceFeet",
+    armedField: "opponentArmedConfirmed",
+    losField: "lineOfSightConfirmed",
+    rangeField: "rangeConfirmed"
+  },
   disarmOpponentUuid: {
     nameField: "opponentLabel",
     distanceField: "distanceFeet",
@@ -830,8 +837,8 @@ export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, 
   const nextValue = stillAllowed && !leftSight ? prevValue : "";
   select.value = nextValue;
   const fields = DEFAULT_FIELD_MAP[select.name] ?? {};
-  // Only prefill when the selected character actually changed; never clobber manual edits on refresh/submit.
-  if (nextValue !== prevValue) applyOpposedOptionPrefill(wrapper, select, fields);
+  // Refresh map-controlled measurements (e.g., if the selected token moved) while preserving any user-edited fields.
+  applyOpposedOptionPrefill(wrapper, select, fields, { force: true });
 
   const statusEl = wrapper.querySelector(".sc2-target-status");
   const stale = leftSight || (choices.staleTarget && !nextValue);

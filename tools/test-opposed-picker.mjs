@@ -890,14 +890,22 @@ test("W2.3(b): map prefill populates editable size difference, distance, adjacen
   assert.equal(adjInput.checked, true);
   assert.equal(distInput.value, "5");
 
-  // Manual edits remain editable and are not clobbered by refresh or pre-submit revalidation.
+  // Manual edits remain editable and are not clobbered by refresh or pre-submit revalidation, while untouched
+  // measurements (such as distance when the selected token moves) update live on refresh.
+  wrapper.dataset.sc2OpposedPicker = "bull-rush";
+  wrapper.dataset.sc2OpposedRole = "attacker";
+  select.name = "bullRushAttackOpponentUuid";
+  distInput.name = "bullRushAttackDistanceFeet";
+  sizeInput.name = "bullRushAttackSizeDifference";
   sizeInput.value = "0";
   sizeInput.dispatchEvent({ type: "input", isTrusted: true });
   adjInput.checked = false;
   adjInput.dispatchEvent({ type: "change", isTrusted: true });
+  largeAdj.document.x = 400; // moves from 5 ft. to 20 ft.
   refreshOpposedPicker(wrapper, hero.actor);
   assert.equal(sizeInput.value, "0", "manual size edit of 0 is preserved on refresh");
   assert.equal(adjInput.checked, false, "manual unchecked adjacent box is preserved on refresh");
+  assert.equal(distInput.value, "20", "untouched distance refreshes when the selected token moves");
 
   // Wire picker also handles suggestion confirmation button.
   const suggestBtn = doc.createElement("button");
