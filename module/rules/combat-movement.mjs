@@ -193,13 +193,13 @@ export function standUpPlan(actor) {
       reason: loc`Already standing.`
     };
   }
-  const activeFeats = new Set(actor?.system?.activeFeatNames ?? []);
-  const hasRollingBasics =
-    activeFeats.has("Rolling Basics") ||
-    [...(actor?.items ?? [])].some(
-      item =>
-        item?.type === "feat" && (item.flags?.spycraft2?.ruleName ?? item.ruleName ?? item.name) === "Rolling Basics"
-    );
+  const hasDerivedActiveFeats = Array.isArray(actor?.system?.activeFeatNames);
+  const hasRollingBasics = hasDerivedActiveFeats
+    ? actor.system.activeFeatNames.includes("Rolling Basics")
+    : [...(actor?.items ?? [])].some(
+        item =>
+          item?.type === "feat" && (item.flags?.spycraft2?.ruleName ?? item.ruleName ?? item.name) === "Rolling Basics"
+      );
   return {
     canStandUp: true,
     fromPostures,

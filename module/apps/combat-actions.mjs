@@ -28,6 +28,7 @@ import {
   strafeHits
 } from "../rules/combat-actions.mjs";
 import { parseAmmunitionCode } from "../rules/ammunition.mjs";
+import { markActionSpent } from "./gc/combat.mjs";
 import { standUpPlan } from "../rules/combat-movement.mjs";
 import { grappleTrickLines } from "../rules/grapple-tricks.mjs";
 import { attackCharacterTargetChoices, observedAttackTargetChoices } from "./character-target.mjs";
@@ -1320,34 +1321,42 @@ export async function standUp(actor) {
   const labels = POSTURE_LABELS();
   const name = esc(characterName(actor));
   const combat = actor?.participatingCombat;
+  const actingCombatant = combat?.started && combat.combatant?.actor?.uuid === actor.uuid ? combat.combatant : null;
   let cancelled = false;
-  await withUndo([actor], loc`Stand up: ${characterName(actor)}`, async () => {
-    for (const condition of plan.fromPostures) {
-      if (typeof actor.setReviewedCondition === "function" && actor.type === "agent") {
-        const res = await actor.setReviewedCondition(condition, { confirmed: true, active: false });
-        if (res === null) {
-          cancelled = true;
-          return;
+  await withUndo(
+    [actor, ...(actingCombatant ? [actingCombatant] : [])],
+    loc`Stand up: ${characterName(actor)}`,
+    async () => {
+      for (const condition of plan.fromPostures) {
+        if (typeof actor.setReviewedCondition === "function" && actor.type === "agent") {
+          const res = await actor.setReviewedCondition(condition, { confirmed: true, active: false });
+          if (res === null) {
+            cancelled = true;
+            return;
+          }
+        } else {
+          await setConditionStatus(actor, condition, false, { label: labels[condition] ?? condition });
         }
-      } else {
-        await setConditionStatus(actor, condition, false, { label: labels[condition] ?? condition });
+      }
+      if (plan.appliesFlatFooted) {
+        await setConditionStatus(actor, "flat-footed", true, {
+          label: loc`Flat-footed`,
+          aliases: ["flatFooted"]
+        });
+        await actor.update?.({
+          "flags.spycraft2.flatFootedSource": {
+            source: "standUp",
+            combatId: combat?.id ?? null,
+            round: combat?.round ?? null,
+            turn: combat?.turn ?? null
+          }
+        });
+      }
+      if (plan.actionCost === "half") {
+        await markActionSpent(actor, "half", { label: loc`Stand up` });
       }
     }
-    if (plan.appliesFlatFooted) {
-      await setConditionStatus(actor, "flat-footed", true, {
-        label: loc`Flat-footed`,
-        aliases: ["flatFooted"]
-      });
-      await actor.update?.({
-        "flags.spycraft2.flatFootedSource": {
-          source: "standUp",
-          combatId: combat?.id ?? null,
-          round: combat?.round ?? null,
-          turn: combat?.turn ?? null
-        }
-      });
-    }
-  });
+  );
   if (cancelled) return null;
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
@@ -1359,7 +1368,8 @@ export async function standUp(actor) {
     }</p>`
   });
   return {
-    posture: plan.actionCost === "half" ? "half" : null,
+    posture: null,
+    actionSpent: plan.actionCost === "half" ? "half" : null,
     preserveFlatFooted: plan.appliesFlatFooted,
     plan
   };

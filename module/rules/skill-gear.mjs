@@ -76,11 +76,11 @@ export function skillGearDefault(
   const bestForTag = tag =>
     usable
       .map(item => ({ item, match: kitMatchesTag(item, tag) }))
-      .filter(
-        entry =>
-          entry.match &&
-          (!toolShedKitState(system, entry.item).applicable || toolShedKitState(system, entry.item).valid)
-      )
+      .filter(entry => {
+        if (!entry.match) return false;
+        const ts = toolShedKitState(system, entry.item);
+        return !ts.applicable || (ts.valid && !ts.expired && !ts.reason);
+      })
       .sort((a, b) => {
         const portableA = a.item.system?.kitNonPortable ? 0 : 1;
         const portableB = b.item.system?.kitNonPortable ? 0 : 1;

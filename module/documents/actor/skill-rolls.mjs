@@ -25,6 +25,7 @@ import { oneWarningUse } from "../../rules/limited-tricks.mjs";
 import { resolveKnowledgeCheck } from "../../rules/knowledge.mjs";
 import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { skillGearDefault } from "../../rules/skill-gear.mjs";
+import { stoneColdSkillPlan } from "../../rules/stone-cold.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
 import { loc } from "../../i18n.mjs";
 import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-breakdown.mjs";
@@ -320,7 +321,11 @@ export const ActorSkillRolls = Base =>
         const selectedCheck = checks.find(c => c.id === checkId);
         // Reuse line 232's sceneId (play scene or viewed scene) so dialog saves (line 417) and quick rolls agree.
         const rememberedSceneMatch = !!saved.gearStatus && (saved.gearScene ?? "") === sceneId;
-        const gearDefault = skillGearDefault(selectedCheck, this.items, {
+        const stoneCold = stoneColdSkillPlan(this.system, key, selectedCheck);
+        const effectiveQuickCheck = stoneCold?.waived
+          ? { ...selectedCheck, tags: stoneCold.tagsAfter ?? [] }
+          : selectedCheck;
+        const gearDefault = skillGearDefault(effectiveQuickCheck, this.items, {
           rememberedStatus: saved.gearStatus ?? "",
           rememberedSceneMatch,
           system: this.system
@@ -474,7 +479,7 @@ export const ActorSkillRolls = Base =>
           !(quickAsks && !input.gearFromThisScene && !askedHere && !options.reopened && globalThis.document?.body) &&
           typeof globalThis.ChatMessage?.create === "function"
         ) {
-          return globalThis.ChatMessage.create({
+          const autoFailData = {
             speaker: globalThis.ChatMessage.getSpeaker?.({ actor: this }) ?? {},
             flavor: `${esc(skill.name)} (${esc(check.name)}) — ${loc`Automatic failure`}`,
             content: `<div class="spycraft2 chat-note"><p><b>${loc`Automatic failure (Gear Only, p.101)`}</b></p><p>${esc(result.skillGear.notes.join(" "))}</p></div>`,
@@ -485,10 +490,25 @@ export const ActorSkillRolls = Base =>
                 skillKey: key,
                 checkId: check.id,
                 autoFail: true,
-                skillGear: result.skillGear
+                skillGear: result.skillGear,
+                ...(options.checkRequestId ? { checkRequestId: options.checkRequestId } : {})
               }
             }
-          });
+          };
+          const autoFailMode = result.rollMode ?? options.rollMode;
+          if (autoFailMode && typeof globalThis.ChatMessage.applyRollMode === "function") {
+            globalThis.ChatMessage.applyRollMode(autoFailData, autoFailMode);
+          } else if (autoFailMode === "blindroll" || autoFailMode === "gmroll") {
+            const gms =
+              typeof globalThis.game?.users?.filter === "function"
+                ? globalThis.game.users.filter(u => u.isGM).map(u => u.id)
+                : [];
+            autoFailData.whisper = gms;
+            if (autoFailMode === "blindroll") autoFailData.blind = true;
+          } else if (autoFailMode === "selfroll" && globalThis.game?.user?.id) {
+            autoFailData.whisper = [globalThis.game.user.id];
+          }
+          return globalThis.ChatMessage.create(autoFailData);
         }
         const refused = refuse(result.blockedReason);
         // A check refused for what was entered comes back once on the same check, so the missing part can be filled
