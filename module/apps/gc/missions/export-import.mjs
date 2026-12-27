@@ -6,10 +6,13 @@
  * Pure mission export and import helpers. Exports a mission's full record (including its current state,
  * story scenes, objectives, antagonists, complications, infractions, played progress, and live sceneState)
  * along with its non-summary journal pages, and validates/prepares an imported payload into a new JournalEntry object.
+ * Either can leave the mission state out (`includeState: false`): what is left is the plan, by the rules Duplicate
+ * follows (`copyReset` and `copyPages` in copies.mjs).
  */
 import { loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { missionRecordOf } from "./access.mjs";
+import { AFTER_ACTION_FLAG, copyPages, copyReset } from "./copies.mjs";
 import {
   ENVELOPE_KEYS,
   MISSION_STATES,
@@ -43,20 +46,22 @@ export function missionExportFilename(name) {
 /**
  * Build a portable JSON payload for a mission journal.
  * When `activeRecord` is provided (for the mission currently in play), its live state and sceneState are exported.
+ * With `includeState: false` the file holds the plan alone, as a Planned mission.
  */
-export function buildMissionExport(journal, { activeRecord = null, sceneState = null } = {}) {
+export function buildMissionExport(journal, { activeRecord = null, sceneState = null, includeState = true } = {}) {
   const rawRecord = activeRecord ?? missionRecordOf(journal);
   if (!rawRecord) throw new Refusal(loc`That journal does not hold a mission.`);
   if (rawRecord.pending) {
     throw new Refusal(loc`A mission operation is still finishing. Try exporting again in a moment.`);
   }
-  const record = clone(rawRecord);
+  const record = includeState ? clone(rawRecord) : copyReset(rawRecord, { exact: true });
   record.state = missionState(record);
   for (const key of ENVELOPE_KEYS) delete record[key];
+  const written = [...(journal?.pages ?? [])]
+    .filter(page => page && page.type !== MISSION_PAGE_TYPE)
+    .map(page => (typeof page.toObject === "function" ? page.toObject() : clone(page)));
   const pages = [];
-  for (const page of [...(journal?.pages ?? [])]) {
-    if (!page || page.type === MISSION_PAGE_TYPE) continue;
-    const obj = typeof page.toObject === "function" ? page.toObject() : clone(page);
+  for (const obj of includeState ? written : copyPages(written, { legacy: rawRecord.legacy === true })) {
     const type = String(obj.type ?? "text");
     if (!ALLOWED_PAGE_TYPES.has(type)) {
       throw new Refusal(loc`This mission contains a page type that cannot be exported: ${type}.`);
@@ -81,7 +86,7 @@ export function buildMissionExport(journal, { activeRecord = null, sceneState = 
     sourceJournalId: journal?.id ?? null,
     name: String(record.name ?? journal?.name ?? loc`Untitled mission`),
     record,
-    ...(sceneState && typeof sceneState === "object"
+    ...(includeState && sceneState && typeof sceneState === "object"
       ? {
           sceneState: {
             storySceneId: sceneState.storySceneId ?? null,
@@ -139,10 +144,8 @@ function rewriteInternalUuids(text, sourceJournalId, targetJournalId, idMap) {
   return out;
 }
 
-/**
- * Parse and validate an imported mission JSON string or object, returning data ready for `JournalEntry.create`.
- */
-export function prepareMissionImport(input, { missions = [], newId = () => "id", noneOwnership = 0 } = {}) {
+/** Parse an exported mission file (JSON text or an object) and refuse one that is not such a file. */
+function readMissionFile(input) {
   let payload = input;
   if (typeof input === "string") {
     try {
@@ -163,11 +166,37 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   if (payload.pages !== undefined && !Array.isArray(payload.pages)) {
     throw new Refusal(loc`The exported mission's pages list is not valid.`);
   }
+  const { state } = payload.record;
+  if (state !== undefined && !MISSION_STATES.includes(state)) {
+    throw new Refusal(loc`The exported mission has an unknown state: ${String(state)}.`);
+  }
+  return payload;
+}
+
+const fileMissionName = payload =>
+  String(payload.record.name ?? "").trim() || String(payload.name ?? "").trim() || loc`Imported mission`;
+
+/** What Import… asks about before it makes anything: `{ name, state, legacy }` of the mission in a file. */
+export function missionFileSummary(input) {
+  const payload = readMissionFile(input);
+  return {
+    name: fileMissionName(payload),
+    state: missionState(payload.record),
+    legacy: payload.record.legacy === true
+  };
+}
+
+/**
+ * Parse and validate an imported mission JSON string or object, returning data ready for `JournalEntry.create`.
+ * With `includeState: false` the mission arrives Planned with its plan alone, whatever state the file has.
+ */
+export function prepareMissionImport(
+  input,
+  { missions = [], newId = () => "id", noneOwnership = 0, includeState = true } = {}
+) {
+  const payload = readMissionFile(input);
   const raw = clone(payload.record);
   for (const key of ENVELOPE_KEYS) delete raw[key];
-  if (raw.state !== undefined && !MISSION_STATES.includes(raw.state)) {
-    throw new Refusal(loc`The exported mission has an unknown state: ${String(raw.state)}.`);
-  }
   if (
     payload.sceneState !== undefined &&
     payload.sceneState !== null &&
@@ -186,7 +215,7 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   ) {
     throw new Refusal(loc`The exported mission's scene state is not valid.`);
   }
-  const name = String(raw.name ?? "").trim() || String(payload.name ?? "").trim() || loc`Imported mission`;
+  const name = fileMissionName(payload);
   const importedState = raw.state ?? missionState(raw);
   const normalized = completeMissionRecord({ ...raw, name, ...stateFields(importedState) });
   // Preserve exact mission state flags (planned / active / ended / filed) without disagreeing flags.
@@ -229,11 +258,14 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   // Validate and remap page ids so they never collide, updating notesPageId, handouts, and page text UUIDs.
   const idMap = new Map();
   const rawPages = [];
+  // Without its state a mission leaves behind the pages a copy does: the account of the run, and a legacy record.
+  const leftOut = page =>
+    !includeState && (normalized.legacy === true || page.flags?.spycraft2?.[AFTER_ACTION_FLAG] === true);
   for (const page of payload.pages ?? []) {
     if (!page || typeof page !== "object" || Array.isArray(page)) {
       throw new Refusal(loc`The exported mission contains an invalid page entry.`);
     }
-    if (page.type === MISSION_PAGE_TYPE) continue;
+    if (page.type === MISSION_PAGE_TYPE || leftOut(page)) continue;
     const type = String(page.type ?? "text");
     if (!ALLOWED_PAGE_TYPES.has(type)) {
       throw new Refusal(loc`The exported mission contains an unsupported page type: ${type}.`);
@@ -310,6 +342,12 @@ export function prepareMissionImport(input, { missions = [], newId = () => "id",
   if (problems.length) {
     throw new Refusal(loc`The exported mission data is not valid: ${problems[0]}.`);
   }
+  if (!includeState) {
+    const record = copyReset(normalized, { exact: true, order: normalized.order, recordId: newId() });
+    return { journalId, name, record, sceneState: null, pages };
+  }
+  // A file exported without its state holds no record id: the mission gets its own, as a new one does.
+  if (importedState === "planned" && !normalized.recordId) normalized.recordId = newId();
   const sceneIds = Object.keys(normalized.storyScenes ?? {});
   const hasExplicitScene =
     payload.sceneState &&

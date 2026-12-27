@@ -282,3 +282,20 @@ test("an answer without words gets the import's own, and an operation that throw
     assert.equal(server.journals.size, 0);
   });
 });
+
+test("a live file without its state arrives Planned while another mission is in play, which is untouched", async () => {
+  const playing = { ...defaultMissionRecord(), name: "Glass", ...stateFields("active"), missionId: "j-now", rev: 3 };
+  await inWorld({ mission: { ...playing, pending: null } }, async ({ server, created, world }) => {
+    const ops = { missionOp: async () => assert.fail("nothing is put in play") };
+    const before = clone(server.settings);
+    const refused = await outcome(importMission(exported("active"), world, { ops }));
+    assert.match(refused.error.message, /already in play.*without its state/);
+    assert.equal(created.length, 0);
+
+    const journal = await importMission(exported("active"), world, { ops, includeState: false });
+    const { record } = server.journals.get(journal.id);
+    assert.deepEqual([record.state, record.scenesPlayed, record.storyScenes.s1.played], ["planned", 0, null]);
+    assert.equal(created[0].data.pages.length, 1);
+    assert.deepEqual(server.settings, before);
+  });
+});

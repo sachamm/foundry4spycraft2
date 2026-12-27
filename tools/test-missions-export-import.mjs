@@ -5,11 +5,18 @@ import {
   MISSION_EXPORT_VERSION,
   buildMissionExport,
   missionExportFilename,
+  missionFileSummary,
   prepareMissionImport
 } from "../module/apps/gc/missions/export-import.mjs";
 import { CAMPAIGN_OPS } from "../module/apps/gc/missions/console/campaign/campaign-ops.mjs";
 import { registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
-import { defaultMissionRecord, stateFields } from "../module/apps/gc/missions/record.mjs";
+import {
+  defaultMissionRecord,
+  defaultStoryScene,
+  missionRecordProblems,
+  stateFields
+} from "../module/apps/gc/missions/record.mjs";
+import { askExportState, askImportState } from "../module/apps/gc/missions/console/campaign/mission-file-dialog.mjs";
 import { makeServer } from "./lib/missions-ops-world.mjs";
 
 test("missionExportFilename produces clean slugged filenames", () => {
@@ -446,4 +453,138 @@ test("buildMissionExport refuses while a mission operation is still pending", ()
       }),
     /still finishing/i
   );
+});
+
+/** A mission that has been played: results on the record, its rows, its story scene and a page of its own. */
+const playedJournal = (state = "active") => ({
+  id: "j-run",
+  name: "Paper Moon",
+  flags: {
+    spycraft2: {
+      mission: {
+        ...defaultMissionRecord(),
+        name: "Paper Moon",
+        code: "PM",
+        recordId: "rec-old",
+        ...stateFields(state),
+        date: { year: 2005, month: 6, day: 9 },
+        plannedDate: { year: 2005, month: 5, day: 1 },
+        caliber: 3,
+        threatLevel: 7,
+        scenesPlayed: 2,
+        playedOrder: 4,
+        infractions: [{ id: "i1" }],
+        objectives: [{ key: "o1", name: "Ledger", grade: 3, complete: true, doneIn: "s1" }],
+        storyScenes: {
+          s1: { ...defaultStoryScene(), title: "Docks", notesPageId: "p-docks", played: { order: 1, at: 1000 } }
+        }
+      }
+    }
+  },
+  pages: [
+    { _id: "p-docks", name: "Docks", type: "text", text: { content: "<p>Fog.</p>", format: 1 } },
+    {
+      _id: "p-after",
+      name: "After-action notes",
+      type: "text",
+      text: { content: "<p>They won.</p>", format: 1 },
+      flags: { spycraft2: { afterActionNotes: true } }
+    }
+  ]
+});
+const LIVE_SCENE = { storySceneId: "s1", dramatic: true, dcBoosts: 1, source: "dramatic" };
+
+const assertPlanAlone = record => {
+  assert.deepEqual([record.state, record.active, record.ended], ["planned", false, false]);
+  assert.deepEqual([record.threatLevel, record.scenesPlayed, record.playedOrder], [null, 0, null]);
+  assert.deepEqual(record.infractions, []);
+  assert.deepEqual(record.objectives, [{ key: "o1", name: "Ledger", grade: 3 }]);
+  assert.equal(record.storyScenes.s1.played, null);
+  assert.equal(record.storyScenes.s1.title, "Docks");
+  assert.equal(record.caliber, 3);
+  assert.deepEqual(record.date, { year: 2005, month: 5, day: 1 });
+};
+
+test("an export without the mission state holds the plan alone and imports as a new Planned mission", () => {
+  for (const state of ["active", "ended", "filed"]) {
+    const exported = buildMissionExport(playedJournal(state), { sceneState: LIVE_SCENE, includeState: false });
+    assertPlanAlone(exported.record);
+    assert.equal(exported.sceneState, undefined);
+    assert.deepEqual(
+      exported.pages.map(page => page.name),
+      ["Docks"]
+    );
+    assert.doesNotMatch(JSON.stringify(exported), /They won|rec-old/);
+    assert.equal(missionFileSummary(exported).state, "planned");
+
+    let n = 0;
+    const imported = prepareMissionImport(JSON.stringify(exported), { newId: () => `n${++n}` });
+    assertPlanAlone(imported.record);
+    assert.ok(imported.record.recordId, "it has a record id of its own, as a new mission has");
+    assert.equal(imported.record.storyScenes.s1.notesPageId, imported.pages[0]._id);
+  }
+});
+
+test("an import without the mission state takes the plan from a file that has one", () => {
+  for (const state of ["active", "ended", "filed"]) {
+    const exported = buildMissionExport(playedJournal(state), { sceneState: LIVE_SCENE });
+    assert.equal(exported.pages.length, 2);
+    assert.deepEqual(missionFileSummary(JSON.stringify(exported)), { name: "Paper Moon", state, legacy: false });
+    let n = 0;
+    const imported = prepareMissionImport(exported, {
+      missions: [{ record: { code: "PM", order: 4 } }],
+      newId: () => `n${++n}`,
+      includeState: false
+    });
+    assertPlanAlone(imported.record);
+    assert.deepEqual(missionRecordProblems(imported.record), []);
+    assert.equal(imported.record.order, 5);
+    assert.notEqual(imported.record.code, "PM");
+    assert.notEqual(imported.record.recordId, "rec-old");
+    assert.equal(imported.sceneState, null);
+    assert.deepEqual(
+      imported.pages.map(page => page.name),
+      ["Docks"]
+    );
+    assert.equal(imported.record.storyScenes.s1.notesPageId, imported.pages[0]._id);
+  }
+});
+
+test("a legacy mission without its state keeps its name and team only", () => {
+  const journal = playedJournal("filed");
+  Object.assign(journal.flags.spycraft2.mission, { legacy: true, team: ["a1"] });
+  const plan = buildMissionExport(journal, { includeState: false });
+  assert.deepEqual([plan.record.name, plan.record.team, plan.record.legacy], ["Paper Moon", ["a1"], false]);
+  assert.deepEqual(plan.pages, []);
+  const imported = prepareMissionImport(buildMissionExport(journal), { includeState: false });
+  assert.deepEqual([imported.record.name, imported.record.team, imported.record.legacy], ["Paper Moon", ["a1"], false]);
+  assert.deepEqual(imported.pages, []);
+});
+
+test("the export and import questions: included by default, not asked of a Planned mission, null on Cancel", async () => {
+  const asked = [];
+  const dialog = answer => async (kind, options) => {
+    asked.push(options);
+    return answer;
+  };
+  const refuse = { dialog: async () => assert.fail("a Planned mission has no state to ask about") };
+  assert.equal(await askExportState({ name: "A", state: "planned" }, refuse), true);
+  assert.equal(await askImportState({ name: "A", state: "planned", inPlay: "B" }, refuse), true);
+
+  for (const ask of [askExportState, askImportState]) {
+    const file = { name: "A <b>", state: "filed" };
+    assert.equal(await ask(file, { dialog: dialog({ includeState: true }) }), true);
+    assert.match(asked.at(-1).content, /name="includeState" checked/);
+    assert.equal(await ask(file, { dialog: dialog({ includeState: false }) }), false);
+    assert.equal(await ask(file, { dialog: dialog(null) }), null);
+  }
+
+  // A live file while another mission is in play can only bring its plan, and the dialog says why.
+  const live = { name: "A", state: "active", inPlay: "Glass <i>" };
+  assert.equal(await askImportState(live, { dialog: dialog({}) }), false);
+  assert.match(asked.at(-1).content, /name="includeState" disabled/);
+  assert.match(asked.at(-1).content, /Glass &lt;i&gt; is in play/);
+  assert.equal(await askImportState(live, { dialog: dialog(null) }), null);
+  // A Filed file does not need the slot.
+  assert.equal(await askImportState({ ...live, state: "filed" }, { dialog: dialog({ includeState: true }) }), true);
 });
