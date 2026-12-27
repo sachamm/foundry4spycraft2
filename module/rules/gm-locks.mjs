@@ -1,5 +1,11 @@
 import { loc } from "../i18n.mjs";
-import { isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID } from "./resource-locks.mjs";
+import {
+  isResourceLock,
+  RESOURCE_LOCK_ID,
+  RULE_RESOURCE_LOCK_ID,
+  GC_RESOURCE_LOCK_ID,
+  JOURNAL_RESOURCE_LOCK_ID
+} from "./resource-locks.mjs";
 /**
  * Resource locks arbitrated by the Game Control's client.
  *
@@ -156,7 +162,12 @@ export function networkLockQueryHandler(table = lockTable, { resolve = uuid => g
     if (action === "acquire") {
       for (const key of keys) {
         const at = key.lastIndexOf(":");
-        if (at < 1 || ![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(key.slice(at + 1)))
+        if (
+          at < 1 ||
+          ![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID, JOURNAL_RESOURCE_LOCK_ID].includes(
+            key.slice(at + 1)
+          )
+        )
           return denied();
         let actor;
         try {

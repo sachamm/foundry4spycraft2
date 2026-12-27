@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 
 import {
   OPERATION_STATES,
+  OPERATION_JOURNAL_WRITE_QUERY,
   OperationJournal,
   createMemoryJournalStore,
   createWorldJournalStore,
   isValidOperationTransition,
   leadGC,
-  isLeadGC
+  isLeadGC,
+  registerOperationJournal
 } from "../module/services/operation-journal.mjs";
 import { Refusal } from "../module/error-notices.mjs";
 
@@ -1916,4 +1918,274 @@ test("ready GM world without native resourceLocks fails closed rather than writi
       }),
     Refusal
   );
+
+  // Ready GM world with native resourceLocks enabled but missing gcActionDice controller actor also fails closed.
+  const missingController = {
+    ...readyWithoutLocks,
+    spycraft2: { resourceLocks: { native: true } },
+    actors: new Map()
+  };
+  const jMissing = new OperationJournal({
+    store: createWorldJournalStore(missingController),
+    world: () => missingController,
+    requireLeadGC: true
+  });
+  await assert.rejects(
+    () => jMissing.execute({ operationId: "op-no-ctrl", eventId: "evt-no-ctrl", work: async () => ({ ok: true }) }),
+    Refusal
+  );
+});
+
+test("multi-resource [A,B] vs [B,A] and reciprocal child1(A)->gc1(B) vs child2(B)->gc2(A) never deadlock", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const actorA = { id: "a-1", uuid: "Actor.a1", name: "Alpha" };
+  const actorB = { id: "b-1", uuid: "Actor.b1", name: "Bravo" };
+  let hpA = 20;
+  let hpB = 20;
+
+  const res = await journal.execute({
+    operationId: "mr-root",
+    eventId: "evt-mr-root",
+    actors: [actorA, actorB],
+    work: async ({ executeChild }) => {
+      // Test 1: [A, B] vs [B, A]
+      await Promise.all([
+        executeChild({
+          operationId: "mr-ab",
+          eventId: "evt-mr-ab",
+          actors: [actorA, actorB],
+          work: async () => {
+            const a = hpA;
+            const b = hpB;
+            await Promise.resolve();
+            hpA = a - 2;
+            hpB = b - 2;
+            return { ok: true };
+          }
+        }),
+        executeChild({
+          operationId: "mr-ba",
+          eventId: "evt-mr-ba",
+          actors: [actorB, actorA],
+          work: async () => {
+            const a = hpA;
+            const b = hpB;
+            await Promise.resolve();
+            hpA = a - 2;
+            hpB = b - 2;
+            return { ok: true };
+          }
+        })
+      ]);
+
+      // Test 2: child1(A)->gc1(B) vs child2(B)->gc2(A)
+      await Promise.all([
+        executeChild({
+          operationId: "rec-c1",
+          eventId: "evt-rec-c1",
+          actors: [actorA],
+          work: async ({ executeChild: runGC }) => {
+            hpA -= 3;
+            await runGC({
+              operationId: "rec-gc1",
+              eventId: "evt-rec-gc1",
+              actors: [actorB],
+              work: async () => {
+                hpB -= 3;
+                return { ok: true };
+              }
+            });
+            return { ok: true };
+          }
+        }),
+        executeChild({
+          operationId: "rec-c2",
+          eventId: "evt-rec-c2",
+          actors: [actorB],
+          work: async ({ executeChild: runGC }) => {
+            hpB -= 3;
+            await runGC({
+              operationId: "rec-gc2",
+              eventId: "evt-rec-gc2",
+              actors: [actorA],
+              work: async () => {
+                hpA -= 3;
+                return { ok: true };
+              }
+            });
+            return { ok: true };
+          }
+        })
+      ]);
+      return { hpA, hpB };
+    }
+  });
+  assert.equal(res.status, OPERATION_STATES.COMPLETE);
+  assert.equal(hpA, 10);
+  assert.equal(hpB, 10);
+});
+
+test("cascade Undo accounts for nested child writes in ancestor after-image while catching external edits", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  let hp = 20;
+
+  await journal.execute({
+    operationId: "nest-u-parent",
+    eventId: "evt-nup",
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async ({ executeChild }) => {
+      hp -= 6; // 20 -> 14
+      await executeChild({
+        operationId: "nest-u-child",
+        eventId: "evt-nuc",
+        captureBefore: () => ({ hp }),
+        captureAfter: () => ({ hp }),
+        work: async () => {
+          hp -= 6; // 14 -> 8
+          return { hp };
+        }
+      });
+      return { hp };
+    }
+  });
+  assert.equal(hp, 8);
+
+  const undone = await journal.undo("nest-u-parent", {
+    cascade: true,
+    readCurrentState: () => ({ hp }),
+    applyRestore: async (_entry, before) => {
+      hp = before.hp;
+    }
+  });
+  assert.equal(undone.status, "undone");
+  assert.equal(hp, 20);
+});
+
+test("reconcileInterrupted acquires actor lock before retryStep so recovery serializes with live operations", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const actorA = { id: "actor-rec", uuid: "Actor.rec", name: "Agent" };
+  let hp = 20;
+
+  // Interrupt op1 on actorA before damage finishes.
+  const first = await journal.execute({
+    operationId: "rec-op1",
+    eventId: "evt-rec-op1",
+    actors: [actorA],
+    work: async () => {
+      throw new Error("disconnect before damage");
+    }
+  });
+  assert.equal(first.status, OPERATION_STATES.INTERRUPTED);
+
+  // Start live op2 holding actorA after reading HP 20.
+  let op2Read;
+  const op2Started = new Promise(resolve => {
+    op2Read = resolve;
+  });
+  let releaseOp2;
+  const op2Gate = new Promise(resolve => {
+    releaseOp2 = resolve;
+  });
+
+  const pOp2 = journal.execute({
+    operationId: "rec-op2",
+    eventId: "evt-rec-op2",
+    actors: [actorA],
+    work: async () => {
+      const before = hp;
+      op2Read();
+      await op2Gate;
+      hp = before - 6;
+      return { hp };
+    }
+  });
+  await op2Started;
+
+  // Run reconcileInterrupted concurrently: it must wait for op2's actorA lock before applying op1's -6 HP.
+  const pRec = journal.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["damage"] }),
+    retryStep: async () => {
+      const before = hp;
+      await Promise.resolve();
+      hp = before - 6;
+      return { hp };
+    }
+  });
+
+  await Promise.resolve();
+  releaseOp2();
+  const [resOp2, recOutcomes] = await Promise.all([pOp2, pRec]);
+  assert.equal(resOp2.status, OPERATION_STATES.COMPLETE);
+  assert.equal(recOutcomes[0].status, "retried-complete");
+  assert.equal(hp, 8, "recovery must serialize with live actorA operation (20 -> 14 -> 8)");
+});
+
+test("non-lead GM write refuses when query is unregistered and relays cleanly when registered", async () => {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const leadWorld = {
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        shared = structuredClone(value);
+      }
+    }
+  };
+  const cfg = { queries: {} };
+  const nonLeadUser = { id: "gm-2", isGM: true, active: true };
+  const leadUserProxy = {
+    id: "gm-1",
+    isGM: true,
+    active: true,
+    async query(name, payload) {
+      assert.equal(this, leadUserProxy, "leadUser.query must preserve method receiver");
+      return cfg.queries[name](payload, { user: nonLeadUser });
+    }
+  };
+  const nonLeadWorld = {
+    user: nonLeadUser,
+    users: Object.assign([leadUserProxy, nonLeadUser], {
+      activeGM: leadUserProxy,
+      get: id => (id === "gm-1" ? leadUserProxy : null)
+    }),
+    settings: leadWorld.settings
+  };
+
+  const prevConfig = globalThis.CONFIG;
+  globalThis.CONFIG = cfg;
+  try {
+    const store = createWorldJournalStore(nonLeadWorld);
+    // Unregistered query must refuse cleanly.
+    await assert.rejects(
+      () =>
+        store.write(
+          {
+            version: 1,
+            seq: 1,
+            touchSeq: 1,
+            entries: { "op-q": { operationId: "op-q", revision: 1 } },
+            eventIndex: {}
+          },
+          { touched: { "op-q": 0 } }
+        ),
+      Refusal
+    );
+
+    // Once registered, non-lead GM relays through validated lead-GC handler.
+    registerOperationJournal(leadWorld, cfg);
+    assert.equal(typeof cfg.queries[OPERATION_JOURNAL_WRITE_QUERY], "function");
+    await store.write(
+      { version: 1, seq: 1, touchSeq: 1, entries: { "op-q": { operationId: "op-q", revision: 1 } }, eventIndex: {} },
+      { touched: { "op-q": 0 } }
+    );
+    assert.equal(shared.entries["op-q"].revision, 1);
+  } finally {
+    globalThis.CONFIG = prevConfig;
+  }
 });

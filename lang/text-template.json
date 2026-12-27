@@ -8012,6 +8012,7 @@
    "OnlyAVerifiedApplicationWithNo_1ea6wf8": "Only a verified application with no effects or dice may be released. Keep effects and review their correction.",
    "OnlyActionDiMayBoostOne_1t423w4": "Only {0} action di{1} may boost one DC {2}.",
    "OnlyAgentsSpendActionDice_039d7cs": "Only agents spend action dice.",
+   "OnlyAnActiveGCCanRelay_1ff07p4": "Only an active GC can relay journal writes.",
    "OnlyAnActiveValidAssistantGroup_1k7ycjf": "Only an active, valid assistant group can withdraw.",
    "OnlyAnEarnedIntruderProcureOption_0glfxoq": "Only an earned Intruder Procure option grants extra city reserves.",
    "OnlyAnEndedMissionCanBe_05yvh2c": "Only an ended mission can be resumed.",
