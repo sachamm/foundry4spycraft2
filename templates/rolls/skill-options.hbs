@@ -13,6 +13,7 @@
   {{sc2slot 40 50}}
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Check"}} <select name="check">{{sc2slot 50 60}}{{{choices}}}{{sc2slot 60 70}}</select></label>
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Attribute"}} <select name="ability">{{sc2slot 70 80}}{{{abilities}}}{{sc2slot 80 90}}</select></label>
+  <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
   {{sc2slot 90 100}}
   {{#if analysisTasks}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.ComplexAnalysis"}}</summary>{{/if}}
   {{sc2slot 100 120}}
@@ -124,6 +125,7 @@
       <option value="take20">{{localize "SPYCRAFT.RollDialog.Skill.Take20"}}</option>
     </select></label>
     <label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>
+    <label><input type="checkbox" name="gcTakingPermissionConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.GcTakingPermission"}}</label>
     {{sc2slot 580 590}}
     {{#if manhuntPrey}}<label><input type="checkbox" name="manhuntPrey" /> {{localize "SPYCRAFT.RollDialog.Skill.ManhuntPrey"}}</label>{{/if}}
     {{sc2slot 590 610}}

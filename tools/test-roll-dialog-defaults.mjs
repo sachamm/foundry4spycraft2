@@ -87,6 +87,8 @@ test("skill roll dialog defaults gearStatus to unknown when no matching kit is c
     // Conditional required confirmations on optional skill features are wired to their toggles.
     assert.match(html, /name="nestHalfCoverConfirmed"[^>]*data-sc2-required="nest=on"/);
     assert.match(html, /name="standaloneCheckConfirmed"[^>]*data-sc2-required="tenSecondSolution=on"/);
+    // Modifier pill strip mount point sits in the dialog template (W2.2(b)).
+    assert.match(html, /data-sc2-pill-strip/);
   } finally {
     globalThis.CONFIG = priorConfig;
   }

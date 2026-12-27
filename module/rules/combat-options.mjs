@@ -200,8 +200,12 @@ const NOTES = {
         " " +
         loc`Under Gladiators nobody may interrupt or join it (p.407).`
       : loc`Stand Off: opposed. Each loser takes 1d6 + the winner's Wisdom modifier stress; record it with "Stand off" on the sheet (p.359).`,
-  tire: () =>
-    loc`Tire: opposed by the adjacent opponent's Resolve (Con). Settle it with "Tire result" on the sheet (p.361).`
+  tire: (_system, input = {}) => {
+    const name = String(input?.tireOpponentName ?? "").trim();
+    return name
+      ? loc`Tire against ${name}: opposed by their Resolve (Con). Settle it with "Tire result" on the sheet (p.361).`
+      : loc`Tire: opposed by the adjacent opponent's Resolve (Con). Settle it with "Tire result" on the sheet (p.361).`;
+  }
 };
 
 rollPipeline.register({
@@ -215,8 +219,8 @@ rollPipeline.register({
   id: "combatOptionSkillTerm",
   kinds: ["skill"],
   order: 9320,
-  terms({ system, check }) {
-    const note = NOTES[check?.id]?.(system);
+  terms({ system, check, input }) {
+    const note = NOTES[check?.id]?.(system, input);
     if (
       !note ||
       !Object.values(CHECKS)
@@ -224,6 +228,12 @@ rollPipeline.register({
         .some(c => c.id === check.id)
     )
       return null;
-    return { key: "combatOption", plan: null, noteAt: 900, segment: `${note} ` };
+    const tireOpponentName = check?.id === "tire" ? String(input?.tireOpponentName ?? "").trim() : "";
+    const tireOpponentUuid = check?.id === "tire" ? String(input?.tireOpponentUuid ?? "").trim() : "";
+    const plan =
+      tireOpponentName || tireOpponentUuid
+        ? { version: 1, opponentUuid: tireOpponentUuid, opponentName: tireOpponentName }
+        : null;
+    return { key: "combatOption", plan, noteAt: 900, segment: `${note} ` };
   }
 });

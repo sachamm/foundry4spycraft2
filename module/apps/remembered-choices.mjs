@@ -15,12 +15,39 @@ import { measureAttack, mapAvailable } from "./map.mjs";
 import { tokenSeen } from "./sight.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../rules/reach.mjs";
+import { buildDialogPills } from "./modifier-pills.mjs";
 
 const memory = new Map();
 
-/** Fields that describe one particular roll and are never carried over to the next. */
+/** Fields that describe one particular roll or live environment and are never carried over to the next. */
 export const NEVER_REMEMBERED =
-  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted)$|^target|^calledShot|Confirmed$|Uuid$|Name$/;
+  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted|ambientLight|obscurant|obscurantDensity|precipitation|storm|underwater|vehicleMounted|blinded|deafened|targetVulnerable|targetProneNonAdjacent|targetCrouchedNonAdjacent|inCombat|bound|coverOverride)$|^override_|^target|^calledShot|Confirmed$|Uuid$|Name$/;
+
+/**
+ * Verify an actual vehicle weapon mount and gunner relationship before defaulting `vehicleMounted` to true.
+ * Requires the weapon's `mountedOn` flag to point to a real vehicle that still holds that weapon and lists the
+ * acting character as its driver or an occupant.
+ */
+export function verifyVehicleMounted(actor, item, { resolveUuid = globalThis.fromUuidSync } = {}) {
+  if (!actor?.uuid || !item) return { verified: false, vehicleUuid: "", itemUuid: "", reason: "no-mount" };
+  const mount = item.getFlag?.("spycraft2", "mountedOn") ?? item.flags?.spycraft2?.mountedOn ?? null;
+  const vehicleUuid = typeof mount?.vehicleUuid === "string" ? mount.vehicleUuid : "";
+  const itemUuid = typeof mount?.itemUuid === "string" ? mount.itemUuid : "";
+  if (!vehicleUuid || !itemUuid) return { verified: false, vehicleUuid: "", itemUuid: "", reason: "not-mounted" };
+  const vehicle = typeof resolveUuid === "function" ? resolveUuid(vehicleUuid) : null;
+  if (!vehicle || vehicle.type !== "vehicle")
+    return { verified: false, vehicleUuid, itemUuid, reason: "vehicle-missing" };
+  const items = vehicle.items ? [...vehicle.items] : [];
+  const installed = items.find(entry => entry && (entry.uuid === itemUuid || entry.id === itemUuid));
+  if (!installed || (installed.type && installed.type !== "weapon"))
+    return { verified: false, vehicleUuid, itemUuid, reason: "weapon-unmounted" };
+  if (item.type && item.type !== "weapon") return { verified: false, vehicleUuid, itemUuid, reason: "not-weapon" };
+  const driver = vehicle.system?.driver ?? "";
+  const occupants = Array.isArray(vehicle.system?.occupants) ? vehicle.system.occupants : [];
+  const aboard = driver === actor.uuid || occupants.some(entry => entry?.uuid === actor.uuid);
+  if (!aboard) return { verified: false, vehicleUuid, itemUuid, reason: "not-gunner" };
+  return { verified: true, vehicleUuid, itemUuid, reason: "" };
+}
 
 /** The key a weapon's or skill's choices are kept under. */
 export const choiceKey = (kind, actor, id) => `${kind}:${actor?.uuid ?? ""}:${id ?? ""}`;
@@ -86,15 +113,53 @@ function fieldValue(field) {
 }
 
 /**
+ * Reset a roll dialog's controls back to their measured defaults (clearing remembered choices and human edits).
+ */
+export function resetDialogToMeasured(root, { key = "", changed = [], onReset = null } = {}) {
+  const form = root?.querySelector?.("form") ?? root;
+  if (!form) return false;
+  for (const [field, before] of changed) {
+    if (field.type === "checkbox") field.checked = before;
+    else field.value = before;
+    field.dispatchEvent?.(new Event("change", { bubbles: true }));
+  }
+  for (const field of form.querySelectorAll?.("[data-sc2-measured-default]") ?? []) {
+    const measured = field.dataset.sc2MeasuredDefault;
+    if (field.type === "checkbox") {
+      const next = measured === "true";
+      if (field.checked !== next) {
+        field.checked = next;
+        field.dispatchEvent?.(new Event("change", { bubbles: true }));
+      }
+    } else if (String(field.value) !== String(measured)) {
+      field.value = String(measured);
+      field.dispatchEvent?.(new Event("change", { bubbles: true }));
+    }
+  }
+  if (key) memory.delete(key);
+  form.querySelector?.(".sc2-remembered")?.remove?.();
+  if (typeof onReset === "function") onReset();
+  if (typeof CustomEvent === "function")
+    form.dispatchEvent?.(new CustomEvent("sc2:reset-to-measured", { bubbles: true }));
+  form
+    .querySelector?.(
+      "select:not([disabled]), input:not([type='hidden'], [disabled]), textarea:not([disabled]), button:not([disabled])"
+    )
+    ?.focus?.();
+  return true;
+}
+
+/**
  * Put remembered values back into an open dialog. Values that differ from the dialog's defaults are counted and a
  * note offers to clear them. Returns the number carried over.
  */
-export function restoreChoices(key, root) {
+export function restoreChoices(key, root, { onReset = null } = {}) {
   const saved = memory.get(key),
     form = root?.querySelector?.("form") ?? root;
   if (!saved || !form?.querySelector) return 0;
   const changed = [];
   for (const [name, value] of Object.entries(saved)) {
+    if (NEVER_REMEMBERED.test(name)) continue;
     const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
     if (!field || field.disabled) continue;
     if (field.type === "checkbox") {
@@ -114,7 +179,7 @@ export function restoreChoices(key, root) {
   for (const [field] of changed)
     for (let fold = field.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
   const holder = form.querySelector(".spycraft2-roll-options") ?? form;
-  // The count is the summary; which choices they are, and Reset, wait folded under it (player-experience.md 6.1).
+  // The count is the summary; which choices they are, and Reset to measured, wait folded under it (player-experience.md 6.1).
   const note = document.createElement("details");
   note.className = "sc2-remembered";
   const summary = document.createElement("summary");
@@ -127,22 +192,11 @@ export function restoreChoices(key, root) {
   }
   const reset = document.createElement("button");
   reset.type = "button";
-  reset.className = "sc2-quiet-action";
-  reset.textContent = loc`Reset`;
+  reset.className = "sc2-quiet-action sc2-reset-measured";
+  reset.dataset.action = "resetToMeasured";
+  reset.textContent = loc`Reset to measured`;
   reset.addEventListener("click", () => {
-    for (const [field, before] of changed) {
-      if (field.type === "checkbox") field.checked = before;
-      else field.value = before;
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-    memory.delete(key);
-    // The fold goes with the button that had the keyboard: the dialog's first field takes it.
-    note.remove();
-    form
-      .querySelector(
-        "select:not([disabled]), input:not([type='hidden'], [disabled]), textarea:not([disabled]), button:not([disabled])"
-      )
-      ?.focus?.();
+    resetDialogToMeasured(form, { key, changed, onReset });
   });
   note.append(summary, list, reset);
   holder.prepend(note);
@@ -205,10 +259,15 @@ export function quickAttackHasTarget(actor, targets = globalThis.game?.user?.tar
 export function quickAttackOptions(actor, item) {
   const remembered = rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {};
   const entered = { attackAction: "standard", ...remembered };
+  if (verifyVehicleMounted(actor, item).verified) entered.vehicleMounted = true;
   const targeted = [...(game.user?.targets ?? [])];
-  // A character is never its own target: a token targeted by mistake under an open sheet is ignored.
-  if (quickAttackHasTarget(actor, targeted)) entered.targetActorUuid = targeted[0].actor.uuid;
-  if (mapAvailable())
+  const hasTarget = quickAttackHasTarget(actor, targeted);
+  // Shift-click executes ONLY against an intentionally targeted, still-visible token: never silently substitute a
+  // remembered target or soleOpponent() when the map target is missing or has left sight (W2.3a).
+  if (hasTarget) entered.targetActorUuid = targeted[0].actor.uuid;
+  else delete entered.targetActorUuid;
+  let blockedByUnknown = false;
+  if (mapAvailable() && hasTarget)
     try {
       // A melee weapon flanks only from within its Reach (p.341).
       const melee = item?.system && !cqbRangedWeapon(item.system);
@@ -228,10 +287,25 @@ export function quickAttackOptions(actor, item) {
         entered.firingOutOfMelee = measured.engaged === true;
         entered.firingIntoMelee = measured.targetEngaged === true;
         if (measured.targetActorUuid) entered.targetActorUuid = measured.targetActorUuid;
+        const envPills = buildDialogPills({
+          kind: "attack",
+          actor,
+          measured,
+          environment: measured.environment ?? null
+        });
+        if (envPills.some(p => p.active && p.blocksOneClick)) {
+          blockedByUnknown = true;
+          entered.quickBlockedByUnknown = true;
+        }
       }
     } catch {
       /* the map could not be read: the roll goes ahead without it */
     }
-  // The attack reads these as if they had been entered in its dialog.
-  return { quickEntered: entered, quickReused: Object.keys(remembered).length };
+  // Without an eligible visible map target (W2.3a) or with an unknown cover measurement (W2.2(b)), open the dialog.
+  return {
+    quickEntered: entered,
+    quickReused: Object.keys(remembered).length,
+    ...(!hasTarget || blockedByUnknown ? { askContext: true } : {}),
+    ...(blockedByUnknown ? { quickBlockedByUnknown: true } : {})
+  };
 }

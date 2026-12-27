@@ -95,7 +95,7 @@ Add any other pages you like. A page you add starts hidden from players.
 
   Import… leaves no Undo note. To take an import back, use Delete… on its row; one that is in play has to be ended and filed first, and can be deleted after the next Start.
 
-  These two are the console's own, not Foundry's **Export Data** and **Import Data** in a journal's menu in the Journal sidebar: Import… refuses a file that Export Data wrote, and Import Data overwrites the journal it is used on, where Import… always makes a new mission.
+  These two are the console's own, not Foundry's **Export Data** and **Import Data** in a journal's menu in the Journal sidebar: Import… refuses a file that Export Data wrote, and Import Data overwrites the journal it is used on, where Import… always makes a new mission. For the complete JSON schema, valid catalog IDs and hand-authoring examples, see the [mission import file specification](mission-import-spec.md).
 - A Filed row says how many of its agents are still to settle.
 - **Played order and dates…**, in the Filed group's menu, puts missions filed by an older version into the order and dates they were played.
 - **Seasons**, **Agents** (the next team first) and **Organizations** follow.
@@ -267,9 +267,9 @@ The base XP is worked out when the mission ends and can still be changed in Wrap
 ## Sharing and reusing missions
 
 - **A similar mission**: Duplicate on its Campaign row, or Copy from in New mission.
-- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. A mission imported in an Adventure always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
-- **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy, except that a filed mission the world no longer has returns as filed.
-- **As a file**: **Export JSON…** on its Campaign row, then **Import…** in Campaign. The file carries one mission with its pages, and its state if you include it, without its maps and NPCs (see [Campaign view](#campaign-view)).
+- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. A mission imported in an Adventure always arrives as a new Planned mission and never replaces one already in the world. A seasonless mission binds automatically to the world's default season; if it carries a foreign season ID that does not exist there, Readiness still offers **Pick season**.
+- **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy (binding to the world's default season when seasonless, or offering **Pick season** for a foreign season ID), except that a filed mission the world no longer has returns as filed.
+- **As a file**: **Export JSON…** on its Campaign row, then **Import…** in Campaign. The file carries one mission with its pages, and its state if you include it, without its maps and NPCs (see [Campaign view](#campaign-view) and the [mission import file specification](mission-import-spec.md)).
 - **An older journal**: **Treat as a filed mission…** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 
 ## With more than one GC

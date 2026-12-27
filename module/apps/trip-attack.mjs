@@ -1,6 +1,7 @@
 import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { attackCharacterTargetChoices, observedAttackTargetChoices } from "./character-target.mjs";
+import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { responseOwnSize } from "../rules/trip.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
@@ -10,21 +11,18 @@ export function tripAttackContent(key, actor) {
   return (
     `<details><summary>${loc`Trip action (attacking)`}</summary><p>${loc`Choose Trip Action above: half action, opposed Acrobatics (Dex), armor check penalty, error +1. Larger: +4 per Size; the target may be 1 Size larger at most.`}</p><p>${loc`My current Size:`} ` +
     esc(responseOwnSize(actor?.system) ?? loc`GC review`) +
-    `</p><label>${loc`Opposing character`} <select name="tripAttackOpponentUuid"><option value="">${loc`Unrecorded character (manual outcomes)`}</option>` +
-    attackCharacterTargetChoices()
-      .filter(a => a.uuid !== actor?.uuid)
-      .map(
-        a =>
-          '<option value="' +
-          esc(a.uuid) +
-          '">' +
-          esc(a.name + " — Size " + (responseOwnSize(a.system) ?? "GC review")) +
-          "</option>"
-      )
-      .join("") +
+    `</p>` +
+    opposedPickerMarkup({
+      actor,
+      action: "trip",
+      role: "attacker",
+      selectName: "tripAttackOpponentUuid",
+      label: loc`Opposing character`,
+      nameField: "tripAttackOpponentName",
+      nameLabel: loc`Someone not on the map`,
+      showSize: true
+    }) +
     fieldsMarkup([
-      raw(`</select></label>`),
-      { text: "tripAttackOpponentName", label: loc`Unrecorded opponent name`, maxlength: 200 },
       {
         number: "tripAttackSizeDifference",
         label: loc`My Size categories minus the target’s`,
@@ -46,18 +44,25 @@ export function tripAttackTargetInput(input, actor, { key, check } = {}) {
   const uuid = input.tripAttackOpponentUuid ?? "";
   if (typeof uuid !== "string") throw new Refusal(loc`Choose the opposing character.`);
   if (!uuid) return { tripAttackOpponentUuid: "", tripAttackOpponentSize: null };
-  const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
+  const visible = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === uuid);
+  const readable = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
+  const target = visible ?? readable;
   if (!target) throw new Refusal(loc`Choose a currently observed other character for Trip.`);
+  const targetActor = readable ?? globalThis.fromUuidSync?.(uuid) ?? null;
   return {
     tripAttackOpponentUuid: target.uuid,
     tripAttackOpponentName: target.name,
-    tripAttackOpponentSize: responseOwnSize(target.system)
+    tripAttackOpponentSize: targetActor ? responseOwnSize(targetActor.system) : null
   };
 }
 export function validateTripAttackTarget(actor, proof) {
   if (!proof?.opponentUuid) return;
-  const target = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
-  if (!target || responseOwnSize(target.system) !== proof.opponentSize)
+  const visible = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === proof.opponentUuid);
+  const readable = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
+  if (!visible && !readable) throw new Refusal(loc`The Trip opponent or current Size changed before posting.`);
+  const targetActor = readable ?? globalThis.fromUuidSync?.(proof.opponentUuid) ?? null;
+  const currentSize = targetActor ? responseOwnSize(targetActor.system) : null;
+  if (currentSize !== proof.opponentSize)
     throw new Refusal(loc`The Trip opponent or current Size changed before posting.`);
 }
 

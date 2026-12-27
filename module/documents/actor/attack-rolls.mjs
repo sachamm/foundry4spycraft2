@@ -744,6 +744,11 @@ export const ActorAttackRolls = Base =>
             ranged: atk.ranged,
             weaponOperation: atk.operation,
             vehicleMounted: typeof options.vehicleMounted === "boolean" ? options.vehicleMounted : undefined,
+            ...(typeof options.coverOverride === "string" && options.coverOverride
+              ? { coverOverride: options.coverOverride }
+              : {}),
+            ...(typeof options.precipitation === "string" ? { precipitation: options.precipitation } : {}),
+            ...(typeof options.storm === "boolean" ? { storm: options.storm } : {}),
             aimed: !!atk.stance.aimed,
             braced: !!atk.stance.braced,
             attackAction: atk.stance.attackAction,

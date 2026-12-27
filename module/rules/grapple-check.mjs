@@ -102,7 +102,9 @@ export function grappleCheckPlan(
     grappleDamageConversion = false,
     grappleConversionWeaponId = "",
     grappleConversionWeapon = null,
-    grappleConversionFrom = "subdual"
+    grappleConversionFrom = "subdual",
+    grappleOpponentUuid = "",
+    grappleOpponentName = ""
   } = {}
 ) {
   const empty = { evidence: null, bonuses: [], blockedReason: "", notes: [], threatIncrease: 0 };
@@ -210,8 +212,13 @@ export function grappleCheckPlan(
         ? [
             loc`Grapple conversion: ${conversion.from} to ${conversion.to}; Athletics penalty ${conversion.attackPenalty}${conversion.waivedBy ? ` (${conversion.waivedBy})` : ""} (pp.345,357–358).`
           ]
+        : []),
+      ...(inGrapple && String(grappleOpponentName ?? "").trim()
+        ? [loc`Grapple opponent: ${String(grappleOpponentName).trim()}.`]
         : [])
     ];
+  const namedOpponent =
+    inGrapple && (String(grappleOpponentUuid ?? "").trim() || String(grappleOpponentName ?? "").trim());
   return {
     ...empty,
     evidence:
@@ -220,6 +227,7 @@ export function grappleCheckPlan(
       conversion ||
       check?.grappleProficiency ||
       legacySize !== null ||
+      namedOpponent ||
       (inGrapple && grappleParticipantConfirmed === true)
         ? {
             version: 1,
@@ -232,6 +240,8 @@ export function grappleCheckPlan(
             second,
             muting,
             ...(grappleParticipantConfirmed === true ? { participantConfirmed: true } : {}),
+            ...(String(grappleOpponentUuid ?? "").trim() ? { opponentUuid: String(grappleOpponentUuid).trim() } : {}),
+            ...(String(grappleOpponentName ?? "").trim() ? { opponentName: String(grappleOpponentName).trim() } : {}),
             ...(check?.grappleProficiency ? { proficiency: structuredClone(check.grappleProficiency) } : {}),
             conversion,
             conversionWeaponId: grappleConversionWeaponId,

@@ -12,13 +12,27 @@ import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { LOCAL_HERO_OPPOSITION_SKILLS, TERRAIN_TYPES } from "../../rules/terrain.mjs";
 import { TRACKING_SURFACES } from "../../rules/tracking.mjs";
 import { attributeCollapsePlan } from "../../rules/attributes.mjs";
+import { Refusal } from "../../error-notices.mjs";
 import { fieldsMarkup } from "../../dialog-fields.mjs";
+import { raw } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
 import { renderRollDialog } from "../dialog-templates.mjs";
 
+let opposedPickerProvider = null;
+
+/** Register the app-layer opposed picker renderer without introducing a rolls -> apps import. */
+export function setOpposedPickerProvider(provider) {
+  opposedPickerProvider = provider;
+}
+
+function renderOpposedOrText(opts) {
+  if (typeof opposedPickerProvider?.markup === "function") return raw(opposedPickerProvider.markup(opts));
+  return opts.nameField ? { text: opts.nameField, label: opts.fallbackLabel ?? opts.label, maxlength: 200 } : raw("");
+}
+
 /** The sections still built from field lists, each shown only for the checks it belongs to. */
 const fieldSections = {
-  grappleFields: ({ key }) =>
+  grappleFields: ({ actor, key, options = {} }) =>
     key === "athletics"
       ? fieldsMarkup([
           {
@@ -27,6 +41,23 @@ const fieldSections = {
               {
                 fieldset: loc`Opposed Athletics (pp.347,357)`,
                 fields: [
+                  ...(typeof opposedPickerProvider?.markup === "function"
+                    ? [
+                        raw(
+                          opposedPickerProvider.markup({
+                            actor,
+                            action: "grapple",
+                            role: "attacker",
+                            selectName: "grappleOpponentUuid",
+                            label: loc`Opposing character`,
+                            nameField: "grappleOpponentName",
+                            nameLabel: loc`Someone not on the map`,
+                            showSize: true,
+                            eligibilityOptions: { checkId: options?.initialCheck ?? "" }
+                          })
+                        )
+                      ]
+                    : []),
                   {
                     select: "grappleProficient",
                     label: loc`Applicable proficiency`,
@@ -74,7 +105,7 @@ const fieldSections = {
           }
         ])
       : "",
-  threatenFields: ({ actor, key }) =>
+  threatenFields: ({ actor, key, options = {} }) =>
     ["intimidate", "resolve"].includes(key)
       ? fieldsMarkup([
           {
@@ -83,7 +114,17 @@ const fieldSections = {
               {
                 note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above: opposed, Hearing and Language tags, no taking 10/20. The GC rules the outcome.`
               },
-              { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
+              renderOpposedOrText({
+                actor,
+                action: "threaten",
+                role: key === "intimidate" ? "attacker" : "defender",
+                selectName: "threatenOpponentUuid",
+                label: loc`Opposing character`,
+                nameField: "threatenOpponentName",
+                nameLabel: loc`Someone not on the map`,
+                fallbackLabel: loc`Opposing character name`,
+                eligibilityOptions: { oneWarning: options?.threatenOneWarning === true }
+              }),
               {
                 check: "threatenOpponentConfirmed",
                 label: loc`The named character is my opponent`,
@@ -521,7 +562,7 @@ const NUMBER_FIELDS = [
 rollPipeline.register({
   id: "skillDialogInput",
   dialogs: ["skill"],
-  read(context, input) {
+  read({ actor }, input) {
     const patch = {};
     for (const field of [...NUMBER_FIELDS, "grappleSizeDifference"]) {
       if (typeof input[field] === "string") patch[field] = input[field].trim() ? Number(input[field]) : null;
@@ -529,6 +570,19 @@ rollPipeline.register({
     if (typeof input.grappleProficient === "string") {
       patch.grappleProficient =
         input.grappleProficient === "true" ? true : input.grappleProficient === "false" ? false : null;
+    }
+    for (const [uuidField, nameField, allowedChecks] of [
+      ["threatenOpponentUuid", "threatenOpponentName", ["threaten", "resist-threaten"]],
+      ["grappleOpponentUuid", "grappleOpponentName", ["grapple", "restraint-escape"]],
+      ["tireOpponentUuid", "tireOpponentName", ["tire"]]
+    ]) {
+      if (typeof input.check === "string" && !allowedChecks.includes(input.check)) continue;
+      if (input[uuidField]) {
+        const name = opposedPickerProvider?.lookupName?.(actor, input[uuidField]) ?? "";
+        if (!name && opposedPickerProvider?.lookupName)
+          throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents.`);
+        if (name) patch[nameField] = name;
+      }
     }
     return patch;
   }

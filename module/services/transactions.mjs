@@ -8,6 +8,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import {
   GC_RESOURCE_LOCK_ID,
+  JOURNAL_RESOURCE_LOCK_ID,
   boostCardScope,
   resourceScope,
   isResourceLock,
@@ -15,7 +16,7 @@ import {
   RULE_RESOURCE_LOCK_ID
 } from "../rules/resource-locks.mjs";
 import { Refusal, decline, refuseStep, withoutExpectedServerError } from "../error-notices.mjs";
-export { GC_RESOURCE_LOCK_ID, isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID };
+export { GC_RESOURCE_LOCK_ID, JOURNAL_RESOURCE_LOCK_ID, isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID };
 /** v14 native embedded-document uniqueness serializes resource transactions across clients.
  * Uses the authenticated document API and existing ownership, without a privileged socket relay.
  */
@@ -364,7 +365,7 @@ export async function clearOwnLeftLocks(world = globalThis.game) {
   for (const scene of world.scenes ?? [])
     for (const token of scene.tokens ?? []) if (token.actor?.isToken) actors.push(token.actor);
   for (const actor of new Map(actors.map(actor => [actor.uuid, actor])).values())
-    for (const scope of [RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID]) {
+    for (const scope of [RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, JOURNAL_RESOURCE_LOCK_ID]) {
       const item = actor.items?.get?.(scope);
       if (!isResourceLock(item)) continue;
       noteLock(item);

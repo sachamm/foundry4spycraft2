@@ -32,20 +32,263 @@ export const ACTION_COSTS = Object.freeze({
   standOff: "free"
 });
 
+/** Dynamic Aim action cost (p.354): untrained Aim takes a Full action; trained Aim takes a Half action. */
+export const aimActionCost = ({ trained = true } = {}) => (trained === false ? "full" : "half");
+
+const normalizeActionReceipt = (r, actionCost, round) =>
+  r
+    ? {
+        combatantUuid: r.combatantUuid ?? "",
+        firstPip: Number.isInteger(r.firstPip) ? r.firstPip : 0,
+        cost: Number.isInteger(r.cost) ? r.cost : actionCost === "full" ? 2 : 1,
+        round: r.round ?? round ?? null,
+        receiptId: r.receiptId ?? ""
+      }
+    : null;
+
+const originOfReceipt = r => (r ? { combatantUuid: r.combatantUuid, firstPip: r.firstPip, cost: r.cost } : null);
+
+/** Build a canonical persistent Aim state record (W2.2(d)). */
+export function createAimState({
+  origin = null,
+  weaponUuid = "",
+  weaponId = null,
+  combatUuid = "",
+  combatId = "",
+  round = null,
+  attackerTokenUuid = "",
+  targetTokenUuid = "",
+  targetUuid = null,
+  targetAt = null,
+  orientation = null,
+  surface = null,
+  actionCost = "half",
+  actionReceipt = null
+} = {}) {
+  const receipt = normalizeActionReceipt(actionReceipt, actionCost, round);
+  return {
+    origin: origin
+      ? { ...origin }
+      : targetAt
+        ? { x: targetAt.x, y: targetAt.y, elevation: Number(targetAt.elevation) || 0 }
+        : null,
+    weaponUuid: String(weaponUuid ?? ""),
+    weaponId: weaponId ?? null,
+    combatUuid: String(combatUuid ?? ""),
+    combatId: String(combatId ?? ""),
+    round: round ?? null,
+    attackerTokenUuid: String(attackerTokenUuid ?? ""),
+    targetTokenUuid: String(targetTokenUuid || targetAt?.uuid || ""),
+    targetUuid: targetUuid || null,
+    targetAt: targetAt ? { ...targetAt, elevation: Number(targetAt.elevation) || 0 } : null,
+    orientation: Number.isFinite(Number(orientation)) ? Number(orientation) : null,
+    surface: surface ?? null,
+    actionCost: actionCost === "full" ? "full" : "half",
+    actionReceipt: receipt,
+    actionOrigin: originOfReceipt(receipt)
+  };
+}
+
+/** Build a canonical persistent Brace state record (W2.2(d)). */
+export function createBraceState({
+  origin = null,
+  weaponUuid = "",
+  weaponId = null,
+  combatUuid = "",
+  combatId = "",
+  round = null,
+  attackerTokenUuid = "",
+  targetTokenUuid = "",
+  orientation = 0,
+  coneHalfAngle = 45,
+  surface = false,
+  actionCost = "half",
+  actionReceipt = null
+} = {}) {
+  const receipt = normalizeActionReceipt(actionReceipt, actionCost, round);
+  return {
+    origin: origin
+      ? {
+          x: Number(origin.x) || 0,
+          y: Number(origin.y) || 0,
+          elevation: Number(origin.elevation) || 0,
+          ...(origin.sceneUuid ? { sceneUuid: origin.sceneUuid } : {})
+        }
+      : null,
+    weaponUuid: String(weaponUuid ?? ""),
+    weaponId: weaponId ?? null,
+    combatUuid: String(combatUuid ?? ""),
+    combatId: String(combatId ?? ""),
+    round: round ?? null,
+    attackerTokenUuid: String(attackerTokenUuid ?? ""),
+    targetTokenUuid: String(targetTokenUuid ?? ""),
+    orientation: (((Number(orientation) || 0) % 360) + 360) % 360,
+    coneHalfAngle: Number.isFinite(Number(coneHalfAngle)) ? Number(coneHalfAngle) : 45,
+    surface: Boolean(surface),
+    actionCost: actionCost === "full" ? "full" : "half",
+    actionReceipt: receipt,
+    actionOrigin: originOfReceipt(receipt)
+  };
+}
+
+/** Shortest angular difference in degrees between two headings [0, 180]. */
+export function angleDeltaDegrees(a, b) {
+  const diff = ((((Number(b) - Number(a)) % 360) + 540) % 360) - 180;
+  return Math.abs(diff);
+}
+
+/** Whether a target position lies within a braced attacker's declared 90° cone (±45° around orientation). */
+export function targetWithinBraceCone(origin, targetPos, orientationDeg, halfAngleDeg = 45) {
+  if (!origin || !targetPos) return true;
+  const dx = Number(targetPos.x) - Number(origin.x);
+  const dy = Number(targetPos.y) - Number(origin.y);
+  if (dx === 0 && dy === 0) return true;
+  const bearing = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+  return angleDeltaDegrees(orientationDeg, bearing) <= Number(halfAngleDeg) + 1e-6;
+}
+
 /** Aim remains against its target until that target moves or the Aim is withdrawn (p.354). */
 export const aimMarked = (flag, combat, targetUuid = "") =>
   !!flag &&
   !!combat?.started &&
-  flag.combatId === combat.id &&
+  (flag.combatId === combat.id || (!!flag.combatUuid && flag.combatUuid === combat.uuid)) &&
   (!flag.targetUuid || !targetUuid || flag.targetUuid === targetUuid);
 
-/** Refunding an Aim pip withdraws its benefit; earlier refunds move the remaining pip positions along. */
-export function aimAfterActionRefund(flag, { combatId, round, combatantUuid, index = null }) {
-  const origin = flag?.actionOrigin;
+/** Brace remains while the combat is active and the attacker has not moved or refunded the action. */
+export const braceMarked = (flag, combat) =>
+  !!flag &&
+  !!combat?.started &&
+  (flag.combatId === combat.id || (!!flag.combatUuid && flag.combatUuid === combat.uuid));
+
+/** Revalidate a persisted Aim record against combat state, target displacement (> 5 ft.), and action receipt. */
+export function revalidateAimState(
+  flag,
+  { combat = null, requireCombat = false, targetPos = null, distanceFn = null, actionsUsed = null } = {}
+) {
+  if (!flag) return { valid: false, ended: true, reason: "no-aim" };
+  if (requireCombat && (flag.combatId || flag.combatUuid) && !combat)
+    return { valid: false, ended: true, reason: "combat-deleted" };
+  if (combat && !aimMarked(flag, combat, "")) return { valid: false, ended: true, reason: "combat-changed" };
+  const receipt = flag.actionReceipt ?? flag.actionOrigin;
+  if (
+    receipt &&
+    Number.isInteger(actionsUsed) &&
+    combat &&
+    flag.round === combat.round &&
+    actionsUsed < receipt.firstPip + receipt.cost
+  ) {
+    return { valid: false, ended: true, reason: "action-refunded" };
+  }
+  const anchor = flag.targetAt ?? flag.origin;
+  if (anchor && targetPos && typeof distanceFn === "function") {
+    const moved = distanceFn(anchor, targetPos);
+    if (Number.isFinite(moved) && moved > 5) return { valid: false, ended: true, reason: "target-moved" };
+  }
+  return { valid: true, ended: false, reason: "" };
+}
+
+/** Revalidate a persisted Brace record against combat state, attacker movement, declared 90° cone, and action receipt. */
+export function revalidateBraceState(
+  flag,
+  {
+    combat = null,
+    requireCombat = false,
+    attackerPos = null,
+    targetPos = null,
+    distanceFn = null,
+    actionsUsed = null
+  } = {}
+) {
+  if (!flag) return { valid: false, ended: true, reason: "no-brace" };
+  if (requireCombat && (flag.combatId || flag.combatUuid) && !combat)
+    return { valid: false, ended: true, reason: "combat-deleted" };
+  if (combat && !braceMarked(flag, combat)) return { valid: false, ended: true, reason: "combat-changed" };
+  const receipt = flag.actionReceipt ?? flag.actionOrigin;
+  if (
+    receipt &&
+    Number.isInteger(actionsUsed) &&
+    combat &&
+    flag.round === combat.round &&
+    actionsUsed < receipt.firstPip + receipt.cost
+  ) {
+    return { valid: false, ended: true, reason: "action-refunded" };
+  }
+  if (flag.origin && attackerPos) {
+    const moved =
+      typeof distanceFn === "function"
+        ? distanceFn(flag.origin, attackerPos)
+        : Math.hypot(
+            (Number(attackerPos.x) || 0) - (Number(flag.origin.x) || 0),
+            (Number(attackerPos.y) || 0) - (Number(flag.origin.y) || 0),
+            (Number(attackerPos.elevation) || 0) - (Number(flag.origin.elevation) || 0)
+          );
+    if (Number.isFinite(moved) && moved > 0) return { valid: false, ended: true, reason: "attacker-moved" };
+  }
+  if (flag.origin && targetPos && Number.isFinite(Number(flag.orientation))) {
+    const inCone = targetWithinBraceCone(flag.origin, targetPos, flag.orientation, flag.coneHalfAngle ?? 45);
+    if (!inCone) return { valid: false, ended: false, reason: "outside-cone" };
+  }
+  return { valid: true, ended: false, reason: "" };
+}
+
+function stanceAfterActionRefund(flag, { combatId, round, combatantUuid, index = null }) {
+  const origin = flag?.actionReceipt ?? flag?.actionOrigin;
   if (!flag || flag.combatId !== combatId || flag.round !== round || origin?.combatantUuid !== combatantUuid)
     return flag;
   if (index === null || (index >= origin.firstPip && index < origin.firstPip + origin.cost)) return null;
-  return index < origin.firstPip ? { ...flag, actionOrigin: { ...origin, firstPip: origin.firstPip - 1 } } : flag;
+  if (index < origin.firstPip) {
+    const nextOrigin = { ...origin, firstPip: origin.firstPip - 1 };
+    return {
+      ...flag,
+      actionOrigin: { combatantUuid: nextOrigin.combatantUuid, firstPip: nextOrigin.firstPip, cost: nextOrigin.cost },
+      ...(flag.actionReceipt ? { actionReceipt: nextOrigin } : {})
+    };
+  }
+  return flag;
+}
+
+/** Refunding an Aim pip withdraws its benefit; earlier refunds move the remaining pip positions along. */
+export function aimAfterActionRefund(flag, refund) {
+  return stanceAfterActionRefund(flag, refund);
+}
+
+/** Refunding a Brace pip withdraws its benefit; earlier refunds move the remaining pip positions along. */
+export function braceAfterActionRefund(flag, refund) {
+  return stanceAfterActionRefund(flag, refund);
+}
+
+/** Reconcile a recently invalidated Aim or Brace after a movement Undo returns the token to a legal position. */
+export function reconcileStanceAfterMovementUndo({
+  kind,
+  cleared,
+  currentPos,
+  combat,
+  requireCombat = false,
+  actionsUsed = null,
+  distanceFn = null
+}) {
+  if (!cleared || !currentPos) return null;
+  if (kind === "aim") {
+    const check = revalidateAimState(cleared, {
+      combat,
+      requireCombat,
+      targetPos: currentPos,
+      distanceFn,
+      actionsUsed
+    });
+    return check.valid ? cleared : null;
+  }
+  if (kind === "brace") {
+    const check = revalidateBraceState(cleared, {
+      combat,
+      requireCombat,
+      attackerPos: currentPos,
+      distanceFn,
+      actionsUsed
+    });
+    return check.valid ? cleared : null;
+  }
+  return null;
 }
 
 /** Fire actions that take the whole turn (pp.355–361). */

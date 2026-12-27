@@ -206,9 +206,16 @@ test("map-inferred melee flags reach the quick attack and down opponents no long
   a.getActiveTokens = () => [own];
   const previous = {
     canvas: globalThis.canvas,
+    canvasConfig: globalThis.CONFIG?.Canvas,
     targets: game.user.targets,
     get: game.settings.get,
     fromUuidSync: globalThis.fromUuidSync
+  };
+  globalThis.CONFIG.Canvas = {
+    polygonBackends: {
+      sight: { testCollision: () => false },
+      move: { testCollision: () => false }
+    }
   };
   globalThis.canvas = {
     ready: true,
@@ -242,6 +249,7 @@ test("map-inferred melee flags reach the quick attack and down opponents no long
     assert.equal(quickAttackOptions(a, a.items[0]).quickEntered.firingOutOfMelee, false, "defeated on the tracker");
   } finally {
     globalThis.canvas = previous.canvas;
+    globalThis.CONFIG.Canvas = previous.canvasConfig;
     game.user.targets = previous.targets;
     game.settings.get = previous.get;
     globalThis.fromUuidSync = previous.fromUuidSync;

@@ -2567,6 +2567,7 @@
     "Take10": "Take 10",
     "Take20": "Take 20",
     "SafeToTake": "Neither distracted nor endangered",
+    "GcTakingPermission": "GC allows Take 10/20 in combat",
     "ManhuntPrey": "This Blend check is made as the Prey during a manhunt (Gorgeous/The Look/Simply Irresistible)",
     "CrossCheck": "Cross-Check: triple time for an active check",
     "UsingComputer": "Research is being performed using a computer",

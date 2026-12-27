@@ -78,10 +78,13 @@ export function attackCharacterTargetChoices({ pick = false } = {}) {
 export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fixedTargetName } = {}) {
   if (!actor?.system?.activeFeatNames?.some(n => ["Cleave Mastery", "Cleave Supremacy"].includes(n))) return "";
   const esc = foundry.utils.escapeHTML,
-    selected =
-      input.targetActorUuid ??
-      (values(game.user?.targets).length === 1 ? values(game.user.targets)[0].actor?.uuid : "") ??
-      "";
+    rawTargeted = values(game.user?.targets),
+    visibleTargeted = rawTargeted.filter(token => tokenSeen(token)),
+    staleTarget = rawTargeted.some(token => token && !tokenSeen(token)),
+    selected = input.targetActorUuid ?? (visibleTargeted.length === 1 ? visibleTargeted[0].actor?.uuid : "") ?? "";
+  const staleNotice = staleTarget
+    ? `<p class="hint sc2-target-status" role="status" aria-live="polite">${esc(loc`Your target isn't visible to you. Choose another or ask the GC.`)}</p>`
+    : "";
   const fixed = fixedTargetUuid !== undefined,
     chosen = attackCharacterTargetChoices().find(a => a.uuid === fixedTargetUuid),
     picker = fixed
@@ -93,7 +96,7 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
             a =>
               `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(actorOutOfFight(a) ? loc`${a.name} (down)` : a.name)}</option>`
           )
-          .join("")}</select></label>${sightNote()}`;
+          .join("")}</select></label>${staleNotice}${sightNote()}`;
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-character-target"><legend>`),
     raw(loc`Target for Cleave bonuses`),
@@ -273,14 +276,19 @@ const sightNote = () =>
 export function observedAttackTargetContent(actor, input = {}) {
   const esc = foundry.utils.escapeHTML,
     targets = observedAttackTargetChoices(actor),
-    targeted = values(game.user?.targets),
-    selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
+    rawTargeted = values(game.user?.targets),
+    visibleTargeted = rawTargeted.filter(token => tokenSeen(token)),
+    staleTarget = rawTargeted.some(token => token && !tokenSeen(token)),
+    selected = input.targetActorUuid ?? (visibleTargeted.length === 1 ? visibleTargeted[0].actor?.uuid : "") ?? "";
+  const staleNotice = staleTarget
+    ? `<p class="hint sc2-target-status" role="status" aria-live="polite">${esc(loc`Your target isn't visible to you. Choose another or ask the GC.`)}</p>`
+    : "";
   // In a tracked fight with nothing targeted, Foundry's own way to target is named once; the roll is never held for it.
   const tip =
-    !targeted.length && globalThis.game?.combat?.started === true
+    !visibleTargeted.length && !staleTarget && globalThis.game?.combat?.started === true
       ? `<p class="hint" data-sc2-target-tip>${loc`Tip: hover a token on the map and press T to target it, or roll untargeted.`}</p>`
       : "";
-  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>${sightNote()}${tip}`;
+  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>${staleNotice}${sightNote()}${tip}`;
 }
 
 /**

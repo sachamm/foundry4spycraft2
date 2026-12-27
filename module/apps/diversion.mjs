@@ -3,7 +3,8 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { diversionOutcome } from "../rules/diversion.mjs";
-import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
+import { observedAttackTargetChoices } from "./character-target.mjs";
+import { hasSuccessfulDiversionThisRound, opposedPickerMarkup } from "./opposed-picker.mjs";
 import { shiftCount } from "./dueling.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -18,20 +19,24 @@ const opponentChoices = actor => observedAttackTargetChoices(actor, { world: tru
 export function diversionContent(key, actor) {
   const fan = key === "impress" && actor?.system?.activeFeatNames?.includes("Fan Service");
   if (!["bluff", "senseMotive"].includes(key) && !fan) return "";
-  const acting = key !== "senseMotive",
-    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
-    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
+  const acting = key !== "senseMotive";
   return fieldsMarkup([
     {
       details: acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`,
       fields: [
-        {
-          select: "diversionOpponentUuid",
-          label: acting ? loc`Opponent` : loc`The diverting opponent`,
-          blank: loc`Choose`,
-          options
-        },
-        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
+        raw(
+          opposedPickerMarkup({
+            actor,
+            action: "diversion",
+            role: acting ? "attacker" : "defender",
+            selectName: "diversionOpponentUuid",
+            label: acting ? loc`Opponent` : loc`The diverting opponent`,
+            nameField: "diversionOpponentName",
+            nameLabel: loc`Someone not on the map`,
+            blankLabel: loc`Someone not on the map`,
+            prefill: false
+          })
+        )
       ]
     }
   ]);
@@ -41,12 +46,21 @@ rollPipeline.register({
   id: "diversionContent:skill",
   dialogs: ["skill"],
   dialog: ({ key, actor }) => [{ at: 209, html: diversionContent(key, actor) }],
-  read: ({ actor }, input) => {
+  read: ({ actor, key }, input) => {
+    if (typeof input.check === "string" && !["diversion", "resist-diversion"].includes(input.check)) return {};
     const uuid = input.diversionOpponentUuid ?? "";
-    if (!uuid) return {};
+    if (!uuid) {
+      const offMapName = String(input.diversionOpponentName ?? "").trim();
+      return offMapName ? { diversionOpponentUuid: "off-map", diversionOpponentName: offMapName } : {};
+    }
     const target = opponentChoices(actor).find(a => a.uuid === uuid);
     if (!target)
       throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Diversion.`);
+    if (key !== "senseMotive") {
+      const targetActor = globalThis.fromUuidSync?.(target.uuid) ?? null;
+      if (targetActor && hasSuccessfulDiversionThisRound(targetActor))
+        throw new Refusal(loc`This character has already been targeted by a successful Diversion this round.`);
+    }
     return { diversionOpponentUuid: target.uuid, diversionOpponentName: target.name };
   }
 });
@@ -72,8 +86,10 @@ function pairedResponse(message, check) {
 }
 
 export async function settleDiversion(message) {
-  const check = message.flags.spycraft2,
-    actor = fromUuidSync(check.actorUuid),
+  const check = message.flags.spycraft2;
+  if (check.diversion?.opponentUuid === "off-map")
+    return refuse(loc`Settle off-map Diversion opponents manually at the table.`);
+  const actor = fromUuidSync(check.actorUuid),
     target = fromUuidSync(check.diversion.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Diversion participants must still exist.`);
   const paired = pairedResponse(message, check);
@@ -136,7 +152,7 @@ rollPipeline.register({
   order: 9722,
   chatControls({ message, check, user }) {
     if (!user?.isGM || check.diversion?.role !== "attacker" || check.resolved !== true || check.superseded) return null;
-    if (check.diversionOutcome) return null;
+    if (check.diversionOutcome || check.diversion?.opponentUuid === "off-map") return null;
     return [{ label: loc`Settle the Diversion`, run: () => settleDiversion(message) }];
   }
 });

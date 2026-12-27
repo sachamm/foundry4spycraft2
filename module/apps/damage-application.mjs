@@ -808,10 +808,16 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     : Number(input.defense);
   if (!Number.isSafeInteger(baseDefense) || baseDefense < 0)
     return refuse(loc`Choose a target with a Defense, or enter the Defense.`);
-  // With no cover chosen, the walls the map shows between the two tokens count (p.345); the card says so.
+  // With no cover chosen, use any cover pill override declared on the attack, else the map walls (p.345).
+  const COVER_OVERRIDE_GRADE = { none: 0, quarter: 1, half: 2, threeQuarters: 3, total: 4 };
+  const attackCoverOverride =
+    typeof check.attackContext?.coverOverride === "string" &&
+    Object.hasOwn(COVER_OVERRIDE_GRADE, check.attackContext.coverOverride)
+      ? COVER_OVERRIDE_GRADE[check.attackContext.coverOverride]
+      : undefined;
   let measured = null;
   let measuredStatus = "known";
-  if (input.cover === undefined && target) {
+  if (input.cover === undefined && attackCoverOverride === undefined && target) {
     try {
       const checked = coverCheck(attacker, target, {
         tokenId: message.speaker?.token,
@@ -839,8 +845,11 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       ? check.attackContext.environment.regionCover
       : 0;
   const reportedDef = check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null;
+  const effectiveCoverInput = input.cover ?? attackCoverOverride;
   const explicitCoverGrade =
-    input.cover !== undefined && input.cover !== "" && input.cover !== null ? Number(input.cover) : null;
+    effectiveCoverInput !== undefined && effectiveCoverInput !== "" && effectiveCoverInput !== null
+      ? Number(effectiveCoverInput)
+      : null;
   // Split personal vs scenery cover cleanly so a combined reported grade is NEVER double-added with personalCover,
   // and distinguish an explicit human-adjudicated override from an ordinary reported measurement so Region cover is never suppressed.
   let personalCover = 0;
@@ -853,6 +862,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   } else if (Number.isSafeInteger(explicitCoverGrade)) {
     const hasReportedComponents =
       !typedHere &&
+      input.cover !== undefined &&
       reportedDef &&
       explicitCoverGrade === reportedDef.cover &&
       (Number.isSafeInteger(reportedDef.personalCover) || Number.isSafeInteger(reportedDef.sceneryCover));
@@ -864,7 +874,9 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     } else {
       personalCover = 0;
       sceneryOverride = explicitCoverGrade;
-      if (!typedHere && reportedDef && explicitCoverGrade === reportedDef.cover) skipAttackerReductions = true;
+      if (!typedHere && input.cover !== undefined && reportedDef && explicitCoverGrade === reportedDef.cover) {
+        skipAttackerReductions = true;
+      }
     }
   } else if (reportedDef) {
     personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
@@ -895,7 +907,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
           personalCover: plannedCover.plan.personalCover,
           sceneryCover: plannedCover.plan.sceneryCover,
           ...(plannedCover.combinedCover ? { combinedCover: plannedCover.combinedCover } : {}),
-          ...(input.cover === undefined ? { measured: true } : {})
+          ...(effectiveCoverInput === undefined ? { measured: true } : {})
         }
       : null;
   // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
