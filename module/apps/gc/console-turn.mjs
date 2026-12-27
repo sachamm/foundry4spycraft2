@@ -881,6 +881,7 @@ export function createMobBatchRecord({
     weaponId: weapon.id ?? "",
     beyondReach: !!beyondReach,
     advance: !!advance,
+    advanceCompleted: !advance,
     members: attackers.map(member => member.id),
     cards: [],
     pairs
@@ -1216,8 +1217,10 @@ export function inspectPendingMobBatch(combat, { messages = globalThis.game?.mes
     return null;
   if (groupKey && saved.groupKey && saved.groupKey !== groupKey) return null;
   const reconciled = reconcileMobBatch(saved, { messages, combat });
-  const hasUnfinished = reconciled.unfinishedPairs.length > 0 || reconciled.needsReviewPairs.length > 0;
-  return hasUnfinished ? reconciled : null;
+  const advancePending = saved.advance === true && saved.advanceCompleted !== true;
+  const hasUnfinished =
+    reconciled.unfinishedPairs.length > 0 || reconciled.needsReviewPairs.length > 0 || advancePending;
+  return hasUnfinished ? { ...reconciled, advancePending } : null;
 }
 
 /** Run the remaining pending pairs of a persisted mob batch with immediate revalidation and cleanup. */
@@ -1398,14 +1401,22 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
   if (batch.advance && (!sameTurn() || waiting.length)) {
     // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
     if (completedTotal >= attackers.length) await rememberGroupPass(combat, attackers);
+    batch.advanceCompleted = true;
+    await saveBatch();
     ui.notifications.info(
       loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
     );
-  } else if (batch.advance && completedTotal >= attackers.length) await passGroup(combat, attackers);
-  else if (batch.advance)
+  } else if (batch.advance && completedTotal >= attackers.length) {
+    await passGroup(combat, attackers);
+    batch.advanceCompleted = true;
+    await saveBatch();
+  } else if (batch.advance) {
+    batch.advanceCompleted = true;
+    await saveBatch();
     ui.notifications.info(
       loc`${completedTotal} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
     );
+  }
   return attacked.length;
 }
 

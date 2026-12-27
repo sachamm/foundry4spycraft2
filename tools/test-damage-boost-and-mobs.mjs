@@ -389,6 +389,30 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
     const recDup = reconcileMobBatch(batch, { messages: [replacementCard, duplicateCard], combat });
     assert.equal(recDup.batch.pairs[0].state, "review-required");
 
+    // 3d. Even after all pairs are resolved, an advance: true batch whose advancement has not yet completed
+    // remains recoverable by inspectPendingMobBatch until advanceCompleted is persisted.
+    const resolvedBatch = { ...recReroll.batch, advance: true, advanceCompleted: false };
+    const combatAdvancePending = { ...combat, flags: { spycraft2: { mobAttack: resolvedBatch } } };
+    const recAdvPending = inspectPendingMobBatch(combatAdvancePending, {
+      messages: [supersededOrig, replacementCard],
+      groupKey: "group-a"
+    });
+    assert.ok(recAdvPending);
+    assert.equal(recAdvPending.unfinishedPairs.length, 0);
+    assert.equal(recAdvPending.advancePending, true);
+
+    const combatAdvanceDone = {
+      ...combat,
+      flags: { spycraft2: { mobAttack: { ...resolvedBatch, advanceCompleted: true } } }
+    };
+    assert.equal(
+      inspectPendingMobBatch(combatAdvanceDone, {
+        messages: [supersededOrig, replacementCard],
+        groupKey: "group-a"
+      }),
+      null
+    );
+
     // 4. finishMobAction persists the action-budget spend and mobActionReceipts in one atomic combatant.update call.
     const updates = [];
     const atomicActor = {
