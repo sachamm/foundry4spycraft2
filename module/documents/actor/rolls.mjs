@@ -35,6 +35,7 @@ import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
 import { postedKeys } from "../../rules/narration.mjs";
 import { weaponAttack } from "../../rules/gear.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
+import { evaluateTakeFixedGate } from "../../rules/skills.mjs";
 import { skillCapsLifted, takeTenRefusal, triumphResult } from "../../rules/campaign-rules.mjs";
 import { characterReminders } from "../../rules/feat-reminders.mjs";
 import { loc } from "../../i18n.mjs";
@@ -316,6 +317,26 @@ export const ActorRolls = Base =>
         )
           throw new Refusal(loc`The Shaken condition changed before this paid check.`);
       await rollPipeline.validate(rollContext);
+      // W2.2(c) Take 10 / Take 20 gate (preserving Evasion III's Reflex save Take 10 exception).
+      const isEvasionReflexTake10 =
+        checkKind === "save" && checkMethod === "take10" && checkId === "ref" && evasionPlan(this.system).canTake10;
+      if ((checkMethod === "take10" || checkMethod === "take20") && !isEvasionReflexTake10) {
+        const takeGate = evaluateTakeFixedGate({
+          method: checkMethod,
+          checkKind,
+          tags: options.checkTags ?? "",
+          combatAction: options.combatAction === true || checkKind === "attack",
+          opposed: options.opposed === true || opponentResult != null,
+          cooperative: options.cooperative === true,
+          inCombat: options.inCombat === true || !!this.participatingCombat?.started,
+          gcAllowed: options.gcTakingPermissionConfirmed === true || options.gcAllowedTake === true,
+          shakenGrade: shakenRules(this.system).grade ?? 0,
+          error,
+          maxError: options.takeMaxError ?? 1,
+          ignoreError: options.ignoreTakeError === true
+        });
+        if (!takeGate.allowed) throw new Refusal(takeGate.reasons[0]);
+      }
       // Contributor modifiers apply to the dice only; the recorded formula stays as declared so a reroll adds them once.
       const pipelineModifiers = rollPipeline.modifiers(rollContext),
         rollFormula = formulaWithModifiers(formula, pipelineModifiers.total);

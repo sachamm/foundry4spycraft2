@@ -172,7 +172,15 @@ import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { trackFall, reviewFallTiming, fallTimingView } from "../apps/falling-time.mjs";
 import { cakewalkSelectionState } from "../rules/cakewalk.mjs";
 import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
-import { ACTION_COSTS, aimMarked, aimAfterActionRefund, attackActionCost } from "../rules/combat-actions.mjs";
+import {
+  ACTION_COSTS,
+  aimActionCost,
+  aimMarked,
+  aimAfterActionRefund,
+  braceAfterActionRefund,
+  createAimState,
+  attackActionCost
+} from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import {
   nonLethalTotals,
@@ -1097,14 +1105,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           index < spent ? giveBackAction(record, index) : setActionsUsed(record, spent + 1, loc`a click on the pip`);
         await combatant.update({ "flags.spycraft2.actions": change });
         if (index < spent) {
-          const before = this.actor.getFlag?.("spycraft2", "aim");
-          const after = aimAfterActionRefund(before, {
+          const refundInfo = {
             combatId: combat.id,
             round: combat.round,
             combatantUuid: combatant.uuid,
             index
-          });
+          };
+          const before = this.actor.getFlag?.("spycraft2", "aim");
+          const after = aimAfterActionRefund(before, refundInfo);
           if (after !== before) await this.actor.setFlag("spycraft2", "aim", after);
+          const beforeBrace = this.actor.getFlag?.("spycraft2", "brace");
+          const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
+          if (afterBrace !== beforeBrace) await this.actor.setFlag("spycraft2", "brace", afterBrace);
         }
         return this.render();
       },
@@ -1289,27 +1301,44 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const targetActor = aimedAt?.actor;
           const targetUuid = targetActor?.uuid;
           const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
-          await this.actor.setFlag("spycraft2", "aim", {
-            combatId: combat.id,
-            round: combat.round,
-            actionOrigin: {
-              combatantUuid: this._roundCombatant()?.uuid,
-              firstPip: this._roundActionsSpent(),
-              cost: cost === "full" ? 2 : 1
-            },
-            weaponId: weapon?.id ?? null,
-            // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
-            targetUuid: targetUuid || null,
-            // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.354).
-            targetAt: targetToken
-              ? {
-                  uuid: targetToken.uuid,
-                  x: targetToken.x,
-                  y: targetToken.y,
-                  elevation: Number(targetToken.elevation) || 0
-                }
-              : null
-          });
+          const attackerTok = this._sceneToken()?.document ?? this.token ?? null;
+          await this.actor.setFlag(
+            "spycraft2",
+            "aim",
+            createAimState({
+              origin: targetToken
+                ? {
+                    x: targetToken.x,
+                    y: targetToken.y,
+                    elevation: Number(targetToken.elevation) || 0,
+                    sceneUuid: targetToken.parent?.uuid ?? ""
+                  }
+                : null,
+              weaponUuid: weapon?.uuid ?? "",
+              weaponId: weapon?.id ?? null,
+              combatUuid: combat.uuid ?? "",
+              combatId: combat.id,
+              round: combat.round,
+              attackerTokenUuid: attackerTok?.uuid ?? "",
+              targetTokenUuid: targetToken?.uuid ?? "",
+              targetUuid: targetUuid || null,
+              targetAt: targetToken
+                ? {
+                    uuid: targetToken.uuid,
+                    x: targetToken.x,
+                    y: targetToken.y,
+                    elevation: Number(targetToken.elevation) || 0
+                  }
+                : null,
+              actionCost: cost,
+              actionReceipt: {
+                combatantUuid: this._roundCombatant()?.uuid ?? "",
+                firstPip: this._roundActionsSpent(),
+                cost: cost === "full" ? 2 : 1,
+                round: combat.round
+              }
+            })
+          );
           ui.notifications.info(
             targetName
               ? loc`${characterName(this.actor)} aims at ${targetName}. Standard Attacks against this target can use Aim.`
@@ -1941,9 +1970,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return (this.actor.getActiveTokens?.() ?? []).find(token => token.scene?.id === canvas.scene?.id) ?? null;
   }
 
-  /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
+  /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.354). */
   _prepareAimCost(weaponId = null) {
-    if (weaponId) return this.actor.weaponAttack(this.actor.items.get(weaponId))?.trained === false ? "full" : "half";
+    if (weaponId) return aimActionCost(this.actor.weaponAttack(this.actor.items.get(weaponId)) ?? {});
     // The same weapon the Your turn strip names: the sheet's order, a trained one equipped first, or the only one carried.
     const weapons = sortedWeapons(this.actor.items.contents.filter(i => !isResourceLock(i))),
       equipped = weapons.filter(w => w.system?.equipped === true),
@@ -1951,7 +1980,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         equipped.find(w => this.actor.weaponAttack(w)?.trained !== false) ??
         equipped[0] ??
         (weapons.length === 1 ? weapons[0] : null);
-    return inHand && this.actor.weaponAttack(inHand)?.trained === false ? "full" : "half";
+    return aimActionCost(inHand ? (this.actor.weaponAttack(inHand) ?? {}) : { trained: true });
   }
 
   /** Half actions this round: two, and one more after a Press. */

@@ -10,8 +10,9 @@ import { esc } from "../../html.mjs";
 import { characterName, numberedName } from "../../rules/token-numbers.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
-import { addQuickRollCue, restoreChoices, choiceKey } from "../remembered-choices.mjs";
-import { measureInto } from "../map.mjs";
+import { addQuickRollCue, restoreChoices, choiceKey, verifyVehicleMounted } from "../remembered-choices.mjs";
+import { buildDialogPills, installModifierPillStrip } from "../modifier-pills.mjs";
+import { measureAttack, measureInto } from "../map.mjs";
 import { cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import {
@@ -69,6 +70,30 @@ registerActorPrompts({
         // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
         // so the choices made are not lost.
         const root = dialog?.element ?? event?.target;
+        let initialMeasured;
+        try {
+          initialMeasured = measureAttack(actor, {
+            melee: !cqbRangedWeapon(item.system),
+            reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)
+          });
+        } catch {
+          initialMeasured = null;
+        }
+        installModifierPillStrip(root, {
+          pills: buildDialogPills({
+            kind: "attack",
+            actor,
+            measured: initialMeasured,
+            environment: initialMeasured?.environment ?? null,
+            aimActive: aimMarked(
+              actor.getFlag?.("spycraft2", "aim"),
+              globalThis.game?.combat,
+              options?.targetActorUuid ?? ""
+            ),
+            braceActive: !!actor.getFlag?.("spycraft2", "brace"),
+            vehicleMountedVerified: verifyVehicleMounted(actor, item).verified
+          })
+        });
         linkCalledShotArmor(root, calledShotArmorForTarget);
         installAttackPreview(root, {
           weaponName: item.name,
@@ -323,9 +348,23 @@ registerActorPrompts({
     { attackBonusHits, item, automaticAttackBonus, sideHits, targetChoices, trickSneakHit, options }
   ) => {
     await loadRollDialogTemplate("damage");
+    const attackFacts = options.sourceAttack?.uuid
+      ? (fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2?.attackContext ?? null)
+      : null;
     return systemDialog.input({
       window: { title: attackBonusHits.length ? loc`Damage and attack benefits` : loc`Damage and sneak attack` },
       rejectClose: false,
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        installModifierPillStrip(root, {
+          pills: buildDialogPills({
+            kind: "damage",
+            actor,
+            measured: attackFacts ? { flanked: attackFacts.targetFlanked === true } : null,
+            braceActive: Boolean(attackFacts?.braced || actor.getFlag?.("spycraft2", "brace"))
+          })
+        });
+      },
       content: rollPipeline.dialog({
         dialog: "damage",
         actor: actor,
@@ -336,9 +375,7 @@ registerActorPrompts({
         targetChoices,
         trickSneakHit,
         // What the attack card already recorded, so the damage dialog does not ask for it again.
-        attackFacts: options.sourceAttack?.uuid
-          ? (fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2?.attackContext ?? null)
-          : null
+        attackFacts
       })
     });
   },

@@ -1491,3 +1491,62 @@
   font-size: var(--sc2-text-s);
   line-height: 1.4;
 }
+
+/* Modifier Pill Strip (W2.2): 1-row capped provenance chips in roll dialogs. */
+.sc2-modifier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin: var(--sc2-space-2) 0;
+}
+.sc2-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sc2-modifier-pill,
+.sc2-pill-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: var(--sc2-text-s);
+  line-height: 1.25;
+  color: var(--sc2-ink);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+  cursor: pointer;
+}
+.sc2-modifier-pill[aria-pressed="true"] {
+  color: var(--sc2-ink-strong);
+  background: var(--sc2-surface-sunk);
+  border-color: var(--sc2-action);
+  font-weight: 600;
+}
+.sc2-modifier-pill[data-unknown="true"] {
+  border-style: dashed;
+  border-color: var(--sc2-danger);
+  color: var(--sc2-danger);
+}
+.sc2-modifier-pill[data-changed="true"] {
+  border-color: var(--sc2-action);
+}
+.sc2-pill-changed {
+  padding: 0 4px;
+  font-size: var(--sc2-text-s);
+  font-weight: 600;
+  border: 1px solid currentcolor;
+  border-radius: var(--sc2-radius);
+}
+.sc2-modifier-pill:focus-visible,
+.sc2-pill-more:focus-visible {
+  outline: 2px solid var(--sc2-action);
+  outline-offset: 2px;
+}
