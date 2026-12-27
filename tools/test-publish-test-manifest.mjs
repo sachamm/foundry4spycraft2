@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { checkVersion, isAbove, LAST_ROLLING_VERSION, publishManifest } from "./publish-test-manifest.mjs";
 
 const BRANCH = "refs/heads/test-manifest";
@@ -11,17 +12,20 @@ const manifest = version => JSON.stringify({ id: "spycraft2", version, name: "na
 const git = (cwd, ...args) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-/** A bare remote and a clone of it, which is what the workflow's checkout is. Removed when the test ends. */
+/** A bare remote and a clone of it, by file: address so that --depth applies as it does on GitHub. */
 function repositories(t) {
   const root = mkdtempSync(join(tmpdir(), "sc2-test-manifest-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   const remote = join(root, "remote.git");
-  const clone = join(root, "clone");
   git(root, "init", "--quiet", "--bare", remote);
-  git(root, "init", "--quiet", clone);
-  git(clone, "remote", "add", "origin", remote);
+  const newClone = name => {
+    const clone = join(root, name);
+    git(root, "init", "--quiet", clone);
+    git(clone, "remote", "add", "origin", pathToFileURL(remote).href);
+    return clone;
+  };
   const live = () => JSON.parse(git(remote, "show", `${BRANCH}:system.json`)).version;
-  return { remote, clone, live };
+  return { remote, clone: newClone("clone"), newClone, live };
 }
 
 test("versions compare number by number", () => {
@@ -44,16 +48,35 @@ test("the first build creates the branch, and has to be above the last rolling b
   assert.deepEqual(git(remote, "ls-tree", "-r", "--name-only", BRANCH).split("\n"), ["README.md", "system.json"]);
 });
 
-test("a later build moves the manifest on, from a checkout that has never seen the branch", t => {
-  const { remote, clone, live } = repositories(t);
-  const first = publishManifest(manifest("0.11.0.16"), clone);
-  const other = join(clone, "..", "other");
-  git(remote, "init", "--quiet", other);
-  git(other, "remote", "add", "origin", remote);
-  const second = publishManifest(manifest("0.11.0.18"), other);
+test("later builds move the manifest on, each from a fresh checkout that fetches only the newest commit", t => {
+  const { remote, clone, newClone, live } = repositories(t);
+  const commits = [publishManifest(manifest("0.11.0.16"), clone)];
+  for (const version of ["0.11.0.17", "0.11.0.19"]) {
+    const next = newClone(version);
+    commits.push(publishManifest(manifest(version), next));
+    assert.equal(live(), version);
+    assert.equal(git(remote, "show", `${BRANCH}:system.json`), manifest(version).trim());
+    assert.ok(existsSync(join(next, ".git", "shallow")), "the push came from a shallow checkout");
+  }
+  assert.deepEqual(git(remote, "rev-list", BRANCH).split("\n"), commits.reverse(), "the history is kept");
+});
+
+test("a run that loses a race to another one fails and leaves the other's manifest", t => {
+  const { remote, clone, newClone, live } = repositories(t);
+  publishManifest(manifest("0.11.0.16"), clone);
+  const newer = publishManifest(manifest("0.11.0.18"), clone);
+  git(remote, "update-ref", BRANCH, `${newer}^`);
+  // The hook runs after this push has read the remote's branch and before it sends anything.
+  const late = newClone("late");
+  const hooks = join(late, "race-hooks");
+  mkdirSync(hooks);
+  const target = remote.replaceAll("\\", "/");
+  writeFileSync(join(hooks, "pre-push"), `#!/bin/sh\ngit --git-dir="${target}" update-ref ${BRANCH} ${newer}\n`, {
+    mode: 0o755
+  });
+  git(late, "config", "core.hooksPath", hooks);
+  assert.throws(() => publishManifest(manifest("0.11.0.17"), late), /git push ended with status 1/);
   assert.equal(live(), "0.11.0.18");
-  assert.equal(git(remote, "rev-parse", `${second}^`), first, "the history is kept");
-  assert.equal(git(remote, "show", `${BRANCH}:system.json`), manifest("0.11.0.18").trim(), "written byte for byte");
 });
 
 test("an older or repeated build is refused and the manifest stays", t => {

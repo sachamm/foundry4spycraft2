@@ -100,7 +100,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       process.exitCode = 2;
     }
   } catch (error) {
-    console.error(process.env.GITHUB_ACTIONS ? `::error::${error.message.replaceAll("\n", " ")}` : error.message);
+    console.error(process.env.GITHUB_ACTIONS ? `::error::${error.message.replace(/[\r\n]+/g, " ")}` : error.message);
     process.exitCode = 1;
   }
 }
