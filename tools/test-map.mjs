@@ -845,6 +845,28 @@ test("coverCheckTokens, measureAttack and buildAttackContext integrate v14 tacti
     assert.equal(nightEnv.sensoryDefense.nightTrainingException, true);
     assert.equal(nightEnv.sensoryDefense.blinded, false);
     assert.equal(nightEnv.sensoryDefense.targetDefenseBonus, 0);
+
+    // Approved lighting override on a GM environment with concealed sources survives public attackContext recomputation.
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [lowWallRegion, concealedRegion];
+    globalThis.game.user.isGM = true;
+    const gmEnvWithOverride = measureTacticalEnvironment(attacker, target, {
+      viewerIsGM: true,
+      approvedLightOverride: "bright"
+    });
+    assert.equal(gmEnvWithOverride.lighting.status, "override");
+    for (const supplied of [gmEnvWithOverride, structuredClone(gmEnvWithOverride)]) {
+      const ctxOverride = buildAttackContext({
+        attackerActor: atkActor,
+        targetActor: tgtActor,
+        attackerToken: attacker,
+        targetToken: target,
+        environment: supplied
+      });
+      assert.equal(ctxOverride.environment.lighting.status, "override");
+      assert.equal(ctxOverride.environment.lighting.ambientLight, "bright");
+      assert.equal(ctxOverride.environment.hasConcealedSources, false);
+    }
   } finally {
     clearTacticalEnvironmentCache();
     Object.assign(globalThis, before);

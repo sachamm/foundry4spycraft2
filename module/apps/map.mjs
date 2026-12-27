@@ -459,12 +459,18 @@ export function buildAttackContext({
       cover
     };
   }
+  const approvedLightOverride =
+    environment?.lighting?.status === "override" && environment.lighting.ambientLight
+      ? environment.lighting.ambientLight
+      : "";
   let resolvedEnvironment = environment && Object.keys(environment).length ? stripConcealedRegionData(environment) : {};
   const canMeasurePublic =
     mapAvailable() && atk.status === "known" && tgt.status === "known" && atk.token !== tgt.token;
   if (canMeasurePublic && (!Object.keys(resolvedEnvironment).length || environment?.hasConcealedSources === true)) {
-    // Shared attackContext snapshots always recompute public environment when missing or supplied with concealed data (§1.3).
-    resolvedEnvironment = measureTacticalEnvironment(atk.token, tgt.token, { viewerIsGM: false }) ?? {};
+    // Shared attackContext snapshots always recompute public environment when missing or supplied with concealed data (§1.3),
+    // while preserving any explicitly approved lighting override.
+    resolvedEnvironment =
+      measureTacticalEnvironment(atk.token, tgt.token, { viewerIsGM: false, approvedLightOverride }) ?? {};
   }
   return {
     version: 1,

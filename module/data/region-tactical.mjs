@@ -287,9 +287,43 @@ export function stripConcealedRegionData(payload) {
   if (publicSnapshots.has(payload)) {
     return structuredClone(publicSnapshots.get(payload));
   }
+  // Standalone lighting payload without WeakMap snapshot (e.g. cloned/serialized).
+  if ("ambientLight" in payload && "conflictValues" in payload && !("obscurants" in payload)) {
+    return sanitizeLightingObject(payload);
+  }
   // Standalone obscurant payload without WeakMap snapshot (e.g. cloned/serialized).
   if ("fogSmokes" in payload && "obscurant" in payload && !("lighting" in payload)) {
     return sanitizeObscurantsObject(payload);
+  }
+  // Combined scenery cover payload (`combineSceneryCover` / `coverCheckTokens`) without WeakMap snapshot.
+  if ("regionSources" in payload && "wallGrade" in payload) {
+    const visibleSources = Array.isArray(payload.regionSources) ? payload.regionSources.filter(s => !s?.concealed) : [];
+    const visibleIgnored = Array.isArray(payload.ignoredBarriers)
+      ? payload.ignoredBarriers.filter(b => !b?.concealed)
+      : [];
+    const visibleRegGrade = visibleSources.reduce((best, s) => Math.max(best, Number(s?.grade) || 0), 0);
+    const wallCover =
+      payload.wallGrade === null || payload.wallGrade === undefined
+        ? { status: "unknown", grade: null, id: "unknown", reason: payload.reason || "cover-unknown" }
+        : {
+            status: payload.status === "overridden" ? "overridden" : "known",
+            grade: Number(payload.wallGrade) || 0,
+            id: COVER_ID_BY_GRADE[Number(payload.wallGrade) || 0] ?? "none",
+            reason: payload.reason || ""
+          };
+    const recomputed = combineSceneryCover(wallCover, {
+      grade: visibleRegGrade,
+      id: COVER_ID_BY_GRADE[visibleRegGrade] ?? "none",
+      sources: visibleSources,
+      ignoredBarriers: visibleIgnored,
+      hasConcealedSources: false
+    });
+    return {
+      ...recomputed,
+      ...(payload.attackerTokenUuid !== undefined ? { attackerTokenUuid: payload.attackerTokenUuid } : {}),
+      ...(payload.targetTokenUuid !== undefined ? { targetTokenUuid: payload.targetTokenUuid } : {}),
+      ...(payload.sceneUuid !== undefined ? { sceneUuid: payload.sceneUuid } : {})
+    };
   }
   const clone = structuredClone(payload);
   if (clone.lighting) clone.lighting = sanitizeLightingObject(payload.lighting);
@@ -1043,9 +1077,14 @@ export function evaluateRegionCover({
  */
 export function combineSceneryCover(wallCover, regionCover) {
   const regGrade = Math.max(0, Math.min(4, Number(regionCover?.grade) || 0));
+  const hasConcealedSources =
+    regionCover?.hasConcealedSources === true ||
+    (regionCover?.sources ?? []).some(s => s?.concealed) ||
+    (regionCover?.ignoredBarriers ?? []).some(b => b?.concealed);
+  let result;
   if (!wallCover || wallCover.status === "unknown") {
     if (regGrade >= 4) {
-      return {
+      result = {
         status: "known",
         grade: 4,
         id: "total",
@@ -1054,44 +1093,53 @@ export function combineSceneryCover(wallCover, regionCover) {
         source: "region",
         reason: "",
         regionSources: regionCover?.sources ?? [],
-        ignoredBarriers: regionCover?.ignoredBarriers ?? []
+        ignoredBarriers: regionCover?.ignoredBarriers ?? [],
+        hasConcealedSources
+      };
+    } else {
+      result = {
+        status: "unknown",
+        grade: null,
+        id: "unknown",
+        wallGrade: null,
+        regionGrade: regGrade,
+        source: "unknown",
+        reason: wallCover?.reason || "cover-unknown",
+        regionSources: regionCover?.sources ?? [],
+        ignoredBarriers: regionCover?.ignoredBarriers ?? [],
+        hasConcealedSources
       };
     }
-    return {
-      status: "unknown",
-      grade: null,
-      id: "unknown",
-      wallGrade: null,
+  } else {
+    const wallGrade = Math.max(0, Math.min(4, Number(wallCover.grade) || 0));
+    const grade = Math.max(wallGrade, regGrade);
+    const source =
+      grade === 0
+        ? "none"
+        : wallGrade > 0 && regGrade > 0
+          ? wallGrade >= regGrade
+            ? "wall+region"
+            : "region+wall"
+          : regGrade > 0
+            ? "region"
+            : "wall";
+    result = {
+      status: wallCover.status,
+      grade,
+      id: COVER_ID_BY_GRADE[grade],
+      wallGrade,
       regionGrade: regGrade,
-      source: "unknown",
-      reason: wallCover?.reason || "cover-unknown",
+      source,
+      reason: wallCover.reason || "",
       regionSources: regionCover?.sources ?? [],
-      ignoredBarriers: regionCover?.ignoredBarriers ?? []
+      ignoredBarriers: regionCover?.ignoredBarriers ?? [],
+      hasConcealedSources
     };
   }
-  const wallGrade = Math.max(0, Math.min(4, Number(wallCover.grade) || 0));
-  const grade = Math.max(wallGrade, regGrade);
-  const source =
-    grade === 0
-      ? "none"
-      : wallGrade > 0 && regGrade > 0
-        ? wallGrade >= regGrade
-          ? "wall+region"
-          : "region+wall"
-        : regGrade > 0
-          ? "region"
-          : "wall";
-  return {
-    status: wallCover.status,
-    grade,
-    id: COVER_ID_BY_GRADE[grade],
-    wallGrade,
-    regionGrade: regGrade,
-    source,
-    reason: wallCover.reason || "",
-    regionSources: regionCover?.sources ?? [],
-    ignoredBarriers: regionCover?.ignoredBarriers ?? []
-  };
+  if (hasConcealedSources) {
+    attachPublicRegionSnapshot(result, combineSceneryCover(wallCover, stripConcealedRegionData(regionCover)));
+  }
+  return result;
 }
 
 /* -------------------------------------------- */
@@ -1637,10 +1685,10 @@ export function getCachedPointEnvironment({
   const sceneId = String(scene?.id ?? "");
   const cellKey = tacticalCellKey(pointPx, gridSize);
   const pxKey = `${Number(pointPx?.x) || 0},${Number(pointPx?.y) || 0}`;
-  const elevKey = Math.round((Number(elevation) || 0) * 100) / 100;
+  const elev = Number(elevation) || 0;
   const levelKey = String(levelId ?? "");
   const envRevision = getTacticalEnvironmentRevision(sceneId);
-  const cacheKey = `${sceneId}|${cellKey}|${pxKey}|${elevKey}|${levelKey}|${envRevision}|${viewerIsGM ? "gm" : "player"}`;
+  const cacheKey = `${sceneId}|${cellKey}|${pxKey}|${elev}|${levelKey}|${envRevision}|${viewerIsGM ? "gm" : "player"}`;
 
   if (pointEnvCache.has(cacheKey)) {
     return structuredClone(pointEnvCache.get(cacheKey));
@@ -1649,7 +1697,7 @@ export function getCachedPointEnvironment({
     scene,
     regions,
     pointPx,
-    elevation: elevKey,
+    elevation: elev,
     levelId,
     viewerIsGM
   });

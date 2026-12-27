@@ -539,7 +539,8 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     let regionCostTotal = 0;
     let combinedStepTotal = 0;
     let ordinaryStepsDistance = 0;
-    let tacticalHasNativeBehavior = false;
+    let tacticalOnlyExtra = 0;
+    let hasAnyNativeRegion = false;
     let maxMult = 1;
     for (let step = 1; step <= steps; step++) {
       const ratio = step / steps;
@@ -550,8 +551,9 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
       const stepDistance = stepDistances[step - 1];
       const { mult, hasNativeCostBehavior } = sampleAt(sx, sy, sel);
       if (mult > maxMult) maxMult = mult;
+      if (hasNativeCostBehavior) hasAnyNativeRegion = true;
       if (mult <= 1 + EPSILON) ordinaryStepsDistance += stepDistance;
-      else if (hasNativeCostBehavior) tacticalHasNativeBehavior = true;
+      else if (!hasNativeCostBehavior) tacticalOnlyExtra += stepDistance * (mult - 1);
       regionCostTotal += stepDistance * mult;
       if (stepNativeCosts) {
         combinedStepTotal += effectiveTerrainStepCost({
@@ -563,10 +565,15 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     }
     if (stepNativeCosts) return combinedStepTotal;
     if (maxMult <= 1 + EPSILON) return baseCost;
-    if (hasNative && nativeCost > distance + EPSILON && ordinaryStepsDistance > EPSILON && !tacticalHasNativeBehavior) {
-      // Disjoint native terrain (on ordinary steps) and tactical terrain (without overlapping native modifyMovementCost):
-      // add tactical surcharge onto native cost so sparse and subdivided routes agree.
-      return nativeCost + (regionCostTotal - distance);
+    if (
+      hasNative &&
+      nativeCost > distance + EPSILON &&
+      tacticalOnlyExtra > EPSILON &&
+      (hasAnyNativeRegion || ordinaryStepsDistance > EPSILON)
+    ) {
+      // Disjoint or partially overlapping native terrain + tactical-only steps: add only the tactical-only surcharge
+      // onto the native cost so sparse and subdivided routes agree without double-charging overlapping squares.
+      return Math.max(regionCostTotal, nativeCost + tacticalOnlyExtra);
     }
     return Math.max(baseCost, regionCostTotal);
   }
@@ -1181,13 +1188,28 @@ export function movementRulerClass(Base) {
         0,
         state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
       );
+      const rulerGridSize = Number(globalThis.canvas?.grid?.size) || 100;
+      let rulerDiagonals = 0;
       const stepCosts = path.map((pt, idx) => {
         const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
         if (!counted) return 0;
         const prev = pt.previous ?? (idx > 0 ? path[idx - 1] : null);
-        return typeof waypointTerrainCost === "function"
-          ? waypointTerrainCost(this.token.document, pt, { fromPoint: prev })
-          : Math.max(0, pt.cost ?? 0);
+        const costVal =
+          typeof waypointTerrainCost === "function"
+            ? waypointTerrainCost(this.token.document, pt, { fromPoint: prev, priorDiagonals: rulerDiagonals })
+            : Math.max(0, pt.cost ?? 0);
+        if (
+          prev &&
+          Number.isFinite(pt?.x) &&
+          Number.isFinite(pt?.y) &&
+          Number.isFinite(prev?.x) &&
+          Number.isFinite(prev?.y)
+        ) {
+          const dxSteps = Math.round(Math.abs(pt.x - prev.x) / rulerGridSize);
+          const dySteps = Math.round(Math.abs(pt.y - prev.y) / rulerGridSize);
+          rulerDiagonals += Math.min(dxSteps, dySteps);
+        }
+        return costVal;
       });
       const totalPlannedCost = stepCosts.reduce((sum, cVal) => sum + cVal, 0);
       let physicalTotal = total;

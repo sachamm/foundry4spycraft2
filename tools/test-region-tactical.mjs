@@ -940,4 +940,35 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
   });
   assert.equal(subLeft.terrainMultiplier, 1);
   assert.equal(subRight.terrainMultiplier, 2);
+
+  // 10. Serialized combined cover (`combineSceneryCover`) and standalone lighting payloads strip concealed data.
+  const combinedConcealed = combineSceneryCover({ status: "known", grade: 1, id: "quarter", reason: "" }, gmCover);
+  assert.equal(combinedConcealed.grade, 4);
+  assert.equal(combinedConcealed.hasConcealedSources, true);
+  const strippedCombined = stripConcealedRegionData(structuredClone(combinedConcealed));
+  assert.equal(strippedCombined.grade, 1);
+  assert.equal(strippedCombined.id, "quarter");
+  assert.equal(strippedCombined.regionGrade, 0);
+  assert.deepEqual(strippedCombined.regionSources, []);
+  assert.equal(strippedCombined.hasConcealedSources, false);
+
+  const concealedLighting = resolveLightingEnvironment({
+    lightRegions: [{ regionId: "sec", ambientLight: "none", priority: 5, concealed: true }]
+  });
+  const strippedLighting = stripConcealedRegionData(structuredClone(concealedLighting));
+  assert.equal(strippedLighting.status, "unknown");
+  assert.equal(strippedLighting.ambientLight, "");
+  assert.equal(strippedLighting.hasConcealedSources, false);
+
+  const concealedConflict = resolveLightingEnvironment({
+    lightRegions: [
+      { regionId: "pub", ambientLight: "dim", priority: 5, concealed: false },
+      { regionId: "sec", ambientLight: "none", priority: 5, concealed: true }
+    ]
+  });
+  assert.equal(concealedConflict.status, "conflict");
+  const strippedConflict = stripConcealedRegionData(structuredClone(concealedConflict));
+  assert.equal(strippedConflict.status, "known");
+  assert.equal(strippedConflict.ambientLight, "dim");
+  assert.deepEqual(strippedConflict.conflictValues, []);
 });

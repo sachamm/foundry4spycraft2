@@ -1091,6 +1091,56 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     assert.equal(sparseDiag, 25, "sparse alternating diagonal drag charges 5 + 2*10 = 25 ft.");
     assert.equal(subdividedDiag, sparseDiag, "subdivided alternating diagonal drag matches sparse drag");
 
+    // Partially overlapping native 2x (steps 1-2) + tactical 2x (steps 2-3):
+    // sparse 3-step drag (distance 15, native cost 25) must charge 30, matching subdivided (10 + 10 + 10 = 30).
+    const nativeSteps12 = {
+      id: "nat-12",
+      name: "Native 1-2",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 200, height: 100 }],
+      behaviors: [{ id: "b-n12", type: "modifyMovementCost", disabled: false, system: {} }]
+    };
+    const tacticalSteps23 = {
+      id: "tact-23",
+      name: "Tactical 2-3",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 200, height: 100 }],
+      behaviors: [{ id: "b-t23", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [nativeSteps12, tacticalSteps23];
+    const sparsePartialOverlap = waypointTerrainCost(
+      token,
+      { x: 300, y: 0, elevation: 0, distance: 15, cost: 25, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(sparsePartialOverlap, 30, "partially overlapping native + tactical terrain charges 30 ft.");
+
+    // Movement ruler carries alternating diagonal parity across waypoints identically to validation/recording:
+    // Waypoint 1 = 1st diagonal (5 ft. open), Waypoint 2 = 2nd+3rd diagonals (10 ft. in 2x mud + 5 ft. open = 25 ft.) -> total 30 ft.
+    const diag2Mud = {
+      id: "diag2-mud",
+      name: "Second Diagonal Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 200, width: 100, height: 100 }],
+      behaviors: [{ id: "b-d2", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [diag2Mud];
+    own.flags.spycraft2 = {};
+    const Ruler = movementRulerClass(
+      class {
+        constructor(tok) {
+          this.token = tok;
+        }
+        _preparePath() {}
+      }
+    );
+    const ruler = new Ruler({ document: token });
+    const wp0 = { x: 0, y: 0, cost: 0, distance: 0, action: "walk", stage: "pending" };
+    const wp1 = { x: 100, y: 100, cost: 5, distance: 5, action: "walk", stage: "pending", previous: wp0 };
+    const wp2 = { x: 300, y: 300, cost: 15, distance: 15, action: "walk", stage: "pending", previous: wp1 };
+    const rulerPath = [wp0, wp1, wp2];
+    ruler._preparePath(rulerPath);
+    assert.equal(wp2.sc2Feet, 30, "ruler carries prior diagonal parity so 2nd diagonal in 2x mud costs 20 (total 30)");
+
     // Unsnapped horizontal movement from (0,60) to (200,60) travels along center y=110 and avoids a strip at y=140..160.
     const lowStrip = {
       id: "low-strip",
