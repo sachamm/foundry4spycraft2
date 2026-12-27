@@ -846,23 +846,25 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   let personalCover = 0;
   let reportedSceneryCover = 0;
   let sceneryOverride = null;
+  let skipAttackerReductions = false;
   if (Number.isSafeInteger(input.personalCover) || Number.isSafeInteger(input.sceneryCover)) {
     personalCover = Number.isSafeInteger(input.personalCover) ? input.personalCover : 0;
     sceneryOverride = Number.isSafeInteger(input.sceneryCover) ? input.sceneryCover : null;
   } else if (Number.isSafeInteger(explicitCoverGrade)) {
-    const reportedPersonal = Number.isSafeInteger(reportedDef?.personalCover) ? reportedDef.personalCover : 0;
-    const reportedScenery = Number.isSafeInteger(reportedDef?.sceneryCover) ? reportedDef.sceneryCover : null;
-    if (
+    const hasReportedComponents =
       !typedHere &&
       reportedDef &&
-      reportedPersonal + (reportedScenery ?? 0) === explicitCoverGrade &&
-      reportedScenery !== null
-    ) {
-      personalCover = reportedPersonal;
-      reportedSceneryCover = reportedScenery;
+      explicitCoverGrade === reportedDef.cover &&
+      (Number.isSafeInteger(reportedDef.personalCover) || Number.isSafeInteger(reportedDef.sceneryCover));
+    if (hasReportedComponents) {
+      // Preserve the unreduced reported personal/scenery components even when attacker reductions lowered reportedDef.cover,
+      // so resolveCoverPlan applies attacker reductions once rather than twice.
+      personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
+      reportedSceneryCover = Number.isSafeInteger(reportedDef.sceneryCover) ? reportedDef.sceneryCover : 0;
     } else {
       personalCover = 0;
       sceneryOverride = explicitCoverGrade;
+      if (!typedHere && reportedDef && explicitCoverGrade === reportedDef.cover) skipAttackerReductions = true;
     }
   } else if (reportedDef) {
     personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
@@ -876,8 +878,8 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     sceneryCover: sceneryOverride,
     coverStatus: Number.isSafeInteger(sceneryOverride) ? "overridden" : measuredStatus,
     ranged: check.attackContext?.ranged === true,
-    attacker,
-    attackerWeapon,
+    attacker: skipAttackerReductions ? null : attacker,
+    attackerWeapon: skipAttackerReductions ? null : attackerWeapon,
     target,
     distanceFeet: check.attackContext?.distanceFeet ?? check.attackContext?.geometry?.distanceFeet,
     opponentConfirmed: input.opponentConfirmed !== false,
@@ -1530,8 +1532,17 @@ export function resolveCoverPlan({
       : typeof distanceFeet === "string" && distanceFeet.trim() && Number.isFinite(Number(distanceFeet))
         ? Number(distanceFeet)
         : undefined;
-  const passRangedAttacker =
-    validRangedSource && (!hasSupremacy || dist !== undefined) && (hasSupremacy || hasSharpshooter);
+  // Preserve Sharpshooter Basics's distance-independent cover reduction even when CQB Supremacy lacks a known distance.
+  const canApplySupremacy = validRangedSource && hasSupremacy && dist !== undefined;
+  const canApplySharpshooter = validRangedSource && hasSharpshooter;
+  const effectiveRangedSystem = canApplySupremacy
+    ? attackerSystem
+    : canApplySharpshooter
+      ? {
+          ...attackerSystem,
+          activeFeatNames: (attackerSystem.activeFeatNames ?? []).filter(n => n !== "CQB Supremacy")
+        }
+      : null;
   let precisionSystem = null;
   if (attackerSystem) {
     try {
@@ -1544,10 +1555,10 @@ export function resolveCoverPlan({
     personalCover: personal,
     sceneryCover: scenery,
     ranged: ranged === true,
-    attackerSystem: passRangedAttacker ? attackerSystem : null,
-    attackerWeapon: passRangedAttacker ? weaponSystem : null,
+    attackerSystem: effectiveRangedSystem,
+    attackerWeapon: effectiveRangedSystem ? weaponSystem : null,
     precisionAttackerSystem: precisionSystem,
-    distanceFeet: passRangedAttacker ? dist : undefined,
+    distanceFeet: canApplySupremacy ? dist : undefined,
     opponentConfirmed: opponentConfirmed === true,
     humanShieldDefense: Number.isSafeInteger(humanShieldDefense) ? humanShieldDefense : 0,
     defenderSystem: target?.system ?? null,

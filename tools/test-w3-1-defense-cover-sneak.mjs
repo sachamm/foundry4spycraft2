@@ -389,6 +389,23 @@ test("W3.1(c): resolveCoverPlan takes max(wall, Region), caps personal+scenery a
   assert.equal(regionStronger.plan.sceneryCover, 3);
   assert.equal(regionStronger.plan.grade, 3);
 
+  // Sharpshooter Basics still reduces partial cover when CQB Supremacy is also present but distance is unknown.
+  const sharpAndCqb = makeAgent({
+    system: { activeFeatNames: ["Sharpshooter Basics", "CQB Supremacy"], cqbRange: 30 }
+  });
+  const handgun = { system: { proficiency: "handgun", range: 20 } };
+  const sharpNoDist = resolveCoverPlan({
+    personalCover: 0,
+    sceneryWallCover: 2,
+    ranged: true,
+    attacker: sharpAndCqb,
+    attackerWeapon: handgun,
+    distanceFeet: undefined,
+    opponentConfirmed: true
+  });
+  assert.equal(sharpNoDist.plan.sharpshooterReduction, 1);
+  assert.equal(sharpNoDist.plan.grade, 1);
+
   // Combined cover random picker returns personal, scenery, or both.
   assert.equal(
     pickCombinedCoverStruck(() => 0.1),
