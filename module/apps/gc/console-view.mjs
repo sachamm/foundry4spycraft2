@@ -10,22 +10,34 @@ export const VIEWS = ["prep", "play", "wrap"];
 /** First opened below the notices at the top of the screen, so a "press again" notice never covers Next turn. */
 const TOAST_CLEARANCE = 120;
 
+/** Remove any pinned turn bar attached directly to the console body (e.g. when a fight ends or view switches). */
+export function clearPinnedTurnBar(root) {
+  const body = root?.matches?.(".gc-console-body")
+    ? root
+    : (root?.closest?.(".gc-console-body") ?? root?.querySelector?.(".gc-console-body"));
+  if (!body) return;
+  for (const child of [...(body.children ?? [])]) {
+    if (child.classList?.contains("gc-turn-bar")) child.remove();
+  }
+}
+
 /** The turn bar belongs to the scrolling Console, so it remains available beyond the Combat section. */
 export function pinConsoleTurnBar(root) {
   const body = root?.matches?.(".gc-console-body")
     ? root
     : (root?.closest?.(".gc-console-body") ?? root?.querySelector?.(".gc-console-body"));
   if (!body) return;
-  const bars = [...body.querySelectorAll(".gc-turn-bar")];
-  if (!bars.length) return;
-  // On rerenders of `.gc-panels`, remove any stale pinned copy before pinning the freshly rendered turn bar.
-  const fresh = bars.find(bar => bar.parentElement !== body) ?? bars[0];
-  for (const bar of bars) {
-    if (bar !== fresh) bar.remove();
+  const panels = body.querySelector(":scope > .gc-panels") ?? (root !== body ? root : null);
+  const fresh = panels?.querySelector?.(".gc-turn-bar") ?? null;
+  // Remove every stale pinned bar before mounting the freshly rendered bar; if no fresh bar exists (fight ended or
+  // moved out of Play), leave zero pinned bars behind.
+  for (const child of [...(body.children ?? [])]) {
+    if (child.classList?.contains("gc-turn-bar") && child !== fresh) child.remove();
   }
+  if (!fresh) return;
+  fresh.dataset.pinned = "true";
   if (fresh.parentElement !== body) {
-    const panels = body.querySelector(":scope > .gc-panels");
-    if (panels) body.insertBefore(fresh, panels);
+    if (panels && panels.parentElement === body) body.insertBefore(fresh, panels);
     else body.prepend(fresh);
   }
 }

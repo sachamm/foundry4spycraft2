@@ -721,6 +721,14 @@ export async function setUpGCDice(defaults = {}) {
   requireGC();
   const status = gcDiceStatus();
   if (status.current) return null;
+  // Opening the setup dialog (whether from the offer or manually) consumes any pending deferred auto-offer and stops
+  // its watcher so cancelling the dialog never reopens it automatically.
+  pendingSessionOffer = false;
+  if (pendingOfferWatcher) {
+    clearInterval(pendingOfferWatcher);
+    pendingOfferWatcher = null;
+  }
+  offeredSessionPeriods.add(status.session ?? "__default__");
   const rawPlayers = defaults.playersPresent ?? status.playersPresent;
   const rawCaliber = defaults.caliber ?? status.caliber;
   const hasPlayers =
@@ -767,8 +775,22 @@ export async function setUpGCDice(defaults = {}) {
   });
   if (!input) return null;
   if (gcDiceStatus().current) return null;
-  pendingSessionOffer = false;
-  const pool = await initializeGCDice({ playersPresent: Number(input.playersPresent), caliber: Number(input.caliber) });
+  const parsedPlayers =
+    input.playersPresent === "" || input.playersPresent === null || input.playersPresent === undefined
+      ? NaN
+      : Number(input.playersPresent);
+  const parsedCaliber =
+    input.caliber === "" || input.caliber === null || input.caliber === undefined ? NaN : Number(input.caliber);
+  if (
+    !Number.isSafeInteger(parsedPlayers) ||
+    parsedPlayers < 0 ||
+    !Number.isSafeInteger(parsedCaliber) ||
+    parsedCaliber < 1 ||
+    parsedCaliber > 5
+  ) {
+    throw new Refusal(loc`Enter the number of player characters present (0 or more) and mission Caliber (1 to 5).`);
+  }
+  const pool = await initializeGCDice({ playersPresent: parsedPlayers, caliber: parsedCaliber });
   if (pool) ui.notifications.info(loc`GC action dice set up: ${pool.value}.`);
   return pool;
 }

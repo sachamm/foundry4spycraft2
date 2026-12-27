@@ -33,7 +33,7 @@ import { wireNpcDrop } from "../../add-npc.mjs";
 import { wireHotbarTools } from "../../hotbar-drag.mjs";
 import { spendGCDice } from "../../spend.mjs";
 import { getMission } from "../../state.mjs";
-import { placementMoved } from "../../console-view.mjs";
+import { clearPinnedTurnBar, placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
 import { NO_REDRAW, consoleAction, consoleFact, consolePanels, consoleView, ensureConsoleLoaded } from "./registry.mjs";
@@ -469,6 +469,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     }
     const panel = root.querySelector(".gc-view");
     const drawn = this._drawn ?? {};
+    // Remove any previously pinned turn bar before panels render so ended fights or non-Play views never keep a stale bar.
+    clearPinnedTurnBar(root);
     // A block that could not be drawn has no markup of its own to wire.
     for (const entry of drawn.panels ?? [])
       if (entry.ok)

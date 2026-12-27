@@ -10,8 +10,10 @@ import {
   gcDiceStatus,
   hasPendingGCDiceOffer,
   offerSessionGCDiceSetup,
-  resetGCDiceOfferState
+  resetGCDiceOfferState,
+  setUpGCDice
 } from "../module/services/gc-dice.mjs";
+import { clearPinnedTurnBar, pinConsoleTurnBar } from "../module/apps/gc/console-view.mjs";
 import { hoverCombatant, openCombatant } from "../module/apps/gc/console-turn.mjs";
 
 test("W5.2 gcDiceAttendanceProposal separates mission roster from connected PCs, flags discrepancies, and never fabricates 1/1", () => {
@@ -101,6 +103,87 @@ test("W5.2 offerSessionGCDiceSetup runs once per session period for lead GC only
   });
   assert.equal(second, null);
   assert.equal(gcDiceStatus().current, false);
+
+  // Opening setUpGCDice manually and cancelling it clears the pending offer and stops the watcher from reopening.
+  const prevDialog = globalThis.foundry?.applications?.api?.DialogV2;
+  if (globalThis.foundry?.applications?.api) {
+    globalThis.foundry.applications.api.DialogV2 = { input: async () => null };
+  }
+  try {
+    const cancelled = await setUpGCDice({ playersPresent: 2, caliber: 2 });
+    assert.equal(cancelled, null);
+    assert.equal(hasPendingGCDiceOffer(), false);
+  } finally {
+    if (globalThis.foundry?.applications?.api) globalThis.foundry.applications.api.DialogV2 = prevDialog;
+  }
+});
+
+test("W5.1 pinConsoleTurnBar removes stale pinned bars when a fight ends or rerenders without a turn bar", () => {
+  const makeEl = (cls, children = []) => {
+    const el = {
+      classList: { contains: name => cls.split(" ").includes(name) },
+      dataset: {},
+      parentElement: null,
+      children: [],
+      matches: sel => sel === `.${cls.split(" ")[0]}`,
+      closest: sel =>
+        sel === ".gc-console-body" ? (el.matches(sel) ? el : (el.parentElement?.closest?.(sel) ?? null)) : null,
+      querySelector: sel => {
+        if (sel === ":scope > .gc-panels") return el.children.find(c => c.classList.contains("gc-panels")) ?? null;
+        if (sel === ".gc-turn-bar") {
+          for (const c of el.children) {
+            if (c.classList.contains("gc-turn-bar")) return c;
+            const nested = c.querySelector?.(sel);
+            if (nested) return nested;
+          }
+          return null;
+        }
+        return null;
+      },
+      insertBefore(node, ref) {
+        node.remove();
+        node.parentElement = el;
+        const idx = el.children.indexOf(ref);
+        if (idx >= 0) el.children.splice(idx, 0, node);
+        else el.children.unshift(node);
+      },
+      prepend(node) {
+        node.remove();
+        node.parentElement = el;
+        el.children.unshift(node);
+      },
+      remove() {
+        if (!el.parentElement) return;
+        const i = el.parentElement.children.indexOf(el);
+        if (i >= 0) el.parentElement.children.splice(i, 1);
+        el.parentElement = null;
+      }
+    };
+    for (const c of children) {
+      c.parentElement = el;
+      el.children.push(c);
+    }
+    return el;
+  };
+  const bar1 = makeEl("gc-turn-bar");
+  const panels = makeEl("gc-panels", [bar1]);
+  const body = makeEl("gc-console-body", [panels]);
+  pinConsoleTurnBar(panels);
+  assert.equal(body.children.filter(c => c.classList.contains("gc-turn-bar")).length, 1);
+  assert.equal(bar1.dataset.pinned, "true");
+
+  // Rerender panels WITHOUT a turn bar (fight ended): stale pinned bar must be removed.
+  pinConsoleTurnBar(panels);
+  assert.equal(body.children.filter(c => c.classList.contains("gc-turn-bar")).length, 0);
+
+  // Pin again and clear via clearPinnedTurnBar.
+  const bar2 = makeEl("gc-turn-bar");
+  bar2.parentElement = panels;
+  panels.children.push(bar2);
+  pinConsoleTurnBar(panels);
+  assert.equal(body.children.filter(c => c.classList.contains("gc-turn-bar")).length, 1);
+  clearPinnedTurnBar(body);
+  assert.equal(body.children.filter(c => c.classList.contains("gc-turn-bar")).length, 0);
 });
 
 test("W5.2 openCombatant and hoverCombatant are safe under noCanvas worlds", async () => {
