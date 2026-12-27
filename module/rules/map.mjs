@@ -189,13 +189,21 @@ export function coverPoints(target, inset = 0.5) {
 
 const CONE_VECTORS = Object.freeze({
   n: { x: 0, y: -1 },
+  north: { x: 0, y: -1 },
   ne: { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+  northeast: { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
   e: { x: 1, y: 0 },
+  east: { x: 1, y: 0 },
   se: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+  southeast: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
   s: { x: 0, y: 1 },
+  south: { x: 0, y: 1 },
   sw: { x: -Math.SQRT1_2, y: Math.SQRT1_2 },
+  southwest: { x: -Math.SQRT1_2, y: Math.SQRT1_2 },
   w: { x: -1, y: 0 },
-  nw: { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }
+  west: { x: -1, y: 0 },
+  nw: { x: -Math.SQRT1_2, y: -Math.SQRT1_2 },
+  northwest: { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }
 });
 
 /**
@@ -234,22 +242,54 @@ export function blastRing(
   incrementFeet = 5,
   { square = 5, diagonal = "alternating", shape = "circle", direction = null, openingRing = 0 } = {}
 ) {
-  if (shape === "cone" && direction != null && !inBlastCone(origin, target, direction)) return null;
   const step = Math.max(5, Number(incrementFeet) || 5);
+  const carry = Math.max(0, Math.trunc(Number(openingRing) || 0));
+  if (shape === "cone" && direction != null) {
+    // Test each occupied square of a multi-square target so tokens straddling a cone boundary match the drawn
+    // footprint and attenuate from their nearest affected square (p.344).
+    const cols = Math.max(1, Math.round((target.width ?? square) / square));
+    const rows = Math.max(1, Math.round((target.height ?? square) / square));
+    let bestRing = null;
+    for (let cx = 0; cx < cols; cx++) {
+      for (let cy = 0; cy < rows; cy++) {
+        const cell = {
+          x: target.x + cx * square,
+          y: target.y + cy * square,
+          width: square,
+          height: square,
+          elevation: target.elevation ?? 0
+        };
+        if (!inBlastCone(origin, cell, direction)) continue;
+        const dist = occupiedGridDistance(origin, cell, { square, diagonal });
+        const ring = (dist <= EPSILON ? 0 : Math.ceil(dist / step)) + carry;
+        if (bestRing === null || ring < bestRing) bestRing = ring;
+      }
+    }
+    return bestRing;
+  }
   const distance = occupiedGridDistance(origin, target, { square, diagonal });
   const baseRing = distance <= EPSILON ? 0 : Math.ceil(distance / step);
-  return baseRing + Math.max(0, Math.trunc(Number(openingRing) || 0));
+  return baseRing + carry;
 }
 
 /**
- * Enumerate every grid square affected by a blast, grouped by ring index, using the exact same ring math as
+ * Enumerate grid squares affected by a blast, grouped by ring index, using the exact same ring math as
  * `blastRing()` (alternating 5/10 circular footprints or 90-degree cones, never a Chebyshev square).
+ * Optionally clips to scene `bounds` (in feet) and caps enumeration at `maxCells` to stay responsive on huge blasts.
  */
 export function blastFootprintCells(
   origin,
   damage,
   incrementFeet = 5,
-  { square = 5, diagonal = "alternating", shape = "circle", direction = null, openingRing = 0 } = {}
+  {
+    square = 5,
+    diagonal = "alternating",
+    shape = "circle",
+    direction = null,
+    openingRing = 0,
+    bounds = null,
+    maxCells = 2500
+  } = {}
 ) {
   const totalRings = blastRings(damage);
   if (!totalRings) return [];
@@ -257,10 +297,20 @@ export function blastFootprintCells(
   const maxRing = totalRings - 1;
   const maxFeet = Math.max(0, maxRing - Math.max(0, Math.trunc(Number(openingRing) || 0))) * step;
   const span = Math.ceil(maxFeet / square);
-  const minCol = Math.floor(origin.x / square) - span;
-  const maxCol = Math.ceil((origin.x + origin.width) / square) - 1 + span;
-  const minRow = Math.floor(origin.y / square) - span;
-  const maxRow = Math.ceil((origin.y + origin.height) / square) - 1 + span;
+  let minCol = Math.floor(origin.x / square) - span;
+  let maxCol = Math.ceil((origin.x + origin.width) / square) - 1 + span;
+  let minRow = Math.floor(origin.y / square) - span;
+  let maxRow = Math.ceil((origin.y + origin.height) / square) - 1 + span;
+  if (bounds) {
+    if (Number.isFinite(bounds.minX)) minCol = Math.max(minCol, Math.floor(bounds.minX / square));
+    if (Number.isFinite(bounds.maxX)) maxCol = Math.min(maxCol, Math.ceil(bounds.maxX / square) - 1);
+    if (Number.isFinite(bounds.minY)) minRow = Math.max(minRow, Math.floor(bounds.minY / square));
+    if (Number.isFinite(bounds.maxY)) maxRow = Math.min(maxRow, Math.ceil(bounds.maxY / square) - 1);
+  }
+  if (minCol > maxCol || minRow > maxRow) return [];
+  const widthCols = maxCol - minCol + 1;
+  const heightRows = maxRow - minRow + 1;
+  if (Number.isFinite(maxCells) && maxCells > 0 && widthCols * heightRows > maxCells) return [];
   const cells = [];
   for (let col = minCol; col <= maxCol; col++) {
     for (let row = minRow; row <= maxRow; row++) {

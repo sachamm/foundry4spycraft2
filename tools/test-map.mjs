@@ -497,7 +497,15 @@ test("tri-state cover never collapses collision errors to zero, and attackContex
     assert.equal(snap.geometry.status, "known");
     assert.equal(snap.geometry.distanceFeet, 20);
     assert.equal(recheckAttackContext(snap).status, "match");
+    // Equidistant position shift (from (400,0) to (0,400)) still reports drift via target-position.
+    tgt.document.x = 0;
+    tgt.document.y = 400;
+    const equidistantDrift = recheckAttackContext(snap);
+    assert.equal(equidistantDrift.status, "drifted");
+    assert.ok(equidistantDrift.changes.includes("target-position"));
+
     tgt.document.x = 600;
+    tgt.document.y = 0;
     const drifted = recheckAttackContext(snap);
     assert.equal(drifted.status, "drifted");
     assert.ok(drifted.changes.includes("distance"));
@@ -604,8 +612,8 @@ test("blastOnMap keeps uniform replicated flags for GC blasts and marks player b
   }
 });
 
-test("blastFootprintCells supports 90-degree cones and carried openingRing progression", async () => {
-  const { blastFootprintCells } = await import("../module/rules/map.mjs");
+test("blastFootprintCells supports 90-degree cones, multi-square cone edge targets, unique sealed review IDs, and bounded large blasts", async () => {
+  const { blastFootprintCells, blastTargets } = await import("../module/rules/map.mjs");
   const origin = { x: 0, y: 0, width: 5, height: 5 };
   const cone = blastFootprintCells(origin, 20, 5, { shape: "cone", direction: "east", openingRing: 1 });
   assert.ok(cone.length > 0);
@@ -618,4 +626,18 @@ test("blastFootprintCells supports 90-degree cones and carried openingRing progr
     cone.some(cell => cell.x < 0),
     false
   );
+  // Multi-square token at (5, 10) (10x10 ft.) straddles the east cone boundary via occupied square (10, 10).
+  const straddling = blastTargets(
+    origin,
+    [{ id: "large", name: "Large Target", box: { x: 5, y: 10, width: 10, height: 10 } }],
+    40,
+    5,
+    { shape: "cone", direction: "east" }
+  );
+  assert.equal(straddling.length, 1);
+  assert.equal(straddling[0].id, "large");
+
+  // Huge blast (e.g. 100-ft. bomb increment × Blockbuster) caps cell enumeration instead of hanging.
+  const huge = blastFootprintCells(origin, 44, 300, { maxCells: 2500 });
+  assert.deepEqual(huge, []);
 });

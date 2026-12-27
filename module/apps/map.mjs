@@ -376,6 +376,18 @@ export function recheckAttackContext(snapshot) {
   if (snapshot.geometry?.distanceFeet !== current.geometry.distanceFeet) changes.push("distance");
   if (snapshot.geometry?.adjacent !== current.geometry.adjacent) changes.push("adjacent");
   if (snapshot.geometry?.cover?.grade !== current.geometry.cover?.grade) changes.push("cover");
+  if (
+    snapshot.attacker?.position?.x !== current.attacker?.position?.x ||
+    snapshot.attacker?.position?.y !== current.attacker?.position?.y ||
+    JSON.stringify(snapshot.attacker?.occupiedOffsets ?? []) !== JSON.stringify(current.attacker?.occupiedOffsets ?? [])
+  )
+    changes.push("attacker-position");
+  if (
+    snapshot.target?.position?.x !== current.target?.position?.x ||
+    snapshot.target?.position?.y !== current.target?.position?.y ||
+    JSON.stringify(snapshot.target?.occupiedOffsets ?? []) !== JSON.stringify(current.target?.occupiedOffsets ?? [])
+  )
+    changes.push("target-position");
   if (snapshot.attacker?.elevation !== current.attacker?.elevation) changes.push("attacker-elevation");
   if (snapshot.target?.elevation !== current.target?.elevation) changes.push("target-elevation");
   if (snapshot.attacker?.level !== current.attacker?.level) changes.push("attacker-level");
@@ -884,6 +896,8 @@ export function blastCaught(
   });
 }
 
+let blastReviewSeq = 0;
+
 /** Outline a blast's alternating-diagonal rings (or 90-degree cone) on this user's view, and ping Ground Zero. */
 export function drawBlast(
   zero,
@@ -901,20 +915,42 @@ export function drawBlast(
         x: (origin.x + origin.width / 2) * pixels,
         y: (origin.y + origin.height / 2) * pixels
       };
+    const rect = canvas.dimensions?.sceneRect;
+    const bounds = rect
+      ? {
+          minX: rect.x / pixels,
+          maxX: (rect.x + rect.width) / pixels,
+          minY: rect.y / pixels,
+          maxY: (rect.y + rect.height) / pixels
+        }
+      : null;
     const cells = blastFootprintCells(origin, total, increment, {
       square: distance,
       diagonal: diagonalRule(),
       shape,
       direction,
-      openingRing
+      openingRing,
+      bounds,
+      maxCells: 2500
     });
     const drawing = new globalThis.PIXI.Graphics();
-    for (const cell of cells) {
-      const alpha = Math.max(0.25, 0.9 - cell.ring * 0.15);
-      drawing.lineStyle(2, 0xff5a1f, alpha);
-      drawing.beginFill(0xff5a1f, Math.max(0.04, 0.16 - cell.ring * 0.03));
-      drawing.drawRect(cell.x * pixels, cell.y * pixels, size, size);
-      drawing.endFill();
+    if (cells.length) {
+      for (const cell of cells) {
+        const alpha = Math.max(0.25, 0.9 - cell.ring * 0.15);
+        drawing.lineStyle(2, 0xff5a1f, alpha);
+        drawing.beginFill(0xff5a1f, Math.max(0.04, 0.16 - cell.ring * 0.03));
+        drawing.drawRect(cell.x * pixels, cell.y * pixels, size, size);
+        drawing.endFill();
+      }
+    } else {
+      // Very large blasts (e.g., 100-ft. bomb increments) exceed the per-cell draw cap: draw crisp ring boundaries.
+      const step = Math.max(distance, Number(increment) || distance);
+      const baseRadius = (Math.max(origin.width, origin.height) / 2) * pixels;
+      for (let ring = 0; ring < rings; ring++) {
+        const alpha = Math.max(0.25, 0.9 - ring * 0.15);
+        drawing.lineStyle(2, 0xff5a1f, alpha);
+        drawing.drawCircle(centre.x, centre.y, baseRadius + ring * step * pixels);
+      }
     }
     canvas.interface.addChild(drawing);
     setTimeout(() => {
@@ -947,11 +983,13 @@ export async function blastOnMap(message, options = {}) {
     blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: isGM, includeHidden: false }) ?? [];
   let sealed = null;
   if (isGM) {
-    // Always seal full exposure uniformly (including GM-hidden tokens) so replicated flags leak zero presence info.
+    // Always seal full exposure uniformly under a unique review ID so re-running Blast never overwrites earlier cards.
+    const reviewId = globalThis.foundry?.utils?.randomID?.() ?? `${Date.now()}-${++blastReviewSeq}`;
     const allCaught =
       blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: true, includeHidden: true }) ?? [];
-    sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? Date.now()}`, {
+    sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? "msg"}:${reviewId}`, {
       messageId: message.id ?? "",
+      reviewId,
       total,
       increment,
       allTargets: allCaught.map(({ id, name, tokenUuid, ring, damage, behindWall, wallStatus }) => ({
