@@ -114,17 +114,19 @@ async function sendLateStrategy(choice) {
     globalThis.ui?.notifications?.warn?.(
       loc`Your Strategy was not locked in: no GC is connected. Ask for the prompt again from the Play tab when a GC is here.`
     );
-    return;
+    return false;
   }
   try {
     await lateSender(choice);
     globalThis.ui?.notifications?.info?.(
       loc`The GC who asked is no longer waiting, so your Strategy went to the GC who leads now. It is locked in.`
     );
+    return true;
   } catch (error) {
     globalThis.ui?.notifications?.warn?.(
       loc`Your Strategy was not locked in: ${error?.message ?? String(error)} Ask for the prompt again from the Play tab.`
     );
+    return false;
   }
 }
 
@@ -151,18 +153,17 @@ export async function answerStrategyQuery(
     });
   try {
     const answer = await strategyPrompt(title, choices);
-    if (answer) {
-      const picked = choices.find(row => row.id === answer.strategy);
-      if (picked?.name) recordOwnSubmittedStrategy(conflictId, side, round, picked.name);
-    }
+    const picked = answer ? choices.find(row => row.id === answer.strategy) : null;
     // The GC's wait began before this prompt opened, so a choice made in its last seconds counts as late too: an
-    // answer to a GC who has just stopped waiting would be dropped without a word. The asking GC, if still waiting,
-    // gets no answer here and finds the choice saved (askPlayerForStrategy in gc/conflicts.mjs).
+    // answer to a GC who has just stopped waiting would be dropped without a word. Only record the local self-receipt
+    // once the answer is actually accepted (either timely or confirmed by sendLateStrategy).
     const wait = (Number(waitMs) || STRATEGY_TIMEOUT_MS) - LATE_MARGIN_MS;
     if (answer && (askerLeft || Date.now() - asked > wait)) {
-      await sendLateStrategy({ id: conflictId, side, round, ...answer });
+      const accepted = await sendLateStrategy({ id: conflictId, side, round, ...answer });
+      if (accepted && picked?.name) recordOwnSubmittedStrategy(conflictId, side, round, picked.name);
       return null;
     }
+    if (answer && picked?.name) recordOwnSubmittedStrategy(conflictId, side, round, picked.name);
     return answer;
   } finally {
     if (listener !== undefined) hooks?.off?.("userConnected", listener);

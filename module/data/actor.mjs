@@ -335,7 +335,7 @@ export class NpcData extends BaseActorData {
         text: this.companionBenefits.note,
         page: 201
       });
-    const activeDamageTrack = currentDamageTrack(this.damageTrack, this.usagePeriods?.scene ?? "");
+    const activeDamageTrack = currentDamageTrack(this.damageTrack, this.usagePeriods?.scene || "initial");
     this.damageAccumulated = Math.max(0, Number(activeDamageTrack.accumulated) || 0);
     this.failedSaves = Math.max(0, Number(activeDamageTrack.failures) || 0);
     if (!this.npcProfile?.enabled) {

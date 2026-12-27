@@ -3212,6 +3212,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     ];
     context.playContextPrimary = contextQueue[0] ?? null;
     context.playContextExtras = contextQueue.slice(1);
+    context.playContextSafetyWarnings = context.playContextExtras
+      .filter(item => item.kind === "conflict" && item.safety)
+      .map(item => ({ heading: item.heading, safety: item.safety }));
     context.playContextExtrasLabel =
       context.playContextExtras.length === 1
         ? loc`1 more waiting`

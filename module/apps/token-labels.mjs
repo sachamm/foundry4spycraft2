@@ -155,6 +155,11 @@ export function installTokenNumbers() {
       for (const token of actor.getActiveTokens?.(true) ?? []) token._refreshNpcDamageBadge?.();
     }
   });
+  globalThis.Hooks?.on?.("updateSetting", setting => {
+    if (setting?.key === "spycraft2.usagePeriods") {
+      for (const token of globalThis.canvas?.tokens?.placeables ?? []) token._refreshNpcDamageBadge?.();
+    }
+  });
   globalThis.Hooks?.on?.("canvasReady", canvas => {
     const scene = canvas?.scene ?? globalThis.canvas?.scene;
     refresh(scene);

@@ -139,7 +139,7 @@
       <button type="button" class="sc2-action" data-action="manageDisposition">{{localize "SPYCRAFT.Template.ActorNpcSheet.Disposition"}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})</button>
       {{#if system.promoted}} · <b>{{localize "SPYCRAFT.Template.ActorNpcSheet.PromotedToSpecialForThisMission"}}</b> <button type="button" class="sc2-action" data-action="endPromotion">{{localize "SPYCRAFT.Template.ActorNpcSheet.End"}}</button>{{/if}}
     </div>
-    {{#if npc.skills.length}}<p class="npc-skill-line"><b>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Skills"}}</b> {{#each npc.skills}}<button type="button" class="sc2-action" data-action="rollNpcSkill" data-skill="{{key}}" {{sc2tip tip}}>{{lookup ../npc.skillOptions key}} {{sc2signed resolved.bonus}}</button>{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}
+    {{#if system.npcProfile.enabled}}{{#if npc.skills.length}}<p class="npc-skill-line"><b>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Skills"}}</b> {{#each npc.skills}}<button type="button" class="sc2-action" data-action="rollNpcSkill" data-skill="{{key}}" {{sc2tip tip}}>{{lookup ../npc.skillOptions key}} {{sc2signed resolved.bonus}}</button>{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}{{/if}}
   </div>
 
   {{!-- Attributes directly below saves & skills. --}}

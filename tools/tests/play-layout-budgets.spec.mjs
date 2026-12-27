@@ -82,6 +82,7 @@ function makeNpcContext({ special = false, graded = true, weapons = 3 } = {}) {
       }
     },
     nonLethal: { stress: 0, subdual: 0 },
+    showSpecialVitalsInBlock: true,
     playLabels: { stress: "Stress", subdual: "Subdual", rest: "Rest", dying: "Dying", reload: "Reload" },
     tips: {}
   };
@@ -222,7 +223,8 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   // Pre-review P2-1 regression: ungraded Special NPC in Edit mode has exactly one Vitality/Wounds value input.
   const editSpecialHtml = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", {
     ...makeNpcContext({ special: true, graded: false }),
-    editMode: true
+    editMode: true,
+    showSpecialVitalsInBlock: false
   });
   await page.setContent(
     `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application edit-mode" style="width:480px"><div class="window-content" style="padding:8px">${editSpecialHtml}</div></div>`
@@ -256,6 +258,44 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   );
   await expect(page.locator(".conflict-safety")).toBeVisible();
   await expect(page.locator(".conflict-safety")).toHaveText("If you fail this round, the contact escapes.");
+
+  // Conflict safety warnings remain visible above the fold even when a waiting defense occupies playContextPrimary.
+  const hoistedSafetyHtml = createEnvironment().render("systems/spycraft2/templates/actor/play/dashboard.hbs", {
+    startedCharacterCombat: true,
+    halfActionsPerTurn: "2",
+    roundActions: [{ index: 0, spent: false, label: "Half action 1", tip: "Free" }],
+    roundActionsLeft: 1,
+    playContextPrimary: {
+      kind: "defense",
+      line: "Guard attacked you.",
+      action: "checkWaitingDefense",
+      messageId: "m-def",
+      label: "Check Defense"
+    },
+    playContextSafetyWarnings: [{ heading: "Dockside Chase", safety: "If you fail this round, the contact escapes." }],
+    playContextExtras: [
+      {
+        kind: "conflict",
+        id: "c-2",
+        heading: "Dockside Chase",
+        status: "Pending: choose your Strategy.",
+        side: "predator",
+        canAsk: true,
+        cue: "Pick a Strategy.",
+        safety: "If you fail this round, the contact escapes."
+      }
+    ],
+    playContextExtrasLabel: "1 more waiting",
+    turnHeading: "Your turn",
+    playSkillActionLabel: "Skill…",
+    playMoreActionsLabel: "More actions",
+    playLabels: { allSkillsHint: "All skills" },
+    system: { speed: 30, postureMovement: { prone: false } }
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet agent application play-mode" style="width:376px"><div class="window-content" style="padding:8px">${hoistedSafetyHtml}</div></div>`
+  );
+  await expect(page.locator(".play-dashboard > .conflict-cue .conflict-safety")).toBeVisible();
 });
 
 test("W4.2e & W4.3d conflict self-receipt stays private and opt-in GC NPC badge respects npcIsSpecial()", () => {
