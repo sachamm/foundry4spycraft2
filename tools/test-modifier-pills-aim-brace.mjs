@@ -109,40 +109,26 @@ test("W2.2(a): verifyVehicleMounted requires an installed mount and an aboard gu
 });
 
 test("W2.2(b): modifier pill precedence and mandatory-condition GC approval gate", () => {
-  const chain = [
-    { source: "unknown", label: "Cover", value: "unknown" },
-    { source: "sheet", label: "Cover", value: "quarter" },
-    { source: "map", label: "Cover", value: "half" },
-    { source: "region", label: "Cover", value: "threeQuarters" },
-    { source: "gcRuling", label: "Cover", value: "total" }
+  const chain = ["unknown", "sheet", "map", "region", "gcRuling"].map((source, i) => ({
+    source,
+    label: "Cover",
+    value: ["unknown", "quarter", "half", "threeQuarters", "total"][i]
+  }));
+  for (let n = 5; n >= 2; n--)
+    assert.equal(resolveModifierPrecedence(chain.slice(0, n)).resolved.source, chain[n - 1].source);
+
+  const pair = [
+    { source: "sheet", label: "Blinded", active: true, mandatory: true },
+    { source: "human", label: "Blinded", active: false }
   ];
-  assert.equal(resolveModifierPrecedence(chain).resolved.source, "gcRuling");
-  assert.equal(resolveModifierPrecedence(chain.slice(0, 4)).resolved.source, "region");
-  assert.equal(resolveModifierPrecedence(chain.slice(0, 3)).resolved.source, "map");
-  assert.equal(resolveModifierPrecedence(chain.slice(0, 2)).resolved.source, "sheet");
+  const player = resolveModifierPrecedence(pair, { isGM: false });
+  assert.equal(player.blockedByGCApproval, true);
+  assert.equal(player.resolved.active, true);
 
-  // Player attempting to untick a mandatory sheet condition triggers GC approval instead of applying.
-  const mandatoryEdit = resolveModifierPrecedence(
-    [
-      { source: "sheet", label: "Blinded", active: true, mandatory: true },
-      { source: "human", label: "Blinded", active: false }
-    ],
-    { isGM: false }
-  );
-  assert.equal(mandatoryEdit.blockedByGCApproval, true);
-  assert.equal(mandatoryEdit.resolved.active, true);
-
-  // GC unticks freely.
-  const gmEdit = resolveModifierPrecedence(
-    [
-      { source: "sheet", label: "Blinded", active: true, mandatory: true },
-      { source: "human", label: "Blinded", active: false }
-    ],
-    { isGM: true }
-  );
-  assert.equal(gmEdit.blockedByGCApproval, false);
-  assert.equal(gmEdit.resolved.source, "human");
-  assert.equal(gmEdit.resolved.active, false);
+  const gm = resolveModifierPrecedence(pair, { isGM: true });
+  assert.equal(gm.blockedByGCApproval, false);
+  assert.equal(gm.resolved.source, "human");
+  assert.equal(gm.resolved.active, false);
 });
 
 test("W2.2(b): W2.1(b) Region + map combination keeps unknown as unknown unless max grade is known", () => {
@@ -200,29 +186,27 @@ test("W2.2(b): W2.1(b) Region + map combination keeps unknown as unknown unless 
   assert.equal(precip?.value, "rain:moderate");
 });
 
-test("W2.2(c): Take 10 / Take 20 gate blocks combat actions, opposed, cooperative, Concentration, Shaken, worsened error; defaults off in combat", () => {
-  assert.equal(evaluateTakeFixedGate({ method: "take10", combatAction: true }).allowed, false);
-  assert.equal(evaluateTakeFixedGate({ method: "take10", checkKind: "attack" }).allowed, false);
-  assert.equal(evaluateTakeFixedGate({ method: "take10", opposed: true }).allowed, false);
-  assert.equal(evaluateTakeFixedGate({ method: "take20", cooperative: true }).allowed, false);
-  assert.equal(evaluateTakeFixedGate({ method: "take10", tags: "Concentration" }).allowed, false);
-  for (const grade of [1, 2, 3, 4]) {
-    assert.equal(evaluateTakeFixedGate({ method: "take10", shakenGrade: grade }).allowed, false);
+test("W2.2(c): Take 10 / Take 20 gate blocks hard restrictions and defaults off in combat unless GC allows", () => {
+  for (const args of [
+    { combatAction: true },
+    { checkKind: "attack" },
+    { opposed: true },
+    { method: "take20", cooperative: true },
+    { tags: "Concentration" },
+    { error: 2, maxError: 1 },
+    ...[1, 2, 3, 4].map(shakenGrade => ({ shakenGrade }))
+  ]) {
+    assert.equal(evaluateTakeFixedGate({ method: "take10", ...args }).allowed, false);
   }
-  assert.equal(evaluateTakeFixedGate({ method: "take10", error: 2, maxError: 1 }).allowed, false);
-
-  // In combat: off by default, GC can allow when no hard block exists.
   const inCombatDefault = evaluateTakeFixedGate({ method: "take10", inCombat: true, gcAllowed: false });
   assert.equal(inCombatDefault.allowed, false);
   assert.equal(inCombatDefault.gcOverridable, true);
   assert.equal(evaluateTakeFixedGate({ method: "take10", inCombat: true, gcAllowed: true }).allowed, true);
-  // Even with GC allowed in combat, hard blocks (opposed/Shaken) still block!
   assert.equal(
     evaluateTakeFixedGate({ method: "take10", inCombat: true, gcAllowed: true, opposed: true }).allowed,
     false
   );
 
-  // Verify resolveSkillCheck enforces in-combat default off and GC allowance.
   const skillState = {
     activeFeatNames: [],
     skillTotals: {
@@ -237,21 +221,12 @@ test("W2.2(c): Take 10 / Take 20 gate blocks combat actions, opposed, cooperativ
     }
   };
   const appraise = cfg.skills.analysis.checks.find(c => c.id === "appraise");
-  const blockedInCombat = resolveSkillCheck(skillState, "analysis", appraise, {
-    method: "take10",
-    safeToTake: true,
-    gearStatus: "available",
-    inCombat: true
-  });
-  assert.equal(blockedInCombat.blocked, true);
-  const allowedByGC = resolveSkillCheck(skillState, "analysis", appraise, {
-    method: "take10",
-    safeToTake: true,
-    gearStatus: "available",
-    inCombat: true,
-    gcTakingPermissionConfirmed: true
-  });
-  assert.equal(allowedByGC.blocked, false);
+  const base = { method: "take10", safeToTake: true, gearStatus: "available", inCombat: true };
+  assert.equal(resolveSkillCheck(skillState, "analysis", appraise, base).blocked, true);
+  assert.equal(
+    resolveSkillCheck(skillState, "analysis", appraise, { ...base, gcTakingPermissionConfirmed: true }).blocked,
+    false
+  );
 });
 
 test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/cone validation, refunds, and Undo/reload reconciliation", async () => {
@@ -322,32 +297,11 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
   assert.equal(movedAttacker.valid, false);
   assert.equal(movedAttacker.ended, true);
 
-  // Action refund: refunding earlier pip shifts firstPip; refunding own pip clears Brace/Aim.
-  const shiftedBrace = braceAfterActionRefund(brace, {
-    combatId: combat.id,
-    round: 2,
-    combatantUuid: "Combat.c1.Combatant.1",
-    index: 0
-  });
+  const refund = index => ({ combatId: combat.id, round: 2, combatantUuid: "Combat.c1.Combatant.1", index });
+  const shiftedBrace = braceAfterActionRefund(brace, refund(0));
   assert.equal(shiftedBrace.actionReceipt.firstPip, 0);
-  assert.equal(
-    braceAfterActionRefund(shiftedBrace, {
-      combatId: combat.id,
-      round: 2,
-      combatantUuid: "Combat.c1.Combatant.1",
-      index: 0
-    }),
-    null
-  );
-  assert.equal(
-    aimAfterActionRefund(aim, {
-      combatId: combat.id,
-      round: 2,
-      combatantUuid: "Combat.c1.Combatant.1",
-      index: 1
-    }),
-    null
-  );
+  assert.equal(braceAfterActionRefund(shiftedBrace, refund(0)), null);
+  assert.equal(aimAfterActionRefund(aim, refund(1)), null);
 
   // Movement Undo reconciliation restores Aim/Brace when token returns to valid position.
   const restored = reconcileStanceAfterMovementUndo({

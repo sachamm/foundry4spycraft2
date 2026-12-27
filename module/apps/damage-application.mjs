@@ -799,16 +799,23 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     : Number(input.defense);
   if (!Number.isSafeInteger(baseDefense) || baseDefense < 0)
     return refuse(loc`Choose a target with a Defense, or enter the Defense.`);
-  // With no cover chosen, the walls the map shows between the two tokens count (p.345); the card says so.
+  // With no cover chosen, use any cover pill override declared on the attack, else the map walls (p.345).
+  const COVER_OVERRIDE_GRADE = { none: 0, quarter: 1, half: 2, threeQuarters: 3, total: 4 };
+  const attackCoverOverride =
+    typeof check.attackContext?.coverOverride === "string" &&
+    Object.hasOwn(COVER_OVERRIDE_GRADE, check.attackContext.coverOverride)
+      ? COVER_OVERRIDE_GRADE[check.attackContext.coverOverride]
+      : undefined;
   let measured = null;
-  if (input.cover === undefined && target)
+  if (input.cover === undefined && attackCoverOverride === undefined && target)
     try {
       measured = coverBetween(attacker, target, { tokenId: message.speaker?.token });
     } catch {
       measured = null;
     }
-  const cover = coverOnResolution(input.cover ?? (measured > 0 ? measured : undefined));
-  if (cover && input.cover === undefined) cover.measured = true;
+  const effectiveCoverInput = input.cover ?? attackCoverOverride;
+  const cover = coverOnResolution(effectiveCoverInput ?? (measured > 0 ? measured : undefined));
+  if (cover && effectiveCoverInput === undefined) cover.measured = true;
   // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
   if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);

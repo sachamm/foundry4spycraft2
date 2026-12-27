@@ -13,11 +13,9 @@ import { loc } from "../../i18n.mjs";
 const LIVE_HOOKS = ["updateToken", "updateActor", "updateRegion", "updateWall", "updateAmbientLight", "updateScene"];
 
 registerRelay("modifierOverride", {
-  describe: data => ({
-    title: loc`Modifier override request`,
-    summary: loc`${data.actorName || loc`A character`} asks to override ${data.pillLabel || loc`a mandatory modifier`} (${data.reason || loc`GC review`}).`
-  }),
-  apply: async data => ({ approved: true, pillId: String(data?.pillId ?? "") })
+  describe: data =>
+    loc`${data.actorName || loc`A character`} asks to override ${data.pillLabel || loc`a mandatory modifier`} (${data.reason || loc`GC review`}).`,
+  run: async data => ({ approved: true, pillId: String(data?.pillId ?? "") })
 });
 
 /**

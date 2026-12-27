@@ -1,18 +1,4 @@
-/**
- * Shared precedence-safe Modifier Pill Strip for roll dialogs (W2.2(b)).
- *
- * Kept intentionally browser-lightweight (no static imports of canvas/map/sheet graphs) so Playwright specs can
- * import it cleanly via `uiModuleUrl()`.
- *
- * Precedence:
- *   human edit (GC-approved if changing a mandatory condition or recorded GC ruling)
- *   > GC ruling > Region > map > sheet > unknown
- *
- * W2.1(b) Region + map combination:
- *   - Cover: max(wallGrade, regionGrade); unknown stays unknown unless a known source already gives Total cover.
- *   - Obscurants: same-kind takes highest density; different kinds add; unknown stays unknown unless max density known.
- *   - Terrain: max(mapMultiplier, regionMultiplier); unknown stays unknown unless max multiplier known.
- */
+/** Precedence-safe Modifier Pill Strip for roll dialogs (W2.2(b)). Kept browser-lightweight for `uiModuleUrl()`. */
 import { loc } from "../i18n.mjs";
 
 export const SOURCE_PRECEDENCE = Object.freeze({
@@ -140,13 +126,7 @@ export function resolveModifierPrecedence(
   };
 }
 
-/**
- * Combine Region and map cover, obscurants, and terrain per W2.1(b) & W2.2(b):
- * - Cover: max(wall, region); unknown stays unknown unless a known source already gives Total cover (grade 4).
- * - Obscurants: same-kind max, different kinds add; unknown stays unknown unless max density for that kind is known.
- * - Terrain: max(map, region); unknown stays unknown unless max multiplier is known.
- * Concealed sources are always ignored so private GM data never leaks.
- */
+/** Combine Region and map cover, obscurants, and terrain per W2.1(b) & W2.2(b); concealed sources are ignored. */
 export function combineEnvironmentModifiers({
   wallCover = null,
   regionCover = null,
@@ -524,7 +504,10 @@ export function buildDialogPills({
   if (kind === "save") {
     if (hasStatus("flatFooted") || cond.flatFooted)
       add("flatFooted", loc`Flat-footed`, loc`Evasion restricted`, "sheet", loc`Sheet condition`, { mandatory: true });
-    if (braceActive) add("braced", loc`Braced`, loc`−2 Reflex save`, "sheet", loc`Taken Brace`, { mandatory: true });
+    if (braceActive) {
+      const pen = actor?.system?.activeFeatNames?.includes("Marksmanship Basics") ? -1 : -4;
+      add("braced", loc`Braced`, loc`${pen} Reflex save`, "sheet", loc`Taken Brace`, { mandatory: true });
+    }
   }
 
   // Damage-specific pills
