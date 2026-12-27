@@ -591,6 +591,19 @@ export class OperationJournal {
         };
       }
 
+      // Reject new dependent operations while any parent or dependency is currently undoing or already undone.
+      const declaredDeps = [...new Set([parentId, ...(dependencies ?? [])].filter(Boolean).map(String))];
+      for (const depId of declaredDeps) {
+        const dep = data.entries[depId];
+        if (dep && (dep.state === OPERATION_STATES.UNDOING || dep.state === OPERATION_STATES.UNDONE)) {
+          return {
+            status: "conflict",
+            reason: loc`Cannot run a dependent operation while its prerequisite is being undone or already undone.`,
+            entry: dep
+          };
+        }
+      }
+
       const now = this._clock();
       const claimed = existing
         ? {
@@ -687,7 +700,11 @@ export class OperationJournal {
         if (completed.status !== "ok") return completed;
         return { status: "complete", entry: completed.entry, result: completed.entry.result };
       } catch (error) {
-        const nextState = error instanceof Refusal ? OPERATION_STATES.DECLINED : OPERATION_STATES.INTERRUPTED;
+        // A Refusal after already completing an earlier step leaves partial effects that require reconciliation.
+        const nextState =
+          error instanceof Refusal && !receipts.some(r => r?.status === "complete")
+            ? OPERATION_STATES.DECLINED
+            : OPERATION_STATES.INTERRUPTED;
         const failed = await this.transition(opId, nextState, {
           expectedRevision: applyingRes.entry.revision,
           patch: {
@@ -744,13 +761,15 @@ export class OperationJournal {
     const actingWriter = writer ?? this._world()?.user?.id ?? "unknown";
     const data = await this._store.read();
     const candidateIds = Object.values(data.entries)
-      .filter(entry =>
-        [
-          OPERATION_STATES.CLAIMED,
-          OPERATION_STATES.APPLYING,
-          OPERATION_STATES.INTERRUPTED,
-          OPERATION_STATES.UNDOING
-        ].includes(entry.state)
+      .filter(
+        entry =>
+          [
+            OPERATION_STATES.CLAIMED,
+            OPERATION_STATES.APPLYING,
+            OPERATION_STATES.INTERRUPTED,
+            OPERATION_STATES.UNDOING
+          ].includes(entry.state) ||
+          (entry.state === OPERATION_STATES.DECLINED && hasCompletedReceipt(entry))
       )
       .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
       .map(e => e.operationId);
@@ -762,12 +781,13 @@ export class OperationJournal {
         const fresh = (await this._store.read()).entries[opId];
         if (
           !fresh ||
-          ![
+          (![
             OPERATION_STATES.CLAIMED,
             OPERATION_STATES.APPLYING,
             OPERATION_STATES.INTERRUPTED,
             OPERATION_STATES.UNDOING
-          ].includes(fresh.state)
+          ].includes(fresh.state) &&
+            !(fresh.state === OPERATION_STATES.DECLINED && hasCompletedReceipt(fresh)))
         ) {
           return null;
         }
@@ -851,8 +871,9 @@ export class OperationJournal {
         }
         if (verdict.status === "retry") {
           const isUndo = entry.state === OPERATION_STATES.UNDOING;
+          const priorStepReceipts = isUndo ? (entry.undoReceipts ?? []) : (entry.receipts ?? []);
           const doneStepIds = new Set(
-            (entry.receipts ?? []).filter(r => r.status === "complete").map(r => String(r.stepId))
+            priorStepReceipts.filter(r => r.status === "complete").map(r => String(r.stepId))
           );
           const remaining = (verdict.unfinishedSteps ?? []).filter(stepId => !doneStepIds.has(String(stepId)));
           if (!remaining.length) {
@@ -931,7 +952,7 @@ export class OperationJournal {
             }
             current = toApplying.entry;
           }
-          const receipts = [...(current.receipts ?? [])];
+          const receipts = [...priorStepReceipts];
           const recordReceipt = async receipt => {
             const item = {
               stepId: String(receipt?.stepId ?? makeId("step")),
@@ -945,7 +966,8 @@ export class OperationJournal {
               const latest = await this._store.read();
               const cur = latest.entries[opId];
               if (!cur) return;
-              cur.receipts = clone(receipts);
+              if (isUndo) cur.undoReceipts = clone(receipts);
+              else cur.receipts = clone(receipts);
               cur.updatedAt = this._clock();
               latest.entries[opId] = cur;
               await this._store.write(latest);
@@ -964,13 +986,14 @@ export class OperationJournal {
               ? await this.transition(opId, OPERATION_STATES.UNDONE, {
                   expectedRevision: current.revision,
                   patch: {
-                    receipts: clone(receipts),
+                    undoReceipts: clone(receipts),
                     undoneAt: this._clock(),
                     undoneBy: actingWriter,
                     recoveryEvidence: {
                       before: clone(current.before),
                       after: clone(current.after),
-                      receipts: clone(receipts),
+                      receipts: clone(current.receipts),
+                      undoReceipts: clone(receipts),
                       rollEvidence: clone(current.rollEvidence)
                     },
                     reason: ""
@@ -999,7 +1022,7 @@ export class OperationJournal {
           } catch (error) {
             const review = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
               expectedRevision: current.revision,
-              patch: { receipts: clone(receipts) },
+              patch: isUndo ? { undoReceipts: clone(receipts) } : { receipts: clone(receipts) },
               reason: String(error?.message ?? error),
               writer: actingWriter,
               requireLeadGC: false
