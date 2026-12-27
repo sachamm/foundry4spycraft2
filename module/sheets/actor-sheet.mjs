@@ -82,6 +82,7 @@ import {
 import { triggeredReadied } from "../rules/action-budget.mjs";
 import { withUndo } from "../apps/undo.mjs";
 import { standUp } from "../apps/combat-actions.mjs";
+import { standUpPlan } from "../rules/combat-movement.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
 import { weaponFacts } from "./play-rows.mjs";
@@ -510,6 +511,7 @@ export function postureReason(actor) {
   if (globalThis.game?.user?.isGM || !combat?.started) return "";
   if (combat.combatant?.actor?.uuid !== actor.uuid)
     return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
+  if (standUpPlan(actor).actionCost === "free") return "";
   return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
 }
 /**
@@ -3086,6 +3088,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       .map(row => `${row.score}: ${row.cost}`)
       .join(", ");
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
+    context.standUpFree = standUpPlan(actor).actionCost === "free";
     context.moveLine =
       actionsOpen &&
       Number(sys.speed) > 0 &&
