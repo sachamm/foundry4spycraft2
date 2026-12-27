@@ -490,6 +490,9 @@ export function preTokenMovement(token, movement) {
 
     const actions = actionBudget(c.own.flags?.spycraft2?.actions, { round: c.combat.round });
     const explicitBonusStep = routeAction === "bonusStep" || routeAction === "proneCrawl";
+    if (!c.onTurn && explicitBonusStep) {
+      throw new Refusal(loc`Bonus 5-ft. step and Prone crawl are only available on your own turn.`);
+    }
     const useFreeStep = qualifiesAsFreeBonusStep(c, state, {
       routeAction,
       costFeet: feet,
@@ -538,6 +541,11 @@ export function preTokenMovement(token, movement) {
           ? routeAction
           : "standardMove";
     const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
+    if (continuingFullMode && state.modeStoppedAtThreat) {
+      throw new Refusal(
+        loc`This movement already stopped upon entering adjacency with a threatening opponent (p.326).`
+      );
+    }
     if (fullModes.includes(planAction) && !continuingFullMode && !state.bonusStepUsed && state.feet > EPSILON) {
       throw new Refusal(
         loc`You already took a paid movement this turn and cannot start a full-action movement mode afterward.`
@@ -551,6 +559,7 @@ export function preTokenMovement(token, movement) {
     let combinedPassesThreat = mapCheck.passesThreateningAdjacency;
     let combinedWithdrawClears = mapCheck.withdrawClearsFirstSquare;
     let combinedWithdrawBetween = mapCheck.withdrawBetweenOpponents;
+    let combinedWithdrawCoveredFeet = mapCheck.withdrawCoveredFeet ?? physicalFeet;
     if (state.bonusStepUsed) {
       const intervening = actions.used > (state.bonusStepActionsSnapshot ?? 0);
       const neededAfterConvert = fullModes.includes(planAction) ? 2 : moves((state.feet + feet) / state.speed);
@@ -584,6 +593,9 @@ export function preTokenMovement(token, movement) {
         combinedPassesThreat = combinedPassesThreat || combinedCheck.passesThreateningAdjacency;
         combinedWithdrawClears = combinedCheck.withdrawClearsFirstSquare;
         combinedWithdrawBetween = combinedCheck.withdrawBetweenOpponents;
+        combinedWithdrawCoveredFeet = combinedCheck.withdrawCoveredFeet ?? 5 + physicalFeet;
+      } else {
+        combinedWithdrawCoveredFeet = 5 + physicalFeet;
       }
       priorPaidFeet = 0;
     }
@@ -621,7 +633,7 @@ export function preTokenMovement(token, movement) {
       !continuingFullMode &&
       combinedWithdrawBetween &&
       !combinedWithdrawClears &&
-      (mapCheck.withdrawCoveredFeet ?? physicalFeet) < 10 - EPSILON;
+      combinedWithdrawCoveredFeet < 10 - EPSILON;
     if (startingSegmentedTwoFoeWithdraw) {
       if (combatMovementRules(c.actor.system).withdrawFeet < 10 - EPSILON) {
         throw new Refusal(loc`Withdraw must clear the starting opponents within the first 10 ft.`);
@@ -652,6 +664,20 @@ export function preTokenMovement(token, movement) {
       stanceDistanceFeet: movement.passed?.distance ?? feet,
       stanceCombat: stanceClock(c)
     });
+    // Validate Total Defense declaration BEFORE committing movement/actions so invalid declarations never spend actions.
+    if (
+      planAction === "totalDefense" &&
+      !continuingFullMode &&
+      c.onTurn &&
+      !totalDefenseState({ ...c.actor.system, totalDefenseCombatContext: stanceClock(c) }).active
+    ) {
+      totalDefensePlan(c.actor.system, stanceClock(c), {
+        actionConfirmed: true,
+        distanceFeet: planDistance,
+        stanceCombat: stanceClock(c),
+        stanceDistanceFeet: movement.passed?.distance ?? feet
+      });
+    }
     if (ready && state.feet + feet > state.speed + EPSILON)
       throw new Refusal(loc`This movement exceeds the triggered readied action’s remaining Speed allowance.`);
     const needed = fullModes.includes(planAction)
@@ -828,20 +854,25 @@ export async function recordTokenMovement(token, movement) {
       let nextWithdrawPendingClear = false;
       let nextWithdrawPhysicalFeet = 0;
       let nextWithdrawStartThreatIds = [];
+      let nextModeStoppedAtThreat = false;
+      const recordAdj = inspectRouteAdjacency(token, movement);
       if (planAction === "withdraw") {
         if (continuingFullMode) {
           nextWithdrawPhysicalFeet = (state.withdrawPhysicalFeet ?? 0) + physicalFeet;
           nextWithdrawPendingClear = Boolean(state.withdrawPendingClear) && nextWithdrawPhysicalFeet < 10 - EPSILON;
           nextWithdrawStartThreatIds = nextWithdrawPendingClear ? (state.withdrawStartThreatIds ?? []) : [];
+          if (!nextWithdrawPendingClear && recordAdj.endThreatCount > 0) nextModeStoppedAtThreat = true;
         } else {
-          const startCheck = inspectRouteAdjacency(token, movement);
           nextWithdrawPhysicalFeet = (state.bonusStepUsed ? 5 : 0) + physicalFeet;
           nextWithdrawPendingClear =
-            startCheck.withdrawBetweenOpponents &&
-            !startCheck.withdrawClearsFirstSquare &&
+            recordAdj.withdrawBetweenOpponents &&
+            !recordAdj.withdrawClearsFirstSquare &&
             nextWithdrawPhysicalFeet < 10 - EPSILON;
-          nextWithdrawStartThreatIds = nextWithdrawPendingClear ? (startCheck.startingThreatIds ?? []) : [];
+          nextWithdrawStartThreatIds = nextWithdrawPendingClear ? (recordAdj.startingThreatIds ?? []) : [];
+          if (!nextWithdrawPendingClear && recordAdj.endThreatCount > 0) nextModeStoppedAtThreat = true;
         }
+      } else if (fullModes.includes(planAction) && recordAdj.endThreatCount > 0) {
+        nextModeStoppedAtThreat = true;
       }
       // One document write keeps the distance receipt, active full-action mode, diagonal reset, and action marks together.
       await c.own.update({
@@ -860,6 +891,7 @@ export async function recordTokenMovement(token, movement) {
           modeTurns: nextModeTurns,
           modeTurnsByMovement: priorTurnsByMove,
           modeHeadingByMovement: priorHeadingByMove,
+          modeStoppedAtThreat: nextModeStoppedAtThreat,
           withdrawPendingClear: nextWithdrawPendingClear,
           withdrawPhysicalFeet: nextWithdrawPhysicalFeet,
           withdrawStartThreatIds: nextWithdrawStartThreatIds,
@@ -891,8 +923,10 @@ export async function recordTokenMovement(token, movement) {
             stanceDistanceFeet: 0
           });
           await c.actor.update({ "system.totalDefense": tdRecord });
-        } catch {
-          /* fallback if actor already declared Total Defense or lacks own-count clock */
+        } catch (error) {
+          globalThis.ui?.notifications?.warn?.(
+            loc`Total Defense movement completed, but the Defense bonus could not be saved: ${error.message}. Apply Total Defense manually or review with the GC.`
+          );
         }
       }
       // Apply linked Run flat-footed only AFTER the movement receipt commits so failed writes never leave orphan statuses.
