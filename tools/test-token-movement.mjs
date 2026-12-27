@@ -6,8 +6,21 @@ import {
   recordTokenMovement,
   movementRulerClass,
   tokenMovementState,
-  FREE_MOVEMENT
+  installTokenMovement,
+  inspectRouteAdjacency,
+  FREE_MOVEMENT,
+  BONUS_STEP_ACTION,
+  PRONE_CRAWL_ACTION,
+  RUN_ACTION,
+  WITHDRAW_ACTION,
+  TOTAL_DEFENSE_ACTION
 } from "../module/apps/token-movement.mjs";
+import {
+  bonusStepPlan,
+  canConvertBonusStepToPaidMove,
+  isThreateningOpponent,
+  occupiedSquareLegality
+} from "../module/rules/combat-movement.mjs";
 
 function apply(object, patch) {
   for (const [key, value] of Object.entries(patch)) {
@@ -47,13 +60,14 @@ const move = (id, cost, extra = {}) => ({
   ...extra
 });
 
-test("arrow steps and drags share Speed, cross into a second action, and reject excess before moving", async t => {
+test("arrow steps start as a free 5-ft. bonus step, convert on a second step, cross into a second action, and reject excess", async t => {
   const { token, own, world } = setup(t, { gm: false });
   for (let i = 0; i < 6; i++) {
     const movement = move(`step${i}`, 5, { method: "keyboard" });
     assert.notEqual(preTokenMovement(token, movement), false);
     await recordTokenMovement(token, movement);
-    assert.equal(own.flags.spycraft2.actions.used, 1);
+    // First eligible 5-ft. step is a free bonus step (0 half actions); second step converts cleanly to 1 half action.
+    assert.equal(own.flags.spycraft2.actions?.used ?? 0, i === 0 ? 0 : 1);
   }
   assert.equal(tokenMovementState(token).feet, 30);
   await recordTokenMovement(token, move("second", 30));
@@ -239,4 +253,631 @@ test("ruler labels retain the native positioning context and respect suppressed 
   assert.deepEqual(context.position, { x: 120, y: 16 });
   assert.equal(context.cssClass, "planned last");
   assert.match(context.sc2MovementLabel, /60 \/ 30 ft/);
+});
+
+test("W1.7 bonus 5-ft. step: multiplying terrain charges an action, intervening action blocks conversion, prone crawls while sprawled/held/pinned are barred", async t => {
+  const { token, own, actor } = setup(t, { gm: false });
+  // Multiplying terrain (5 ft. physical, 10 ft. cost) does NOT qualify for a free 5-ft. step.
+  const rough = move("rough", 10);
+  rough.passed.distance = 5;
+  await recordTokenMovement(token, rough);
+  assert.equal(own.flags.spycraft2.actions.used, 1);
+  assert.equal(tokenMovementState(token).bonusStepUsed, false);
+
+  // Fresh turn: first 5-ft. step is free; an intervening non-move action blocks converting it into a paid move.
+  own.flags.spycraft2 = {};
+  await recordTokenMovement(token, move("free5", 5));
+  assert.equal(tokenMovementState(token).bonusStepUsed, true);
+  assert.equal(own.flags.spycraft2.actions, undefined);
+  // Simulate an intervening attack spending 1 half action.
+  own.flags.spycraft2.actions = { round: 1, used: 1, sources: ["Attack"] };
+  assert.equal(preTokenMovement(token, move("after-attack", 5)), false);
+
+  // Prone character can crawl 5 ft. with the bonus step; sprawled, held and pinned cannot.
+  assert.equal(bonusStepPlan(actor.system, { distanceFeet: 5, statuses: ["prone"] }).eligible, true);
+  assert.equal(bonusStepPlan(actor.system, { distanceFeet: 5, statuses: ["prone"] }).proneCrawl, true);
+  for (const barred of ["sprawled", "held", "pinned"]) {
+    assert.equal(bonusStepPlan(actor.system, { distanceFeet: 5, statuses: [barred] }).eligible, false, barred);
+  }
+  assert.equal(
+    canConvertBonusStepToPaidMove({ bonusStepUsed: true, interveningAction: true, remainingHalfActions: 1 }).allowed,
+    false
+  );
+});
+
+test("W1.7 enemy adjacency, p.326 inactive list, grappler exemption, Bull Rush/Grapple ruling 4, and occupied squares", async t => {
+  const { token, actor } = setup(t, { gm: false });
+  token.x = 0;
+  token.y = 0;
+  token.width = 1;
+  token.height = 1;
+  token.disposition = 1;
+  token.document = token;
+  const guard = {
+    id: "g1",
+    x: 100,
+    y: 0,
+    width: 1,
+    height: 1,
+    disposition: -1,
+    hidden: false,
+    visible: true,
+    actor: { statuses: new Set(), system: {} }
+  };
+  guard.document = guard;
+  const prevCanvas = globalThis.canvas;
+  globalThis.canvas = {
+    ready: true,
+    grid: { size: 100, distance: 5 },
+    tokens: { placeables: [token, guard] }
+  };
+  try {
+    // Starting adjacent to an active enemy blocks Standard Move.
+    const stepAway = {
+      id: "away",
+      method: "dragging",
+      passed: {
+        cost: 15,
+        distance: 15,
+        waypoints: [
+          { x: 0, y: 0, cost: 0 },
+          { x: -100, y: 0, cost: 5, action: "walk" },
+          { x: -300, y: 0, cost: 10, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, stepAway), false);
+
+    // Decision D ruling 4: Bull Rush / Grapple target is exempt from both adjacency ban and first mandatory stop.
+    assert.equal(isThreateningOpponent({ id: "t", disposition: 1 }, guard, { bullRushTargetId: "g1" }), false);
+    assert.equal(isThreateningOpponent({ id: "t", disposition: 1 }, guard, { grapplerIds: new Set(["g1"]) }), false);
+    for (const cond of ["bound", "flat-footed", "helpless", "hidden", "invisible", "stunned", "unconscious", "dead"]) {
+      guard.actor.statuses = new Set([cond]);
+      assert.equal(isThreateningOpponent({ id: "t", disposition: 1 }, guard), false, cond);
+    }
+    guard.actor.statuses = new Set();
+
+    // Entering adjacency mid-route triggers mandatory stop (p.326).
+    token.x = -200;
+    const passBy = {
+      id: "pass",
+      method: "dragging",
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: -200, y: 0, cost: 0 },
+          { x: 0, y: 0, cost: 10, action: "walk" },
+          { x: 0, y: 200, cost: 10, action: "walk" }
+        ]
+      }
+    };
+    const adj = inspectRouteAdjacency(token, passBy);
+    assert.equal(adj.passesThreateningAdjacency, true);
+    assert.equal(preTokenMovement(token, passBy), false);
+
+    // Occupied-square rules (p.326).
+    assert.equal(occupiedSquareLegality({ occupantRelation: "ally", endingInSquare: false }).legal, true);
+    assert.equal(occupiedSquareLegality({ occupantRelation: "ally", endingInSquare: true }).legal, false);
+    assert.equal(
+      occupiedSquareLegality({ occupantRelation: "opponent", occupantIncapacitated: true, endingInSquare: false })
+        .legal,
+      true
+    );
+    assert.equal(
+      occupiedSquareLegality({ occupantRelation: "opponent", occupantIncapacitated: false, endingInSquare: false })
+        .legal,
+      false
+    );
+    assert.equal(
+      occupiedSquareLegality({ occupantRelation: "opponent", endingInSquare: true, bullRushOrGrappleTarget: true })
+        .legal,
+      true
+    );
+    assert.ok(actor);
+  } finally {
+    globalThis.canvas = prevCanvas;
+  }
+});
+
+test("W1.7 registers all native v14 movement modes, Run/Total Defense effects, and displays physical vs terrain cost", async t => {
+  const { token, own, actor } = setup(t);
+  actor.system.canRun = true;
+  const prevConfig = globalThis.CONFIG;
+  globalThis.CONFIG = { Token: { movement: { actions: {} } } };
+  try {
+    installTokenMovement();
+    for (const key of [
+      BONUS_STEP_ACTION,
+      PRONE_CRAWL_ACTION,
+      RUN_ACTION,
+      WITHDRAW_ACTION,
+      TOTAL_DEFENSE_ACTION,
+      FREE_MOVEMENT
+    ]) {
+      assert.ok(globalThis.CONFIG.Token.movement.actions[key], `registered ${key}`);
+    }
+  } finally {
+    globalThis.CONFIG = prevConfig;
+  }
+  const tdMove = move("td", 30);
+  tdMove.passed.waypoints[1].action = TOTAL_DEFENSE_ACTION;
+  await recordTokenMovement(token, tdMove);
+  assert.equal(own.flags.spycraft2.actions.used, 2);
+  assert.equal(own.flags.spycraft2.movement.totalDefenseBonus, 4);
+
+  // Ruler displays physical feet vs movement cost separately when terrain multiplies cost.
+  const ruler = new (movementRulerClass(BaseRuler))();
+  ruler.token = { document: token };
+  own.flags.spycraft2 = {};
+  const roughPath = pathFor(20);
+  roughPath[1].distance = 10;
+  ruler._preparePath(roughPath);
+  assert.match(ruler._getWaypointLabelContext(roughPath[1], {}).sc2MovementLabel, /10 ft\. \(20 ft\. cost\)/);
+});
+
+test("W1.7 pre-review fixes: repeated explicit Bonus Step is refused and multi-segment Run charges once up to runFeet", async t => {
+  const { token, own, actor } = setup(t, { gm: false });
+  actor.system.canRun = true;
+
+  // Explicit Bonus 5-ft. step succeeds once, then a second explicit Bonus 5-ft. step is refused (no infinite free movement).
+  const firstBonus = move("b1", 5);
+  firstBonus.passed.waypoints[1].action = BONUS_STEP_ACTION;
+  assert.notEqual(preTokenMovement(token, firstBonus), false);
+  await recordTokenMovement(token, firstBonus);
+  assert.equal(own.flags.spycraft2.actions, undefined);
+
+  const secondBonus = move("b2", 5);
+  secondBonus.passed.waypoints[1].action = BONUS_STEP_ACTION;
+  assert.equal(preTokenMovement(token, secondBonus), false);
+
+  // Explicit Bonus 5-ft. step after a paid Standard Move is also refused.
+  own.flags.spycraft2 = {};
+  await recordTokenMovement(token, move("std1", 15));
+  assert.equal(own.flags.spycraft2.actions.used, 1);
+  assert.equal(preTokenMovement(token, secondBonus), false);
+
+  // Multi-segment Run (keyboard / segmented drag) charges 2 half actions ONCE and enforces cumulative runFeet (120 ft.).
+  own.flags.spycraft2 = {};
+  const runSeg1 = move("run1", 30, { method: "keyboard" });
+  runSeg1.passed.waypoints[1].action = RUN_ACTION;
+  assert.notEqual(preTokenMovement(token, runSeg1), false);
+  await recordTokenMovement(token, runSeg1);
+  assert.equal(own.flags.spycraft2.actions.used, 2);
+  assert.equal(tokenMovementState(token).mode, "run");
+  assert.equal(tokenMovementState(token).modeFeet, 30);
+
+  const runSeg2 = move("run2", 30, { method: "keyboard" });
+  runSeg2.passed.waypoints[1].action = RUN_ACTION;
+  assert.notEqual(preTokenMovement(token, runSeg2), false);
+  await recordTokenMovement(token, runSeg2);
+  assert.equal(own.flags.spycraft2.actions.used, 2);
+  assert.equal(tokenMovementState(token).modeFeet, 60);
+
+  // Exceeding cumulative runFeet (60 + 70 = 130 > 120) is refused.
+  const runTooFar = move("run3", 70, { method: "keyboard" });
+  runTooFar.passed.waypoints[1].action = RUN_ACTION;
+  assert.equal(preTokenMovement(token, runTooFar), false);
+
+  // Ruler never mislabels a 5-ft. Withdraw, Run or Total Defense route as a free bonus step.
+  own.flags.spycraft2 = {};
+  const ruler = new (movementRulerClass(BaseRuler))();
+  ruler.token = { document: token };
+  const withdraw5 = pathFor(5);
+  withdraw5[1].action = WITHDRAW_ACTION;
+  ruler._preparePath(withdraw5);
+  assert.equal(withdraw5[1].sc2BonusStep, false);
+  assert.match(ruler._getWaypointLabelContext(withdraw5[1], {}).sc2MovementLabel, /full action/);
+});
+
+test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, Withdraw stops at a second foe, bonus step preserves starting adjacency, active modes cannot switch to free walk, and ruler baseline matches prior feet", async t => {
+  const { token, own, actor } = setup(t, { gm: false });
+  actor.system.canRun = true;
+  token.document = { id: "t", x: 0, y: 0, width: 1, height: 1, elevation: 0, disposition: 1 };
+  const prevCanvas = globalThis.canvas;
+  const foeA = {
+    id: "foeA",
+    visible: true,
+    document: { id: "foeA", x: 100, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+    actor: { statuses: new Set() }
+  };
+  const foeB = {
+    id: "foeB",
+    visible: true,
+    document: { id: "foeB", x: 300, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+    actor: { statuses: new Set() }
+  };
+  globalThis.canvas = {
+    ready: true,
+    grid: { size: 100, distance: 5 },
+    scene: { grid: { distance: 5 } },
+    tokens: { placeables: [token, foeA, foeB] }
+  };
+  try {
+    // 1. Two-waypoint straight drag from (0,0) -> (400,0) passes adjacent to foeA at (100,100) without explicit
+    // intermediate waypoints, and must trigger passesThreateningAdjacency.
+    const straightDrag = {
+      id: "straight",
+      method: "dragging",
+      origin: { x: 0, y: 0, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 0, y: 0, cost: 0 },
+          { x: 400, y: 0, cost: 20, distance: 20, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(inspectRouteAdjacency(token, straightDrag).passesThreateningAdjacency, true);
+    assert.equal(preTokenMovement(token, straightDrag), false);
+
+    // 2. Withdraw starting adjacent to foeA at (100,0), clearing foeA at (200,0) then passing foeB at (300,100) to (400,0)
+    // must still detect passesThreateningAdjacency for foeB.
+    token.document.x = 100;
+    const withdrawPastSecond = {
+      id: "w2",
+      method: "dragging",
+      origin: { x: 100, y: 0, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 100, y: 0, cost: 0 },
+          { x: 500, y: 0, cost: 20, distance: 20, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    const wAdj = inspectRouteAdjacency(token, withdrawPastSecond);
+    assert.equal(wAdj.adjacentThreateningOpponent, true);
+    assert.equal(wAdj.passesThreateningAdjacency, true);
+    assert.equal(preTokenMovement(token, withdrawPastSecond), false);
+
+    // 3. Starting adjacent to foeA, taking a free 5-ft. bonus step away to (100,-100), and then trying to convert
+    // into a paid Standard Move is refused because the combined route began adjacent to a threatening foe.
+    const stepAway = {
+      id: "bs-away",
+      method: "dragging",
+      origin: { x: 100, y: 0, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 0, cost: 0 },
+          { x: 100, y: -100, cost: 5, distance: 5, action: "walk" }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, stepAway), false);
+    await recordTokenMovement(token, stepAway);
+    assert.equal(tokenMovementState(token).bonusStepStartedAdjacent, true);
+    token.document.y = -100;
+    const tryConvert = {
+      id: "bs-convert",
+      method: "dragging",
+      origin: { x: 100, y: -100, elevation: 0 },
+      passed: {
+        cost: 10,
+        distance: 10,
+        waypoints: [
+          { x: 100, y: -100, cost: 0 },
+          { x: 100, y: -300, cost: 10, distance: 10, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, tryConvert), false);
+
+    // 4. Starting a 5-ft. Run and then dragging with walk continues under Run's modeFeet cap (not free Standard Move),
+    // and switching to explicit Withdraw mid-Run is refused.
+    own.flags.spycraft2 = {};
+    token.document.x = 0;
+    token.document.y = -500;
+    const runStart = move("r1", 5);
+    runStart.passed.waypoints[1].action = RUN_ACTION;
+    await recordTokenMovement(token, runStart);
+    assert.equal(tokenMovementState(token).mode, "run");
+    const walkAfterRun = move("r2", 25);
+    await recordTokenMovement(token, walkAfterRun);
+    assert.equal(tokenMovementState(token).modeFeet, 30);
+    // Exceeding Run's 120-ft. allowance via walk is refused.
+    assert.equal(preTokenMovement(token, move("r3", 100)), false);
+    // Switching directly to Withdraw mid-Run is refused.
+    const switchMode = move("r4", 10);
+    switchMode.passed.waypoints[1].action = WITHDRAW_ACTION;
+    assert.equal(preTokenMovement(token, switchMode), false);
+
+    // 5. Ruler physicalTotal starts from prior recorded movement so ordinary terrain never shows "(cost)" falsely.
+    own.flags.spycraft2 = {};
+    await recordTokenMovement(token, move("prior10", 10));
+    const ruler = new (movementRulerClass(BaseRuler))();
+    ruler.token = { document: token };
+    const next5 = pathFor(5);
+    next5[1].distance = 5;
+    ruler._preparePath(next5);
+    const label = ruler._getWaypointLabelContext(next5[1], {}).sc2MovementLabel;
+    assert.doesNotMatch(label, /cost/);
+    assert.match(label, /15 \/ 30 ft\./);
+
+    // 6. Codex P2 fixes:
+    // (a) Synthetic Speed boundary interpolates physicalTotal so a 60-ft. ordinary drag displays 30/30 ft. at boundary.
+    own.flags.spycraft2 = {};
+    const drag60 = pathFor(60);
+    drag60[1].distance = 60;
+    ruler._preparePath(drag60);
+    assert.equal(drag60[1].sc2Boundary, true);
+    assert.equal(drag60[1].sc2Feet, 30);
+    assert.equal(drag60[1].sc2PhysicalFeet, 30);
+    assert.doesNotMatch(ruler._getWaypointLabelContext(drag60[1], {}).sc2MovementLabel, /cost/);
+
+    // (b) Triggered Ready off-turn rejects full-action modes (Run, Withdraw, Total Defense).
+    const prevCombatant = actor.participatingCombat.combatant;
+    actor.participatingCombat.combatant = { id: "other" };
+    own.flags.spycraft2 = { readiedTriggered: { round: 1, turn: 0, used: false } };
+    const readyWithdraw = move("rw", 10);
+    readyWithdraw.passed.waypoints[1].action = WITHDRAW_ACTION;
+    assert.equal(preTokenMovement(token, readyWithdraw), false);
+    actor.participatingCombat.combatant = prevCombatant;
+
+    // (c) Native Run rejects a 90-degree turn without Combat Mobility.
+    own.flags.spycraft2 = {};
+    const bentRun = {
+      id: "bent-run",
+      method: "dragging",
+      origin: { x: 0, y: -500, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 0, y: -500, cost: 0 },
+          { x: 200, y: -500, cost: 10, distance: 10, action: RUN_ACTION },
+          { x: 200, y: -700, cost: 10, distance: 10, action: RUN_ACTION }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, bentRun), false);
+
+    // (d) Native Total Defense activates real actor.system.totalDefense state.
+    own.flags.spycraft2 = {};
+    const tdNative = move("td-native", 20);
+    tdNative.passed.waypoints[1].action = TOTAL_DEFENSE_ACTION;
+    await recordTokenMovement(token, tdNative);
+    assert.equal(actor.system.totalDefense?.dueRound, 2);
+
+    // (e) Held opponent (live grapple state) does not threaten adjacency.
+    foeA.actor.statuses.add("held");
+    token.document.x = 100;
+    token.document.y = 0;
+    assert.equal(inspectRouteAdjacency(token, stepAway).adjacentThreateningOpponent, false);
+    foeA.actor.statuses.delete("held");
+
+    // (f) Withdraw clearance uses physical distance, not multiplying terrain cost.
+    const foeLeft = {
+      id: "fl",
+      visible: true,
+      document: { id: "fl", x: 0, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    const foeRight = {
+      id: "fr",
+      visible: true,
+      document: { id: "fr", x: 200, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    globalThis.canvas.tokens.placeables = [token, foeLeft, foeRight];
+    token.document.x = 100;
+    token.document.y = 100;
+    const withdrawRough = {
+      id: "w-rough",
+      method: "dragging",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 10,
+        waypoints: [
+          { x: 100, y: 100, cost: 0 },
+          { x: 100, y: 200, cost: 10, distance: 5, action: WITHDRAW_ACTION },
+          { x: 100, y: 300, cost: 10, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.equal(inspectRouteAdjacency(token, withdrawRough).withdrawClearsFirstSquare, true);
+
+    // (g) Keyboard / segmented Withdraw between two foes: first 5-ft. step succeeds with pending clearance,
+    // second 5-ft. step that clears both foes succeeds, while a second 5-ft. step staying adjacent is refused.
+    own.flags.spycraft2 = {};
+    token.document.x = 100;
+    token.document.y = 100;
+    const kbWithdraw1 = {
+      id: "kb-w1",
+      method: "keyboard",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 100, cost: 0 },
+          { x: 100, y: 200, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, kbWithdraw1), false);
+    await recordTokenMovement(token, kbWithdraw1);
+    assert.equal(tokenMovementState(token).mode, "withdraw");
+    assert.equal(tokenMovementState(token).withdrawPendingClear, true);
+    assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 5);
+
+    token.document.y = 200;
+    const kbWithdraw2Fail = {
+      id: "kb-w2-fail",
+      method: "keyboard",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: 0, y: 200, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, kbWithdraw2Fail), false);
+
+    const kbWithdraw2Clear = {
+      id: "kb-w2-ok",
+      method: "keyboard",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: 100, y: 300, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, kbWithdraw2Clear), false);
+    await recordTokenMovement(token, kbWithdraw2Clear);
+    assert.equal(tokenMovementState(token).withdrawPendingClear, false);
+    assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 10);
+
+    // (g2) 5-ft. keyboard Withdraw + 15-ft. drag continuation evaluates clearance at the exact 10-ft. checkpoint:
+    // accepts when 10-ft. square clears starting foes even if ending adjacent to a third foe, and refuses when
+    // 10-ft. square is still adjacent to a starting foe even if the 20-ft. endpoint is clear.
+    own.flags.spycraft2 = {};
+    const foeFar = {
+      id: "ffar",
+      visible: true,
+      document: { id: "ffar", x: 200, y: 600, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    globalThis.canvas.tokens.placeables = [token, foeLeft, foeRight, foeFar];
+    token.document.x = 100;
+    token.document.y = 100;
+    assert.notEqual(preTokenMovement(token, kbWithdraw1), false);
+    await recordTokenMovement(token, kbWithdraw1);
+    token.document.y = 200;
+    // Continues (100,200) -> (100,300) [10 ft., clear of foeLeft/foeRight] -> (100,500) [20 ft., adjacent to foeFar]: legal!
+    const kbPlusDragAccept = {
+      id: "kb-drag-ok",
+      method: "dragging",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 15,
+        distance: 15,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: 100, y: 500, cost: 15, distance: 15, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, kbPlusDragAccept), false);
+    // Continues (100,200) -> (0,200) [10 ft., still adjacent to foeLeft at (0,100)] -> (-200,200) [20 ft., clear]: refused!
+    const kbPlusDragRefuse = {
+      id: "kb-drag-bad",
+      method: "dragging",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 15,
+        distance: 15,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: -200, y: 200, cost: 15, distance: 15, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, kbPlusDragRefuse), false);
+
+    // (h) Foundry SECRET (-2) disposition tokens never threaten adjacency or block movement.
+    const secretToken = {
+      id: "sec1",
+      visible: true,
+      document: { id: "sec1", x: 100, y: 0, width: 1, height: 1, elevation: 0, disposition: -2, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    globalThis.canvas.tokens.placeables = [token, secretToken];
+    token.document.x = 0;
+    token.document.y = 0;
+    const passSecret = {
+      id: "pass-secret",
+      method: "dragging",
+      origin: { x: 0, y: 0, elevation: 0 },
+      passed: {
+        cost: 10,
+        distance: 10,
+        waypoints: [
+          { x: 0, y: 0, cost: 0 },
+          { x: 200, y: 0, cost: 10, distance: 10, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(inspectRouteAdjacency(token, passSecret).adjacentThreateningOpponent, false);
+    assert.equal(inspectRouteAdjacency(token, passSecret).occupiedError, "");
+
+    // (i) Starting a full-action movement mode (Run) after a paid Standard Move is refused for players,
+    // while a GC override warns and records the completed distance and action budget faithfully.
+    own.flags.spycraft2 = {};
+    await recordTokenMovement(token, move("paid-first", 10));
+    const runAfterPaid = move("run-after", 30);
+    runAfterPaid.passed.waypoints[1].action = RUN_ACTION;
+    assert.equal(preTokenMovement(token, runAfterPaid), false);
+    const prevGM = game.user.isGM;
+    game.user.isGM = true;
+    try {
+      assert.notEqual(preTokenMovement(token, runAfterPaid), false);
+      await recordTokenMovement(token, runAfterPaid);
+      assert.equal(tokenMovementState(token).feet, 40);
+      assert.equal(tokenMovementState(token).mode, "run");
+      assert.equal(tokenMovementState(token).modeFeet, 30);
+      assert.equal(own.flags.spycraft2.actions.used, 2);
+    } finally {
+      game.user.isGM = prevGM;
+    }
+
+    // (j) Cumulative checkpoint events sharing one movement.id delta-track physical feet so Withdraw never double-counts.
+    globalThis.canvas.tokens.placeables = [token, foeLeft, foeRight];
+    own.flags.spycraft2 = {};
+    token.document.x = 100;
+    token.document.y = 100;
+    const ckpt1 = {
+      id: "withdraw-ckpt",
+      method: "dragging",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 100, elevation: 0, cost: 0, distance: 0, action: WITHDRAW_ACTION },
+          { x: 100, y: 200, elevation: 0, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    const ckpt2 = {
+      id: "withdraw-ckpt",
+      method: "dragging",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 10,
+        distance: 10,
+        waypoints: [
+          { x: 100, y: 100, elevation: 0, cost: 0, distance: 0, action: WITHDRAW_ACTION },
+          { x: 100, y: 200, elevation: 0, cost: 5, distance: 5, action: WITHDRAW_ACTION },
+          { x: 100, y: 300, elevation: 0, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    await recordTokenMovement(token, ckpt1);
+    assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 5);
+    assert.equal(tokenMovementState(token).withdrawPendingClear, true);
+    assert.equal(tokenMovementState(token).physicalReceipts["withdraw-ckpt"], 5);
+    await recordTokenMovement(token, ckpt2);
+    assert.equal(
+      tokenMovementState(token).withdrawPhysicalFeet,
+      10,
+      "same movement.id must not double-count physical feet"
+    );
+    assert.equal(tokenMovementState(token).withdrawPendingClear, false);
+    assert.equal(tokenMovementState(token).physicalReceipts["withdraw-ckpt"], 10);
+  } finally {
+    globalThis.canvas = prevCanvas;
+  }
 });
