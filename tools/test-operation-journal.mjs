@@ -2017,6 +2017,49 @@ test("multi-resource [A,B] vs [B,A] and reciprocal child1(A)->gc1(B) vs child2(B
   assert.equal(cross.status, OPERATION_STATES.COMPLETE);
   assert.equal(hpA, 6);
   assert.equal(hpB, 6);
+
+  // Test 4: root holds A; child1(A)->gc1(new B) vs child2([A, new B]) must not deadlock on B.
+  const mix = await journal.execute({
+    operationId: "mix-root",
+    eventId: "evt-mix-root",
+    actors: [actorA],
+    work: async ({ executeChild }) => {
+      await Promise.all([
+        executeChild({
+          operationId: "mix-c1",
+          eventId: "evt-mix-c1",
+          actors: [actorA],
+          work: async ({ executeChild: runGC }) => {
+            await Promise.resolve();
+            await runGC({
+              operationId: "mix-gc1",
+              eventId: "evt-mix-gc1",
+              actors: [actorB],
+              work: async () => {
+                hpB -= 1;
+                return { ok: true };
+              }
+            });
+            return { ok: true };
+          }
+        }),
+        executeChild({
+          operationId: "mix-c2",
+          eventId: "evt-mix-c2",
+          actors: [actorA, actorB],
+          work: async () => {
+            hpA -= 1;
+            hpB -= 1;
+            return { ok: true };
+          }
+        })
+      ]);
+      return { hpA, hpB };
+    }
+  });
+  assert.equal(mix.status, OPERATION_STATES.COMPLETE);
+  assert.equal(hpA, 5);
+  assert.equal(hpB, 4);
 });
 
 test("cascade Undo accounts for nested child writes in ancestor after-image while catching external edits", async () => {
@@ -2159,9 +2202,16 @@ test("reconcileInterrupted acquires actor lock before retryStep so recovery seri
 
 test("non-lead GM write refuses when query is unregistered and relays cleanly when registered", async () => {
   let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  let lockTail = Promise.resolve();
+  const journalLock = fn => {
+    const run = lockTail.catch(() => {}).then(fn);
+    lockTail = run.catch(() => {});
+    return run;
+  };
   const leadWorld = {
     user: { id: "gm-1", isGM: true, active: true },
     users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    spycraft2: { journalLock },
     settings: {
       settings: new Map([["spycraft2.operationJournal", {}]]),
       get: () => structuredClone(shared),
@@ -2187,6 +2237,7 @@ test("non-lead GM write refuses when query is unregistered and relays cleanly wh
       activeGM: leadUserProxy,
       get: id => (id === "gm-1" ? leadUserProxy : null)
     }),
+    spycraft2: { journalLock },
     settings: leadWorld.settings
   };
 
@@ -2210,14 +2261,17 @@ test("non-lead GM write refuses when query is unregistered and relays cleanly wh
       Refusal
     );
 
-    // Once registered, non-lead GM relays through validated lead-GC handler.
+    // Once registered, non-lead GM relays through validated lead-GC handler without deadlocking on journalLock.
     registerOperationJournal(leadWorld, cfg);
     assert.equal(typeof cfg.queries[OPERATION_JOURNAL_WRITE_QUERY], "function");
-    await store.write(
-      { version: 1, seq: 1, touchSeq: 1, entries: { "op-q": { operationId: "op-q", revision: 1 } }, eventIndex: {} },
-      { touched: { "op-q": 0 } }
-    );
-    assert.equal(shared.entries["op-q"].revision, 1);
+    const nonLeadJournal = new OperationJournal({ store, world: () => nonLeadWorld, requireLeadGC: false });
+    const execRes = await nonLeadJournal.execute({
+      operationId: "op-q-exec",
+      eventId: "evt-q-exec",
+      work: async () => ({ relayed: true })
+    });
+    assert.equal(execRes.status, OPERATION_STATES.COMPLETE);
+    assert.equal(shared.entries["op-q-exec"].state, OPERATION_STATES.COMPLETE);
   } finally {
     globalThis.CONFIG = prevConfig;
   }

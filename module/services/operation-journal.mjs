@@ -275,8 +275,10 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
      * 3. Browser Web Locks API (`navigator.locks`) when running without Foundry's native lock service.
      */
     withLock(fn) {
-      if (typeof lock === "function") return lock(fn);
       const w = resolveWorld();
+      // Non-lead GMs relay writes to the lead GC, which acquires the authoritative journal mutex.
+      if (w?.user?.isGM && !isLeadGC(w)) return fn();
+      if (typeof lock === "function") return lock(fn);
       if (typeof w?.spycraft2?.journalLock === "function") return w.spycraft2.journalLock(fn);
       if (w?.user?.isGM && w?.spycraft2?.resourceLocks?.native === true) {
         const controllerId = w.settings?.get?.("spycraft2", "gcActionDice")?.controllerId;
@@ -556,8 +558,7 @@ export class OperationJournal {
    * - Genuine descendants of the active holder reenter without waiting (supporting arbitrary nesting depth),
    *   while competing sibling branches at any depth serialize cleanly.
    */
-  async _withInheritedLocks(childCtx, inheritedEntries, work) {
-    if (!inheritedEntries.length) return work();
+  async _withInheritedLocks(childCtx, work) {
     const isDescendant = (candidate, ancestor) => {
       for (let cursor = candidate; cursor; cursor = cursor.parent) {
         if (cursor === ancestor) return true;
@@ -1143,17 +1144,17 @@ export class OperationJournal {
           this._coord.activeContexts.delete(childContextToken);
         }
       };
-      const runWithInheritedSerialization = () =>
-        inheritedEntries.length > 0
-          ? this._withInheritedLocks(childCtx, inheritedEntries, runWithContext)
+      // Acquire the tree's rootContext reentrant lock OUTER and queueResources for new actors/messages INNER
+      // for any nested executeChild touching actors/messages, preventing lock-order inversion between
+      // inherited and newly acquired resources across competing branches.
+      const runWithNewResources = () =>
+        actorsToLock.length > 0 || messagesToLock.length > 0
+          ? queueResources(actorsToLock, runWithContext, { messages: messagesToLock, throwBusy: true })
           : runWithContext();
-      if (actorsToLock.length > 0 || messagesToLock.length > 0) {
-        return await queueResources(actorsToLock, runWithInheritedSerialization, {
-          messages: messagesToLock,
-          throwBusy: true
-        });
+      if (parentCtx && (inheritedEntries.length > 0 || actorsToLock.length > 0 || messagesToLock.length > 0)) {
+        return await this._withInheritedLocks(childCtx, runWithNewResources);
       }
-      return await runWithInheritedSerialization();
+      return await runWithNewResources();
     } catch (error) {
       // Release the persisted CLAIMED entry if queueResources or captureBefore threw before entering APPLYING.
       if (!enteredApplying) {
