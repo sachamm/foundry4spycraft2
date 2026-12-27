@@ -438,6 +438,102 @@ test("W1.4 sensoryDefenseFromCheck reads attackContext.sensoryConditions frozen 
     );
     assert.equal(frozenClear.blinded, false);
     assert.equal(frozenClear.targetDefenseBonus, 0);
+
+    // Private GC flanking resolution: unrevealed NPC Uncanny Dodge cancels a player's declared +2 flank (+2 Defense
+    // on GC client, blocked on player client) and a hidden ally grants −2 Defense privately on GC client.
+    const { resolveFlankingAdjustment } = await import("../module/apps/damage-application.mjs");
+    const prevCanvas = globalThis.canvas;
+    try {
+      const makeTok = (id, x, y, disposition, actor, extra = {}) => ({
+        id,
+        name: actor.name,
+        visible: extra.visible ?? true,
+        document: { id, x, y, width: 1, height: 1, elevation: 0, disposition, hidden: extra.hidden ?? false },
+        actor
+      });
+      const atkActor = {
+        uuid: "Actor.atk",
+        name: "Agent",
+        type: "agent",
+        statuses: new Set(),
+        items: [],
+        system: { reach: 1, level: 4 },
+        getActiveTokens: () => [atkTok]
+      };
+      const immuneNpc = {
+        uuid: "Actor.npc",
+        name: "Boss",
+        type: "npc",
+        hasPlayerOwner: false,
+        statuses: new Set(),
+        items: [],
+        system: { reach: 1, threatLevel: 8, classLevels: { intruder: 8 } },
+        getActiveTokens: () => [npcTok]
+      };
+      const visibleAlly = {
+        uuid: "Actor.ally",
+        name: "Partner",
+        type: "agent",
+        statuses: new Set(),
+        items: [],
+        system: { reach: 1, level: 4 }
+      };
+      const hiddenAlly = {
+        uuid: "Actor.ghost",
+        name: "Ghost",
+        type: "agent",
+        statuses: new Set(["hidden"]),
+        items: [],
+        system: { reach: 1, level: 4 }
+      };
+      const atkTok = makeTok("t-atk", 0, 0, 1, atkActor);
+      const npcTok = makeTok("t-npc", 100, 0, -1, immuneNpc);
+      const allyTok = makeTok("t-ally", 200, 0, 1, visibleAlly);
+      const ghostTok = makeTok("t-ghost", 200, 0, 1, hiddenAlly);
+      globalThis.canvas = {
+        ready: true,
+        grid: { size: 100, distance: 5 },
+        scene: { grid: { distance: 5, diagonals: 4 } },
+        tokens: { placeables: [atkTok, npcTok, allyTok] }
+      };
+      const declaredFlankCheck = { attackContext: { ranged: false, targetFlanked: true } };
+      const playerBlocked = resolveFlankingAdjustment(declaredFlankCheck, atkActor, immuneNpc, {
+        viewerIsGM: false,
+        tokenId: "t-atk"
+      });
+      assert.equal(playerBlocked.blockedForPlayer, true);
+      const gmCancel = resolveFlankingAdjustment(declaredFlankCheck, atkActor, immuneNpc, {
+        viewerIsGM: true,
+        tokenId: "t-atk"
+      });
+      assert.equal(gmCancel.requiresPrivateGCReview, true);
+      assert.equal(gmCancel.defenseAdjustment, 2);
+      assert.equal(gmCancel.hideDefense, true);
+
+      // Hidden ally on non-immune target: undeclared flank gets −2 Defense adjustment on GC client.
+      const normalNpc = {
+        uuid: "Actor.mook",
+        name: "Mook",
+        type: "npc",
+        hasPlayerOwner: false,
+        statuses: new Set(),
+        items: [],
+        system: { reach: 1, level: 2 },
+        getActiveTokens: () => [mookTok]
+      };
+      const mookTok = makeTok("t-mook", 100, 0, -1, normalNpc);
+      globalThis.canvas.tokens.placeables = [atkTok, mookTok, ghostTok];
+      const undeclaredCheck = { attackContext: { ranged: false, targetFlanked: false } };
+      const gmHidden = resolveFlankingAdjustment(undeclaredCheck, atkActor, normalNpc, {
+        viewerIsGM: true,
+        tokenId: "t-atk"
+      });
+      assert.equal(gmHidden.requiresPrivateGCReview, true);
+      assert.equal(gmHidden.defenseAdjustment, -2);
+      assert.equal(gmHidden.hideDefense, true);
+    } finally {
+      globalThis.canvas = prevCanvas;
+    }
   } finally {
     world.restore();
   }

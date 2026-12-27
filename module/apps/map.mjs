@@ -571,6 +571,8 @@ export function measureAttack(actor, { melee = false, reachFeet = null } = {}, c
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
     targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
     flanked: flankPlan.flanked,
+    privateFlanked: flankPlan.privateFlanked,
+    hiddenFlankerCount: flankPlan.hiddenFlankerCount,
     flankers: flankPlan.visibleFlankers.map(p => p.name),
     flankingPrivateGCReview: flankPlan.requiresPrivateGCReview,
     // Never expose an unrevealed NPC's flanking immunity onto the public attack context (route through private GC review).
@@ -580,6 +582,66 @@ export function measureAttack(actor, { melee = false, reachFeet = null } = {}, c
     coverStatus: coverResult.status,
     coverId: coverResult.status === "known" ? COVER[cover].id : "unknown",
     inLine: between.map(row => row.name)
+  };
+}
+
+/**
+ * GM-authoritative flanking assessment for attack resolution (W1.5, S1-OB1/S1-OB6).
+ * Detects (a) an unrevealed NPC flanking immunity that negates a player's declared +2 flank (+2 Defense adjustment)
+ * and (b) a hidden ally granting flanking that was not declared on the attack (−2 Defense adjustment).
+ */
+export function flankingResolutionAssessment(
+  attackerActor,
+  targetActor,
+  { melee = true, reachFeet = null, tokenId = null, declaredFlanked = false } = {}
+) {
+  const none = {
+    requiresPrivateGCReview: false,
+    immunityBlocksDeclaredFlank: false,
+    hiddenGrantsFlank: false,
+    defenseAdjustment: 0,
+    immunityReason: "",
+    hiddenFlankerCount: 0,
+    privateFlanked: false
+  };
+  const pair = tokensBetween(attackerActor, targetActor, tokenId);
+  if (!pair) return none;
+  const { attacker, target } = pair;
+  const square = gridFacts().distance,
+    diag = diagonalRule();
+  const cqb = attackerActor.system?.cqbRange ?? 30;
+  const atkReach = melee && Number.isFinite(reachFeet) && reachFeet >= 5 ? reachFeet : tokenReachFeet(attackerActor);
+  const attackerPart = tokenParticipant(attacker, { explicitReachFeet: atkReach, viewerIsGM: true });
+  const targetPart = tokenParticipant(target, { viewerIsGM: true });
+  const allParts = (globalThis.canvas?.tokens?.placeables ?? []).map(token =>
+    token === attacker ? attackerPart : token === target ? targetPart : tokenParticipant(token, { viewerIsGM: true })
+  );
+  const moveWallBlocked = (p, q) => wallBetween(boxCentre(p.box), boxCentre(q.box), "move");
+  const flankPlan = flankingEligibilityPlan({
+    attacker: attackerPart,
+    target: targetPart,
+    partners: allParts.filter(p => p.id !== attackerPart.id && p.id !== targetPart.id),
+    melee,
+    attackerReachFeet: atkReach,
+    attackerCqbFeet: cqb,
+    attackerLevel: attackerPart.careerLevel,
+    square,
+    diagonal: diag,
+    wallBlocked: moveWallBlocked,
+    viewerIsGM: true
+  });
+  const immunityBlocksDeclaredFlank = declaredFlanked === true && flankPlan.immunityBlocked === true;
+  const hiddenGrantsFlank =
+    declaredFlanked !== true && flankPlan.privateFlanked === true && flankPlan.hiddenFlankerCount > 0;
+  const defenseAdjustment = immunityBlocksDeclaredFlank ? 2 : hiddenGrantsFlank ? -2 : 0;
+  return {
+    requiresPrivateGCReview: immunityBlocksDeclaredFlank || hiddenGrantsFlank,
+    immunityBlocksDeclaredFlank,
+    hiddenGrantsFlank,
+    defenseAdjustment,
+    immunityReason: flankPlan.immunityReason,
+    hiddenFlankerCount: flankPlan.hiddenFlankerCount,
+    privateFlanked: flankPlan.privateFlanked
   };
 }
 

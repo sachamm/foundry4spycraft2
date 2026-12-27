@@ -4,7 +4,7 @@ import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
-import { meleeReach } from "./map.mjs";
+import { flankingResolutionAssessment, meleeReach } from "./map.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
@@ -218,6 +218,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
 
 /** Derive the measured Table 5.14 sensory Defense modifier recorded on an attack check (W1.4, p.351). */
 export function sensoryDefenseFromCheck(check = {}, attacker = null) {
+  const empty = { specified: false, blinded: false, targetDefenseBonus: 0, breakdown: [], notes: [] };
   const rawLight = check?.ambientLight ?? check?.attackContext?.ambientLight ?? null;
   const ambientLight =
     typeof rawLight === "string"
@@ -251,18 +252,79 @@ export function sensoryDefenseFromCheck(check = {}, attacker = null) {
           }
         }
       : (attacker?.system ?? {});
-  return sensoryDefensePlan(systemSnapshot, {
-    ambientLight,
-    obscurant: fogSmoke?.obscurant ?? "",
-    obscurantDensity: fogSmoke?.obscurantDensity ?? "",
-    precipitation,
-    storm,
-    underwater,
-    blinded,
-    deafened,
-    targetCharacter: true,
-    distanceFeet
-  });
+  try {
+    return sensoryDefensePlan(systemSnapshot, {
+      ambientLight,
+      obscurant: fogSmoke?.obscurant ?? "",
+      obscurantDensity: fogSmoke?.obscurantDensity ?? "",
+      precipitation,
+      storm,
+      underwater,
+      blinded,
+      deafened,
+      targetCharacter: true,
+      distanceFeet
+    });
+  } catch {
+    return empty;
+  }
+}
+
+/**
+ * Evaluate GM-private flanking resolution adjustments (unrevealed NPC flanking immunity or hidden allies).
+ * Players cannot settle attacks that require private GC flanking review; GCs receive the exact adjustment (+2 to
+ * neutralize a negated flank, −2 to credit a hidden flanker) without leaking hidden facts onto the public card.
+ */
+export function resolveFlankingAdjustment(
+  check,
+  attacker,
+  target,
+  { viewerIsGM = false, tokenId = null, override = null } = {}
+) {
+  const empty = {
+    requiresPrivateGCReview: false,
+    blockedForPlayer: false,
+    defenseAdjustment: 0,
+    hideDefense: false,
+    gcNote: ""
+  };
+  if (!attacker || !target) return empty;
+  const melee = check?.attackContext?.ranged === false;
+  const reachFeet = melee
+    ? 5 + (check?.attackContext?.reach?.extraReachFeet ?? 0) + (check?.attackContext?.duelingReach === true ? 5 : 0)
+    : null;
+  let assessment;
+  try {
+    assessment = flankingResolutionAssessment(attacker, target, {
+      melee,
+      reachFeet,
+      tokenId,
+      declaredFlanked: check?.attackContext?.targetFlanked === true
+    });
+  } catch {
+    return empty;
+  }
+  if (!assessment.requiresPrivateGCReview) return empty;
+  if (!viewerIsGM) {
+    return {
+      requiresPrivateGCReview: true,
+      blockedForPlayer: true,
+      defenseAdjustment: 0,
+      hideDefense: true,
+      gcNote: ""
+    };
+  }
+  const adjustment = Number.isSafeInteger(override) ? override : assessment.defenseAdjustment;
+  const gcNote = assessment.immunityBlocksDeclaredFlank
+    ? loc`Private GC review: target cannot be flanked (${assessment.immunityReason || loc`immunity`}); +2 Defense cancels the declared flanking bonus.`
+    : loc`Private GC review: hidden ally qualifies to flank; −2 Defense applies the +2 flanking bonus privately.`;
+  return {
+    requiresPrivateGCReview: true,
+    blockedForPlayer: false,
+    defenseAdjustment: adjustment,
+    hideDefense: adjustment !== 0,
+    gcNote
+  };
 }
 
 /** The Defense a target's sheet shows now, or null when it has none. */
@@ -518,12 +580,16 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         : loc`Reach ${feet} ft.; map measurement unavailable. The GC checks the distance.`;
     };
     let mapCover = null;
+    const chosenActor = selected ? fromUuidSync(selected) : null;
     try {
-      const chosen = selected ? fromUuidSync(selected) : null;
-      mapCover = chosen ? coverBetween(attacker, chosen, { tokenId: message.speaker?.token }) : null;
+      mapCover = chosenActor ? coverBetween(attacker, chosenActor, { tokenId: message.speaker?.token }) : null;
     } catch {
       mapCover = null;
     }
+    const dialogFlank = resolveFlankingAdjustment(check, attacker, chosenActor, {
+      viewerIsGM: game.user?.isGM === true,
+      tokenId: message.speaker?.token
+    });
     input = await systemDialog.input({
       window: { title: loc`Attack result ${check.effectiveTotal}: against Defense` },
       rejectClose: false,
@@ -610,6 +676,17 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
             value: measuredSensory.targetDefenseBonus,
             step: 1
           },
+          ...(dialogFlank.requiresPrivateGCReview && game.user?.isGM
+            ? [
+                raw(`<p class="hint" role="status">${esc(dialogFlank.gcNote)}</p>`),
+                {
+                  number: "flankingDefenseAdjustment",
+                  label: loc`Private flanking Defense adjustment`,
+                  value: dialogFlank.defenseAdjustment,
+                  step: 1
+                }
+              ]
+            : []),
           raw(
             measuredSensory.breakdown.length
               ? `<p class="hint sc2-sensory-note">${esc(
@@ -697,8 +774,22 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     measuredSensoryDefense: measuredSensory.targetDefenseBonus,
     resolvedSensoryDefense: resolvedSensory
   });
+  const rawFlankAdj =
+    input.flankingDefenseAdjustment !== undefined &&
+    input.flankingDefenseAdjustment !== "" &&
+    input.flankingDefenseAdjustment !== null
+      ? Number(input.flankingDefenseAdjustment)
+      : null;
+  const flankReview = resolveFlankingAdjustment(check, attacker, target, {
+    viewerIsGM: game.user?.isGM === true,
+    tokenId: message.speaker?.token,
+    override: Number.isSafeInteger(rawFlankAdj) ? rawFlankAdj : null
+  });
+  if (flankReview.blockedForPlayer) {
+    return refuse(loc`This attack requires GC review before it can be resolved.`);
+  }
   const sensoryDefenseBonus = ledger.appliedSensoryDefense;
-  const defense = Math.max(0, baseDefense + (cover?.bonus ?? 0) + sensoryDefenseBonus);
+  const defense = Math.max(0, baseDefense + (cover?.bonus ?? 0) + sensoryDefenseBonus + flankReview.defenseAdjustment);
   let outcome;
   try {
     outcome = attackOutcome({
@@ -761,8 +852,10 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         : null,
     modifierLedger: ledger.entries.length ? ledger.entries : null,
     hitsCover: cover ? !outcome.hit && check.effectiveTotal >= defense - cover.bonus : false,
-    // The card is public: an NPC's Defense stays off it when the GC keeps it from players.
-    ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
+    // The card is public: an NPC's Defense stays off it when the GC keeps it from players or applies a private flanking ruling.
+    ...(flankReview.hideDefense || (target && !target.hasPlayerOwner && !defenseVisibleToPlayers())
+      ? { defenseHidden: true }
+      : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
     // Likewise the GC's one-press cover ruling: a corrected result does not keep saying the cover stopped it.
