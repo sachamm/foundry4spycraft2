@@ -594,17 +594,23 @@ export function preTokenMovement(token, movement) {
         ? state.feet + feet
         : feet;
     const planDistance = planAction === "standardMove" ? Math.min(cumulativeModeFeet, state.speed) : cumulativeModeFeet;
-    const runOrigin =
-      movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+    const useBonusRunRoute =
+      planAction === "run" &&
+      !continuingFullMode &&
+      state.bonusStepUsed &&
+      state.bonusStepOrigin &&
+      state.bonusStepFirstPoint;
+    const runOrigin = useBonusRunRoute
+      ? state.bonusStepOrigin
+      : movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
         ? movement.origin
         : (points[0] ?? { x: token.document?.x ?? 0, y: token.document?.y ?? 0 });
+    const runRoutePoints = useBonusRunRoute
+      ? [state.bonusStepFirstPoint, ...points.slice(movement?.origin ? 0 : 1)]
+      : points.slice(movement?.origin ? 0 : 1);
     const runGeometry =
       planAction === "run"
-        ? routeTurnGeometry(
-            runOrigin,
-            points.slice(movement?.origin ? 0 : 1),
-            continuingFullMode ? state.modeHeading : null
-          )
+        ? routeTurnGeometry(runOrigin, runRoutePoints, continuingFullMode ? state.modeHeading : null)
         : { turns: [], lastHeading: null };
     const turnDegrees =
       planAction === "run" ? [...(continuingFullMode ? (state.modeTurns ?? []) : []), ...runGeometry.turns] : [];
@@ -788,22 +794,36 @@ export async function recordTokenMovement(token, movement) {
           });
       }
       const runPoints = movement?.passed?.waypoints ?? [];
-      const runOrigin =
-        movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+      const useBonusRunRoute =
+        planAction === "run" &&
+        !continuingFullMode &&
+        state.bonusStepUsed &&
+        state.bonusStepOrigin &&
+        state.bonusStepFirstPoint;
+      const runOrigin = useBonusRunRoute
+        ? state.bonusStepOrigin
+        : movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
           ? movement.origin
           : (runPoints[0] ?? { x: token.document?.x ?? 0, y: token.document?.y ?? 0 });
-      const runGeometry =
-        planAction === "run"
-          ? routeTurnGeometry(
-              runOrigin,
-              runPoints.slice(movement?.origin ? 0 : 1),
-              continuingFullMode ? state.modeHeading : null
-            )
-          : null;
-      const nextModeTurns =
-        planAction === "run"
-          ? [...(continuingFullMode ? (state.modeTurns ?? []) : []), ...(runGeometry?.turns ?? [])]
-          : [];
+      const runRoutePoints = useBonusRunRoute
+        ? [state.bonusStepFirstPoint, ...runPoints.slice(movement?.origin ? 0 : 1)]
+        : runPoints.slice(movement?.origin ? 0 : 1);
+      // Cumulative checkpoint events share one movement.id: replace this movement's recorded turns from its entry
+      // heading rather than appending the whole route's turns on every checkpoint update.
+      const priorEntryHeading =
+        continuingFullMode && state.modeHeadingByMovement?.[movement.id] !== undefined
+          ? state.modeHeadingByMovement[movement.id]
+          : continuingFullMode
+            ? state.modeHeading
+            : null;
+      const runGeometry = planAction === "run" ? routeTurnGeometry(runOrigin, runRoutePoints, priorEntryHeading) : null;
+      const priorTurnsByMove = continuingFullMode ? { ...(state.modeTurnsByMovement ?? {}) } : {};
+      const priorHeadingByMove = continuingFullMode ? { ...(state.modeHeadingByMovement ?? {}) } : {};
+      if (planAction === "run") {
+        priorTurnsByMove[movement.id] = runGeometry?.turns ?? [];
+        priorHeadingByMove[movement.id] = priorEntryHeading;
+      }
+      const nextModeTurns = planAction === "run" ? Object.values(priorTurnsByMove).flat() : [];
       const nextModeHeading = planAction === "run" ? (runGeometry?.lastHeading ?? state.modeHeading ?? null) : null;
       let nextWithdrawPendingClear = false;
       let nextWithdrawPhysicalFeet = 0;
@@ -838,6 +858,8 @@ export async function recordTokenMovement(token, movement) {
           modeFeet: nextModeFeet,
           modeHeading: nextModeHeading,
           modeTurns: nextModeTurns,
+          modeTurnsByMovement: priorTurnsByMove,
+          modeHeadingByMovement: priorHeadingByMove,
           withdrawPendingClear: nextWithdrawPendingClear,
           withdrawPhysicalFeet: nextWithdrawPhysicalFeet,
           withdrawStartThreatIds: nextWithdrawStartThreatIds,
@@ -854,6 +876,7 @@ export async function recordTokenMovement(token, movement) {
         ...(ready ? { "flags.spycraft2.readiedTriggered.used": true } : {})
       });
       // Activate the real `system.totalDefense` state so Defense calculations grant +4 (+ Equilibrium Basics) for 1 full round.
+      // Pass stanceCombat with stanceDistanceFeet: 0 since movement was already validated and written to stanceRoundMovement.
       if (
         planAction === "totalDefense" &&
         c.onTurn &&
@@ -863,7 +886,9 @@ export async function recordTokenMovement(token, movement) {
         try {
           const tdRecord = totalDefensePlan(c.actor.system, stanceClock(c), {
             actionConfirmed: true,
-            distanceFeet: nextModeFeet
+            distanceFeet: 0,
+            stanceCombat: stanceClock(c),
+            stanceDistanceFeet: 0
           });
           await c.actor.update({ "system.totalDefense": tdRecord });
         } catch {
@@ -942,8 +967,11 @@ export function movementRulerClass(Base) {
       this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
       if (!positive(state.speed)) return;
-      const c = context(this.token.document);
-      const actionMap = MOVEMENT_ACTION_MAP;
+      const c = typeof context === "function" ? context(this.token.document) : null;
+      const actionMap =
+        typeof MOVEMENT_ACTION_MAP !== "undefined"
+          ? MOVEMENT_ACTION_MAP
+          : { walk: "standardMove", [FREE_MOVEMENT]: "free" };
       const represented = new Map();
       for (const point of path)
         if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null)

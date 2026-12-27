@@ -18,11 +18,14 @@ export const NON_THREATENING_CONDITIONS = Object.freeze([
   "hidden",
   "invisible",
   "stunned",
+  "stun",
   "unconscious",
   "dead",
   "dying",
   "paralyzed",
+  "paralysis",
   "sleeping",
+  "sleep",
   "buried"
 ]);
 
@@ -33,7 +36,9 @@ export const INCAPACITATED_OCCUPANT_CONDITIONS = Object.freeze([
   "dead",
   "dying",
   "paralyzed",
+  "paralysis",
   "sleeping",
+  "sleep",
   "bound"
 ]);
 
@@ -72,6 +77,9 @@ export function isThreateningOpponent(
     )
       return false;
   }
+  const ctx = other.actor?.system?.conditionContext;
+  if (ctx?.sleeping === true || ctx?.unconscious === true || ctx?.paralyzed === true || ctx?.stunned === true)
+    return false;
   const activeGrapple =
     other.grappling === true ||
     other.actor?.system?.conditionContext?.grappling === true ||
