@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 import {
   COVER,
   adjacent,
@@ -514,6 +515,83 @@ test("tri-state cover never collapses collision errors to zero, and attackContex
     };
     assert.equal(await migrateSceneDiagonals(overridden), false);
     assert.equal(updated, null);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
+test("blastOnMap keeps uniform replicated flags for GC blasts and marks player blasts for unseen GC review", async () => {
+  const before = {
+    game: globalThis.game,
+    canvas: globalThis.canvas,
+    CONFIG: globalThis.CONFIG,
+    CONST: globalThis.CONST,
+    ChatMessage: globalThis.ChatMessage,
+    foundry: globalThis.foundry
+  };
+  const zero = { ...token("z", "Ground Zero", 5, 5), uuid: "Scene.s1.Token.z", visible: true };
+  zero.document.uuid = "Scene.s1.Token.z";
+  zero.document.object = zero;
+  const unseen = { ...token("u", "Ambush", 6, 5, { disposition: -1 }), uuid: "Scene.s1.Token.u", visible: false };
+  unseen.document.uuid = "Scene.s1.Token.u";
+  unseen.document.object = unseen;
+  const hidden = { ...token("h", "Hidden", 5, 6, { disposition: -1 }), uuid: "Scene.s1.Token.h", visible: false };
+  hidden.document.hidden = true;
+  hidden.document.uuid = "Scene.s1.Token.h";
+  hidden.document.object = hidden;
+  let stored = {};
+  const posted = [];
+  globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
+  globalThis.CONFIG = { Canvas: { polygonBackends: { move: { testCollision: () => false } } } };
+  globalThis.foundry = { utils: { escapeHTML } };
+  globalThis.ChatMessage = {
+    getSpeaker: () => ({}),
+    create: async data => posted.push(data)
+  };
+  globalThis.canvas = {
+    ready: true,
+    visibility: { tokenVision: true },
+    scene: { id: "s1", uuid: "Scene.s1", tokenVision: true, grid: { distance: 5, diagonals: 4 } },
+    grid: { size: 100, distance: 5, diagonals: 4 },
+    tokens: { placeables: [zero, unseen, hidden] }
+  };
+  globalThis.game = {
+    world: { id: "w1" },
+    user: { id: "gm1", isGM: true, targets: new Set([zero]) },
+    settings: {
+      get: (_ns, key) => (key === "gcAdjudicationSecrets" ? stored : true),
+      set: async (_ns, key, val) => {
+        if (key === "gcAdjudicationSecrets") stored = val;
+      }
+    }
+  };
+  const msg = { id: "m1", flags: { spycraft2: { effectiveTotal: 20, weaponQualities: "BLS (5 ft.)", actorUuid: "" } } };
+  try {
+    const { blastOnMap } = await import("../module/apps/map.mjs");
+    // GC run WITH hidden token: flags carry blastSealed; public HTML excludes hidden token.
+    await blastOnMap(msg);
+    const withHidden = posted.pop();
+    assert.ok(withHidden.flags.spycraft2.blastSealed);
+    assert.doesNotMatch(withHidden.content, /Hidden/);
+    assert.equal(withHidden.flags.spycraft2.blastReview.gcUnseenCheckRequired, false);
+
+    // GC run WITHOUT hidden token: flags carry the exact same blastSealed shape (zero side-channel leak).
+    canvas.tokens.placeables = [zero];
+    await blastOnMap({ ...msg, id: "m2" });
+    const withoutHidden = posted.pop();
+    assert.deepEqual(
+      Object.keys(withHidden.flags.spycraft2.blastSealed),
+      Object.keys(withoutHidden.flags.spycraft2.blastSealed)
+    );
+
+    // Player run with unseen non-hidden enemy: player card omits unseen enemy and flags GC unseen check.
+    canvas.tokens.placeables = [zero, unseen];
+    game.user = { id: "p1", isGM: false, targets: new Set([zero]) };
+    await blastOnMap({ ...msg, id: "m3" });
+    const playerCard = posted.pop();
+    assert.doesNotMatch(playerCard.content, /Ambush/);
+    assert.match(playerCard.content, /GC review: confirm any unseen or hidden occupants/);
+    assert.equal(playerCard.flags.spycraft2.blastReview.gcUnseenCheckRequired, true);
   } finally {
     Object.assign(globalThis, before);
   }

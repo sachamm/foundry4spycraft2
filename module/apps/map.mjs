@@ -105,10 +105,11 @@ export function resolveExplicitToken(actor, { tokenUuid = "", tokenId = "", pref
   if (!mapAvailable() || !actor) return { status: "unavailable", token: null, reason: "map-unavailable" };
   const tokens = actor.getActiveTokens?.(true) ?? [];
   if (tokenUuid) {
+    const matchesActor = token => !actor?.uuid || token.actor?.uuid === actor.uuid || token.actor === actor;
     const exact =
       tokens.find(token => token.document?.uuid === tokenUuid || token.uuid === tokenUuid) ??
       (globalThis.canvas?.tokens?.placeables ?? []).find(
-        token => token.document?.uuid === tokenUuid || token.uuid === tokenUuid
+        token => matchesActor(token) && (token.document?.uuid === tokenUuid || token.uuid === tokenUuid)
       ) ??
       null;
     return exact
@@ -116,9 +117,12 @@ export function resolveExplicitToken(actor, { tokenUuid = "", tokenId = "", pref
       : { status: "missing", token: null, reason: "token-not-on-scene" };
   }
   if (tokenId) {
+    const matchesActor = token => !actor?.uuid || token.actor?.uuid === actor.uuid || token.actor === actor;
     const exact =
       tokens.find(token => token.id === tokenId || token.document?.id === tokenId) ??
-      (globalThis.canvas?.tokens?.placeables ?? []).find(token => token.id === tokenId) ??
+      (globalThis.canvas?.tokens?.placeables ?? []).find(
+        token => matchesActor(token) && (token.id === tokenId || token.document?.id === tokenId)
+      ) ??
       null;
     return exact
       ? { status: "known", token: exact, reason: "" }
@@ -322,7 +326,7 @@ export function buildAttackContext({
   }
   return {
     version: 1,
-    operationId: String(operationId || foundry?.utils?.randomID?.() || `atk-${Date.now()}`),
+    operationId: String(operationId || globalThis.foundry?.utils?.randomID?.() || `atk-${Date.now()}`),
     revision: Math.max(1, Math.trunc(Number(revision) || 1)),
     combatUuid: combat?.uuid ?? "",
     round: combat?.round ?? null,
@@ -926,7 +930,7 @@ export function drawBlast(
   }
 }
 
-/** List everyone visible that a rolled blast reaches around Ground Zero, sealing hidden occupants GC-locally. */
+/** List everyone visible that a rolled blast reaches around Ground Zero, sealing full exposure GC-locally. */
 export async function blastOnMap(message, options = {}) {
   const check = message.flags?.spycraft2,
     total = check?.effectiveTotal ?? message.rolls?.[0]?.total;
@@ -935,43 +939,60 @@ export async function blastOnMap(message, options = {}) {
   if (!zero && !options.originBox) return refuse(loc`Target the one token standing at Ground Zero, then try again.`);
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
   const publicCaught = blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: false }) ?? [];
+  const isGM = globalThis.game?.user?.isGM === true;
   let sealed = null;
-  if (globalThis.game?.user?.isGM) {
+  if (isGM) {
+    // Always seal full exposure uniformly (whether or not hidden occupants exist) so replicated flags reveal nothing.
     const allCaught = blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: true }) ?? [];
-    const publicIds = new Set(publicCaught.map(row => row.id));
-    const hiddenCaught = allCaught.filter(row => !publicIds.has(row.id));
-    if (hiddenCaught.length) {
-      sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? Date.now()}`, {
-        messageId: message.id ?? "",
-        total,
-        increment,
-        allTargets: allCaught.map(({ id, name, tokenUuid, ring, damage, behindWall, wallStatus }) => ({
-          id,
-          name,
-          tokenUuid,
-          ring,
-          damage,
-          behindWall,
-          wallStatus
-        }))
-      });
-    }
+    sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? Date.now()}`, {
+      messageId: message.id ?? "",
+      total,
+      increment,
+      allTargets: allCaught.map(({ id, name, tokenUuid, ring, damage, behindWall, wallStatus }) => ({
+        id,
+        name,
+        tokenUuid,
+        ring,
+        damage,
+        behindWall,
+        wallStatus
+      }))
+    });
   }
   drawBlast(zero, total, increment, options);
-  const esc = foundry.utils.escapeHTML;
+  const esc = globalThis.foundry?.utils?.escapeHTML ?? (v => String(v ?? ""));
   const originLabel = zero ? esc(zero.name) : loc`selected square`;
+  const wallNote = row =>
+    row.wallStatus === "unknown"
+      ? ` <i>${loc`(wall cover unmeasured — confirm)`}</i>`
+      : row.behindWall
+        ? ` <i>${loc`(behind a wall)`}</i>`
+        : "";
   await ChatMessage.create({
-    speaker: ChatMessage.getSpeaker({ actor: fromUuidSync(check.actorUuid) }),
-    ...(sealed ? { flags: { spycraft2: { blastSealed: sealed } } } : {}),
+    speaker: ChatMessage.getSpeaker({ actor: globalThis.fromUuidSync?.(check.actorUuid) }),
+    flags: {
+      spycraft2: {
+        ...(sealed ? { blastSealed: sealed } : {}),
+        blastReview: {
+          messageId: message.id ?? "",
+          originTokenUuid: zero?.document?.uuid ?? zero?.uuid ?? "",
+          total,
+          increment,
+          gcUnseenCheckRequired: !isGM
+        }
+      }
+    },
     content: [
       loc`Blast of ${total} at ${originLabel}, increment ${increment} ft.:`,
       `<ul>${publicCaught
         .map(
           row =>
-            `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
+            `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${wallNote(row)}</li>`
         )
         .join("")}</ul>`,
-      loc`The map marks walls in the way. Confirm the shape, straight paths and all cover when applying damage; a path through cover needs its failed Damage save (p.343).`
+      !isGM
+        ? loc`GC review: confirm any unseen or hidden occupants, shape, straight paths and cover before applying damage (p.343).`
+        : loc`The map marks walls in the way. Confirm the shape, straight paths and all cover when applying damage; a path through cover needs its failed Damage save (p.343).`
     ]
       .map(line => (line.startsWith("<ul>") ? line : `<p>${line}</p>`))
       .join("")

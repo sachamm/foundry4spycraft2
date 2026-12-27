@@ -62,7 +62,9 @@ export async function sealGCAdjudicationSecret(operationId, payload, { revision 
   if (!id) throw new Refusal(loc`An operationId is required to seal private adjudication evidence.`);
   const rev = Math.max(1, Math.trunc(Number(revision) || 1));
   const store = readStore();
-  store[secretKey(id, rev)] = {
+  const key = secretKey(id, rev);
+  delete store[key];
+  store[key] = {
     operationId: id,
     revision: rev,
     worldId: worldId(),

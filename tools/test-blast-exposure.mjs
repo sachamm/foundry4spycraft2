@@ -83,6 +83,7 @@ test("a contained blast adds its bonus at Ground Zero before halving outward, br
     breached.targets.map(row => row.damage),
     [36, 18, 9, 0]
   );
+  assert.ok(validBlastExposureReview(breached));
   // Smothering reduces spreading damage by Constitution while the smotherer takes full rolled damage.
   const covered = blastExposurePlan(40, targets, 5, { smothered: 14, smothererUuid: "Actor.a" });
   assert.deepEqual(
@@ -90,5 +91,6 @@ test("a contained blast adds its bonus at Ground Zero before halving outward, br
     [40, 13, 6, 0]
   );
   assert.equal(covered.targets[0].smotherer, true);
+  assert.ok(validBlastExposureReview(covered));
   assert.throws(() => blastExposurePlan(40, targets, 5, { containedBonus: -1 }), /contained/);
 });
