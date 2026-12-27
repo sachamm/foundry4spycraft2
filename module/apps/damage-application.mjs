@@ -1307,7 +1307,8 @@ export async function settleAttackResolution(
     const journal = getOperationJournal();
     const baseOpId = `${check.attackContext?.operationId || journalMessageKey(message)}:resolve`;
     const reopenCount = Array.isArray(check.npcDefenseReopenHistory) ? check.npcDefenseReopenHistory.length : 0;
-    const evtId = `${baseOpId}:${reopenCount}:${resolution.total}:${resolution.targetUuid ?? ""}:${resolution.defense}:${resolution.cover?.grade ?? 0}:${resolution.coverStopped === true ? "stopped" : "open"}:${coverReviewId || npcDefenseReviewId || ""}`;
+    const nextOperationRevision = (Number(check?.operationRevision) || Number(check?.attackContext?.revision) || 1) + 1;
+    const evtId = `${baseOpId}:rev${nextOperationRevision}:${reopenCount}:${resolution.total}:${resolution.targetUuid ?? ""}:${resolution.defense}:${resolution.cover?.grade ?? 0}:${resolution.coverStopped === true ? "stopped" : "open"}:${coverReviewId || npcDefenseReviewId || ""}`;
     const finalizedSnapshot =
       npcDefenseReviewId && pending && !completingCover
         ? npcDefenseFinalizedSnapshot(
@@ -1318,7 +1319,6 @@ export async function settleAttackResolution(
             !!(target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted"))
           )
         : null;
-    const nextOperationRevision = (Number(check?.operationRevision) || Number(check?.attackContext?.revision) || 1) + 1;
     const applyResolutionWrite = async recordReceipt => {
       await message.update({
         "flags.spycraft2.attackResolution": resolution,
@@ -1672,12 +1672,12 @@ export function reconcileResolveDefense({
       : Number.isSafeInteger(reportedDefense?.sensoryDefenseBonus));
   const coverTerm = reportedCoverIncluded ? ledger.netCoverDelta : ledger.appliedCoverBonus;
   const sensoryTerm = reportedSensoryIncluded ? ledger.netSensoryDelta : ledger.appliedSensoryDefense;
+  // checkedDefenseInput() strips cover/sensory from baseDefense but retains Sharpshooter Size reduction,
+  // so reconcile reportedSharpshooter independently of baseIncludesReportedCover.
   const reportedSharpshooter = Number.isSafeInteger(reportedDefense?.sharpshooterSizeReduction)
     ? reportedDefense.sharpshooterSizeReduction
     : 0;
-  const sharpshooterDelta = baseIncludesReportedCover
-    ? (Number(sharpshooterSizeReduction) || 0) - reportedSharpshooter
-    : Number(sharpshooterSizeReduction) || 0;
+  const sharpshooterDelta = (Number(sharpshooterSizeReduction) || 0) - reportedSharpshooter;
   return {
     defense: Math.max(
       0,
@@ -1756,17 +1756,34 @@ export function evaluateQuickSneakAttack({
       cardLabel: ""
     };
   }
-  const targetFlanked = ctx.targetFlanked === true && !ctx.flanking?.removed && !ctx.flanking?.blocked;
-  const targetHelpless = ctx.targetHelpless === true || ctx.targetDefense?.helpless === true;
-  const targetVulnerable = ctx.targetVulnerable === true || ctx.targetDefense?.vulnerable === true;
-  if (!targetFlanked && !targetHelpless && !targetVulnerable) {
-    const reason = loc`target was not flanked, helpless, or vulnerable at declaration`;
-    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
-  }
   const canReadTarget =
     viewerIsGM === true ||
     target.isOwner === true ||
     target.testUserPermission?.(globalThis.game?.user, "OBSERVER") === true;
+  const targetFlanked = ctx.targetFlanked === true && !ctx.flanking?.removed && !ctx.flanking?.blocked;
+  const targetHelpless = ctx.targetHelpless === true || ctx.targetDefense?.helpless === true;
+  const targetFlatFooted = ctx.targetFlatFooted === true || ctx.targetDefense?.flatFooted === true;
+  const hasUncannyDodge =
+    canReadTarget &&
+    (target.system?.uncannyDodge === true ||
+      (target.system?.activeFeatNames ?? []).some(name => /Uncanny Dodge/i.test(String(name))));
+  const targetVulnerable =
+    ctx.targetVulnerable === true ||
+    ctx.targetDefense?.vulnerable === true ||
+    (targetFlatFooted && canReadTarget && !hasUncannyDodge);
+  if (!targetFlanked && !targetHelpless && !targetVulnerable) {
+    if (targetFlatFooted && !canReadTarget) {
+      return {
+        include: false,
+        openDialog: true,
+        focusField: "targetVulnerable",
+        reason: loc`Confirm whether the flat-footed target is vulnerable to sneak attack.`,
+        cardLabel: ""
+      };
+    }
+    const reason = loc`target was not flanked, helpless, or vulnerable at declaration`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
   if (canReadTarget) {
     const immunity = knownSneakAttackImmunity(target.system ?? {});
     if (immunity.immune) {
