@@ -94,7 +94,9 @@ rollPipeline.register({
     targetFlanked: !!entered.targetFlanked,
     ...(typeof entered.coverOverride === "string" && entered.coverOverride
       ? { coverOverride: entered.coverOverride }
-      : {})
+      : {}),
+    ...(typeof entered.precipitation === "string" ? { precipitation: entered.precipitation } : {}),
+    ...(entered.storm !== undefined ? { storm: entered.storm === true || entered.storm === "storm" } : {})
   })
 });
 

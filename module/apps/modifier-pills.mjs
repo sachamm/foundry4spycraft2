@@ -280,8 +280,8 @@ export function combineEnvironmentModifiers({
           : bucket === "underwater"
             ? "underwater"
             : bucket === "precipitation"
-              ? "precipitationOverride"
-              : "stormOverride";
+              ? "precipitation"
+              : "storm";
       pills.push({
         id: `obscurant:${bucket}`,
         kind: "obscurant",
@@ -293,7 +293,8 @@ export function combineEnvironmentModifiers({
         sources,
         value: `${bestEntry.kind}:${bestEntry.density}`,
         field: fieldName,
-        fieldValue: bucket === "underwater" ? true : bestEntry.density,
+        fieldValue: bucket === "underwater" ? true : bucket === "storm" ? "storm" : bestEntry.density,
+        inactiveValue: "",
         ...(bucket === "fogSmoke" ? { companionField: { name: "obscurant", value: bestEntry.kind } } : {}),
         defenseBonus: def,
         active: true,
@@ -415,6 +416,8 @@ export function buildDialogPills({
           }
         : null
   });
+  const targetKey = String(measured?.targetTokenUuid || measured?.targetActorUuid || "");
+  for (const p of envPills) p.targetKey = targetKey;
   pills.push(...envPills);
 
   const add = (id, label, effect, source, sourceLabel, opts = {}) =>
@@ -587,6 +590,7 @@ export function installModifierPillStrip(
     fieldValue: p.fieldValue,
     inactiveValue: p.inactiveValue ?? "",
     companionField: p.companionField ?? null,
+    targetKey: String(p.targetKey ?? ""),
     label: String(p.label ?? p.id),
     effect: String(p.effect ?? ""),
     source: p.source ?? "unknown",
@@ -638,12 +642,11 @@ export function installModifierPillStrip(
       return;
     }
     const effectiveActive = item.humanEdited ? item.humanActive : item.active;
-    const effectiveValue =
-      item.humanEdited && item.humanValue !== undefined
+    const effectiveValue = effectiveActive
+      ? item.humanEdited && item.humanValue !== undefined
         ? item.humanValue
-        : effectiveActive
-          ? (item.fieldValue ?? item.value ?? "")
-          : (item.inactiveValue ?? "");
+        : (item.fieldValue ?? item.value ?? "")
+      : (item.inactiveValue ?? "");
     syncingFromPill = true;
     try {
       if (control.type === "checkbox") {
@@ -921,6 +924,7 @@ export function installModifierPillStrip(
         prevMeasured.active !== next.active ||
         prevMeasured.value !== next.value ||
         prevMeasured.fieldValue !== next.fieldValue ||
+        prevMeasured.targetKey !== next.targetKey ||
         prevMeasured.unknown !== next.unknown ||
         prevMeasured.source !== next.source;
       measuredState.set(id, { ...next });
@@ -935,6 +939,7 @@ export function installModifierPillStrip(
         current.fieldValue = next.fieldValue;
         current.inactiveValue = next.inactiveValue;
         current.companionField = next.companionField;
+        current.targetKey = next.targetKey;
         current.source = next.source;
         current.sourceLabel = next.sourceLabel;
         current.label = next.label;

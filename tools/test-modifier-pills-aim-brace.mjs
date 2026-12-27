@@ -47,8 +47,8 @@ const ENV_FIELDS = [
   "inCombat",
   "bound",
   "coverOverride",
-  "precipitationOverride",
-  "stormOverride"
+  "precipitation",
+  "storm"
 ];
 
 test("W2.2(a): NEVER_REMEMBERED purges all environmental, condition, and mount fields", () => {
