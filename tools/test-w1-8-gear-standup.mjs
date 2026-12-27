@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 import { skillGearDefault, skillGearPlan, usableSkillGearKit } from "../module/rules/skill-gear.mjs";
 import { standUpPlan } from "../module/rules/combat-movement.mjs";
 import { RULE_REFERENCES } from "../module/data/rule-references.mjs";
@@ -227,4 +228,87 @@ test("W1.8 pre-review fixes: Stand Up flat-footed survives same-turn action spen
   assert.equal(stale.gearStatus, "unknown");
   assert.equal(stale.fromThisScene, false);
   assert.equal(stale.quickCanRoll, false);
+});
+
+test("W1.8a row 6: Shift-click on Gear Only with same-scene missing posts an automatic-failure card without opening a dialog", async () => {
+  const prev = {
+    Actor: globalThis.Actor,
+    CONFIG: globalThis.CONFIG,
+    game: globalThis.game,
+    foundry: globalThis.foundry,
+    ChatMessage: globalThis.ChatMessage,
+    document: globalThis.document,
+    ui: globalThis.ui
+  };
+  const posted = [];
+  let dialogOpened = 0;
+  try {
+    const cfg = (await import("../module/config.mjs")).SPYCRAFT;
+    const firstAid = cfg.skills.medicine.checks.find(c => c.tags.includes("Gear Only (First Aid Kit)"));
+    globalThis.CONFIG = { SPYCRAFT: cfg };
+    globalThis.foundry = { utils: { escapeHTML } };
+    globalThis.document = { body: {} };
+    globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
+    globalThis.ChatMessage = {
+      getSpeaker: () => ({}),
+      create: async data => {
+        posted.push(data);
+        return data;
+      }
+    };
+    globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: s => s } };
+    globalThis.Actor = class {
+      constructor() {
+        this.id = "a-row6";
+        this.uuid = "Actor.row6";
+        this.name = "Agent Row 6";
+        this.type = "agent";
+        this.isOwner = true;
+        this.items = [];
+        this.system = {
+          usagePeriods: { scene: "scene-6" },
+          activeFeatNames: [],
+          actionDice: { value: 0 },
+          skillTotals: {
+            medicine: {
+              name: "Medicine",
+              ability: "wis",
+              ranks: 4,
+              cap: 60,
+              threat: 20,
+              totals: [
+                { ability: "int", total: 8 },
+                { ability: "wis", total: 8 }
+              ],
+              bonusEntries: []
+            }
+          }
+        };
+      }
+    };
+    const { SpycraftActor } = await import("../module/documents/actor.mjs");
+    const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
+    const { choiceKey, rememberChoices } = await import("../module/apps/remembered-choices.mjs");
+    await import("../module/apps/actor-workflows.mjs");
+    registerActorPrompts({
+      "skill-rolls.rollSkill": async () => {
+        dialogOpened++;
+        return null;
+      }
+    });
+    const actor = new SpycraftActor();
+    rememberChoices(choiceKey("skill", actor, "medicine"), {
+      check: firstAid.id,
+      ability: "int",
+      gearStatus: "missing",
+      gearScene: "scene-6"
+    });
+    const result = await actor.rollSkill("medicine", "int", { quick: true });
+    assert.equal(dialogOpened, 0);
+    assert.equal(posted.length, 1);
+    assert.equal(result.flags.spycraft2.autoFail, true);
+    assert.equal(result.flags.spycraft2.skillGear.status, "missing");
+  } finally {
+    Object.assign(globalThis, prev);
+  }
 });

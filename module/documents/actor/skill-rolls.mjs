@@ -340,7 +340,7 @@ export const ActorSkillRolls = Base =>
               }
             : {})
         };
-        if (gearDefault.required && !gearDefault.quickCanRoll) {
+        if (gearDefault.required && !gearDefault.quickCanRoll && globalThis.document?.body) {
           return this.rollSkill(key, ability, {
             ...options,
             quick: false,
@@ -468,10 +468,10 @@ export const ActorSkillRolls = Base =>
         const quickAsks =
           options.quick && ((input.gearStatus !== "available" && !!gearMark(check)) || needsOpponent(check));
         // Row 6 (W1.8a): Missing Gear Only posts an automatic-failure chat card instead of refusing with a toast
-        // (p.101), unless a quick roll is reopening the dialog on a stale remembered "No" so the player can update it.
+        // (p.101), including on Shift-click when answered "missing" in the same scene (`gearFromThisScene`).
         if (
           result.skillGear?.autoFail &&
-          !(quickAsks && !askedHere && !options.reopened && globalThis.document?.body) &&
+          !(quickAsks && !input.gearFromThisScene && !askedHere && !options.reopened && globalThis.document?.body) &&
           typeof globalThis.ChatMessage?.create === "function"
         ) {
           return globalThis.ChatMessage.create({
