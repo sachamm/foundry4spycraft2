@@ -120,6 +120,26 @@ const clone = value => (value === undefined ? undefined : structuredClone(value)
 function stableEqual(a, b) {
   if (Object.is(a, b)) return true;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+  if (a instanceof RegExp || b instanceof RegExp) {
+    return a instanceof RegExp && b instanceof RegExp && a.source === b.source && a.flags === b.flags;
+  }
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    for (const val of a) {
+      if (![...b].some(other => stableEqual(val, other))) return false;
+    }
+    return true;
+  }
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    for (const [k, v] of a.entries()) {
+      if (!b.has(k) || !stableEqual(v, b.get(k))) return false;
+    }
+    return true;
+  }
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (!stableEqual(a[i], b[i])) return false;
@@ -168,24 +188,23 @@ function ensureSettingRegistered(world) {
  * Non-GM clients cannot write world settings in Foundry, so their overlay tracks ONLY entries
  * locally modified by this client and never shadows newer GM updates from the world setting.
  */
-export function createWorldJournalStore(world = globalThis.game) {
+export function createWorldJournalStore(world = () => globalThis.game) {
+  const resolveWorld = () => (typeof world === "function" ? world() : world);
   let memory = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
   const localEntries = new Map();
   const localEvents = new Map();
   let lastWorldEntries = {};
 
-  const hasSettings = () => {
-    ensureSettingRegistered(world);
+  const hasSettings = w => {
+    ensureSettingRegistered(w);
     return Boolean(
-      world?.settings?.get &&
-      world?.settings?.set &&
-      world?.settings?.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)
+      w?.settings?.get && w?.settings?.set && w?.settings?.settings?.has?.(`spycraft2.${OPERATION_JOURNAL_SETTING}`)
     );
   };
 
-  const readWorld = () => {
+  const readWorld = w => {
     try {
-      const raw = world.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
+      const raw = w.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
       if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") {
         const copy = clone(raw);
         copy.eventIndex = copy.eventIndex && typeof copy.eventIndex === "object" ? copy.eventIndex : {};
@@ -199,14 +218,18 @@ export function createWorldJournalStore(world = globalThis.game) {
 
   const adapter = {
     // Share coordination across independent adapters wrapping the same world settings backend.
-    coordinatorKey: world?.settings ?? world ?? null,
+    get coordinatorKey() {
+      const w = resolveWorld();
+      return w?.settings ?? w ?? null;
+    },
     async read() {
-      if (!hasSettings()) return clone(memory);
+      const w = resolveWorld();
+      if (!hasSettings(w)) return clone(memory);
       const worldData =
-        readWorld() ?? (world?.user?.isGM ? null : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} });
+        readWorld(w) ?? (w?.user?.isGM ? null : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} });
       if (!worldData) return clone(memory);
       lastWorldEntries = clone(worldData.entries);
-      if (world?.user?.isGM) return worldData;
+      if (w?.user?.isGM) return worldData;
       // Merge ONLY locally modified entries; prefer worldData whenever the GM has a newer revision/update.
       const mergedEntries = { ...worldData.entries };
       const mergedEvents = { ...(worldData.eventIndex ?? {}) };
@@ -236,13 +259,14 @@ export function createWorldJournalStore(world = globalThis.game) {
       };
     },
     async write(next) {
+      const w = resolveWorld();
       const trimmed = trimJournalData(next);
-      if (hasSettings() && world?.user?.isGM) {
-        await world.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, trimmed);
+      if (hasSettings(w) && w?.user?.isGM) {
+        await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, trimmed);
         memory = clone(trimmed);
         return clone(trimmed);
       }
-      if (!hasSettings()) {
+      if (!hasSettings(w)) {
         memory = clone(trimmed);
         return clone(trimmed);
       }
@@ -344,9 +368,13 @@ function trimJournalData(data) {
   };
 
   const kept = new Set();
-  // 1. Always keep every unfinished entry and its entire dependency-connected group.
+  // 1. Always keep every unfinished entry (including DECLINED with partial/completed effects)
+  // and its entire dependency-connected group.
   for (const entry of Object.values(entries)) {
-    if (!TERMINAL_STATES.has(entry?.state)) {
+    if (
+      !TERMINAL_STATES.has(entry?.state) ||
+      (entry?.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry))
+    ) {
       for (const id of componentOf(entry.operationId)) kept.add(id);
     }
   }
@@ -390,6 +418,11 @@ function makeId(prefix = "op") {
 
 const hasCompletedReceipt = entry => (entry?.receipts ?? []).some(r => r?.status === "complete");
 const hasPartialOrCompletedWork = entry => Boolean(entry?.workCompleted) || hasCompletedReceipt(entry);
+const requiresReconciliationBeforeRetry = entry =>
+  entry?.state === OPERATION_STATES.NEEDS_REVIEW ||
+  (entry?.state === OPERATION_STATES.INTERRUPTED &&
+    (Boolean(entry?.workStarted) || hasPartialOrCompletedWork(entry))) ||
+  (entry?.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry));
 const nextJournalOrder = data => {
   const base = Math.max(Number(data?.touchSeq) || 0, Number(data?.seq) || 0);
   data.touchSeq = base + 1;
@@ -403,10 +436,13 @@ const nextJournalOrder = data => {
 export class OperationJournal {
   constructor({ store = null, clock = () => Date.now(), world = () => globalThis.game, requireLeadGC = false } = {}) {
     this._world = world;
-    this._store = store ?? createWorldJournalStore(this._world());
+    this._store = store ?? createWorldJournalStore(this._world);
     this._clock = clock;
     this._requireLeadGC = requireLeadGC;
-    this._coord = coordinatorFor(this._store);
+  }
+
+  get _coord() {
+    return coordinatorFor(this._store);
   }
 
   /** Serialize critical sections across all handles sharing the same backing store. */
@@ -571,12 +607,7 @@ export class OperationJournal {
             entry: existingByEvent
           };
         }
-        if (
-          existingByEvent.state === OPERATION_STATES.NEEDS_REVIEW ||
-          ((existingByEvent.state === OPERATION_STATES.INTERRUPTED ||
-            existingByEvent.state === OPERATION_STATES.DECLINED) &&
-            hasPartialOrCompletedWork(existingByEvent))
-        ) {
+        if (requiresReconciliationBeforeRetry(existingByEvent)) {
           return {
             status: "needsReview",
             reason: loc`This operation already completed earlier steps or awaits review. Reconcile it before retrying.`,
@@ -620,12 +651,8 @@ export class OperationJournal {
             entry: existing
           };
         }
-        // Protect partially completed failed operations or review-flagged entries regardless of eventId.
-        if (
-          existing.state === OPERATION_STATES.NEEDS_REVIEW ||
-          ((existing.state === OPERATION_STATES.INTERRUPTED || existing.state === OPERATION_STATES.DECLINED) &&
-            hasPartialOrCompletedWork(existing))
-        ) {
+        // Protect partially completed, started-interrupted, or review-flagged operations regardless of eventId.
+        if (requiresReconciliationBeforeRetry(existing)) {
           return {
             status: "needsReview",
             reason: loc`This operation already completed earlier steps or awaits review. Reconcile it before retrying.`,
@@ -704,6 +731,7 @@ export class OperationJournal {
             before: null,
             after: null,
             receipts: [],
+            workStarted: false,
             workCompleted: false,
             result: null,
             reason: "",
@@ -760,7 +788,7 @@ export class OperationJournal {
       const applyingRes = await this.transition(opId, OPERATION_STATES.APPLYING, {
         expectedRevision: claim.entry.revision,
         expectedClaimToken: claim.claimToken,
-        patch: { before },
+        patch: { before, workStarted: true },
         writer: actingWriter,
         requireLeadGC: false
       });
@@ -920,6 +948,7 @@ export class OperationJournal {
                   before: clone(current.before),
                   after: clone(current.after),
                   receipts: clone(current.receipts),
+                  undoReceipts: clone(current.undoReceipts ?? []),
                   rollEvidence: clone(current.rollEvidence)
                 },
                 reason: ""
@@ -1019,6 +1048,7 @@ export class OperationJournal {
                       before: clone(current.before),
                       after: clone(current.after),
                       receipts: clone(current.receipts),
+                      undoReceipts: clone(current.undoReceipts ?? []),
                       rollEvidence: clone(current.rollEvidence)
                     },
                     reason: ""
@@ -1165,7 +1195,20 @@ export class OperationJournal {
               entry: review.entry
             });
           }
+          continue;
         }
+        // Any unrecognized verification verdict falls back safely to NEEDS_REVIEW.
+        const fallback = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
+          expectedRevision: entry.revision,
+          reason: String(verdict?.reason ?? loc`Reconnect verification returned an unrecognized status.`),
+          writer: actingWriter,
+          requireLeadGC: false
+        });
+        outcomes.push({
+          operationId: opId,
+          status: fallback.status === "ok" ? "needsReview" : fallback.status,
+          entry: fallback.entry
+        });
       } finally {
         this._coord.inFlightOps.delete(opId);
       }
@@ -1229,7 +1272,8 @@ export class OperationJournal {
       const next = candidates[0];
       if (
         next.operationId === rootId ||
-        (next.state !== OPERATION_STATES.UNDONE && next.state !== OPERATION_STATES.DECLINED)
+        (next.state !== OPERATION_STATES.UNDONE &&
+          (next.state !== OPERATION_STATES.DECLINED || hasPartialOrCompletedWork(next)))
       ) {
         ordered.push(next);
       }
@@ -1284,6 +1328,15 @@ export class OperationJournal {
         }
         const activeOrder = order.filter(e => e.state !== OPERATION_STATES.UNDONE);
         for (const entry of activeOrder) {
+          if (!isValidOperationTransition(entry.state, OPERATION_STATES.UNDOING)) {
+            return {
+              status: "invalid-transition",
+              operationId: entry.operationId,
+              entry,
+              reason: loc`Cannot undo operation in state ${entry.state}.`,
+              undone: []
+            };
+          }
           if (this._coord.inFlightOps.has(entry.operationId)) {
             return {
               status: "conflict",

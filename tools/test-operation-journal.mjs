@@ -1197,3 +1197,62 @@ test("trimJournalData keeps or evicts dependency-connected parent/child groups t
     );
   }
 });
+
+test("INTERRUPTED operation with workStarted=true and zero receipts blocks direct replay until reconciled", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  let calls = 0;
+  const first = await journal.execute({
+    operationId: "op-uncertain-crash",
+    eventId: "evt-uncertain-crash",
+    work: async () => {
+      calls += 1;
+      throw new Error("socket dropped after side effect");
+    }
+  });
+  assert.equal(first.status, OPERATION_STATES.INTERRUPTED);
+  assert.equal(first.entry.workStarted, true);
+  assert.equal(calls, 1);
+
+  const retry = await journal.execute({
+    operationId: "op-uncertain-crash",
+    eventId: "evt-uncertain-crash",
+    work: async () => {
+      calls += 1;
+      return { ok: true };
+    }
+  });
+  assert.equal(retry.status, "needsReview");
+  assert.equal(calls, 1, "started interrupted work must not blindly replay");
+});
+
+test("cascade undo pre-validates all members upfront and restores nothing if any member is non-undoable", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  await journal.execute({ operationId: "u-root", eventId: "e-ur", work: async () => ({ ok: true }) });
+  const mid = await journal.execute({
+    operationId: "u-mid",
+    eventId: "e-um",
+    parentId: "u-root",
+    work: async () => {
+      await journal.execute({
+        operationId: "u-leaf",
+        eventId: "e-ul",
+        parentId: "u-mid",
+        work: async () => ({ ok: true })
+      });
+      throw new Error("network crash mid-operation");
+    }
+  });
+  assert.equal(mid.status, OPERATION_STATES.INTERRUPTED);
+
+  const restored = [];
+  const res = await journal.undo("u-root", {
+    cascade: true,
+    applyRestore: async entry => restored.push(entry.operationId)
+  });
+  assert.equal(res.status, "invalid-transition");
+  assert.deepEqual(res.undone, []);
+  assert.deepEqual(restored, [], "no descendant may be restored when a cascade member is INTERRUPTED");
+  assert.equal((await journal.get("u-leaf")).state, OPERATION_STATES.COMPLETE);
+});
