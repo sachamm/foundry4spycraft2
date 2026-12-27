@@ -379,6 +379,13 @@ export function isGrapplingParticipant(participant) {
 
 const MELEE_PROFICIENCIES = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);
 
+/** Derive a character's base natural Reach in feet (5 ft. default; larger creatures use `system.reach` squares). */
+export function baseReachFeet(actor) {
+  const sys = actor?.system ?? {};
+  const preparedReachFeet = Number.isFinite(Number(sys.reach)) && Number(sys.reach) > 0 ? Number(sys.reach) * 5 : 0;
+  return Math.max(5, Number(sys.reachFeet) || 0, Number(sys.qualityEffects?.reach) || 0, preparedReachFeet);
+}
+
 /**
  * Derive a character's effective melee Reach in feet (p.327, Decision D ruling 7).
  * Base Reach is 5 ft. (or larger creature/NPC quality/prepared `system.reach` squares), extended only by trained
@@ -387,8 +394,7 @@ const MELEE_PROFICIENCIES = new Set(["unarmed", "blunt", "exoticBlunt", "edged",
 export function tokenReachFeet(actor, { explicitReachFeet = null, duelingReach = false } = {}) {
   if (Number.isFinite(explicitReachFeet) && explicitReachFeet >= 5) return explicitReachFeet;
   const sys = actor?.system ?? {};
-  const preparedReachFeet = Number.isFinite(Number(sys.reach)) && Number(sys.reach) > 0 ? Number(sys.reach) * 5 : 0;
-  const baseReach = Math.max(5, Number(sys.reachFeet) || Number(sys.qualityEffects?.reach) || preparedReachFeet || 5);
+  const baseReach = baseReachFeet(actor);
   let weaponBonus = 0;
   for (const item of actor?.items ?? []) {
     if (item?.type !== "weapon") continue;

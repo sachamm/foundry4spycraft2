@@ -697,6 +697,43 @@ test("W1.4 sensoryDefenseFromCheck reads attackContext.sensoryConditions frozen 
         { viewerIsGM: true, tokenId: "t-ratk" }
       );
       assert.equal(gmRanged.defenseAdjustment, 1);
+
+      // Large attacker (system.reach: 2 = 10 ft.) and Dueling Basics plan object both reach 10 ft. at resolution time.
+      const largeAtkTok = makeTok("t-latk", -100, 0, 1, {
+        ...atkActor,
+        system: { reach: 2, level: 4 },
+        getActiveTokens: () => [largeAtkTok]
+      });
+      globalThis.canvas.tokens.placeables = [largeAtkTok, npcTok, allyTok];
+      const gmLarge = resolveFlankingAdjustment(
+        { attackContext: { ranged: false, targetFlanked: true } },
+        largeAtkTok.actor,
+        immuneNpc,
+        { viewerIsGM: true, tokenId: "t-latk" }
+      );
+      assert.equal(gmLarge.requiresPrivateGCReview, true);
+      assert.equal(gmLarge.defenseAdjustment, 2);
+
+      const duelingAtkTok = makeTok("t-datk", -100, 0, 1, {
+        ...atkActor,
+        system: { reach: 1, level: 4, activeFeatNames: ["Dueling Basics"] },
+        getActiveTokens: () => [duelingAtkTok]
+      });
+      globalThis.canvas.tokens.placeables = [duelingAtkTok, npcTok, allyTok];
+      const gmDuelingPlan = resolveFlankingAdjustment(
+        {
+          attackContext: {
+            ranged: false,
+            targetFlanked: true,
+            duelingReach: { extraReachFeet: 5, blocked: false, note: "Dueling Basics" }
+          }
+        },
+        duelingAtkTok.actor,
+        immuneNpc,
+        { viewerIsGM: true, tokenId: "t-datk" }
+      );
+      assert.equal(gmDuelingPlan.requiresPrivateGCReview, true);
+      assert.equal(gmDuelingPlan.defenseAdjustment, 2);
     } finally {
       globalThis.canvas = prevCanvas;
     }

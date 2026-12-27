@@ -5,6 +5,7 @@ import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { flankingResolutionAssessment, meleeReach } from "./map.mjs";
+import { baseReachFeet, tokenReachFeet } from "../rules/map.mjs";
 import { flankingAttackEffects } from "../rules/class-checks.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
@@ -302,8 +303,17 @@ export function resolveFlankingAdjustment(
   };
   if (!attacker || !target) return empty;
   const melee = check?.attackContext?.ranged === false;
+  const rawDueling = check?.attackContext?.duelingReach;
+  const hasDuelingReach =
+    rawDueling === true || (Boolean(rawDueling) && typeof rawDueling === "object" && !rawDueling.blocked);
+  const recordedExtraReach = Number(check?.attackContext?.reach?.extraReachFeet) || 0;
   const reachFeet = melee
-    ? 5 + (check?.attackContext?.reach?.extraReachFeet ?? 0) + (check?.attackContext?.duelingReach === true ? 5 : 0)
+    ? Number.isFinite(check?.attackContext?.reachFeet) && check.attackContext.reachFeet >= 5
+      ? check.attackContext.reachFeet
+      : Math.max(
+          tokenReachFeet(attacker, { duelingReach: hasDuelingReach }),
+          baseReachFeet(attacker) + recordedExtraReach + (hasDuelingReach ? 5 : 0)
+        )
     : null;
   const declaredFlanked = check?.attackContext?.targetFlanked === true;
   const recordedBonus = check?.attackContext?.flanking?.attackBonus;
@@ -320,6 +330,7 @@ export function resolveFlankingAdjustment(
         targetFlanked: true,
         distanceFeet: check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null
       });
+      if (planned.blocked && !declaredFlanked) return empty;
       if (!planned.blocked && Number.isSafeInteger(planned.attackBonus) && planned.attackBonus > 0) {
         computedBonus = planned.attackBonus;
       }
@@ -629,10 +640,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     if (dialogFlank.blockedForPlayer) {
       if (gcAvailable()) {
         ui.notifications.info(loc`Sent to the GC to resolve.`);
-        return await askGC("resolveFlankingAttack", {
-          messageId: message.id,
-          input: { targetUuid: chosenActor?.uuid ?? "" }
-        });
+        return await askGC("resolveFlankingAttack", { messageId: message.id });
       }
       return refuse(loc`Wait for the GC to resolve this attack.`);
     }
@@ -835,15 +843,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   if (flankReview.blockedForPlayer) {
     if (gcAvailable()) {
       ui.notifications.info(loc`Sent to the GC to resolve.`);
-      return await askGC("resolveFlankingAttack", {
-        messageId: message.id,
-        input: {
-          targetUuid: target?.uuid ?? "",
-          defense: baseDefense,
-          ...(cover ? { cover: cover.grade, coverBonus: cover.bonus } : {}),
-          sensoryDefense: resolvedSensory
-        }
-      });
+      return await askGC("resolveFlankingAttack", { messageId: message.id });
     }
     return refuse(loc`Wait for the GC to resolve this attack.`);
   }
@@ -948,6 +948,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         cover: cover?.grade ?? 0,
         ...(cover ? { coverBonus: cover.bonus } : {}),
         sensoryDefense: sensoryDefenseBonus,
+        ...(Number.isSafeInteger(rawFlankAdj) ? { flankingDefenseAdjustment: rawFlankAdj } : {}),
         ...byHand
       },
       expiresAt: heldDeadline(askTimeoutSeconds() * 1000 + 10000)
@@ -1255,13 +1256,15 @@ registerRelay("resolveFlankingAttack", {
     if (!check || check.checkKind !== "attack") throw new Refusal(loc`The attack card is no longer there.`);
     return loc`${esc(user.name)} asks to resolve the attack (${check.effectiveTotal}). Review and resolve?`;
   },
-  async run({ messageId, input = {} }, user) {
+  async run({ messageId }, user) {
     const message = game.messages.get(messageId);
     const check = message?.flags?.spycraft2;
     const attacker = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
     if (!message || !attacker || (!attacker.testUserPermission?.(user, "OWNER") && !user?.isGM))
       throw new Refusal(loc`Only the attacker's owner or the GC can request this resolution.`);
-    return resolveAttack(message, { ...input, ask: false });
+    // Never accept untrusted player Defense, cover, sensory or flanking overrides: open the GC's Resolve dialog
+    // directly so the GC sees the private flanking note and confirms the final numbers.
+    return resolveAttack(message, { ask: true });
   }
 });
 

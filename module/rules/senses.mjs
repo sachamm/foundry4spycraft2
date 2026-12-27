@@ -558,8 +558,12 @@ export function sensoryDefensePlan(system = {}, options = {}) {
       });
     }
     if (environmentalDefenseTotal > 0 && targetDefenseBonus === 8) {
-      notes.push(loc`Blinded: target Defense takes the greater of +8 or environmental modifiers (p.351).`);
-    } else if (environmentalDefenseTotal === 0) {
+      notes.push(
+        loc`Blinded: target Defense takes the greater of +8 or environmental modifiers; attacker is vulnerable and moves at half Speed (pp.340, 351).`
+      );
+    } else if (environmentalDefenseTotal > 0) {
+      notes.push(loc`Blinded: attacker is vulnerable and moves at half Speed (pp.340, 351).`);
+    } else {
       notes.push(loc`Blinded: target Defense +8; attacker is vulnerable and moves at half Speed (pp.340, 351).`);
     }
   }
