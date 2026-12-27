@@ -215,6 +215,12 @@ function mergeAndValidateWrite(current, next, touched = null) {
     }
     const nextEntry = next?.entries?.[opId];
     if (nextEntry) {
+      if (nextEntry.eventId) {
+        const existingEventOpId = baseEvents[nextEntry.eventId];
+        if (existingEventOpId && existingEventOpId !== opId) {
+          throw new JournalConflictError(opId, baseEntries[existingEventOpId] ?? null);
+        }
+      }
       baseEntries[opId] = clone(nextEntry);
       if (nextEntry.eventId) baseEvents[nextEntry.eventId] = opId;
     } else {
