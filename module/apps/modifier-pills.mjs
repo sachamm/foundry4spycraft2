@@ -511,6 +511,8 @@ export function buildDialogPills({
       add("flatFooted", loc`Flat-footed`, loc`Evasion restricted`, "sheet", loc`Sheet condition`, { mandatory: true });
     if (hasStatus("baffled") || cond.baffled)
       add("resistingBaffled", loc`Baffled`, loc`+8 resisting Baffled`, "sheet", loc`Sheet condition`, {
+        active: false,
+        affectsTotal: false,
         mandatory: false
       });
     if ((hasStatus("underwater") || cond.underwater) && !pills.some(p => p.id === "obscurant:underwater"))

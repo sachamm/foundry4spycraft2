@@ -498,7 +498,14 @@ export function skillDialogOwnership(actor, key, checks = []) {
     hasClassOption("intruder", "Booby Trap")
   )
     timingReductionOptions.add("class");
-  if (system.fortes?.length || Object.keys(system.forteSkills ?? {}).length) timingReductionOptions.add("take10");
+  const hasForte = (system.skillForteTotals ?? system.skillFortes ?? []).some(
+    row => row?.skill === key && Boolean(row?.forte?.trim())
+  );
+  const isFocusedSkill =
+    Boolean(system.skillTotals?.[key]?.focus) ||
+    key === "profession" ||
+    Array.isArray(globalThis.CONFIG?.SPYCRAFT?.focuses?.[key]);
+  if (hasForte) timingReductionOptions.add("take10");
 
   const limited = {
     cunningPlan: hasUse("cunningPlan"),
@@ -509,15 +516,13 @@ export function skillDialogOwnership(actor, key, checks = []) {
     oneInAMillion: hasUse("oneInAMillion"),
     breakthrough: hasUse("breakthrough"),
     brightIdea: hasUse("brightIdea"),
-    hailMaryUntrained: actionDice >= 1 && skillRanks === 0,
+    hailMaryUntrained: actionDice >= 1 && (skillRanks === 0 || isFocusedSkill),
     hailMaryUncap: actionDice >= 3 && !skillCapsLifted(),
     hailMaryActive: actionDice >= 4 && hasSecretOrPassive
   };
   const terrain = TERRAIN_FEATS.some(f => feats.has(f)) || hasClassOption("scout", "Woodcraft");
   const blindedNow = Boolean(system.conditionContext?.blinded || actor?.statuses?.has?.("blinded"));
   const hasImprovedScent = (system.originEffects ?? []).some(e => /improved scent/i.test(e?.name ?? e?.label ?? ""));
-
-  const hasForte = Boolean(system.fortes?.length || Object.keys(system.forteSkills ?? {}).length);
   const boundNow = Boolean(system.conditionContext?.bound || actor?.statuses?.has?.("bound"));
   return {
     weaponWork: ["electronics", "mechanics"].includes(key) && feats.has("Weapon Focus"),

@@ -384,10 +384,9 @@ registerActorPrompts({
       render: (event, dialog) => {
         const root = dialog?.element ?? event?.target;
         const buildDamagePills = () => {
-          const targetUuid =
-            root?.querySelector?.('[name="targetActorUuid"]')?.value || attackFacts?.targetActorUuid || "";
-          const sameTarget =
-            Boolean(attackFacts) && (!targetUuid || targetUuid === (attackFacts?.targetActorUuid ?? ""));
+          const targetSelect = root?.querySelector?.('[name="targetActorUuid"]');
+          const targetUuid = targetSelect ? targetSelect.value : (attackFacts?.targetActorUuid ?? "");
+          const sameTarget = Boolean(attackFacts) && targetUuid === (attackFacts?.targetActorUuid ?? "");
           const targetActor = targetUuid ? globalThis.fromUuidSync?.(targetUuid) : null;
           const tStatuses = targetActor?.statuses ?? new Set();
           const tCond = targetActor?.system?.conditionContext ?? {};

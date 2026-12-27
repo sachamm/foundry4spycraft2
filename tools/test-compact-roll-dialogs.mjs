@@ -123,7 +123,8 @@ test("W2.4a: owned specialized sections render in DOM and GC gets Show all optio
       system: {
         activeFeatNames: ["Weapon Focus", "Home Turf", "False Start"],
         classOptionSelections: [{ classId: "sniper", name: "Nest" }],
-        classLevels: { sniper: 4 }
+        classLevels: { sniper: 4 },
+        skillForteTotals: [{ skill: "mechanics", focus: "Weapons", forte: "Rifles" }]
       },
       limitedUseStatus: [{ id: "cunningPlan", workflow: "cunningPlan", name: "Cunning Plan", remaining: 1 }]
     });
@@ -131,7 +132,18 @@ test("W2.4a: owned specialized sections render in DOM and GC gets Show all optio
     assert.equal(ownMech.weaponWork, true);
     assert.equal(ownMech.terrain, true);
     assert.equal(ownMech.timingReduction, true);
+    assert.equal(ownMech.timingReductionOptions.has("take10"), true);
+    assert.equal(ownMech.forte, true);
     assert.equal(ownMech.limited.cunningPlan, true);
+    // Trained focused skills retain hailMaryUntrained for checks lacking a matching focus.
+    const ownFocused = skillDialogOwnership(
+      makeAgent({
+        system: { skillTotals: { science: { name: "Science", ability: "int", ranks: 4, focus: true } } }
+      }),
+      "science",
+      cfg.skills.science?.checks ?? []
+    );
+    assert.equal(ownFocused.limited.hailMaryUntrained, true);
     const ownSneak = skillDialogOwnership(specialist, "sneak", cfg.skills.sneak.checks);
     assert.equal(ownSneak.nest, true);
     const ctx = skillDialogContext({
@@ -206,6 +218,8 @@ test("W2.4c: Damage dialog merges damageType and damageConversion into damageMod
     braceActive: true
   });
   assert.deepEqual(savePills.map(p => p.id).sort(), ["braced", "flatFooted", "resistingBaffled", "underwater"]);
+  // Baffled resistance stays opt-in (active: false) so unrelated saves do not auto-check +8.
+  assert.equal(savePills.find(p => p.id === "resistingBaffled")?.active, false);
 
   const dmgPills = buildDialogPills({
     kind: "damage",
