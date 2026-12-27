@@ -10,11 +10,54 @@ export const VIEWS = ["prep", "play", "wrap"];
 /** First opened below the notices at the top of the screen, so a "press again" notice never covers Next turn. */
 const TOAST_CLEARANCE = 120;
 
+/** Remove any pinned turn bar attached directly to the console body (e.g. when a fight ends or view switches). */
+export function clearPinnedTurnBar(root) {
+  const body = root?.matches?.(".gc-console-body")
+    ? root
+    : (root?.closest?.(".gc-console-body") ?? root?.querySelector?.(".gc-console-body"));
+  if (!body) return;
+  for (const child of [...(body.children ?? [])]) {
+    if (child.classList?.contains("gc-turn-bar")) child.remove();
+  }
+}
+
 /** The turn bar belongs to the scrolling Console, so it remains available beyond the Combat section. */
 export function pinConsoleTurnBar(root) {
-  const body = root?.matches?.(".gc-console-body") ? root : root?.querySelector?.(".gc-console-body");
-  const bar = body?.querySelector?.(".gc-turn-bar");
-  if (bar && bar.parentElement !== body) body.prepend(bar);
+  const body = root?.matches?.(".gc-console-body")
+    ? root
+    : (root?.closest?.(".gc-console-body") ?? root?.querySelector?.(".gc-console-body"));
+  if (!body) return;
+  const panels = body.querySelector?.(":scope > .gc-panels") ?? null;
+  const fresh = panels
+    ? (panels.querySelector?.(".gc-turn-bar") ?? null)
+    : ([...(body.querySelectorAll?.(".gc-turn-bar") ?? [])].find(bar => bar.parentElement !== body) ?? null);
+  // Remove every stale pinned bar before mounting the freshly rendered bar; if no fresh bar exists (fight ended or
+  // moved out of Play), leave zero pinned bars behind.
+  for (const child of [...(body.children ?? [])]) {
+    if (child.classList?.contains("gc-turn-bar") && child !== fresh) child.remove();
+  }
+  if (!fresh) return;
+  fresh.dataset.pinned = "true";
+  if (fresh.parentElement !== body) {
+    if (panels && panels.parentElement === body) body.insertBefore(fresh, panels);
+    else body.prepend(fresh);
+  }
+}
+
+const revealedTurnByRoot = new WeakMap();
+/**
+ * Auto-reveal the acting row inside the combat order only when the acting turn changes, preserving manual scroll
+ * inspection during the same turn across `.gc-console-body` rerenders (W5.1).
+ */
+export function revealActingRow(root, turnKey) {
+  if (!root || !turnKey) return false;
+  const host = root.closest?.(".gc-console, .application, .sidebar-tab") ?? root.closest?.(".gc-console-body") ?? root;
+  if (revealedTurnByRoot.get(host) === turnKey) return false;
+  const current = root.querySelector?.(".gc-combat-rows .gc-current-turn");
+  if (!current) return false;
+  revealedTurnByRoot.set(host, turnKey);
+  current.scrollIntoView?.({ block: "nearest" });
+  return true;
 }
 
 /** A fresh Console sits beside the sidebar; saved positions stay inside the current viewport. */

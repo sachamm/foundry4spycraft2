@@ -21,7 +21,12 @@ import { renderGCConsole } from "../../../console-refresh.mjs";
 import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
 import { wireNpcDrop } from "../../../add-npc.mjs";
 import { installResolutionGuide } from "../../../../resolution-guide.mjs";
-import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar } from "../../../console-view.mjs";
+import {
+  applyConsoleButtonTips,
+  explainUnavailableControls,
+  pinConsoleTurnBar,
+  revealActingRow
+} from "../../../console-view.mjs";
 import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionRecordOf } from "../../access.mjs";
@@ -867,6 +872,13 @@ registerConsolePanel("fight", {
     if (!element) return;
     applyConsoleButtonTips(element);
     pinConsoleTurnBar(element);
+    const activeCombat = globalThis.game?.combat;
+    if (activeCombat?.started) {
+      revealActingRow(
+        element,
+        `${activeCombat.id}:${activeCombat.round}:${activeCombat.turn}:${activeCombat.combatant?.id ?? ""}`
+      );
+    }
     explainUnavailableControls(element);
     wireHotbarTools(element);
     wireNpcDrop(element);

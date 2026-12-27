@@ -96,6 +96,8 @@ function withWeaponKeys(acting) {
     if (weapon.errorLabel) return { ...weapon, key };
     return { ...weapon, key, tip: key ? `${hint} (${key})` : hint };
   });
+  acting.weaponsPrimary = acting.connectedPlayer ? [] : acting.weapons.slice(0, 2);
+  acting.weaponsMore = acting.connectedPlayer ? acting.weapons : acting.weapons.slice(2);
   return acting;
 }
 

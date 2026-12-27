@@ -463,6 +463,8 @@
    "NoFightNote": "none",
    "DoneHint": "Marks the objective met, or clears the mark",
    "FightTools": "Fight tools",
+   "MoreWeapons": "More weapons ({count})",
+   "PlayerWeapons": "Player’s turn — weapons ({count})",
    "HiddenCombatant": "Hidden from the players",
    "OpenControls": "Configure Controls…",
    "ApplyDamageTo": "Apply damage: {target}",

@@ -201,12 +201,23 @@ export function actingBlock(combat) {
     // A combatant who is down has no actions to offer: the block names it and leaves Next turn.
     defeated = !!combatant.isDefeated || actorUnableToAct(actor);
   const pending = defeated ? false : pendingAttackOf(combatant);
+  const weapons = sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item, left));
+  const users = typeof globalThis.game?.users?.[Symbol.iterator] === "function" ? [...globalThis.game.users] : [];
+  const connectedPlayer =
+    actor.type === "agent" &&
+    users.some(
+      user =>
+        user?.active &&
+        !user.isGM &&
+        (user.character?.id === actor.id || user.character === actor.id || actor.testUserPermission?.(user, "OWNER"))
+    );
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
     id: combatant.id,
     name: combatantLabels(combat).get(combatant.id) ?? combatant.name,
     npc: actor.type === "npc",
+    connectedPlayer,
     standard: actor.type === "npc" && !npcIsSpecial(actor),
     defense: actor.system?.defense?.total ?? null,
     health: healthLine(actor),
@@ -233,7 +244,9 @@ export function actingBlock(combat) {
         : left === 1
           ? loc`1 half action left`
           : loc`${left} half actions left`,
-    weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item, left)),
+    weapons,
+    weaponsPrimary: connectedPlayer ? [] : weapons.slice(0, 2),
+    weaponsMore: connectedPlayer ? weapons : weapons.slice(2),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
     // The card's own first step, when the cover took the shot: the button says what it opens.
@@ -777,11 +790,18 @@ export function mobGroups(combat) {
 export async function openCombatant(combat, id, { sheet = false } = {}) {
   const combatant = combat?.combatants?.get(id);
   if (!combatant) return null;
-  const token = combatant.token?.object;
-  if (token && globalThis.canvas?.ready) {
-    token.control?.({ releaseOthers: true });
-    // Not awaited: the sheet does not wait for the camera.
-    canvas.animatePan?.({ x: token.center.x, y: token.center.y, duration: 250 });
+  const canvasReady = Boolean(globalThis.canvas?.ready && globalThis.canvas?.scene);
+  const token = canvasReady ? combatant.token?.object : null;
+  if (token && canvasReady) {
+    try {
+      token.control?.({ releaseOthers: true });
+      if (token.center && Number.isFinite(token.center.x) && Number.isFinite(token.center.y)) {
+        // Not awaited: the sheet does not wait for the camera.
+        canvas.animatePan?.({ x: token.center.x, y: token.center.y, duration: 250 });
+      }
+    } catch {
+      /* noCanvas or token mid-teardown */
+    }
   }
   if (sheet || !token) combatant.actor?.sheet?.render(true);
   return combatant;
@@ -789,6 +809,7 @@ export async function openCombatant(combat, id, { sheet = false } = {}) {
 
 /** Light up a row's token on the map while the pointer is over the row, as the tracker does. */
 export function hoverCombatant(combat, id, on) {
+  if (!globalThis.canvas?.ready || !globalThis.canvas?.scene) return;
   const token = combat?.combatants?.get(id)?.token?.object;
   if (!token?.visible) return;
   try {

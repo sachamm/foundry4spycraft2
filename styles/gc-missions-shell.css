@@ -154,6 +154,44 @@
   border-color: var(--sc2-action);
   background: var(--sc2-action-tint);
 }
+/* Decision B (W5.1): during active combat the top pane compacts to one 36px bar (Dice + Clock + Table tools). */
+.gc-shell .gc-top-widgets.gc-top-compact {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 36px;
+  max-height: 36px;
+  padding: 2px 6px;
+  overflow: hidden;
+}
+.gc-shell .gc-top-widgets.gc-top-compact .gc-dice-stepper,
+.gc-shell .gc-top-widgets.gc-top-compact .gc-compact-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.gc-shell .gc-top-widgets.gc-top-compact button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px;
+  font-size: var(--sc2-text-s);
+  white-space: nowrap;
+}
+.gc-shell .gc-top-widgets .gc-setup-dice-btn {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: var(--sc2-text-s);
+  white-space: nowrap;
+}
+.gc-shell .gc-top-widgets.gc-top-compact .gc-table-tools-btn {
+  margin-left: auto;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .gc-shell .gc-top-row {
   display: flex;
   flex-wrap: wrap;
