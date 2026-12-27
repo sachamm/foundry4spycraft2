@@ -50,6 +50,9 @@
     "JournalEntryPage": {
       "mission": {}
     },
+    "RegionBehavior": {
+      "spycraft2.tacticalZone": {}
+    },
     "Actor": {
       "agent": {
         "htmlFields": [

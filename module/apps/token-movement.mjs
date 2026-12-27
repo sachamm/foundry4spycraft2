@@ -9,7 +9,7 @@ import {
   isThreateningOpponent,
   occupiedSquareLegality
 } from "../rules/combat-movement.mjs";
-import { adjacent, tokenBox } from "../rules/map.mjs";
+import { adjacent, normalizeDiagonalRule, tokenBox } from "../rules/map.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
 import { totalDefensePlan, totalDefenseState } from "../rules/total-defense.mjs";
 import { restraintSourceSnapshot } from "../rules/restraints.mjs";
@@ -21,6 +21,7 @@ import { halfActionsLeft } from "./gc/combat.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { interceptMovement } from "./movement-interceptors.mjs";
+import { effectiveTerrainStepCost, getCachedPointEnvironment, regionContainsPoint } from "../data/region-tactical.mjs";
 
 export const FREE_MOVEMENT = "spycraftFree";
 export const STANDARD_MOVE_ACTION = "spycraftStandard";
@@ -436,12 +437,209 @@ function qualifiesAsFreeBonusStep(c, state, { routeAction, costFeet, physicalFee
   });
   return check.eligible;
 }
-function measuredFeet(movement) {
+/**
+ * Compute per-step grid distances along a segment preserving 5/10 alternating diagonal parity.
+ * Returns `{ stepDistances, nextDiagonals }`.
+ */
+function segmentStepDistances(dx, dy, steps, { gridSize, square, diagonal, priorDiagonals = 0, totalDistance = 0 }) {
+  const dxSteps = Math.round(Math.abs(dx) / gridSize);
+  const dySteps = Math.round(Math.abs(dy) / gridSize);
+  const diagSteps = Math.min(dxSteps, dySteps);
+  if (steps <= 1 || diagonal !== "alternating" || diagSteps === 0) {
+    return {
+      stepDistances: Array.from({ length: steps }, () => totalDistance / steps),
+      nextDiagonals: priorDiagonals + diagSteps
+    };
+  }
+  let diagCount = priorDiagonals;
+  const raw = [];
+  for (let step = 1; step <= steps; step++) {
+    const isDiag = step <= diagSteps;
+    if (isDiag) {
+      diagCount += 1;
+      raw.push(diagCount % 2 === 0 ? square * 2 : square);
+    } else {
+      raw.push(square);
+    }
+  }
+  const rawSum = raw.reduce((a, b) => a + b, 0);
+  if (rawSum > EPSILON && Math.abs(rawSum - totalDistance) > EPSILON) {
+    const scale = totalDistance / rawSum;
+    return { stepDistances: raw.map(d => d * scale), nextDiagonals: diagCount };
+  }
+  return { stepDistances: raw, nextDiagonals: diagCount };
+}
+
+/**
+ * Compute a movement waypoint's effective terrain cost, stepping across every traversed square from `fromPoint` to
+ * `point` (preserving alternating 5/10 diagonal distances and unsnapped offsets), applying tactical Scene Region
+ * terrain multipliers **once** (inspecting all overlapping regions for native `modifyMovementCost` behaviors),
+ * preserving discounted/zero-cost native movement when no tactical multiplier applies, and using public visible
+ * terrain (`viewerIsGM: false`) consistently across player validation and GM recording.
+ */
+export function waypointTerrainCost(token, point, { fromPoint = null, grid = null, priorDiagonals = 0 } = {}) {
+  if (!point || point.action === FREE_MOVEMENT) return 0;
+  const hasNative = point.cost !== null && point.cost !== undefined && Number.isFinite(Number(point.cost));
+  const nativeCost = hasNative ? Math.max(0, Number(point.cost)) : 0;
+  const distance = Number.isFinite(Number(point.distance)) ? Math.max(0, Number(point.distance)) : nativeCost;
+  const baseCost = hasNative ? nativeCost : distance;
+  const scene = globalThis.canvas?.scene;
+  const regions = scene?.regions ? [...scene.regions] : [];
+  if (!token || !regions.length || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    return baseCost;
+  }
+  const gridSize = Number(grid?.size ?? globalThis.canvas?.grid?.size) || 100;
+  const square = Number(grid?.distance ?? globalThis.canvas?.grid?.distance ?? scene?.grid?.distance) || 5;
+  const diagonal = normalizeDiagonalRule(
+    grid?.diagonals ?? globalThis.canvas?.grid?.diagonals ?? scene?.grid?.diagonals
+  );
+  const doc = token.document ?? token;
+  const widthPx = (Number(doc.width) || 1) * gridSize;
+  const heightPx = (Number(doc.height) || 1) * gridSize;
+  const levelId = point.level ?? doc.level ?? doc.flags?.spycraft2?.level ?? null;
+
+  const sampleAt = (x, y, elevation) => {
+    const pointPx = { x: x + widthPx / 2, y: y + heightPx / 2 };
+    const env = getCachedPointEnvironment({
+      scene,
+      regions,
+      pointPx,
+      gridSize,
+      elevation,
+      levelId,
+      viewerIsGM: false
+    });
+    const mult = Math.max(1, Number(env.terrainMultiplier) || 1);
+    // Check ALL applicable regions at this point (including separate Region documents that only hold Foundry's
+    // native `modifyMovementCost` behavior) so overlapping native + tactical regions combine accurately per step.
+    let hasNativeCostBehavior = false;
+    let explicitNativeMult = 0;
+    const actionKey = point.action || "walk";
+    for (const reg of regions) {
+      if (!regionContainsPoint(reg, pointPx, { elevation, levelId })) continue;
+      for (const b of reg?.behaviors ?? []) {
+        if (b?.disabled || b?.type !== "modifyMovementCost") continue;
+        hasNativeCostBehavior = true;
+        const m = Number(b.system?.difficulties?.[actionKey] ?? b.system?.difficulty ?? b.system?.multiplier);
+        if (Number.isFinite(m) && m > explicitNativeMult) explicitNativeMult = m;
+      }
+    }
+    return { mult, hasNativeCostBehavior, explicitNativeMult };
+  };
+
+  const endEl = Number.isFinite(point.elevation) ? point.elevation : Number(doc.elevation) || 0;
+  if (fromPoint && Number.isFinite(fromPoint.x) && Number.isFinite(fromPoint.y)) {
+    const startX = Number(fromPoint.x);
+    const startY = Number(fromPoint.y);
+    const startEl = Number.isFinite(fromPoint.elevation) ? fromPoint.elevation : endEl;
+    const dx = point.x - startX;
+    const dy = point.y - startY;
+    const dElSteps = Math.round(Math.abs(endEl - startEl) / square);
+    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / gridSize), dElSteps);
+    const { stepDistances } = segmentStepDistances(dx, dy, steps, {
+      gridSize,
+      square,
+      diagonal,
+      priorDiagonals,
+      totalDistance: distance
+    });
+    const stepNativeCosts = Array.isArray(point.stepCosts) && point.stepCosts.length === steps ? point.stepCosts : null;
+    const samples = [];
+    let maxMult = 1;
+    let nativeBehaviorDistance = 0;
+    let ordinaryStepsDistance = 0;
+    for (let step = 1; step <= steps; step++) {
+      const ratio = step / steps;
+      // Preserve actual segment coordinates (including unsnapped offsets) instead of snapping to grid multiples.
+      const sx = startX + dx * ratio;
+      const sy = startY + dy * ratio;
+      const sel = startEl + (endEl - startEl) * ratio;
+      const stepDistance = stepDistances[step - 1];
+      const sample = sampleAt(sx, sy, sel);
+      if (sample.mult > maxMult) maxMult = sample.mult;
+      if (sample.hasNativeCostBehavior) nativeBehaviorDistance += stepDistance;
+      if (sample.mult <= 1 + EPSILON) ordinaryStepsDistance += stepDistance;
+      samples.push({ stepDistance, ...sample });
+    }
+    if (stepNativeCosts) {
+      return samples.reduce(
+        (sum, s, i) =>
+          sum +
+          effectiveTerrainStepCost({
+            distance: s.stepDistance,
+            nativeCost: stepNativeCosts[i],
+            regionMultiplier: s.mult
+          }),
+        0
+      );
+    }
+    if (maxMult <= 1 + EPSILON) return baseCost;
+    // Combine native and tactical costs per traversed step before summing (preserving both surcharges and discounts).
+    const nativeDelta = hasNative ? nativeCost - distance : 0;
+    const hasExplicitAll =
+      nativeBehaviorDistance > EPSILON && samples.every(s => !s.hasNativeCostBehavior || s.explicitNativeMult > 0);
+    let combinedTotal = 0;
+    for (const s of samples) {
+      let stepNative = s.stepDistance;
+      if (nativeDelta > EPSILON) {
+        if (nativeBehaviorDistance > EPSILON) {
+          if (s.hasNativeCostBehavior) {
+            const nMult = hasExplicitAll ? Math.max(1, s.explicitNativeMult) : 1 + nativeDelta / nativeBehaviorDistance;
+            stepNative = s.stepDistance * nMult;
+          }
+        } else if (ordinaryStepsDistance > EPSILON) {
+          if (s.mult <= 1 + EPSILON) {
+            stepNative = s.stepDistance * (1 + nativeDelta / ordinaryStepsDistance);
+          }
+        } else if (distance > EPSILON) {
+          stepNative = s.stepDistance * (nativeCost / distance);
+        }
+      } else if (nativeDelta < -EPSILON) {
+        if (ordinaryStepsDistance > EPSILON) {
+          if (s.mult <= 1 + EPSILON) {
+            stepNative = Math.max(0, s.stepDistance + nativeDelta * (s.stepDistance / ordinaryStepsDistance));
+          }
+        } else if (distance > EPSILON) {
+          stepNative = s.stepDistance * (nativeCost / distance);
+        }
+      }
+      combinedTotal += s.mult <= 1 + EPSILON ? stepNative : Math.max(stepNative, s.stepDistance * s.mult);
+    }
+    return Math.max(baseCost, combinedTotal);
+  }
+
+  const { mult } = sampleAt(point.x, point.y, endEl);
+  return effectiveTerrainStepCost({
+    distance,
+    nativeCost: hasNative ? nativeCost : null,
+    regionMultiplier: mult
+  });
+}
+
+function measuredFeet(movement, token = null) {
   // Scripted effects, position editing and core Undo are not declarations of Standard Move.
   if (!["dragging", "keyboard"].includes(movement.method)) return 0;
   const points = movement.passed?.waypoints ?? [];
   if (!points.length) return movement.passed?.cost ?? 0;
-  return points.reduce((sum, point) => sum + (point.action === FREE_MOVEMENT ? 0 : Math.max(0, point.cost ?? 0)), 0);
+  const gridSize = Number(globalThis.canvas?.grid?.size) || 100;
+  let prev =
+    movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+      ? movement.origin
+      : null;
+  let priorDiagonals = 0;
+  let sum = 0;
+  for (const point of points) {
+    if (point.action !== FREE_MOVEMENT) {
+      sum += waypointTerrainCost(token, point, { fromPoint: prev, priorDiagonals });
+      if (prev && Number.isFinite(point?.x) && Number.isFinite(point?.y)) {
+        const dxSteps = Math.round(Math.abs(point.x - prev.x) / gridSize);
+        const dySteps = Math.round(Math.abs(point.y - prev.y) / gridSize);
+        priorDiagonals += Math.min(dxSteps, dySteps);
+      }
+    }
+    if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) prev = point;
+  }
+  return sum;
 }
 function readyAvailable(c, state) {
   const ready = c.own.flags?.spycraft2?.readiedTriggered;
@@ -458,7 +656,7 @@ export function preTokenMovement(token, movement) {
   // A drag another feature handles (a grapple movement on its highlighted squares) never reaches Standard Move.
   if (interceptMovement(token, movement) === false) return false;
   const c = context(token),
-    feet = measuredFeet(movement);
+    feet = measuredFeet(movement, token);
   if (!c || !positive(feet)) return;
   const routeAction = routeActionOf(movement);
   if (routeAction === "free") return;
@@ -702,7 +900,7 @@ export function preTokenMovement(token, movement) {
 /** All-client hook; the elected writer records only the committed section, once. */
 export async function recordTokenMovement(token, movement) {
   const c = context(token),
-    feet = measuredFeet(movement);
+    feet = measuredFeet(movement, token);
   const routeAction = routeActionOf(movement);
   if (
     !c ||
@@ -1012,26 +1210,50 @@ export function movementRulerClass(Base) {
         typeof MOVEMENT_ACTION_MAP !== "undefined"
           ? MOVEMENT_ACTION_MAP
           : { walk: "standardMove", [FREE_MOVEMENT]: "free" };
+      const rulerGridSize = Number(globalThis.canvas?.grid?.size) || 100;
+      let rulerDiagonals = 0;
+      const stepCosts = path.map((pt, idx) => {
+        const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
+        if (!counted) return 0;
+        const prev = pt.previous ?? (idx > 0 ? path[idx - 1] : null);
+        const costVal =
+          typeof waypointTerrainCost === "function"
+            ? waypointTerrainCost(this.token.document, pt, { fromPoint: prev, priorDiagonals: rulerDiagonals })
+            : Math.max(0, pt.cost ?? 0);
+        if (
+          prev &&
+          Number.isFinite(pt?.x) &&
+          Number.isFinite(pt?.y) &&
+          Number.isFinite(prev?.x) &&
+          Number.isFinite(prev?.y)
+        ) {
+          const dxSteps = Math.round(Math.abs(pt.x - prev.x) / rulerGridSize);
+          const dySteps = Math.round(Math.abs(pt.y - prev.y) / rulerGridSize);
+          rulerDiagonals += Math.min(dxSteps, dySteps);
+        }
+        return costVal;
+      });
       const represented = new Map();
-      for (const point of path)
-        if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null)
-          represented.set(point.movementId, (represented.get(point.movementId) ?? 0) + Math.max(0, point.cost ?? 0));
+      for (let i = 0; i < path.length; i++) {
+        const point = path[i];
+        if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null) {
+          represented.set(point.movementId, (represented.get(point.movementId) ?? 0) + stepCosts[i]);
+        }
+      }
       let total = Math.max(
         0,
         state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
       );
-      const totalPlannedCost = path.reduce((sum, pt) => {
-        const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
-        return sum + (counted ? Math.max(0, pt.cost ?? 0) : 0);
-      }, 0);
+      const totalPlannedCost = stepCosts.reduce((sum, cVal) => sum + cVal, 0);
       let physicalTotal = total;
+      let stepIdx = 0;
       for (let i = 0; i < path.length; i++) {
         const point = path[i],
           before = total,
           beforePhysical = physicalTotal;
         const counted =
           point.action !== FREE_MOVEMENT && (point.stage !== "passed" || state.receipts[point.movementId] != null);
-        const stepCost = counted ? Math.max(0, point.cost ?? 0) : 0;
+        const stepCost = stepCosts[stepIdx++] ?? 0;
         const stepPhysical = counted ? Math.max(0, point.distance ?? point.cost ?? 0) : 0;
         total += stepCost;
         physicalTotal += stepPhysical;

@@ -30,6 +30,16 @@ import { whirlingStancePlan } from "../rules/whirling-stance.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { sealGCAdjudicationSecret } from "./gc/client-secrets.mjs";
+import {
+  attachPublicRegionSnapshot,
+  combineSceneryCover,
+  evaluatePathObscurants,
+  evaluateRegionCover,
+  evaluateTacticalSensoryDefense,
+  getCachedPointEnvironment,
+  stripConcealedRegionData,
+  stripConcealedTags
+} from "../data/region-tactical.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
@@ -188,9 +198,20 @@ function wallBetween(from, to, type) {
 }
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
+const tokenLevelId = token =>
+  token?.document?.level ?? token?.document?.flags?.spycraft2?.level ?? token?.level ?? null;
+const sceneRegions = () => (globalThis.canvas?.scene?.regions ? [...globalThis.canvas.scene.regions] : []);
 
-/** Measure tri-state wall cover between two explicit tokens (never collapses collision failures to grade 0). */
-export function coverCheckTokens(attacker, target) {
+/**
+ * Measure tri-state scenery cover (walls + Foundry v14 tactical Scene Regions) between two explicit tokens.
+ * Combines wall and region cover as `max(wallGrade, regionGrade)` (scenery never adds) and never collapses wall
+ * collision failures to grade 0 unless a known region already grants Total cover.
+ */
+export function coverCheckTokens(
+  attacker,
+  target,
+  { allowPartialBarrierHugging, viewerIsGM = globalThis.game?.user?.isGM === true } = {}
+) {
   const base = {
     attackerTokenUuid: attacker?.document?.uuid ?? attacker?.uuid ?? "",
     targetTokenUuid: target?.document?.uuid ?? target?.uuid ?? "",
@@ -199,19 +220,129 @@ export function coverCheckTokens(attacker, target) {
   if (!mapAvailable() || !attacker || !target || attacker === target) {
     return { status: "unknown", grade: null, id: "unknown", reason: "map-unavailable", ...base };
   }
-  const a = boxOf(attacker),
+  const grid = gridFacts(),
+    a = boxOf(attacker),
+    t = boxOf(target),
     centre = boxCentre(a);
-  const points = coverPoints(boxOf(target));
+  const points = coverPoints(t);
   let blocked = 0;
+  let wallCover = null;
   for (const point of points) {
     const res = wallCheck(centre, point, "sight");
     if (res.status !== "known") {
-      return { status: "unknown", grade: null, id: "unknown", reason: res.reason, ...base };
+      wallCover = { status: "unknown", grade: null, id: "unknown", reason: res.reason };
+      break;
     }
     if (res.blocked) blocked += 1;
   }
-  const grade = coverGrade(blocked, points.length);
-  return { status: "known", grade, id: COVER[grade].id, reason: "", ...base };
+  if (!wallCover) {
+    const wallGrade = coverGrade(blocked, points.length);
+    wallCover = { status: "known", grade: wallGrade, id: COVER[wallGrade].id, reason: "" };
+  }
+  const regions = sceneRegions();
+  const regionCover = regions.length
+    ? evaluateRegionCover({
+        regions,
+        attackerBox: a,
+        targetBox: t,
+        grid,
+        attackerElevation: a.elevation,
+        targetElevation: t.elevation,
+        attackerLevelId: tokenLevelId(attacker),
+        targetLevelId: tokenLevelId(target),
+        viewerIsGM,
+        ...(allowPartialBarrierHugging !== undefined ? { allowPartialBarrierHugging } : {})
+      })
+    : { grade: 0, id: "none", sources: [], ignoredBarriers: [], hasConcealedSources: false };
+  const combined = combineSceneryCover(wallCover, regionCover);
+  return { ...combined, ...base };
+}
+
+/**
+ * Measure cached Foundry v14 tactical environment (lighting, path/occupied obscurants, terrain, structured tags,
+ * and Table 5.14 sensory Defense) between two explicit tokens. Concealed/GM-hidden regions and tags are stripped
+ * automatically for non-GC clients.
+ */
+export function measureTacticalEnvironment(
+  attacker,
+  target,
+  { viewerIsGM = globalThis.game?.user?.isGM === true, approvedLightOverride = "", lightSampler = null } = {}
+) {
+  if (!mapAvailable() || !attacker || !target) return null;
+  const scene = globalThis.canvas.scene;
+  const grid = gridFacts();
+  const scale = grid.size / grid.distance;
+  const a = boxOf(attacker),
+    t = boxOf(target);
+  const aCentre = boxCentre(a),
+    tCentre = boxCentre(t);
+  const attackerPointPx = { x: aCentre.x * scale, y: aCentre.y * scale };
+  const targetPointPx = { x: tCentre.x * scale, y: tCentre.y * scale };
+  const attackerLevelId = tokenLevelId(attacker),
+    targetLevelId = tokenLevelId(target);
+  const atkEnv = getCachedPointEnvironment({
+    scene,
+    pointPx: attackerPointPx,
+    gridSize: grid.size,
+    elevation: a.elevation,
+    levelId: attackerLevelId,
+    viewerIsGM,
+    approvedLightOverride,
+    lightSampler
+  });
+  const tgtEnv = getCachedPointEnvironment({
+    scene,
+    pointPx: targetPointPx,
+    gridSize: grid.size,
+    elevation: t.elevation,
+    levelId: targetLevelId,
+    viewerIsGM,
+    approvedLightOverride,
+    lightSampler
+  });
+  const obscurants = evaluatePathObscurants({
+    regions: sceneRegions(),
+    attackerPointPx,
+    targetPointPx,
+    attackerElevation: a.elevation,
+    targetElevation: t.elevation,
+    attackerLevelId,
+    targetLevelId,
+    gridSize: grid.size,
+    viewerIsGM
+  });
+  const lighting = tgtEnv.lighting.status !== "unknown" ? tgtEnv.lighting : atkEnv.lighting;
+  const tags = stripConcealedTags([...(tgtEnv.tags ?? []), ...(atkEnv.tags ?? [])], { viewerIsGM });
+  const measuredDistance = distanceFeet(a, t, { square: grid.distance, diagonal: diagonalRule() });
+  const targetType = target.actor?.type ?? "";
+  const targetCharacter = targetType === "agent" || targetType === "npc";
+  const sensoryDefense = evaluateTacticalSensoryDefense(attacker.actor?.system ?? {}, {
+    lighting,
+    obscurants,
+    targetCharacter,
+    distanceFeet: measuredDistance
+  });
+  const hasConcealedSources =
+    atkEnv.hasConcealedSources || tgtEnv.hasConcealedSources || obscurants.hasConcealedSources;
+  const result = {
+    lighting,
+    obscurants,
+    terrainMultiplier: {
+      attacker: atkEnv.terrainMultiplier,
+      target: tgtEnv.terrainMultiplier
+    },
+    tags,
+    regions: [...(tgtEnv.regions ?? []), ...(atkEnv.regions ?? [])],
+    sensoryDefense,
+    hasConcealedSources
+  };
+  if (viewerIsGM && hasConcealedSources) {
+    attachPublicRegionSnapshot(
+      result,
+      measureTacticalEnvironment(attacker, target, { viewerIsGM: false, approvedLightOverride, lightSampler })
+    );
+  }
+  return result;
 }
 
 /** Tri-state wall cover between two actors (p.345), honoring explicit token selection when linked actors repeat. */
@@ -318,7 +449,7 @@ export function buildAttackContext({
             { square, diagonal: diag }
           )
         : distanceFeet(aBox, tBox, { square, diagonal: diag });
-    const cover = coverCheckTokens(atk.token, tgt.token);
+    const cover = coverCheckTokens(atk.token, tgt.token, { viewerIsGM: false });
     geometry = {
       status: cover.status === "known" ? "known" : "unknown",
       reason: cover.reason,
@@ -327,6 +458,19 @@ export function buildAttackContext({
       diagonal: diag,
       cover
     };
+  }
+  const approvedLightOverride =
+    environment?.lighting?.status === "override" && environment.lighting.ambientLight
+      ? environment.lighting.ambientLight
+      : "";
+  let resolvedEnvironment = environment && Object.keys(environment).length ? stripConcealedRegionData(environment) : {};
+  const canMeasurePublic =
+    mapAvailable() && atk.status === "known" && tgt.status === "known" && atk.token !== tgt.token;
+  if (canMeasurePublic && (!Object.keys(resolvedEnvironment).length || environment?.hasConcealedSources === true)) {
+    // Shared attackContext snapshots always recompute public environment when missing or supplied with concealed data (§1.3),
+    // while preserving any explicitly approved lighting override.
+    resolvedEnvironment =
+      measureTacticalEnvironment(atk.token, tgt.token, { viewerIsGM: false, approvedLightOverride }) ?? {};
   }
   return {
     version: 1,
@@ -341,7 +485,7 @@ export function buildAttackContext({
     weaponUuid: String(weaponUuid || ""),
     action: String(action || ""),
     geometry,
-    environment: structuredClone(environment ?? {}),
+    environment: structuredClone(resolvedEnvironment),
     modifiers: structuredClone(modifiers ?? []),
     overrides: structuredClone(overrides ?? {})
   };
@@ -559,6 +703,7 @@ export function measureAttack(actor, { melee = false, reachFeet = null } = {}, c
   const visibleOthersForEngagement = allParts.filter(p => p.seenByViewer && !p.hidden);
   const coverResult = coverCheckTokens(attacker, target),
     cover = coverResult.status === "known" ? coverResult.grade : null;
+  const tacticalEnvironment = measureTacticalEnvironment(attacker, target, { viewerIsGM });
   // Other characters standing between the two: the GC rules on the cover they give.
   const between = isAdjacent
     ? []
@@ -593,6 +738,9 @@ export function measureAttack(actor, { melee = false, reachFeet = null } = {}, c
     cover,
     coverStatus: coverResult.status,
     coverId: coverResult.status === "known" ? COVER[cover].id : "unknown",
+    coverSource: coverResult.source ?? "wall",
+    ignoredBarriers: coverResult.ignoredBarriers ?? [],
+    environment: tacticalEnvironment,
     inLine: between.map(row => row.name)
   };
 }

@@ -63,6 +63,7 @@ const SETTINGS = {
   operationJournal: "module/services/operation-journal.mjs",
   organizations: "module/apps/gc/state.mjs",
   ownershipReviewDismissed: "module/apps/character-ownership.mjs",
+  partialBarrierHugging: "module/data/region-tactical.mjs",
   quickNpcResolve: "module/apps/damage-application.mjs",
   relayAutoApprove: "module/apps/gc-relay.mjs",
   relayTimeout: "module/apps/gc-relay.mjs",
