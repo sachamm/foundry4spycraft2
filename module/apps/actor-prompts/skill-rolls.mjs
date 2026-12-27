@@ -43,7 +43,7 @@ registerActorPrompts({
         addQuickRollCue(dialog?.element ?? event?.target);
         // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
         const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
-        enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen, gearDefaultFor });
+        enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen, gearDefaultFor, actor });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
         if (options.draft) {
           const root = dialog?.element ?? event?.target;

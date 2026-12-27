@@ -33,7 +33,10 @@ export function tauntContent(key, actor) {
             role: acting ? "attacker" : "defender",
             selectName: "tauntOpponentUuid",
             label: acting ? loc`Opponent` : loc`The taunting opponent`,
-            blankLabel: loc`Someone not on the map`
+            nameField: "tauntOpponentName",
+            nameLabel: loc`Someone not on the map`,
+            blankLabel: loc`Someone not on the map`,
+            prefill: false
           })
         )
       ]
@@ -43,7 +46,10 @@ export function tauntContent(key, actor) {
 
 export function tauntInput(input = {}, actor = null) {
   const uuid = input.tauntOpponentUuid ?? "";
-  if (!uuid) return {};
+  if (!uuid) {
+    const offMapName = String(input.tauntOpponentName ?? "").trim();
+    return offMapName ? { tauntOpponentUuid: "off-map", tauntOpponentName: offMapName } : {};
+  }
   const target = opponentChoices(actor).find(a => a.uuid === uuid);
   if (!target)
     throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Taunt.`);

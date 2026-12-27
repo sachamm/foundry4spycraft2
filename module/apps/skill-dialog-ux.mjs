@@ -59,11 +59,16 @@ export function focusGearQuestion(root) {
 }
 
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false, gearDefaultFor = null } = {}) {
+export function enhanceSkillDialog(
+  _event,
+  dialog,
+  checks = [],
+  { keepCheck = false, gearDefaultFor = null, actor = null } = {}
+) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
-  wireOpposedPickers(root);
+  wireOpposedPickers(root, { actor, dialog });
   const check = root.querySelector('[name="check"]');
   if (!check) return;
   const gearStatusEl = root.querySelector('[name="gearStatus"]');

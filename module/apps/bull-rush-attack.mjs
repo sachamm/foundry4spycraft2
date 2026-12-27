@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { observedAttackTargetChoices } from "./character-target.mjs";
 import { opposedPickerMarkup } from "./opposed-picker.mjs";
@@ -59,8 +60,10 @@ rollPipeline.register({
   dialog: ({ key, actor }) => [{ at: 260, html: bullRushAttackContent(key, actor) }],
   read: ({ actor }, input) => {
     const uuid = input.bullRushAttackOpponentUuid ?? "";
-    if (!uuid || String(input.bullRushAttackOpponentName ?? "").trim()) return {};
+    if (!uuid) return {};
     const target = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === uuid);
-    return target ? { bullRushAttackOpponentName: target.name } : {};
+    if (!target)
+      throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for Bull Rush.`);
+    return { bullRushAttackOpponentName: target.name };
   }
 });

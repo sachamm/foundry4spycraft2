@@ -1,6 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { attackCharacterTargetChoices, observedAttackTargetChoices } from "./character-target.mjs";
 import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { responseOwnSize } from "../rules/trip.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -45,18 +45,25 @@ export function tripDefenseTargetInput(input, actor, { key, check } = {}) {
   const uuid = input.tripOpponentUuid ?? "";
   if (typeof uuid !== "string") throw new Refusal(loc`Choose the Trip attacker.`);
   if (!uuid) return { tripOpponentUuid: "", tripOpponentSize: null };
-  const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
+  const visible = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === uuid);
+  const readable = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
+  const target = visible ?? readable;
   if (!target) throw new Refusal(loc`Choose a currently observed other character as the Trip attacker.`);
+  const targetActor = readable ?? globalThis.fromUuidSync?.(uuid) ?? null;
   return {
     tripOpponentUuid: target.uuid,
     tripOpponentName: target.name,
-    tripOpponentSize: responseOwnSize(target.system)
+    tripOpponentSize: targetActor ? responseOwnSize(targetActor.system) : null
   };
 }
 export function validateTripDefenseTarget(actor, proof) {
   if (proof?.version !== 3) return;
-  const target = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
-  if (!target || responseOwnSize(target.system) !== proof.opponentSize)
+  const visible = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === proof.opponentUuid);
+  const readable = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
+  if (!visible && !readable) throw new Refusal(loc`The Trip attacker or current Size changed before posting.`);
+  const targetActor = readable ?? globalThis.fromUuidSync?.(proof.opponentUuid) ?? null;
+  const currentSize = targetActor ? responseOwnSize(targetActor.system) : null;
+  if (currentSize !== proof.opponentSize)
     throw new Refusal(loc`The Trip attacker or current Size changed before posting.`);
 }
 

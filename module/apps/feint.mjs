@@ -1,6 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { attackCharacterTargetChoices, observedAttackTargetChoices } from "./character-target.mjs";
 import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { feintActingSkill } from "../rules/feint.mjs";
@@ -37,16 +37,22 @@ export function feintContent(key, actor) {
 export function feintTargetInput(input, actor) {
   const uuid = input.feintOpponentUuid ?? "";
   if (!uuid) return {};
-  const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
+  const visible = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === uuid);
+  const readable = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
+  const target = visible ?? readable;
   if (!target) throw new Refusal(loc`Choose a currently observed opposing character for Feint.`);
   return { feintOpponentUuid: target.uuid, feintOpponentName: target.name };
 }
 export function validateFeintTarget(actor, proof) {
   if (!proof?.opponentUuid) return;
-  const target = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
-  if (!target || target.name !== proof.opponentName) throw new Refusal(loc`The Feint opponent changed before posting.`);
-  const victim = proof.role === "attacker" ? target : actor;
-  for (const row of victim.system.feintHistory ?? []) {
+  const visible = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === proof.opponentUuid);
+  const readable = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
+  const target = visible ?? readable;
+  if (!target || (target.name !== proof.opponentName && readable?.name !== proof.opponentName))
+    throw new Refusal(loc`The Feint opponent changed before posting.`);
+  const targetActor = readable ?? globalThis.fromUuidSync?.(proof.opponentUuid) ?? null;
+  const victim = proof.role === "attacker" ? targetActor : actor;
+  for (const row of victim?.system?.feintHistory ?? []) {
     if (
       row?.version !== 1 ||
       typeof row.sourceMessage !== "string" ||

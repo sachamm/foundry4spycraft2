@@ -5,8 +5,9 @@
  *   Diversion, Feint, Trip, Bull Rush, Threaten, Taunt, Grapple, Tire, Disarm.
  *
  * Enforces identical per-action eligibility in both the picker and `soleOpposedOpponent()`,
- * respects per-recipient visibility (`tokenSeen()`), sorts opponents first with allies folded,
- * pre-fills editable map measurements (size difference, distance, adjacency), and keeps
+ * respects per-recipient visibility (`tokenSeen()`), sorts opponents first with allies folded
+ * inside a closed disclosure, pre-fills editable map measurements (size difference, distance,
+ * adjacency), revalidates on live visibility/token hooks and before submission, and keeps
  * "Someone not on the map" as the sole off-map text entry.
  */
 import { esc, raw } from "../html.mjs";
@@ -14,6 +15,7 @@ import { fieldsMarkup } from "../dialog-fields.mjs";
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { setOpposedPickerProvider } from "../rolls/dialogs/skill.mjs";
+import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { adjacent, distanceFeet, tokenBox, tokenReachFeet, withinReach } from "../rules/map.mjs";
 import { tripSizeIndex } from "../rules/trip.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -68,6 +70,15 @@ export function resolveTargetToken(targetActor, explicitToken = null) {
   if (visibleActive) return visibleActive;
   const placeables = globalThis.canvas?.tokens?.placeables ?? [];
   return placeables.find(t => t.actor?.uuid === targetActor.uuid && tokenSeen(t)) ?? null;
+}
+
+/** Find any token on the current scene for an actor (including one that just left sight, for live revalidation). */
+function anySceneTokenForUuid(uuid) {
+  if (!uuid) return null;
+  const picked = globalThis.fromUuidSync?.(uuid);
+  const active = picked?.getActiveTokens?.(true) ?? [];
+  if (active.length) return active.find(t => tokenSeen(t)) ?? active[0];
+  return (globalThis.canvas?.tokens?.placeables ?? []).find(t => t.actor?.uuid === uuid) ?? null;
 }
 
 /** Disposition relationship between actor and target on the scene: "opponent", "ally", or "neutral". */
@@ -126,7 +137,10 @@ export function hasSuccessfulDiversionThisRound(target, combat = globalThis.game
   return false;
 }
 
-/** Prior damage dealt by `actor` to `target` for Threaten eligibility (p.361). */
+/**
+ * Prior damage dealt by `actor` to `target` for Threaten eligibility (p.361).
+ * Reads production keyed `damageAppliedBy` entries and legacy `damageApplied` arrays via `appliedDamageEntries()`.
+ */
 export function threatenPriorDamage(actor, target, options = {}) {
   if (!actor || !target) return { vitalityLoss: 0, woundLoss: 0 };
   if (typeof options.priorDamage === "function") {
@@ -143,25 +157,31 @@ export function threatenPriorDamage(actor, target, options = {}) {
       woundLoss: Math.max(0, Math.trunc(Number(explicit.woundLoss) || 0))
     };
   }
-  const flagged = target.flags?.spycraft2?.damageByAttacker?.[actor.uuid];
-  if (flagged) {
-    return {
-      vitalityLoss: Math.max(0, Math.trunc(Number(flagged.vitalityLoss) || 0)),
-      woundLoss: Math.max(0, Math.trunc(Number(flagged.woundLoss) || 0))
-    };
-  }
   let vitalityLoss = 0;
   let woundLoss = 0;
   const combatId = options.combat?.id ?? globalThis.game?.combat?.id ?? "";
   for (const message of values(globalThis.game?.messages)) {
     const f = message?.flags?.spycraft2;
     if (!f || f.superseded) continue;
-    const applied = f.damageApplied ?? f.appliedDamage ?? null;
-    if (!applied) continue;
-    if (combatId && applied.combatId && applied.combatId !== combatId) continue;
-    if (applied.attackerUuid !== actor.uuid || applied.targetUuid !== target.uuid) continue;
-    vitalityLoss += Math.max(0, Math.trunc(Number(applied.vitalityLoss) || 0));
-    woundLoss += Math.max(0, Math.trunc(Number(applied.woundLoss) || 0));
+    const msgCombatId = f.combat?.id ?? f.attackContext?.combatId ?? f.combatId ?? "";
+    if (combatId && msgCombatId && msgCombatId !== combatId) continue;
+    for (const entry of appliedDamageEntries(f)) {
+      if (!entry || entry.targetUuid !== target.uuid) continue;
+      const attackerUuid = entry.attackerUuid ?? f.actorUuid ?? "";
+      if (attackerUuid !== actor.uuid) continue;
+      if (combatId && entry.combatId && entry.combatId !== combatId) continue;
+      if (["stress", "subdual"].includes(entry.kind)) continue;
+      const explicitVitality = Number(entry.vitalityLoss);
+      const explicitWounds = Number(entry.woundLoss);
+      if (Number.isFinite(explicitVitality) || Number.isFinite(explicitWounds)) {
+        vitalityLoss += Math.max(0, Math.trunc(explicitVitality || 0));
+        woundLoss += Math.max(0, Math.trunc(explicitWounds || 0));
+      } else {
+        const applied = Math.max(0, Math.trunc(Number(entry.net ?? entry.damage) || 0));
+        vitalityLoss += applied;
+        if (entry.ouch === true && applied > 0) woundLoss += 1;
+      }
+    }
   }
   return { vitalityLoss, woundLoss };
 }
@@ -413,54 +433,19 @@ export function opposedTargetChoices(actor, action, options = {}) {
   };
 }
 
-function optionTag(entry, { selected = "", showSize = false } = {}) {
+function optionLabel(entry, { showSize = false } = {}) {
   const label = entry.away ? loc`${entry.name} (not on the scene)` : entry.name;
   const sizeText = showSize && entry.actor?.system?.size ? ` — ${loc`Size`} ${entry.actor.system.size}` : "";
-  return `<option value="${esc(entry.uuid)}"${entry.uuid === selected ? " selected" : ""}>${esc(`${label}${sizeText}`)}</option>`;
+  return `${label}${sizeText}`;
 }
 
-/**
- * Render the unified opposed-action picker HTML (opponents first, allies folded, stale unseen target recovery,
- * intentional soleOpponent suggestion, and "Someone not on the map" as the sole off-map text entry).
- */
-export function opposedPickerMarkup({
-  actor,
-  action,
-  role = "attacker",
-  selectName,
-  label,
-  nameField = "",
-  nameLabel = "",
-  selected = "",
-  blankLabel = "",
-  showSize = false,
-  includeIneligibleForGM = true,
-  eligibilityOptions = {}
-} = {}) {
-  const isGM = globalThis.game?.user?.isGM === true;
-  const choices = opposedTargetChoices(actor, action, { role, ...eligibilityOptions });
-  const visibleTargeted = visibleTargetedTokens();
-  const autoTarget =
-    selected ||
-    (visibleTargeted.length === 1 && choices.allEligible.some(e => e.uuid === visibleTargeted[0].actor?.uuid)
-      ? visibleTargeted[0].actor.uuid
-      : "");
-  const effectiveBlank = blankLabel || loc`Someone not on the map`;
-  const oppHtml = choices.opponents.map(e => optionTag(e, { selected: autoTarget, showSize })).join("");
-  const allyHtml = choices.allies.length
-    ? `<optgroup label="${esc(loc`Allies`)}">${choices.allies
-        .map(e => optionTag(e, { selected: autoTarget, showSize }))
-        .join("")}</optgroup>`
-    : "";
-  const gmOverrideHtml =
-    isGM && includeIneligibleForGM && choices.ineligible.length
-      ? `<optgroup label="${esc(loc`Other characters (GC override)`)}">${choices.ineligible
-          .map(e => optionTag(e, { selected: autoTarget, showSize }))
-          .join("")}</optgroup>`
-      : "";
+function optionTag(entry, { selected = "", showSize = false } = {}) {
+  return `<option value="${esc(entry.uuid)}"${entry.uuid === selected ? " selected" : ""}>${esc(optionLabel(entry, { showSize }))}</option>`;
+}
 
-  const prefillMap = Object.fromEntries(
-    choices.all.map(e => [
+function buildPrefillMap(entries) {
+  return Object.fromEntries(
+    entries.map(e => [
       e.uuid,
       {
         name: e.name,
@@ -474,6 +459,58 @@ export function opposedPickerMarkup({
       }
     ])
   );
+}
+
+/**
+ * Render the unified opposed-action picker HTML (opponents first, allies folded in a closed `<details>`,
+ * stale unseen target recovery, intentional soleOpponent suggestion, and "Someone not on the map" as the
+ * sole off-map text entry).
+ */
+export function opposedPickerMarkup({
+  actor,
+  action,
+  role = "attacker",
+  selectName,
+  label,
+  nameField = "",
+  nameLabel = "",
+  selected = "",
+  blankLabel = "",
+  showSize = false,
+  includeIneligibleForGM = true,
+  prefill = Boolean(nameField),
+  eligibilityOptions = {}
+} = {}) {
+  const isGM = globalThis.game?.user?.isGM === true;
+  const choices = opposedTargetChoices(actor, action, { role, ...eligibilityOptions });
+  const visibleTargeted = visibleTargetedTokens();
+  const autoTarget =
+    selected ||
+    (visibleTargeted.length === 1 && choices.allEligible.some(e => e.uuid === visibleTargeted[0].actor?.uuid)
+      ? visibleTargeted[0].actor.uuid
+      : "");
+  const effectiveBlank = blankLabel || loc`Someone not on the map`;
+  const oppHtml = choices.opponents.map(e => optionTag(e, { selected: autoTarget, showSize })).join("");
+  // If an ally is explicitly preselected, include its option in the select; otherwise allies stay folded in <details>.
+  const selectedAlly = choices.allies.find(e => e.uuid === autoTarget) ?? null;
+  const selectedAllyHtml = selectedAlly ? optionTag(selectedAlly, { selected: autoTarget, showSize }) : "";
+  const gmOverrideHtml =
+    isGM && includeIneligibleForGM && choices.ineligible.length
+      ? `<optgroup label="${esc(loc`Other characters (GC override)`)}">${choices.ineligible
+          .map(e => optionTag(e, { selected: autoTarget, showSize }))
+          .join("")}</optgroup>`
+      : "";
+
+  const alliesFoldHtml = choices.allies.length
+    ? `<details class="sc2-opposed-allies"><summary>${esc(loc`Allies (${choices.allies.length})`)}</summary><div class="sc2-ally-list">${choices.allies
+        .map(
+          e =>
+            `<button type="button" class="sc2-pick-ally" data-sc2-ally-uuid="${esc(e.uuid)}" data-sc2-ally-label="${esc(optionLabel(e, { showSize }))}">${esc(optionLabel(e, { showSize }))}</button>`
+        )
+        .join(" ")}</div></details>`
+    : "";
+
+  const prefillMap = buildPrefillMap(choices.all);
 
   const statusHtml = choices.staleTarget
     ? `<p class="hint sc2-target-status" role="status" aria-live="polite">${esc(staleTargetNoticeText())}</p>`
@@ -496,13 +533,14 @@ export function opposedPickerMarkup({
   const dataAttrs = [
     `data-sc2-opposed-picker="${esc(action)}"`,
     `data-sc2-opposed-role="${esc(role)}"`,
-    nameField ? `data-sc2-map-prefill="${esc(JSON.stringify(prefillMap))}"` : "",
+    showSize ? `data-sc2-show-size="true"` : "",
+    prefill ? `data-sc2-map-prefill="${esc(JSON.stringify(prefillMap))}"` : "",
     nameField ? `data-sc2-name-field="${esc(nameField)}"` : ""
   ]
     .filter(Boolean)
     .join(" ");
 
-  return `<div class="sc2-opposed-picker" ${dataAttrs}><label>${esc(label || loc`Opponent`)} <select name="${esc(selectName)}"><option value="">${esc(effectiveBlank)}</option>${oppHtml}${allyHtml}${gmOverrideHtml}</select></label>${statusHtml}${suggestionHtml}${sightHtml}${textEntryHtml}</div>`;
+  return `<div class="sc2-opposed-picker" ${dataAttrs}><label>${esc(label || loc`Opponent`)} <select name="${esc(selectName)}"><option value="">${esc(effectiveBlank)}</option>${oppHtml}${selectedAllyHtml}${gmOverrideHtml}</select></label>${alliesFoldHtml}${statusHtml}${suggestionHtml}${sightHtml}${textEntryHtml}</div>`;
 }
 
 /**
@@ -617,14 +655,125 @@ const DEFAULT_FIELD_MAP = {
   },
   disarmOpponentUuid: {
     nameField: "opponentLabel",
-    distanceField: "distanceFeet"
+    distanceField: "distanceFeet",
+    armedField: "opponentArmedConfirmed",
+    losField: "lineOfSightConfirmed",
+    rangeField: "rangeConfirmed"
   }
 };
 
-/** Wire map prefill and intentional suggestion confirmation for every `.sc2-opposed-picker` in a dialog root. */
-export function wireOpposedPickers(root) {
+/**
+ * Rebuild a live `.sc2-opposed-picker`'s options, prefill map, status notice, and suggestion button
+ * (used when weapon/waiver changes or on live target/token/vision hook updates).
+ */
+export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, focusOnAmbiguous = false } = {}) {
+  const select = wrapper?.querySelector?.("select");
+  if (!wrapper || !select || !actor) return true;
+  const action = wrapper.dataset?.sc2OpposedPicker ?? "";
+  const role = wrapper.dataset?.sc2OpposedRole ?? "attacker";
+  const showSize = wrapper.dataset?.sc2ShowSize === "true";
+  const doc = wrapper.ownerDocument ?? globalThis.document;
+  const isGM = globalThis.game?.user?.isGM === true;
+  const prevValue = select.value;
+
+  const choices = opposedTargetChoices(actor, action, { role, ...eligibilityOptions });
+  const stillAllowed = prevValue ? choices.all.some(e => e.uuid === prevValue) : true;
+  const prevToken = prevValue ? anySceneTokenForUuid(prevValue) : null;
+  const leftSight = Boolean(prevValue && prevToken && !tokenSeen(prevToken));
+
+  // Rebuild select options cleanly while preserving blank option label.
+  if (doc?.createElement) {
+    const blankText = select.options?.[0]?.textContent || loc`Someone not on the map`;
+    const newOptions = [];
+    const makeOpt = (val, text) => {
+      const opt = doc.createElement("option");
+      opt.value = val;
+      opt.textContent = text;
+      return opt;
+    };
+    newOptions.push(makeOpt("", blankText));
+    for (const e of choices.opponents) newOptions.push(makeOpt(e.uuid, optionLabel(e, { showSize })));
+    if (stillAllowed && choices.allies.some(e => e.uuid === prevValue)) {
+      const ally = choices.allies.find(e => e.uuid === prevValue);
+      newOptions.push(makeOpt(ally.uuid, optionLabel(ally, { showSize })));
+    }
+    if (isGM) {
+      for (const e of choices.ineligible) newOptions.push(makeOpt(e.uuid, optionLabel(e, { showSize })));
+    }
+    select.replaceChildren?.(...newOptions);
+    select.options = newOptions;
+  }
+
+  if (wrapper.dataset && wrapper.dataset.sc2MapPrefill !== undefined) {
+    wrapper.dataset.sc2MapPrefill = JSON.stringify(buildPrefillMap(choices.all));
+  }
+
+  const nextValue = stillAllowed && !leftSight ? prevValue : "";
+  select.value = nextValue;
+  const fields = DEFAULT_FIELD_MAP[select.name] ?? {};
+  applyOpposedOptionPrefill(wrapper, select, fields);
+
+  const statusEl = wrapper.querySelector(".sc2-target-status");
+  const stale = leftSight || (choices.staleTarget && !nextValue);
+  if (statusEl) {
+    if (stale) {
+      statusEl.textContent = staleTargetNoticeText();
+      statusEl.hidden = false;
+    } else if (prevValue && !stillAllowed) {
+      statusEl.textContent = loc`Your selected opponent is no longer eligible for this action. Choose another.`;
+      statusEl.hidden = false;
+    } else {
+      statusEl.textContent = "";
+      statusEl.hidden = true;
+    }
+  }
+
+  const suggestionBox = wrapper.querySelector(".sc2-target-suggestion");
+  const suggestionEntry =
+    !nextValue && choices.soleSuggestion
+      ? (choices.allEligible.find(e => e.uuid === choices.soleSuggestion) ?? null)
+      : null;
+  if (suggestionBox && doc?.createElement) {
+    suggestionBox.replaceChildren?.();
+    if (suggestionEntry) {
+      const span = doc.createElement("span");
+      span.className = "hint";
+      span.textContent = loc`Suggested opponent from the map: ${suggestionEntry.name}`;
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "sc2-confirm-suggestion";
+      btn.dataset.sc2SuggestTarget = suggestionEntry.uuid;
+      btn.textContent = loc`Use ${suggestionEntry.name}`;
+      btn.addEventListener("click", () => {
+        if (![...(select.options ?? [])].some(o => o.value === suggestionEntry.uuid)) return;
+        select.value = suggestionEntry.uuid;
+        suggestionBox.hidden = true;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      suggestionBox.append(span, " ", btn);
+      suggestionBox.hidden = false;
+    } else {
+      suggestionBox.hidden = true;
+    }
+  }
+
+  if ((leftSight || (prevValue && !stillAllowed)) && !suggestionEntry && focusOnAmbiguous) {
+    select.focus?.();
+  }
+  return !leftSight && stillAllowed;
+}
+
+/**
+ * Wire map prefill, folded ally buttons, intentional suggestion confirmation, dynamic waiver/weapon refresh,
+ * live visibility hook revalidation, and pre-submission revalidation for every `.sc2-opposed-picker` in a dialog.
+ */
+export function wireOpposedPickers(root, { actor = null, dialog = null, getEligibilityOptions = null } = {}) {
   if (!root?.querySelectorAll) return;
-  for (const wrapper of root.querySelectorAll(".sc2-opposed-picker")) {
+  const wrappers = [...root.querySelectorAll(".sc2-opposed-picker")];
+  const form = root.closest?.("form") ?? root.querySelector?.("form") ?? root;
+  const resolveOpts = wrapper => (typeof getEligibilityOptions === "function" ? getEligibilityOptions(wrapper) : {});
+
+  for (const wrapper of wrappers) {
     if (wrapper.dataset?.sc2Wired === "true") continue;
     if (wrapper.dataset) wrapper.dataset.sc2Wired = "true";
     const select = wrapper.querySelector("select");
@@ -635,6 +784,11 @@ export function wireOpposedPickers(root) {
       apply();
       const suggestion = wrapper.querySelector(".sc2-target-suggestion");
       if (suggestion && select.value) suggestion.hidden = true;
+      const status = wrapper.querySelector(".sc2-target-status");
+      if (status && select.value) {
+        status.textContent = "";
+        status.hidden = true;
+      }
     });
     const btn = wrapper.querySelector(".sc2-confirm-suggestion");
     btn?.addEventListener("click", () => {
@@ -643,7 +797,97 @@ export function wireOpposedPickers(root) {
       select.value = uuid;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    for (const allyBtn of wrapper.querySelectorAll(".sc2-pick-ally")) {
+      allyBtn.addEventListener("click", () => {
+        const uuid = allyBtn.dataset?.sc2AllyUuid ?? "";
+        const label = allyBtn.dataset?.sc2AllyLabel ?? uuid;
+        if (!uuid) return;
+        if (![...(select.options ?? [])].some(o => o.value === uuid)) {
+          const doc = wrapper.ownerDocument ?? globalThis.document;
+          if (doc?.createElement) {
+            const opt = doc.createElement("option");
+            opt.value = uuid;
+            opt.textContent = label;
+            select.append?.(opt);
+            if (Array.isArray(select.options)) select.options.push(opt);
+          }
+        }
+        select.value = uuid;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    // Threaten One Warning toggle dynamically updates eligible opponents in place.
+    if (actor && wrapper.dataset?.sc2OpposedPicker === "threaten") {
+      const warningBox = form.querySelector?.('[name="threatenOneWarning"]');
+      warningBox?.addEventListener?.("change", () => {
+        refreshOpposedPicker(wrapper, actor, {
+          eligibilityOptions: { ...resolveOpts(wrapper), oneWarning: warningBox.checked === true }
+        });
+      });
+    }
     if (select.value) apply();
+  }
+
+  if (!actor || !wrappers.length) return;
+
+  // Immediate pre-submission revalidation: block submitting a target that left sight or became ineligible.
+  if (form && form.dataset?.sc2OpposedSubmitWired !== "true") {
+    if (form.dataset) form.dataset.sc2OpposedSubmitWired = "true";
+    form.addEventListener?.(
+      "submit",
+      submitEvent => {
+        for (const wrapper of wrappers) {
+          const select = wrapper.querySelector("select");
+          if (!select?.value) continue;
+          const warningBox =
+            wrapper.dataset?.sc2OpposedPicker === "threaten"
+              ? form.querySelector?.('[name="threatenOneWarning"]')
+              : null;
+          const ok = refreshOpposedPicker(wrapper, actor, {
+            eligibilityOptions: {
+              ...resolveOpts(wrapper),
+              ...(warningBox ? { oneWarning: warningBox.checked === true } : {})
+            },
+            focusOnAmbiguous: true
+          });
+          if (!ok) {
+            submitEvent.preventDefault?.();
+            submitEvent.stopImmediatePropagation?.();
+            return;
+          }
+        }
+      },
+      true
+    );
+  }
+
+  // Live revalidation on target/token/vision updates while the dialog is open, cleaned up on close.
+  if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
+    const onLiveChange = () => {
+      if (root.isConnected === false) {
+        cleanup();
+        return;
+      }
+      for (const wrapper of wrappers) {
+        const warningBox =
+          wrapper.dataset?.sc2OpposedPicker === "threaten" ? form.querySelector?.('[name="threatenOneWarning"]') : null;
+        refreshOpposedPicker(wrapper, actor, {
+          eligibilityOptions: {
+            ...resolveOpts(wrapper),
+            ...(warningBox ? { oneWarning: warningBox.checked === true } : {})
+          },
+          focusOnAmbiguous: false
+        });
+      }
+    };
+    const hookIds = ["targetToken", "updateToken", "sightRefresh", "refreshToken"].map(name => [
+      name,
+      globalThis.Hooks.on(name, onLiveChange)
+    ]);
+    const cleanup = () => {
+      for (const [name, id] of hookIds) globalThis.Hooks.off(name, id);
+    };
+    dialog?.addEventListener?.("close", cleanup, { once: true });
   }
 }
 

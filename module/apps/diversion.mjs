@@ -31,7 +31,10 @@ export function diversionContent(key, actor) {
             role: acting ? "attacker" : "defender",
             selectName: "diversionOpponentUuid",
             label: acting ? loc`Opponent` : loc`The diverting opponent`,
-            blankLabel: loc`Someone not on the map`
+            nameField: "diversionOpponentName",
+            nameLabel: loc`Someone not on the map`,
+            blankLabel: loc`Someone not on the map`,
+            prefill: false
           })
         )
       ]
@@ -45,7 +48,10 @@ rollPipeline.register({
   dialog: ({ key, actor }) => [{ at: 209, html: diversionContent(key, actor) }],
   read: ({ actor, key }, input) => {
     const uuid = input.diversionOpponentUuid ?? "";
-    if (!uuid) return {};
+    if (!uuid) {
+      const offMapName = String(input.diversionOpponentName ?? "").trim();
+      return offMapName ? { diversionOpponentUuid: "off-map", diversionOpponentName: offMapName } : {};
+    }
     const target = opponentChoices(actor).find(a => a.uuid === uuid);
     if (!target)
       throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Diversion.`);

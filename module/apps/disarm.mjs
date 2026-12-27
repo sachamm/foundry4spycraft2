@@ -1,6 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { completeCharacterTarget, observedAttackTargetChoices } from "./character-target.mjs";
-import { opposedPickerMarkup, wireOpposedPickers } from "./opposed-picker.mjs";
+import { opposedPickerMarkup, refreshOpposedPicker, wireOpposedPickers } from "./opposed-picker.mjs";
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
 import { DISARM_SIZES } from "../rules/disarm.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -17,14 +17,33 @@ export async function rollDisarm(actor, options = {}) {
     const esc = foundry.utils.escapeHTML,
       weapons = actor.items.filter(i => i.type === "weapon"),
       initialWeapon = weapons.find(i => i.system?.equipped === true) ?? weapons[0] ?? null,
-      choices = weapons.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join("");
-    const initialRanged = initialWeapon ? cqbRangedWeapon(initialWeapon.system) : false;
-    const initialReach = initialWeapon ? 5 + (reachIncreaseFeet(initialWeapon.system?.qualities ?? "") || 0) : 5;
+      choices = weapons
+        .map(
+          i => `<option value="${esc(i.id)}"${i.id === initialWeapon?.id ? " selected" : ""}>${esc(i.name)}</option>`
+        )
+        .join("");
+    const eligibilityForWeapon = weapon => ({
+      ranged: weapon ? cqbRangedWeapon(weapon.system) : false,
+      reachFeet: weapon ? 5 + (reachIncreaseFeet(weapon.system?.qualities ?? "") || 0) : 5,
+      weapon
+    });
     input = await formDialog({
       title: loc`Disarm opposed attack check`,
       intro: loc`This rolls your side of the opposed Standard Attack; the GC checks the foe's weapon Size. Ranged: in CQB Range, no Size bonus. Melee: in Reach. No final attack.`,
       dialog: {
-        render: (_event, app) => wireOpposedPickers(app?.element)
+        render: (_event, app) => {
+          const root = app?.element;
+          const weaponSelect = root?.querySelector?.('select[name="weaponId"]');
+          const currentOpts = () => {
+            const w = weaponSelect?.value ? actor.items.get(weaponSelect.value) : initialWeapon;
+            return eligibilityForWeapon(w ?? initialWeapon);
+          };
+          wireOpposedPickers(root, { actor, dialog: app, getEligibilityOptions: currentOpts });
+          weaponSelect?.addEventListener?.("change", () => {
+            const wrapper = root?.querySelector?.(".sc2-opposed-picker");
+            if (wrapper) refreshOpposedPicker(wrapper, actor, { eligibilityOptions: currentOpts() });
+          });
+        }
       },
       fields: [
         { select: "weaponId", label: loc`Your readied weapon (or Unarmed Gear entry)`, optionsHtml: raw(choices) },
@@ -37,7 +56,7 @@ export async function rollDisarm(actor, options = {}) {
             label: loc`Opponent`,
             nameField: "opponentLabel",
             nameLabel: loc`Someone not on the map`,
-            eligibilityOptions: { ranged: initialRanged, reachFeet: initialReach, weapon: initialWeapon }
+            eligibilityOptions: eligibilityForWeapon(initialWeapon)
           })
         ),
         raw(standardAttackContextContent(actor, { includeCheapShot: false })),

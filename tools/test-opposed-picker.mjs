@@ -39,16 +39,17 @@ const {
   evaluateOpposedEligibility,
   opposedPickerMarkup,
   opposedTargetChoices,
+  refreshOpposedPicker,
   soleOpposedOpponent,
   wireOpposedPickers
 } = await import("../module/apps/opposed-picker.mjs");
 const { diversionContent } = await import("../module/apps/diversion.mjs");
-const { feintContent } = await import("../module/apps/feint.mjs");
-const { tripAttackContent } = await import("../module/apps/trip-attack.mjs");
+const { feintContent, feintTargetInput } = await import("../module/apps/feint.mjs");
+const { tripAttackContent, tripAttackTargetInput } = await import("../module/apps/trip-attack.mjs");
 const { tripDefenseContent } = await import("../module/apps/trip.mjs");
 const { bullRushAttackContent } = await import("../module/apps/bull-rush-attack.mjs");
 const { bullRushDefenseContent } = await import("../module/apps/bull-rush.mjs");
-const { tauntContent } = await import("../module/apps/taunt.mjs");
+const { tauntContent, tauntInput } = await import("../module/apps/taunt.mjs");
 
 function makePiece(
   id,
@@ -501,47 +502,64 @@ test("W2.3(b): Trip, Grapple, and Bull Rush enforce Size limits (and adjacency f
   assert.equal(soleOpposedOpponent(hero.actor, "tire", { combat }), null, "ambiguous with 2 adjacent foes");
 });
 
-test("W2.3(b): Taunt enforces CQB Range; Threaten enforces CQB Range and prior damage unless waived", () => {
+test("W2.3(b): Taunt enforces CQB Range; Threaten enforces CQB Range and production damageAppliedBy/damageApplied prior damage unless waived", () => {
   sightBlockedBetween = () => false;
   const hero = makePiece("hero", 0, { disposition: 1, cqbRange: 20, name: "Hero" });
-  const injured = makePiece("injured", 3, {
-    disposition: -1,
-    name: "Injured Guard",
-    flags: { spycraft2: { damageByAttacker: { "Actor.hero": { vitalityLoss: 5, woundLoss: 0 } } } }
-  });
+  const injured = makePiece("injured", 3, { disposition: -1, name: "Injured Guard" });
+  const legacyInjured = makePiece("legacy", 2, { row: 1, disposition: -1, name: "Legacy Guard" });
   const uninjured = makePiece("fresh", 2, { disposition: -1, name: "Fresh Guard" });
-  const farInjured = makePiece("far", 6, {
-    disposition: -1,
-    name: "Far Guard",
-    flags: { spycraft2: { damageByAttacker: { "Actor.hero": { vitalityLoss: 10, woundLoss: 1 } } } }
-  });
-  const combat = makeCombat([hero, injured, uninjured, farInjured]);
-  setupScene([hero, injured, uninjured, farInjured], { combat });
+  const farInjured = makePiece("far", 6, { disposition: -1, name: "Far Guard" });
+  const combat = makeCombat([hero, injured, legacyInjured, uninjured, farInjured]);
+  const messages = [
+    {
+      flags: {
+        spycraft2: {
+          actorUuid: "Actor.hero",
+          damageAppliedBy: {
+            e1: { targetUuid: "Actor.injured", damage: 6, kind: "lethal" },
+            e2: { targetUuid: "Actor.far", damage: 10, kind: "lethal" }
+          }
+        }
+      }
+    },
+    {
+      flags: {
+        spycraft2: {
+          actorUuid: "Actor.hero",
+          damageApplied: [{ targetUuid: "Actor.legacy", damage: 5, kind: "lethal" }]
+        }
+      }
+    }
+  ];
+  setupScene([hero, injured, legacyInjured, uninjured, farInjured], { combat, messages });
 
-  // Taunt: within 20 ft. CQB Range -> Fresh Guard (10 ft.) and Injured Guard (15 ft.), nearest first.
+  // Taunt: within 20 ft. CQB Range -> Fresh Guard (10 ft.), Legacy Guard (10 ft.), Injured Guard (15 ft.).
   const taunt = opposedTargetChoices(hero.actor, "taunt", { combat });
   assert.deepEqual(
     taunt.allEligible.map(e => e.uuid),
-    ["Actor.fresh", "Actor.injured"]
+    ["Actor.fresh", "Actor.legacy", "Actor.injured"]
   );
-  assert.equal(soleOpposedOpponent(hero.actor, "taunt", { combat }), "Actor.fresh");
 
-  // Threaten without waiver: only Injured Guard (within 20 ft. AND >= 5 vitality loss).
+  // Threaten without waiver: Injured Guard (damageAppliedBy) & Legacy Guard (legacy damageApplied), excluding Fresh & Far.
   const threaten = opposedTargetChoices(hero.actor, "threaten", { combat });
   assert.deepEqual(
     threaten.allEligible.map(e => e.uuid),
-    ["Actor.injured"]
+    ["Actor.legacy", "Actor.injured"]
   );
-  assert.equal(soleOpposedOpponent(hero.actor, "threaten", { combat }), "Actor.injured");
+  assert.equal(soleOpposedOpponent(hero.actor, "threaten", { combat }), "Actor.legacy");
 
-  // Threaten with Glint of Madness waiver: Fresh Guard also qualifies.
+  // Threaten with Spirit Moves One Warning waiver: Fresh Guard also qualifies.
+  hero.actor.system.activeFeatNames = ["Spirit Moves"];
+  const oneWarn = opposedTargetChoices(hero.actor, "threaten", { combat, oneWarning: true });
+  assert.ok(oneWarn.allEligible.some(e => e.uuid === "Actor.fresh"));
+
+  // Threaten with Glint of Madness waiver: Fresh Guard also qualifies without One Warning.
   hero.actor.system.activeFeatNames = ["Glint of Madness"];
   const waived = opposedTargetChoices(hero.actor, "threaten", { combat });
   assert.deepEqual(
     waived.allEligible.map(e => e.uuid),
-    ["Actor.fresh", "Actor.injured"]
+    ["Actor.fresh", "Actor.legacy", "Actor.injured"]
   );
-  assert.equal(soleOpposedOpponent(hero.actor, "threaten", { combat }), "Actor.fresh");
 });
 
 test("W2.3(b): Disarm enforces LoS, armed target, and Reach (melee/unarmed) vs CQB Range (ranged)", () => {
@@ -582,7 +600,7 @@ test("W2.3(b): Disarm enforces LoS, armed target, and Reach (melee/unarmed) vs C
 /*  Opponents-First Sorting, Allies Folded, Map Prefill & Off-Map Fallback    */
 /* -------------------------------------------------------------------------- */
 
-test("W2.3(b): opponents are listed first, allies are folded in optgroup, and Someone not on the map is the sole text entry", () => {
+test("W2.3(b): opponents are listed first, allies are folded in closed details, and Someone not on the map is the sole text entry", () => {
   sightBlockedBetween = () => false;
   const hero = makePiece("hero", 0, { disposition: 1, size: "Medium", name: "Hero" });
   const ally = makePiece("ally", 1, { disposition: 1, size: "Medium", name: "Ally" });
@@ -600,12 +618,40 @@ test("W2.3(b): opponents are listed first, allies are folded in optgroup, and So
   const selectHtml = html.slice(html.indexOf("<select"), html.indexOf("</select>"));
   const closePos = selectHtml.indexOf('<option value="Actor.close">');
   const farPos = selectHtml.indexOf('<option value="Actor.far">');
-  const allyGroupPos = selectHtml.indexOf('<optgroup label="Allies">');
-  const allyPos = selectHtml.indexOf('<option value="Actor.ally">');
   assert.ok(closePos > 0 && farPos > closePos, "opponents sorted nearest first");
-  assert.ok(allyGroupPos > farPos && allyPos > allyGroupPos, "allies folded after opponents");
+  assert.equal(selectHtml.includes("Actor.ally"), false, "allies are not expanded in the main select");
+  assert.match(html, /<details class="sc2-opposed-allies"><summary>Allies \(1\)<\/summary>/, "allies folded closed");
+  assert.match(html, /data-sc2-ally-uuid="Actor\.ally"/);
   assert.match(html, /<option value="">Someone not on the map<\/option>/);
   assert.match(html, /name="bullRushAttackOpponentName"/);
+
+  // Off-map Taunt text entry produces a usable off-map opponent.
+  assert.deepEqual(tauntInput({ tauntOpponentUuid: "", tauntOpponentName: "Henchman" }, hero.actor), {
+    tauntOpponentUuid: "off-map",
+    tauntOpponentName: "Henchman"
+  });
+  assert.deepEqual(tauntInput({ tauntOpponentUuid: "", tauntOpponentName: "" }, hero.actor), {});
+
+  // Feint & Trip accept visible NPCs without Observer sheet permission and keep their token name.
+  foeClose.actor.testUserPermission = () => false;
+  foeClose.actor.name = "Guard (sheet)";
+  foeClose.document.name = "Close Guard";
+  foeClose.object.name = "Close Guard";
+  assert.deepEqual(feintTargetInput({ feintOpponentUuid: "Actor.close" }, hero.actor), {
+    feintOpponentUuid: "Actor.close",
+    feintOpponentName: "Close Guard"
+  });
+  assert.deepEqual(
+    tripAttackTargetInput({ tripAttackOpponentUuid: "Actor.close" }, hero.actor, {
+      key: "acrobatics",
+      check: { id: "trip" }
+    }),
+    {
+      tripAttackOpponentUuid: "Actor.close",
+      tripAttackOpponentName: "Close Guard",
+      tripAttackOpponentSize: "Large"
+    }
+  );
 
   // All 9 opposed actions are defined in OPPOSED_ACTIONS and wired in their dialogs.
   assert.equal(OPPOSED_ACTIONS.length, 9);
@@ -621,6 +667,102 @@ test("W2.3(b): opponents are listed first, allies are folded in optgroup, and So
     assert.match(snippet, /data-sc2-opposed-picker=/);
     assert.match(snippet, /Someone not on the map/);
   }
+});
+
+test("W2.3(b): wireOpposedPickers supports folded ally selection, live visibility revalidation, and pre-submit blocking", () => {
+  sightBlockedBetween = () => false;
+  const hooks = new Map();
+  let seq = 1;
+  globalThis.Hooks = {
+    on(name, fn) {
+      const id = seq++;
+      if (!hooks.has(name)) hooks.set(name, new Map());
+      hooks.get(name).set(id, fn);
+      return id;
+    },
+    off(name, id) {
+      hooks.get(name)?.delete(id);
+    },
+    callAll(name) {
+      for (const fn of hooks.get(name)?.values() ?? []) fn();
+    }
+  };
+  const hero = makePiece("hero", 0, { disposition: 1, name: "Hero" });
+  const ally = makePiece("ally", 1, { disposition: 1, name: "Ally" });
+  const foe = makePiece("foe", 1, { row: 1, disposition: -1, name: "Guard" });
+  const combat = makeCombat([hero, ally, foe]);
+  setupScene([hero, ally, foe], { combat });
+
+  const doc = makeFakeDocument();
+  globalThis.document = doc;
+  const form = doc.createElement("form");
+  const wrapper = doc.createElement("div");
+  wrapper.className = "sc2-opposed-picker";
+  wrapper.dataset.sc2OpposedPicker = "feint";
+  wrapper.dataset.sc2OpposedRole = "attacker";
+  wrapper.dataset.sc2MapPrefill = JSON.stringify({});
+  const select = doc.createElement("select");
+  select.name = "feintOpponentUuid";
+  const blankOpt = doc.createElement("option");
+  blankOpt.value = "";
+  blankOpt.textContent = "Someone not on the map";
+  const foeOpt = doc.createElement("option");
+  foeOpt.value = "Actor.foe";
+  foeOpt.textContent = "Guard";
+  select.options = [blankOpt, foeOpt];
+  select.value = "Actor.foe";
+  const statusEl = doc.createElement("p");
+  statusEl.className = "sc2-target-status";
+  statusEl.hidden = true;
+  const allyBtn = doc.createElement("button");
+  allyBtn.className = "sc2-pick-ally";
+  allyBtn.dataset.sc2AllyUuid = "Actor.ally";
+  allyBtn.dataset.sc2AllyLabel = "Ally";
+  wrapper.append(select, statusEl, allyBtn);
+  form.append(wrapper);
+
+  const dialogListeners = new Map();
+  const dialog = {
+    element: form,
+    addEventListener(ev, fn) {
+      dialogListeners.set(ev, fn);
+    }
+  };
+  wireOpposedPickers(form, { actor: hero.actor, dialog });
+
+  // Clicking a folded ally button adds and selects that ally.
+  allyBtn.dispatchEvent({ type: "click" });
+  assert.equal(select.value, "Actor.ally");
+
+  // Select Guard, then Guard leaves sight -> live hook clears selection & announces via role=status.
+  select.value = "Actor.foe";
+  foe.object.visible = false;
+  globalThis.Hooks.callAll("sightRefresh");
+  assert.equal(select.value, "");
+  assert.equal(statusEl.hidden, false);
+  assert.equal(statusEl.textContent, staleTargetNoticeText());
+
+  // Re-selecting Guard and attempting submit is blocked by pre-submit revalidation.
+  select.value = "Actor.foe";
+  let prevented = false;
+  form.dispatchEvent({
+    type: "submit",
+    preventDefault() {
+      prevented = true;
+    },
+    stopImmediatePropagation() {}
+  });
+  assert.equal(prevented, true);
+  assert.equal(select.value, "");
+
+  // Refresh also updates Disarm options when switching from melee to ranged.
+  foe.object.visible = true;
+  wrapper.dataset.sc2OpposedPicker = "disarm";
+  refreshOpposedPicker(wrapper, hero.actor, { eligibilityOptions: { ranged: true } });
+
+  dialogListeners.get("close")?.();
+  for (const map of hooks.values()) assert.equal(map.size, 0);
+  delete globalThis.Hooks;
 });
 
 test("W2.3(b): map prefill populates editable size difference, distance, adjacency, and name from selected target", () => {

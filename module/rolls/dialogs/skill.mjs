@@ -103,7 +103,7 @@ const fieldSections = {
           }
         ])
       : "",
-  threatenFields: ({ actor, key }) =>
+  threatenFields: ({ actor, key, options = {} }) =>
     ["intimidate", "resolve"].includes(key)
       ? fieldsMarkup([
           {
@@ -120,7 +120,8 @@ const fieldSections = {
                 label: loc`Opposing character`,
                 nameField: "threatenOpponentName",
                 nameLabel: loc`Someone not on the map`,
-                fallbackLabel: loc`Opposing character name`
+                fallbackLabel: loc`Opposing character name`,
+                eligibilityOptions: { oneWarning: options?.threatenOneWarning === true }
               }),
               {
                 check: "threatenOpponentConfirmed",
@@ -568,9 +569,15 @@ rollPipeline.register({
       patch.grappleProficient =
         input.grappleProficient === "true" ? true : input.grappleProficient === "false" ? false : null;
     }
-    if (input.threatenOpponentUuid && !String(input.threatenOpponentName ?? "").trim()) {
-      const name = opposedPickerProvider?.lookupName?.(actor, input.threatenOpponentUuid) ?? "";
-      if (name) patch.threatenOpponentName = name;
+    for (const [uuidField, nameField] of [
+      ["threatenOpponentUuid", "threatenOpponentName"],
+      ["grappleOpponentUuid", "grappleOpponentName"],
+      ["tireOpponentUuid", "tireOpponentName"]
+    ]) {
+      if (input[uuidField] && !String(input[nameField] ?? "").trim()) {
+        const name = opposedPickerProvider?.lookupName?.(actor, input[uuidField]) ?? "";
+        if (name) patch[nameField] = name;
+      }
     }
     return patch;
   }
