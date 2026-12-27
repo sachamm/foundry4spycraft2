@@ -845,7 +845,8 @@ export function blastCaught(
     shape = "circle",
     direction = null,
     openingRing = 0,
-    includeUnseen = false
+    includeUnseen = false,
+    includeHidden = false
   } = {}
 ) {
   if (!mapAvailable() || !Number.isFinite(total)) return null;
@@ -855,8 +856,9 @@ export function blastCaught(
   const { distance: square } = gridFacts(),
     diag = diagonalRule();
   const tokens = (canvas.tokens.placeables ?? []).filter(token => {
-    if (includeUnseen) return true;
-    return !token.document.hidden && tokenSeen(token);
+    if (includeHidden) return true;
+    if (token.document.hidden) return false;
+    return includeUnseen ? true : tokenSeen(token);
   });
   return blastTargets(
     origin,
@@ -938,12 +940,16 @@ export async function blastOnMap(message, options = {}) {
   const zero = options.originToken ?? (options.originBox ? null : targetedToken());
   if (!zero && !options.originBox) return refuse(loc`Target the one token standing at Ground Zero, then try again.`);
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
-  const publicCaught = blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: false }) ?? [];
   const isGM = globalThis.game?.user?.isGM === true;
+  // On GC runs, keep non-hidden tokens listed (even if the GC currently controls an NPC whose vision does not reach
+  // them), while strictly excluding GM-hidden tokens from the replicated card. On player runs, enforce tokenSeen().
+  const publicCaught =
+    blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: isGM, includeHidden: false }) ?? [];
   let sealed = null;
   if (isGM) {
-    // Always seal full exposure uniformly (whether or not hidden occupants exist) so replicated flags reveal nothing.
-    const allCaught = blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: true }) ?? [];
+    // Always seal full exposure uniformly (including GM-hidden tokens) so replicated flags leak zero presence info.
+    const allCaught =
+      blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: true, includeHidden: true }) ?? [];
     sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? Date.now()}`, {
       messageId: message.id ?? "",
       total,
@@ -978,7 +984,7 @@ export async function blastOnMap(message, options = {}) {
           originTokenUuid: zero?.document?.uuid ?? zero?.uuid ?? "",
           total,
           increment,
-          gcUnseenCheckRequired: !isGM
+          gcUnseenCheckRequired: true
         }
       }
     },
@@ -990,9 +996,7 @@ export async function blastOnMap(message, options = {}) {
             `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${wallNote(row)}</li>`
         )
         .join("")}</ul>`,
-      !isGM
-        ? loc`GC review: confirm any unseen or hidden occupants, shape, straight paths and cover before applying damage (p.343).`
-        : loc`The map marks walls in the way. Confirm the shape, straight paths and all cover when applying damage; a path through cover needs its failed Damage save (p.343).`
+      loc`GC review: confirm hidden or unseen occupants, shape, straight paths and cover; a path through cover needs a failed Damage save (p.343).`
     ]
       .map(line => (line.startsWith("<ul>") ? line : `<p>${line}</p>`))
       .join("")

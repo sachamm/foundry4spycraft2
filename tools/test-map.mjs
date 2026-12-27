@@ -568,12 +568,18 @@ test("blastOnMap keeps uniform replicated flags for GC blasts and marks player b
   const msg = { id: "m1", flags: { spycraft2: { effectiveTotal: 20, weaponQualities: "BLS (5 ft.)", actorUuid: "" } } };
   try {
     const { blastOnMap } = await import("../module/apps/map.mjs");
-    // GC run WITH hidden token: flags carry blastSealed; public HTML excludes hidden token.
+    // GC run WITH hidden and unseen-but-non-hidden tokens:
+    // - flags carry blastSealed;
+    // - public HTML keeps non-hidden Ambush (so GC controlling an NPC does not silently drop caught targets);
+    // - public HTML excludes GM-hidden Hidden;
+    // - uniform GC review prompt always appears without leaking hidden presence.
     await blastOnMap(msg);
     const withHidden = posted.pop();
     assert.ok(withHidden.flags.spycraft2.blastSealed);
+    assert.match(withHidden.content, /Ambush/);
     assert.doesNotMatch(withHidden.content, /Hidden/);
-    assert.equal(withHidden.flags.spycraft2.blastReview.gcUnseenCheckRequired, false);
+    assert.match(withHidden.content, /GC review: confirm hidden or unseen occupants/);
+    assert.equal(withHidden.flags.spycraft2.blastReview.gcUnseenCheckRequired, true);
 
     // GC run WITHOUT hidden token: flags carry the exact same blastSealed shape (zero side-channel leak).
     canvas.tokens.placeables = [zero];
@@ -583,6 +589,7 @@ test("blastOnMap keeps uniform replicated flags for GC blasts and marks player b
       Object.keys(withHidden.flags.spycraft2.blastSealed),
       Object.keys(withoutHidden.flags.spycraft2.blastSealed)
     );
+    assert.match(withoutHidden.content, /GC review: confirm hidden or unseen occupants/);
 
     // Player run with unseen non-hidden enemy: player card omits unseen enemy and flags GC unseen check.
     canvas.tokens.placeables = [zero, unseen];
@@ -590,9 +597,25 @@ test("blastOnMap keeps uniform replicated flags for GC blasts and marks player b
     await blastOnMap({ ...msg, id: "m3" });
     const playerCard = posted.pop();
     assert.doesNotMatch(playerCard.content, /Ambush/);
-    assert.match(playerCard.content, /GC review: confirm any unseen or hidden occupants/);
+    assert.match(playerCard.content, /GC review: confirm hidden or unseen occupants/);
     assert.equal(playerCard.flags.spycraft2.blastReview.gcUnseenCheckRequired, true);
   } finally {
     Object.assign(globalThis, before);
   }
+});
+
+test("blastFootprintCells supports 90-degree cones and carried openingRing progression", async () => {
+  const { blastFootprintCells } = await import("../module/rules/map.mjs");
+  const origin = { x: 0, y: 0, width: 5, height: 5 };
+  const cone = blastFootprintCells(origin, 20, 5, { shape: "cone", direction: "east", openingRing: 1 });
+  assert.ok(cone.length > 0);
+  // Every cell in an east cone has x >= origin.x and carries openingRing >= 1 outside origin.
+  for (const cell of cone) {
+    assert.ok(cell.x >= 0);
+    if (cell.x > 0) assert.ok(cell.ring >= 2);
+  }
+  assert.equal(
+    cone.some(cell => cell.x < 0),
+    false
+  );
 });
