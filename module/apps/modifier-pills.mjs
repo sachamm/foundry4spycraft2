@@ -193,19 +193,23 @@ export function combineEnvironmentModifiers({
     ]);
     const sourceKind = regionGrade >= wallGrade && regionGrade > 0 ? "region" : wallGrade > 0 ? "map" : "unknown";
     if (staysUnknown) {
+      const minKnownId = maxKnownGrade > 0 ? (COVER_ID_BY_GRADE[maxKnownGrade] ?? "none") : "none";
       pills.push({
         id: "cover",
         kind: "cover",
         field: "coverOverride",
-        fieldValue: "none",
-        inactiveValue: "none",
+        fieldValue: minKnownId,
+        inactiveValue: minKnownId,
         label: loc`? Cover not measured`,
-        effect: loc`confirm before quick roll`,
+        effect:
+          maxKnownGrade > 0
+            ? loc`at least ${COVER_LABEL_BY_GRADE[maxKnownGrade]}; confirm`
+            : loc`confirm before quick roll`,
         source: "unknown",
         sourceLabel: sources.length ? sources.join(" & ") : loc`Map`,
         sources,
         value: "unknown",
-        grade: null,
+        grade: maxKnownGrade > 0 ? maxKnownGrade : null,
         active: true,
         unknown: true,
         blocksOneClick: true,
@@ -753,6 +757,8 @@ export function installModifierPillStrip(
 
   const state = new Map();
   let expanded = false;
+  let approvalGen = 0;
+  let syncingFromPill = false;
 
   const normalizePill = p => ({
     id: String(p.id),
@@ -810,21 +816,26 @@ export function installModifierPillStrip(
       return;
     }
     const effectiveActive = item.humanEdited ? item.humanActive : item.active;
-    if (control.type === "checkbox") {
-      if (control.checked !== Boolean(effectiveActive)) {
-        control.checked = Boolean(effectiveActive);
-        control.dispatchEvent?.(new Event("change", { bubbles: true }));
+    syncingFromPill = true;
+    try {
+      if (control.type === "checkbox") {
+        if (control.checked !== Boolean(effectiveActive)) {
+          control.checked = Boolean(effectiveActive);
+          control.dispatchEvent?.(new Event("change", { bubbles: true }));
+        }
+      } else if (control.tagName === "SELECT" || control.tagName === "INPUT") {
+        const targetVal = effectiveActive
+          ? String(item.fieldValue ?? item.value ?? "")
+          : String(item.inactiveValue ?? "");
+        if (control.tagName === "SELECT" && targetVal && ![...control.options].some(opt => opt.value === targetVal))
+          return;
+        if (String(control.value) !== targetVal) {
+          control.value = targetVal;
+          control.dispatchEvent?.(new Event("change", { bubbles: true }));
+        }
       }
-    } else if (control.tagName === "SELECT" || control.tagName === "INPUT") {
-      const targetVal = effectiveActive
-        ? String(item.fieldValue ?? item.value ?? "")
-        : String(item.inactiveValue ?? "");
-      if (control.tagName === "SELECT" && targetVal && ![...control.options].some(opt => opt.value === targetVal))
-        return;
-      if (String(control.value) !== targetVal) {
-        control.value = targetVal;
-        control.dispatchEvent?.(new Event("change", { bubbles: true }));
-      }
+    } finally {
+      syncingFromPill = false;
     }
   };
 
@@ -944,10 +955,12 @@ export function installModifierPillStrip(
         );
         if (result.blockedByGCApproval) {
           item.pendingApproval = true;
+          item.pendingRequestedActive = nextActive;
+          item.pendingGeneration = approvalGen;
           render();
           const reason = loc`GC approval requested to override ${item.label}.`;
           announce(reason);
-          onRequestGCApproval?.({ pill: { ...item }, reason });
+          onRequestGCApproval?.({ pill: { ...item }, reason, requestedActive: nextActive, generation: approvalGen });
           return;
         }
         item.humanEdited = true;
@@ -972,6 +985,7 @@ export function installModifierPillStrip(
     }));
 
   const resetToMeasured = () => {
+    approvalGen += 1;
     for (const [id, item] of state.entries()) {
       const measured = measuredState.get(id);
       if (measured) {
@@ -993,6 +1007,44 @@ export function installModifierPillStrip(
 
   resetBtn.addEventListener("click", () => resetToMeasured());
   form.addEventListener?.("sc2:reset-to-measured", () => resetToMeasured());
+
+  // Bidirectional sync: direct form edits update pills and enforce mandatory GC approval.
+  form.addEventListener?.("change", event => {
+    if (syncingFromPill) return;
+    const target = event?.target;
+    if (!target?.name || target.dataset?.sc2PillHidden === "true") return;
+    const item = [...state.values()].find(p => p.field === target.name);
+    if (!item) return;
+    const nextActive = target.type === "checkbox" ? Boolean(target.checked) : Boolean(target.value);
+    const currentEffective = item.humanEdited ? item.humanActive : item.active;
+    if (nextActive === currentEffective) return;
+    const res = resolveModifierPrecedence(
+      [
+        { source: item.source, active: item.active, value: item.value, label: item.label, mandatory: item.mandatory },
+        { source: "human", active: nextActive, value: nextActive ? item.value : "", label: item.label }
+      ],
+      { isGM, mandatory: item.mandatory, hasGCRuling: item.hasGCRuling }
+    );
+    if (res.blockedByGCApproval) {
+      syncField(item);
+      item.pendingApproval = true;
+      item.pendingRequestedActive = nextActive;
+      item.pendingGeneration = approvalGen;
+      render();
+      const reason = loc`GC approval requested to override ${item.label}.`;
+      announce(reason);
+      onRequestGCApproval?.({ pill: { ...item }, reason, requestedActive: nextActive, generation: approvalGen });
+      return;
+    }
+    item.humanEdited = true;
+    item.humanActive = nextActive;
+    item.pendingApproval = false;
+    render();
+    onChange?.({ pill: item, state: getState() });
+  });
+
+  // Initial sync so bound form controls match initial derived pills on mount.
+  for (const item of state.values()) syncField(item);
 
   /**
    * Update live sources while the dialog is open:
@@ -1041,14 +1093,19 @@ export function installModifierPillStrip(
     }
     for (const [id, current] of state.entries()) {
       if (!incoming.has(id) && measuredState.get(id)?.active !== false) {
-        measuredState.set(id, { ...current, active: false });
+        const removed = { ...current, active: false, unknown: false, blocksOneClick: false };
+        measuredState.set(id, removed);
         current.active = false;
+        current.unknown = false;
+        current.blocksOneClick = false;
+        current.pendingApproval = false;
         current.changed = true;
         if (!current.humanEdited) syncField(current);
         changedLabels.push(current.label);
       }
     }
     if (changedLabels.length) {
+      approvalGen += 1;
       render();
       announce(loc`Live modifiers changed: ${changedLabels.join(", ")}.`);
     }
@@ -1062,12 +1119,19 @@ export function installModifierPillStrip(
     getState,
     updateLiveSources,
     resetToMeasured,
-    blocksOneClick: () => [...state.values()].some(p => p.unknown && !p.humanConfirmed),
-    approveOverride: pillId => {
+    blocksOneClick: () => [...state.values()].some(p => p.active && p.unknown && !p.humanConfirmed),
+    approveOverride: (pillId, { requestedActive, generation } = {}) => {
       const item = state.get(pillId);
-      if (!item) return false;
+      if (!item || !item.pendingApproval) return false;
+      if (generation !== undefined && generation !== approvalGen) return false;
+      const targetActive =
+        typeof requestedActive === "boolean"
+          ? requestedActive
+          : typeof item.pendingRequestedActive === "boolean"
+            ? item.pendingRequestedActive
+            : !item.active;
       item.humanEdited = true;
-      item.humanActive = !item.active;
+      item.humanActive = targetActive;
       item.pendingApproval = false;
       syncField(item);
       render();

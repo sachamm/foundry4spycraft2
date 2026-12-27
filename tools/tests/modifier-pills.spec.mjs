@@ -125,9 +125,12 @@ test("modifier pill strip renders aria-pressed buttons, 1-row +N more cap, tab o
   await expect(page.locator('button[data-pill-id="flanking"]')).toHaveAttribute("data-changed", "true");
   await expect(page.locator(".sc2-pill-live")).toContainText("Live modifiers changed");
 
+  // Removed unknown cover measurement no longer blocks one-click (P2 #5).
+  expect(await page.evaluate(() => window.__strip.blocksOneClick())).toBe(false);
+
   // Reset to measured restores human edits and clears Changed.
   await page.locator("button.sc2-pill-reset").click();
-  await expect(page.locator('button[data-pill-id="cover"]')).toHaveAttribute("aria-pressed", "mixed");
+  await expect(page.locator('button[data-pill-id="flanking"]')).toHaveAttribute("aria-pressed", "false");
 
   // Tab order: primary fields -> pills -> special circumstances -> footer.
   const order = await page.evaluate(() => {

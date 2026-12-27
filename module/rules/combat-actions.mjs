@@ -170,9 +170,11 @@ export const braceMarked = (flag, combat) =>
 /** Revalidate a persisted Aim record against combat state, target displacement (> 5 ft.), and action receipt. */
 export function revalidateAimState(
   flag,
-  { combat = null, targetPos = null, distanceFn = null, actionsUsed = null } = {}
+  { combat = null, requireCombat = false, targetPos = null, distanceFn = null, actionsUsed = null } = {}
 ) {
   if (!flag) return { valid: false, ended: true, reason: "no-aim" };
+  if (requireCombat && (flag.combatId || flag.combatUuid) && !combat)
+    return { valid: false, ended: true, reason: "combat-deleted" };
   if (combat && !aimMarked(flag, combat, "")) return { valid: false, ended: true, reason: "combat-changed" };
   const receipt = flag.actionReceipt ?? flag.actionOrigin;
   if (
@@ -195,9 +197,18 @@ export function revalidateAimState(
 /** Revalidate a persisted Brace record against combat state, attacker movement, declared 90° cone, and action receipt. */
 export function revalidateBraceState(
   flag,
-  { combat = null, attackerPos = null, targetPos = null, distanceFn = null, actionsUsed = null } = {}
+  {
+    combat = null,
+    requireCombat = false,
+    attackerPos = null,
+    targetPos = null,
+    distanceFn = null,
+    actionsUsed = null
+  } = {}
 ) {
   if (!flag) return { valid: false, ended: true, reason: "no-brace" };
+  if (requireCombat && (flag.combatId || flag.combatUuid) && !combat)
+    return { valid: false, ended: true, reason: "combat-deleted" };
   if (combat && !braceMarked(flag, combat)) return { valid: false, ended: true, reason: "combat-changed" };
   const receipt = flag.actionReceipt ?? flag.actionOrigin;
   if (
@@ -259,16 +270,29 @@ export function reconcileStanceAfterMovementUndo({
   cleared,
   currentPos,
   combat,
+  requireCombat = false,
   actionsUsed = null,
   distanceFn = null
 }) {
   if (!cleared || !currentPos) return null;
   if (kind === "aim") {
-    const check = revalidateAimState(cleared, { combat, targetPos: currentPos, distanceFn, actionsUsed });
+    const check = revalidateAimState(cleared, {
+      combat,
+      requireCombat,
+      targetPos: currentPos,
+      distanceFn,
+      actionsUsed
+    });
     return check.valid ? cleared : null;
   }
   if (kind === "brace") {
-    const check = revalidateBraceState(cleared, { combat, attackerPos: currentPos, distanceFn, actionsUsed });
+    const check = revalidateBraceState(cleared, {
+      combat,
+      requireCombat,
+      attackerPos: currentPos,
+      distanceFn,
+      actionsUsed
+    });
     return check.valid ? cleared : null;
   }
   return null;

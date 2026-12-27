@@ -29,7 +29,8 @@ import {
 import {
   handleTokenMoveStances,
   reconcileAimBraceAfterMovementUndo,
-  reconcileAimBraceOnReload
+  reconcileAimBraceOnReload,
+  reconcileInvalidatedStancesAfterRefund
 } from "../module/apps/called-shot.mjs";
 
 const ENV_FIELDS = [
@@ -154,13 +155,14 @@ test("W2.2(b): W2.1(b) Region + map combination keeps unknown as unknown unless 
   assert.match(combinedCover[0].sourceLabel, /Barricade/);
   assert.match(pillAccessibleName(combinedCover[0]), /Half cover.*Defense.*Wall.*Barricade/);
 
-  // Unknown wall + non-max region stays unknown and blocks 1-click.
+  // Unknown wall + non-max region stays unknown, blocks 1-click, and preserves minimum known grade (P2 #2).
   const unknownCover = combineEnvironmentModifiers({
     wallCover: { status: "unknown", grade: null, id: "unknown", sourceLabel: "Wall" },
     regionCover: { status: "known", grade: 2, id: "half", sources: [{ name: "Barricade", grade: 2 }] }
   });
   assert.equal(unknownCover[0].unknown, true);
   assert.equal(unknownCover[0].blocksOneClick, true);
+  assert.equal(unknownCover[0].fieldValue, "half");
   assert.match(unknownCover[0].label, /\? Cover not measured/);
 
   // Unknown wall + Total cover region (max grade 4) resolves to Total and does NOT block 1-click.
@@ -442,6 +444,29 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
     handleTokenMoveStances(tgtToken, { x: 200, y: 100 }, { isUndo: true });
     await Promise.resolve();
     assert.ok(multiFlags.aim);
+
+    // Move away, refund originating action, then Undo movement -> Aim stays cleared (P2 #7).
+    handleTokenMoveStances(tgtToken, { x: 400, y: 100 });
+    await Promise.resolve();
+    assert.equal(multiFlags.aim, undefined);
+    reconcileInvalidatedStancesAfterRefund(multiActor.uuid, {
+      combatId: combat.id,
+      round: 2,
+      combatantUuid: "Combat.c1.Combatant.1",
+      index: 0
+    });
+    handleTokenMoveStances(tgtToken, { x: 200, y: 100 }, { isUndo: true });
+    await Promise.resolve();
+    assert.equal(multiFlags.aim, undefined);
+
+    // Deleted combat clears orphaned stance on reload (P2 #8).
+    globalThis.game.combats.delete(combat.id);
+    const deletedRes = await reconcileAimBraceOnReload(multiActor, {
+      tokens: [{ uuid: "Scene.s1.Token.atk", x: 100, y: 100, elevation: 0 }],
+      grid: { size: 100, distance: 5 }
+    });
+    assert.equal(deletedRes.braceValid, false);
+    assert.equal(multiFlags.brace, undefined);
   } finally {
     globalThis.game = priorGame;
   }

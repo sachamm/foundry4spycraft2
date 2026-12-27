@@ -87,12 +87,24 @@ registerActorPrompts({
         const buildAttackPills = () => {
           const selectedTargetUuid =
             root?.querySelector?.('[name="targetActorUuid"]')?.value || options?.targetActorUuid || "";
+          const selectedTargetToken = selectedTargetUuid
+            ? ((globalThis.canvas?.tokens?.placeables ?? []).find(t => t.actor?.uuid === selectedTargetUuid) ??
+              globalThis.fromUuidSync?.(selectedTargetUuid)?.getActiveTokens?.()?.[0] ??
+              null)
+            : null;
           let measuredNow;
           try {
-            measuredNow = measureAttack(actor, {
-              melee: !cqbRangedWeapon(item.system),
-              reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)
-            });
+            measuredNow =
+              selectedTargetUuid && !selectedTargetToken
+                ? null
+                : measureAttack(
+                    actor,
+                    {
+                      melee: !cqbRangedWeapon(item.system),
+                      reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)
+                    },
+                    selectedTargetToken
+                  );
           } catch {
             measuredNow = null;
           }
@@ -379,7 +391,7 @@ registerActorPrompts({
               kind: "damage",
               actor,
               measured: attackFacts ? { flanked: attackFacts.targetFlanked === true } : null,
-              braceActive: Boolean(attackFacts?.braced || actor.getFlag?.("spycraft2", "brace"))
+              braceActive: attackFacts ? Boolean(attackFacts.braced) : Boolean(actor.getFlag?.("spycraft2", "brace"))
             })
         });
       },

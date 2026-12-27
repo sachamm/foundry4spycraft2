@@ -43,6 +43,7 @@ import {
 import { queueInitiative } from "../../services/combat-queue.mjs";
 import { countNoun, loc, locKey } from "../../i18n.mjs";
 import { aimAfterActionRefund, braceAfterActionRefund } from "../../rules/combat-actions.mjs";
+import { reconcileInvalidatedStancesAfterRefund } from "../called-shot.mjs";
 import {
   ACTION_COST,
   HALF_ACTIONS_PER_TURN,
@@ -764,6 +765,7 @@ export async function spendTurnAction(
     const beforeBrace = actor?.getFlag?.("spycraft2", "brace");
     const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
     if (afterBrace !== beforeBrace) await actor.setFlag("spycraft2", "brace", afterBrace);
+    if (actor?.uuid) reconcileInvalidatedStancesAfterRefund(actor.uuid, refundInfo);
     return result;
   }
   const result = spendAction(state, kind, { extra: extraHalfActions(combatant), label });

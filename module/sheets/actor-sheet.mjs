@@ -182,6 +182,7 @@ import {
   createBraceState,
   attackActionCost
 } from "../rules/combat-actions.mjs";
+import { reconcileInvalidatedStancesAfterRefund } from "../apps/called-shot.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import {
   nonLethalTotals,
@@ -1118,6 +1119,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const beforeBrace = this.actor.getFlag?.("spycraft2", "brace");
           const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
           if (afterBrace !== beforeBrace) await this.actor.setFlag("spycraft2", "brace", afterBrace);
+          if (this.actor?.uuid) reconcileInvalidatedStancesAfterRefund(this.actor.uuid, refundInfo);
         }
         return this.render();
       },
@@ -1417,6 +1419,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const attackerTok = this._sceneToken()?.document ?? this.token ?? null;
           const orientation = Number(target?.dataset?.orientation ?? attackerTok?.rotation ?? 0) || 0;
           const surface = target?.dataset?.surface === "true";
+          const hasMarksmanship = this.actor.system?.activeFeatNames?.includes("Marksmanship Basics") === true;
+          if (!surface && !hasMarksmanship) {
+            return refuse(loc`Brace requires a stable bracing surface or Marksmanship Basics (p.355).`);
+          }
           await this.actor.setFlag(
             "spycraft2",
             "brace",

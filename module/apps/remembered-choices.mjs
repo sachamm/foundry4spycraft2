@@ -262,6 +262,7 @@ export function quickAttackOptions(actor, item) {
   const targeted = [...(game.user?.targets ?? [])];
   // A character is never its own target: a token targeted by mistake under an open sheet is ignored.
   if (quickAttackHasTarget(actor, targeted)) entered.targetActorUuid = targeted[0].actor.uuid;
+  let blockedByUnknown = false;
   if (mapAvailable())
     try {
       // A melee weapon flanks only from within its Reach (p.341).
@@ -282,11 +283,19 @@ export function quickAttackOptions(actor, item) {
         entered.firingOutOfMelee = measured.engaged === true;
         entered.firingIntoMelee = measured.targetEngaged === true;
         if (measured.targetActorUuid) entered.targetActorUuid = measured.targetActorUuid;
-        if (measured.coverStatus === "unknown" || measured.coverId === "unknown") entered.quickBlockedByUnknown = true;
+        if (measured.coverStatus === "unknown" || measured.coverId === "unknown") {
+          blockedByUnknown = true;
+          entered.quickBlockedByUnknown = true;
+        }
       }
     } catch {
       /* the map could not be read: the roll goes ahead without it */
     }
-  // The attack reads these as if they had been entered in its dialog.
-  return { quickEntered: entered, quickReused: Object.keys(remembered).length };
+  // An unknown cover measurement blocks one-click quick rolls and opens the dialog for confirmation (W2.2(b)).
+  // The attack reads quickEntered as if it had been entered in its dialog.
+  return {
+    ...(blockedByUnknown ? { askContext: true, quickBlockedByUnknown: true } : {}),
+    quickEntered: entered,
+    quickReused: Object.keys(remembered).length
+  };
 }
