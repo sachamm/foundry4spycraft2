@@ -898,6 +898,15 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
     if (wrapper.dataset) wrapper.dataset.sc2Wired = "true";
     const select = wrapper.querySelector("select");
     if (!select) continue;
+    // Seed signatures from initial DOM so the first no-op hook never rebuilds unchanged controls.
+    if (wrapper.dataset && wrapper.dataset.sc2OptionSig === undefined) {
+      const initialOpps = [...(select.options ?? [])].map(o => o.value).filter(Boolean);
+      const initialAllies = [...wrapper.querySelectorAll(".sc2-pick-ally")]
+        .map(b => b.dataset?.sc2AllyUuid ?? "")
+        .filter(Boolean);
+      wrapper.dataset.sc2OptionSig = JSON.stringify({ opps: initialOpps, ally: "", gm: [] });
+      wrapper.dataset.sc2AllySig = JSON.stringify(initialAllies);
+    }
     const fields = DEFAULT_FIELD_MAP[select.name] ?? {};
     const apply = () => applyOpposedOptionPrefill(wrapper, select, fields);
     select.addEventListener("change", () => {
@@ -967,9 +976,9 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
 
   // Live revalidation on target/token/vision updates (coalesced via rAF; never on hover/frame refreshToken).
   if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
-    let scheduled = false;
+    let rafId = null;
     const runRefresh = () => {
-      scheduled = false;
+      rafId = null;
       if (root.isConnected === false) {
         cleanup();
         return;
@@ -988,9 +997,8 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
     };
     const onLiveChange = () => {
       if (typeof globalThis.requestAnimationFrame === "function") {
-        if (scheduled) return;
-        scheduled = true;
-        globalThis.requestAnimationFrame(runRefresh);
+        if (rafId !== null) return;
+        rafId = globalThis.requestAnimationFrame(runRefresh);
       } else {
         runRefresh();
       }
@@ -1000,6 +1008,10 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
       globalThis.Hooks.on(name, onLiveChange)
     ]);
     const cleanup = () => {
+      if (rafId !== null) {
+        globalThis.cancelAnimationFrame?.(rafId);
+        rafId = null;
+      }
       for (const [name, id] of hookIds) globalThis.Hooks.off(name, id);
     };
     dialog?.addEventListener?.("close", cleanup, { once: true });

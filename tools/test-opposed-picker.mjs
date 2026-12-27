@@ -375,7 +375,9 @@ test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, f
     "unseen option is detached"
   );
 
-  // Guard returns to sight -> option is restored cleanly while staying unselected until explicitly chosen.
+  // Guard returns to sight -> option is restored cleanly with selectedness cleared so it stays unselected.
+  guardOpt.selected = true;
+  guardOpt.defaultSelected = true;
   guard.object.visible = true;
   globalThis.Hooks.callAll("sightRefresh");
   assert.equal(
@@ -383,6 +385,8 @@ test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, f
     true,
     "restores option when visibility returns"
   );
+  assert.equal(guardOpt.selected, false, "clears selectedness before re-appending");
+  assert.equal(guardOpt.defaultSelected, false, "clears defaultSelected before re-appending");
   assert.equal(select.value, "", "recovered option remains unselected until chosen");
 
   // Revalidate immediately before submit blocks submission if a selected target just went unseen.

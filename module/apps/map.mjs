@@ -993,11 +993,21 @@ export function measureInto(actor, reach = {}) {
     // Track removed options so if a target returns to sight while the dialog stays open, its option is restored
     // (unselected until the player explicitly chooses it again).
     const detachedOptions = new Map();
+    const clearOptionSelected = opt => {
+      opt.selected = false;
+      opt.defaultSelected = false;
+      opt.removeAttribute?.("selected");
+    };
     const syncOptionVisibility = () => {
       if (!select) return;
       for (const [uuid, opt] of [...detachedOptions.entries()]) {
         const tok = tokenForUuid(uuid);
-        if (!tok || tokenSeen(tok)) {
+        if (!tok) {
+          detachedOptions.delete(uuid);
+          continue;
+        }
+        if (tokenSeen(tok)) {
+          clearOptionSelected(opt);
           if (![...(select.options ?? [])].some(o => o.value === uuid)) select.append?.(opt);
           detachedOptions.delete(uuid);
         }
@@ -1006,6 +1016,7 @@ export function measureInto(actor, reach = {}) {
         if (!opt.value) continue;
         const tok = tokenForUuid(opt.value);
         if (tok && !tokenSeen(tok)) {
+          clearOptionSelected(opt);
           detachedOptions.set(opt.value, opt);
           opt.remove?.();
         }
@@ -1080,9 +1091,9 @@ export function measureInto(actor, reach = {}) {
     );
     // Live revalidation on target/token/vision updates (coalesced via rAF; never on hover/frame refreshToken).
     if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
-      let scheduled = false;
+      let rafId = null;
       const runRevalidate = () => {
-        scheduled = false;
+        rafId = null;
         if (element && element.isConnected === false) {
           cleanup();
           return;
@@ -1091,9 +1102,8 @@ export function measureInto(actor, reach = {}) {
       };
       const onLiveChange = () => {
         if (typeof globalThis.requestAnimationFrame === "function") {
-          if (scheduled) return;
-          scheduled = true;
-          globalThis.requestAnimationFrame(runRevalidate);
+          if (rafId !== null) return;
+          rafId = globalThis.requestAnimationFrame(runRevalidate);
         } else {
           runRevalidate();
         }
@@ -1103,6 +1113,10 @@ export function measureInto(actor, reach = {}) {
         globalThis.Hooks.on(name, onLiveChange)
       ]);
       const cleanup = () => {
+        if (rafId !== null) {
+          globalThis.cancelAnimationFrame?.(rafId);
+          rafId = null;
+        }
         for (const [name, id] of hookIds) globalThis.Hooks.off(name, id);
       };
       dialog?.addEventListener?.("close", cleanup, { once: true });
