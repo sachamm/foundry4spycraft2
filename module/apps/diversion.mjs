@@ -25,7 +25,7 @@ export function diversionContent(key, actor) {
     action: "diversion",
     role: acting ? "attacker" : "defender",
     selectName: "diversionOpponentUuid",
-    label: acting ? loc`Opponent` : loc`The diverting opponent`,
+    label: acting ? loc`Diversion opponent` : loc`The diverting opponent`,
     nameField: "diversionOpponentName",
     nameLabel: loc`Someone not on the map`,
     blankLabel: loc`Someone not on the map`,

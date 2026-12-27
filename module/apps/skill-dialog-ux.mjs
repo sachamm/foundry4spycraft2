@@ -128,8 +128,13 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
       showAllBtn.setAttribute("aria-pressed", next ? "true" : "false");
       if (next) {
         const frag = gatedTpl.content.cloneNode(true);
+        const timingSelect = root.querySelector('select[name="timingReduction"]');
         for (const el of [...frag.children]) {
           el.dataset.sc2FromGated = "true";
+          if (el.hasAttribute("data-sc2-gated-timing-option") && timingSelect) {
+            timingSelect.append(el);
+            continue;
+          }
           if (el.tagName === "DETAILS" || el.hasAttribute("data-sc2-check-section")) sections.push(el);
           advanced.append(el);
         }

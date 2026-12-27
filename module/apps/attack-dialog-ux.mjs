@@ -101,32 +101,40 @@ function buildUnifiedActionControl(root, doc) {
   }
   const fireCount = root.querySelector('[name="fireCount"]');
   const fireCountLabel = fireCount?.closest("label") ?? null;
+  let syncing = false;
   const syncFromUnified = (dispatch = false) => {
     const val = select.value;
-    if (val.startsWith("fire:")) {
-      const action = val.slice(5);
-      if (fire) {
-        fire.disabled = false;
-        if (fire.value !== action) fire.value = action;
-        if (dispatch) fire.dispatchEvent(new Event("change", { bubbles: true }));
+    const toDispatch = [];
+    syncing = true;
+    try {
+      if (val.startsWith("fire:")) {
+        const action = val.slice(5);
+        if (attack) attack.disabled = true;
+        if (fire) {
+          fire.disabled = false;
+          if (fire.value !== action) fire.value = action;
+          if (dispatch) toDispatch.push(fire);
+        }
+      } else if (val.startsWith("attack:")) {
+        const kind = val.slice(7);
+        if (fire) {
+          if (fire.value !== "") fire.value = "";
+          if (dispatch) toDispatch.push(fire);
+        }
+        if (attack) {
+          attack.disabled = false;
+          if (attack.value !== kind) attack.value = kind;
+          if (dispatch) toDispatch.push(attack);
+        }
       }
-      if (attack) attack.disabled = true;
-    } else if (val.startsWith("attack:")) {
-      const kind = val.slice(7);
-      if (fire) {
-        if (fire.value !== "") fire.value = "";
-        if (dispatch) fire.dispatchEvent(new Event("change", { bubbles: true }));
+      if (fireCount && fireCountLabel) {
+        const needsCount = val === "fire:autofire" || val === "fire:strafe";
+        fireCountLabel.hidden = !needsCount;
+        fireCount.disabled = !needsCount;
       }
-      if (attack) {
-        attack.disabled = false;
-        if (attack.value !== kind) attack.value = kind;
-        if (dispatch) attack.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    }
-    if (fireCount && fireCountLabel) {
-      const needsCount = val === "fire:autofire" || val === "fire:strafe";
-      fireCountLabel.hidden = !needsCount;
-      fireCount.disabled = !needsCount;
+      for (const el of toDispatch) el.dispatchEvent(new Event("change", { bubbles: true }));
+    } finally {
+      syncing = false;
     }
   };
   select.value = fire?.value ? `fire:${fire.value}` : `attack:${attack?.value || "standard"}`;
@@ -134,6 +142,7 @@ function buildUnifiedActionControl(root, doc) {
   select.addEventListener("change", () => syncFromUnified(true));
   // Keep unified select in sync if another helper (like remembered choices) changes the backing selects.
   const syncToUnified = () => {
+    if (syncing) return;
     const next = fire?.value ? `fire:${fire.value}` : `attack:${attack?.value || "standard"}`;
     if (select.value !== next) {
       select.value = next;

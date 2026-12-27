@@ -32,6 +32,25 @@ function renderOpposedOrText(opts) {
   return opts.nameField ? { text: opts.nameField, label: opts.fallbackLabel ?? opts.label, maxlength: 200 } : raw("");
 }
 
+const allTimingOptions = () => [
+  ["auto", loc`Choose fastest available (review minima for variable times)`],
+  ["none", loc`No reduction`],
+  ["take10", loc`Normal-time take 10 (class ability / forte)`],
+  ["falseStart", loc`False Start (take 20)`],
+  ["professional", loc`Mark of a Professional (unopposed)`],
+  ["class", loc`Applicable class time reduction`],
+  ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
+  ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
+  ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
+  ["contactMission", loc`Lower-Threat mission Contact time`],
+  ["contactFeat", loc`Initial contact feat (chosen contact)`],
+  ["charmer", loc`Charmer (confirmed Influence NPC)`],
+  ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
+  ["solution", loc`10-Second Solution (declare below)`],
+  ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
+  ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
+];
+
 /** The sections still built from field lists, each shown only for the checks it belongs to. */
 const fieldSections = {
   grappleFields: ({ actor, key, options = {} }) =>
@@ -330,24 +349,7 @@ const fieldSections = {
   timingFields: ({ showAll = false, own = null }) => {
     const allowed = showAll ? null : own?.timingReductionOptions;
     if (!showAll && (!allowed || !allowed.size)) return "";
-    const allOptions = [
-      ["auto", loc`Choose fastest available (review minima for variable times)`],
-      ["none", loc`No reduction`],
-      ["take10", loc`Normal-time take 10 (class ability / forte)`],
-      ["falseStart", loc`False Start (take 20)`],
-      ["professional", loc`Mark of a Professional (unopposed)`],
-      ["class", loc`Applicable class time reduction`],
-      ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
-      ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
-      ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
-      ["contactMission", loc`Lower-Threat mission Contact time`],
-      ["contactFeat", loc`Initial contact feat (chosen contact)`],
-      ["charmer", loc`Charmer (confirmed Influence NPC)`],
-      ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
-      ["solution", loc`10-Second Solution (declare below)`],
-      ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
-      ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
-    ];
+    const allOptions = allTimingOptions();
     const options = allowed
       ? allOptions.filter(([id]) => id === "auto" || id === "none" || allowed.has(id))
       : allOptions;
@@ -725,10 +727,71 @@ function gatedOptionsMarkup(ctx, own) {
         ["missing", loc`Missing required gear`]
       ]
     },
+    !own.gear && { check: "kitAtLocation", label: loc`Kit available at location` },
+    !own.gear && {
+      select: "gearItem",
+      label: loc`Carried gear item`,
+      blank: loc`None`,
+      options: ctx.gear.map(g => [g.id, g.name])
+    },
+    !own.medical && { check: "combatInSight", label: loc`Combat in sight` },
+    !own.medical && { check: "complexTaskNearby", label: loc`Complex task nearby` },
+    !own.medical && { check: "dramaticConflictNearby", label: loc`Dramatic conflict nearby` },
     !own.bound && { check: "bound", label: loc`Bound` },
     !own.handsOn && { check: "oneHanded", label: loc`One-handed` },
     !own.language && { check: "noSharedLanguage", label: loc`No shared language` },
+    !own.language && { check: "conveyingMessage", label: loc`Conveying a message` },
+    !own.language && { check: "targetDeafened", label: loc`Target is deafened` },
+    !own.ambush && {
+      select: "ambushPreparation",
+      label: loc`Ambush preparation`,
+      options: [
+        ["slow", loc`Slow`],
+        ["quick", loc`Quick`]
+      ]
+    },
+    !own.ambush && {
+      select: "ambushRole",
+      label: loc`Ambush role`,
+      blank: loc`Unspecified`,
+      options: [
+        ["leader", loc`Leader`],
+        ["helper", loc`Helper`]
+      ]
+    },
+    !own.takePermission && { check: "gcTakingPermissionConfirmed", label: loc`GC allows taking 10/20` },
+    !own.crossCheck && { check: "crossCheckActive", label: loc`Cross-Check active` },
+    !own.usingComputer && { check: "usingComputer", label: loc`Using a computer` },
+    !own.installingTrap && { check: "installingTrap", label: loc`Installing a trap` },
     !own.surprise && { check: "surprise", label: loc`Determining surprise` },
+    !own.hearing && { check: "deafened", label: loc`Deafened` },
+    !own.hearing && { check: "requiresHearing", label: loc`Requires hearing` },
+    !own.vision && { check: "blinded", label: loc`Blinded` },
+    !own.visionDetail && { check: "requiresEyesight", label: loc`Requires eyesight` },
+    !own.visionDetail && { check: "targetCharacter", label: loc`Targeting a character` },
+    !own.visionDetail && { number: "distanceFeet", label: loc`Distance (ft.)`, min: 0, step: "any" },
+    !own.scent && { check: "scentUsable", label: loc`Scent usable` },
+    !own.vision && {
+      select: "obscurant",
+      label: loc`Fog/smoke`,
+      blank: loc`Unspecified`,
+      options: [
+        ["fog", loc`Fog`],
+        ["smoke", loc`Smoke`]
+      ]
+    },
+    !own.vision && {
+      select: "obscurantDensity",
+      label: loc`Fog/smoke density`,
+      blank: loc`Unspecified`,
+      options: ctx.fogSmoke.map(f => [f.id, f.label])
+    },
+    !own.vision && {
+      select: "ambientLight",
+      label: loc`Ambient light`,
+      blank: loc`Unspecified`,
+      options: ctx.ambientLight.map(a => [a.id, a.label])
+    },
     !own.timingReduction && raw(fieldSections.timingFields({ ...ctx, showAll: true }))
   ].filter(Boolean);
   if (missingOther.length) {
@@ -740,6 +803,15 @@ function gatedOptionsMarkup(ctx, own) {
         }
       ])
     );
+  }
+  if (own.timingReduction) {
+    const missingTiming = allTimingOptions().filter(
+      ([id]) => id !== "auto" && id !== "none" && !own.timingReductionOptions.has(id)
+    );
+    const escAttr = s => String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+    for (const [id, label] of missingTiming) {
+      parts.push(`<option data-sc2-gated-timing-option value="${escAttr(id)}">${escAttr(label)}</option>`);
+    }
   }
   return parts.join("");
 }

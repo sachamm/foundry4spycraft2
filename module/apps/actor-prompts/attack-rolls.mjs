@@ -396,6 +396,7 @@ registerActorPrompts({
             tCond.helpless === true;
           const targetVulnerable =
             (sameTarget && attackFacts?.targetVulnerable === true) ||
+            tStatuses.has?.("vulnerable") ||
             tStatuses.has?.("flatFooted") ||
             tStatuses.has?.("flat-footed") ||
             tCond.flatFooted === true ||

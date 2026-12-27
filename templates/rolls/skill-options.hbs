@@ -79,7 +79,7 @@
     <label>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkDC"}} <input name="weaponWorkDC" data-sc2-required-when="weaponWork=on" type="number" min="0" step="1" /></label>
     <p>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkNote"}}</p>
     {{sc2slot 500 510}}
-  </details>{{else}}{{sc2slot 460 510}}{{/if}}
+  </details>{{else}}{{sc2slot 500 510}}{{/if}}
   {{#if show.gear}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.GearSection"}}</summary>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.GearStatus"}} <select name="gearStatus">
       <option value="unknown"{{#unless (sc2eq gearStatusDefault "available")}}{{#unless (sc2eq gearStatusDefault "missing")}} selected{{/unless}}{{/unless}}>{{localize "SPYCRAFT.RollDialog.Skill.GearUnknown"}}</option>
@@ -92,7 +92,7 @@
       {{sc2slot 510 520}}{{#each gear}}<option value="{{id}}"{{#if (sc2eq id ../gearItemDefault)}} selected{{/if}}>{{name}}</option>{{/each}}{{sc2slot 520 530}}
     </select></label>
     {{sc2slot 530 540}}
-  </details>{{else}}{{sc2slot 510 540}}{{/if}}
+  </details>{{else}}{{sc2slot 530 540}}{{/if}}
   {{sc2slot 540 550}}
   {{{contactFields}}}
   {{sc2slot 550 560}}
@@ -170,7 +170,7 @@
     <label>{{localize "SPYCRAFT.RollDialog.Skill.AmbientLight"}} <select name="ambientLight">
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.AmbientUnspecified"}}</option>
       {{sc2slot 740 750}}{{#each ambientLight}}<option value="{{id}}">{{label}}</option>{{/each}}{{sc2slot 750 760}}
-    </select></label>{{else}}{{sc2slot 730 760}}{{/if}}
+    </select></label>{{/if}}
     {{sc2slot 760 770}}
   </details>
   {{#if show.terrain}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.TerrainSection"}}</summary>
@@ -191,7 +191,7 @@
     <label>{{localize "SPYCRAFT.RollDialog.Skill.CityPopulation"}} <input type="number" name="cityPopulation" min="0" step="1" value="0" /></label>
     <label><input type="checkbox" name="nightAmbush" /> {{localize "SPYCRAFT.RollDialog.Skill.NightAmbush"}}</label>
     {{sc2slot 810 820}}
-  </details>{{else}}{{sc2slot 770 820}}{{/if}}
+  </details>{{else}}{{sc2slot 810 820}}{{/if}}
   {{#if show.tracking}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.TrackingSection"}}</summary>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.TrackingSurface"}} <select name="trackingSurface">
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.TrackingSurfaceBlank"}}</option>
@@ -207,7 +207,7 @@
     </select></label>
     <label><input type="checkbox" name="followingPhysicalTrail" /> {{localize "SPYCRAFT.RollDialog.Skill.PhysicalTrail"}}</label>
     {{sc2slot 840 850}}
-  </details>{{else}}{{sc2slot 820 850}}{{/if}}
+  </details>{{else}}{{sc2slot 840 850}}{{/if}}
   {{#if show.nest}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.NestSection"}}</summary>
     <label><input type="checkbox" name="nest" /> {{localize "SPYCRAFT.RollDialog.Skill.Nest"}}</label>
     <label><input type="checkbox" name="nestHalfCoverConfirmed" data-sc2-required="nest=on" /> {{localize "SPYCRAFT.RollDialog.Skill.NestCover"}}</label>
@@ -234,12 +234,12 @@
     <label>{{localize "SPYCRAFT.RollDialog.Skill.KeyAttribute"}} <select name="breakthroughAbility">
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.KeyDefault"}}</option>
       {{sc2slot 880 890}}{{#each keyAbilities}}<option value="{{key}}">{{label}}</option>{{/each}}{{sc2slot 890 900}}
-    </select></label>{{else}}{{sc2slot 880 900}}{{/if}}
+    </select></label>{{/if}}
     {{#if show.limitedOwn.brightIdea}}<label>{{localize "SPYCRAFT.RollDialog.Skill.BrightIdeaSource"}} <select name="brightIdeaSource">
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.AutomaticSource"}}</option>
       {{sc2slot 900 910}}{{#each brightIdeaSources}}<option value="{{id}}">{{localize "SPYCRAFT.RollDialog.Skill.SourceRemaining" name=name remaining=remaining}}</option>{{/each}}{{sc2slot 910 920}}
     </select></label>
-    <label><input type="checkbox" name="brightIdea" /> {{localize "SPYCRAFT.RollDialog.Skill.BrightIdea"}}</label>{{else}}{{sc2slot 900 920}}{{/if}}
+    <label><input type="checkbox" name="brightIdea" /> {{localize "SPYCRAFT.RollDialog.Skill.BrightIdea"}}</label>{{/if}}
     {{sc2slot 920 930}}
     {{{fundingControl}}}
     {{sc2slot 930 940}}
@@ -249,7 +249,7 @@
     {{#if show.limitedOwn.hailMaryUncap}}<label><input type="checkbox" name="hailMaryUncap" /> {{localize "SPYCRAFT.RollDialog.Skill.HailMaryUncap"}}</label>{{/if}}
     {{#if show.limitedOwn.hailMaryActive}}<label><input type="checkbox" name="hailMaryActive" /> {{localize "SPYCRAFT.RollDialog.Skill.HailMaryActive"}}</label>{{/if}}
     {{sc2slot 950 960}}
-  </details>{{else}}{{sc2slot 880 960}}{{/if}}
+  </details>{{else}}{{sc2slot 920 960}}{{/if}}
   {{sc2slot 960 970}}
   {{#if paralyzed}}<label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> {{localize "SPYCRAFT.RollDialog.Skill.PurelyMental"}}</label>{{/if}}
   {{sc2slot 970 980}}
