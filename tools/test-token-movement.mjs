@@ -740,6 +740,53 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
     assert.equal(tokenMovementState(token).withdrawPendingClear, false);
     assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 10);
 
+    // (g2) 5-ft. keyboard Withdraw + 15-ft. drag continuation evaluates clearance at the exact 10-ft. checkpoint:
+    // accepts when 10-ft. square clears starting foes even if ending adjacent to a third foe, and refuses when
+    // 10-ft. square is still adjacent to a starting foe even if the 20-ft. endpoint is clear.
+    own.flags.spycraft2 = {};
+    const foeFar = {
+      id: "ffar",
+      visible: true,
+      document: { id: "ffar", x: 200, y: 600, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    globalThis.canvas.tokens.placeables = [token, foeLeft, foeRight, foeFar];
+    token.document.x = 100;
+    token.document.y = 100;
+    assert.notEqual(preTokenMovement(token, kbWithdraw1), false);
+    await recordTokenMovement(token, kbWithdraw1);
+    token.document.y = 200;
+    // Continues (100,200) -> (100,300) [10 ft., clear of foeLeft/foeRight] -> (100,500) [20 ft., adjacent to foeFar]: legal!
+    const kbPlusDragAccept = {
+      id: "kb-drag-ok",
+      method: "dragging",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 15,
+        distance: 15,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: 100, y: 500, cost: 15, distance: 15, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, kbPlusDragAccept), false);
+    // Continues (100,200) -> (0,200) [10 ft., still adjacent to foeLeft at (0,100)] -> (-200,200) [20 ft., clear]: refused!
+    const kbPlusDragRefuse = {
+      id: "kb-drag-bad",
+      method: "dragging",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 15,
+        distance: 15,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: -200, y: 200, cost: 15, distance: 15, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, kbPlusDragRefuse), false);
+
     // (h) Foundry SECRET (-2) disposition tokens never threaten adjacency or block movement.
     const secretToken = {
       id: "sec1",

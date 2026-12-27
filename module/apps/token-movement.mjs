@@ -147,14 +147,25 @@ function wallBlocksBetween(boxA, boxB, grid) {
 export function inspectRouteAdjacency(
   token,
   movement,
-  { bullRushTargetId = null, grappleTargetId = null, grapplerIds = null } = {}
+  {
+    bullRushTargetId = null,
+    grappleTargetId = null,
+    grapplerIds = null,
+    withdrawRemainingFeet = null,
+    withdrawStartThreatIds = null
+  } = {}
 ) {
   const empty = {
     adjacentThreateningOpponent: false,
     startingThreatCount: 0,
+    startingThreatIds: [],
     passesThreateningAdjacency: false,
     withdrawClearsFirstSquare: true,
     withdrawBetweenOpponents: false,
+    withdrawCoveredFeet: 0,
+    withdrawClearFeet: 5,
+    withdrawCheckpointClear: true,
+    endThreatCount: 0,
     occupiedError: ""
   };
   const placeables = globalThis.canvas?.ready ? (globalThis.canvas?.tokens?.placeables ?? []) : [];
@@ -277,6 +288,23 @@ export function inspectRouteAdjacency(
     }
     withdrawClearsFirstSquare = threateningAt(waypointBox(token, checkPoint, grid)).length === 0;
   }
+  let withdrawCheckpointClear = true;
+  if (Number.isFinite(withdrawRemainingFeet) && withdrawRemainingFeet > 0 && routePoints.length) {
+    let acc = 0;
+    let cp = routePoints[0];
+    for (const pt of routePoints) {
+      acc += Math.max(0, pt.distance ?? grid.distance);
+      cp = pt;
+      if (acc >= withdrawRemainingFeet - EPSILON) break;
+    }
+    const threatsAtCp = threateningAt(waypointBox(token, cp, grid));
+    if (Array.isArray(withdrawStartThreatIds) && withdrawStartThreatIds.length) {
+      const startSet = new Set(withdrawStartThreatIds);
+      withdrawCheckpointClear = !threatsAtCp.some(t => startSet.has(t.document?.id ?? t.id));
+    } else {
+      withdrawCheckpointClear = threatsAtCp.length === 0;
+    }
+  }
   const endThreats = routePoints.length ? threateningAt(waypointBox(token, routePoints.at(-1), grid)) : startingThreats;
 
   let passesThreateningAdjacency = false;
@@ -332,11 +360,13 @@ export function inspectRouteAdjacency(
   return {
     adjacentThreateningOpponent,
     startingThreatCount: startingThreats.length,
+    startingThreatIds: [...startingThreatIds],
     passesThreateningAdjacency,
     withdrawClearsFirstSquare,
     withdrawBetweenOpponents,
     withdrawCoveredFeet,
     withdrawClearFeet,
+    withdrawCheckpointClear,
     endThreatCount: endThreats.length,
     occupiedError
   };
@@ -448,7 +478,13 @@ export function preTokenMovement(token, movement) {
 
     const mapCheck = inspectRouteAdjacency(token, movement, {
       bullRushTargetId: movement?.spycraftBullRushTargetId ?? null,
-      grappleTargetId: movement?.spycraftGrappleTargetId ?? null
+      grappleTargetId: movement?.spycraftGrappleTargetId ?? null,
+      withdrawRemainingFeet:
+        state.mode === "withdraw" && state.withdrawPendingClear
+          ? Math.max(0, 10 - (state.withdrawPhysicalFeet ?? 0))
+          : null,
+      withdrawStartThreatIds:
+        state.mode === "withdraw" && state.withdrawPendingClear ? (state.withdrawStartThreatIds ?? null) : null
     });
     if (mapCheck.occupiedError) throw new Refusal(mapCheck.occupiedError);
 
@@ -591,7 +627,7 @@ export function preTokenMovement(token, movement) {
       if (cumulativeWithdrawPhysical >= 10 - EPSILON) {
         combinedAdjacentThreat = true;
         combinedWithdrawBetween = true;
-        combinedWithdrawClears = mapCheck.endThreatCount === 0;
+        combinedWithdrawClears = mapCheck.withdrawCheckpointClear === true;
       } else {
         combinedWithdrawBetween = false;
         combinedWithdrawClears = true;
@@ -771,10 +807,12 @@ export async function recordTokenMovement(token, movement) {
       const nextModeHeading = planAction === "run" ? (runGeometry?.lastHeading ?? state.modeHeading ?? null) : null;
       let nextWithdrawPendingClear = false;
       let nextWithdrawPhysicalFeet = 0;
+      let nextWithdrawStartThreatIds = [];
       if (planAction === "withdraw") {
         if (continuingFullMode) {
           nextWithdrawPhysicalFeet = (state.withdrawPhysicalFeet ?? 0) + physicalFeet;
           nextWithdrawPendingClear = Boolean(state.withdrawPendingClear) && nextWithdrawPhysicalFeet < 10 - EPSILON;
+          nextWithdrawStartThreatIds = nextWithdrawPendingClear ? (state.withdrawStartThreatIds ?? []) : [];
         } else {
           const startCheck = inspectRouteAdjacency(token, movement);
           nextWithdrawPhysicalFeet = (state.bonusStepUsed ? 5 : 0) + physicalFeet;
@@ -782,6 +820,7 @@ export async function recordTokenMovement(token, movement) {
             startCheck.withdrawBetweenOpponents &&
             !startCheck.withdrawClearsFirstSquare &&
             nextWithdrawPhysicalFeet < 10 - EPSILON;
+          nextWithdrawStartThreatIds = nextWithdrawPendingClear ? (startCheck.startingThreatIds ?? []) : [];
         }
       }
       // One document write keeps the distance receipt, active full-action mode, diagonal reset, and action marks together.
@@ -801,6 +840,7 @@ export async function recordTokenMovement(token, movement) {
           modeTurns: nextModeTurns,
           withdrawPendingClear: nextWithdrawPendingClear,
           withdrawPhysicalFeet: nextWithdrawPhysicalFeet,
+          withdrawStartThreatIds: nextWithdrawStartThreatIds,
           actionDiagonals: 0,
           ...(ready ? { ready: true } : {}),
           ...(planAction === "totalDefense" || state.totalDefenseBonus
