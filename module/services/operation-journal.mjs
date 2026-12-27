@@ -23,6 +23,17 @@ import { loc } from "../i18n.mjs";
 
 export const OPERATION_JOURNAL_SETTING = "operationJournal";
 const MAX_JOURNAL_ENTRIES = 300;
+const LEASE_TTL_MS = 15_000;
+const ACTIVE_LEASE_STATES = new Set(["claimed", "applying", "undoing"]);
+
+class JournalConflictError extends Error {
+  constructor(operationId, entry = null) {
+    super(`Journal conflict for ${operationId}`);
+    this.name = "JournalConflictError";
+    this.operationId = operationId;
+    this.entry = entry;
+  }
+}
 
 export const OPERATION_STATES = Object.freeze({
   PENDING: "pending",
@@ -169,7 +180,8 @@ function coordinatorFor(store) {
       inFlightOps: new Set(),
       undoingOps: new Set(),
       heldActors: new Map(),
-      heldMessages: new Map()
+      heldMessages: new Map(),
+      nestedQueues: new Map()
     };
     storeCoordinators.set(key, coord);
   }
@@ -192,6 +204,32 @@ function ensureSettingRegistered(world) {
   }
 }
 
+function mergeAndValidateWrite(current, next, touched = null) {
+  if (!touched || typeof touched !== "object") return trimJournalData(next);
+  const baseEntries = clone(current?.entries ?? {});
+  const baseEvents = clone(current?.eventIndex ?? {});
+  for (const [opId, expectedRev] of Object.entries(touched)) {
+    const actualRev = baseEntries[opId]?.revision ?? 0;
+    if (actualRev !== expectedRev) {
+      throw new JournalConflictError(opId, baseEntries[opId] ?? null);
+    }
+    const nextEntry = next?.entries?.[opId];
+    if (nextEntry) {
+      baseEntries[opId] = clone(nextEntry);
+      if (nextEntry.eventId) baseEvents[nextEntry.eventId] = opId;
+    } else {
+      delete baseEntries[opId];
+    }
+  }
+  return trimJournalData({
+    version: 1,
+    seq: Math.max(Number(current?.seq) || 0, Number(next?.seq) || 0),
+    touchSeq: Math.max(Number(current?.touchSeq) || 0, Number(next?.touchSeq) || 0),
+    entries: baseEntries,
+    eventIndex: baseEvents
+  });
+}
+
 /**
  * Default Foundry world-setting storage adapter (falls back to memory when headless).
  *
@@ -212,18 +250,15 @@ export function createWorldJournalStore(world = () => globalThis.game) {
     );
   };
 
+  // Fail closed when an authoritative settings read throws; never mask it with an empty memory snapshot.
   const readWorld = w => {
-    try {
-      const raw = w.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
-      if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") {
-        const copy = clone(raw);
-        copy.eventIndex = copy.eventIndex && typeof copy.eventIndex === "object" ? copy.eventIndex : {};
-        return copy;
-      }
-    } catch {
-      /* fall back to memory */
+    const raw = w.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
+    if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") {
+      const copy = clone(raw);
+      copy.eventIndex = copy.eventIndex && typeof copy.eventIndex === "object" ? copy.eventIndex : {};
+      return copy;
     }
-    return null;
+    return { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
   };
 
   const adapter = {
@@ -235,9 +270,7 @@ export function createWorldJournalStore(world = () => globalThis.game) {
     async read() {
       const w = resolveWorld();
       if (!hasSettings(w)) return clone(memory);
-      const worldData =
-        readWorld(w) ?? (w?.user?.isGM ? null : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} });
-      if (!worldData) return clone(memory);
+      const worldData = readWorld(w);
       lastWorldEntries = clone(worldData.entries);
       if (w?.user?.isGM) return worldData;
       // Merge ONLY locally modified entries; prefer worldData whenever the GM has a newer revision/update.
@@ -268,20 +301,23 @@ export function createWorldJournalStore(world = () => globalThis.game) {
         eventIndex: mergedEvents
       };
     },
-    async write(next) {
+    async write(next, { touched = null } = {}) {
       const w = resolveWorld();
-      const trimmed = trimJournalData(next);
       if (hasSettings(w) && w?.user?.isGM) {
-        await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, trimmed);
-        memory = clone(trimmed);
-        return clone(trimmed);
+        const fresh = readWorld(w);
+        const merged = mergeAndValidateWrite(fresh, next, touched);
+        await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, merged);
+        memory = clone(merged);
+        return clone(merged);
       }
       if (!hasSettings(w)) {
-        memory = clone(trimmed);
-        return clone(trimmed);
+        const merged = mergeAndValidateWrite(memory, next, touched);
+        memory = clone(merged);
+        return clone(merged);
       }
       // Non-GM write: record ONLY entries that differ from the last replicated world snapshot,
       // and prune evicted entries so the local overlay stays bounded.
+      const trimmed = trimJournalData(next);
       memory.seq = Math.max(Number(memory.seq) || 0, Number(trimmed.seq) || 0);
       memory.touchSeq = Math.max(Number(memory.touchSeq) || 0, Number(trimmed.touchSeq) || 0);
       const keptEntries = trimmed.entries ?? {};
@@ -318,8 +354,8 @@ export function createMemoryJournalStore(initial = null) {
     async read() {
       return clone(data);
     },
-    async write(next) {
-      data = clone(trimJournalData(next));
+    async write(next, { touched = null } = {}) {
+      data = clone(mergeAndValidateWrite(data, next, touched));
       return clone(data);
     },
     snapshot() {
@@ -452,10 +488,28 @@ export class OperationJournal {
     this._store = store ?? createWorldJournalStore(this._world);
     this._clock = clock;
     this._requireLeadGC = requireLeadGC;
+    this._instanceId = makeId("client");
   }
 
   get _coord() {
     return coordinatorFor(this._store);
+  }
+
+  /** Serialize sibling operations that share inherited ancestor resources without waiting on the parent lock. */
+  _queueNested(resources, work) {
+    const unique = [...new Set(resources.filter(Boolean))];
+    if (!unique.length) return work();
+    const queues = this._coord.nestedQueues;
+    const previous = unique.map(res => (queues.get(res) ?? Promise.resolve()).catch(() => {}));
+    const pending = Promise.all(previous).then(() => work());
+    const settled = pending.catch(() => {});
+    for (const res of unique) queues.set(res, settled);
+    settled.finally(() => {
+      for (const res of unique) {
+        if (queues.get(res) === settled) queues.delete(res);
+      }
+    });
+    return pending;
   }
 
   /** Serialize critical sections across all handles sharing the same backing store. */
@@ -544,6 +598,7 @@ export class OperationJournal {
       const now = this._clock();
       const commitOrder = recordCommitOrder ? (data.seq = (Number(data.seq) || 0) + 1) : current.commitOrder;
       const journalOrder = nextJournalOrder(data);
+      const leaseExpiresAt = ACTIVE_LEASE_STATES.has(nextState) ? now + LEASE_TTL_MS : 0;
       const updated = {
         ...current,
         ...clone(patch),
@@ -553,11 +608,24 @@ export class OperationJournal {
         ...(reason !== undefined ? { reason } : {}),
         commitOrder,
         journalOrder,
+        claimOwner: ACTIVE_LEASE_STATES.has(nextState) ? this._instanceId : (current.claimOwner ?? null),
+        leaseExpiresAt,
         updatedAt: now
       };
       data.entries[id] = updated;
       if (updated.eventId) data.eventIndex[updated.eventId] = id;
-      await this._store.write(data);
+      try {
+        await this._store.write(data, { touched: { [id]: current.revision } });
+      } catch (error) {
+        if (error instanceof JournalConflictError) {
+          return {
+            status: "conflict",
+            reason: loc`Another user is already running this operation.`,
+            entry: error.entry ?? current
+          };
+        }
+        throw error;
+      }
       if (expectedClaimToken !== undefined) {
         const verified = (await this._store.read()).entries[id];
         if (!verified || verified.claimToken !== expectedClaimToken || verified.revision !== updated.revision) {
@@ -719,12 +787,21 @@ export class OperationJournal {
       const now = this._clock();
       const journalOrder = nextJournalOrder(data);
       const claimToken = makeId("claim");
+      const mergedParentId = parentId ?? existing?.parentId ?? null;
+      const mergedDependencies = [
+        ...new Set([...(existing?.dependencies ?? []), ...(dependencies ?? [])].filter(Boolean).map(String))
+      ];
+      const expectedExistingRev = existing ? existing.revision : 0;
       const claimed = existing
         ? {
             ...existing,
             revision: existing.revision + 1,
             eventId: evtId,
             claimToken,
+            claimOwner: this._instanceId,
+            leaseExpiresAt: now + LEASE_TTL_MS,
+            parentId: mergedParentId,
+            dependencies: mergedDependencies,
             writer: actingWriter,
             state: OPERATION_STATES.CLAIMED,
             workStarted: false,
@@ -736,11 +813,13 @@ export class OperationJournal {
             revision: 1,
             eventId: evtId,
             claimToken,
-            parentId: parentId ?? null,
+            claimOwner: this._instanceId,
+            leaseExpiresAt: now + LEASE_TTL_MS,
+            parentId: mergedParentId,
             kind: String(kind),
             writer: actingWriter,
             state: OPERATION_STATES.CLAIMED,
-            dependencies: [...new Set((dependencies ?? []).filter(Boolean).map(String))],
+            dependencies: mergedDependencies,
             rollEvidence: clone(rollEvidence),
             before: null,
             after: null,
@@ -756,7 +835,18 @@ export class OperationJournal {
           };
       data.entries[opId] = claimed;
       data.eventIndex[evtId] = opId;
-      await this._store.write(data);
+      try {
+        await this._store.write(data, { touched: { [opId]: expectedExistingRev } });
+      } catch (error) {
+        if (error instanceof JournalConflictError) {
+          return {
+            status: "conflict",
+            reason: loc`Another user is already running this operation.`,
+            entry: error.entry ?? claimed
+          };
+        }
+        throw error;
+      }
       // Verify the persisted claim token after write so concurrent clients/tabs of the same
       // lead GC sharing one world setting cannot both claim and execute the same operation.
       const verified = (await this._store.read()).entries[opId];
@@ -801,9 +891,10 @@ export class OperationJournal {
         if (!cur) return;
         cur.receipts = clone(receipts);
         cur.journalOrder = nextJournalOrder(data);
+        cur.leaseExpiresAt = this._clock() + LEASE_TTL_MS;
         cur.updatedAt = this._clock();
         data.entries[opId] = cur;
-        await this._store.write(data);
+        await this._store.write(data, { touched: { [opId]: cur.revision } });
       });
       return item;
     };
@@ -878,8 +969,14 @@ export class OperationJournal {
         for (const a of this._coord.heldActors.get(aid) ?? []) inheritedActors.add(a);
         for (const m of this._coord.heldMessages.get(aid) ?? []) inheritedMessages.add(m);
       }
-      const actorsToLock = (Array.isArray(actors) ? actors : []).filter(a => a && !inheritedActors.has(a));
-      const messagesToLock = (Array.isArray(messages) ? messages : []).filter(m => m && !inheritedMessages.has(m));
+      const actorsList = Array.isArray(actors) ? actors.filter(Boolean) : [];
+      const messagesList = Array.isArray(messages) ? messages.filter(Boolean) : [];
+      const actorsToLock = actorsList.filter(a => !inheritedActors.has(a));
+      const messagesToLock = messagesList.filter(m => !inheritedMessages.has(m));
+      const inheritedResources = [
+        ...actorsList.filter(a => inheritedActors.has(a)),
+        ...messagesList.filter(m => inheritedMessages.has(m))
+      ];
       const runWithTracking = async () => {
         if (actorsToLock.length) this._coord.heldActors.set(opId, new Set(actorsToLock));
         if (messagesToLock.length) this._coord.heldMessages.set(opId, new Set(messagesToLock));
@@ -890,10 +987,15 @@ export class OperationJournal {
           this._coord.heldMessages.delete(opId);
         }
       };
+      const runWithInheritedSerialization = () =>
+        inheritedResources.length > 0 ? this._queueNested(inheritedResources, runWithTracking) : runWithTracking();
       if (actorsToLock.length > 0 || messagesToLock.length > 0) {
-        return await queueResources(actorsToLock, runWithTracking, { messages: messagesToLock, throwBusy: true });
+        return await queueResources(actorsToLock, runWithInheritedSerialization, {
+          messages: messagesToLock,
+          throwBusy: true
+        });
       }
-      return await runWithTracking();
+      return await runWithInheritedSerialization();
     } catch (error) {
       // Release the persisted CLAIMED entry if queueResources or captureBefore threw before entering APPLYING.
       if (!enteredApplying) {
@@ -945,7 +1047,8 @@ export class OperationJournal {
     for (const opId of candidateIds) {
       const reserved = await this._serialize(async () => {
         if (this._coord.inFlightOps.has(opId)) return null;
-        const fresh = (await this._store.read()).entries[opId];
+        const latestData = await this._store.read();
+        const fresh = latestData.entries[opId];
         if (
           !fresh ||
           (![
@@ -958,17 +1061,50 @@ export class OperationJournal {
         ) {
           return null;
         }
+        const now = this._clock();
+        // Do not steal an active operation whose lease is currently held by another live client.
+        if (
+          ACTIVE_LEASE_STATES.has(fresh.state) &&
+          fresh.claimOwner &&
+          fresh.claimOwner !== this._instanceId &&
+          (fresh.leaseExpiresAt ?? 0) > now
+        ) {
+          return null;
+        }
+        // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
+        const recoveryToken = makeId("rec");
+        const claimedForRecovery = {
+          ...fresh,
+          revision: fresh.revision + 1,
+          claimToken: recoveryToken,
+          claimOwner: this._instanceId,
+          leaseExpiresAt: now + LEASE_TTL_MS,
+          journalOrder: nextJournalOrder(latestData),
+          updatedAt: now
+        };
+        latestData.entries[opId] = claimedForRecovery;
+        try {
+          await this._store.write(latestData, { touched: { [opId]: fresh.revision } });
+        } catch (error) {
+          if (error instanceof JournalConflictError) return null;
+          throw error;
+        }
+        const verified = (await this._store.read()).entries[opId];
+        if (!verified || verified.claimToken !== recoveryToken || verified.revision !== claimedForRecovery.revision) {
+          return null;
+        }
         this._coord.inFlightOps.add(opId);
-        return fresh;
+        return { entry: claimedForRecovery, recoveryToken };
       });
       if (!reserved) continue;
 
       try {
-        const entry = reserved;
+        const { entry, recoveryToken } = reserved;
         const verdict = await verify(clone(entry));
         if (!verdict || verdict.status === "needsReview") {
           const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
             expectedRevision: entry.revision,
+            expectedClaimToken: recoveryToken,
             reason: verdict?.reason || loc`Uncertain write after reconnect; GC review required.`,
             writer: actingWriter,
             requireLeadGC: false
@@ -985,6 +1121,7 @@ export class OperationJournal {
           if (current.state === OPERATION_STATES.UNDOING) {
             const undone = await this.transition(opId, OPERATION_STATES.UNDONE, {
               expectedRevision: current.revision,
+              expectedClaimToken: recoveryToken,
               patch: {
                 undoneAt: this._clock(),
                 undoneBy: actingWriter,
@@ -1010,6 +1147,7 @@ export class OperationJournal {
           if (current.state === OPERATION_STATES.DECLINED) {
             const claimedStep = await this.transition(opId, OPERATION_STATES.CLAIMED, {
               expectedRevision: current.revision,
+              expectedClaimToken: recoveryToken,
               writer: actingWriter,
               requireLeadGC: false
             });
@@ -1022,6 +1160,7 @@ export class OperationJournal {
           if (current.state === OPERATION_STATES.CLAIMED) {
             const step = await this.transition(opId, OPERATION_STATES.APPLYING, {
               expectedRevision: current.revision,
+              expectedClaimToken: recoveryToken,
               writer: actingWriter,
               requireLeadGC: false
             });
@@ -1033,6 +1172,7 @@ export class OperationJournal {
           }
           const done = await this.transition(opId, OPERATION_STATES.COMPLETE, {
             expectedRevision: current.revision,
+            expectedClaimToken: recoveryToken,
             patch: {
               ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
               ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
@@ -1055,12 +1195,15 @@ export class OperationJournal {
           const doneStepIds = new Set(
             priorStepReceipts.filter(r => r.status === "complete").map(r => String(r.stepId))
           );
-          const remaining = (verdict.unfinishedSteps ?? []).filter(stepId => !doneStepIds.has(String(stepId)));
+          const remaining = [...new Set((verdict.unfinishedSteps ?? []).map(String))].filter(
+            stepId => !doneStepIds.has(stepId)
+          );
           if (!remaining.length) {
             let current = entry;
             if (!isUndo && current.state === OPERATION_STATES.DECLINED) {
               const claimedStep = await this.transition(opId, OPERATION_STATES.CLAIMED, {
                 expectedRevision: current.revision,
+                expectedClaimToken: recoveryToken,
                 writer: actingWriter,
                 requireLeadGC: false
               });
@@ -1073,6 +1216,7 @@ export class OperationJournal {
             if (!isUndo && current.state === OPERATION_STATES.CLAIMED) {
               const step = await this.transition(opId, OPERATION_STATES.APPLYING, {
                 expectedRevision: current.revision,
+                expectedClaimToken: recoveryToken,
                 writer: actingWriter,
                 requireLeadGC: false
               });
@@ -1085,6 +1229,7 @@ export class OperationJournal {
             const done = isUndo
               ? await this.transition(opId, OPERATION_STATES.UNDONE, {
                   expectedRevision: current.revision,
+                  expectedClaimToken: recoveryToken,
                   patch: {
                     undoneAt: this._clock(),
                     undoneBy: actingWriter,
@@ -1102,6 +1247,7 @@ export class OperationJournal {
                 })
               : await this.transition(opId, OPERATION_STATES.COMPLETE, {
                   expectedRevision: current.revision,
+                  expectedClaimToken: recoveryToken,
                   patch: {
                     ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
                     ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
@@ -1121,6 +1267,7 @@ export class OperationJournal {
           if (typeof retryStep !== "function") {
             const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
               expectedRevision: entry.revision,
+              expectedClaimToken: recoveryToken,
               reason: loc`Unfinished steps require manual GC review.`,
               writer: actingWriter,
               requireLeadGC: false
@@ -1136,6 +1283,7 @@ export class OperationJournal {
           if (!isUndo && current.state === OPERATION_STATES.DECLINED) {
             const toClaimed = await this.transition(opId, OPERATION_STATES.CLAIMED, {
               expectedRevision: current.revision,
+              expectedClaimToken: recoveryToken,
               writer: actingWriter,
               requireLeadGC: false
             });
@@ -1148,6 +1296,7 @@ export class OperationJournal {
           if (!isUndo && current.state !== OPERATION_STATES.APPLYING) {
             const toApplying = await this.transition(opId, OPERATION_STATES.APPLYING, {
               expectedRevision: current.revision,
+              expectedClaimToken: recoveryToken,
               writer: actingWriter,
               requireLeadGC: false
             });
@@ -1173,23 +1322,27 @@ export class OperationJournal {
               if (!cur) return;
               if (isUndo) cur.undoReceipts = clone(receipts);
               else cur.receipts = clone(receipts);
+              cur.leaseExpiresAt = this._clock() + LEASE_TTL_MS;
               cur.updatedAt = this._clock();
               latest.entries[opId] = cur;
-              await this._store.write(latest);
+              await this._store.write(latest, { touched: { [opId]: cur.revision } });
             });
             return item;
           };
           try {
             let lastResult = current.result;
             for (const stepId of remaining) {
+              // Recheck accumulated completion receipts before each retry in case an earlier step completed it.
+              if (receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) continue;
               lastResult = await retryStep(clone(current), stepId, { recordReceipt });
-              if (!receipts.some(r => r.stepId === String(stepId) && r.status === "complete")) {
+              if (!receipts.some(r => String(r.stepId) === stepId && r.status === "complete")) {
                 await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
               }
             }
             const done = isUndo
               ? await this.transition(opId, OPERATION_STATES.UNDONE, {
                   expectedRevision: current.revision,
+                  expectedClaimToken: recoveryToken,
                   patch: {
                     undoReceipts: clone(receipts),
                     undoneAt: this._clock(),
@@ -1208,6 +1361,7 @@ export class OperationJournal {
                 })
               : await this.transition(opId, OPERATION_STATES.COMPLETE, {
                   expectedRevision: current.revision,
+                  expectedClaimToken: recoveryToken,
                   patch: {
                     receipts: clone(receipts),
                     result: clone(lastResult ?? null),
@@ -1227,6 +1381,7 @@ export class OperationJournal {
           } catch (error) {
             const review = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
               expectedRevision: current.revision,
+              expectedClaimToken: recoveryToken,
               patch: isUndo ? { undoReceipts: clone(receipts) } : { receipts: clone(receipts) },
               reason: String(error?.message ?? error),
               writer: actingWriter,
@@ -1244,6 +1399,7 @@ export class OperationJournal {
         // Any unrecognized verification verdict falls back safely to NEEDS_REVIEW.
         const fallback = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
           expectedRevision: entry.revision,
+          expectedClaimToken: recoveryToken,
           reason: String(verdict?.reason ?? loc`Reconnect verification returned an unrecognized status.`),
           writer: actingWriter,
           requireLeadGC: false
@@ -1484,8 +1640,13 @@ export class OperationJournal {
       }
     };
 
-    if (Array.isArray(actors) && actors.length > 0) {
-      return queueResources(actors, runUndo, { messages, throwBusy: true });
+    const hasActors = Array.isArray(actors) && actors.length > 0;
+    const hasMessages = Array.isArray(messages) && messages.length > 0;
+    if (hasActors || hasMessages) {
+      return queueResources(hasActors ? actors : [], runUndo, {
+        messages: hasMessages ? messages : [],
+        throwBusy: true
+      });
     }
     return runUndo();
   }

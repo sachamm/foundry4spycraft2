@@ -1329,3 +1329,274 @@ test("nested execute() reuses its parent's actor lock instead of deadlocking", a
   assert.equal(parentRes.status, OPERATION_STATES.COMPLETE);
   assert.equal(childRan, true);
 });
+
+test("delayed tab B claim cannot overwrite tab A once tab A enters work(), and unrelated commits survive", async () => {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  let tabAEnteredWork;
+  const tabAInWork = new Promise(resolve => {
+    tabAEnteredWork = resolve;
+  });
+  let allowTabAFinish;
+  const tabAFinishGate = new Promise(resolve => {
+    allowTabAFinish = resolve;
+  });
+
+  const makeFacade = ({ delayFirstSet = false } = {}) => {
+    let sets = 0;
+    return {
+      user: { id: "gm-1", isGM: true, active: true },
+      users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+      settings: {
+        settings: new Map([["spycraft2.operationJournal", {}]]),
+        get: () => structuredClone(shared),
+        set: async (_ns, _key, value) => {
+          sets += 1;
+          if (delayFirstSet && sets === 1) await tabAInWork;
+          shared = structuredClone(value);
+        }
+      }
+    };
+  };
+
+  const wA = makeFacade();
+  const wB = makeFacade({ delayFirstSet: true });
+  const jA = new OperationJournal({ store: createWorldJournalStore(wA), world: () => wA, requireLeadGC: true });
+  const jB = new OperationJournal({ store: createWorldJournalStore(wB), world: () => wB, requireLeadGC: true });
+
+  // Simulate tab B reading before tab A starts, then tab A claims & enters work(), then tab B attempts write.
+  const origReadB = jB._store.read.bind(jB._store);
+  let firstReadB = true;
+  jB._store.read = async () => {
+    const res = await origReadB();
+    if (firstReadB) {
+      firstReadB = false;
+      await tabAInWork;
+    }
+    return res;
+  };
+
+  let runs = 0;
+  const pB = jB.execute({
+    operationId: "op-delayed-race",
+    eventId: "evt-delayed-race",
+    work: async () => {
+      runs += 1;
+      return { from: "B" };
+    }
+  });
+  const pA = jA.execute({
+    operationId: "op-delayed-race",
+    eventId: "evt-delayed-race",
+    work: async () => {
+      runs += 1;
+      tabAEnteredWork();
+      await tabAFinishGate;
+      return { from: "A" };
+    }
+  });
+
+  const resB = await pB;
+  assert.equal(resB.status, "conflict");
+  allowTabAFinish();
+  const resA = await pA;
+  assert.equal(resA.status, OPERATION_STATES.COMPLETE);
+  assert.equal(runs, 1);
+});
+
+test("concurrent reconcileInterrupted on another client skips active leased APPLYING operation", async () => {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const makeFacade = () => ({
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        shared = structuredClone(value);
+      }
+    }
+  });
+  let clock = 10_000;
+  const wA = makeFacade();
+  const wB = makeFacade();
+  const jA = new OperationJournal({
+    store: createWorldJournalStore(wA),
+    world: () => wA,
+    clock: () => clock,
+    requireLeadGC: true
+  });
+  const jB = new OperationJournal({
+    store: createWorldJournalStore(wB),
+    world: () => wB,
+    clock: () => clock,
+    requireLeadGC: true
+  });
+
+  let entered;
+  const inWork = new Promise(resolve => {
+    entered = resolve;
+  });
+  let release;
+  const hold = new Promise(resolve => {
+    release = resolve;
+  });
+
+  const pA = jA.execute({
+    operationId: "op-live-lease",
+    eventId: "evt-live-lease",
+    work: async () => {
+      entered();
+      await hold;
+      return { ok: true };
+    }
+  });
+  await inWork;
+
+  let retryCalls = 0;
+  const outcomes = await jB.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["damage"] }),
+    retryStep: async () => {
+      retryCalls += 1;
+    }
+  });
+  assert.equal(outcomes.length, 0, "other client must not steal an actively leased operation");
+  assert.equal(retryCalls, 0);
+
+  release();
+  const doneA = await pA;
+  assert.equal(doneA.status, OPERATION_STATES.COMPLETE);
+});
+
+test("createWorldJournalStore fails closed when authoritative settings.get throws", async () => {
+  const brokenWorld = {
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => {
+        throw new Error("settings read failure");
+      },
+      set: async () => {}
+    }
+  };
+  const store = createWorldJournalStore(brokenWorld);
+  await assert.rejects(() => store.read(), /settings read failure/);
+});
+
+test("concurrent sibling operations sharing an inherited actor lock serialize mutations", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const sharedActor = { id: "actor-sib", uuid: "Actor.sib", name: "Agent" };
+  let hp = 20;
+
+  const res = await journal.execute({
+    operationId: "sib-parent",
+    eventId: "evt-sib-parent",
+    actors: [sharedActor],
+    work: async () => {
+      const [c1, c2] = await Promise.all([
+        journal.execute({
+          operationId: "sib-1",
+          eventId: "evt-sib-1",
+          parentId: "sib-parent",
+          actors: [sharedActor],
+          work: async () => {
+            const before = hp;
+            await Promise.resolve();
+            hp = before - 6;
+            return { hp };
+          }
+        }),
+        journal.execute({
+          operationId: "sib-2",
+          eventId: "evt-sib-2",
+          parentId: "sib-parent",
+          actors: [sharedActor],
+          work: async () => {
+            const before = hp;
+            await Promise.resolve();
+            hp = before - 6;
+            return { hp };
+          }
+        })
+      ]);
+      assert.equal(c1.status, OPERATION_STATES.COMPLETE);
+      assert.equal(c2.status, OPERATION_STATES.COMPLETE);
+      return { hp };
+    }
+  });
+  assert.equal(res.status, OPERATION_STATES.COMPLETE);
+  assert.equal(hp, 8, "sibling mutations must serialize rather than clobbering each other");
+});
+
+test("retrying a declined operation persists newly declared parentId for Undo discovery", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  await journal.execute({ operationId: "dep-parent", eventId: "e-dp", work: async () => ({ ok: true }) });
+  const declined = await journal.execute({
+    operationId: "dep-child",
+    eventId: "e-dc",
+    work: async () => {
+      throw new Refusal("Not ready yet.");
+    }
+  });
+  assert.equal(declined.status, OPERATION_STATES.DECLINED);
+
+  const retried = await journal.execute({
+    operationId: "dep-child",
+    eventId: "e-dc",
+    parentId: "dep-parent",
+    work: async () => ({ ok: true })
+  });
+  assert.equal(retried.status, OPERATION_STATES.COMPLETE);
+  const order = await journal.undoOrderFor("dep-parent");
+  assert.deepEqual(
+    order.map(e => e.operationId),
+    ["dep-child", "dep-parent"]
+  );
+});
+
+test("reconcileInterrupted deduplicates repeated unfinishedSteps before calling retryStep", async () => {
+  const store = createMemoryJournalStore({
+    version: 1,
+    seq: 1,
+    touchSeq: 1,
+    entries: {
+      "op-dup-steps": {
+        operationId: "op-dup-steps",
+        revision: 2,
+        eventId: "evt-dup-steps",
+        parentId: null,
+        kind: "resolve",
+        writer: "gm-1",
+        state: OPERATION_STATES.INTERRUPTED,
+        dependencies: [],
+        rollEvidence: null,
+        before: null,
+        after: null,
+        receipts: [],
+        result: null,
+        reason: "disconnect",
+        commitOrder: null,
+        createdAt: 100,
+        updatedAt: 100
+      }
+    },
+    eventIndex: { "evt-dup-steps": "op-dup-steps" }
+  });
+  const journal = new OperationJournal({ store });
+  const calls = [];
+  const outcomes = await journal.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["damage", "damage", "stress"] }),
+    retryStep: async (_entry, stepId, { recordReceipt }) => {
+      calls.push(stepId);
+      if (stepId === "damage") {
+        await recordReceipt({ stepId: "damage", status: "complete", summary: "Applied damage" });
+        await recordReceipt({ stepId: "stress", status: "complete", summary: "Applied stress" });
+      }
+      return { ok: true };
+    }
+  });
+  assert.equal(outcomes[0].status, "retried-complete");
+  assert.deepEqual(calls, ["damage"], "duplicate and already-completed steps must not run twice");
+});
