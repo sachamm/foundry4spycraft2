@@ -576,7 +576,7 @@ rollPipeline.register({
       ["grappleOpponentUuid", "grappleOpponentName", ["grapple", "restraint-escape"]],
       ["tireOpponentUuid", "tireOpponentName", ["tire"]]
     ]) {
-      if (input.check && !allowedChecks.includes(input.check)) continue;
+      if (typeof input.check === "string" && !allowedChecks.includes(input.check)) continue;
       if (input[uuidField]) {
         const name = opposedPickerProvider?.lookupName?.(actor, input[uuidField]) ?? "";
         if (!name && opposedPickerProvider?.lookupName)

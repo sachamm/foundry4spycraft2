@@ -951,6 +951,68 @@ test("W2.3(b): map prefill populates editable size difference, distance, adjacen
   assert.equal(distInput.value, "", "untouched distance clears when switching to off-map");
   assert.equal(nameInput.value, "", "prefilled name clears when switching to off-map");
 
+  // Multi-check skill dialog: ordinary check ("") ignores inactive opposed pickers on submit; switching to an
+  // opposed check prefills its auto-selected target; preserveRestored keeps restored off-map draft text intact.
+  const multiForm = doc.createElement("form");
+  const checkSel = doc.createElement("select");
+  checkSel.name = "check";
+  checkSel.value = "";
+  const brWrap = doc.createElement("div");
+  brWrap.className = "sc2-opposed-picker";
+  brWrap.dataset.sc2OpposedPicker = "bull-rush";
+  brWrap.dataset.sc2OpposedRole = "attacker";
+  brWrap.dataset.sc2MapPrefill = JSON.stringify({
+    "Actor.large": { name: "Large Guard", sizeDiff: -1, distance: 20, adjacent: false }
+  });
+  const brSel = doc.createElement("select");
+  brSel.name = "bullRushAttackOpponentUuid";
+  const brBlank = doc.createElement("option");
+  brBlank.value = "";
+  const brOpt = doc.createElement("option");
+  brOpt.value = "Actor.large";
+  brSel.append(brBlank, brOpt);
+  brSel.value = "Actor.large";
+  const brDist = doc.createElement("input");
+  brDist.name = "bullRushAttackDistanceFeet";
+  brWrap.append(brSel);
+  multiForm.append(checkSel, brWrap, brDist);
+  wireOpposedPickers(multiForm, { actor: hero.actor });
+  assert.equal(brDist.value, "", "inactive opposed picker does not prefill during ordinary check");
+  largeAdj.object.visible = false;
+  let blockedOrdinary = false;
+  multiForm.dispatchEvent({
+    type: "submit",
+    preventDefault() {
+      blockedOrdinary = true;
+    },
+    stopImmediatePropagation() {}
+  });
+  assert.equal(blockedOrdinary, false, "ordinary check with check='' is not blocked by inactive opposed picker");
+  largeAdj.object.visible = true;
+  checkSel.value = "bull-rush";
+  checkSel.dispatchEvent({ type: "change" });
+  assert.equal(brDist.value, "20", "switching check to bull-rush prefills auto-selected target distance");
+
+  const draftForm = doc.createElement("form");
+  const draftWrap = doc.createElement("div");
+  draftWrap.className = "sc2-opposed-picker";
+  draftWrap.dataset.sc2OpposedPicker = "bull-rush";
+  draftWrap.dataset.sc2OpposedRole = "attacker";
+  draftWrap.dataset.sc2MapPrefill = JSON.stringify({
+    "Actor.large": { name: "Large Guard", sizeDiff: -1, distance: 20, adjacent: false }
+  });
+  const draftSel = doc.createElement("select");
+  draftSel.name = "bullRushAttackOpponentUuid";
+  draftSel.value = "";
+  const draftName = doc.createElement("input");
+  draftName.name = "bullRushAttackOpponentName";
+  draftName.value = "Off-map foe";
+  draftWrap.append(draftSel, draftName);
+  draftForm.append(draftWrap);
+  wireOpposedPickers(draftForm, { actor: hero.actor, preserveRestored: true });
+  refreshOpposedPicker(draftWrap, hero.actor);
+  assert.equal(draftName.value, "Off-map foe", "preserveRestored keeps restored off-map draft name intact");
+
   // Wire picker also handles suggestion confirmation button.
   const suggestBtn = doc.createElement("button");
   suggestBtn.className = "sc2-confirm-suggestion";

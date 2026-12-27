@@ -934,7 +934,7 @@ const OPPOSED_CHECK_IDS = {
 
 function isWrapperActive(wrapper, form) {
   const checkSelect = form?.querySelector?.('[name="check"]');
-  if (!checkSelect?.value) return true;
+  if (!checkSelect) return true;
   const key = `${wrapper.dataset?.sc2OpposedPicker ?? ""}:${wrapper.dataset?.sc2OpposedRole ?? "attacker"}`;
   const allowed = OPPOSED_CHECK_IDS[key];
   return !allowed || allowed.includes(checkSelect.value);
@@ -1024,13 +1024,18 @@ export function wireOpposedPickers(
 
   if (!actor || !wrappers.length) return;
 
-  // Refresh grapple picker when switching between initiating a new Grapple and escaping an existing hold.
+  // When switching named checks in a multi-check skill dialog, refresh Grapple eligibility and prefill whichever
+  // opposed picker just became active (if it already has an auto-selected target).
   if (checkSelect && checkSelect.dataset?.sc2OpposedCheckWired !== "true") {
     if (checkSelect.dataset) checkSelect.dataset.sc2OpposedCheckWired = "true";
     checkSelect.addEventListener?.("change", () => {
       for (const wrapper of wrappers) {
+        if (!isWrapperActive(wrapper, form)) continue;
         if (wrapper.dataset?.sc2OpposedPicker === "grapple") {
           refreshOpposedPicker(wrapper, actor, { eligibilityOptions: resolveOpts(wrapper) });
+        } else {
+          const select = wrapper.querySelector("select");
+          if (select?.value) applyOpposedOptionPrefill(wrapper, select, DEFAULT_FIELD_MAP[select.name] ?? {});
         }
       }
     });
