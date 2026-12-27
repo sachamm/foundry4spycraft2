@@ -41,7 +41,7 @@ function defaultSelectValue(html, name) {
   return selected[1].match(/value="([^"]*)"/)?.[1] ?? "";
 }
 
-test("skill roll dialog defaults gearStatus to available so gear-requiring checks can roll immediately, while still allowing unknown/missing to be chosen and validated (#443)", () => {
+test("skill roll dialog defaults gearStatus to unknown when no matching kit is carried so gear checks require an explicit answer (#760, Decision A)", () => {
   const priorConfig = globalThis.CONFIG;
   globalThis.CONFIG = { SPYCRAFT: cfg };
   try {
@@ -62,23 +62,27 @@ test("skill roll dialog defaults gearStatus to available so gear-requiring check
       restraintRollSource: { sources: [] }
     });
     const defaultGear = defaultSelectValue(html, "gearStatus");
-    assert.equal(defaultGear, "available");
-    // Unknown and missing remain selectable so the user can still change or clear the default.
-    assert.match(html, /<option value="unknown">/);
+    assert.equal(defaultGear, "unknown");
+    // Available and missing remain selectable so the user can confirm or report missing gear.
+    assert.match(html, /<option value="available">/);
     assert.match(html, /<option value="missing">/);
 
     const appraise = cfg.skills.analysis.checks.find(c => c.id === "appraise");
     const firstAid = cfg.skills.medicine.checks.find(c => /Gear Only/.test(c.tags));
     assert.ok(appraise && firstAid);
 
-    // Default state ("available") is immediately valid for both Gear and Gear Only checks.
-    assert.equal(resolveSkillCheck(skillState(), "analysis", appraise, { gearStatus: defaultGear }).blocked, false);
-    assert.equal(resolveSkillCheck(skillState(), "medicine", firstAid, { gearStatus: defaultGear }).blocked, false);
+    // Default unanswered state ("unknown") blocks until the player confirms gear or chooses missing.
+    assert.ok(skillGearPlan(appraise, { gearStatus: defaultGear }).blockedReason);
+    assert.equal(resolveSkillCheck(skillState(), "analysis", appraise, { gearStatus: defaultGear }).blocked, true);
 
-    // Explicitly changing back to unknown or missing (on Gear Only) is still refused by validation.
-    assert.ok(skillGearPlan(appraise, { gearStatus: "unknown" }).blockedReason);
-    assert.equal(resolveSkillCheck(skillState(), "analysis", appraise, { gearStatus: "unknown" }).blocked, true);
+    // Explicitly confirming "available" unblocks both Gear and Gear Only checks.
+    assert.equal(resolveSkillCheck(skillState(), "analysis", appraise, { gearStatus: "available" }).blocked, false);
+    assert.equal(resolveSkillCheck(skillState(), "medicine", firstAid, { gearStatus: "available" }).blocked, false);
+
+    // Missing ordinary Gear applies -4; missing Gear Only flags automatic failure (p.101).
+    assert.equal(resolveSkillCheck(skillState(), "analysis", appraise, { gearStatus: "missing" }).blocked, false);
     assert.equal(resolveSkillCheck(skillState(), "medicine", firstAid, { gearStatus: "missing" }).blocked, true);
+    assert.equal(skillGearPlan(firstAid, { gearStatus: "missing" }).autoFail, true);
 
     // Conditional required confirmations on optional skill features are wired to their toggles.
     assert.match(html, /name="nestHalfCoverConfirmed"[^>]*data-sc2-required="nest=on"/);

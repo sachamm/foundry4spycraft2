@@ -648,14 +648,14 @@ export function wearOffPlan(total, rates = [], seconds = 0) {
   return { total: left, recovered: start - left };
 }
 
-/** Blast damage at a distance from Ground Zero: halved for each whole increment out (p.343). */
+/** Blast damage at a distance from Ground Zero: halves upon leaving Ground Zero, rounding increments up (pp.343–344). */
 export function blastDamageAt(damage, distanceFeet, incrementFeet = 5) {
   if (!Number.isSafeInteger(damage)) throw new Refusal(loc`Review the whole-number blast damage.`);
   if (!Number.isFinite(distanceFeet) || distanceFeet < 0 || distanceFeet > Number.MAX_SAFE_INTEGER)
     throw new Refusal(loc`Enter the nonnegative distance from Ground Zero.`);
   if (!Number.isSafeInteger(incrementFeet) || incrementFeet < 5)
     throw new Refusal(loc`Review the blast increment of at least 5 feet.`);
-  const rings = Math.floor(distanceFeet / incrementFeet);
+  const rings = distanceFeet === 0 ? 0 : Math.ceil(distanceFeet / incrementFeet);
   let value = Math.max(0, damage);
   for (let i = 0; i < rings && value > 0; i++) value = Math.floor(value / 2);
   return { rings, damage: value };

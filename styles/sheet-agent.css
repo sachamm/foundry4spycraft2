@@ -1204,10 +1204,114 @@
   justify-content: flex-end;
   align-items: center;
   gap: var(--sc2-space-1) var(--sc2-space-2);
-  max-width: calc(100% - 8rem);
+  max-width: calc(100% - 5.5rem);
   box-sizing: border-box;
   min-height: 44px;
   padding: var(--sc2-space-1) var(--sc2-space-2);
+}
+.spycraft2.sheet.agent .sc2-empty-pools {
+  margin: var(--sc2-space-1) 0;
+}
+.spycraft2.sheet.agent .sc2-empty-pools > summary {
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+  cursor: pointer;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-extra-context {
+  margin: 2px 0;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-extra-context > summary {
+  min-height: 26px;
+  padding: 1px 6px;
+  font-size: var(--sc2-text-s);
+  cursor: pointer;
+}
+.spycraft2.sheet.agent .play-dashboard .round-tracker {
+  padding: 3px 6px;
+  margin-bottom: 4px;
+}
+.spycraft2.sheet.agent .play-dashboard .waiting-defense-line,
+.spycraft2.sheet.agent .play-dashboard .sc2-mission-strip,
+.spycraft2.sheet.agent .play-dashboard .readied-line {
+  margin: 2px 0;
+  padding: 2px 6px;
+}
+.spycraft2.sheet.agent .play-dashboard .quick-actions > h3,
+.spycraft2.sheet.agent .play-dashboard .dashboard-weapons > h3,
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills-head > h3 {
+  margin: 2px 0;
+}
+.spycraft2.sheet.agent .play-dashboard .play-turn-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+.spycraft2.sheet.agent .play-dashboard .play-turn-primary > .sc2-action {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-weapon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-height: 30px;
+  padding: 1px 0;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-weapon .name {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 1px 4px;
+  text-align: left;
+  grid-column: auto;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-weapon .sc2-action {
+  min-height: 28px;
+  padding: 1px 6px;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-weapon .sc2-primary-action {
+  min-width: 0;
+  min-height: 28px;
+  padding: 1px 8px;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-weapon .sc2-weapon-facts {
+  flex: 0 0 100%;
+  font-size: var(--sc2-text-s);
+  line-height: 1.15;
+}
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .tool-actions {
+  padding: 2px 0;
+}
+.spycraft2.sheet.agent .play-dashboard .dashboard-skills .tool-actions > .sc2-action {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-more-turn-actions > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--sc2-control-compact);
+  padding: 2px 8px;
+  font-size: var(--sc2-text-s);
+  font-weight: 600;
+  color: var(--sc2-ink);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+  cursor: pointer;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-more-turn-actions {
+  display: inline-block;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-more-turn-actions[open] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.spycraft2.sheet.agent .play-dashboard .sc2-more-turn-actions > .tool-actions {
+  margin-top: 4px;
 }
 .spycraft2.sheet.agent .gear-section-frame > .gear-banner-actions > button {
   white-space: nowrap;

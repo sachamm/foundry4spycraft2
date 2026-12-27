@@ -57,12 +57,20 @@ export function focusGearQuestion(root) {
 }
 
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false } = {}) {
+export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false, gearDefaultFor = null } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
   const check = root.querySelector('[name="check"]');
   if (!check) return;
+  const gearStatusEl = root.querySelector('[name="gearStatus"]');
+  const gearItemEl = root.querySelector('[name="gearItem"]');
+  let gearEdited = false;
+  const markGearEdited = event => {
+    if (event?.isTrusted !== false) gearEdited = true;
+  };
+  gearStatusEl?.addEventListener("change", markGearEdited);
+  gearItemEl?.addEventListener("change", markGearEdited);
   const doc = root.ownerDocument;
   const advanced = doc.createElement("details");
   advanced.className = "sc2-advanced-options";
@@ -158,6 +166,13 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     if (ability && selected) {
       for (const option of ability.options) option.disabled = !selected.attributes.includes(option.value);
       if (!selected.attributes.includes(ability.value)) ability.value = selected.attributes[0];
+    }
+    if (typeof gearDefaultFor === "function" && !gearEdited && gearStatusEl) {
+      const def = gearDefaultFor(check.value);
+      if (def?.required) {
+        gearStatusEl.value = def.gearStatus || "unknown";
+        if (gearItemEl) gearItemEl.value = def.gearItemId || "";
+      }
     }
     for (const section of sections) {
       const rule = Object.entries(CHECK_SECTIONS).find(([name]) => section.querySelector(`[name="${name}"]`));

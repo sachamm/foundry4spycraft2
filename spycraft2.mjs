@@ -90,6 +90,7 @@ import {
   answerSecretsQuery,
   syncConflictSecrets
 } from "./module/apps/gc/state.mjs";
+import { registerGCClientSecrets } from "./module/apps/gc/client-secrets.mjs";
 import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
 import {
   placedName,
@@ -414,6 +415,7 @@ Hooks.once("init", () => {
   CONFIG.queries["spycraft2.conflictCrash"] = (...args) => loadGM().then(mod => mod.answerCrashQuery(...args));
   // One GC reads the Strategies another keeps hidden in their browser: sent to that GC's client alone.
   CONFIG.queries[SECRETS_QUERY] = answerSecretsQuery;
+  registerGCClientSecrets();
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
@@ -481,7 +483,7 @@ Hooks.once("init", () => {
   Object.assign(CONFIG.Item.dataModels, dataModels.item);
   CONFIG.Actor.trackableAttributes = {
     agent: { bar: ["vitality", "wounds", "actionDice"], value: [] },
-    npc: { bar: ["vitality", "wounds"], value: [] },
+    npc: { bar: ["vitality", "wounds"], value: ["damageSave", "damageAccumulated", "failedSaves"] },
     vehicle: { bar: [], value: ["failedSaves", "defense", "damageSave"] }
   };
 

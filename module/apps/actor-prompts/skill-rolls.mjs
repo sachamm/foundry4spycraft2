@@ -11,13 +11,26 @@ import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { addQuickRollCue, rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
 import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
+import { skillGearDefault } from "../../rules/skill-gear.mjs";
 
 registerActorPrompts({
   "skill-rolls.rollSkill": async (
     actor,
-    { skill, validate, abilities, choices, esc, key, options, restraintRollSource, memoryKey, checks }
+    { skill, validate, abilities, choices, esc, key, options, restraintRollSource, memoryKey, checks, sceneId = "" }
   ) => {
     await loadRollDialogTemplate("skill");
+    const saved = rememberedChoices(memoryKey) ?? {};
+    const rememberedSceneMatch = !!saved.gearStatus && (saved.gearScene ?? "") === String(sceneId ?? "");
+    const gearDefaultFor = checkId => {
+      const targetCheck = (checks ?? []).find(c => c.id === checkId);
+      if (!targetCheck) return null;
+      const rememberedCheckMatch = rememberedSceneMatch && (saved.gearCheck ?? saved.check ?? "") === checkId;
+      return skillGearDefault(targetCheck, actor.items, {
+        rememberedStatus: rememberedCheckMatch ? (saved.gearStatus ?? "") : "",
+        rememberedSceneMatch: rememberedCheckMatch,
+        system: actor.system
+      });
+    };
     return systemDialog.input({
       single: rollDialogKey("skill", actor, key, options),
       window: { title: skill.name },
@@ -30,7 +43,7 @@ registerActorPrompts({
         addQuickRollCue(dialog?.element ?? event?.target);
         // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
         const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
-        enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen });
+        enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen, gearDefaultFor });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
         if (options.draft) {
           const root = dialog?.element ?? event?.target;
@@ -50,6 +63,9 @@ registerActorPrompts({
         choices,
         esc,
         key,
+        checks,
+        options,
+        gearDefaultFor,
         combatPersuasion: options.combatPersuasion,
         restraintRollSource,
         skill
