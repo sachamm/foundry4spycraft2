@@ -898,13 +898,21 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
     if (wrapper.dataset) wrapper.dataset.sc2Wired = "true";
     const select = wrapper.querySelector("select");
     if (!select) continue;
-    // Seed signatures from initial DOM so the first no-op hook never rebuilds unchanged controls.
+    // Seed signatures from initial DOM (separating top-level options from GC-override <optgroup>) so the first
+    // no-op hook never rebuilds unchanged controls and GC-override -> eligible transitions always rebuild.
     if (wrapper.dataset && wrapper.dataset.sc2OptionSig === undefined) {
-      const initialOpps = [...(select.options ?? [])].map(o => o.value).filter(Boolean);
       const initialAllies = [...wrapper.querySelectorAll(".sc2-pick-ally")]
         .map(b => b.dataset?.sc2AllyUuid ?? "")
         .filter(Boolean);
-      wrapper.dataset.sc2OptionSig = JSON.stringify({ opps: initialOpps, ally: "", gm: [] });
+      const allySet = new Set(initialAllies);
+      const directChildren = [...(select.children ?? [])];
+      const topOpts = directChildren.filter(n => n.tagName === "OPTION" && n.value).map(o => o.value);
+      const gmOpts = directChildren
+        .filter(n => n.tagName === "OPTGROUP")
+        .flatMap(g => [...(g.children ?? [])].filter(o => o.tagName === "OPTION" && o.value).map(o => o.value));
+      const seededAlly = topOpts.find(v => allySet.has(v)) ?? "";
+      const seededOpps = seededAlly ? topOpts.filter(v => v !== seededAlly) : topOpts;
+      wrapper.dataset.sc2OptionSig = JSON.stringify({ opps: seededOpps, ally: seededAlly, gm: gmOpts });
       wrapper.dataset.sc2AllySig = JSON.stringify(initialAllies);
     }
     const fields = DEFAULT_FIELD_MAP[select.name] ?? {};

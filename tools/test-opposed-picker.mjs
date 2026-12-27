@@ -801,6 +801,46 @@ test("W2.3(b): wireOpposedPickers supports folded ally selection, live visibilit
 
   dialogListeners.get("close")?.();
   for (const map of hooks.values()) assert.equal(map.size, 0);
+
+  // GM GC-override <optgroup> target becoming eligible on live refresh rebuilds out of the optgroup into top-level opps.
+  const farFoe = makePiece("far", 3, { disposition: -1, name: "Far Guard" });
+  setupScene([hero, farFoe], { gm: true, combat: makeCombat([hero, farFoe]) });
+  const gmForm = doc.createElement("form");
+  const gmWrap = doc.createElement("div");
+  gmWrap.className = "sc2-opposed-picker";
+  gmWrap.dataset.sc2OpposedPicker = "feint";
+  gmWrap.dataset.sc2OpposedRole = "attacker";
+  const gmSelect = doc.createElement("select");
+  gmSelect.name = "feintOpponentUuid";
+  const gmBlank = doc.createElement("option");
+  gmBlank.value = "";
+  const gmGroup = doc.createElement("optgroup");
+  const gmFarOpt = doc.createElement("option");
+  gmFarOpt.value = "Actor.far";
+  gmFarOpt.textContent = "Far Guard";
+  gmGroup.append(gmFarOpt);
+  gmSelect.append(gmBlank, gmGroup);
+  gmWrap.append(gmSelect);
+  gmForm.append(gmWrap);
+  wireOpposedPickers(gmForm, { actor: hero.actor, dialog });
+  assert.deepEqual(JSON.parse(gmWrap.dataset.sc2OptionSig), { opps: [], ally: "", gm: ["Actor.far"] });
+  // Move Far Guard adjacent -> now eligible -> refresh moves it from optgroup into top-level options.
+  farFoe.document.x = 100;
+  refreshOpposedPicker(gmWrap, hero.actor);
+  assert.deepEqual(JSON.parse(gmWrap.dataset.sc2OptionSig), { opps: ["Actor.far"], ally: "", gm: [] });
+  assert.equal(
+    gmSelect.children.some(c => c.tagName === "OPTGROUP"),
+    false,
+    "GC override optgroup removed once target is eligible"
+  );
+  assert.equal(
+    gmSelect.children.some(c => c.tagName === "OPTION" && c.value === "Actor.far"),
+    true,
+    "newly eligible target promoted to top-level option"
+  );
+
+  dialogListeners.get("close")?.();
+  for (const map of hooks.values()) assert.equal(map.size, 0);
   delete globalThis.Hooks;
 });
 
