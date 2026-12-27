@@ -171,6 +171,19 @@ export function targetedToken() {
   return targets.length === 1 ? targets[0] : null;
 }
 
+/** The targeted tokens this user can actually see now (`tokenSeen()`). */
+export function visibleTargetedTokens(targets = globalThis.game?.user?.targets) {
+  return [...(targets ?? [])].filter(token => token && tokenSeen(token));
+}
+
+/** Whether the user still has a targeted token that has left their sight (never discloses who or why). */
+export function hasStaleUnseenTarget(targets = globalThis.game?.user?.targets) {
+  return [...(targets ?? [])].some(token => token && !tokenSeen(token));
+}
+
+/** Non-disclosing polite status text when a targeted token leaves sight (W2.3a). */
+export const staleTargetNoticeText = () => loc`Your target isn't visible to you. Choose another or ask the GC.`;
+
 /**
  * Tri-state collision check between two points in feet.
  * Collision backend errors or missing map/backend return `{ status: "unknown" }` and never silently resolve as clear.
@@ -968,13 +981,16 @@ export function clearMeasurement(element) {
  * The opponent an attack in a fight most likely means when none is marked: the only standing combatant of the other
  * side next to this character, the only one standing at all, or, with nobody adjacent, the one clearly nearest.
  * For a player, only opponents whose tokens they can see now count: nobody out of sight is suggested or measured.
+ * An optional `filter` enforces per-action eligibility (used by `soleOpposedOpponent()`).
  * @returns {string|null} that character's uuid
  */
-export function soleOpponent(actor, combat = globalThis.game?.combat) {
+export function soleOpponent(actor, combat = globalThis.game?.combat, { filter = null } = {}) {
   if (!combat?.started) return null;
   const own = [...combat.combatants].find(row => row.actor?.uuid === actor?.uuid);
   const side = own?.token?.disposition;
   if (!own || !Number.isFinite(side) || side === 0) return null;
+  const grid = { size: globalThis.canvas?.grid?.size, distance: globalThis.canvas?.grid?.distance };
+  const diag = diagonalRule();
   const standing = [...combat.combatants].filter(
     row =>
       row !== own &&
@@ -986,9 +1002,9 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
       // Down but not yet marked defeated in the tracker: never suggested, still there for a deliberate pick.
       !["unconscious", "dead"].some(status => row.actor.statuses?.has?.(status)) &&
       Number.isFinite(row.token?.disposition) &&
-      Math.sign(row.token.disposition) === -Math.sign(side)
+      Math.sign(row.token.disposition) === -Math.sign(side) &&
+      (typeof filter !== "function" || filter(row, { own, grid, diagonal: diag }))
   );
-  const grid = { size: globalThis.canvas?.grid?.size, distance: globalThis.canvas?.grid?.distance };
   // Next to each other on the map and on the same level: one floor up is not adjacent.
   const near = row => {
     try {
@@ -1009,7 +1025,7 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
           row,
           feet: distanceFeet(tokenBox(own.token, grid), tokenBox(row.token, grid), {
             square: grid.distance,
-            diagonal: diagonalRule()
+            diagonal: diag
           })
         };
       } catch {
@@ -1027,9 +1043,10 @@ export function measureInto(actor, reach = {}) {
   return (event, dialog) => {
     const element = dialog?.element ?? event?.target;
     const select = element?.querySelector?.('[name="targetActorUuid"]');
+    const form = element?.querySelector?.("form") ?? element;
+    const doc = element?.ownerDocument ?? globalThis.document;
     const showUnknown = () => {
       if (!reach.melee || !element?.querySelector || element.querySelector(".spycraft2-map-measure")) return;
-      const doc = element.ownerDocument ?? globalThis.document;
       if (!doc) return;
       const note = doc.createElement("p");
       note.className = "spycraft2-map-measure hint";
@@ -1038,10 +1055,158 @@ export function measureInto(actor, reach = {}) {
         : loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
       (element.querySelector(".spycraft2-roll-options") ?? element).prepend(note);
     };
+    const ensureStatusEl = () => {
+      if (!element?.querySelector || !doc) return null;
+      let el = element.querySelector(".sc2-target-status");
+      if (!el && select) {
+        el = doc.createElement("p");
+        el.className = "hint sc2-target-status";
+        el.setAttribute("role", "status");
+        el.setAttribute("aria-live", "polite");
+        el.hidden = true;
+        (select.closest?.("label") ?? select).after(el);
+      }
+      return el;
+    };
+    const ensureSuggestionEl = () => {
+      if (!element?.querySelector || !doc) return null;
+      let el = element.querySelector(".sc2-target-suggestion");
+      if (!el && select) {
+        el = doc.createElement("div");
+        el.className = "sc2-target-suggestion";
+        el.hidden = true;
+        const anchor = ensureStatusEl() ?? select.closest?.("label") ?? select;
+        anchor.after(el);
+      }
+      return el;
+    };
+    const announceStale = show => {
+      const status = ensureStatusEl();
+      if (!status) return;
+      if (show) {
+        status.textContent = staleTargetNoticeText();
+        status.hidden = false;
+      } else {
+        status.textContent = "";
+        status.hidden = true;
+      }
+    };
+    const renderSuggestion = () => {
+      const box = ensureSuggestionEl();
+      if (!box || !select) return null;
+      const visible = visibleTargetedTokens();
+      if (visible.length || select.value) {
+        box.hidden = true;
+        box.replaceChildren();
+        return null;
+      }
+      const only = soleOpponent(actor, globalThis.game?.combat, { filter: reach.eligibilityFilter ?? null });
+      const option = only ? [...(select.options ?? [])].find(o => o.value === only) : null;
+      if (!only || !option) {
+        box.hidden = true;
+        box.replaceChildren();
+        return null;
+      }
+      box.replaceChildren();
+      const label = doc.createElement("span");
+      label.className = "hint";
+      label.textContent = loc`Suggested target from the map: ${option.textContent}`;
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "sc2-confirm-suggestion";
+      btn.dataset.sc2SuggestTarget = only;
+      btn.textContent = loc`Use ${option.textContent}`;
+      btn.addEventListener("click", () => {
+        select.value = only;
+        box.hidden = true;
+        announceStale(false);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      box.append(label, " ", btn);
+      box.hidden = false;
+      return only;
+    };
+    const tokenForUuid = uuid => {
+      if (!uuid) return null;
+      const picked = globalThis.fromUuidSync?.(uuid);
+      const active = picked?.getActiveTokens?.(true) ?? [];
+      return (
+        active.find(t => tokenSeen(t)) ??
+        picked?.token?.object ??
+        active[0] ??
+        (globalThis.canvas?.tokens?.placeables ?? []).find(t => t.actor?.uuid === uuid) ??
+        null
+      );
+    };
+    // Track removed options so if a target returns to sight while the dialog stays open, its option is restored
+    // (unselected until the player explicitly chooses it again).
+    const detachedOptions = new Map();
+    const clearOptionSelected = opt => {
+      opt.selected = false;
+      opt.defaultSelected = false;
+      opt.removeAttribute?.("selected");
+    };
+    const syncOptionVisibility = () => {
+      if (!select) return;
+      for (const [uuid, opt] of [...detachedOptions.entries()]) {
+        const tok = tokenForUuid(uuid);
+        if (!tok) {
+          detachedOptions.delete(uuid);
+          continue;
+        }
+        if (tokenSeen(tok)) {
+          clearOptionSelected(opt);
+          if (![...(select.options ?? [])].some(o => o.value === uuid)) select.append?.(opt);
+          detachedOptions.delete(uuid);
+        }
+      }
+      // Also surface tokens that were unseen when the dialog opened and have now entered sight (unselected).
+      if (doc?.createElement) {
+        const existingUuids = new Set([...(select.options ?? [])].map(o => o.value).filter(Boolean));
+        for (const tok of globalThis.canvas?.tokens?.placeables ?? []) {
+          const uuid = tok?.actor?.uuid;
+          if (!uuid || uuid === actor?.uuid || existingUuids.has(uuid) || !tokenSeen(tok)) continue;
+          if (!["agent", "npc"].includes(tok.actor?.type)) continue;
+          const opt = doc.createElement("option");
+          opt.value = uuid;
+          opt.textContent = numberedName(tok.name ?? tok.actor.name, tok.document);
+          clearOptionSelected(opt);
+          select.append?.(opt);
+          existingUuids.add(uuid);
+        }
+      }
+      for (const opt of [...(select.options ?? [])]) {
+        if (!opt.value) continue;
+        const tok = tokenForUuid(opt.value);
+        if (tok && !tokenSeen(tok)) {
+          clearOptionSelected(opt);
+          detachedOptions.set(opt.value, opt);
+          opt.remove?.();
+        }
+      }
+    };
+    const revalidateTarget = ({ focusOnAmbiguous = false } = {}) => {
+      if (!select) return true;
+      const currentUuid = select.value;
+      const currentToken = currentUuid ? tokenForUuid(currentUuid) : null;
+      const selectedLeftSight = !!currentUuid && !!currentToken && !tokenSeen(currentToken);
+      const mapTargetLeftSight = hasStaleUnseenTarget();
+      syncOptionVisibility();
+      if (selectedLeftSight) {
+        select.value = "";
+        clearMeasurement(element);
+      }
+      const stale = selectedLeftSight || (mapTargetLeftSight && !select.value);
+      announceStale(stale);
+      const suggested = renderSuggestion();
+      if (stale && !suggested && focusOnAmbiguous) select.focus?.();
+      else if (!select.value && !suggested && focusOnAmbiguous && visibleTargetedTokens().length !== 1)
+        select.focus?.();
+      return !selectedLeftSight;
+    };
     try {
-      const picked = select?.value ? globalThis.fromUuidSync?.(select.value) : null;
-      const token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
-      const measurement = measureAttack(actor, reach, token);
+      const token = select?.value ? tokenForUuid(select.value) : null;
+      const measurement = token && tokenSeen(token) ? measureAttack(actor, reach, token) : null;
       if (measurement) applyMeasurement(element, measurement, { overwriteDistance: true });
       else showUnknown();
     } catch (error) {
@@ -1050,37 +1215,77 @@ export function measureInto(actor, reach = {}) {
     // A target picked from the list is measured too, not only one targeted on the map.
     select?.addEventListener?.("change", () => {
       try {
-        const picked = select.value ? globalThis.fromUuidSync?.(select.value) : null,
-          token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
+        const token = select.value ? tokenForUuid(select.value) : null;
+        if (token && !tokenSeen(token)) {
+          revalidateTarget({ focusOnAmbiguous: true });
+          return;
+        }
         const measurement = token ? measureAttack(actor, reach, token) : null;
-        if (measurement) applyMeasurement(element, measurement, { overwriteDistance: true });
-        else {
+        if (measurement) {
+          applyMeasurement(element, measurement, { overwriteDistance: true });
+          announceStale(false);
+          const box = element?.querySelector?.(".sc2-target-suggestion");
+          if (box) box.hidden = true;
+        } else {
           clearMeasurement(element);
+          announceStale(false);
           showUnknown();
+          renderSuggestion();
         }
       } catch (error) {
         console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
       }
     });
-    // No target marked on the map: in a fight, the one opponent it can only be is chosen, so the map's modifiers are
-    // not skipped by an attack that names nobody. The list still changes it.
+    // Initial stale-target check and intentional soleOpponent suggestion (never silently auto-selecting).
     try {
-      const only = !globalThis.game?.user?.targets?.size && select && !select.value ? soleOpponent(actor) : null;
-      if (only && [...select.options].some(option => option.value === only)) {
-        select.value = only;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-        // Say the target was chosen for them, where the map's line already is or in its place.
-        const note = element.querySelector?.(".spycraft2-map-measure") ?? document.createElement("p");
-        if (!note.isConnected) {
-          note.className = "spycraft2-map-measure hint";
-          (element.querySelector?.(".spycraft2-roll-options") ?? element.querySelector?.("form") ?? element).prepend(
-            note
-          );
-        }
-        note.textContent = `${loc`Target suggested from the map.`} ${note.textContent}`.trim();
-      }
+      revalidateTarget({ focusOnAmbiguous: true });
     } catch (error) {
       console.warn("Field Agent's Handbook | No target could be suggested for this roll.", error);
+    }
+    // Revalidate immediately before submission so a target that left sight is never attacked silently.
+    form?.addEventListener?.(
+      "submit",
+      submitEvent => {
+        if (!revalidateTarget({ focusOnAmbiguous: true })) {
+          submitEvent.preventDefault?.();
+          submitEvent.stopImmediatePropagation?.();
+        }
+      },
+      true
+    );
+    // Live revalidation on target/token/vision updates (coalesced via rAF; guarded against duplicate registration).
+    if (globalThis.Hooks?.on && globalThis.Hooks?.off && element?.dataset?.sc2TargetHooksWired !== "true") {
+      if (element?.dataset) element.dataset.sc2TargetHooksWired = "true";
+      let rafId = null;
+      const runRevalidate = () => {
+        rafId = null;
+        if (element && element.isConnected === false) {
+          cleanup();
+          return;
+        }
+        revalidateTarget({ focusOnAmbiguous: false });
+      };
+      const onLiveChange = () => {
+        if (typeof globalThis.requestAnimationFrame === "function") {
+          if (rafId !== null) return;
+          rafId = globalThis.requestAnimationFrame(runRevalidate);
+        } else {
+          runRevalidate();
+        }
+      };
+      const hookIds = ["targetToken", "updateToken", "sightRefresh"].map(name => [
+        name,
+        globalThis.Hooks.on(name, onLiveChange)
+      ]);
+      const cleanup = () => {
+        if (rafId !== null) {
+          globalThis.cancelAnimationFrame?.(rafId);
+          rafId = null;
+        }
+        if (element?.dataset) element.dataset.sc2TargetHooksWired = "";
+        for (const [name, id] of hookIds) globalThis.Hooks.off(name, id);
+      };
+      dialog?.addEventListener?.("close", cleanup, { once: true });
     }
   };
 }

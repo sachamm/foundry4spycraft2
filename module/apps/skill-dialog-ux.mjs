@@ -21,6 +21,7 @@ const CHECK_SECTIONS = {
   threatenOpponentName: ["threaten", "resist-threaten"],
   tauntOpponentUuid: ["taunt", "resist-taunt"],
   diversionOpponentUuid: ["diversion", "resist-diversion"],
+  tireOpponentUuid: ["tire"],
   skillTrick: ["trip", "bull-rush", "feint", "grapple"],
   // This section is generated only for Athletics; holding two opponents affects every use of that skill.
   grappleHoldingTwo: ["*"],

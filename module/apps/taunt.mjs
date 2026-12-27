@@ -3,7 +3,8 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
-import { observedAttackTargetChoices, sightNoteText } from "./character-target.mjs";
+import { observedAttackTargetChoices } from "./character-target.mjs";
+import { opposedPickerMarkup } from "./opposed-picker.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { formDialog, raw, fieldsMarkup } from "./dialog-kit.mjs";
@@ -15,9 +16,7 @@ const opponentChoices = actor => observedAttackTargetChoices(actor, { world: tru
 
 export function tauntContent(key, actor) {
   if (!["manipulate", "senseMotive"].includes(key)) return "";
-  const acting = key === "manipulate",
-    // Opponents as the attack dialog lists them: by token name, whether or not their sheet can be opened.
-    options = opponentChoices(actor).map(a => [a.uuid, a.away ? loc`${a.name} (not on the scene)` : a.name]);
+  const acting = key === "manipulate";
   return fieldsMarkup([
     {
       details: acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`,
@@ -27,21 +26,31 @@ export function tauntContent(key, actor) {
             ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).`
             : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`
         },
-        {
-          select: "tauntOpponentUuid",
-          label: acting ? loc`Opponent` : loc`The taunting opponent`,
-          blank: loc`Choose`,
-          options
-        },
-        ...(sightNoteText() ? [{ note: sightNoteText(), className: "hint" }] : [])
+        raw(
+          opposedPickerMarkup({
+            actor,
+            action: "taunt",
+            role: acting ? "attacker" : "defender",
+            selectName: "tauntOpponentUuid",
+            label: acting ? loc`Opponent` : loc`The taunting opponent`,
+            nameField: "tauntOpponentName",
+            nameLabel: loc`Someone not on the map`,
+            blankLabel: loc`Someone not on the map`,
+            prefill: false
+          })
+        )
       ]
     }
   ]);
 }
 
 export function tauntInput(input = {}, actor = null) {
+  if (typeof input.check === "string" && !["taunt", "resist-taunt"].includes(input.check)) return {};
   const uuid = input.tauntOpponentUuid ?? "";
-  if (!uuid) return {};
+  if (!uuid) {
+    const offMapName = String(input.tauntOpponentName ?? "").trim();
+    return offMapName ? { tauntOpponentUuid: "off-map", tauntOpponentName: offMapName } : {};
+  }
   const target = opponentChoices(actor).find(a => a.uuid === uuid);
   if (!target)
     throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents for the Taunt.`);
@@ -77,8 +86,10 @@ function pairedResponse(message, check) {
 }
 
 export async function settleTaunt(message) {
-  const check = message.flags.spycraft2,
-    actor = fromUuidSync(check.actorUuid),
+  const check = message.flags.spycraft2;
+  if (check.taunt?.opponentUuid === "off-map")
+    return refuse(loc`Settle off-map Taunt opponents manually at the table.`);
+  const actor = fromUuidSync(check.actorUuid),
     target = fromUuidSync(check.taunt.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Taunt participants must still exist.`);
   const paired = pairedResponse(message, check),
@@ -187,7 +198,7 @@ rollPipeline.register({
   order: 9721,
   chatControls({ message, check, user }) {
     if (!user?.isGM || check.taunt?.role !== "attacker" || check.resolved !== true || check.superseded) return null;
-    if (check.tauntOutcome) return null;
+    if (check.tauntOutcome || check.taunt?.opponentUuid === "off-map") return null;
     return [{ label: loc`Settle the Taunt`, run: () => settleTaunt(message) }];
   }
 });
