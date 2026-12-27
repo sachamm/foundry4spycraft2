@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { buildPacks } from "./lib/pack-docs.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
+import { ruleItem } from "../module/rules/rule-name.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { computeNpcProfile } from "../module/rules/npcs.mjs";
 import { animalPartnerReview } from "../module/rules/companions.mjs";
@@ -13,7 +14,7 @@ const built = buildPacks(),
 const derive = doc =>
   computeAgent(
     structuredClone(doc.system),
-    doc.embedded.items.map(item => ({ ...structuredClone(item), id: item._id })),
+    doc.embedded.items.map(item => ruleItem({ ...structuredClone(item), id: item._id })),
     SPYCRAFT
   );
 test("sixteen complete level-1 agents cover every base class, with four distinct role variants", () => {
@@ -146,4 +147,54 @@ test("all character and companion art is local, compressed, and referenced by th
   const sample = manifest.packs.find(p => p.name === "sample-agents");
   assert.equal(sample.type, "Actor");
   assert.equal(sample.ownership.PLAYER, "OBSERVER");
+});
+
+test("every unmodified sample agent computes zero to-dos and zero warnings through AgentData.prepareDerivedData()", async () => {
+  const prevFoundry = globalThis.foundry,
+    prevConfig = globalThis.CONFIG,
+    prevGame = globalThis.game;
+  class Field {
+    constructor(options) {
+      this.options = options;
+    }
+  }
+  globalThis.foundry = {
+    abstract: { TypeDataModel: class {} },
+    data: {
+      fields: Object.fromEntries(
+        ["ArrayField", "BooleanField", "HTMLField", "NumberField", "ObjectField", "SchemaField", "StringField"].map(
+          k => [k, Field]
+        )
+      )
+    },
+    utils: { deepClone: value => structuredClone(value) }
+  };
+  globalThis.CONFIG = { SPYCRAFT };
+  globalThis.game = { combats: [], actors: [] };
+  try {
+    const { AgentData } = await import("../module/data/actor.mjs");
+    for (const doc of pack.docs) {
+      const model = Object.assign(new AgentData(), structuredClone(doc.system));
+      model.parent = {
+        id: doc._id,
+        uuid: `Actor.${doc._id}`,
+        name: doc.name,
+        type: "agent",
+        flags: structuredClone(doc.flags ?? {}),
+        statuses: new Set(),
+        items: doc.embedded.items.map(item => ({
+          ...structuredClone(item),
+          id: item._id,
+          uuid: `Actor.${doc._id}.Item.${item._id}`
+        }))
+      };
+      model.prepareDerivedData();
+      assert.deepEqual(model.todo, [], `${doc.name}: unexpected setup to-dos`);
+      assert.deepEqual(model.warnings, [], `${doc.name}: unexpected build warnings`);
+    }
+  } finally {
+    globalThis.foundry = prevFoundry;
+    globalThis.CONFIG = prevConfig;
+    globalThis.game = prevGame;
+  }
 });

@@ -128,7 +128,7 @@ test("setup guide chooses the earliest rules reminder and retains distinct level
     [4, 2]
   );
   assert.deepEqual(tasks, before);
-  assert.deepEqual(buildSetupGuide(), { next: null, count: 0, steps: [] });
+  assert.deepEqual(buildSetupGuide(), { next: null, count: 0, setupCount: 0, gearReviewCount: 0, steps: [] });
 });
 
 test("combat shortcuts follow earned feats while saved declarations remain accessible after a feat is lost", () => {
@@ -263,4 +263,28 @@ test("a creation step says over budget only for overspending, and names other pr
   assert.ok(steps.filter(s => s.key !== "interests" && !s.automatic).every(s => s.done));
   assert.equal(steps.find(s => s.automatic).done, true);
   assert.equal(buildCreationTrack([]).ready, true);
+});
+
+test("buildSetupGuide splits build choices from gear-source and held-weapon reviews", () => {
+  const guide = buildSetupGuide([
+    { order: 21, tab: "classes", text: "Choose a class specialty." },
+    { order: 60, tab: "gear", text: "1 wealth point to allocate." },
+    {
+      order: 61,
+      tab: "gear",
+      category: "gear-review",
+      field: "item:g1:system.possessionSource",
+      text: "Walther PPK: choose its Possession, mission pick or purchase source before play."
+    },
+    { order: 10, tab: "gear", category: "gear-review", text: "Two-handed weapon held alongside another weapon." }
+  ]);
+  assert.equal(guide.count, 4);
+  assert.equal(guide.setupCount, 2);
+  assert.equal(guide.gearReviewCount, 2);
+  const gearOnly = buildSetupGuide([
+    { order: 61, tab: "gear", field: "item:g1:system.possessionSource", text: "Unsourced pistol." }
+  ]);
+  assert.equal(gearOnly.setupCount, 0);
+  assert.equal(gearOnly.gearReviewCount, 1);
+  assert.equal(gearOnly.count, 1);
 });

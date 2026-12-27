@@ -521,6 +521,58 @@ for (const theme of ["light", "dark"])
       expect(headRow).toBeLessThan(12);
     });
 
+test("Play splits Setup and Gear to review chips, hides both for players in combat, and keeps them in Edit and for GC", async ({
+  page
+}) => {
+  const base = {
+    editable: true,
+    editMode: false,
+    hidePlayReminderChips: false,
+    setupGuide: {
+      count: 3,
+      setupCount: 1,
+      gearReviewCount: 2,
+      next: { text: "Choose a feat", tab: "feats", order: 42 },
+      steps: [
+        { tab: "feats", label: "Feats", count: 1, tasks: [{ tab: "feats", order: 42, text: "Choose a feat" }] },
+        { tab: "gear", label: "Gear", count: 2, tasks: [{ tab: "gear", order: 61, text: "Unsourced pistol" }] }
+      ]
+    },
+    setupChecklistLabel: "Setup checklist · 3 reminders",
+    warnings: ["Unsourced pistol"],
+    open: { todo: true, warnings: false }
+  };
+  const renderTail = ctx =>
+    createEnvironment().render("systems/spycraft2/templates/actor/agent-rail-tail.hbs", ctx, { root: ctx });
+
+  // Outside combat (or GC in combat): both split chips are visible.
+  await page.setContent(`<div class="spycraft2 sheet agent play-mode">${renderTail(base)}</div>`);
+  await expect(page.locator('[data-action="toggleEditMode"].setup-chip')).toContainText("Setup: 1 left");
+  await expect(page.locator('[data-action="openGearReview"].gear-review-chip')).toContainText("Gear to review: 2");
+
+  // Gear review only: shows Gear to review chip without a Setup: 0 chip.
+  const gearOnly = {
+    ...base,
+    setupGuide: { ...base.setupGuide, count: 2, setupCount: 0, gearReviewCount: 2 }
+  };
+  await page.setContent(`<div class="spycraft2 sheet agent play-mode">${renderTail(gearOnly)}</div>`);
+  await expect(page.locator('[data-action="toggleEditMode"].setup-chip')).toHaveCount(0);
+  await expect(page.locator('[data-action="openGearReview"].gear-review-chip')).toContainText("Gear to review: 2");
+
+  // Player in started combat: both Play chips hidden.
+  await page.setContent(
+    `<div class="spycraft2 sheet agent play-mode">${renderTail({ ...base, hidePlayReminderChips: true })}</div>`
+  );
+  await expect(page.locator(".setup-chip")).toHaveCount(0);
+
+  // Edit mode during started combat: checklist and warnings remain visible.
+  await page.setContent(
+    `<div class="spycraft2 sheet agent edit-mode">${renderTail({ ...base, editMode: true, hidePlayReminderChips: true })}</div>`
+  );
+  await expect(page.locator("details.todo")).toBeVisible();
+  await expect(page.locator("details.warnings")).toBeVisible();
+});
+
 for (const theme of ["light", "dark"])
   test(`weapon Aim buttons identify their own cost and weapon by keyboard in ${theme}`, async ({ page }) => {
     const rows = ["trained", "untrained"].map(id => ({
