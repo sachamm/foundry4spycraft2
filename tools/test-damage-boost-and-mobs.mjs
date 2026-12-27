@@ -237,6 +237,16 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
         if ("system.shotsSpare" in patch) this.system.shotsSpare = patch["system.shotsSpare"];
         if ("flags.spycraft2.mobAmmoReceipts" in patch)
           this.flags.spycraft2.mobAmmoReceipts = patch["flags.spycraft2.mobAmmoReceipts"];
+        for (const [k, v] of Object.entries(patch)) {
+          if (k.startsWith("flags.spycraft2.mobAmmoReceipts.-=")) {
+            const delKey = k.slice("flags.spycraft2.mobAmmoReceipts.-=".length);
+            delete this.flags.spycraft2.mobAmmoReceipts?.[delKey];
+          } else if (k.startsWith("flags.spycraft2.mobAmmoReceipts.")) {
+            const addKey = k.slice("flags.spycraft2.mobAmmoReceipts.".length);
+            this.flags.spycraft2.mobAmmoReceipts ??= {};
+            this.flags.spycraft2.mobAmmoReceipts[addKey] = v;
+          }
+        }
       }
     };
     const m1 = {
@@ -313,16 +323,34 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
     assert.equal(w1.system.shotsLoaded, 5);
 
     // 3. Once the operation-specific action receipt is recorded, state becomes action-paid, and inspectPendingMobBatch
-    // STILL reports the batch as unfinished for group-a while NOT matching a different mob group (group-b).
+    // STILL reports the batch as unfinished for group-a while NOT matching a different mob group (group-b) or turn.
     m1.flags.spycraft2.mobActionReceipts = { key: "1:0", ops: [opId] };
     combat.flags = { spycraft2: { mobAttack: batch } };
     assert.equal(inspectPendingMobBatch(combat, { messages: [unresolvedCard], groupKey: "group-b" }), null);
+    assert.equal(
+      inspectPendingMobBatch({ ...combat, turn: 1 }, { messages: [unresolvedCard], groupKey: "group-a" }),
+      null
+    );
     const recPaid = inspectPendingMobBatch(combat, { messages: [unresolvedCard], groupKey: "group-a" });
     assert.ok(recPaid);
     assert.equal(recPaid.batch.pairs[0].actionPaid, true);
     assert.equal(recPaid.batch.pairs[0].ammoPaid, true);
     assert.equal(recPaid.batch.pairs[0].state, "action-paid");
     assert.equal(recPaid.unfinishedPairs.length, 1);
+
+    // 3b. Missing weapon on an unpaid shotsFired card marks review-required rather than silently paid, and persisted
+    // review-required state is never overwritten on re-reconciliation.
+    const noWeaponM1 = { ...m1, actor: { ...m1.actor, items: Object.assign([], { get: () => null }) } };
+    const noWeaponCombat = {
+      ...combat,
+      turns: [noWeaponM1, target],
+      combatants: Object.assign([noWeaponM1, target], { get: id => (id === "c1" ? noWeaponM1 : target) })
+    };
+    const recMissingWpn = reconcileMobBatch(batch, { messages: [unresolvedCard], combat: noWeaponCombat });
+    assert.equal(recMissingWpn.batch.pairs[0].state, "review-required");
+    assert.equal(recMissingWpn.batch.pairs[0].ammoPaid, false);
+    const recPreserved = reconcileMobBatch(recMissingWpn.batch, { messages: [unresolvedCard], combat });
+    assert.equal(recPreserved.batch.pairs[0].state, "review-required");
 
     // 4. finishMobAction persists the action-budget spend and mobActionReceipts in one atomic combatant.update call.
     const updates = [];

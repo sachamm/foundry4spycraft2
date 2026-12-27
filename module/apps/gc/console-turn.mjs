@@ -906,6 +906,13 @@ export function validateMobPair(combat, batch, pair, { currentSceneId = null, al
   const target =
     combat.combatants?.get?.(pair.targetCombatantId) ?? combat.turns?.find?.(c => c.id === pair.targetCombatantId);
   if (!attacker || !target) return { ok: false, reason: loc`Combatant removed.` };
+  if (batch.actingCount !== null && attacker.id !== combat.combatant?.id && attacker.initiative !== batch.actingCount)
+    return { ok: false, reason: loc`Attacker is no longer on the acting Initiative Count.` };
+  if (batch.groupKey && Array.isArray(combat.turns)) {
+    const liveGroup = mobGroups(combat).find(group => group.key === batch.groupKey);
+    if (liveGroup && !liveGroup.members.some(member => member.id === attacker.id))
+      return { ok: false, reason: loc`Attacker is no longer in this mob group.` };
+  }
   if (pair.attackerActorUuid && attacker.actor?.uuid !== pair.attackerActorUuid)
     return { ok: false, reason: loc`Attacker actor changed.` };
   if (pair.targetActorUuid && target.actor?.uuid !== pair.targetActorUuid)
@@ -941,17 +948,18 @@ export function validateMobPair(combat, batch, pair, { currentSceneId = null, al
  */
 export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) {
   if (!batch || !Array.isArray(batch.pairs)) {
-    return { batch: null, pendingPairs: [], completedMemberIds: [], needsReviewPairs: [] };
+    return { batch: null, pendingPairs: [], unfinishedPairs: [], completedMemberIds: [], needsReviewPairs: [] };
   }
   const msgList = typeof messages?.values === "function" ? [...messages.values()] : [...(messages ?? [])];
   const nextPairs = batch.pairs.map(pair => {
+    if (pair.state === "review-required") return { ...pair };
     const matching = msgList.filter(m => m?.flags?.spycraft2?.mobOperationId === pair.operationId);
     if (matching.length > 1) {
       return { ...pair, state: "review-required", reason: loc`More than one attack was logged for this pair.` };
     }
     const card = matching[0] ?? (pair.cardId ? (msgList.find(m => m?.id === pair.cardId) ?? null) : null);
     if (!card) {
-      if (pair.state === "omitted" || pair.state === "review-required") return { ...pair };
+      if (pair.state === "omitted") return { ...pair };
       if (pair.state === "rolled" || pair.state === "action-paid" || pair.state === "resolved") {
         return { ...pair, state: "review-required", reason: loc`The logged attack for this pair could not be found.` };
       }
@@ -977,6 +985,17 @@ export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) 
       combatant?.actor?.items?.get?.(pair.weaponId) ??
       [...(combatant?.actor?.items ?? [])].find(entry => entry.type === "weapon" && entry.id === pair.weaponId) ??
       null;
+    if (shotsNeeded > 0 && pair.ammoPaid !== true && !weaponItem) {
+      return {
+        ...pair,
+        cardId: card.id ?? pair.cardId,
+        actionPaid: paidByReceipt,
+        ammoPaid: false,
+        resolved: settled,
+        state: "review-required",
+        reason: loc`Ammunition spend could not be verified: weapon missing.`
+      };
+    }
     const ammoTracked = shotsNeeded > 0 && weaponItem ? !!weaponAmmunition(weaponItem) : false;
     const ammoByReceipt =
       !ammoTracked ||
@@ -1157,7 +1176,12 @@ export function inspectPendingMobBatch(combat, { messages = globalThis.game?.mes
   const saved = combat?.flags?.spycraft2?.mobAttack;
   if (!saved || !Array.isArray(saved.pairs)) return null;
   if (saved.combatId && saved.combatId !== combat.id) return null;
-  if (saved.round !== combat.round || saved.actingCombatantId !== combat.combatant?.id) return null;
+  if (
+    saved.round !== combat.round ||
+    (saved.turn !== undefined && saved.turn !== combat.turn) ||
+    saved.actingCombatantId !== combat.combatant?.id
+  )
+    return null;
   if (groupKey && saved.groupKey && saved.groupKey !== groupKey) return null;
   const reconciled = reconcileMobBatch(saved, { messages, combat });
   const hasUnfinished = reconciled.unfinishedPairs.length > 0 || reconciled.needsReviewPairs.length > 0;
@@ -1248,6 +1272,11 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
             pair.state = "resolved";
             await saveBatch();
           }
+        } else {
+          pair.state = "review-required";
+          pair.reason = !attacker ? loc`Attacker is no longer in combat.` : loc`The logged attack could not be found.`;
+          leftOut.push(loc`${pair.attackerCombatantId} (${pair.reason})`);
+          await saveBatch();
         }
         continue;
       }

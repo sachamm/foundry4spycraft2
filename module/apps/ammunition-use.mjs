@@ -85,13 +85,15 @@ export async function spendWeaponShots(item, shots, { mobOperationId = null } = 
   }
   const update = { "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare };
   if (mobOperationId) {
-    const receipts = { ...(item.flags?.spycraft2?.mobAmmoReceipts ?? {}) };
-    receipts[mobOperationId] = shots;
-    const keys = Object.keys(receipts);
-    if (keys.length > 32) {
-      for (const oldKey of keys.slice(0, keys.length - 32)) delete receipts[oldKey];
+    const existing = item.flags?.spycraft2?.mobAmmoReceipts ?? {};
+    const keys = Object.keys(existing).filter(k => k !== mobOperationId);
+    update[`flags.spycraft2.mobAmmoReceipts.${mobOperationId}`] = shots;
+    // Use Foundry `-=` deletion keys so recursive Document#update merges actually prune old receipts.
+    if (keys.length >= 32) {
+      for (const oldKey of keys.slice(0, keys.length - 31)) {
+        update[`flags.spycraft2.mobAmmoReceipts.-=${oldKey}`] = null;
+      }
     }
-    update["flags.spycraft2.mobAmmoReceipts"] = receipts;
   }
   await item.update(update);
   if (plan.shotsLoaded === 0) ui.notifications.info(loc`${item.name} is empty.`);
