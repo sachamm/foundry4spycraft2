@@ -379,6 +379,16 @@ test("W3.1(c): resolveCoverPlan takes max(wall, Region), caps personal+scenery a
   assert.equal(allowedKnownTotal.blocked, false);
   assert.equal(allowedKnownTotal.plan.grade, 4);
 
+  // Reported wall cover grade 1 never suppresses a stronger Region cover grade 3.
+  const regionStronger = resolveCoverPlan({
+    personalCover: 0,
+    sceneryWallCover: 1,
+    sceneryRegionCover: 3,
+    coverStatus: "known"
+  });
+  assert.equal(regionStronger.plan.sceneryCover, 3);
+  assert.equal(regionStronger.plan.grade, 3);
+
   // Combined cover random picker returns personal, scenery, or both.
   assert.equal(
     pickCombinedCoverStruck(() => 0.1),
@@ -503,6 +513,7 @@ test("W3.1(d): Sniper extends ranged Sneak Attack only for helpless/vulnerable â
     }
   });
   assert.equal(vulnerableFar.include, true);
+  assert.equal(vulnerableFar.braced, true);
   assert.equal(vulnerableFar.stress, 1);
 });
 

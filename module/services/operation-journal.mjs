@@ -91,7 +91,10 @@ export function isValidOperationTransition(fromState, toState) {
 
 /** Determine the single active lead GC for serialized execution. */
 export function leadGC(world = globalThis.game) {
-  const users = [...(world?.users ?? [])].filter(u => u?.isGM && u.active !== false);
+  const rawUsers = world?.users;
+  const users = (typeof rawUsers?.[Symbol.iterator] === "function" ? [...rawUsers] : []).filter(
+    u => u?.isGM && u.active !== false
+  );
   if (!users.length) return world?.users?.activeGM ?? (world?.user?.isGM ? world.user : null);
   users.sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
   return users[0];
@@ -287,7 +290,8 @@ export class OperationJournal {
   _checkLeadGC(override) {
     const enforce = override ?? this._requireLeadGC;
     const world = this._world();
-    if (enforce && world?.user && !isLeadGC(world)) {
+    // Enforce single lead-GC authority whenever a GM client executes a guarded operation.
+    if (enforce && world?.user?.isGM && !isLeadGC(world)) {
       return {
         status: "refused",
         reason: loc`Only the lead GC can commit this operation.`,
@@ -406,9 +410,17 @@ export class OperationJournal {
         if (existingByEvent.state === OPERATION_STATES.COMPLETE) {
           return { status: "deduplicated", entry: existingByEvent, result: existingByEvent.result };
         }
+        const hasCompletedReceipts = (existingByEvent.receipts ?? []).some(r => r?.status === "complete");
+        if (existingByEvent.state === OPERATION_STATES.INTERRUPTED && hasCompletedReceipts) {
+          return {
+            status: "needsReview",
+            reason: loc`This interrupted operation already completed earlier steps. Reconcile it before retrying.`,
+            entry: existingByEvent
+          };
+        }
         const retryable =
           (existingByEvent.state === OPERATION_STATES.DECLINED ||
-            existingByEvent.state === OPERATION_STATES.INTERRUPTED) &&
+            (existingByEvent.state === OPERATION_STATES.INTERRUPTED && !hasCompletedReceipts)) &&
           !this._coord.inFlightOps.has(existingByEvent.operationId) &&
           existingByEvent.operationId === opId;
         if (!retryable) {
@@ -655,6 +667,30 @@ export class OperationJournal {
         }
         if (verdict.status === "complete") {
           let current = entry;
+          if (current.state === OPERATION_STATES.UNDOING) {
+            const undone = await this.transition(opId, OPERATION_STATES.UNDONE, {
+              expectedRevision: current.revision,
+              patch: {
+                undoneAt: this._clock(),
+                undoneBy: actingWriter,
+                recoveryEvidence: {
+                  before: clone(current.before),
+                  after: clone(current.after),
+                  receipts: clone(current.receipts),
+                  rollEvidence: clone(current.rollEvidence)
+                },
+                reason: ""
+              },
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: undone.status === "ok" ? "reconciled-undone" : undone.status,
+              entry: undone.entry
+            });
+            continue;
+          }
           if (current.state === OPERATION_STATES.CLAIMED) {
             const step = await this.transition(opId, OPERATION_STATES.APPLYING, {
               expectedRevision: current.revision,
@@ -686,25 +722,43 @@ export class OperationJournal {
           continue;
         }
         if (verdict.status === "retry") {
+          const isUndo = entry.state === OPERATION_STATES.UNDOING;
           const doneStepIds = new Set(
             (entry.receipts ?? []).filter(r => r.status === "complete").map(r => String(r.stepId))
           );
           const remaining = (verdict.unfinishedSteps ?? []).filter(stepId => !doneStepIds.has(String(stepId)));
           if (!remaining.length) {
-            const done = await this.transition(opId, OPERATION_STATES.COMPLETE, {
-              expectedRevision: entry.revision,
-              patch: {
-                ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
-                ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
-                reason: ""
-              },
-              writer: actingWriter,
-              recordCommitOrder: entry.commitOrder == null,
-              requireLeadGC: false
-            });
+            const done = isUndo
+              ? await this.transition(opId, OPERATION_STATES.UNDONE, {
+                  expectedRevision: entry.revision,
+                  patch: {
+                    undoneAt: this._clock(),
+                    undoneBy: actingWriter,
+                    recoveryEvidence: {
+                      before: clone(entry.before),
+                      after: clone(entry.after),
+                      receipts: clone(entry.receipts),
+                      rollEvidence: clone(entry.rollEvidence)
+                    },
+                    reason: ""
+                  },
+                  writer: actingWriter,
+                  requireLeadGC: false
+                })
+              : await this.transition(opId, OPERATION_STATES.COMPLETE, {
+                  expectedRevision: entry.revision,
+                  patch: {
+                    ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
+                    ...(verdict.result !== undefined ? { result: clone(verdict.result) } : {}),
+                    reason: ""
+                  },
+                  writer: actingWriter,
+                  recordCommitOrder: entry.commitOrder == null,
+                  requireLeadGC: false
+                });
             outcomes.push({
               operationId: opId,
-              status: done.status === "ok" ? "reconciled-complete" : done.status,
+              status: done.status === "ok" ? (isUndo ? "reconciled-undone" : "reconciled-complete") : done.status,
               entry: done.entry
             });
             continue;
@@ -724,7 +778,7 @@ export class OperationJournal {
             continue;
           }
           let current = entry;
-          if (current.state !== OPERATION_STATES.APPLYING) {
+          if (!isUndo && current.state !== OPERATION_STATES.APPLYING) {
             const toApplying = await this.transition(opId, OPERATION_STATES.APPLYING, {
               expectedRevision: current.revision,
               writer: actingWriter,
@@ -766,21 +820,39 @@ export class OperationJournal {
                 await recordReceipt({ stepId, status: "complete", summary: loc`Retried ${stepId}` });
               }
             }
-            const done = await this.transition(opId, OPERATION_STATES.COMPLETE, {
-              expectedRevision: current.revision,
-              patch: {
-                receipts: clone(receipts),
-                result: clone(lastResult ?? null),
-                ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
-                reason: ""
-              },
-              writer: actingWriter,
-              recordCommitOrder: current.commitOrder == null,
-              requireLeadGC: false
-            });
+            const done = isUndo
+              ? await this.transition(opId, OPERATION_STATES.UNDONE, {
+                  expectedRevision: current.revision,
+                  patch: {
+                    receipts: clone(receipts),
+                    undoneAt: this._clock(),
+                    undoneBy: actingWriter,
+                    recoveryEvidence: {
+                      before: clone(current.before),
+                      after: clone(current.after),
+                      receipts: clone(receipts),
+                      rollEvidence: clone(current.rollEvidence)
+                    },
+                    reason: ""
+                  },
+                  writer: actingWriter,
+                  requireLeadGC: false
+                })
+              : await this.transition(opId, OPERATION_STATES.COMPLETE, {
+                  expectedRevision: current.revision,
+                  patch: {
+                    receipts: clone(receipts),
+                    result: clone(lastResult ?? null),
+                    ...(verdict.after !== undefined ? { after: clone(verdict.after) } : {}),
+                    reason: ""
+                  },
+                  writer: actingWriter,
+                  recordCommitOrder: current.commitOrder == null,
+                  requireLeadGC: false
+                });
             outcomes.push({
               operationId: opId,
-              status: done.status === "ok" ? "retried-complete" : done.status,
+              status: done.status === "ok" ? (isUndo ? "retried-undone" : "retried-complete") : done.status,
               retriedSteps: remaining,
               entry: done.entry
             });
@@ -973,9 +1045,9 @@ export class OperationJournal {
 
 let defaultJournal = null;
 
-/** Return the shared world OperationJournal instance. */
+/** Return the shared world OperationJournal instance (enforcing lead-GC authority on GM commits). */
 export function getOperationJournal() {
-  if (!defaultJournal) defaultJournal = new OperationJournal();
+  if (!defaultJournal) defaultJournal = new OperationJournal({ requireLeadGC: true });
   return defaultJournal;
 }
 

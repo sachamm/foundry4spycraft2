@@ -437,3 +437,131 @@ test("non-GM client executes operations cleanly over read-only world setting and
   assert.deepEqual(retry.result, { sent: true });
   assert.equal(calls, 2);
 });
+
+test("independent client stores sharing a world setting enforce lead-GC authority and cross-client deduplication", async () => {
+  let sharedSetting = { version: 1, seq: 0, entries: {}, eventIndex: {} };
+  const makeWorld = userId => ({
+    user: { id: userId, isGM: true, active: true },
+    users: [
+      { id: "gm-1", isGM: true, active: true },
+      { id: "gm-2", isGM: true, active: true }
+    ],
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(sharedSetting),
+      set: async (_ns, _key, value) => {
+        sharedSetting = structuredClone(value);
+      }
+    }
+  });
+  const world1 = makeWorld("gm-1");
+  const world2 = makeWorld("gm-2");
+  const journal1 = new OperationJournal({
+    store: createWorldJournalStore(world1),
+    world: () => world1,
+    requireLeadGC: true
+  });
+  const journal2 = new OperationJournal({
+    store: createWorldJournalStore(world2),
+    world: () => world2,
+    requireLeadGC: true
+  });
+
+  // Non-lead GC (gm-2) is refused before executing work.
+  let runs = 0;
+  const refused = await journal2.execute({
+    operationId: "op-shared",
+    eventId: "evt-shared",
+    work: async () => {
+      runs += 1;
+      return { hit: true };
+    }
+  });
+  assert.equal(refused.status, "refused");
+  assert.equal(runs, 0);
+
+  // Lead GC (gm-1) commits to shared backing setting.
+  const committed = await journal1.execute({
+    operationId: "op-shared",
+    eventId: "evt-shared",
+    work: async () => {
+      runs += 1;
+      return { hit: true };
+    }
+  });
+  assert.equal(committed.status, OPERATION_STATES.COMPLETE);
+  assert.equal(runs, 1);
+
+  // A second independent handle for gm-1 sees the completed event in the shared backing setting and deduplicates.
+  const journal1Reload = new OperationJournal({
+    store: createWorldJournalStore(world1),
+    world: () => world1,
+    requireLeadGC: true
+  });
+  const dedup = await journal1Reload.execute({
+    operationId: "op-shared",
+    eventId: "evt-shared",
+    work: async () => {
+      runs += 1;
+      return { hit: false };
+    }
+  });
+  assert.equal(dedup.status, "deduplicated");
+  assert.deepEqual(dedup.result, { hit: true });
+  assert.equal(runs, 1);
+});
+
+test("retrying an interrupted operation with completed receipts refuses direct replay and requires reconciliation", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  let runs = 0;
+  const failed = await journal.execute({
+    operationId: "op-int-receipt",
+    eventId: "evt-int-receipt",
+    work: async ({ recordReceipt }) => {
+      runs += 1;
+      await recordReceipt({ stepId: "ammo", status: "complete", summary: "Spent 1 shot" });
+      throw new Error("Socket dropped");
+    }
+  });
+  assert.equal(failed.status, OPERATION_STATES.INTERRUPTED);
+
+  // Direct replay of the same eventId must NOT re-run work!
+  const replay = await journal.execute({
+    operationId: "op-int-receipt",
+    eventId: "evt-int-receipt",
+    work: async () => {
+      runs += 1;
+      return { repeated: true };
+    }
+  });
+  assert.equal(replay.status, OPERATION_STATES.NEEDS_REVIEW);
+  assert.equal(runs, 1);
+});
+
+test("reconcileInterrupted finishes interrupted UNDOING operations cleanly to UNDONE with recoveryEvidence", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  await journal.execute({
+    operationId: "op-undo-int",
+    eventId: "evt-undo-int",
+    rollEvidence: "roll:16",
+    captureBefore: () => ({ hp: 20 }),
+    captureAfter: () => ({ hp: 15 }),
+    work: async ({ recordReceipt }) => {
+      await recordReceipt({ stepId: "dmg", status: "complete", summary: "5 dmg" });
+      return { hp: 15 };
+    }
+  });
+  const entry = await journal.get("op-undo-int");
+  await journal.transition("op-undo-int", OPERATION_STATES.UNDOING, { expectedRevision: entry.revision });
+
+  const outcomes = await journal.reconcileInterrupted({
+    verify: () => ({ status: "complete" })
+  });
+  assert.equal(outcomes[0].status, "reconciled-undone");
+  const undone = await journal.get("op-undo-int");
+  assert.equal(undone.state, OPERATION_STATES.UNDONE);
+  assert.equal(undone.recoveryEvidence.rollEvidence, "roll:16");
+  assert.deepEqual(undone.recoveryEvidence.before, { hp: 20 });
+});

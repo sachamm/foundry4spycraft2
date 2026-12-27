@@ -841,33 +841,40 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   const reportedDef = check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null;
   const explicitCoverGrade =
     input.cover !== undefined && input.cover !== "" && input.cover !== null ? Number(input.cover) : null;
-  // Split personal vs scenery cover cleanly so a combined reported grade is NEVER double-added with personalCover.
+  // Split personal vs scenery cover cleanly so a combined reported grade is NEVER double-added with personalCover,
+  // and distinguish an explicit human-adjudicated override from an ordinary reported measurement so Region cover is never suppressed.
   let personalCover = 0;
-  let explicitSceneryCover = null;
+  let reportedSceneryCover = 0;
+  let sceneryOverride = null;
   if (Number.isSafeInteger(input.personalCover) || Number.isSafeInteger(input.sceneryCover)) {
     personalCover = Number.isSafeInteger(input.personalCover) ? input.personalCover : 0;
-    explicitSceneryCover = Number.isSafeInteger(input.sceneryCover) ? input.sceneryCover : null;
+    sceneryOverride = Number.isSafeInteger(input.sceneryCover) ? input.sceneryCover : null;
   } else if (Number.isSafeInteger(explicitCoverGrade)) {
     const reportedPersonal = Number.isSafeInteger(reportedDef?.personalCover) ? reportedDef.personalCover : 0;
     const reportedScenery = Number.isSafeInteger(reportedDef?.sceneryCover) ? reportedDef.sceneryCover : null;
-    if (reportedDef && reportedPersonal + (reportedScenery ?? 0) === explicitCoverGrade && reportedScenery !== null) {
+    if (
+      !typedHere &&
+      reportedDef &&
+      reportedPersonal + (reportedScenery ?? 0) === explicitCoverGrade &&
+      reportedScenery !== null
+    ) {
       personalCover = reportedPersonal;
-      explicitSceneryCover = reportedScenery;
+      reportedSceneryCover = reportedScenery;
     } else {
       personalCover = 0;
-      explicitSceneryCover = explicitCoverGrade;
+      sceneryOverride = explicitCoverGrade;
     }
   } else if (reportedDef) {
     personalCover = Number.isSafeInteger(reportedDef.personalCover) ? reportedDef.personalCover : 0;
-    if (Number.isSafeInteger(reportedDef.sceneryCover)) explicitSceneryCover = reportedDef.sceneryCover;
+    if (Number.isSafeInteger(reportedDef.sceneryCover)) reportedSceneryCover = reportedDef.sceneryCover;
   }
   const attackerWeapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
   const plannedCover = resolveCoverPlan({
     personalCover,
-    sceneryWallCover: Number.isSafeInteger(measured) ? measured : 0,
+    sceneryWallCover: Math.max(Number.isSafeInteger(measured) ? measured : 0, reportedSceneryCover),
     sceneryRegionCover: regionCover,
-    sceneryCover: explicitSceneryCover,
-    coverStatus: Number.isSafeInteger(explicitSceneryCover) ? "overridden" : measuredStatus,
+    sceneryCover: sceneryOverride,
+    coverStatus: Number.isSafeInteger(sceneryOverride) ? "overridden" : measuredStatus,
     ranged: check.attackContext?.ranged === true,
     attacker,
     attackerWeapon,
@@ -1300,7 +1307,6 @@ export async function settleAttackResolution(
               difficultyClass: defense,
               ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
             });
-            await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
           }
         } catch (error) {
           await message.update({
@@ -1315,6 +1321,9 @@ export async function settleAttackResolution(
             ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
           });
           throw new Refusal(error.message);
+        }
+        if (!completingCover) {
+          await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
         }
         return true;
       }
@@ -1832,6 +1841,7 @@ export function evaluateQuickSneakAttack({
       targetHelpless,
       targetVulnerable,
       targetVitalsConfirmed: true,
+      braced: braced ?? ctx.braced === true,
       distanceFeet: isMelee ? null : dist,
       noQuarterDice: nq,
       cardLabel: loc`Sneak +${plan.dice}d6 included`
@@ -2379,6 +2389,7 @@ rollPipeline.register({
                   targetHelpless: evalSneak.targetHelpless,
                   targetVulnerable: evalSneak.targetVulnerable,
                   targetVitalsConfirmed: true,
+                  ...(evalSneak.braced === true ? { braced: true } : {}),
                   damageConversion: evalSneak.damageConversion,
                   damageType: evalSneak.damageType,
                   ...(evalSneak.distanceFeet !== null ? { distanceFeet: evalSneak.distanceFeet } : {}),

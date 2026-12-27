@@ -736,7 +736,7 @@ export function localizedLabel(control, i18n = globalThis.game?.i18n) {
   return i18n?.has?.(key) ? i18n.localize(key) : control.label;
 }
 
-function button(control) {
+function button(control, { message = null, expectedRevision = undefined } = {}) {
   const element = document.createElement("button");
   element.type = "button";
   if (control.emphasis === "primary") element.className = "sc2-primary-action";
@@ -757,6 +757,7 @@ function button(control) {
   }
   element.dataset.rollControl = control.id;
   if (control.key) element.dataset.rollKey = control.key;
+  if (Number.isSafeInteger(expectedRevision)) element.dataset.expectedRevision = String(expectedRevision);
   // A step only the GC can take: the GC's card shortcut never leaves it for the card's player.
   if (control.gcStep) element.dataset.gcStep = "true";
   if (control.gcOptional) element.dataset.gcOptional = "true";
@@ -769,7 +770,19 @@ function button(control) {
     element.setAttribute("data-tooltip", `${full}: ${control.disabled}`);
     return element;
   }
-  element.addEventListener("click", event => runChatAction(element, () => control.run(event)));
+  element.addEventListener("click", event =>
+    runChatAction(element, () => {
+      if (message && Number.isSafeInteger(expectedRevision)) {
+        const liveRev = cardRevisionOf(message.flags?.spycraft2);
+        if (liveRev !== expectedRevision) {
+          return refuse(
+            loc`This card changed before your step ran (expected revision ${expectedRevision}, found ${liveRev}).`
+          );
+        }
+      }
+      return control.run(event);
+    })
+  );
   return element;
 }
 
@@ -1178,10 +1191,10 @@ export function resolveNextCardStep(
   return null;
 }
 
-function row(controls) {
+function row(controls, context = {}) {
   const element = document.createElement("div");
   element.className = "spycraft2 roll-controls";
-  element.append(...byEmphasis(controls).map(button));
+  element.append(...byEmphasis(controls).map(control => button(control, context)));
   return element;
 }
 
@@ -1359,11 +1372,12 @@ export function renderCheckControls(message, html) {
     ? rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
     : [];
   const controls = cardStepControls([...response.map(control => ({ ...control, placement: "card" })), ...own], check);
+  const buttonContext = { message, expectedRevision: cardRevisionOf(check) };
   const inContent = controls.filter(c => c.placement === "content");
   const onCard = controls.filter(c => c.placement === "card");
-  if (inContent.length) html.querySelector(".message-content")?.append(row(inContent));
-  if (onCard.length) html.append(row(onCard));
-  for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control));
+  if (inContent.length) html.querySelector(".message-content")?.append(row(inContent, buttonContext));
+  if (onCard.length) html.append(row(onCard, buttonContext));
+  for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control, buttonContext));
   // A step the GC declined stays on the card for a second try, but not as its next step (kept across redraws).
   for (const [step, reason] of Object.entries(check.gcDeclinedSteps ?? {}))
     for (const element of html.querySelectorAll?.("button[data-roll-control]") ?? [])

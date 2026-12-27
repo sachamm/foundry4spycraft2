@@ -64,8 +64,13 @@ export async function reportIncomingDefense(
   { evidence = rollEvidence(message.flags?.spycraft2), assumptions = null } = {}
 ) {
   if (!plan || !Number.isSafeInteger(plan.total)) return plan;
+  const priorSeq = Number.isSafeInteger(message.flags?.spycraft2?.incomingDefense?.submissionSeq)
+    ? message.flags.spycraft2.incomingDefense.submissionSeq
+    : 0;
+  const submissionSeq = priorSeq + 1;
   const value = {
     evidence,
+    submissionSeq,
     targetUuid: target.uuid,
     total: plan.total,
     cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
@@ -105,7 +110,7 @@ export async function reportIncomingDefense(
   try {
     const journal = getOperationJournal();
     const baseOpId = `${message.uuid || message.id}:defense:${target.uuid}`;
-    const evtId = `${baseOpId}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
+    const evtId = `${baseOpId}:seq${submissionSeq}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
     const exec = await journal.execute({
       operationId: evtId,
       eventId: evtId,
@@ -297,6 +302,9 @@ export function targetResponseControls({ message, check, user }) {
       let sceneryCover,
         coverStatus,
         adjacent = null;
+      const regionCover = Number.isSafeInteger(check.attackContext?.environment?.regionCover)
+        ? Math.max(0, Math.min(4, check.attackContext.environment.regionCover))
+        : 0;
       try {
         const measuredCover = coverCheck(attacker, target, {
           tokenId: message.speaker?.token,
@@ -304,21 +312,22 @@ export function targetResponseControls({ message, check, user }) {
           targetTokenUuid: check.attackContext?.target?.tokenUuid ?? ""
         });
         if (measuredCover.status === "known") {
-          sceneryCover = measuredCover.grade;
+          sceneryCover = Math.max(measuredCover.grade, regionCover);
           coverStatus = "known";
         } else if (measuredCover.reason === "map-unavailable" && !globalThis.canvas?.scene) {
           // No active map scene: fall back to coverBetween if present, otherwise 0 (no map cover to measure).
           const fallback = coverBetween(attacker, target, { tokenId: message.speaker?.token });
-          sceneryCover = Number.isSafeInteger(fallback) ? fallback : 0;
-          coverStatus = check.attackContext?.geometry?.cover?.status === "unknown" ? "unknown" : "known";
+          sceneryCover = Math.max(Number.isSafeInteger(fallback) ? fallback : 0, regionCover);
+          coverStatus =
+            check.attackContext?.geometry?.cover?.status === "unknown" && sceneryCover < 4 ? "unknown" : "known";
         } else {
-          sceneryCover = null;
-          coverStatus = "unknown";
+          sceneryCover = regionCover >= 4 ? 4 : null;
+          coverStatus = regionCover >= 4 ? "known" : "unknown";
         }
         adjacent = adjacentBetween(attacker, target, { tokenId: message.speaker?.token });
       } catch {
-        sceneryCover = null;
-        coverStatus = "unknown";
+        sceneryCover = regionCover >= 4 ? 4 : null;
+        coverStatus = regionCover >= 4 ? "known" : "unknown";
       }
       if (check.attackContext?.geometry?.cover?.status === "unknown") {
         sceneryCover = null;

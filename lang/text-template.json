@@ -13919,6 +13919,7 @@
    "ThisIntelPhaseFeatGrantHas_05o4de3": "This Intel-phase feat grant has not been earned.",
    "ThisIntelPhaseTemporaryFeatAbility_02nrauz": "This Intel-phase temporary-feat ability is not currently earned.",
    "ThisInterruptedHazardLacksReadableOrigin_0iw5k5t": "This interrupted hazard lacks readable original evidence. Preserve it for GC correction.",
+   "ThisInterruptedOperationAlreadyCompleted_08harby": "This interrupted operation already completed earlier steps. Reconcile it before retrying.",
    "ThisIsACorrectionAndSpends_1388fi5": "This is a correction and spends no action.",
    "ThisIsACorrectionAndSpends_1auxpzd": "This is a correction and spends no action. To drop prone or stand up as your own move, use the button on the Your turn strip.",
    "ThisIsAPurelyMentalAction_12fsutw": "This is a purely mental action",
