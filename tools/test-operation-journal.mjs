@@ -822,3 +822,175 @@ test("two independent createWorldJournalStore adapters for the same world settin
   assert.equal(r1.status, OPERATION_STATES.COMPLETE);
   assert.equal(r2.status, "conflict");
 });
+
+test("concurrent execute() of a dependent is rejected while its parent chain is reserved for Undo", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  await journal.execute({ operationId: "p-root", eventId: "e-r", work: async () => ({ ok: true }) });
+  await journal.execute({
+    operationId: "p-child-1",
+    eventId: "e-c1",
+    parentId: "p-root",
+    work: async () => ({ ok: true })
+  });
+
+  let markStarted;
+  const started = new Promise(resolve => {
+    markStarted = resolve;
+  });
+  let release;
+  const hold = new Promise(resolve => {
+    release = resolve;
+  });
+
+  const undoPromise = journal.undo("p-root", {
+    cascade: true,
+    applyRestore: async entry => {
+      if (entry.operationId === "p-child-1") {
+        markStarted();
+        await hold;
+      }
+    }
+  });
+
+  await started;
+  // p-root is still COMPLETE in storage, but reserved in undoingOps -> new child must be refused as conflict!
+  const raceChild = await journal.execute({
+    operationId: "p-child-2",
+    eventId: "e-c2",
+    parentId: "p-root",
+    work: async () => ({ ok: true })
+  });
+  assert.equal(raceChild.status, "conflict");
+
+  release();
+  const undone = await undoPromise;
+  assert.equal(undone.status, "undone");
+});
+
+test("reconcileInterrupted steps DECLINED entries with completed receipts through CLAIMED -> APPLYING -> COMPLETE", async () => {
+  const store = createMemoryJournalStore({
+    version: 1,
+    seq: 0,
+    entries: {
+      "op-dec": {
+        operationId: "op-dec",
+        revision: 2,
+        eventId: "evt-dec",
+        parentId: null,
+        kind: "resolve",
+        writer: "gm-1",
+        state: OPERATION_STATES.DECLINED,
+        dependencies: [],
+        rollEvidence: null,
+        before: null,
+        after: null,
+        receipts: [{ stepId: "ammo", status: "complete", summary: "Spent 1 shot", at: 100 }],
+        result: null,
+        reason: "Refused mid-step",
+        commitOrder: null,
+        createdAt: 100,
+        updatedAt: 100
+      }
+    },
+    eventIndex: { "evt-dec": "op-dec" }
+  });
+  const journal = new OperationJournal({ store });
+  const outcomes = await journal.reconcileInterrupted({
+    verify: () => ({ status: "complete", result: { ok: true } })
+  });
+  assert.equal(outcomes[0].status, "reconciled-complete");
+  assert.equal((await journal.get("op-dec")).state, OPERATION_STATES.COMPLETE);
+});
+
+test("requireLeadGC refuses direct non-GM commits so players must route through the authoritative GC", async () => {
+  const store = createMemoryJournalStore();
+  const playerWorld = () => ({
+    user: { id: "player-1", isGM: false, active: true },
+    users: [{ id: "gm-1", isGM: true, active: true }]
+  });
+  const journal = new OperationJournal({ store, world: playerWorld, requireLeadGC: true });
+  let ran = false;
+  const res = await journal.execute({
+    operationId: "op-player-direct",
+    eventId: "evt-player-direct",
+    work: async () => {
+      ran = true;
+      return { ok: true };
+    }
+  });
+  assert.equal(res.status, "refused");
+  assert.equal(ran, false);
+});
+
+test("trimJournalData preserves unfinished operations and dependency ancestor chains past 300 entries", async () => {
+  const entries = {};
+  const eventIndex = {};
+  // Old root -> middle -> recent leaf chain that must stay intact.
+  entries["chain-root"] = {
+    operationId: "chain-root",
+    revision: 2,
+    eventId: "e-root",
+    parentId: null,
+    dependencies: [],
+    state: OPERATION_STATES.COMPLETE,
+    updatedAt: 1
+  };
+  eventIndex["e-root"] = "chain-root";
+  entries["chain-mid"] = {
+    operationId: "chain-mid",
+    revision: 2,
+    eventId: "e-mid",
+    parentId: "chain-root",
+    dependencies: [],
+    state: OPERATION_STATES.COMPLETE,
+    updatedAt: 2
+  };
+  eventIndex["e-mid"] = "chain-mid";
+  entries["chain-leaf"] = {
+    operationId: "chain-leaf",
+    revision: 2,
+    eventId: "e-leaf",
+    parentId: "chain-mid",
+    dependencies: [],
+    state: OPERATION_STATES.COMPLETE,
+    updatedAt: 999999
+  };
+  eventIndex["e-leaf"] = "chain-leaf";
+  entries["unfinished-old"] = {
+    operationId: "unfinished-old",
+    revision: 1,
+    eventId: "e-unfin",
+    parentId: null,
+    dependencies: [],
+    state: OPERATION_STATES.INTERRUPTED,
+    updatedAt: 3
+  };
+  eventIndex["e-unfin"] = "unfinished-old";
+
+  for (let i = 0; i < 310; i++) {
+    const id = `old-term-${i}`;
+    entries[id] = {
+      operationId: id,
+      revision: 2,
+      eventId: `e-${id}`,
+      parentId: null,
+      dependencies: [],
+      state: OPERATION_STATES.COMPLETE,
+      updatedAt: 10 + i
+    };
+    eventIndex[`e-${id}`] = id;
+  }
+
+  const store = createMemoryJournalStore({ version: 1, seq: 315, entries, eventIndex });
+  const journal = new OperationJournal({ store });
+  await journal.execute({ operationId: "trigger-trim", eventId: "e-trim", work: async () => ({ ok: true }) });
+
+  const after = await journal.readAll();
+  assert.ok(after.entries["unfinished-old"], "unfinished entry preserved");
+  assert.ok(after.entries["chain-leaf"], "recent leaf preserved");
+  assert.ok(after.entries["chain-mid"], "intermediate dependency preserved");
+  assert.ok(after.entries["chain-root"], "root dependency preserved");
+  assert.equal(after.entries["old-term-0"], undefined, "oldest unreferenced terminal entry evicted");
+  assert.equal(after.eventIndex["e-old-term-0"], undefined, "evicted eventIndex entry cleaned up");
+});

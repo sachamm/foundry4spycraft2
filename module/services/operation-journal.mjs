@@ -73,11 +73,7 @@ export const ALLOWED_STATE_TRANSITIONS = Object.freeze({
     OPERATION_STATES.UNDOING,
     OPERATION_STATES.UNDONE
   ]),
-  [OPERATION_STATES.UNDOING]: new Set([
-    OPERATION_STATES.UNDONE,
-    OPERATION_STATES.NEEDS_REVIEW,
-    OPERATION_STATES.INTERRUPTED
-  ]),
+  [OPERATION_STATES.UNDOING]: new Set([OPERATION_STATES.UNDONE, OPERATION_STATES.NEEDS_REVIEW]),
   [OPERATION_STATES.UNDONE]: new Set([])
 });
 
@@ -144,7 +140,7 @@ function coordinatorFor(store) {
   const key = store?.coordinatorKey ?? store;
   let coord = storeCoordinators.get(key);
   if (!coord) {
-    coord = { tail: Promise.resolve(), inFlightOps: new Set() };
+    coord = { tail: Promise.resolve(), inFlightOps: new Set(), undoingOps: new Set() };
     storeCoordinators.set(key, coord);
   }
   return coord;
@@ -190,7 +186,11 @@ export function createWorldJournalStore(world = globalThis.game) {
   const readWorld = () => {
     try {
       const raw = world.settings.get("spycraft2", OPERATION_JOURNAL_SETTING);
-      if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") return clone(raw);
+      if (raw && typeof raw === "object" && raw.entries && typeof raw.entries === "object") {
+        const copy = clone(raw);
+        copy.eventIndex = copy.eventIndex && typeof copy.eventIndex === "object" ? copy.eventIndex : {};
+        return copy;
+      }
     } catch {
       /* fall back to memory */
     }
@@ -236,8 +236,8 @@ export function createWorldJournalStore(world = globalThis.game) {
     async write(next) {
       const trimmed = trimJournalData(next);
       if (hasSettings() && world?.user?.isGM) {
-        memory = clone(trimmed);
         await world.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, trimmed);
+        memory = clone(trimmed);
         return clone(trimmed);
       }
       if (!hasSettings()) {
@@ -376,8 +376,8 @@ export class OperationJournal {
   _checkLeadGC(override) {
     const enforce = override ?? this._requireLeadGC;
     const world = this._world();
-    // Enforce single lead-GC authority whenever a GM client executes a guarded operation.
-    if (enforce && world?.user?.isGM && !isLeadGC(world)) {
+    // Enforce single lead-GC authority: both non-lead GCs and non-GM clients must route consequential commits to the lead GC.
+    if (enforce && world?.user && !isLeadGC(world)) {
       return {
         status: "refused",
         reason: loc`Only the lead GC can commit this operation.`,
@@ -591,15 +591,24 @@ export class OperationJournal {
         };
       }
 
-      // Reject new dependent operations while any parent or dependency is currently undoing or already undone.
-      const declaredDeps = [...new Set([parentId, ...(dependencies ?? [])].filter(Boolean).map(String))];
+      // Reject new dependent operations while any parent or dependency is reserved for Undo, undoing, or already undone.
+      const declaredDeps = [
+        ...new Set(
+          [parentId, ...(dependencies ?? []), existing?.parentId, ...(existing?.dependencies ?? [])]
+            .filter(Boolean)
+            .map(String)
+        )
+      ];
       for (const depId of declaredDeps) {
         const dep = data.entries[depId];
-        if (dep && (dep.state === OPERATION_STATES.UNDOING || dep.state === OPERATION_STATES.UNDONE)) {
+        if (
+          this._coord.undoingOps.has(depId) ||
+          (dep && (dep.state === OPERATION_STATES.UNDOING || dep.state === OPERATION_STATES.UNDONE))
+        ) {
           return {
             status: "conflict",
             reason: loc`Cannot run a dependent operation while its prerequisite is being undone or already undone.`,
-            entry: dep
+            entry: dep ?? null
           };
         }
       }
@@ -839,6 +848,18 @@ export class OperationJournal {
             });
             continue;
           }
+          if (current.state === OPERATION_STATES.DECLINED) {
+            const claimedStep = await this.transition(opId, OPERATION_STATES.CLAIMED, {
+              expectedRevision: current.revision,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            if (claimedStep.status !== "ok") {
+              outcomes.push({ operationId: opId, status: claimedStep.status, entry: claimedStep.entry });
+              continue;
+            }
+            current = claimedStep.entry;
+          }
           if (current.state === OPERATION_STATES.CLAIMED) {
             const step = await this.transition(opId, OPERATION_STATES.APPLYING, {
               expectedRevision: current.revision,
@@ -878,6 +899,18 @@ export class OperationJournal {
           const remaining = (verdict.unfinishedSteps ?? []).filter(stepId => !doneStepIds.has(String(stepId)));
           if (!remaining.length) {
             let current = entry;
+            if (!isUndo && current.state === OPERATION_STATES.DECLINED) {
+              const claimedStep = await this.transition(opId, OPERATION_STATES.CLAIMED, {
+                expectedRevision: current.revision,
+                writer: actingWriter,
+                requireLeadGC: false
+              });
+              if (claimedStep.status !== "ok") {
+                outcomes.push({ operationId: opId, status: claimedStep.status, entry: claimedStep.entry });
+                continue;
+              }
+              current = claimedStep.entry;
+            }
             if (!isUndo && current.state === OPERATION_STATES.CLAIMED) {
               const step = await this.transition(opId, OPERATION_STATES.APPLYING, {
                 expectedRevision: current.revision,
@@ -940,6 +973,18 @@ export class OperationJournal {
             continue;
           }
           let current = entry;
+          if (!isUndo && current.state === OPERATION_STATES.DECLINED) {
+            const toClaimed = await this.transition(opId, OPERATION_STATES.CLAIMED, {
+              expectedRevision: current.revision,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            if (toClaimed.status !== "ok") {
+              outcomes.push({ operationId: opId, status: toClaimed.status, entry: toClaimed.entry });
+              continue;
+            }
+            current = toClaimed.entry;
+          }
           if (!isUndo && current.state !== OPERATION_STATES.APPLYING) {
             const toApplying = await this.transition(opId, OPERATION_STATES.APPLYING, {
               expectedRevision: current.revision,
@@ -1127,41 +1172,47 @@ export class OperationJournal {
     const actingWriter = writer ?? this._world()?.user?.id ?? "unknown";
 
     const runUndo = async () => {
-      const order = await this.undoOrderFor(operationId);
-      if (!order.length) {
-        return { status: "missing", reason: loc`Operation not found.`, undone: [] };
-      }
-      const targetId = String(operationId);
-      const dependents = order.filter(e => e.operationId !== targetId);
-      if (dependents.length && !cascade) {
-        return {
-          status: "blocked-dependents",
-          reason: loc`Undo later dependent operations first, or undo the full chain in reverse order.`,
-          dependents: dependents.map(d => d.operationId),
-          order: order.map(e => e.operationId),
-          undone: []
-        };
-      }
-
-      const undone = [];
-      for (const entry of order) {
-        if (entry.state === OPERATION_STATES.UNDONE) continue;
-        // Atomically reserve this operationId before transitioning to UNDOING so reconcileInterrupted skips it.
-        const reserved = await this._serialize(async () => {
-          if (this._coord.inFlightOps.has(entry.operationId)) return false;
-          this._coord.inFlightOps.add(entry.operationId);
-          return true;
-        });
-        if (!reserved) {
+      // Atomically compute the undo chain and reserve every entry in it so no concurrent execute()
+      // can attach a new dependent while any member of the chain is being undone.
+      const setup = await this._serialize(async () => {
+        const order = await this.undoOrderFor(operationId);
+        if (!order.length) {
+          return { status: "missing", reason: loc`Operation not found.`, undone: [] };
+        }
+        const targetId = String(operationId);
+        const dependents = order.filter(e => e.operationId !== targetId);
+        if (dependents.length && !cascade) {
           return {
-            status: "conflict",
-            operationId: entry.operationId,
-            reason: loc`Another user is already running this operation.`,
-            undone
+            status: "blocked-dependents",
+            reason: loc`Undo later dependent operations first, or undo the full chain in reverse order.`,
+            dependents: dependents.map(d => d.operationId),
+            order: order.map(e => e.operationId),
+            undone: []
           };
         }
+        const activeOrder = order.filter(e => e.state !== OPERATION_STATES.UNDONE);
+        for (const entry of activeOrder) {
+          if (this._coord.inFlightOps.has(entry.operationId)) {
+            return {
+              status: "conflict",
+              operationId: entry.operationId,
+              reason: loc`Another user is already running this operation.`,
+              undone: []
+            };
+          }
+        }
+        for (const entry of activeOrder) {
+          this._coord.inFlightOps.add(entry.operationId);
+          this._coord.undoingOps.add(entry.operationId);
+        }
+        return { status: "reserved", activeOrder };
+      });
+      if (setup.status !== "reserved") return setup;
 
-        try {
+      const { activeOrder } = setup;
+      const undone = [];
+      try {
+        for (const entry of activeOrder) {
           if (typeof readCurrentState === "function" && !force && entry.after !== null && entry.after !== undefined) {
             const current = await readCurrentState(clone(entry));
             if (!stableEqual(current, entry.after)) {
@@ -1234,11 +1285,14 @@ export class OperationJournal {
               undone
             };
           }
-        } finally {
+        }
+        return { status: "undone", undone };
+      } finally {
+        for (const entry of activeOrder) {
           this._coord.inFlightOps.delete(entry.operationId);
+          this._coord.undoingOps.delete(entry.operationId);
         }
       }
-      return { status: "undone", undone };
     };
 
     if (Array.isArray(actors) && actors.length > 0) {
