@@ -99,7 +99,7 @@ export function quickDefensePlan(
     readableActors.some(
       a =>
         readableAttacker(a) &&
-        (a.system?.activeFeatNames?.includes("Ghost") || (classFeatureLevels(a.system ?? {})?.ghost ?? 0) > 0)
+        a.system?.activeFeatNames?.some(name => name === "Ghost Mastery" || name === "Ghost Supremacy")
     )
   ) {
     addInput("ghost", loc`Ghost`);

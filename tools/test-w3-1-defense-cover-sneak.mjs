@@ -56,33 +56,25 @@ function makeAgent(overrides = {}) {
 
 function makeNpc(overrides = {}) {
   const { system = {}, ...rest } = overrides;
-  return {
-    id: rest.id ?? "npc-1",
-    uuid: rest.uuid ?? "Actor.npc-1",
-    name: rest.name ?? "Syndicate Sniper",
+  return makeAgent({
+    id: "npc-1",
+    uuid: "Actor.npc-1",
+    name: "Syndicate Sniper",
     type: "npc",
-    isOwner: rest.isOwner ?? false,
-    visible: rest.visible ?? false,
+    isOwner: false,
+    visible: false,
     hasPlayerOwner: false,
-    flags: rest.flags ?? {},
-    items: rest.items ?? [],
-    testUserPermission: rest.testUserPermission ?? (() => false),
+    testUserPermission: () => false,
+    ...rest,
     system: {
       careerLevel: 6,
-      cqbRange: 30,
       defense: { total: 14, dexterity: 1, dodgeBonuses: 1, dodgeLost: 0, vulnerable: false },
-      activeFeatNames: [],
-      conditionContext: {},
-      classes: [],
       ...system
-    },
-    ...rest
-  };
+    }
+  });
 }
 
-/* -------------------------------------------------------------------------- */
-/*  W3.1(a): nextCardStep() State Machine & Turn Safeguards                   */
-/* -------------------------------------------------------------------------- */
+// W3.1(a): nextCardStep() State Machine & Turn Safeguards
 
 test("W3.1(a): card lifecycle state machine enforces legal forward transitions", () => {
   assert.deepEqual(CARD_LIFECYCLE_STAGES, [
@@ -222,9 +214,7 @@ test("W3.1(a): nextCardStep() is DOM-independent and never bypasses an outstandi
   assert.match(playerStep.label, /Send Defense 15/);
 });
 
-/* -------------------------------------------------------------------------- */
-/*  W3.1(b): 1-Click Send Defense N & Hidden Attacker-Feat Privacy            */
-/* -------------------------------------------------------------------------- */
+// W3.1(b): 1-Click Send Defense N & Hidden Attacker-Feat Privacy
 
 test("W3.1(b): Send Defense N is eligible with zero open inputs and NEVER hidden by hidden attacker-side feats", () => {
   const playerUser = { id: "u-player", isGM: false, active: true };
@@ -330,9 +320,7 @@ test("W3.1(b): open defender-side conditional inputs hide Send Defense N and mak
   assert.equal(controls[1].label, "Adjust…");
 });
 
-/* -------------------------------------------------------------------------- */
-/*  W3.1(c): Inline Cover on Resolve & Net-Delta Reconciliation               */
-/* -------------------------------------------------------------------------- */
+// W3.1(c): Inline Cover on Resolve & Net-Delta Reconciliation
 
 test("W3.1(c): resolveCoverPlan takes max(wall, Region), caps personal+scenery at Total, applies attacker reductions to partial only", () => {
   // Scenery = max(wall=1, region=2) = 2 (never 1+2=3). Combined with personal=1 -> 3 (Three-quarters).
@@ -453,9 +441,7 @@ test("W3.1(c): reconcileResolveDefense applies net delta only so reported Defens
   assert.equal(lowered.defense, 17);
 });
 
-/* -------------------------------------------------------------------------- */
-/*  W3.1(d): Shift-Click Quick Damage & Sneak Attack Gates                    */
-/* -------------------------------------------------------------------------- */
+// W3.1(d): Shift-Click Quick Damage & Sneak Attack Gates
 
 test("W3.1(d): Sneak Attack auto-includes only when all gates pass, preserving 1 stress damage and base-only boost", () => {
   const scout = makeAgent({

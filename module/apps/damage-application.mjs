@@ -856,7 +856,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   let personalCover = 0;
   let reportedSceneryCover = 0;
   let sceneryOverride = null;
-  let skipAttackerReductions = false;
+  let skipAttackerReductions = input.coverAlreadyReduced === true;
   if (Number.isSafeInteger(input.personalCover) || Number.isSafeInteger(input.sceneryCover)) {
     personalCover = Number.isSafeInteger(input.personalCover) ? input.personalCover : 0;
     sceneryOverride = Number.isSafeInteger(input.sceneryCover) ? input.sceneryCover : null;
@@ -1112,7 +1112,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         targetUuid: target?.uuid ?? "",
         defense: baseDefense,
         cover: cover?.grade ?? 0,
-        ...(cover ? { coverBonus: cover.bonus } : {}),
+        ...(cover ? { coverBonus: cover.bonus, coverAlreadyReduced: true } : {}),
         sensoryDefense: sensoryDefenseBonus,
         ...(Number.isSafeInteger(rawFlankAdj) ? { flankingDefenseAdjustment: rawFlankAdj } : {}),
         ...byHand
@@ -2390,6 +2390,7 @@ rollPipeline.register({
               targetUuid: check.attackResolution.targetUuid,
               defense: check.attackResolution.defense - (Number(check.attackResolution.cover?.bonus) || 0),
               cover: Number.isSafeInteger(check.attackResolution.cover?.grade) ? check.attackResolution.cover.grade : 0,
+              ...(Number.isSafeInteger(check.attackResolution.cover?.grade) ? { coverAlreadyReduced: true } : {}),
               ...(Number.isSafeInteger(check.attackResolution.cover?.bonus)
                 ? { coverBonus: check.attackResolution.cover.bonus }
                 : {})
