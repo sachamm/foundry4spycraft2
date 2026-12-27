@@ -2,7 +2,6 @@ import { loc } from "../i18n.mjs";
 import { organizeOptions } from "./dialog-sections.mjs";
 import { installResolutionGuide } from "./resolution-guide.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
-import { wireOpposedPickers } from "./opposed-picker.mjs";
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -59,16 +58,10 @@ export function focusGearQuestion(root) {
 }
 
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(
-  _event,
-  dialog,
-  checks = [],
-  { keepCheck = false, gearDefaultFor = null, actor = null } = {}
-) {
+export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false, gearDefaultFor = null } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
-  wireOpposedPickers(root, { actor, dialog });
   const check = root.querySelector('[name="check"]');
   if (!check) return;
   const gearStatusEl = root.querySelector('[name="gearStatus"]');
