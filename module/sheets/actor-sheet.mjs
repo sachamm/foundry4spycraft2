@@ -26,7 +26,6 @@ import {
   undoGearAction
 } from "../apps/gear-loadouts.mjs";
 import { gearReadinessContext } from "./gear-readiness-context.mjs";
-import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
@@ -82,6 +81,8 @@ import {
 } from "../rules/action-budget.mjs";
 import { triggeredReadied } from "../rules/action-budget.mjs";
 import { withUndo } from "../apps/undo.mjs";
+import { standUp } from "../apps/combat-actions.mjs";
+import { standUpPlan } from "../rules/combat-movement.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
 import { weaponFacts } from "./play-rows.mjs";
@@ -455,6 +456,11 @@ const TURN_COSTS = [
   ],
   ['[data-action="takeTotalDefense"]', 2, () => loc`Total Defense takes a full action, and less is left this turn.`],
   [
+    '.tool-actions [data-action="setMovementCondition"][data-condition="standUp"]',
+    1,
+    () => loc`No half actions left this turn to drop prone or stand up.`
+  ],
+  [
     '.tool-actions [data-action="setMovementCondition"][data-condition="prone"]',
     1,
     () => loc`No half actions left this turn to drop prone or stand up.`
@@ -505,11 +511,12 @@ async function clearErrorFromRow(event, target) {
   return clearWeaponError(item);
 }
 /** Why a player cannot drop prone or stand up now, or "": it is their own half action, taken on their turn. */
-export function postureReason(actor) {
+export function postureReason(actor, { standingUp = false } = {}) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started) return "";
   if (combat.combatant?.actor?.uuid !== actor.uuid)
     return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
+  if (standingUp && standUpPlan(actor).actionCost === "free") return "";
   return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
 }
 /**
@@ -608,13 +615,15 @@ function markTurnCosts(root, actor) {
     button.dataset.tooltip = short;
   }
   for (const [selector, need, reason] of TURN_COSTS) {
-    const short = selector.includes("prone")
-      ? postureReason(actor)
-      : selector.includes("takeTotalDefense")
-        ? totalDefenseReason(actor)
-        : turnCostReason(actor, need)
-          ? reason()
-          : "";
+    const short = selector.includes("standUp")
+      ? postureReason(actor, { standingUp: true })
+      : selector.includes("prone")
+        ? postureReason(actor, { standingUp: false })
+        : selector.includes("takeTotalDefense")
+          ? totalDefenseReason(actor)
+          : turnCostReason(actor, need)
+            ? reason()
+            : "";
     for (const button of root?.querySelectorAll?.(selector) ?? []) {
       if (!short || button.getAttribute("aria-disabled") === "true") continue;
       button.setAttribute("aria-disabled", "true");
@@ -1159,7 +1168,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         }
         return result;
       },
-      // Dropping prone or standing up is the character's own half action (pp.356, 358): the dashboard button does it
+      // Dropping prone or standing up is the character's own half action (pp.356, 360): the dashboard button does it
       // in one press and marks the time; other conditions open their review.
       setMovementCondition: costsAction(
         result => result?.posture ?? null,
@@ -1167,33 +1176,31 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const condition = target.dataset.condition;
           // The Conditions list reviews a condition someone imposed (a trip, a GC ruling): it takes no action. Only
           // the Your turn strip's Drop prone or Stand up is the character's own movement.
-          if (condition !== "prone" || !target.closest?.(".tool-actions"))
+          if ((condition !== "prone" && condition !== "standUp") || !target.closest?.(".tool-actions"))
             return void (await this.actor.setReviewedCondition(condition));
+          const isProne = !!this.actor.system.postureMovement?.prone || this.actor.statuses?.has?.("prone") === true;
+          if (condition === "standUp" || (condition === "prone" && isProne)) {
+            const short = postureReason(this.actor, { standingUp: true });
+            if (short) {
+              ui.notifications.info(short);
+              return null;
+            }
+            return standUp(this.actor);
+          }
           // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
-          const short = postureReason(this.actor);
+          const short = postureReason(this.actor, { standingUp: false });
           if (short) {
             ui.notifications.info(short);
             return null;
           }
-          const prone = !!this.actor.system.postureMovement?.prone;
-          const done = await this.actor.setReviewedCondition("prone", { confirmed: true, active: !prone });
+          const done = await this.actor.setReviewedCondition("prone", { confirmed: true, active: true });
           if (done === null) return null;
-          // Standing up leaves the character flat-footed (p.360); the table is told of either move.
-          if (prone)
-            await setConditionStatus(this.actor, "flat-footed", true, {
-              label: loc`Flat-footed`,
-              aliases: ["flatFooted"]
-            });
           const name = foundry.utils.escapeHTML(numberedName(this.actor.name, this.actor));
           ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this.actor }),
             // A record, not a step: the card shortcuts look past it to the attack card before it.
             flags: { spycraft2: { postureNote: true } },
-            content: `<p>${
-              prone
-                ? loc`${name} stands up (half action) and is flat-footed.`
-                : loc`${name} drops prone (half action): −2 to melee attacks, and −2 for ranged attackers who are not adjacent.`
-            }</p>`
+            content: `<p>${loc`${name} drops prone (half action): −2 to melee attacks, and −2 for ranged attackers who are not adjacent.`}</p>`
           });
           return { posture: "half" };
         },
@@ -1293,7 +1300,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             weaponId: weapon?.id ?? null,
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
             targetUuid: targetUuid || null,
-            // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.356).
+            // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.354).
             targetAt: targetToken
               ? {
                   uuid: targetToken.uuid,
@@ -1308,7 +1315,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               ? loc`${characterName(this.actor)} aims at ${targetName}. Standard Attacks against this target can use Aim.`
               : loc`${characterName(this.actor)} aims. Aim is active for the chosen target.`
           );
-          // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
+          // Aim also raises the Initiative Count by 1 (p.354), queued like any other Count modifier.
           const context = countContextFor(this.actor);
           if (context) {
             const actor = this.actor;
@@ -1319,11 +1326,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               content: foundry.utils.escapeHTML(
                 away
                   ? targetName
-                    ? loc`${characterName(actor)} aims at ${targetName}. The Initiative Count +1 (p.356) is queued for when a GC joins.`
-                    : loc`${characterName(actor)} aims. The Initiative Count +1 (p.356) is queued for when a GC joins.`
+                    ? loc`${characterName(actor)} aims at ${targetName}. The Initiative Count +1 (p.354) is queued for when a GC joins.`
+                    : loc`${characterName(actor)} aims. The Initiative Count +1 (p.354) is queued for when a GC joins.`
                   : targetName
-                    ? loc`${characterName(actor)} aims at ${targetName}: Initiative Count +1 (p.356).`
-                    : loc`${characterName(actor)} aims: Initiative Count +1 (p.356).`
+                    ? loc`${characterName(actor)} aims at ${targetName}: Initiative Count +1 (p.354).`
+                    : loc`${characterName(actor)} aims: Initiative Count +1 (p.354).`
               ),
               flags: {
                 spycraft2: {
@@ -1347,8 +1354,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                     .update({
                       content: foundry.utils.escapeHTML(
                         targetName
-                          ? loc`${characterName(actor)} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
-                          : loc`${characterName(actor)} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                          ? loc`${characterName(actor)} aims at ${targetName}. The Initiative Count +1 (p.354) was not added: ${error.message} The GC can add it by hand.`
+                          : loc`${characterName(actor)} aims. The Initiative Count +1 (p.354) was not added: ${error.message} The GC can add it by hand.`
                       ),
                       // The card's button offers it again.
                       "flags.spycraft2.aimCountPending": true
@@ -3087,6 +3094,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       .map(row => `${row.score}: ${row.cost}`)
       .join(", ");
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
+    const standPlan = standUpPlan(actor);
+    context.canStandUp = standPlan.canStandUp;
+    context.standUpFree = standPlan.canStandUp && standPlan.actionCost === "free";
     context.moveLine =
       actionsOpen &&
       Number(sys.speed) > 0 &&

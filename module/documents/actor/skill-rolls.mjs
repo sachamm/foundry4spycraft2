@@ -24,6 +24,8 @@ import { resourceStatus, resourceUsePlan } from "../../rules/limited-uses.mjs";
 import { oneWarningUse } from "../../rules/limited-tricks.mjs";
 import { resolveKnowledgeCheck } from "../../rules/knowledge.mjs";
 import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } from "../../rules/gear.mjs";
+import { skillGearDefault } from "../../rules/skill-gear.mjs";
+import { stoneColdSkillPlan } from "../../rules/stone-cold.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
 import { loc } from "../../i18n.mjs";
 import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-breakdown.mjs";
@@ -231,7 +233,7 @@ export const ActorSkillRolls = Base =>
       const sceneId = String(this.system.usagePeriods?.scene ?? globalThis.game?.scenes?.viewed?.id ?? "");
       const kept = actorWorkflow("rememberedChoices", memoryKey);
       if (kept?.gearStatus && (kept.gearScene ?? "") !== sceneId) {
-        const { gearStatus: _stale, gearScene: _scene, ...rest } = kept;
+        const { gearStatus: _stale, gearScene: _scene, gearCheck: _check, ...rest } = kept;
         actorWorkflow("rememberChoices", memoryKey, rest);
       }
       // Use the same current rules before closing the dialog and again before posting the check.
@@ -305,17 +307,55 @@ export const ActorSkillRolls = Base =>
         try {
           const result = planFor(values, check, gear);
           if (!result) return { reason: noPlanReason(check), field: "check" };
+          if (result.blocked && result.skillGear?.autoFail) return null;
           return result.blocked ? result.blockedReason : null;
         } catch (error) {
           return error.message;
         }
       };
       if (!input.check && input.quick) {
-        // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
+        // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away using the
+        // 7-row Skill Gear decision table (W1.8a).
         const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
-        const check = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
+        const checkId = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
+        const selectedCheck = checks.find(c => c.id === checkId);
+        // Reuse line 232's sceneId (play scene or viewed scene) so dialog saves (line 417) and quick rolls agree.
+        const rememberedSceneMatch =
+          !!saved.gearStatus &&
+          (saved.gearScene ?? "") === sceneId &&
+          (saved.gearCheck ?? saved.check ?? "") === checkId;
+        const stoneCold = stoneColdSkillPlan(this.system, key, selectedCheck);
+        const effectiveQuickCheck = stoneCold?.waived
+          ? { ...selectedCheck, tags: stoneCold.tagsAfter ?? [] }
+          : selectedCheck;
+        const gearDefault = skillGearDefault(effectiveQuickCheck, this.items, {
+          rememberedStatus: saved.gearStatus ?? "",
+          rememberedSceneMatch,
+          system: this.system
+        });
         // Taking 10 or 20 needs this moment's safety declared in the dialog, so the fast path always rolls.
-        input = { ...options, ...saved, check, ability: ability ?? saved.ability ?? skill.ability, method: "roll" };
+        input = {
+          ...options,
+          ...saved,
+          check: checkId,
+          ability: ability ?? saved.ability ?? skill.ability,
+          method: "roll",
+          ...(gearDefault.required
+            ? {
+                gearStatus: gearDefault.gearStatus,
+                ...(gearDefault.gearItemId ? { gearItem: gearDefault.gearItemId } : {}),
+                gearFromThisScene: gearDefault.fromThisScene
+              }
+            : {})
+        };
+        if (gearDefault.required && !gearDefault.quickCanRoll && globalThis.document?.body) {
+          return this.rollSkill(key, ability, {
+            ...options,
+            quick: false,
+            initialCheck: checkId,
+            draft: input
+          });
+        }
       }
       if (!input.check) {
         // The error range shown is the one that will apply to this agent (untrained, gear and the like), not the
@@ -368,7 +408,8 @@ export const ActorSkillRolls = Base =>
           options,
           restraintRollSource,
           memoryKey,
-          checks
+          checks,
+          sceneId
         });
         if (!input) {
           await options.onDrainedRecoveryContextCancelled?.();
@@ -382,7 +423,7 @@ export const ActorSkillRolls = Base =>
             method: input.method,
             // The gear answer and the focus stand for the next check with this skill, and for a quick roll (XP6-02).
             ...(input.gearStatus && input.gearStatus !== "unknown"
-              ? { gearStatus: input.gearStatus, gearScene: sceneId }
+              ? { gearStatus: input.gearStatus, gearScene: sceneId, gearCheck: input.check }
               : {}),
             ...(input.focus ? { focus: input.focus } : {})
           });
@@ -432,6 +473,46 @@ export const ActorSkillRolls = Base =>
       let result = plan(gearItem);
       if (!result) return refuse(noPlanReason(check));
       if (result.blocked) {
+        const quickAsks =
+          options.quick && ((input.gearStatus !== "available" && !!gearMark(check)) || needsOpponent(check));
+        // Row 6 (W1.8a): Missing Gear Only posts an automatic-failure chat card instead of refusing with a toast
+        // (p.101), including on Shift-click when answered "missing" in the same scene (`gearFromThisScene`).
+        if (
+          result.skillGear?.autoFail &&
+          !(quickAsks && !input.gearFromThisScene && !askedHere && !options.reopened && globalThis.document?.body) &&
+          typeof globalThis.ChatMessage?.create === "function"
+        ) {
+          const autoFailData = {
+            speaker: globalThis.ChatMessage.getSpeaker?.({ actor: this }) ?? {},
+            flavor: `${esc(skill.name)} (${esc(check.name)}) — ${loc`Automatic failure`}`,
+            content: `<div class="spycraft2 chat-note"><p><b>${loc`Automatic failure (Gear Only, p.101)`}</b></p><p>${esc(result.skillGear.notes.join(" "))}</p></div>`,
+            flags: {
+              spycraft2: {
+                checkKind: "skill",
+                actorUuid: this.uuid,
+                skillKey: key,
+                checkId: check.id,
+                autoFail: true,
+                skillGear: result.skillGear,
+                ...(options.checkRequestId ? { checkRequestId: options.checkRequestId } : {})
+              }
+            }
+          };
+          const autoFailMode = result.rollMode ?? options.rollMode;
+          if (autoFailMode && typeof globalThis.ChatMessage.applyRollMode === "function") {
+            globalThis.ChatMessage.applyRollMode(autoFailData, autoFailMode);
+          } else if (autoFailMode === "blindroll" || autoFailMode === "gmroll") {
+            const gms =
+              typeof globalThis.game?.users?.filter === "function"
+                ? globalThis.game.users.filter(u => u.isGM).map(u => u.id)
+                : [];
+            autoFailData.whisper = gms;
+            if (autoFailMode === "blindroll") autoFailData.blind = true;
+          } else if (autoFailMode === "selfroll" && globalThis.game?.user?.id) {
+            autoFailData.whisper = [globalThis.game.user.id];
+          }
+          return globalThis.ChatMessage.create(autoFailData);
+        }
         const refused = refuse(result.blockedReason);
         // A check refused for what was entered comes back once on the same check, so the missing part can be filled
         // in without starting over from the sheet.
@@ -441,8 +522,6 @@ export const ActorSkillRolls = Base =>
         // A quick roll never knows the opponent (it is not remembered), so the dialog that names one opens whatever
         // the first reason given was. A quick attack with no single target opens its dialog the same way.
         // A remembered "No" counts too: the gear may be in hand by now, and the dialog is where to say so.
-        const quickAsks =
-          options.quick && ((input.gearStatus !== "available" && !!gearMark(check)) || needsOpponent(check));
         if ((!askedHere && !quickAsks) || options.reopened || !globalThis.document?.body) return refused;
         return this.rollSkill(key, ability, {
           ...options,

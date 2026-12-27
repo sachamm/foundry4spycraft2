@@ -197,7 +197,43 @@ test("actor rejects unknown or missing Gear Only before rolling and freezes sele
 });
 
 import { computeAgent } from "../module/rules/engine.mjs";
+import { skillDialogContext } from "../module/rolls/dialogs/skill.mjs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
+test("skillDialogContext prefills gearStatus and gearItem on the Click path for single-tag and multi-tag carried kits", () => {
+  const firstAidKit = item(kits.find(k => k.name === "First Aid Kit II"));
+  const surgeryKit = item(kits.find(k => k.name === "Surgery Kit I"));
+  const actor = {
+    items: [firstAidKit, surgeryKit],
+    system: { ...state(), activeFeatNames: [], analysisTasks: {}, originEffects: [], campaignEffects: {} },
+    limitedUseStatus: [],
+    actionDiceFundingControl: () => "",
+    actionDiceSurchargeControl: () => ""
+  };
+  const multiCheck = {
+    id: "field-surgery",
+    name: "Field Surgery",
+    tags: "Gear (First Aid Kit), Gear Only (Surgery Kit)",
+    attributes: ["int"]
+  };
+  const met = skillDialogContext({
+    actor,
+    key: "medicine",
+    checks: [multiCheck],
+    options: { initialCheck: multiCheck.id }
+  });
+  assert.equal(met.gearStatusDefault, "available");
+  assert.equal(met.gearItemDefault, firstAidKit.id);
+  // Missing one of the two tags keeps Click default at unknown so the dialog asks explicitly.
+  const partialActor = { ...actor, items: [firstAidKit] };
+  const partial = skillDialogContext({
+    actor: partialActor,
+    key: "medicine",
+    checks: [multiCheck],
+    options: { initialCheck: multiCheck.id }
+  });
+  assert.equal(partial.gearStatusDefault, "unknown");
+  assert.equal(partial.gearItemDefault, "");
+});
 test("introducing a non-portable kit requires recording its fixed location and cannot silently treat it as carried weight", () => {
   const kit = item(kits.find(k => k.name === "Appraisal Kit III"));
   kit.system.kitLocation = "";

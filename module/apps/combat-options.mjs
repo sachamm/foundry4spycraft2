@@ -268,7 +268,7 @@ export async function coupDeGraceSave(actor, options = {}) {
   });
 }
 
-/** Cancel a Ready action when its trigger comes: a Reflex save, DC 15 (p.358). */
+/** Cancel a Ready action when its trigger comes: a Reflex save, DC 15 (p.359). */
 export function cancelReady(actor) {
   if (!owned(actor)) return null;
   return actor.rollSave("ref", {

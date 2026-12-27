@@ -806,8 +806,33 @@ export function warnBeforeOverspend(actor, need = 1) {
  * @param {"half"|"full"} kind
  * @returns {Promise<object|null>} the spend, or null when nothing was marked
  */
-export async function markActionSpent(actor, kind, { label = "", warned = false } = {}) {
+export async function markActionSpent(actor, kind, { label = "", warned = false, preserveFlatFooted = false } = {}) {
   const combat = actor?.participatingCombat;
+  const clearFlatFootedAfterAction = async () => {
+    if (preserveFlatFooted || !actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
+    // Stand Up imposes flat-footed for the rest of the round (p.360); another half action on the same turn must not clear it.
+    const ffSource = actor.flags?.spycraft2?.flatFootedSource;
+    if (
+      ffSource?.source === "standUp" &&
+      ffSource.combatId === (combat?.id ?? null) &&
+      ffSource.round === (combat?.round ?? null) &&
+      ffSource.turn === (combat?.turn ?? null)
+    )
+      return;
+    if (
+      !flatFootedEndsOnTurn(
+        { round: combat?.round, surprise: combat?.flags?.spycraft2?.surprise ?? null },
+        { playerSide: actor.hasPlayerOwner === true }
+      )
+    )
+      return;
+    try {
+      await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+      if (ffSource?.source === "standUp") await actor.update?.({ "flags.spycraft2.flatFootedSource": null });
+    } catch {
+      /* flat-footed clearing stays non-fatal if another write raced */
+    }
+  };
   const ready = combat?.started
     ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
     : null;
@@ -832,9 +857,11 @@ export async function markActionSpent(actor, kind, { label = "", warned = false 
       await combatant.update({
         "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), actionsOf(combatant).used + result.left, label)
       });
+    await clearFlatFootedAfterAction();
     return null;
   }
   await combatant.update({ "flags.spycraft2.actions": result.state });
+  await clearFlatFootedAfterAction();
   return result;
 }
 
@@ -853,7 +880,16 @@ export const costsAction = (kind, handler, label = "") =>
     const name = typeof label === "function" ? label() : label;
     // Only an action that went ahead is warned about: a refused one has said why already.
     const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
-    if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
+    if (
+      result &&
+      spent &&
+      (await markActionSpent(this.actor, spent, {
+        label: name,
+        warned,
+        preserveFlatFooted: result?.preserveFlatFooted === true
+      }))
+    )
+      this.render?.();
     // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
     // The copy on the same row, as focus-return finds it: never the first control of that kind on another row.
     const doc = target?.ownerDocument;
@@ -1883,7 +1919,7 @@ export async function readyCombatant(combatant) {
     return refuse(loc`${combatantName(combatant)} can ready an action only on its own turn.`);
   const spend = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
   if (!spend.ok)
-    return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
+    return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.359).`);
   // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
   const stamp = combatStamp(combatant.actor, combatant);
   const input = await formDialog({
@@ -1905,7 +1941,7 @@ export async function readyCombatant(combatant) {
   if (combat.combatant?.id !== combatant.id || combatant.flags?.spycraft2?.readied)
     return refuse(loc`${combatantName(combatant)}'s turn changed while the dialog was open. Nothing was readied.`);
   const now = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
-  if (!now.ok) return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
+  if (!now.ok) return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.359).`);
   const trigger = String(input.trigger ?? "")
     .trim()
     .slice(0, 200);
@@ -2059,7 +2095,7 @@ export function trackerMenuEntries() {
     entry(
       loc`Ready an action`,
       "fa-hourglass-half",
-      // Ready is a full action on the row's own turn (p.355), as the Console offers it.
+      // Ready is a full action on the row's own turn (p.359), as the Console offers it.
       li => started(li) && !readied(li) && acting(li) && halfActionsLeft(rowCombatant(li)) >= 2,
       c => readyCombatant(c)
     ),
