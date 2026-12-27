@@ -92,6 +92,7 @@ import {
   syncConflictSecrets
 } from "./module/apps/gc/state.mjs";
 import { registerGCClientSecrets } from "./module/apps/gc/client-secrets.mjs";
+import { registerOperationJournal } from "./module/services/operation-journal.mjs";
 import { registerLazyGCConsoleTab, renderGCConsole } from "./module/apps/gc/console-tab.mjs";
 import {
   placedName,
@@ -417,6 +418,7 @@ Hooks.once("init", () => {
   // One GC reads the Strategies another keeps hidden in their browser: sent to that GC's client alone.
   CONFIG.queries[SECRETS_QUERY] = answerSecretsQuery;
   registerGCClientSecrets();
+  registerOperationJournal();
   registerMapSettings();
   registerTacticalRegionBehavior();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
