@@ -653,3 +653,222 @@ test("blastFootprintCells supports 90-degree cones, multi-square cone edge targe
   const huge = blastFootprintCells(origin, 44, 300, { maxCells: 2500 });
   assert.deepEqual(huge, []);
 });
+
+test("coverCheckTokens, measureAttack and buildAttackContext integrate v14 tactical Scene Regions with confidentiality", async () => {
+  const { buildAttackContext, coverCheckTokens, measureAttack, measureTacticalEnvironment } =
+    await import("../module/apps/map.mjs");
+  const { TACTICAL_REGION_TYPE, clearTacticalEnvironmentCache } = await import("../module/data/region-tactical.mjs");
+  clearTacticalEnvironmentCache();
+
+  const before = { canvas: globalThis.canvas, game: globalThis.game, CONFIG: globalThis.CONFIG };
+  try {
+    const lowWallRegion = {
+      id: "reg-wall",
+      name: "Low Wall",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 100, height: 100 }],
+      behaviors: [
+        {
+          id: "b-cover",
+          type: TACTICAL_REGION_TYPE,
+          disabled: false,
+          system: {
+            cover: "half",
+            coverMode: "barrier",
+            obscurant: "fog",
+            obscurantDensity: "moderate",
+            tags: ["terrain:urban", "gm:secret-note"],
+            concealed: false
+          }
+        }
+      ]
+    };
+    const concealedRegion = {
+      id: "reg-secret",
+      name: "Secret Mist",
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 500, height: 200 }],
+      behaviors: [
+        {
+          id: "b-secret",
+          type: TACTICAL_REGION_TYPE,
+          disabled: false,
+          system: {
+            cover: "total",
+            coverMode: "occupant",
+            ambientLight: "none",
+            tags: ["concealed"],
+            concealed: true
+          }
+        }
+      ]
+    };
+
+    const atkActor = {
+      uuid: "Actor.atk",
+      name: "Agent",
+      type: "agent",
+      system: { cqbRange: 30, abilities: { wis: { value: 12 } } },
+      items: [],
+      getActiveTokens: () => [attacker]
+    };
+    const tgtActor = {
+      uuid: "Actor.tgt",
+      name: "Guard",
+      type: "npc",
+      system: {},
+      items: [],
+      getActiveTokens: () => [target]
+    };
+    const attacker = {
+      id: "t-atk",
+      name: "Agent",
+      actor: atkActor,
+      controlled: true,
+      visible: true,
+      document: {
+        id: "t-atk",
+        uuid: "Scene.s1.Token.t-atk",
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+        elevation: 0,
+        disposition: 1
+      }
+    };
+    const target = {
+      id: "t-tgt",
+      name: "Guard",
+      actor: tgtActor,
+      visible: true,
+      document: {
+        id: "t-tgt",
+        uuid: "Scene.s1.Token.t-tgt",
+        x: 300,
+        y: 0,
+        width: 1,
+        height: 1,
+        elevation: 0,
+        disposition: -1
+      }
+    };
+
+    globalThis.CONFIG = {
+      Canvas: { polygonBackends: { sight: { testCollision: () => false }, move: { testCollision: () => false } } }
+    };
+    globalThis.canvas = {
+      ready: true,
+      grid: { size: 100, distance: 5, diagonals: 4 },
+      scene: {
+        id: "s1",
+        uuid: "Scene.s1",
+        grid: { distance: 5, diagonals: 4 },
+        regions: [lowWallRegion, concealedRegion]
+      },
+      tokens: { placeables: [attacker, target] }
+    };
+    globalThis.game = {
+      user: { id: "p1", isGM: false, targets: new Set([target]) },
+      settings: { get: () => true }
+    };
+
+    // Player: attacker hugs partial low-wall barrier -> Decision D ruling 8 ignores it; concealed total cover stays hidden.
+    const playerCover = coverCheckTokens(attacker, target);
+    assert.equal(playerCover.status, "known");
+    assert.equal(playerCover.grade, 0);
+    assert.equal(playerCover.ignoredBarriers.length, 1);
+
+    // Move attacker back so it no longer hugs the low wall -> half cover applies.
+    attacker.document.x = -100;
+    const nonHuggingCover = coverCheckTokens(attacker, target);
+    assert.equal(nonHuggingCover.grade, 2);
+    assert.equal(nonHuggingCover.id, "half");
+
+    // measureTacticalEnvironment strips concealed regions & gm tags for non-GC clients.
+    const playerEnv = measureTacticalEnvironment(attacker, target, { viewerIsGM: false });
+    assert.equal(playerEnv.obscurants.obscurant, "fog");
+    assert.equal(playerEnv.lighting.status, "unknown");
+    assert.deepEqual(playerEnv.tags, []);
+
+    // measureAttack includes coverSource and environment; buildAttackContext strips concealed data even on GM client.
+    globalThis.game.user.isGM = true;
+    const gmMeasure = measureAttack(atkActor, {}, target);
+    assert.equal(gmMeasure.cover, 4);
+    assert.equal(gmMeasure.environment.hasConcealedSources, true);
+
+    const ctx = buildAttackContext({
+      attackerActor: atkActor,
+      targetActor: tgtActor,
+      attackerToken: attacker,
+      targetToken: target
+    });
+    assert.equal(ctx.geometry.cover.grade, 2, "shared attackContext cover excludes concealed total cover");
+    assert.equal(ctx.environment.hasConcealedSources, false);
+    assert.equal(ctx.environment.lighting.status, "unknown");
+
+    // Passing gmMeasure.environment explicitly into buildAttackContext still strips all concealed data.
+    const ctxExplicit = buildAttackContext({
+      attackerActor: atkActor,
+      targetActor: tgtActor,
+      attackerToken: attacker,
+      targetToken: target,
+      environment: gmMeasure.environment
+    });
+    assert.equal(ctxExplicit.environment.hasConcealedSources, false);
+    assert.equal(ctxExplicit.environment.lighting.status, "unknown");
+    assert.deepEqual(ctxExplicit.environment.tags, []);
+
+    // Passing a cloned/serialized gmMeasure.environment still strips all concealed data (no WeakMap dependency).
+    const ctxCloned = buildAttackContext({
+      attackerActor: atkActor,
+      targetActor: tgtActor,
+      attackerToken: attacker,
+      targetToken: target,
+      environment: structuredClone(gmMeasure.environment)
+    });
+    assert.equal(ctxCloned.environment.hasConcealedSources, false);
+    assert.equal(ctxCloned.environment.lighting.status, "unknown");
+    assert.deepEqual(ctxCloned.environment.tags, []);
+
+    // Night Training attacker targeting an NPC 5 ft. away in pitch-dark region waives blindness & +8 Defense.
+    clearTacticalEnvironmentCache();
+    const darkRoom = {
+      id: "dark-room",
+      name: "Pitch Dark",
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 300, height: 200 }],
+      behaviors: [{ id: "b-dark", type: TACTICAL_REGION_TYPE, disabled: false, system: { ambientLight: "none" } }]
+    };
+    globalThis.canvas.scene.regions = [darkRoom];
+    attacker.document.x = 0;
+    target.document.x = 100;
+    atkActor.system.activeFeatNames = ["Night Training"];
+    const nightEnv = measureTacticalEnvironment(attacker, target, { viewerIsGM: false });
+    assert.equal(nightEnv.sensoryDefense.nightTrainingException, true);
+    assert.equal(nightEnv.sensoryDefense.blinded, false);
+    assert.equal(nightEnv.sensoryDefense.targetDefenseBonus, 0);
+
+    // Approved lighting override on a GM environment with concealed sources survives public attackContext recomputation.
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [lowWallRegion, concealedRegion];
+    globalThis.game.user.isGM = true;
+    const gmEnvWithOverride = measureTacticalEnvironment(attacker, target, {
+      viewerIsGM: true,
+      approvedLightOverride: "bright"
+    });
+    assert.equal(gmEnvWithOverride.lighting.status, "override");
+    for (const supplied of [gmEnvWithOverride, structuredClone(gmEnvWithOverride)]) {
+      const ctxOverride = buildAttackContext({
+        attackerActor: atkActor,
+        targetActor: tgtActor,
+        attackerToken: attacker,
+        targetToken: target,
+        environment: supplied
+      });
+      assert.equal(ctxOverride.environment.lighting.status, "override");
+      assert.equal(ctxOverride.environment.lighting.ambientLight, "bright");
+      assert.equal(ctxOverride.environment.hasConcealedSources, false);
+    }
+  } finally {
+    clearTacticalEnvironmentCache();
+    Object.assign(globalThis, before);
+  }
+});

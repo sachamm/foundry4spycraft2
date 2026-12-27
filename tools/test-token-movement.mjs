@@ -881,3 +881,381 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
     globalThis.canvas = prevCanvas;
   }
 });
+
+test("tactical Scene Region terrain multiplier applies once and never double-multiplies native v14 terrain costs", async t => {
+  const { TACTICAL_REGION_TYPE, clearTacticalEnvironmentCache } = await import("../module/data/region-tactical.mjs");
+  const { waypointTerrainCost } = await import("../module/apps/token-movement.mjs");
+  const { token, own, actor } = setup(t);
+  token.document = { id: "t", x: 0, y: 0, width: 1, height: 1, elevation: 0 };
+  const prevCanvas = globalThis.canvas;
+  try {
+    clearTacticalEnvironmentCache();
+    const mud2x = {
+      id: "mud2",
+      name: "Mud",
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 400, height: 400 }],
+      behaviors: [{ id: "b1", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    const swamp3x = {
+      id: "swamp3",
+      name: "Deep Swamp",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 200, height: 200 }],
+      behaviors: [{ id: "b2", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 3 } }]
+    };
+    globalThis.canvas = {
+      ready: true,
+      grid: { size: 100, distance: 5 },
+      scene: { id: "scene-terrain", regions: [mud2x, swamp3x] },
+      tokens: { placeables: [token] }
+    };
+
+    // Case 1: Foundry native cost ALREADY multiplied 2x (distance 10, cost 20) inside 2x region -> stays 20 (NEVER 40).
+    const nativeAlreadyMultiplied = { x: 100, y: 0, elevation: 0, distance: 10, cost: 20, action: "walk" };
+    assert.equal(waypointTerrainCost(token, nativeAlreadyMultiplied), 20);
+
+    // Case 2: Foundry native cost unmultiplied (distance 10, cost 10) inside 2x region -> becomes 20 once.
+    const unmultiplied = { x: 100, y: 0, elevation: 0, distance: 10, cost: 10, action: "walk" };
+    assert.equal(waypointTerrainCost(token, unmultiplied), 20);
+
+    // Case 3: Overlapping 2x and 3x regions -> takes max (3x = 30), applied once.
+    const overlap = { x: 200, y: 0, elevation: 0, distance: 10, cost: 10, action: "walk" };
+    assert.equal(waypointTerrainCost(token, overlap), 30);
+
+    // End-to-end recordTokenMovement with UNMULTIPLIED native cost (20) inside 2x region -> records 40 ft. (2 actions)
+    // while stanceRoundMovement records physical 20 ft.
+    const dragUnmultiplied = {
+      id: "reg-terrain-drag-unmult",
+      method: "dragging",
+      origin: { x: 0, y: 0, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 0, y: 0, cost: 0, distance: 0 },
+          { x: 100, y: 0, cost: 20, distance: 20, action: "walk", movementId: "reg-terrain-drag-unmult" }
+        ]
+      }
+    };
+    await recordTokenMovement(token, dragUnmultiplied);
+    assert.equal(tokenMovementState(token).feet, 40);
+    assert.equal(own.flags.spycraft2.actions.used, 2);
+    assert.equal(actor.system.stanceRoundMovement.feet, 20);
+
+    // Sparse single-segment drag crossing intermediate mud (col 1..2 is 2x mud, col 3 is open ground) produces the
+    // exact same cost as a square-by-square subdivided drag: 5 (col 1->2? Wait: col 0 -> col 1 (mud 10) + col 2 (mud 10) + col 3 (open 5) = 25).
+    const mudStrip = {
+      id: "mud-strip",
+      name: "Mud Strip",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 200, height: 100 }],
+      behaviors: [{ id: "b-strip", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    const concealedMud = {
+      id: "hidden-mud",
+      name: "Concealed Quicksand",
+      shapes: [{ type: "rectangle", x: 300, y: 0, width: 100, height: 100 }],
+      behaviors: [
+        {
+          id: "b-hidden",
+          type: TACTICAL_REGION_TYPE,
+          disabled: false,
+          system: { terrainMultiplier: 3, concealed: true }
+        }
+      ]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [mudStrip, concealedMud];
+
+    const sparseCost = waypointTerrainCost(
+      token,
+      { x: 300, y: 0, elevation: 0, distance: 15, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    const subdividedCost =
+      waypointTerrainCost(
+        token,
+        { x: 100, y: 0, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 0, y: 0, elevation: 0 } }
+      ) +
+      waypointTerrainCost(
+        token,
+        { x: 200, y: 0, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 100, y: 0, elevation: 0 } }
+      ) +
+      waypointTerrainCost(
+        token,
+        { x: 300, y: 0, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 200, y: 0, elevation: 0 } }
+      );
+    assert.equal(sparseCost, 25, "sparse drag charges 2x on intermediate mud squares and 1x on open destination");
+    assert.equal(subdividedCost, sparseCost, "subdivided and sparse drags agree exactly");
+
+    // Discounted, zero-cost, and absent native costs are handled accurately when no tactical multiplier > 1 applies.
+    const discounted = waypointTerrainCost(
+      token,
+      { x: 400, y: 0, elevation: 0, distance: 10, cost: 5, action: "walk" },
+      { fromPoint: { x: 300, y: 0, elevation: 0 } }
+    );
+    assert.equal(discounted, 5);
+    assert.equal(
+      waypointTerrainCost(
+        token,
+        { x: 400, y: 0, elevation: 0, distance: 5, cost: 0, action: "walk" },
+        { fromPoint: { x: 300, y: 0, elevation: 0 } }
+      ),
+      0
+    );
+    assert.equal(
+      waypointTerrainCost(
+        token,
+        { x: 400, y: 0, elevation: 0, distance: 5, action: "walk" },
+        { fromPoint: { x: 300, y: 0, elevation: 0 } }
+      ),
+      5,
+      "missing native cost falls back to physical distance"
+    );
+    assert.equal(
+      waypointTerrainCost(
+        token,
+        { x: 400, y: 0, elevation: 0, distance: 5, cost: null, action: "walk" },
+        { fromPoint: { x: 300, y: 0, elevation: 0 } }
+      ),
+      5,
+      "null native cost falls back to physical distance"
+    );
+
+    // Disjoint native 2x terrain (col 0..1 ordinary for tactical) + tactical 2x terrain (col 1..2):
+    // sparse drag (distance 10, native aggregate cost 15) and subdivided drag (10 + 10 = 20) agree at 20.
+    const disjointTactical = {
+      id: "disjoint-tact",
+      name: "Tactical Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 100, height: 100 }],
+      behaviors: [{ id: "b-dt", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [disjointTactical];
+    const sparseDisjoint = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(sparseDisjoint, 20, "sparse drag preserves disjoint native terrain surcharge + tactical surcharge");
+
+    // Overlapping separate native modifyMovementCost Region + tactical 2x Region on square 2:
+    // sparse drag (distance 10, native cost 15) must stay 15 (NOT 20), matching subdivided drag.
+    const separateNativeRegion = {
+      id: "native-only",
+      name: "Native Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 100, height: 100 }],
+      behaviors: [{ id: "b-nat", type: "modifyMovementCost", disabled: false, system: {} }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [disjointTactical, separateNativeRegion];
+    const sparseOverlappingNative = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(
+      sparseOverlappingNative,
+      15,
+      "overlapping separate native modifyMovementCost region prevents double-charging"
+    );
+
+    // Alternating 5/10 diagonal drag: 2 diagonal steps (1st = 5 ft. ordinary, 2nd = 10 ft. in 2x tactical mud)
+    // costs 5 + 20 = 25 ft. for both sparse (distance 15) and subdivided drags.
+    const diagMud = {
+      id: "diag-mud",
+      name: "Diagonal Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 200, width: 100, height: 100 }],
+      behaviors: [{ id: "b-dm", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.grid.diagonals = 4;
+    globalThis.canvas.scene.regions = [diagMud];
+    const sparseDiag = waypointTerrainCost(
+      token,
+      { x: 200, y: 200, elevation: 0, distance: 15, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    const subdividedDiag =
+      waypointTerrainCost(
+        token,
+        { x: 100, y: 100, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 0, y: 0, elevation: 0 }, priorDiagonals: 0 }
+      ) +
+      waypointTerrainCost(
+        token,
+        { x: 200, y: 200, elevation: 0, distance: 10, cost: 10, action: "walk" },
+        { fromPoint: { x: 100, y: 100, elevation: 0 }, priorDiagonals: 1 }
+      );
+    assert.equal(sparseDiag, 25, "sparse alternating diagonal drag charges 5 + 2*10 = 25 ft.");
+    assert.equal(subdividedDiag, sparseDiag, "subdivided alternating diagonal drag matches sparse drag");
+
+    // Partially overlapping native 2x (steps 1-2) + tactical 2x (steps 2-3):
+    // sparse 3-step drag (distance 15, native cost 25) must charge 30, matching subdivided (10 + 10 + 10 = 30).
+    const nativeSteps12 = {
+      id: "nat-12",
+      name: "Native 1-2",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 200, height: 100 }],
+      behaviors: [{ id: "b-n12", type: "modifyMovementCost", disabled: false, system: {} }]
+    };
+    const tacticalSteps23 = {
+      id: "tact-23",
+      name: "Tactical 2-3",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 200, height: 100 }],
+      behaviors: [{ id: "b-t23", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [nativeSteps12, tacticalSteps23];
+    const sparsePartialOverlap = waypointTerrainCost(
+      token,
+      { x: 300, y: 0, elevation: 0, distance: 15, cost: 25, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(sparsePartialOverlap, 30, "partially overlapping native + tactical terrain charges 30 ft.");
+
+    // Stronger tactical 3x on step 1 overlapping native 2x on steps 1-2:
+    // sparse 2-step drag (distance 10, native cost 20) combines per step: max(10, 15) + max(10, 5) = 25.
+    const tactical3xStep1 = {
+      id: "tact-3x-s1",
+      name: "Tactical 3x Step 1",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 100, height: 100 }],
+      behaviors: [{ id: "b-t3", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 3 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [nativeSteps12, tactical3xStep1];
+    const sparseStrongerOverlap = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 20, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(sparseStrongerOverlap, 25, "stronger tactical 3x on step 1 + native 2x on steps 1-2 charges 25 ft.");
+
+    // Ruler deducts terrain-adjusted historical receipt (20 ft.) before adding back history + new step (10 ft.) = 30 ft.
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [mud2x];
+    own.flags.spycraft2 = {
+      movement: { key: "1:0", feet: 20, receipts: { hist1: 20 }, physicalReceipts: { hist1: 10 } }
+    };
+    const HistRuler = movementRulerClass(
+      class {
+        constructor(tok) {
+          this.token = tok;
+        }
+        _preparePath() {}
+      }
+    );
+    const histRuler = new HistRuler({ document: token });
+    const h0 = { x: 0, y: 0, cost: 0, distance: 0, action: "walk", stage: "passed", movementId: "hist1" };
+    const h1 = {
+      x: 200,
+      y: 0,
+      cost: 10,
+      distance: 10,
+      action: "walk",
+      stage: "passed",
+      movementId: "hist1",
+      previous: h0
+    };
+    const h2 = { x: 300, y: 0, cost: 5, distance: 5, action: "walk", stage: "pending", previous: h1 };
+    histRuler._preparePath([h0, h1, h2]);
+    assert.equal(h2.sc2Feet, 30, "ruler deducts terrain-adjusted historical receipt (20) so total is 30, not 40");
+
+    // Vertical climb from elevation 0 to 15 through a 2x region spanning elevations 4..11 charges 25 ft.
+    // (steps at elev 5 -> 10 ft., elev 10 -> 10 ft., elev 15 -> 5 ft. = 25 ft.).
+    const midAirMud = {
+      id: "mid-air-mud",
+      name: "Dense Updraft",
+      elevation: { bottom: 4, top: 11 },
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 200, height: 200 }],
+      behaviors: [{ id: "b-air", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [midAirMud];
+    const verticalCost = waypointTerrainCost(
+      token,
+      { x: 0, y: 0, elevation: 15, distance: 15, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(verticalCost, 25, "vertical movement samples intermediate elevation-bounded terrain");
+
+    // Native discount on non-tactical step 1 (cost 2.5) + tactical 2x on step 2 (cost 10) -> total 12.5 (not 15).
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [disjointTactical];
+    const discountedMixed = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 7.5, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(discountedMixed, 12.5, "preserves native discount on ordinary step when combining with tactical step");
+
+    // Movement ruler carries alternating diagonal parity across waypoints identically to validation/recording:
+    // Waypoint 1 = 1st diagonal (5 ft. open), Waypoint 2 = 2nd+3rd diagonals (10 ft. in 2x mud + 5 ft. open = 25 ft.) -> total 30 ft.
+    const diag2Mud = {
+      id: "diag2-mud",
+      name: "Second Diagonal Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 200, width: 100, height: 100 }],
+      behaviors: [{ id: "b-d2", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [diag2Mud];
+    own.flags.spycraft2 = {};
+    const Ruler = movementRulerClass(
+      class {
+        constructor(tok) {
+          this.token = tok;
+        }
+        _preparePath() {}
+      }
+    );
+    const ruler = new Ruler({ document: token });
+    const wp0 = { x: 0, y: 0, cost: 0, distance: 0, action: "walk", stage: "pending" };
+    const wp1 = { x: 100, y: 100, cost: 5, distance: 5, action: "walk", stage: "pending", previous: wp0 };
+    const wp2 = { x: 300, y: 300, cost: 15, distance: 15, action: "walk", stage: "pending", previous: wp1 };
+    const rulerPath = [wp0, wp1, wp2];
+    ruler._preparePath(rulerPath);
+    assert.equal(wp2.sc2Feet, 30, "ruler carries prior diagonal parity so 2nd diagonal in 2x mud costs 20 (total 30)");
+
+    // Unsnapped horizontal movement from (0,60) to (200,60) travels along center y=110 and avoids a strip at y=140..160.
+    const lowStrip = {
+      id: "low-strip",
+      name: "Low Strip",
+      shapes: [{ type: "rectangle", x: 0, y: 140, width: 300, height: 20 }],
+      behaviors: [{ id: "b-ls", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [lowStrip];
+    const unsnappedCost = waypointTerrainCost(
+      token,
+      { x: 200, y: 60, elevation: 0, distance: 10, cost: 10, action: "walk" },
+      { fromPoint: { x: 0, y: 60, elevation: 0 } }
+    );
+    assert.equal(unsnappedCost, 10, "unsnapped interpolation stays on actual path y=110 instead of snapping to y=150");
+
+    // Concealed terrain uses consistent public costing across player validation and GM recording (non-stationary traversal).
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [concealedMud];
+    own.flags.spycraft2 = {};
+    const concealedDrag = {
+      id: "concealed-drag",
+      method: "dragging",
+      origin: { x: 200, y: 0, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 200, y: 0, cost: 0, distance: 0 },
+          { x: 300, y: 0, cost: 5, distance: 5, action: "walk", movementId: "concealed-drag" }
+        ]
+      }
+    };
+    globalThis.game.user.isGM = false;
+    assert.notEqual(preTokenMovement(token, concealedDrag), false);
+    globalThis.game.user.isGM = true;
+    await recordTokenMovement(token, concealedDrag);
+    assert.equal(tokenMovementState(token).feet, 5, "GM recorder agrees with player validation on concealed terrain");
+  } finally {
+    clearTacticalEnvironmentCache();
+    globalThis.canvas = prevCanvas;
+  }
+});
