@@ -11,8 +11,8 @@ import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
-import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
-import { getMission, missionEpoch, teamActors } from "./state.mjs";
+import { gcDiceStatus, offerSessionGCDiceSetup } from "../../services/gc-dice.mjs";
+import { getMission, missionEpoch } from "./state.mjs";
 import {
   FLUID_EVENTS,
   fluidModifier,
@@ -1503,18 +1503,18 @@ export function installFluidInitiativeHooks() {
   Hooks.on("updateCombat", (combat, changed, options) => {
     if (changed?.round === 1 && !(options?.direction < 0)) faced(combat.combatants);
   });
-  // A fight starts with the GC's action dice unset for the session: the GC is offered the set-up there and then
-  // (p.397), suggesting the mission team just as Begin session does. The GC enters actual attendance; token
-  // ownership and repeated or absent tokens do not change the suggested head count.
-  // Read from the fight's own update, like the flat-footed start, so it holds whichever GC began the fight.
-  const diceOffered = new Set();
+  // A fight starts with the GC's action dice unset for the session: queue one lead-GC attendance-aware setup offer
+  // per session period (p.397), yielding automatically while Welcome Tour or another modal is open (W5.2).
   Hooks.on("updateCombat", (combat, changed, options) => {
-    if (changed?.round !== 1 || options?.direction < 0 || diceOffered.has(combat.id)) return;
+    if (changed?.round !== 1 || options?.direction < 0) return;
     if (!isLeadGM() || gcDiceStatus().current) return;
-    diceOffered.add(combat.id);
-    // One short dialog: the two numbers, the count they give and Set up GC action dice; closing it means not now.
-    const mission = getMission();
-    return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error => {
+    return offerSessionGCDiceSetup({
+      isLead: isLeadGM,
+      missionFn: () => getMission(),
+      actorsFn: () => globalThis.game?.actors ?? [],
+      usersFn: () => globalThis.game?.users ?? [],
+      renderConsole: () => globalThis.ui?.gc?.render?.()
+    }).catch(error => {
       ui.notifications.warn(error.message);
     });
   });

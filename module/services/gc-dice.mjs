@@ -560,15 +560,177 @@ export async function recoverGCBookkeeping({ confirmed = false } = {}) {
   });
 }
 /**
+ * Compute attendance and Caliber suggestions for GC Action Dice setup (W5.2): separates the active mission roster from
+ * distinct connected player characters, flags discrepancies explicitly, never falls back to all player-owned agents
+ * when the roster is empty, and never invents silent 1/1 defaults when inputs are unknown.
+ */
+export function gcDiceAttendanceProposal({ mission = null, actors = null, users = null } = {}) {
+  const allActors = [...(actors ?? globalThis.game?.actors ?? [])].filter(
+    actor => actor?.type === "agent" && !actor.isToken && !actor.system?.companionOf?.ownerUuid
+  );
+  const allUsers = [...(users ?? globalThis.game?.users ?? [])];
+  const teamIds = Array.isArray(mission?.team) ? mission.team : [];
+  const rosterActors = teamIds.map(id => allActors.find(a => a.id === id)).filter(Boolean);
+  const connectedIds = new Set();
+  const connectedActors = [];
+  for (const user of allUsers) {
+    if (!user?.active || user.isGM) continue;
+    const assigned =
+      user.character && typeof user.character === "object"
+        ? user.character
+        : user.character
+          ? allActors.find(a => a.id === user.character)
+          : null;
+    if (!assigned || assigned.type !== "agent" || assigned.system?.companionOf?.ownerUuid) continue;
+    if (connectedIds.has(assigned.id)) continue;
+    connectedIds.add(assigned.id);
+    connectedActors.push(assigned);
+  }
+  const rosterCount = rosterActors.length;
+  const connectedCount = connectedActors.length;
+  const rosterIds = new Set(rosterActors.map(a => a.id));
+  const rosterMismatch =
+    rosterCount > 0 &&
+    connectedCount > 0 &&
+    (rosterCount !== connectedCount || connectedActors.some(a => !rosterIds.has(a.id)));
+  const caliberVal = Number(mission?.caliber);
+  const suggestedCaliber =
+    mission?.active && Number.isSafeInteger(caliberVal) && caliberVal >= 1 && caliberVal <= 5 ? caliberVal : null;
+  let suggestedPlayers = null;
+  let discrepancy = "";
+  if (rosterCount > 0 && connectedCount === 0) {
+    suggestedPlayers = rosterCount;
+  } else if (rosterCount === 0 && connectedCount > 0) {
+    suggestedPlayers = connectedCount;
+  } else if (rosterCount > 0 && connectedCount > 0) {
+    suggestedPlayers = rosterMismatch ? connectedCount : rosterCount;
+    if (rosterMismatch) {
+      discrepancy = loc`Mission roster lists ${rosterCount}, while ${connectedCount} assigned player characters are connected. Confirm who is playing this session.`;
+    }
+  }
+  return {
+    rosterCount,
+    connectedCount,
+    rosterNames: rosterActors.map(a => a.name),
+    connectedNames: connectedActors.map(a => a.name),
+    suggestedPlayers,
+    suggestedCaliber,
+    discrepancy,
+    needsExplicitEntry: suggestedPlayers === null || suggestedCaliber === null
+  };
+}
+
+/** Whether a blocking UI (Welcome Tour or open modal dialog) is visible on screen (W5.2). */
+export function blockingUIVisible(doc = globalThis.document) {
+  if (globalThis.game?.tours?.activeTour) return true;
+  if (!doc?.querySelector) return false;
+  return Boolean(doc.querySelector("#tour, .tour, .tour-overlay, dialog[open], .application.dialog:not(.minimized)"));
+}
+
+const offeredSessionPeriods = new Set();
+let pendingSessionOffer = false;
+let pendingOfferWatcher = null;
+
+/** Whether an uninitialized GC dice setup offer is waiting nonmodally (e.g. while Welcome Tour is visible). */
+export function hasPendingGCDiceOffer() {
+  return pendingSessionOffer && !gcDiceStatus().current;
+}
+
+/** Reset session-offer tracking (for tests). */
+export function resetGCDiceOfferState() {
+  offeredSessionPeriods.clear();
+  pendingSessionOffer = false;
+  if (pendingOfferWatcher) {
+    clearInterval(pendingOfferWatcher);
+    pendingOfferWatcher = null;
+  }
+}
+
+/**
+ * Queue at most one lead-GC Action Dice setup offer per session period (W5.2). Defers automatically while Welcome Tour
+ * or another modal is open, surfaces a nonmodal console button meanwhile, and re-reads mission, Caliber, session
+ * period, pool, and attendance after blocking UI clears and before commit.
+ */
+export async function offerSessionGCDiceSetup({
+  isLead = () =>
+    globalThis.game?.user?.isGM === true && globalThis.game?.users?.activeGM?.id === globalThis.game?.user?.id,
+  missionFn = () => ({}),
+  actorsFn = () => globalThis.game?.actors ?? [],
+  usersFn = () => globalThis.game?.users ?? [],
+  renderConsole = () => globalThis.ui?.gc?.render?.(),
+  doc = globalThis.document
+} = {}) {
+  if (!isLead()) return null;
+  const status = gcDiceStatus();
+  if (status.current) {
+    pendingSessionOffer = false;
+    return null;
+  }
+  const sessionKey = status.session;
+  if (offeredSessionPeriods.has(sessionKey)) return null;
+  offeredSessionPeriods.add(sessionKey);
+
+  const openNow = async () => {
+    const freshStatus = gcDiceStatus();
+    if (freshStatus.current || freshStatus.session !== sessionKey) {
+      pendingSessionOffer = false;
+      renderConsole?.();
+      return null;
+    }
+    pendingSessionOffer = false;
+    const mission = missionFn();
+    const proposal = gcDiceAttendanceProposal({ mission, actors: actorsFn(), users: usersFn() });
+    const result = await setUpGCDice({
+      playersPresent: proposal.suggestedPlayers,
+      caliber: proposal.suggestedCaliber,
+      attendanceNote: proposal.discrepancy
+    });
+    renderConsole?.();
+    return result;
+  };
+
+  if (blockingUIVisible(doc)) {
+    pendingSessionOffer = true;
+    renderConsole?.();
+    if (!pendingOfferWatcher && typeof globalThis.setInterval === "function") {
+      pendingOfferWatcher = setInterval(() => {
+        if (gcDiceStatus().current || !pendingSessionOffer) {
+          clearInterval(pendingOfferWatcher);
+          pendingOfferWatcher = null;
+          pendingSessionOffer = false;
+          renderConsole?.();
+          return;
+        }
+        if (!blockingUIVisible(doc)) {
+          clearInterval(pendingOfferWatcher);
+          pendingOfferWatcher = null;
+          openNow().catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+        }
+      }, 400);
+    }
+    return { deferred: true, session: sessionKey };
+  }
+  return openNow();
+}
+
+/**
  * Setting up the session's pool when a fight starts: only the two numbers it needs, the starting count worked out
- * as they change, and a notice once it is done. The full manager stays on the Console.
+ * as they change, and a notice once it is done. Unknown inputs remain blank and required rather than guessing 1/1.
  */
 export async function setUpGCDice(defaults = {}) {
   requireGC();
   const status = gcDiceStatus();
   if (status.current) return null;
-  const players = Math.max(0, Math.trunc(Number(defaults.playersPresent ?? status.playersPresent ?? 1)) || 0),
-    caliber = Math.min(5, Math.max(1, Math.trunc(Number(defaults.caliber ?? status.caliber ?? 1)) || 1));
+  const rawPlayers = defaults.playersPresent ?? status.playersPresent;
+  const rawCaliber = defaults.caliber ?? status.caliber;
+  const hasPlayers =
+    rawPlayers !== null && rawPlayers !== undefined && rawPlayers !== "" && Number.isFinite(Number(rawPlayers));
+  const hasCaliber =
+    rawCaliber !== null && rawCaliber !== undefined && rawCaliber !== "" && Number.isFinite(Number(rawCaliber));
+  const players = hasPlayers ? Math.max(0, Math.trunc(Number(rawPlayers))) : "";
+  const caliber = hasCaliber ? Math.min(5, Math.max(1, Math.trunc(Number(rawCaliber)))) : "";
+  const initialTotal = hasPlayers && hasCaliber ? String(startingGCDice(players, caliber)) : "—";
+  const attendanceNote = String(defaults.attendanceNote ?? "").trim();
   // A roll dialog opens centred and as wide as this one. Standing left of centre, this offer still shows when the
   // GC opens an NPC's roll before answering it; in the centre the roll's dialog covered it whole.
   const viewport = Number(globalThis.window?.innerWidth) || 0,
@@ -582,8 +744,10 @@ export async function setUpGCDice(defaults = {}) {
       const root = dialog.element,
         total = root?.querySelector("[data-gc-dice-total]");
       const update = () => {
-        const p = Number(root.querySelector('[name="playersPresent"]')?.value),
-          c = Number(root.querySelector('[name="caliber"]')?.value);
+        const pRaw = root.querySelector('[name="playersPresent"]')?.value;
+        const cRaw = root.querySelector('[name="caliber"]')?.value;
+        const p = pRaw === "" || pRaw == null ? NaN : Number(pRaw),
+          c = cRaw === "" || cRaw == null ? NaN : Number(cRaw);
         let count = "—";
         try {
           count = String(startingGCDice(p, c));
@@ -596,11 +760,14 @@ export async function setUpGCDice(defaults = {}) {
       update();
     },
     content: `<p>${loc`This session's GC action dice are not set up yet. You spend them to boost NPC rolls and to activate critical hits and errors.`} ${loc`It starts with one die per player character present plus two per point of mission Caliber (p.397).`}</p>
+ ${attendanceNote ? `<p class="hint" role="status">${esc(attendanceNote)}</p>` : ""}
  <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" step="1" value="${players}" required /></label>
  <label data-tooltip="${esc(loc`Caliber I to V is how demanding the mission is; it is set on the mission record.`)}">${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" step="1" value="${caliber}" required /></label>
- <p role="status">${loc`Starting dice:`} <strong data-gc-dice-total>${startingGCDice(players, caliber)}</strong></p>`
+ <p role="status">${loc`Starting dice:`} <strong data-gc-dice-total>${initialTotal}</strong></p>`
   });
   if (!input) return null;
+  if (gcDiceStatus().current) return null;
+  pendingSessionOffer = false;
   const pool = await initializeGCDice({ playersPresent: Number(input.playersPresent), caliber: Number(input.caliber) });
   if (pool) ui.notifications.info(loc`GC action dice set up: ${pool.value}.`);
   return pool;

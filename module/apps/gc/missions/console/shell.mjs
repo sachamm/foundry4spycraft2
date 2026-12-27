@@ -19,13 +19,20 @@
 import { loc } from "../../../../i18n.mjs";
 import { refuse } from "../../../../error-notices.mjs";
 import { readSetting } from "../../../../settings.mjs";
-import { adjustGCDice, gcDiceStatus, manageGCDice } from "../../../../services/gc-dice.mjs";
+import {
+  adjustGCDice,
+  gcDiceAttendanceProposal,
+  gcDiceStatus,
+  hasPendingGCDiceOffer,
+  manageGCDice,
+  setUpGCDice
+} from "../../../../services/gc-dice.mjs";
 import { characterName } from "../../../../rules/token-numbers.mjs";
 import { advanceClock, clockParts, openGameClock, setClockDateDialog } from "../../../game-clock.mjs";
 import { wireNpcDrop } from "../../add-npc.mjs";
 import { wireHotbarTools } from "../../hotbar-drag.mjs";
 import { spendGCDice } from "../../spend.mjs";
-import { getMission, teamActors } from "../../state.mjs";
+import { getMission } from "../../state.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
 import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
@@ -171,13 +178,56 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       },
       async shellDiceManage() {
         const m = getMission();
+        const proposal = gcDiceAttendanceProposal({ mission: m });
         try {
-          const result = await manageGCDice({ playersPresent: teamActors(m).length, caliber: m.caliber });
+          const result = await manageGCDice({
+            playersPresent: proposal.suggestedPlayers,
+            caliber: proposal.suggestedCaliber
+          });
           await this.render();
           return result;
         } catch (error) {
           return refuse(error.message);
         }
+      },
+      async shellSetUpDice() {
+        const m = getMission();
+        const proposal = gcDiceAttendanceProposal({ mission: m });
+        try {
+          const result = await setUpGCDice({
+            playersPresent: proposal.suggestedPlayers,
+            caliber: proposal.suggestedCaliber,
+            attendanceNote: proposal.discrepancy
+          });
+          await this.render();
+          return result;
+        } catch (error) {
+          return refuse(error.message);
+        }
+      },
+      async shellTableTools(event, target) {
+        const items = [
+          { id: "requestCheck", label: loc`Ask for a check` },
+          { id: "directedCheck", label: loc`Directed check` },
+          { id: "addNpcToScene", label: loc`Add NPC to map` },
+          { id: "recordInfraction", label: loc`Record exposure infraction` },
+          { id: "shellSpendDice", label: loc`Spend GC action dice` },
+          { id: "shellAwardDie", label: loc`Award action die` },
+          { id: "shellClockOpen", label: loc`Timers and game clock` }
+        ];
+        target?.setAttribute?.("aria-expanded", "true");
+        let picked;
+        try {
+          picked = await openRowMenu(target, items, { label: loc`Table tools` });
+        } finally {
+          target?.setAttribute?.("aria-expanded", "false");
+        }
+        if (!picked) return null;
+        if (picked === "shellSpendDice") return this.options.actions.shellSpendDice.call(this, event, target);
+        if (picked === "shellAwardDie") return this.options.actions.shellAwardDie.call(this, event, target);
+        if (picked === "shellClockOpen") return this.options.actions.shellClockOpen.call(this, event, target);
+        const handler = consoleAction(picked);
+        return handler ? this.runAction(handler, event, target, { detached: true }) : null;
       },
       async shellSpendDice(event, target) {
         if (unavailableNotice(target)) return null;
@@ -324,8 +374,10 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         storySceneLabel: strip.storyScene ? loc`${strip.storyScene.title}${strip.storyScene.suffix}: go to Play` : ""
       },
       topWidgets: {
+        compact: !!shell.fight?.started,
         dice: {
           current: !!dice.current,
+          showSetupOffer: !dice.current && hasPendingGCDiceOffer(),
           value: dice.value ?? 0,
           canSub: !!dice.current && (dice.value ?? 0) > 0,
           canAdd: !!dice.current,
@@ -382,7 +434,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         addNpc: loc`Add NPC to map`,
         addNpcHint: loc`Places numbered copies of an NPC on the map, or drop an NPC actor here`,
         recordInfraction: loc`Record exposure infraction`,
-        recordInfractionHint: loc`Adds exposure to the agents who were seen or caught; each row has an Undo`
+        recordInfractionHint: loc`Adds exposure to the agents who were seen or caught; each row has an Undo`,
+        setupDiceLabel: loc`Set up GC dice`,
+        setupDiceHint: loc`Set up this session’s GC action dice without blocking the screen`,
+        tableToolsLabel: loc`Table tools`,
+        tableToolsHint: loc`Ask for a check, directed check, add NPC, exposure infraction, dice and timers`,
+        roundStepTip: loc`Advance 1 round (6 seconds; Alt+R)`
       }
     };
   }
