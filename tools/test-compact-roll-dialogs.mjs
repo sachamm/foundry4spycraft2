@@ -162,6 +162,12 @@ test("W2.4a: owned specialized sections render in DOM and GC gets Show all optio
       cfg.skills.analysis?.checks ?? []
     );
     assert.equal(ownAttention.crossCheck, true);
+    // Sense Motive (transmitting Innuendo) includes Hands-On, and Night Training unlocks Terrain (nightAmbush).
+    assert.equal(skillDialogOwnership(typical, "senseMotive", cfg.skills.senseMotive?.checks ?? []).handsOn, true);
+    assert.equal(
+      skillDialogOwnership(makeAgent({ system: { activeFeatNames: ["Night Training"] } }), "notice", []).terrain,
+      true
+    );
     const ownSneak = skillDialogOwnership(specialist, "sneak", cfg.skills.sneak.checks);
     assert.equal(ownSneak.nest, true);
     const ctx = skillDialogContext({

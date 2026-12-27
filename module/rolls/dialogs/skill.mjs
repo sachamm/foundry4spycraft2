@@ -453,6 +453,7 @@ const TERRAIN_FEATS = [
   "Forest Training",
   "Jungle Training",
   "Mountain Training",
+  "Night Training",
   "Swamp Training",
   "Urban Training"
 ];
@@ -542,7 +543,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
     gear: hasTag(/\bGear\b/i),
     // Medicine renders combatInSight/complexTaskNearby/dramaticConflictNearby immediately; other skills mount them dynamically for Take 10/20.
     medical: key === "medicine",
-    handsOn: hasTag(/\bHands-On\b/i),
+    handsOn: hasTag(/\bHands-On\b/i) || key === "senseMotive",
     language: hasTag(/\bLanguage\b/i),
     hearing: hasTag(/\bHearing\b/i),
     vision: hasTag(/\bVision\b/i),
