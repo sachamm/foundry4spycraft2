@@ -128,8 +128,12 @@ function stableEqual(a, b) {
   }
   if (a instanceof Set || b instanceof Set) {
     if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    const pool = [...b];
+    const matched = new Set();
     for (const val of a) {
-      if (![...b].some(other => stableEqual(val, other))) return false;
+      const idx = pool.findIndex((other, i) => !matched.has(i) && stableEqual(val, other));
+      if (idx === -1) return false;
+      matched.add(idx);
     }
     return true;
   }
@@ -714,6 +718,7 @@ export class OperationJournal {
             claimToken,
             writer: actingWriter,
             state: OPERATION_STATES.CLAIMED,
+            workStarted: false,
             journalOrder,
             updatedAt: now
           }
@@ -1328,20 +1333,20 @@ export class OperationJournal {
         }
         const activeOrder = order.filter(e => e.state !== OPERATION_STATES.UNDONE);
         for (const entry of activeOrder) {
+          if (this._coord.inFlightOps.has(entry.operationId) || this._coord.undoingOps.has(entry.operationId)) {
+            return {
+              status: "conflict",
+              operationId: entry.operationId,
+              reason: loc`Another user is already running this operation.`,
+              undone: []
+            };
+          }
           if (!isValidOperationTransition(entry.state, OPERATION_STATES.UNDOING)) {
             return {
               status: "invalid-transition",
               operationId: entry.operationId,
               entry,
               reason: loc`Cannot undo operation in state ${entry.state}.`,
-              undone: []
-            };
-          }
-          if (this._coord.inFlightOps.has(entry.operationId)) {
-            return {
-              status: "conflict",
-              operationId: entry.operationId,
-              reason: loc`Another user is already running this operation.`,
               undone: []
             };
           }
