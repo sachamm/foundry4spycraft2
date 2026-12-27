@@ -428,271 +428,100 @@ export function buildDialogPills({
   });
   pills.push(...envPills);
 
+  const add = (id, label, effect, source, sourceLabel, opts = {}) =>
+    pills.push({
+      id,
+      field: id,
+      label,
+      effect,
+      source,
+      sourceLabel,
+      value: true,
+      active: true,
+      affectsTotal: true,
+      ...opts
+    });
+
   // Ambient light from Region/Map (non-concealed only)
   const lighting = environment?.lighting;
   if (lighting && !lighting.hasConcealedSources) {
     if (lighting.status === "unknown" && lighting.conflictValues?.length > 1) {
-      pills.push({
-        id: "ambientLight",
-        field: "ambientLight",
-        label: loc`? Light conflict`,
-        effect: loc`confirm before quick roll`,
-        source: "unknown",
-        sourceLabel: loc`Regions`,
+      add("ambientLight", loc`? Light conflict`, loc`confirm before quick roll`, "unknown", loc`Regions`, {
         value: "unknown",
-        active: true,
         unknown: true,
-        blocksOneClick: true,
-        affectsTotal: true
+        blocksOneClick: true
       });
     } else if (lighting.ambientLight && lighting.ambientLight !== "moderate") {
-      pills.push({
-        id: "ambientLight",
-        field: "ambientLight",
-        fieldValue: lighting.ambientLight,
-        label: loc`Light: ${lighting.ambientLight}`,
-        effect: loc`sensory modifier`,
-        source: lighting.source === "region" ? "region" : "map",
-        sourceLabel: lighting.source === "region" ? loc`Region` : loc`Scene light`,
-        value: lighting.ambientLight,
-        active: true,
-        unknown: false,
-        blocksOneClick: false,
-        affectsTotal: true
-      });
+      const fromReg = lighting.source === "region";
+      add(
+        "ambientLight",
+        loc`Light: ${lighting.ambientLight}`,
+        loc`sensory modifier`,
+        fromReg ? "region" : "map",
+        fromReg ? loc`Region` : loc`Scene light`,
+        {
+          fieldValue: lighting.ambientLight,
+          value: lighting.ambientLight,
+          unknown: false,
+          blocksOneClick: false
+        }
+      );
     }
   }
 
   // Mandatory sheet conditions
-  if (hasStatus("blind", "blinded") || cond.blinded) {
-    pills.push({
-      id: "blinded",
-      field: "blinded",
-      label: loc`Blinded`,
-      effect: kind === "attack" ? loc`target +8 Defense` : loc`visual checks affected`,
-      source: "sheet",
-      sourceLabel: loc`Sheet condition`,
-      value: true,
-      active: true,
-      mandatory: true,
-      affectsTotal: true
-    });
-  }
-  if (hasStatus("deaf", "deafened") || cond.deafened) {
-    pills.push({
-      id: "deafened",
-      field: "deafened",
-      label: loc`Deafened`,
-      effect: loc`hearing checks affected`,
-      source: "sheet",
-      sourceLabel: loc`Sheet condition`,
-      value: true,
-      active: true,
-      mandatory: true,
-      affectsTotal: true
-    });
-  }
-  if (kind === "skill" && (hasStatus("bound") || cond.bound)) {
-    pills.push({
-      id: "bound",
-      field: "bound",
-      label: loc`Bound`,
-      effect: loc`restraint penalties`,
-      source: "sheet",
-      sourceLabel: loc`Sheet condition`,
-      value: true,
-      active: true,
-      mandatory: true,
-      affectsTotal: true
-    });
-  }
-  if (kind === "skill" && actor?.participatingCombat?.started) {
-    pills.push({
-      id: "inCombat",
-      field: "inCombat",
-      label: loc`In combat`,
-      effect: loc`Take 10/20 off by default`,
-      source: "map",
-      sourceLabel: loc`Active combat`,
-      value: true,
-      active: true,
+  if (hasStatus("blind", "blinded") || cond.blinded)
+    add(
+      "blinded",
+      loc`Blinded`,
+      kind === "attack" ? loc`target +8 Defense` : loc`visual checks affected`,
+      "sheet",
+      loc`Sheet condition`,
+      { mandatory: true }
+    );
+  if (hasStatus("deaf", "deafened") || cond.deafened)
+    add("deafened", loc`Deafened`, loc`hearing checks affected`, "sheet", loc`Sheet condition`, { mandatory: true });
+  if (kind === "skill" && (hasStatus("bound") || cond.bound))
+    add("bound", loc`Bound`, loc`restraint penalties`, "sheet", loc`Sheet condition`, { mandatory: true });
+  if (kind === "skill" && actor?.participatingCombat?.started)
+    add("inCombat", loc`In combat`, loc`Take 10/20 off by default`, "map", loc`Active combat`, {
       mandatory: true,
       affectsTotal: false
     });
-  }
 
   // Attack-specific map/state pills
   if (kind === "attack") {
-    if (measured?.flanked) {
-      pills.push({
-        id: "targetFlanked",
-        field: "targetFlanked",
-        label: loc`Flanking`,
-        effect: measured.melee ? loc`+2 attack` : loc`+1 attack`,
-        source: "map",
-        sourceLabel: loc`Map`,
-        value: true,
-        active: true,
-        affectsTotal: true
+    if (measured?.flanked)
+      add("targetFlanked", loc`Flanking`, measured.melee ? loc`+2 attack` : loc`+1 attack`, "map", loc`Map`);
+    if (measured?.engaged && !measured?.melee)
+      add("firingOutOfMelee", loc`Firing out of melee`, loc`−4 attack, +2 error`, "map", loc`Map`, { mandatory: true });
+    if (measured?.targetEngaged && !measured?.melee)
+      add("firingIntoMelee", loc`Firing into melee`, loc`−4 attack, +2 error`, "map", loc`Map`, { mandatory: true });
+    if (measured?.targetProne && !measured?.adjacent && !measured?.melee)
+      add("targetProneNonAdjacent", loc`Target prone`, loc`−2 ranged attack`, "map", loc`Map`, { mandatory: true });
+    if (measured?.targetCrouched && !measured?.adjacent && !measured?.melee)
+      add("targetCrouchedNonAdjacent", loc`Target crouched`, loc`−1 ranged attack`, "map", loc`Map`, {
+        mandatory: true
       });
-    }
-    if (measured?.engaged && !measured?.melee) {
-      pills.push({
-        id: "firingOutOfMelee",
-        field: "firingOutOfMelee",
-        label: loc`Firing out of melee`,
-        effect: loc`−4 attack, +2 error`,
-        source: "map",
-        sourceLabel: loc`Map`,
-        value: true,
-        active: true,
-        mandatory: true,
-        affectsTotal: true
-      });
-    }
-    if (measured?.targetEngaged && !measured?.melee) {
-      pills.push({
-        id: "firingIntoMelee",
-        field: "firingIntoMelee",
-        label: loc`Firing into melee`,
-        effect: loc`−4 attack, +2 error`,
-        source: "map",
-        sourceLabel: loc`Map`,
-        value: true,
-        active: true,
-        mandatory: true,
-        affectsTotal: true
-      });
-    }
-    if (measured?.targetProne && !measured?.adjacent && !measured?.melee) {
-      pills.push({
-        id: "targetProneNonAdjacent",
-        field: "targetProneNonAdjacent",
-        label: loc`Target prone`,
-        effect: loc`−2 ranged attack`,
-        source: "map",
-        sourceLabel: loc`Map`,
-        value: true,
-        active: true,
-        mandatory: true,
-        affectsTotal: true
-      });
-    }
-    if (measured?.targetCrouched && !measured?.adjacent && !measured?.melee) {
-      pills.push({
-        id: "targetCrouchedNonAdjacent",
-        field: "targetCrouchedNonAdjacent",
-        label: loc`Target crouched`,
-        effect: loc`−1 ranged attack`,
-        source: "map",
-        sourceLabel: loc`Map`,
-        value: true,
-        active: true,
-        mandatory: true,
-        affectsTotal: true
-      });
-    }
-    if (aimActive) {
-      pills.push({
-        id: "aimed",
-        field: "aimed",
-        label: loc`Aim`,
-        effect: loc`active Aim bonus`,
-        source: "sheet",
-        sourceLabel: loc`Taken Aim`,
-        value: true,
-        active: true,
-        affectsTotal: true
-      });
-    }
-    if (braceActive) {
-      pills.push({
-        id: "braced",
-        field: "braced",
-        label: loc`Brace`,
-        effect: loc`active Brace bonus`,
-        source: "sheet",
-        sourceLabel: loc`Taken Brace`,
-        value: true,
-        active: true,
-        affectsTotal: true
-      });
-    }
-    if (vehicleMountedVerified) {
-      pills.push({
-        id: "vehicleMounted",
-        field: "vehicleMounted",
-        label: loc`Vehicle-mounted`,
-        effect: loc`verified mount & gunner`,
-        source: "sheet",
-        sourceLabel: loc`Vehicle mount`,
-        value: true,
-        active: true,
+    if (aimActive) add("aimed", loc`Aim`, loc`active Aim bonus`, "sheet", loc`Taken Aim`);
+    if (braceActive) add("braced", loc`Brace`, loc`active Brace bonus`, "sheet", loc`Taken Brace`);
+    if (vehicleMountedVerified)
+      add("vehicleMounted", loc`Vehicle-mounted`, loc`verified mount & gunner`, "sheet", loc`Vehicle mount`, {
         affectsTotal: false
       });
-    }
   }
 
   // Save-specific sheet pills
   if (kind === "save") {
-    if (hasStatus("flatFooted") || cond.flatFooted) {
-      pills.push({
-        id: "flatFooted",
-        field: "flatFooted",
-        label: loc`Flat-footed`,
-        effect: loc`Evasion restricted`,
-        source: "sheet",
-        sourceLabel: loc`Sheet condition`,
-        value: true,
-        active: true,
-        mandatory: true,
-        affectsTotal: true
-      });
-    }
-    if (braceActive) {
-      pills.push({
-        id: "braced",
-        field: "braced",
-        label: loc`Braced`,
-        effect: loc`−2 Reflex save`,
-        source: "sheet",
-        sourceLabel: loc`Taken Brace`,
-        value: true,
-        active: true,
-        mandatory: true,
-        affectsTotal: true
-      });
-    }
+    if (hasStatus("flatFooted") || cond.flatFooted)
+      add("flatFooted", loc`Flat-footed`, loc`Evasion restricted`, "sheet", loc`Sheet condition`, { mandatory: true });
+    if (braceActive) add("braced", loc`Braced`, loc`−2 Reflex save`, "sheet", loc`Taken Brace`, { mandatory: true });
   }
 
   // Damage-specific pills
   if (kind === "damage") {
-    if (measured?.flanked) {
-      pills.push({
-        id: "targetFlanked",
-        field: "targetFlanked",
-        label: loc`Flanking`,
-        effect: loc`Sneak Attack eligible`,
-        source: "map",
-        sourceLabel: loc`Map`,
-        value: true,
-        active: true,
-        affectsTotal: true
-      });
-    }
-    if (braceActive) {
-      pills.push({
-        id: "braced",
-        field: "braced",
-        label: loc`Braced`,
-        effect: loc`Brace damage bonus`,
-        source: "sheet",
-        sourceLabel: loc`Taken Brace`,
-        value: true,
-        active: true,
-        affectsTotal: true
-      });
-    }
+    if (measured?.flanked) add("targetFlanked", loc`Flanking`, loc`Sneak Attack eligible`, "map", loc`Map`);
+    if (braceActive) add("braced", loc`Braced`, loc`Brace damage bonus`, "sheet", loc`Taken Brace`);
   }
 
   return pills;
