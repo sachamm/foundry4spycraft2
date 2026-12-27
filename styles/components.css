@@ -831,31 +831,72 @@
 }
 .spycraft2 :is(.sc2-attack-quick, .sc2-skill-quick) {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sc2-space-2);
 }
 .spycraft2 .sc2-attack-quick > * {
   grid-column: 1 / -1;
 }
-.spycraft2 .sc2-attack-quick > label:has([name="attackAction"]) {
+.spycraft2 .sc2-attack-quick > .sc2-attack-target-field {
   grid-column: 1;
 }
-.spycraft2 .sc2-attack-quick > label:has([name="distanceFeet"]) {
+.spycraft2 .sc2-attack-quick > .sc2-attack-range-field {
   grid-column: 2;
 }
-.spycraft2 .sc2-attack-quick:not(:has([name="distanceFeet"])) > label:has([name="attackAction"]) {
+.spycraft2 .sc2-attack-quick:not(:has(.sc2-attack-range-field)) > .sc2-attack-target-field {
   grid-column: 1 / -1;
 }
-.spycraft2 .sc2-skill-quick {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.spycraft2 .sc2-attack-quick > .sc2-attack-action-label {
+  grid-column: 1;
+}
+.spycraft2 .sc2-attack-quick > .sc2-attack-modifier-field {
+  grid-column: 2;
+}
+.spycraft2 .sc2-attack-quick:not(:has(.sc2-attack-modifier-field)) > .sc2-attack-action-label {
+  grid-column: 1 / -1;
 }
 .spycraft2 .sc2-skill-quick > label:has([name="check"]),
 .spycraft2 .sc2-skill-quick > .sc2-owned-focus,
+.spycraft2 .sc2-skill-quick > .sc2-auto-spend,
 .spycraft2 .sc2-skill-quick > .hint {
   grid-column: 1 / -1;
 }
 .spycraft2 .sc2-skill-quick > label:has([name="secret"]) {
   align-self: center;
+}
+.spycraft2 .sc2-auto-spend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-2);
+}
+.spycraft2 .sc2-auto-spend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  margin: 0;
+}
+.spycraft2 .sc2-auto-spend-label input[type="number"] {
+  width: 64px;
+  min-height: 28px;
+}
+.spycraft2 .sc2-auto-spend-toggle {
+  min-height: 28px;
+  padding: 0 var(--sc2-space-2);
+}
+.spycraft2 .sc2-auto-spend-detail {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.spycraft2 .sc2-gc-show-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin-top: var(--sc2-space-1);
+}
+.spycraft2 .sc2-opposed-section {
+  display: grid;
+  gap: var(--sc2-space-2);
 }
 .spycraft2.application.sc2-dialog .dialog-content input[type="checkbox"] {
   flex-shrink: 0;

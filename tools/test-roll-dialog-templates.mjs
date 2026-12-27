@@ -268,7 +268,8 @@ test("the skill dialog draws its sections up to the gear from the template, with
     skills: [{ key: "sneak", name: "Sneak <s>" }],
     weapons: [{ id: "w1", name: "Gun" }],
     proficiencies: [{ key: "rifle", label: "Rifle" }],
-    gear: []
+    gear: [],
+    show: { weaponWork: true, gear: true }
   });
   assert.match(html, /^<div class="spycraft2-roll-options">/);
   for (const name of [

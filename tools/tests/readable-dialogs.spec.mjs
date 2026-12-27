@@ -70,6 +70,7 @@ test("a named fire action replaces the ordinary attack declaration and switching
 test("attack groups are searchable without losing collapsed or filtered declarations", async ({ page }) => {
   await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>
+    <p class="hint" data-sc2-target-tip>Only characters you can see on the map are listed.</p>
     <label>Attack action <select name="attackAction"><option value="standard">Standard</option></select></label>
     <label><input type="checkbox" name="targetFlanked" /> I am flanking the opponent with legal Reach</label>
     <fieldset><legend>Aim, Brace and attack action</legend>
@@ -393,4 +394,161 @@ test("choices carried over fold under their count with Reset, open the group tha
   await expect(page.getByLabel("Cunning Plan")).not.toBeChecked();
   await expect(page.locator('[name="skill"]')).toBeFocused();
   expect(await page.evaluate(() => globalThis.kept())).toBeNull();
+});
+
+test("W2.4a: skill dialog hides single-attribute select, defaults to General, runs 1-line Auto-spend and GC Show all options", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open class="spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
+    <label>Check <select name="check">
+      <option value="bypass">Bypass</option>
+      <option value="general">General</option>
+      <option value="dual">Dual</option>
+    </select></label>
+    <label>Attribute <select name="ability"><option value="int">INT</option><option value="dex">DEX</option></select></label>
+    <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
+    <details><summary>Time and class circumstances</summary>
+      <label><input type="checkbox" name="inCombat" /> In combat</label>
+      <template data-sc2-take-distractions><label><input type="checkbox" name="safeToTake" /> Safe to take</label><label><input type="checkbox" name="combatInSight" /> Combat in sight</label><label><input type="checkbox" name="complexTaskNearby" /> Complex task nearby</label><label><input type="checkbox" name="dramaticConflictNearby" /> Dramatic conflict nearby</label></template>
+      <label>Method <select name="method"><option value="roll">Roll</option><option value="take10">Take 10</option><option value="take20">Take 20</option></select></label>
+      <label><input type="checkbox" name="blinded" /> Blinded</label>
+      <template data-sc2-blinded-detail><label><input type="checkbox" name="requiresEyesight" /> Requires eyesight</label></template>
+    </details>
+    <div class="sc2-auto-spend" data-sc2-auto-spend data-sc2-carried="2">
+      <label class="sc2-auto-spend-label" data-tooltip="Spent one at a time once the GC sets the DC.">Auto-spend: <input type="number" name="spendUpTo" min="0" max="4" step="1" value="2" /></label>
+      <button type="button" class="sc2-quiet-action sc2-auto-spend-toggle" aria-expanded="false" aria-controls="auto-detail"><span class="sc2-auto-spend-carried">(2 carried over)</span> <span aria-hidden="true">▾</span></button>
+      <p class="hint sc2-auto-spend-detail" id="auto-detail" hidden>Spent one at a time once the GC sets the DC.</p>
+    </div>
+    <label>Modifier <input type="number" name="modifier" value="0" /></label>
+    <label><input type="checkbox" name="secret" /> Secret</label>
+    <button type="button" class="sc2-quiet-action sc2-gc-show-all" data-sc2-show-all aria-pressed="false">Show all options <span class="sc2-gc-badge">GC</span></button>
+    <template data-sc2-gated-options>
+      <details><summary>Weapon work — Weapon Focus</summary><label><input type="checkbox" name="weaponWork" /> Apply Weapon Focus</label></details>
+      <details><summary>Terrain feat circumstances</summary><label><input type="checkbox" name="homeTurf" /> Within Home Turf</label></details>
+      <details><summary>Other skill circumstances</summary><label><input type="checkbox" name="combatInSight" /> Combat in sight</label><label><input type="checkbox" name="requiresEyesight" /> Requires eyesight</label></details>
+    </template>
+  </div><footer><button type="button" data-action="ok">Roll</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { enhanceSkillDialog } = await import(url);
+    enhanceSkillDialog(null, { element: document.querySelector("dialog") }, [
+      { id: "bypass", attributes: ["int"] },
+      { id: "general", attributes: ["int"] },
+      { id: "dual", attributes: ["int", "dex"] }
+    ]);
+  }, uiModuleUrl("module/apps/skill-dialog-ux.mjs"));
+  // Defaults to General and hides locked single-attribute select while preserving FormData submission.
+  await expect(page.locator('[name="check"]')).toHaveValue("general");
+  await expect(page.locator('[name="ability"]')).toBeHidden();
+  expect(await page.locator("form").evaluate(f => new FormData(f).get("ability"))).toBe("int");
+  // Switching to multi-attribute check reveals Attribute select.
+  await page.locator('[name="check"]').selectOption("dual");
+  await expect(page.locator('[name="ability"]')).toBeVisible();
+  // 1-line Auto-spend stepper shows carried-over count when closed and expands detail on click.
+  await expect(page.locator(".sc2-auto-spend-carried")).toBeVisible();
+  await expect(page.locator(".sc2-auto-spend-carried")).toHaveText("(2 carried over)");
+  await expect(page.locator(".sc2-auto-spend-detail")).toBeHidden();
+  await page.locator(".sc2-auto-spend-toggle").click();
+  await expect(page.locator(".sc2-auto-spend-detail")).toBeVisible();
+  await expect(page.locator(".sc2-auto-spend-carried")).toBeHidden();
+  // Editing Auto-spend to a different value clears the "carried over" label even when closed again.
+  await page.locator(".sc2-auto-spend-toggle").click();
+  await page.locator('[name="spendUpTo"]').fill("3");
+  await expect(page.locator(".sc2-auto-spend-carried")).toBeHidden();
+  // Gated options are omitted from DOM until GC clicks "Show all options".
+  await expect(page.locator('[name="weaponWork"]')).toHaveCount(0);
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="weaponWork"]')).toHaveCount(1);
+  await expect(page.locator('[name="homeTurf"]')).toHaveCount(1);
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="weaponWork"]')).toHaveCount(0);
+  // Non-GM player gets Take 10/20 distraction checkboxes dynamically when switching Method to Take 10,
+  // and gets requiresEyesight dynamically when checking Blinded.
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(0);
+  await page.locator('[name="method"]').selectOption("take10");
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="complexTaskNearby"]')).toHaveCount(1);
+  await expect(page.locator('[name="dramaticConflictNearby"]')).toHaveCount(1);
+  await page.locator('[name="method"]').selectOption("roll");
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(0);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(0);
+  await page.getByText("Time and class circumstances", { exact: true }).click();
+  await page.locator('[name="blinded"]').check();
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  // Toggling GC "Show all options" while Take 10 and Blinded are active never creates duplicate [name] inputs.
+  await page.locator('[name="method"]').selectOption("take10");
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator('[name="method"]').selectOption("roll");
+  await page.locator('[name="blinded"]').uncheck();
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(0);
+  // Reverse order: enabling GC "Show all options" BEFORE Take 10 / Blinded also deduplicates and preserves
+  // active dynamic controls when "Show all options" is toggled back off.
+  await page.locator("[data-sc2-show-all]").click();
+  await page.locator('[name="method"]').selectOption("take10");
+  await page.locator('[name="blinded"]').check();
+  await expect(page.locator('[name="safeToTake"]')).toHaveCount(1);
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="safeToTake"]')).toHaveCount(1);
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+});
+
+test("W2.4b: attack dialog merges Action selects, aligns Target + Range in 2 columns, and surfaces 4 primary controls + collapsed Special circumstances", async ({
+  page
+}) => {
+  await page.setContent(`<style>
+    .spycraft2 .sc2-attack-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .spycraft2 .sc2-attack-quick > * { grid-column: 1 / -1; }
+    .spycraft2 .sc2-attack-quick > .sc2-attack-target-field { grid-column: 1; }
+    .spycraft2 .sc2-attack-quick > .sc2-attack-range-field { grid-column: 2; }
+    .spycraft2 .sc2-attack-quick > .sc2-attack-action-label { grid-column: 1; }
+    .spycraft2 .sc2-attack-quick > .sc2-attack-modifier-field { grid-column: 2; }
+  </style><dialog open class="spycraft2 sc2-dialog" style="width:560px"><form><div class="spycraft2-roll-options">
+    <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>
+    <p class="hint" data-sc2-target-tip>Only characters you can see on the map are listed.</p>
+    <label>Attack action <select name="attackAction"><option value="standard" selected>Standard Attack</option><option value="other">Other attack</option></select></label>
+    <fieldset class="spycraft2-fire-action"><legend>Fire action</legend>
+      <label>Action <select name="fireAction"><option value="">One attack</option><option value="burst">Burst</option><option value="autofire">Autofire</option></select></label>
+      <label>Volleys <input type="number" name="fireCount" value="1" /></label>
+      <label>Shots left <input type="number" name="shotsRemaining" value="15" /></label>
+    </fieldset>
+    <label>Distance <input type="number" name="distanceFeet" value="30" /></label>
+    <label>Situational modifier <input type="number" name="situationalModifier" value="0" /></label>
+    <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
+    <label><input type="checkbox" name="targetFlanked" /> Flanking</label>
+  </div></form></dialog>`);
+  await page.evaluate(async url => {
+    const { enhanceAttackDialog } = await import(url);
+    enhanceAttackDialog(null, { element: document.querySelector("dialog") });
+  }, uiModuleUrl("module/apps/attack-dialog-ux.mjs"));
+  // 4 primary controls visible in quick area; fireCount hidden until Autofire/Strafe is chosen.
+  await expect(page.locator(".sc2-attack-quick select:visible, .sc2-attack-quick input:visible")).toHaveCount(4);
+  await expect(page.locator('[name="fireCount"]')).toBeHidden();
+  // Target + Range sit side-by-side on the same row.
+  const targetBox = await page.locator(".sc2-attack-target-field").boundingBox();
+  const rangeBox = await page.locator(".sc2-attack-range-field").boundingBox();
+  expect(Math.abs(targetBox.y - rangeBox.y)).toBeLessThan(6);
+  expect(targetBox.x).toBeLessThan(rangeBox.x);
+  // Unified Action select drives backing attackAction/fireAction fields in FormData.
+  await page.locator("[data-sc2-unified-action]").selectOption("fire:autofire");
+  await expect(page.locator('[name="fireCount"]')).toBeVisible();
+  expect(await page.locator("form").evaluate(f => new FormData(f).get("fireAction"))).toBe("autofire");
+  expect(await page.locator("form").evaluate(f => new FormData(f).has("attackAction"))).toBe(false);
+  await page.locator("[data-sc2-unified-action]").selectOption("attack:standard");
+  await expect(page.locator('[name="fireCount"]')).toBeHidden();
+  expect(await page.locator("form").evaluate(f => new FormData(f).get("attackAction"))).toBe("standard");
+  // Special circumstances starts collapsed and updates its (N set) summary when toggled.
+  const details = page.locator("details.sc2-attack-circumstances");
+  await expect(details).toHaveJSProperty("open", false);
+  await expect(details.locator(":scope > summary")).toHaveText("Special circumstances");
+  await details.locator(":scope > summary").click();
+  await details.getByText("Position and target", { exact: true }).click();
+  await page.locator('[name="targetFlanked"]').check();
+  await expect(details.locator(":scope > summary")).toHaveText("Special circumstances (1 set)");
 });

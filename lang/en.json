@@ -2428,6 +2428,11 @@
     "Helpless": "Target is helpless",
     "Vulnerable": "Target is vulnerable",
     "Vitals": "Target is not immune to critical hits or sneak attack damage, is not hidden to me and has reachable vitals",
+    "DamageMode": "Damage type",
+    "ModeLethal": "Lethal",
+    "ModeSubdual": "Subdual",
+    "ModeLethalToSubdual": "Subdual (converted from lethal — requires Bludgeon for sneak attack)",
+    "ModeSubdualToLethal": "Lethal (converted from subdual — no sneak attack)",
     "DamageType": "Damage type",
     "Lethal": "Lethal",
     "Subdual": "Subdual",
@@ -2636,7 +2641,8 @@
     "HailMaryActive": "Hail Mary: make passive/secret check active (4 dice)",
     "PurelyMental": "This is a purely mental action (paralysis)",
     "Modifier": "Situational modifier",
-    "Secret": "Secret when the check permits either type"
+    "Secret": "Secret when the check permits either type",
+    "ShowAllOptions": "Show all options"
    }
   }
  }

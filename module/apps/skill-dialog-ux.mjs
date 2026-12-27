@@ -78,7 +78,9 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   const summary = doc.createElement("summary");
   summary.textContent = loc`Advanced options`;
   advanced.append(summary);
-  const sections = [...root.children].filter(el => el.tagName === "DETAILS");
+  const sections = [...root.children].filter(
+    el => el.tagName === "DETAILS" || el.hasAttribute("data-sc2-check-section")
+  );
   root.insertBefore(advanced, sections[0] ?? null);
   // Choosing Roll / Take 10 / Take 20 is a common action, not an advanced modifier.
   const methodLabel = root.querySelector('[name="method"]')?.closest("label");
@@ -88,6 +90,123 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   for (const name of ["check", "ability", "method", "modifier", "secret"]) {
     const control = root.querySelector(`[name="${name}"]`);
     if (control) quick.append(control.closest("label") ?? control);
+  }
+  // 1-line Auto-spend stepper (W2.4a): stays compact inside the quick area with expandable tooltip detail.
+  const autoSpend = root.querySelector("[data-sc2-auto-spend]");
+  if (autoSpend) {
+    quick.append(autoSpend);
+    const toggle = autoSpend.querySelector(".sc2-auto-spend-toggle");
+    const detail = autoSpend.querySelector(".sc2-auto-spend-detail");
+    const input = autoSpend.querySelector('[name="spendUpTo"]');
+    const badge = autoSpend.querySelector(".sc2-auto-spend-carried");
+    const initialCarried = Math.max(0, Math.floor(Number(autoSpend.dataset.sc2Carried) || 0));
+    const syncCarried = () => {
+      if (!badge || !input) return;
+      const n = Math.max(0, Math.floor(Number(input.value) || 0));
+      const open = toggle?.getAttribute("aria-expanded") === "true";
+      const isCarried = initialCarried > 0 && n === initialCarried;
+      badge.textContent = isCarried ? loc`(${n} carried over)` : "";
+      badge.hidden = open || !isCarried;
+    };
+    toggle?.addEventListener("click", () => {
+      const next = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", next ? "true" : "false");
+      if (detail) detail.hidden = !next;
+      syncCarried();
+    });
+    input?.addEventListener("input", syncCarried);
+    input?.addEventListener("change", syncCarried);
+    syncCarried();
+  }
+  const hasFieldName = name => Boolean(name && root.querySelector(`[name="${name}"]`));
+  const stripDuplicateControls = el => {
+    for (const ctrl of [...el.querySelectorAll("[name]")]) {
+      if (!hasFieldName(ctrl.name)) continue;
+      const wrapper = ctrl.closest("label");
+      (wrapper && wrapper !== el ? wrapper : ctrl).remove();
+    }
+    return el.matches("[name]") ? !hasFieldName(el.name) : Boolean(el.querySelector("[name]") || el.matches("option"));
+  };
+  // Reveal Take 10/20 distraction checkboxes dynamically when Method switches to Take 10 or Take 20, keeping
+  // initial default-roll DOM <= 25 fields while remaining reachable for non-GM players.
+  const takeDistractionsTpl = root.querySelector("template[data-sc2-take-distractions]");
+  const methodSelect = quick.querySelector('select[name="method"]') ?? root.querySelector('select[name="method"]');
+  const syncTakeDistractions = () => {
+    if (!takeDistractionsTpl || !methodSelect) return;
+    const taking = methodSelect.value === "take10" || methodSelect.value === "take20";
+    const existing = [...root.querySelectorAll('[data-sc2-from-take-distractions="true"]')];
+    if (taking) {
+      const frag = takeDistractionsTpl.content.cloneNode(true);
+      const anchor =
+        existing.at(-1) ?? root.querySelector('input[name="inCombat"]')?.closest("label") ?? takeDistractionsTpl;
+      const added = [...frag.children].filter(stripDuplicateControls);
+      for (const el of added) el.dataset.sc2FromTakeDistractions = "true";
+      if (added.length) anchor.after(...added);
+    } else if (existing.length) {
+      for (const el of existing) el.remove();
+    }
+  };
+  if (takeDistractionsTpl && methodSelect) {
+    methodSelect.addEventListener("change", syncTakeDistractions);
+    syncTakeDistractions();
+  }
+  // Reveal vision-detail controls (requiresEyesight, targetCharacter, distanceFeet) dynamically when a player
+  // checks Blinded or selects pitch-black Ambient Light, keeping the initial unblinded DOM <= 25 fields.
+  const blindedDetailTpl = root.querySelector("template[data-sc2-blinded-detail]");
+  const blindedBox = root.querySelector('input[name="blinded"]');
+  const ambientSelect = root.querySelector('select[name="ambientLight"]');
+  const syncBlindedDetail = () => {
+    if (!blindedDetailTpl || (!blindedBox && !ambientSelect)) return;
+    const needsDetail = Boolean(blindedBox?.checked) || ambientSelect?.value === "none";
+    const existing = [...root.querySelectorAll('[data-sc2-from-blinded-detail="true"]')];
+    if (needsDetail) {
+      const frag = blindedDetailTpl.content.cloneNode(true);
+      const anchor = existing.at(-1) ?? blindedBox?.closest("label") ?? blindedDetailTpl;
+      const added = [...frag.children].filter(stripDuplicateControls);
+      for (const el of added) el.dataset.sc2FromBlindedDetail = "true";
+      if (added.length) anchor.after(...added);
+    } else if (existing.length) {
+      for (const el of existing) el.remove();
+    }
+  };
+  if (blindedDetailTpl && (blindedBox || ambientSelect)) {
+    blindedBox?.addEventListener("change", syncBlindedDetail);
+    ambientSelect?.addEventListener("change", syncBlindedDetail);
+    syncBlindedDetail();
+  }
+  // GC "Show all options" toggle (W2.4a): expands omitted gated sections from <template> into Advanced options.
+  const showAllBtn = root.querySelector("[data-sc2-show-all]");
+  const gatedTpl = root.querySelector("template[data-sc2-gated-options]");
+  if (showAllBtn && gatedTpl) {
+    advanced.after(showAllBtn);
+    showAllBtn.addEventListener("click", () => {
+      const next = showAllBtn.getAttribute("aria-pressed") !== "true";
+      showAllBtn.setAttribute("aria-pressed", next ? "true" : "false");
+      if (next) {
+        const frag = gatedTpl.content.cloneNode(true);
+        const timingSelect = root.querySelector('select[name="timingReduction"]');
+        for (const el of [...frag.children]) {
+          el.dataset.sc2FromGated = "true";
+          if (el.hasAttribute("data-sc2-gated-timing-option") && timingSelect) {
+            if (![...timingSelect.options].some(opt => opt.value === el.value)) timingSelect.append(el);
+            continue;
+          }
+          if (!stripDuplicateControls(el)) continue;
+          if (el.tagName === "DETAILS" || el.hasAttribute("data-sc2-check-section")) sections.push(el);
+          advanced.append(el);
+        }
+        advanced.open = true;
+      } else {
+        for (const el of [...root.querySelectorAll('[data-sc2-from-gated="true"]')]) {
+          const idx = sections.indexOf(el);
+          if (idx >= 0) sections.splice(idx, 1);
+          el.remove();
+        }
+        syncTakeDistractions();
+        syncBlindedDetail();
+      }
+      update();
+    });
   }
   // The focus a check uses changes its ranks: it sits under the check itself, not below the options.
   const focusLabel = root.querySelector("label.sc2-owned-focus");
@@ -113,14 +232,23 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
       .replace(/\s+Check$/i, "")
       .trim()
       .toLowerCase();
-  // Opened with no check asked for, the dialog starts on the first check whose focus the agent has, not on a field
-  // they would roll at half ranks.
-  if (focusChoice && !keepCheck && ![...check.options].some(option => option.defaultSelected)) {
-    const mine = [...focusChoice.options]
-      .filter(option => option.value && !option.closest("optgroup"))
-      .map(option => option.value.toLowerCase());
-    const known = [...check.options].find(option => !option.disabled && mine.includes(focusNameOf(option)));
-    if (known) check.value = known.value;
+  // Opened with no check asked for, the dialog starts on the first check whose focus the agent has, or the
+  // skill's General check if one exists (W2.4a).
+  if (!keepCheck && ![...check.options].some(option => option.defaultSelected)) {
+    let picked = null;
+    if (focusChoice) {
+      const mine = [...focusChoice.options]
+        .filter(option => option.value && !option.closest("optgroup"))
+        .map(option => option.value.toLowerCase());
+      picked = [...check.options].find(option => !option.disabled && mine.includes(focusNameOf(option))) ?? null;
+    }
+    if (!picked) {
+      picked =
+        [...check.options].find(
+          option => !option.disabled && (option.value === "general" || /^general\b/i.test(option.textContent.trim()))
+        ) ?? null;
+    }
+    if (picked) check.value = picked.value;
   }
   const focusForCheck = () => {
     if (!focusChoice) return;
@@ -169,6 +297,9 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     if (ability && selected) {
       for (const option of ability.options) option.disabled = !selected.attributes.includes(option.value);
       if (!selected.attributes.includes(ability.value)) ability.value = selected.attributes[0];
+      // Hide locked single-attribute selects (W2.4a) while keeping the select enabled so FormData submits it.
+      const abilityHost = ability.closest("label");
+      if (abilityHost) abilityHost.hidden = selected.attributes.length <= 1;
     }
     if (typeof gearDefaultFor === "function" && !gearEdited && gearStatusEl) {
       const def = gearDefaultFor(check.value);

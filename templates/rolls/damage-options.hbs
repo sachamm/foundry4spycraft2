@@ -34,14 +34,11 @@
   <label><input type="checkbox" name="targetHelpless" /> {{localize "SPYCRAFT.RollDialog.Damage.Helpless"}}</label>
   <label><input type="checkbox" name="targetVulnerable" /> {{localize "SPYCRAFT.RollDialog.Damage.Vulnerable"}}</label>
   <label><input type="checkbox" name="targetVitalsConfirmed" /> {{localize "SPYCRAFT.RollDialog.Damage.Vitals"}}</label>
-  <label>{{localize "SPYCRAFT.RollDialog.Damage.DamageType"}} <select name="damageType">
-    <option value="lethal"{{#if convertedToLethal}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.Lethal"}}</option>
-    <option value="subdual"{{#if convertedToSubdual}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.Subdual"}}</option>
-  </select></label>
-  <label>{{localize "SPYCRAFT.RollDialog.Damage.Conversion"}} <select name="damageConversion">
-    <option value="none">{{localize "SPYCRAFT.RollDialog.Damage.None"}}</option>
-    <option value="lethalToSubdual"{{#if convertedToSubdual}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.LethalToSubdual"}}</option>
-    <option value="subdualToLethal"{{#if convertedToLethal}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.SubdualToLethal"}}</option>
+  <label>{{localize "SPYCRAFT.RollDialog.Damage.DamageMode"}} <select name="damageMode">
+    <option value="lethal"{{#if (sc2eq damageMode "lethal")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.ModeLethal"}}</option>
+    <option value="subdual"{{#if (sc2eq damageMode "subdual")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.ModeSubdual"}}</option>
+    <option value="lethalToSubdual"{{#if (sc2eq damageMode "lethalToSubdual")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.ModeLethalToSubdual"}}</option>
+    <option value="subdualToLethal"{{#if (sc2eq damageMode "subdualToLethal")}} selected{{/if}}>{{localize "SPYCRAFT.RollDialog.Damage.ModeSubdualToLethal"}}</option>
   </select></label>
   <label>{{localize "SPYCRAFT.RollDialog.Damage.Distance"}} <input type="number" name="distanceFeet" min="0" step="any"{{#if hasDistance}} value="{{distanceFeet}}"{{/if}} /></label>
   <label><input type="checkbox" name="braced"{{#if braced}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.Braced"}}</label>
