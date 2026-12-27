@@ -17,19 +17,22 @@ const root = resolve(import.meta.dirname, "..");
 const specPath = resolve(root, "docs/mission-import-spec.md");
 const specText = readFileSync(specPath, "utf8");
 
+function sectionOf(markdown, headingPrefix) {
+  const start = markdown.indexOf(headingPrefix);
+  assert.ok(start >= 0, `Missing section "${headingPrefix}" in docs/mission-import-spec.md`);
+  const rest = markdown.slice(start + headingPrefix.length);
+  const next = rest.search(/\r?\n## /);
+  return next >= 0 ? markdown.slice(start, start + headingPrefix.length + next) : markdown.slice(start);
+}
+
 function extractMissionExamples(markdown) {
+  const examplesSection = sectionOf(markdown, "## 8. Ready-to-import JSON examples");
   const examples = [];
   const fenceRe = /```json\r?\n([\s\S]*?)```/g;
-  for (const match of markdown.matchAll(fenceRe)) {
-    let parsed;
-    try {
-      parsed = JSON.parse(match[1]);
-    } catch {
-      continue;
-    }
-    if (parsed && typeof parsed === "object" && parsed.format === MISSION_EXPORT_FORMAT) {
-      examples.push({ raw: match[1], parsed });
-    }
+  for (const match of examplesSection.matchAll(fenceRe)) {
+    const parsed = JSON.parse(match[1]);
+    assert.equal(parsed?.format, MISSION_EXPORT_FORMAT, "Every JSON block in section 8 must be a spycraft2.mission");
+    examples.push({ raw: match[1], parsed });
   }
   return examples;
 }
@@ -109,22 +112,26 @@ test("complete mission JSON example remaps notesPageId, handouts, and internal @
 });
 
 test("docs/mission-import-spec.md documents every FIELDS key, defaultStoryScene key, ROW_RESULTS value, and catalog ID", () => {
-  const missingRecordKeys = Object.keys(defaultMissionRecord()).filter(key => !specText.includes(`\`${key}\``));
+  const recordSection = sectionOf(specText, "## 3. Mission data");
+  const catalogSection = sectionOf(specText, "## 4. Row schemas");
+  const scenesSection = sectionOf(specText, "## 5. Story scenes");
+
+  const missingRecordKeys = Object.keys(defaultMissionRecord()).filter(key => !recordSection.includes(`\`${key}\``));
   assert.deepEqual(missingRecordKeys, [], `Undocumented record keys: ${missingRecordKeys.join(", ")}`);
 
-  const missingSceneKeys = Object.keys(defaultStoryScene()).filter(key => !specText.includes(`\`${key}\``));
+  const missingSceneKeys = Object.keys(defaultStoryScene()).filter(key => !scenesSection.includes(`\`${key}\``));
   assert.deepEqual(missingSceneKeys, [], `Undocumented story scene keys: ${missingSceneKeys.join(", ")}`);
 
-  const missingRowResults = ROW_RESULTS.filter(result => !specText.includes(`\`"${result}"\``));
+  const missingRowResults = ROW_RESULTS.filter(result => !scenesSection.includes(`\`"${result}"\``));
   assert.deepEqual(missingRowResults, [], `Undocumented ROW_RESULTS values: ${missingRowResults.join(", ")}`);
 
   const gcTables = JSON.parse(readFileSync(resolve(root, "src/data/gc-tables.json"), "utf8"));
   for (const group of ["security", "gearRestrictions", "exposure", "events"]) {
-    const missing = gcTables[group].map(entry => entry.id).filter(id => !specText.includes(`\`${id}\``));
+    const missing = gcTables[group].map(entry => entry.id).filter(id => !catalogSection.includes(`\`${id}\``));
     assert.deepEqual(missing, [], `Undocumented ${group} catalog IDs: ${missing.join(", ")}`);
   }
 
   const qualities = JSON.parse(readFileSync(resolve(root, "src/data/campaign-qualities.json"), "utf8"));
-  const missingQualities = qualities.map(entry => entry.id).filter(id => !specText.includes(`\`${id}\``));
+  const missingQualities = qualities.map(entry => entry.id).filter(id => !catalogSection.includes(`\`${id}\``));
   assert.deepEqual(missingQualities, [], `Undocumented campaign quality IDs: ${missingQualities.join(", ")}`);
 });

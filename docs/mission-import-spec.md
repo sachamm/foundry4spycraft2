@@ -159,7 +159,7 @@ All keys below are classed `result`: kept when `includeState: true` and reset to
 
 ## 4. Row schemas and valid catalog IDs
 
-Row lists (`objectives`, `antagonists`, `security`, `otherComplications`, `scriptedEvents`) identify each row by `entry.key ?? entry.id`. Story scenes reference rows by this same identifier (no `.` characters). When `includeState: false`, play-result keys (`complete`, `doneIn`, `encountered`, `promoted`, `overcome`, `overcomeIn`, `ignored`) are stripped from every row object.
+Row lists (`objectives`, `antagonists`, `security`, `otherComplications`, `scriptedEvents`) identify each row by `entry.key ?? entry.id`. Story scenes reference rows by this same identifier (no `.` characters). Keep row identifiers unique **across all row lists** in a mission (not just within a single list), because `storyScenes[id].played.rows` stores per-scene results in one shared map keyed by row identifier. When `includeState: false`, play-result keys (`complete`, `doneIn`, `encountered`, `promoted`, `overcome`, `overcomeIn`, `ignored`) are stripped from every row object.
 
 ### `objectives[]`
 
