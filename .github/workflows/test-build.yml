@@ -1,18 +1,23 @@
 name: Test build
 
 # Publishes an installable build of any branch for the test server, without touching the stable release.
-# Run it by hand (Actions → Test build → Run workflow) and pick the branch. Each run replaces the manifest on the
-# rolling "test-build" prerelease, so Foundry's Update System picks up the newest run. See docs/test-install.md.
+# Run it by hand (Actions → Test build → Run workflow) and pick the branch. See docs/test-install.md.
 #
-# That release dates from before this repository made its releases immutable, which is why its manifest can still be
-# replaced. One created now would be locked the moment it was published, so this workflow never creates it.
+# This repository's releases are immutable, so each run publishes a prerelease of its own, tagged with its version:
+# test-0.11.0.16. Its files are attached while it is a draft. Test installs follow one system.json that does change;
+# it lives on the branch test-manifest and is moved to the new build last, once that build can be downloaded. A run
+# that fails before then leaves test installs on the build they had.
+#
+# Test versions rise because they end in this workflow's run number. Renaming this file starts that number again at 1.
+#
+# The tag starts with "test-", which release.yml does not listen for, and nothing runs on a push to test-manifest.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One at a time, so an older run cannot overwrite a newer manifest.
+# One at a time. A run that is started again after a newer one has published is stopped by its version, below.
 concurrency:
   group: test-build
   cancel-in-progress: false
@@ -29,20 +34,8 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TEST_TAG: test-build
+      MANIFEST_URL: https://raw.githubusercontent.com/${{ github.repository }}/refs/heads/test-manifest/system.json
     steps:
-      - name: The rolling release exists and can still be changed
-        # Before anything is built. A lookup that fails stops the run here rather than being taken for "no release yet".
-        run: |
-          if ! IMMUTABLE="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TEST_TAG}" --jq .immutable)"; then
-            echo "::error::Could not read the $TEST_TAG release. If it was deleted, do not recreate it: a release published now is immutable, so its manifest could not be replaced. See docs/test-install.md."
-            exit 1
-          fi
-          if [ "$IMMUTABLE" != "false" ]; then
-            echo "::error::The $TEST_TAG release is immutable, so its manifest cannot be replaced. See docs/test-install.md."
-            exit 1
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -52,14 +45,22 @@ jobs:
 
       - name: Stamp a rising test version and the test manifest into system.json
         run: |
-          BASE_VERSION="$(jq -r .version system.json)"
-          VERSION="${BASE_VERSION}.${GITHUB_RUN_NUMBER}"
+          VERSION="$(jq -r .version system.json).${GITHUB_RUN_NUMBER}"
+          # Before anything is built. It is checked again when the manifest is published.
+          node tools/publish-test-manifest.mjs check "$VERSION"
+          TAG="test-${VERSION}"
           ARCHIVE="spycraft2-test-${GITHUB_RUN_NUMBER}.zip"
-          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TEST_TAG}"
-          jq --arg v "$VERSION" --arg dl "$BASE/$ARCHIVE" --arg m "$BASE/system.json" \
-             '.version = $v | .download = $dl | .manifest = $m' system.json > system.tmp && mv system.tmp system.json
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+          DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ARCHIVE}"
+          jq --arg v "$VERSION" --arg dl "$DOWNLOAD_URL" --arg m "$MANIFEST_URL" \
+             '.version = $v | .download = $dl | .manifest = $m' system.json > system.tmp
+          # On a line of its own: joined with &&, a jq that fails would not stop the step.
+          mv system.tmp system.json
+          {
+            echo "VERSION=$VERSION"
+            echo "TAG=$TAG"
+            echo "ARCHIVE=$ARCHIVE"
+            echo "DOWNLOAD_URL=$DOWNLOAD_URL"
+          } >> "$GITHUB_ENV"
 
       - name: Build compendium packs
         run: npm ci && npm run build
@@ -69,13 +70,39 @@ jobs:
         # writes the archive and the system.json inside it to dist/release.
         run: node tools/package.mjs dist/release "$ARCHIVE"
 
-      - name: Publish the archive, then the manifest
+      - name: Attach the files to a draft prerelease
         run: |
-          printf 'Test build of %s.\n\nCommit: %s\nVersion: %s\n\nInstall manifest: https://github.com/%s/releases/download/%s/system.json\n\nRequires Foundry 14. Uses the spycraft2 system ID and replaces the installed copy of the system. Not a stable release.\n' \
-            "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$GITHUB_REPOSITORY" "$TEST_TAG" > release-notes.md
-          # The archive goes up first, so a manifest never points at a file that is not there yet.
-          gh release upload "$TEST_TAG" "dist/release/$ARCHIVE"
-          gh release upload "$TEST_TAG" dist/release/system.json --clobber
-          gh release edit "$TEST_TAG" --prerelease --latest=false --title 'Test builds' --notes-file release-notes.md
-          printf '### Foundry test install\n\nManifest URL: https://github.com/%s/releases/download/%s/system.json\n\nVersion: %s\n' \
-            "$GITHUB_REPOSITORY" "$TEST_TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          # A lookup that fails stops the run here rather than being taken for "no release yet".
+          FOUND="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${TAG}\") | if .draft then \"draft\" else \"published\" end")"
+          case "$FOUND" in
+            "")
+              printf 'Test build of %s. Not a stable release.\n\nCommit: %s\nVersion: %s\n\nInstall manifest, which always gives the newest test build: %s\n\nRequires Foundry 14. Uses the spycraft2 system ID and replaces the installed copy of the system.\n' \
+                "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$MANIFEST_URL" > release-notes.md
+              # The tag goes first and the release is made for it. This job's token may not make a release name a
+              # commit whose workflow files differ from the default branch's, which a test branch's often do.
+              git push origin "${GITHUB_SHA}:refs/tags/${TAG}"
+              gh release create "$TAG" --draft --prerelease --verify-tag --title "Test build $VERSION" --notes-file release-notes.md
+              ;;
+            draft) echo "Using the draft an earlier attempt of this run left for $TAG." ;;
+            *)
+              echo "::error::$TAG is already published, or has more than one release. Start a new run instead of re-running this one."
+              exit 1
+              ;;
+          esac
+          gh release upload "$TAG" "dist/release/$ARCHIVE" dist/release/system.json --clobber
+
+      - name: Publish the prerelease, now that it has its files
+        run: gh release edit "$TAG" --draft=false --prerelease --latest=false
+
+      - name: The published archive downloads without signing in
+        run: |
+          curl --fail --silent --show-error --location --retry 10 --retry-delay 5 --retry-all-errors \
+            --output "$RUNNER_TEMP/published.zip" "$DOWNLOAD_URL"
+          cmp "$RUNNER_TEMP/published.zip" "dist/release/$ARCHIVE"
+
+      - name: Point test installs at this build
+        run: |
+          node tools/publish-test-manifest.mjs publish dist/release/system.json
+          printf '### Foundry test install\n\nManifest URL: %s\n\nVersion: %s\n\nGitHub can keep serving the previous manifest for about five minutes.\n' \
+            "$MANIFEST_URL" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
