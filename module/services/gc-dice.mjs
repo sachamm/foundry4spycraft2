@@ -738,8 +738,8 @@ export async function setUpGCDice(defaults = {}) {
     pendingOfferWatcher = null;
   }
   offeredSessionPeriods.add(status.session ?? "__default__");
-  const rawPlayers = defaults.playersPresent ?? status.playersPresent;
-  const rawCaliber = defaults.caliber ?? status.caliber;
+  const rawPlayers = "playersPresent" in defaults ? defaults.playersPresent : status.playersPresent;
+  const rawCaliber = "caliber" in defaults ? defaults.caliber : status.caliber;
   const hasPlayers =
     rawPlayers !== null && rawPlayers !== undefined && rawPlayers !== "" && Number.isFinite(Number(rawPlayers));
   const hasCaliber =
