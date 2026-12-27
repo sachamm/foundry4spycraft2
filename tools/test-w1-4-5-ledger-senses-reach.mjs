@@ -188,6 +188,28 @@ test("W1.5 engagedInMelee honors character Reach, wall obstruction and full p.32
   };
   assert.equal(tokenReachFeet(reachActor), 10);
 
+  // Prepared Large character Reach (`system.reach: 2` squares = 10 ft.) applies even without a Reach weapon.
+  const largeActor = { type: "agent", system: { reach: 2 }, items: [] };
+  assert.equal(tokenReachFeet(largeActor), 10);
+
+  // Untrained Reach weapon grants no extra Reach; trained Reach weapon adds its full RCH distance (p.302).
+  const polearm = {
+    type: "weapon",
+    system: { equipped: true, carried: true, proficiency: "exoticEdged", qualities: "RCH (+10 ft.)" }
+  };
+  const untrainedAgent = {
+    type: "agent",
+    system: { reach: 1, proficiencyTotals: { exoticEdged: { proficient: false } } },
+    items: [polearm]
+  };
+  const trainedAgent = {
+    type: "agent",
+    system: { reach: 1, proficiencyTotals: { exoticEdged: { proficient: true } } },
+    items: [polearm]
+  };
+  assert.equal(tokenReachFeet(untrainedAgent), 5);
+  assert.equal(tokenReachFeet(trainedAgent), 15);
+
   const hero = { id: "h", box: { x: 0, y: 0, width: 5, height: 5, elevation: 0 }, disposition: 1, reachFeet: 10 };
   const foeAt10 = {
     id: "f",
@@ -388,4 +410,35 @@ test("W1.5 flankingEligibilityPlan enforces own Reach (Decision D ruling 1), obs
     }).flanked,
     true
   );
+});
+
+test("W1.4 sensoryDefenseFromCheck reads attackContext.sensoryConditions frozen at attack time", async () => {
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const world = installFoundry({ user: { id: "gm", isGM: true } });
+  try {
+    const { sensoryDefenseFromCheck } = await import("../module/apps/damage-application.mjs");
+    // Attacker was blinded at attack time (recorded in attackContext.sensoryConditions), later cured before Resolve.
+    const curedAttacker = {
+      system: { abilities: { wis: { value: 10, mod: 0 } }, conditionContext: { blinded: false } }
+    };
+    const frozenBlind = sensoryDefenseFromCheck(
+      { attackContext: { sensoryConditions: { blinded: true, deafened: false } } },
+      curedAttacker
+    );
+    assert.equal(frozenBlind.blinded, true);
+    assert.equal(frozenBlind.targetDefenseBonus, 8);
+
+    // Attacker was NOT blinded at attack time, later blinded before Resolve: frozen false prevents false +8.
+    const newlyBlindAttacker = {
+      system: { abilities: { wis: { value: 10, mod: 0 } }, conditionContext: { blinded: true } }
+    };
+    const frozenClear = sensoryDefenseFromCheck(
+      { attackContext: { sensoryConditions: { blinded: false, deafened: false } } },
+      newlyBlindAttacker
+    );
+    assert.equal(frozenClear.blinded, false);
+    assert.equal(frozenClear.targetDefenseBonus, 0);
+  } finally {
+    world.restore();
+  }
 });

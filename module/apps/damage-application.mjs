@@ -230,10 +230,28 @@ export function sensoryDefenseFromCheck(check = {}, attacker = null) {
   const precipitation = check?.precipitation ?? check?.attackContext?.precipitation ?? "";
   const storm = check?.storm ?? check?.attackContext?.storm ?? false;
   const underwater = check?.underwater ?? check?.attackContext?.underwater ?? "";
-  const blinded = check?.sensoryConditions?.blinded === true || check?.attackContext?.blinded === true;
-  const deafened = check?.sensoryConditions?.deafened === true || check?.attackContext?.deafened === true;
+  const recordedSensory = check?.sensoryConditions ?? check?.attackContext?.sensoryConditions ?? null;
+  const blinded =
+    recordedSensory?.blinded === true ||
+    check?.attackContext?.sensoryConditions?.blinded === true ||
+    check?.attackContext?.blinded === true;
+  const deafened =
+    recordedSensory?.deafened === true ||
+    check?.attackContext?.sensoryConditions?.deafened === true ||
+    check?.attackContext?.deafened === true;
   const distanceFeet = check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null;
-  return sensoryDefensePlan(attacker?.system ?? {}, {
+  const systemSnapshot =
+    recordedSensory && attacker?.system
+      ? {
+          ...attacker.system,
+          conditionContext: {
+            ...(attacker.system.conditionContext ?? {}),
+            blinded,
+            deafened
+          }
+        }
+      : (attacker?.system ?? {});
+  return sensoryDefensePlan(systemSnapshot, {
     ambientLight,
     obscurant: fogSmoke?.obscurant ?? "",
     obscurantDensity: fogSmoke?.obscurantDensity ?? "",

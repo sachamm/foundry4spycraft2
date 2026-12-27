@@ -8,6 +8,8 @@
  */
 
 import { reachIncreaseFeet } from "./reach.mjs";
+import { npcWeaponTraining } from "./npc-weapons.mjs";
+import { builtInQuality } from "./origins.mjs";
 
 const centre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const EPSILON = 1e-6;
@@ -375,18 +377,35 @@ export function isGrapplingParticipant(participant) {
   return Boolean(ctx?.grappling || ctx?.held || ctx?.pinned);
 }
 
+const MELEE_PROFICIENCIES = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);
+
 /**
  * Derive a character's effective melee Reach in feet (p.327, Decision D ruling 7).
- * Base Reach is 5 ft. (or larger creature/NPC quality reach), extended by readied melee weapon RCH(n) or explicit reach.
+ * Base Reach is 5 ft. (or larger creature/NPC quality/prepared `system.reach` squares), extended only by trained
+ * readied melee weapon RCH(n) (p.302) or explicit reach.
  */
 export function tokenReachFeet(actor, { explicitReachFeet = null, duelingReach = false } = {}) {
   if (Number.isFinite(explicitReachFeet) && explicitReachFeet >= 5) return explicitReachFeet;
   const sys = actor?.system ?? {};
-  const baseReach = Math.max(5, Number(sys.reachFeet) || Number(sys.qualityEffects?.reach) || 5);
+  const preparedReachFeet = Number.isFinite(Number(sys.reach)) && Number(sys.reach) > 0 ? Number(sys.reach) * 5 : 0;
+  const baseReach = Math.max(5, Number(sys.reachFeet) || Number(sys.qualityEffects?.reach) || preparedReachFeet || 5);
   let weaponBonus = 0;
   for (const item of actor?.items ?? []) {
     if (item?.type !== "weapon") continue;
     if (item.system?.equipped !== true || item.system?.carried === false) continue;
+    const prof = item.system?.proficiency ?? "";
+    if (prof && !MELEE_PROFICIENCIES.has(prof)) continue;
+    if (prof) {
+      const npcTraining = actor?.type === "npc" ? npcWeaponTraining(sys, item.system) : null;
+      const builtIn = builtInQuality(sys, item.system);
+      const p = (sys.proficiencyTotals ?? sys.proficiencies)?.[prof];
+      const trained = npcTraining
+        ? npcTraining.trained
+        : actor?.type === "agent" || sys.proficiencyTotals || sys.proficiencies
+          ? !!p?.proficient || !!builtIn
+          : true;
+      if (!trained) continue;
+    }
     try {
       const bonusFeet = reachIncreaseFeet(item.system?.qualities ?? "");
       if (bonusFeet > weaponBonus) weaponBonus = bonusFeet;
