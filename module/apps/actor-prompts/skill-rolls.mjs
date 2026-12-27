@@ -45,10 +45,9 @@ registerActorPrompts({
         // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
         const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
         enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen, gearDefaultFor });
-        wireOpposedPickers(dialog?.element ?? event?.target, { actor, dialog });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
+        const root = dialog?.element ?? event?.target;
         if (options.draft) {
-          const root = dialog?.element ?? event?.target;
           restoreDraft(root, options.draft);
           // Still unanswered, the gear question is what the refusal was about: it takes the keyboard (XP9-04).
           if (focusGearQuestion(root))
@@ -57,6 +56,7 @@ registerActorPrompts({
               if (gear && root.ownerDocument?.activeElement !== gear) focusGearQuestion(root);
             });
         }
+        wireOpposedPickers(root, { actor, dialog, preserveRestored: Boolean(options.draft) });
       },
       content: rollPipeline.dialog({
         dialog: "skill",

@@ -32,7 +32,7 @@ function renderOpposedOrText(opts) {
 
 /** The sections still built from field lists, each shown only for the checks it belongs to. */
 const fieldSections = {
-  grappleFields: ({ actor, key }) =>
+  grappleFields: ({ actor, key, options = {} }) =>
     key === "athletics"
       ? fieldsMarkup([
           {
@@ -52,7 +52,8 @@ const fieldSections = {
                             label: loc`Opposing character`,
                             nameField: "grappleOpponentName",
                             nameLabel: loc`Someone not on the map`,
-                            showSize: true
+                            showSize: true,
+                            eligibilityOptions: { checkId: options?.initialCheck ?? "" }
                           })
                         )
                       ]
@@ -570,11 +571,12 @@ rollPipeline.register({
       patch.grappleProficient =
         input.grappleProficient === "true" ? true : input.grappleProficient === "false" ? false : null;
     }
-    for (const [uuidField, nameField] of [
-      ["threatenOpponentUuid", "threatenOpponentName"],
-      ["grappleOpponentUuid", "grappleOpponentName"],
-      ["tireOpponentUuid", "tireOpponentName"]
+    for (const [uuidField, nameField, allowedChecks] of [
+      ["threatenOpponentUuid", "threatenOpponentName", ["threaten", "resist-threaten"]],
+      ["grappleOpponentUuid", "grappleOpponentName", ["grapple", "restraint-escape"]],
+      ["tireOpponentUuid", "tireOpponentName", ["tire"]]
     ]) {
+      if (input.check && !allowedChecks.includes(input.check)) continue;
       if (input[uuidField]) {
         const name = opposedPickerProvider?.lookupName?.(actor, input[uuidField]) ?? "";
         if (!name && opposedPickerProvider?.lookupName)

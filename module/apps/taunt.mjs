@@ -45,6 +45,7 @@ export function tauntContent(key, actor) {
 }
 
 export function tauntInput(input = {}, actor = null) {
+  if (input.check && !["taunt", "resist-taunt"].includes(input.check)) return {};
   const uuid = input.tauntOpponentUuid ?? "";
   if (!uuid) {
     const offMapName = String(input.tauntOpponentName ?? "").trim();

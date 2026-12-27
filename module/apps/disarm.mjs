@@ -24,11 +24,22 @@ export async function rollDisarm(actor, options = {}) {
         )
         .join("");
     const naturalReach = baseReachFeet(actor.system);
-    const eligibilityForWeapon = weapon => ({
-      ranged: weapon ? cqbRangedWeapon(weapon.system) : false,
-      reachFeet: weapon ? naturalReach + (reachIncreaseFeet(weapon.system?.qualities ?? "") || 0) : naturalReach,
-      weapon
-    });
+    const eligibilityForWeapon = weapon => {
+      let trained = true;
+      if (weapon) {
+        try {
+          trained = actor.weaponAttack?.(weapon)?.trained !== false;
+        } catch {
+          trained = true;
+        }
+      }
+      const reachExt = weapon && trained ? reachIncreaseFeet(weapon.system?.qualities ?? "") || 0 : 0;
+      return {
+        ranged: weapon ? cqbRangedWeapon(weapon.system) : false,
+        reachFeet: naturalReach + reachExt,
+        weapon
+      };
+    };
     input = await formDialog({
       title: loc`Disarm opposed attack check`,
       intro: loc`This rolls your side of the opposed Standard Attack; the GC checks the foe's weapon Size. Ranged: in CQB Range, no Size bonus. Melee: in Reach. No final attack.`,

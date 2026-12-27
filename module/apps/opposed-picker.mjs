@@ -138,8 +138,9 @@ export function hasSuccessfulDiversionThisRound(target, combat = globalThis.game
 }
 
 function parseAppliedDamageLoss(entry) {
-  const explicitVitality = Number(entry.vitalityLoss);
-  const explicitWounds = Number(entry.woundLoss);
+  const num = v => (v === null || v === undefined || v === "" ? NaN : Number(v));
+  const explicitVitality = num(entry.vitalityLoss);
+  const explicitWounds = num(entry.woundLoss);
   if (Number.isFinite(explicitVitality) || Number.isFinite(explicitWounds)) {
     return {
       vitalityLoss: Math.max(0, Math.trunc(explicitVitality || 0)),
@@ -176,11 +177,12 @@ function parseAppliedDamageLoss(entry) {
   }
   if (parsedReport) return { vitalityLoss, woundLoss };
   const summaryNet = summary.match(/^(\d+)\s+\w+\s+damage applied\b/i);
-  const net = Number.isFinite(Number(entry.net))
-    ? Math.max(0, Math.trunc(Number(entry.net)))
+  const explicitNet = num(entry.net);
+  const net = Number.isFinite(explicitNet)
+    ? Math.max(0, Math.trunc(explicitNet))
     : summaryNet
       ? Math.max(0, Math.trunc(Number(summaryNet[1])))
-      : Math.max(0, Math.trunc(Number(entry.damage) || 0));
+      : Math.max(0, Math.trunc(num(entry.damage) || 0));
   return { vitalityLoss: net, woundLoss: 0 };
 }
 
@@ -352,7 +354,8 @@ export function evaluateOpposedEligibility(actor, target, action, options = {}) 
         break;
       case "grapple":
         if (isAdjacent === false) reasons.push(loc`Target must be adjacent.`);
-        if (sizeDifference !== null) {
+        // The opening Size limit applies to initiating a new Grapple, not to escaping/resisting an existing hold.
+        if (options.checkId !== "restraint-escape" && sizeDifference !== null) {
           if (role === "attacker" && sizeDifference < -1)
             reasons.push(loc`Target is more than one Size category larger.`);
           if (role === "defender" && sizeDifference > 1)
@@ -660,37 +663,42 @@ export function applyOpposedOptionPrefill(container, select, fieldMap = {}, { fo
     }
   }
   if (sizeInput && Number.isSafeInteger(prefill.sizeDiff) && sizeInput.dataset?.sc2UserEdited !== "true") {
-    if (sizeInput.value === "" || sizeInput.value === "0" || sizeInput.dataset?.sc2Measured === sizeInput.value) {
+    if (
+      targetChanged ||
+      sizeInput.value === "" ||
+      sizeInput.value === "0" ||
+      sizeInput.dataset?.sc2Measured === sizeInput.value
+    ) {
       sizeInput.value = String(prefill.sizeDiff);
       if (sizeInput.dataset) sizeInput.dataset.sc2Measured = sizeInput.value;
     }
   }
   if (distInput && Number.isFinite(prefill.distance) && distInput.dataset?.sc2UserEdited !== "true") {
-    if (distInput.value === "" || distInput.dataset?.sc2Measured === distInput.value) {
+    if (targetChanged || distInput.value === "" || distInput.dataset?.sc2Measured === distInput.value) {
       distInput.value = String(prefill.distance);
       if (distInput.dataset) distInput.dataset.sc2Measured = distInput.value;
     }
   }
   if (adjInput && typeof prefill.adjacent === "boolean" && adjInput.dataset?.sc2UserEdited !== "true") {
-    if (!adjInput.checked || adjInput.dataset?.sc2Measured === "true") {
+    if (targetChanged || !adjInput.checked || adjInput.dataset?.sc2Measured === "true") {
       adjInput.checked = prefill.adjacent;
       if (adjInput.dataset) adjInput.dataset.sc2Measured = prefill.adjacent ? "true" : "";
     }
   }
   if (armedInput && typeof prefill.armed === "boolean" && armedInput.dataset?.sc2UserEdited !== "true") {
-    if (!armedInput.checked || armedInput.dataset?.sc2Measured === "true") {
+    if (targetChanged || !armedInput.checked || armedInput.dataset?.sc2Measured === "true") {
       armedInput.checked = prefill.armed;
       if (armedInput.dataset) armedInput.dataset.sc2Measured = prefill.armed ? "true" : "";
     }
   }
   if (losInput && typeof prefill.los === "boolean" && losInput.dataset?.sc2UserEdited !== "true") {
-    if (!losInput.checked || losInput.dataset?.sc2Measured === "true") {
+    if (targetChanged || !losInput.checked || losInput.dataset?.sc2Measured === "true") {
       losInput.checked = prefill.los;
       if (losInput.dataset) losInput.dataset.sc2Measured = prefill.los ? "true" : "";
     }
   }
   if (rangeInput && typeof prefill.inRange === "boolean" && rangeInput.dataset?.sc2UserEdited !== "true") {
-    if (!rangeInput.checked || rangeInput.dataset?.sc2Measured === "true") {
+    if (targetChanged || !rangeInput.checked || rangeInput.dataset?.sc2Measured === "true") {
       rangeInput.checked = prefill.inRange;
       if (rangeInput.dataset) rangeInput.dataset.sc2Measured = prefill.inRange ? "true" : "";
     }
@@ -905,15 +913,50 @@ export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, 
   return !leftSight && stillAllowed;
 }
 
+const OPPOSED_CHECK_IDS = {
+  "diversion:attacker": ["diversion"],
+  "diversion:defender": ["resist-diversion"],
+  "feint:attacker": ["feint"],
+  "feint:defender": ["resist-feint"],
+  "trip:attacker": ["trip", "counter-trip"],
+  "trip:defender": ["resist-trip"],
+  "bull-rush:attacker": ["bull-rush"],
+  "bull-rush:defender": ["resist-bull-rush"],
+  "threaten:attacker": ["threaten"],
+  "threaten:defender": ["resist-threaten"],
+  "taunt:attacker": ["taunt"],
+  "taunt:defender": ["resist-taunt"],
+  "grapple:attacker": ["grapple", "restraint-escape"],
+  "grapple:defender": ["grapple", "restraint-escape"],
+  "tire:attacker": ["tire"],
+  "tire:defender": ["tire"]
+};
+
+function isWrapperActive(wrapper, form) {
+  const checkSelect = form?.querySelector?.('[name="check"]');
+  if (!checkSelect?.value) return true;
+  const key = `${wrapper.dataset?.sc2OpposedPicker ?? ""}:${wrapper.dataset?.sc2OpposedRole ?? "attacker"}`;
+  const allowed = OPPOSED_CHECK_IDS[key];
+  return !allowed || allowed.includes(checkSelect.value);
+}
+
 /**
  * Wire map prefill, folded ally buttons, intentional suggestion confirmation, dynamic waiver/weapon refresh,
- * live visibility hook revalidation, and pre-submission revalidation for every `.sc2-opposed-picker` in a dialog.
+ * live visibility hook revalidation, and pre-submission / DialogV2 button-click revalidation for every
+ * `.sc2-opposed-picker` in a dialog.
  */
-export function wireOpposedPickers(root, { actor = null, dialog = null, getEligibilityOptions = null } = {}) {
+export function wireOpposedPickers(
+  root,
+  { actor = null, dialog = null, getEligibilityOptions = null, preserveRestored = false } = {}
+) {
   if (!root?.querySelectorAll) return;
   const wrappers = [...root.querySelectorAll(".sc2-opposed-picker")];
   const form = root.closest?.("form") ?? root.querySelector?.("form") ?? root;
-  const resolveOpts = wrapper => (typeof getEligibilityOptions === "function" ? getEligibilityOptions(wrapper) : {});
+  const checkSelect = form?.querySelector?.('[name="check"]') ?? null;
+  const resolveOpts = wrapper => ({
+    ...(checkSelect?.value ? { checkId: checkSelect.value } : {}),
+    ...(typeof getEligibilityOptions === "function" ? getEligibilityOptions(wrapper) : {})
+  });
 
   for (const wrapper of wrappers) {
     if (wrapper.dataset?.sc2Wired === "true") continue;
@@ -968,44 +1011,65 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
         });
       });
     }
-    if (select.value) apply();
+    if (preserveRestored) {
+      if (wrapper.dataset) wrapper.dataset.sc2LastPrefilledUuid = select.value ?? "";
+      for (const fieldName of Object.values(fields)) {
+        const el = form.querySelector?.(`[name="${fieldName}"]`);
+        if (el?.dataset) el.dataset.sc2UserEdited = "true";
+      }
+    } else if (select.value && isWrapperActive(wrapper, form)) {
+      apply();
+    }
   }
 
   if (!actor || !wrappers.length) return;
 
-  // Immediate pre-submission revalidation: block submitting a target that left sight or became ineligible.
-  if (form && form.dataset?.sc2OpposedSubmitWired !== "true") {
-    if (form.dataset) form.dataset.sc2OpposedSubmitWired = "true";
-    form.addEventListener?.(
-      "submit",
-      submitEvent => {
-        for (const wrapper of wrappers) {
-          const select = wrapper.querySelector("select");
-          if (!select?.value) continue;
-          const warningBox =
-            wrapper.dataset?.sc2OpposedPicker === "threaten"
-              ? form.querySelector?.('[name="threatenOneWarning"]')
-              : null;
-          const ok = refreshOpposedPicker(wrapper, actor, {
-            eligibilityOptions: {
-              ...resolveOpts(wrapper),
-              ...(warningBox ? { oneWarning: warningBox.checked === true } : {})
-            },
-            focusOnAmbiguous: true
-          });
-          if (!ok) {
-            submitEvent.preventDefault?.();
-            submitEvent.stopImmediatePropagation?.();
-            return;
-          }
+  // Refresh grapple picker when switching between initiating a new Grapple and escaping an existing hold.
+  if (checkSelect && checkSelect.dataset?.sc2OpposedCheckWired !== "true") {
+    if (checkSelect.dataset) checkSelect.dataset.sc2OpposedCheckWired = "true";
+    checkSelect.addEventListener?.("change", () => {
+      for (const wrapper of wrappers) {
+        if (wrapper.dataset?.sc2OpposedPicker === "grapple") {
+          refreshOpposedPicker(wrapper, actor, { eligibilityOptions: resolveOpts(wrapper) });
         }
-      },
-      true
-    );
+      }
+    });
   }
 
-  // Live revalidation on target/token/vision updates (coalesced via rAF; never on hover/frame refreshToken).
-  if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
+  const revalidateActiveBeforeCommit = event => {
+    for (const wrapper of wrappers) {
+      if (!isWrapperActive(wrapper, form)) continue;
+      const select = wrapper.querySelector("select");
+      if (!select?.value) continue;
+      const warningBox =
+        wrapper.dataset?.sc2OpposedPicker === "threaten" ? form.querySelector?.('[name="threatenOneWarning"]') : null;
+      const ok = refreshOpposedPicker(wrapper, actor, {
+        eligibilityOptions: {
+          ...resolveOpts(wrapper),
+          ...(warningBox ? { oneWarning: warningBox.checked === true } : {})
+        },
+        focusOnAmbiguous: true
+      });
+      if (!ok) {
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        return;
+      }
+    }
+  };
+
+  // Immediate pre-submission & DialogV2 confirm-button revalidation for active pickers only.
+  if (form && form.dataset?.sc2OpposedSubmitWired !== "true") {
+    if (form.dataset) form.dataset.sc2OpposedSubmitWired = "true";
+    form.addEventListener?.("submit", revalidateActiveBeforeCommit, true);
+    for (const okBtn of form.querySelectorAll?.('button[data-action="ok"], button[type="submit"]') ?? []) {
+      okBtn.addEventListener?.("click", revalidateActiveBeforeCommit, true);
+    }
+  }
+
+  // Live revalidation on target/token/vision updates (coalesced via rAF; guarded against duplicate registration).
+  if (globalThis.Hooks?.on && globalThis.Hooks?.off && root.dataset?.sc2OpposedHooksWired !== "true") {
+    if (root.dataset) root.dataset.sc2OpposedHooksWired = "true";
     let rafId = null;
     const runRefresh = () => {
       rafId = null;
@@ -1042,6 +1106,7 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
         globalThis.cancelAnimationFrame?.(rafId);
         rafId = null;
       }
+      if (root.dataset) root.dataset.sc2OpposedHooksWired = "";
       for (const [name, id] of hookIds) globalThis.Hooks.off(name, id);
     };
     dialog?.addEventListener?.("close", cleanup, { once: true });

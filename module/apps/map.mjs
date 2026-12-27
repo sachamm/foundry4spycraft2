@@ -1228,6 +1228,7 @@ export function measureInto(actor, reach = {}) {
           if (box) box.hidden = true;
         } else {
           clearMeasurement(element);
+          announceStale(false);
           showUnknown();
           renderSuggestion();
         }
@@ -1252,8 +1253,9 @@ export function measureInto(actor, reach = {}) {
       },
       true
     );
-    // Live revalidation on target/token/vision updates (coalesced via rAF; never on hover/frame refreshToken).
-    if (globalThis.Hooks?.on && globalThis.Hooks?.off) {
+    // Live revalidation on target/token/vision updates (coalesced via rAF; guarded against duplicate registration).
+    if (globalThis.Hooks?.on && globalThis.Hooks?.off && element?.dataset?.sc2TargetHooksWired !== "true") {
+      if (element?.dataset) element.dataset.sc2TargetHooksWired = "true";
       let rafId = null;
       const runRevalidate = () => {
         rafId = null;
@@ -1280,6 +1282,7 @@ export function measureInto(actor, reach = {}) {
           globalThis.cancelAnimationFrame?.(rafId);
           rafId = null;
         }
+        if (element?.dataset) element.dataset.sc2TargetHooksWired = "";
         for (const [name, id] of hookIds) globalThis.Hooks.off(name, id);
       };
       dialog?.addEventListener?.("close", cleanup, { once: true });

@@ -52,6 +52,7 @@ rollPipeline.register({
   dialogs: ["skill"],
   dialog: ({ key, actor }) => [{ at: 270, html: bullRushDefenseContent(key, actor) }],
   read: ({ actor }, input) => {
+    if (input.check && input.check !== "resist-bull-rush") return {};
     const uuid = input.bullRushOpponentUuid ?? "";
     if (!uuid) return {};
     const target = observedAttackTargetChoices(actor, { world: true }).find(a => a.uuid === uuid);

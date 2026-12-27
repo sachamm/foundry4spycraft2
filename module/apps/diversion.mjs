@@ -47,6 +47,7 @@ rollPipeline.register({
   dialogs: ["skill"],
   dialog: ({ key, actor }) => [{ at: 209, html: diversionContent(key, actor) }],
   read: ({ actor, key }, input) => {
+    if (input.check && !["diversion", "resist-diversion"].includes(input.check)) return {};
     const uuid = input.diversionOpponentUuid ?? "";
     if (!uuid) {
       const offMapName = String(input.diversionOpponentName ?? "").trim();

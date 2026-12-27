@@ -522,6 +522,13 @@ test("W2.3(b): Trip, Grapple, and Bull Rush enforce Size limits (and adjacency f
     assert.equal(soleOpposedOpponent(hero.actor, action, { combat }), "Actor.large");
   }
 
+  // Grapple restraint-escape omits the opening Size limit so a Small character can pick a Large grappler.
+  const escapeEval = evaluateOpposedEligibility(hero.actor, hugeAdj.actor, "grapple", {
+    combat,
+    checkId: "restraint-escape"
+  });
+  assert.equal(escapeEval.eligible, true, "restraint-escape allows escaping a grappler > 1 Size larger");
+
   // Bull Rush: does not require adjacency, but still excludes Huge (> 1 Size larger).
   const br = opposedTargetChoices(hero.actor, "bull-rush", { combat });
   assert.deepEqual(
