@@ -3,9 +3,12 @@
 .spycraft2,
 .spycraft2-roll-options,
 .chat-message.sc2-card,
+#chat-notifications .chat-message.sc2-card,
 .sc2-chat-dice,
 #notifications,
 .sc2-map-badges,
+#token-hud .spycraft2,
+.sc2-token-dock,
 [data-sc2-tooltip-scope] {
   /* Roles */
   --sc2-surface: #f2eee3;
@@ -73,20 +76,40 @@
 
 /* Night variant. Windows follow the application theme on <body> unless they carry their own. A chat message follows
  * the nearest themed surface around it: the sidebar's interface theme, or a popped-out log's own window, so it
- * matches the messages beside it when the two themes differ. Any system root inside a message counts, not only
- * flagged cards: button rows added below a card's content too. */
+ * matches the messages beside it when the two themes differ. Foundry v14 marks <ol class="chat-log themed theme-light">
+ * inside dark interfaces and popouts, so dark chat selectors match #interface.theme-dark, .application.theme-dark, and
+ * body.theme-dark .application:not(.theme-light) directly without letting the inner chat-log class cancel them. */
 body.theme-dark .spycraft2.application:not(.theme-light),
 .spycraft2.application.theme-dark,
 .theme-dark .spycraft2.sc2-mission-page:not(.theme-light .sc2-mission-page),
 .theme-light .theme-dark .spycraft2.sc2-mission-page,
-.theme-dark .chat-message.sc2-card:not(.theme-light .chat-message),
-.theme-light .theme-dark .chat-message.sc2-card,
+#interface.theme-dark .chat-message.sc2-card,
+#interface.theme-dark .chat-message :is(.spycraft2, .spycraft2-roll-options),
+#interface.theme-dark .sc2-chat-dice,
+#chat.theme-dark .sc2-chat-dice,
+.theme-dark .sc2-chat-dice:not(.theme-light .sc2-chat-dice),
+body.theme-dark #interface:not(.theme-light) .chat-message.sc2-card,
+body.theme-dark #interface:not(.theme-light) .chat-message :is(.spycraft2, .spycraft2-roll-options),
+body.theme-dark #interface:not(.theme-light) .sc2-chat-dice,
+#interface.theme-dark #chat-notifications .chat-message.sc2-card,
+#interface.theme-dark #chat-notifications .chat-message :is(.spycraft2, .spycraft2-roll-options),
+#interface.theme-dark #token-hud .spycraft2,
+#interface.theme-dark .sc2-token-dock,
+body.theme-dark #chat-notifications:not(.theme-light):not(#interface.theme-light *) .chat-message.sc2-card,
+body.theme-dark
+  #chat-notifications:not(.theme-light):not(#interface.theme-light *)
+  .chat-message
+  :is(.spycraft2, .spycraft2-roll-options),
+body.theme-dark #token-hud:not(.theme-light):not(#interface.theme-light *) .spycraft2,
+body.theme-dark .sc2-token-dock:not(.theme-light):not(#interface.theme-light *),
+body.theme-dark .application:not(.theme-light):not(#interface *) .chat-message.sc2-card,
+body.theme-dark .application:not(.theme-light):not(#interface *) .chat-message :is(.spycraft2, .spycraft2-roll-options),
+body.theme-dark .application:not(.theme-light):not(#interface *) .sc2-chat-dice,
+.application.theme-dark .chat-message.sc2-card,
+.application.theme-dark .chat-message :is(.spycraft2, .spycraft2-roll-options),
+.application.theme-dark .sc2-chat-dice,
 .theme-dark .sc2-movement-label:not(.theme-light .sc2-movement-label),
 .theme-light .theme-dark .sc2-movement-label,
-.theme-dark .sc2-chat-dice:not(.theme-light .sc2-chat-dice),
-.theme-light .theme-dark .sc2-chat-dice,
-.theme-dark .chat-message:not(.theme-light .chat-message) :is(.spycraft2, .spycraft2-roll-options),
-.theme-light .theme-dark .chat-message :is(.spycraft2, .spycraft2-roll-options),
 .theme-dark .spycraft2.gc-console:not(.theme-light),
 .theme-dark .spycraft2.gc-console:not(.theme-light) :is(.spycraft2, .spycraft2-roll-options, [data-sc2-tooltip-scope]),
 .spycraft2.gc-console.theme-dark,
@@ -109,16 +132,77 @@ body.theme-dark
   --sc2-action-strong: #7fcac7;
   --sc2-on-action: #0b1414;
   --sc2-action-tint: rgba(88, 179, 176, 0.14);
-  /* 5.1:1 on the raised surface, where chat cards and dialogs show refusals. */
-  --sc2-danger: #e8737a;
-  --sc2-danger-tint: rgba(232, 115, 122, 0.14);
+  /* >= 4.5:1 on both the raised dark surface (5.7:1) and the tinted refusal banner (4.7:1). */
+  --sc2-danger: #f08087;
+  --sc2-danger-tint: rgba(240, 128, 135, 0.14);
   --sc2-good: #6fbf8a;
   --sc2-warn: #d8b25a;
-  --sc2-rule: #3a4343;
-  --sc2-rule-strong: #6e7876;
+  --sc2-rule: #4d5959;
+  --sc2-rule-strong: #879492;
   /* The creation track's cool and red hues, lifted to 3:1 on the dark surfaces. */
   --sc2-step-6: #3aa6ad;
   --sc2-step-7: #4e70cc;
   --sc2-step-8: #905fc3;
   --sc2-step-9: #bc44a6;
+}
+
+@media (prefers-contrast: more) {
+  .spycraft2,
+  .spycraft2-roll-options,
+  .chat-message.sc2-card,
+  #chat-notifications .chat-message.sc2-card,
+  .sc2-chat-dice,
+  #token-hud .spycraft2,
+  .sc2-token-dock {
+    --sc2-ink-muted: #343d3a;
+    --sc2-rule: #6b6454;
+    --sc2-rule-strong: #3b372e;
+  }
+
+  body.theme-dark .spycraft2.application:not(.theme-light),
+  .spycraft2.application.theme-dark,
+  #interface.theme-dark .chat-message.sc2-card,
+  #interface.theme-dark .chat-message :is(.spycraft2, .spycraft2-roll-options),
+  #interface.theme-dark .sc2-chat-dice,
+  #chat.theme-dark .sc2-chat-dice,
+  .theme-dark .sc2-chat-dice:not(.theme-light .sc2-chat-dice),
+  body.theme-dark #interface:not(.theme-light) .chat-message.sc2-card,
+  body.theme-dark #interface:not(.theme-light) .chat-message :is(.spycraft2, .spycraft2-roll-options),
+  body.theme-dark #interface:not(.theme-light) .sc2-chat-dice,
+  #interface.theme-dark #chat-notifications .chat-message.sc2-card,
+  #interface.theme-dark #chat-notifications .chat-message :is(.spycraft2, .spycraft2-roll-options),
+  body.theme-dark #chat-notifications:not(.theme-light):not(#interface.theme-light *) .chat-message.sc2-card,
+  body.theme-dark
+    #chat-notifications:not(.theme-light):not(#interface.theme-light *)
+    .chat-message
+    :is(.spycraft2, .spycraft2-roll-options),
+  #interface.theme-dark #token-hud .spycraft2,
+  #interface.theme-dark .sc2-token-dock,
+  body.theme-dark #token-hud:not(.theme-light):not(#interface.theme-light *) .spycraft2,
+  body.theme-dark .sc2-token-dock:not(.theme-light):not(#interface.theme-light *),
+  body.theme-dark .application:not(.theme-light):not(#interface *) .chat-message.sc2-card,
+  body.theme-dark
+    .application:not(.theme-light):not(#interface *)
+    .chat-message
+    :is(.spycraft2, .spycraft2-roll-options),
+  body.theme-dark .application:not(.theme-light):not(#interface *) .sc2-chat-dice,
+  .application.theme-dark .chat-message.sc2-card,
+  .application.theme-dark .chat-message :is(.spycraft2, .spycraft2-roll-options),
+  .application.theme-dark .sc2-chat-dice {
+    --sc2-ink-muted: #d5dcd7;
+    --sc2-rule: #879492;
+    --sc2-rule-strong: #c8d2cf;
+  }
+}
+
+@media (forced-colors: active) {
+  .chat-message.sc2-card,
+  #chat-notifications .chat-message.sc2-card,
+  #token-hud .spycraft2,
+  .sc2-token-dock {
+    background: Canvas;
+    color: CanvasText;
+    border-color: ButtonText;
+    forced-color-adjust: auto;
+  }
 }
