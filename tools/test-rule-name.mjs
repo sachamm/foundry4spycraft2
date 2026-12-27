@@ -237,3 +237,16 @@ test("an older arrow copy renamed to bolts, with no kind of its own, still loads
   // Two nameless items of a type are not the same entry.
   assert.ok(!sameEntry({ type: "feat", name: "" }, { type: "feat", name: "" }));
 });
+
+test("ruleItem keeps item flags (including sampleAmmunition) and lets more override fields", async () => {
+  const { ruleItem } = await import("../module/rules/rule-name.mjs");
+  const sampleFlag = { spycraft2: { ruleName: "FMJ", sampleAmmunition: { includedStockpiles: 1, weaponId: "w1" } } };
+  const ammo = { id: "a1", name: "9mm FMJ", type: "gear", system: { quantity: 1 }, flags: sampleFlag };
+  const plain = ruleItem(ammo, { uuid: "Actor.x.Item.a1" });
+  assert.equal(plain.id, "a1");
+  assert.equal(plain.ruleName, "FMJ");
+  assert.equal(plain.uuid, "Actor.x.Item.a1");
+  assert.deepEqual(plain.flags, sampleFlag);
+  const bare = ruleItem({ id: "b1", name: "Knife", type: "weapon", system: {} });
+  assert.equal("flags" in bare, false);
+});

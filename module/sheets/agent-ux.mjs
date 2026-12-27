@@ -36,6 +36,15 @@ export function groupBuildTasks(tasks = []) {
   }));
 }
 
+/** Whether a reminder is a gear-source or held-weapon review rather than a character-creation build choice. */
+export function isGearReviewTask(task) {
+  if (!task) return false;
+  if (task.category === "gear-review") return true;
+  if (task.tab !== "gear" || task.browse) return false;
+  if (Number(task.order) === 60 && !task.field) return false;
+  return true;
+}
+
 /** A guide to outstanding work, not an invented character-completion percentage. */
 export function buildSetupGuide(tasks = []) {
   const labels = {
@@ -49,12 +58,16 @@ export function buildSetupGuide(tasks = []) {
   };
   const ordered = groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const steps = new Map();
+  let setupCount = 0;
+  let gearReviewCount = 0;
   for (const task of ordered) {
     const tab = Object.hasOwn(labels, task.tab) ? task.tab : "main";
     if (!steps.has(tab)) steps.set(tab, { tab, label: labels[tab], count: 0, tasks: [] });
     const step = steps.get(tab);
     step.count += task.count;
     step.tasks.push({ ...task, tab });
+    if (isGearReviewTask(task)) gearReviewCount += task.count;
+    else setupCount += task.count;
   }
   // The next step is the first reminder of the earliest creation step with something waiting: the same step the
   // creation track marks as the place to start, so the two never point at different things.
@@ -64,7 +77,9 @@ export function buildSetupGuide(tasks = []) {
   const nextTab = next ? (Object.hasOwn(labels, next.tab) ? next.tab : "main") : null;
   return {
     next: next ? { ...next, tab: nextTab, label: labels[nextTab] } : null,
-    count: ordered.reduce((sum, task) => sum + task.count, 0),
+    count: setupCount + gearReviewCount,
+    setupCount,
+    gearReviewCount,
     steps: [...steps.values()]
   };
 }

@@ -1040,6 +1040,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!this._editMode && this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
         return this.render();
       },
+      openGearReview() {
+        if (!this.isEditable) return;
+        this._editMode = true;
+        if (this.tabGroups) this.tabGroups.primary = "gear";
+        return this.render();
+      },
       // The chip that stands while overrides wait: the same review, from Play or Edit.
       async reviewOverrides() {
         if (!this.isEditable) return null;
@@ -2088,6 +2094,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       tabs: this._prepareTabs("primary"),
       warnings: sys.warnings ?? [],
       setupGuide,
+      // Hide Play reminder chips during a started fight for players; Edit mode and the GC keep seeing them.
+      hidePlayReminderChips: fighting && !globalThis.game?.user?.isGM,
       setupChecklistLabel:
         setupGuide.count === 1
           ? loc`Setup checklist · 1 reminder`

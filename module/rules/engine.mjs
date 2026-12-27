@@ -2046,12 +2046,14 @@ function deriveFinalTotals(state) {
   sys.swordBasics = swordBasicsPlan(sys, items);
   sys.favoredGear = favoredGearState(sys, items);
   warnings.push(...sys.favoredGear.warnings, ...featPossessionWarnings(sys, items));
-  for (const text of sys.favoredGear.warnings) todo.push({ order: 60, tab: "gear", error: true, always: true, text });
-  for (const text of sys.favoredGear.pending ?? []) todo.push({ order: 60, tab: "gear", always: true, text });
+  for (const text of sys.favoredGear.warnings)
+    todo.push({ order: 60, tab: "gear", category: "gear-review", error: true, always: true, text });
+  for (const text of sys.favoredGear.pending ?? [])
+    todo.push({ order: 60, tab: "gear", category: "gear-review", always: true, text });
   const heldReview = sys.guardWeapons.blockedReason || sys.disarmWeapons.blockedReason;
   if (heldReview) {
     warnings.push(heldReview);
-    todo.push({ order: 10, tab: "gear", text: heldReview });
+    todo.push({ order: 10, tab: "gear", category: "gear-review", text: heldReview });
   }
   sys.polearmDefense = polearmDefensePlan(sys);
   if (sys.polearmDefense.gearBonus)
@@ -2935,6 +2937,7 @@ function deriveWealthAndGear(state) {
       error: true,
       over: unfundedPossessions,
       tab: "gear",
+      category: "gear-review",
       field: `item:${sys.wealth.possessions.budget.assignments.find(row => row.unfunded)?.id}:system.possessionSource`,
       text: loc`Possessions cannot fund ${sys.wealth.possessions.budget.assignments
         .filter(row => row.unfunded)
@@ -2962,6 +2965,7 @@ function deriveWealthAndGear(state) {
       always: true,
       error: true,
       tab: "gear",
+      category: "gear-review",
       field,
       text
     });
@@ -2974,6 +2978,7 @@ function deriveWealthAndGear(state) {
       order: 62,
       always: true,
       tab: "gear",
+      category: "gear-review",
       field: "gearApproval",
       text:
         approvalPending.length === 1
@@ -3031,7 +3036,15 @@ function deriveWealthAndGear(state) {
     if (v.remaining < 0) {
       const text = loc`Mission gear: ${-v.remaining} ${g} ${countNoun(-v.remaining, loc`pick`, loc`picks`)} over the limit.`;
       warnings.push(text);
-      todo.push({ order: 61, tab: "gear", error: true, over: -v.remaining, always: true, text });
+      todo.push({
+        order: 61,
+        tab: "gear",
+        category: "gear-review",
+        error: true,
+        over: -v.remaining,
+        always: true,
+        text
+      });
     }
   }
   sys.gearPicks = picks;
@@ -3063,7 +3076,15 @@ function deriveWealthAndGear(state) {
   if (lostTotal !== penalty) {
     const text = loc`Charisma ${abil.cha.mod} costs ${penalty} ${countNoun(penalty, loc`mission gear pick`, loc`mission gear picks`)}; ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
     warnings.push(text);
-    todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
+    todo.push({
+      order: 61,
+      always: true,
+      error: true,
+      tab: "gear",
+      category: "gear-review",
+      field: "charismaPicks",
+      text
+    });
   }
   for (const key of GEAR) {
     const value = lossFor(key),
@@ -3071,7 +3092,15 @@ function deriveWealthAndGear(state) {
     if (!Number.isSafeInteger(lost[key] ?? 0) || (lost[key] ?? 0) < 0 || (lost[key] ?? 0) > picks[key].classGranted) {
       const text = loc`Charisma loss: choose 0 to ${picks[key].classGranted} class-granted ${name} picks.`;
       warnings.push(text);
-      todo.push({ order: 61, always: true, error: true, tab: "gear", field: `system.gearPickLosses.${key}`, text });
+      todo.push({
+        order: 61,
+        always: true,
+        error: true,
+        tab: "gear",
+        category: "gear-review",
+        field: `system.gearPickLosses.${key}`,
+        text
+      });
     }
     picks[key].available = Math.max(0, picks[key].available - value);
     picks[key].remaining = picks[key].available - picks[key].spent;
@@ -3122,6 +3151,7 @@ function deriveWealthAndGear(state) {
         order: 43,
         always: true,
         tab: "gear",
+        category: "gear-review",
         field: `item:${item.id}:system.ammoCodeChoice`,
         text: `${item.name}: ${configuration.reason}`
       });
@@ -3229,6 +3259,7 @@ function deriveWealthAndGear(state) {
         order: 61,
         always: true,
         tab: "gear",
+        category: "gear-review",
         text: loc`${item.name}: choose this non-portable kit's fixed location before using it.`
       });
     if (item.system.carried)

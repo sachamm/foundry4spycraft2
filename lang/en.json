@@ -78,6 +78,8 @@
    "DefenseNote": "Flat-footed is Defense while unprepared; DR (damage reduction) reduces each hit before health is lost.",
    "SetupLeft": "Setup: {count} left",
    "SetupLeftHint": "Setup reminders are still open. Press to switch to Edit and see them.",
+   "GearReviewLeft": "Gear to review: {count}",
+   "GearReviewHint": "Gear sources or held weapons need review. Press to open Gear in Edit.",
    "SetupChecklist": "Setup checklist · {count} reminders",
    "WarningsLeft": "Build warnings: {count}",
    "WarningsHint": "This character has character-building warnings. Press to switch to Edit and read them.",

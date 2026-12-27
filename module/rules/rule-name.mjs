@@ -18,11 +18,19 @@ export function ruleName(item) {
 }
 
 /**
- * An item as the rules take it: plain data that keeps the rule name beside the name the item shows. `more` adds or
- * replaces fields, such as a uuid or system data to use in place of the item's own.
+ * An item as the rules take it: plain data that keeps the rule name and item flags beside the name the item shows.
+ * `more` adds or replaces fields, such as a uuid or system data to use in place of the item's own.
  */
 export function ruleItem(item, more = {}) {
-  return { id: item.id, name: item.name, ruleName: ruleName(item), type: item.type, system: item.system, ...more };
+  return {
+    id: item.id,
+    name: item.name,
+    ruleName: ruleName(item),
+    type: item.type,
+    system: item.system,
+    ...(item.flags !== undefined ? { flags: item.flags } : {}),
+    ...more
+  };
 }
 
 /**
