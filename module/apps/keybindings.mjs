@@ -8,7 +8,7 @@ import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
 
-let cardStepHooks = { nextCardStep: null, validateTurnTransition: null };
+let cardStepHooks = { nextCardStep: null, validateTurnTransition: null, runChatAction: null };
 
 /** Register shared card-step and turn-transition validators from `chat-controls.mjs` without creating an import cycle. */
 export function registerCardStepHooks(hooks = {}) {
@@ -371,7 +371,10 @@ function invokeGuardedCardButton(button, event) {
       typeof step.run === "function" &&
       (!controlId || step.controlId === controlId)
     ) {
-      Promise.resolve(step.run(event)).catch(() => {});
+      const exec = () => step.run(event);
+      const result =
+        typeof cardStepHooks.runChatAction === "function" ? cardStepHooks.runChatAction(button, exec) : exec();
+      Promise.resolve(result).catch(() => {});
       return true;
     }
   }

@@ -613,7 +613,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     input.cover === undefined
   ) {
     const reported = checkedDefenseInput(check, input.targetUuid || declared);
-    if (reported) input = { ...input, ...reported };
+    if (reported) input = { ...input, ...reported, baseFromReportedDefense: true };
   }
   if (input.defense === undefined && input.targetUuid === undefined) {
     // The attacker is never its own target, and people who are not on the scene are listed only as a fallback.
@@ -988,6 +988,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   const reconciled = reconcileResolveDefense({
     baseDefense,
     baseIncludesReportedCover: input.baseIncludesReportedCover === true,
+    baseFromReportedDefense: input.baseFromReportedDefense === true,
     resolvedCoverBonus: cover?.bonus ?? 0,
     measuredCoverBonus:
       Number.isSafeInteger(measured) && measured >= 0 ? Math.min(4, measured) * 2 : (cover?.bonus ?? 0),
@@ -1643,6 +1644,7 @@ export function pickCombinedCoverStruck(rng = Math.random) {
 export function reconcileResolveDefense({
   baseDefense,
   baseIncludesReportedCover = false,
+  baseFromReportedDefense = false,
   resolvedCoverBonus = 0,
   measuredCoverBonus = 0,
   reportedDefense = null,
@@ -1672,11 +1674,13 @@ export function reconcileResolveDefense({
       : Number.isSafeInteger(reportedDefense?.sensoryDefenseBonus));
   const coverTerm = reportedCoverIncluded ? ledger.netCoverDelta : ledger.appliedCoverBonus;
   const sensoryTerm = reportedSensoryIncluded ? ledger.netSensoryDelta : ledger.appliedSensoryDefense;
-  // checkedDefenseInput() strips cover/sensory from baseDefense but retains Sharpshooter Size reduction,
-  // so reconcile reportedSharpshooter independently of baseIncludesReportedCover.
-  const reportedSharpshooter = Number.isSafeInteger(reportedDefense?.sharpshooterSizeReduction)
-    ? reportedDefense.sharpshooterSizeReduction
-    : 0;
+  // checkedDefenseInput() strips cover/sensory from baseDefense but retains Sharpshooter Size reduction;
+  // only credit reportedSharpshooter when the chosen base actually came from that report.
+  const reportedSharpshooter =
+    (baseFromReportedDefense || baseIncludesReportedCover) &&
+    Number.isSafeInteger(reportedDefense?.sharpshooterSizeReduction)
+      ? reportedDefense.sharpshooterSizeReduction
+      : 0;
   const sharpshooterDelta = (Number(sharpshooterSizeReduction) || 0) - reportedSharpshooter;
   return {
     defense: Math.max(
@@ -1999,7 +2003,10 @@ export async function resolveQuickAttack(message) {
         }
       // A quick or mob roll posts its next step rather than blocking later members on an interactive cover question.
       if (cover > 0) return message;
-      await resolveAttack(message, reported ?? { targetUuid: known.actor.uuid, defense: "" });
+      await resolveAttack(
+        message,
+        reported ? { ...reported, baseFromReportedDefense: true } : { targetUuid: known.actor.uuid, defense: "" }
+      );
     }
   } catch (error) {
     console.warn("Field Agent's Handbook | The quick attack was left for its card.", error);

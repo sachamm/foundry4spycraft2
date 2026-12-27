@@ -1209,7 +1209,7 @@ export function resolveNextCardStep(
   return null;
 }
 
-registerCardStepHooks({ nextCardStep, validateTurnTransition });
+registerCardStepHooks({ nextCardStep, validateTurnTransition, runChatAction });
 
 function row(controls, context = {}) {
   const element = document.createElement("div");
