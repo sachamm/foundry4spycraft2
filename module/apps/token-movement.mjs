@@ -265,18 +265,19 @@ export function inspectRouteAdjacency(
   const adjacentThreateningOpponent = startingThreats.length > 0;
   const withdrawBetweenOpponents = startingThreats.length >= 2;
   let withdrawClearsFirstSquare = true;
+  let withdrawCoveredFeet = 0;
+  let withdrawClearFeet = withdrawBetweenOpponents ? 10 : 5;
   if (adjacentThreateningOpponent && routePoints.length) {
-    const clearFeet = withdrawBetweenOpponents ? 10 : 5;
-    let covered = 0;
     let checkPoint = routePoints[0];
     for (const pt of routePoints) {
       // Accumulate physical squares (not multiplying terrain cost) when testing Withdraw's 5/10-ft. clearance.
-      covered += Math.max(0, pt.distance ?? grid.distance);
+      withdrawCoveredFeet += Math.max(0, pt.distance ?? grid.distance);
       checkPoint = pt;
-      if (covered >= clearFeet - EPSILON) break;
+      if (withdrawCoveredFeet >= withdrawClearFeet - EPSILON) break;
     }
     withdrawClearsFirstSquare = threateningAt(waypointBox(token, checkPoint, grid)).length === 0;
   }
+  const endThreats = routePoints.length ? threateningAt(waypointBox(token, routePoints.at(-1), grid)) : startingThreats;
 
   let passesThreateningAdjacency = false;
   let clearedInitialThreats = !adjacentThreateningOpponent;
@@ -291,7 +292,11 @@ export function inspectRouteAdjacency(
       const oBox = waypointBox(other, oDoc, grid);
       if (!boxesOverlap(box, oBox)) continue;
       const oId = oDoc.id ?? other.id;
-      const relation = (moverInfo.disposition ?? 0) * (oDoc.disposition ?? 0) < 0 ? "opponent" : "ally";
+      const moverSide = moverInfo.disposition ?? 0,
+        otherSide = oDoc.disposition ?? 0;
+      // Ignore SECRET (-2) and non-combatant dispositions so secret tokens never block or leak presence.
+      if (![-1, 0, 1].includes(moverSide) || ![-1, 0, 1].includes(otherSide)) continue;
+      const relation = moverSide * otherSide < 0 ? "opponent" : "ally";
       const statuses = other.actor?.statuses;
       const incapacitated =
         other.combatant?.isDefeated === true ||
@@ -330,6 +335,9 @@ export function inspectRouteAdjacency(
     passesThreateningAdjacency,
     withdrawClearsFirstSquare,
     withdrawBetweenOpponents,
+    withdrawCoveredFeet,
+    withdrawClearFeet,
+    endThreatCount: endThreats.length,
     occupiedError
   };
 }
@@ -494,6 +502,11 @@ export function preTokenMovement(token, movement) {
           ? routeAction
           : "standardMove";
     const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
+    if (fullModes.includes(planAction) && !continuingFullMode && !state.bonusStepUsed && state.feet > EPSILON) {
+      throw new Refusal(
+        loc`You already took a paid movement this turn and cannot start a full-action movement mode afterward.`
+      );
+    }
 
     // Converting an earlier free 5-ft. bonus step into a paid move requires no intervening non-movement action AND
     // must validate the combined route including whether the bonus step started adjacent to a threatening enemy.
@@ -559,6 +572,31 @@ export function preTokenMovement(token, movement) {
         : { turns: [], lastHeading: null };
     const turnDegrees =
       planAction === "run" ? [...(continuingFullMode ? (state.modeTurns ?? []) : []), ...runGeometry.turns] : [];
+    // Multi-segment / keyboard Withdraw between two foes needs 10 ft. to clear adjacency (p.361): defer the clearance
+    // check while the first 5-ft. segment is still short of 10 ft., and enforce it once cumulative Withdraw reaches 10 ft.
+    const startingSegmentedTwoFoeWithdraw =
+      planAction === "withdraw" &&
+      !continuingFullMode &&
+      combinedWithdrawBetween &&
+      !combinedWithdrawClears &&
+      (mapCheck.withdrawCoveredFeet ?? physicalFeet) < 10 - EPSILON;
+    if (startingSegmentedTwoFoeWithdraw) {
+      if (combatMovementRules(c.actor.system).withdrawFeet < 10 - EPSILON) {
+        throw new Refusal(loc`Withdraw must clear the starting opponents within the first 10 ft.`);
+      }
+      combinedWithdrawBetween = false;
+      combinedWithdrawClears = true;
+    } else if (planAction === "withdraw" && continuingFullMode && state.withdrawPendingClear) {
+      const cumulativeWithdrawPhysical = (state.withdrawPhysicalFeet ?? 0) + physicalFeet;
+      if (cumulativeWithdrawPhysical >= 10 - EPSILON) {
+        combinedAdjacentThreat = true;
+        combinedWithdrawBetween = true;
+        combinedWithdrawClears = mapCheck.endThreatCount === 0;
+      } else {
+        combinedWithdrawBetween = false;
+        combinedWithdrawClears = true;
+      }
+    }
     combatMovementPlan(c.actor.system, {
       action: planAction,
       distanceFeet: planDistance,
@@ -645,6 +683,11 @@ export async function recordTokenMovement(token, movement) {
             ? routeAction
             : "standardMove";
       const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
+      if (fullModes.includes(planAction) && !continuingFullMode && !state.bonusStepUsed && state.feet > EPSILON) {
+        throw new Refusal(
+          loc`You already took a paid movement this turn and cannot start a full-action movement mode afterward.`
+        );
+      }
       const bonusStepCheck = useFreeStep ? inspectRouteAdjacency(token, movement) : null;
       const bonusStepOrigin = useFreeStep
         ? movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
@@ -726,6 +769,21 @@ export async function recordTokenMovement(token, movement) {
           ? [...(continuingFullMode ? (state.modeTurns ?? []) : []), ...(runGeometry?.turns ?? [])]
           : [];
       const nextModeHeading = planAction === "run" ? (runGeometry?.lastHeading ?? state.modeHeading ?? null) : null;
+      let nextWithdrawPendingClear = false;
+      let nextWithdrawPhysicalFeet = 0;
+      if (planAction === "withdraw") {
+        if (continuingFullMode) {
+          nextWithdrawPhysicalFeet = (state.withdrawPhysicalFeet ?? 0) + physicalFeet;
+          nextWithdrawPendingClear = Boolean(state.withdrawPendingClear) && nextWithdrawPhysicalFeet < 10 - EPSILON;
+        } else {
+          const startCheck = inspectRouteAdjacency(token, movement);
+          nextWithdrawPhysicalFeet = (state.bonusStepUsed ? 5 : 0) + physicalFeet;
+          nextWithdrawPendingClear =
+            startCheck.withdrawBetweenOpponents &&
+            !startCheck.withdrawClearsFirstSquare &&
+            nextWithdrawPhysicalFeet < 10 - EPSILON;
+        }
+      }
       // One document write keeps the distance receipt, active full-action mode, diagonal reset, and action marks together.
       await c.own.update({
         "flags.spycraft2.movement": {
@@ -741,6 +799,8 @@ export async function recordTokenMovement(token, movement) {
           modeFeet: nextModeFeet,
           modeHeading: nextModeHeading,
           modeTurns: nextModeTurns,
+          withdrawPendingClear: nextWithdrawPendingClear,
+          withdrawPhysicalFeet: nextWithdrawPhysicalFeet,
           actionDiagonals: 0,
           ...(ready ? { ready: true } : {}),
           ...(planAction === "totalDefense" || state.totalDefenseBonus
@@ -778,7 +838,13 @@ export async function recordTokenMovement(token, movement) {
         !c.actor.statuses?.has?.("flat-footed") &&
         typeof c.actor.createEmbeddedDocuments === "function"
       ) {
-        await setConditionStatus(c.actor, "flat-footed", true, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+        try {
+          await setConditionStatus(c.actor, "flat-footed", true, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+        } catch (error) {
+          globalThis.ui?.notifications?.warn?.(
+            loc`Run completed, but flat-footed could not be applied automatically: ${error.message}`
+          );
+        }
       }
       if (paid < needed)
         globalThis.ui?.notifications?.warn(
@@ -836,11 +902,8 @@ export function movementRulerClass(Base) {
       this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
       if (!positive(state.speed)) return;
-      const c = typeof context === "function" ? context(this.token.document) : null;
-      const actionMap =
-        typeof MOVEMENT_ACTION_MAP !== "undefined"
-          ? MOVEMENT_ACTION_MAP
-          : { walk: "standardMove", [FREE_MOVEMENT]: "free" };
+      const c = context(this.token.document);
+      const actionMap = MOVEMENT_ACTION_MAP;
       const represented = new Map();
       for (const point of path)
         if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null)

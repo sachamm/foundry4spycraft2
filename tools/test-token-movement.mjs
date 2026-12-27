@@ -681,6 +681,97 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
       }
     };
     assert.equal(inspectRouteAdjacency(token, withdrawRough).withdrawClearsFirstSquare, true);
+
+    // (g) Keyboard / segmented Withdraw between two foes: first 5-ft. step succeeds with pending clearance,
+    // second 5-ft. step that clears both foes succeeds, while a second 5-ft. step staying adjacent is refused.
+    own.flags.spycraft2 = {};
+    token.document.x = 100;
+    token.document.y = 100;
+    const kbWithdraw1 = {
+      id: "kb-w1",
+      method: "keyboard",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 100, cost: 0 },
+          { x: 100, y: 200, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, kbWithdraw1), false);
+    await recordTokenMovement(token, kbWithdraw1);
+    assert.equal(tokenMovementState(token).mode, "withdraw");
+    assert.equal(tokenMovementState(token).withdrawPendingClear, true);
+    assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 5);
+
+    token.document.y = 200;
+    const kbWithdraw2Fail = {
+      id: "kb-w2-fail",
+      method: "keyboard",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: 0, y: 200, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, kbWithdraw2Fail), false);
+
+    const kbWithdraw2Clear = {
+      id: "kb-w2-ok",
+      method: "keyboard",
+      origin: { x: 100, y: 200, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 200, cost: 0 },
+          { x: 100, y: 300, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, kbWithdraw2Clear), false);
+    await recordTokenMovement(token, kbWithdraw2Clear);
+    assert.equal(tokenMovementState(token).withdrawPendingClear, false);
+    assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 10);
+
+    // (h) Foundry SECRET (-2) disposition tokens never threaten adjacency or block movement.
+    const secretToken = {
+      id: "sec1",
+      visible: true,
+      document: { id: "sec1", x: 100, y: 0, width: 1, height: 1, elevation: 0, disposition: -2, hidden: false },
+      actor: { statuses: new Set() }
+    };
+    globalThis.canvas.tokens.placeables = [token, secretToken];
+    token.document.x = 0;
+    token.document.y = 0;
+    const passSecret = {
+      id: "pass-secret",
+      method: "dragging",
+      origin: { x: 0, y: 0, elevation: 0 },
+      passed: {
+        cost: 10,
+        distance: 10,
+        waypoints: [
+          { x: 0, y: 0, cost: 0 },
+          { x: 200, y: 0, cost: 10, distance: 10, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(inspectRouteAdjacency(token, passSecret).adjacentThreateningOpponent, false);
+    assert.equal(inspectRouteAdjacency(token, passSecret).occupiedError, "");
+
+    // (i) Starting a full-action movement mode (Run) after a paid Standard Move is refused.
+    own.flags.spycraft2 = {};
+    await recordTokenMovement(token, move("paid-first", 10));
+    const runAfterPaid = move("run-after", 30);
+    runAfterPaid.passed.waypoints[1].action = RUN_ACTION;
+    assert.equal(preTokenMovement(token, runAfterPaid), false);
   } finally {
     globalThis.canvas = prevCanvas;
   }

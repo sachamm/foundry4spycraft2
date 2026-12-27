@@ -55,6 +55,8 @@ export function isThreateningOpponent(
   if (other.hidden === true || other.defeated === true || other.isDefeated === true) return false;
   const moverSide = mover.disposition ?? 0,
     otherSide = other.disposition ?? 0;
+  // Exclude Foundry SECRET (-2) and any non-combatant dispositions outside {-1, 0, 1} so secret tokens never threaten or leak.
+  if (![-1, 0, 1].includes(moverSide) || ![-1, 0, 1].includes(otherSide)) return false;
   if (moverSide * otherSide >= 0) return false;
   const statuses = other.statuses ?? other.actor?.statuses;
   if (statuses) {
