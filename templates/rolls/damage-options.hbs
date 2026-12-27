@@ -7,6 +7,7 @@
     {{#each targets}}<option value="{{uuid}}"{{#if selected}} selected{{/if}}>{{name}}</option>{{/each}}
   </select></label>
   <p>{{localize "SPYCRAFT.RollDialog.Damage.TargetNote"}}</p>
+  <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
   {{sc2slot 10 40}}
   {{#if attackBonuses.length}}
     <label>{{localize "SPYCRAFT.RollDialog.Damage.AttackBonus"}} <select name="attackDamageSourceUuid">

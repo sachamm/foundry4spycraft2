@@ -42,7 +42,8 @@ import {
 } from "../../rules/gc/combat-reference.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
 import { countNoun, loc, locKey } from "../../i18n.mjs";
-import { aimAfterActionRefund } from "../../rules/combat-actions.mjs";
+import { aimAfterActionRefund, braceAfterActionRefund } from "../../rules/combat-actions.mjs";
+import { reconcileInvalidatedStancesAfterRefund } from "../called-shot.mjs";
 import {
   ACTION_COST,
   HALF_ACTIONS_PER_TURN,
@@ -753,13 +754,18 @@ export async function spendTurnAction(
   if (kind === "reset") {
     const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state), ...(extraUpdate ?? {}) });
     const actor = combatant.actor;
-    const before = actor?.getFlag?.("spycraft2", "aim");
-    const after = aimAfterActionRefund(before, {
+    const refundInfo = {
       combatId: combatant.parent?.id,
       round: combatant.parent?.round,
       combatantUuid: combatant.uuid
-    });
+    };
+    const before = actor?.getFlag?.("spycraft2", "aim");
+    const after = aimAfterActionRefund(before, refundInfo);
     if (after !== before) await actor.setFlag("spycraft2", "aim", after);
+    const beforeBrace = actor?.getFlag?.("spycraft2", "brace");
+    const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
+    if (afterBrace !== beforeBrace) await actor.setFlag("spycraft2", "brace", afterBrace);
+    if (actor?.uuid) reconcileInvalidatedStancesAfterRefund(actor.uuid, refundInfo);
     return result;
   }
   const result = spendAction(state, kind, { extra: extraHalfActions(combatant), label });

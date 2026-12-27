@@ -91,7 +91,15 @@ rollPipeline.register({
     askContext: false,
     targetPinnedAdjacent: entered.targetPinnedAdjacent === true,
     targetAnimal: !!entered.targetAnimal,
-    targetFlanked: !!entered.targetFlanked
+    targetFlanked: !!entered.targetFlanked,
+    ...(typeof entered.coverOverride === "string" && entered.coverOverride
+      ? { coverOverride: entered.coverOverride }
+      : {}),
+    ...(typeof entered.precipitation === "string" ? { precipitation: entered.precipitation } : {}),
+    ...(entered.storm !== undefined ? { storm: entered.storm === true || entered.storm === "storm" } : {}),
+    ...(entered.override_blinded === "off" ? { override_blinded: "off" } : {}),
+    ...(entered.override_deafened === "off" ? { override_deafened: "off" } : {}),
+    ...(entered.override_bound === "off" ? { override_bound: "off" } : {})
   })
 });
 

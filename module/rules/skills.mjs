@@ -210,6 +210,54 @@ function focusNote(skill, { focus, applicableFocus, missingFocus, listed = [] })
   return named ? loc`Without the ${named} focus: half ranks. ` : loc`No focus named: half ranks. `;
 }
 
+/**
+ * Shared Take 10 / Take 20 eligibility gate (W2.2(c), pp.97–98, 200, 342).
+ * Hard-blocks combat actions, opposed checks, cooperative checks, Concentration checks, Shaken (all grades),
+ * and worsened error ranges. Otherwise defaults off in combat unless the GC explicitly allows it.
+ */
+export function evaluateTakeFixedGate({
+  method = "roll",
+  checkKind = "skill",
+  tags = "",
+  combatAction = false,
+  opposed = false,
+  cooperative = false,
+  inCombat = false,
+  gcAllowed = false,
+  shakenGrade = 0,
+  error = 1,
+  maxError = 1,
+  ignoreError = false
+} = {}) {
+  if (method !== "take10" && method !== "take20") {
+    return { allowed: true, reasons: [], hardBlocked: false, gcOverridable: false };
+  }
+  const fixedDie = method === "take10" ? 10 : 20;
+  const tagText = String(tags ?? "");
+  const hardReasons = [];
+  if (combatAction === true || checkKind === "attack" || /\bCombat Action\b/i.test(tagText))
+    hardReasons.push(loc`Taking ${fixedDie} is unavailable for combat actions (pp.97–98).`);
+  if (opposed === true || /\bOpposed\b/i.test(tagText))
+    hardReasons.push(loc`Taking ${fixedDie} is unavailable for opposed checks (pp.97–98).`);
+  if (cooperative === true || /\bCooperative\b/i.test(tagText))
+    hardReasons.push(loc`Taking ${fixedDie} is unavailable for cooperative checks (pp.97–98).`);
+  if (/\bConcentration\b/i.test(tagText))
+    hardReasons.push(loc`Taking 10/20 is unavailable for a Concentration check (pp.97–98).`);
+  if (Number(shakenGrade) >= 1) hardReasons.push(loc`Shaken: taking 10 or 20 is unavailable (p.342).`);
+  if (!ignoreError && Number.isFinite(error) && error > maxError)
+    hardReasons.push(loc`Taking ${fixedDie} requires a final error range no worse than ${maxError} (pp.97–98,200).`);
+  const softReasons = [];
+  if (inCombat === true && gcAllowed !== true)
+    softReasons.push(loc`In combat, taking ${fixedDie} is off by default unless the GC allows it (pp.97–98).`);
+  const reasons = [...hardReasons, ...softReasons];
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+    hardBlocked: hardReasons.length > 0,
+    gcOverridable: hardReasons.length === 0 && softReasons.length > 0
+  };
+}
+
 /** Rules common to the 100 named checks (pp.87–169). Context tags remain explicit. */
 export function resolveSkillCheck(system, key, check, input = {}) {
   if (system.campaignEffects === undefined) {
@@ -784,16 +832,24 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       blockedReasons.push(loc`Tense campaign quality: taking 10 on skill checks is unavailable (p.408).`);
     if (!safeToTake)
       blockedReasons.push(loc`Taking 10/20 requires being neither distracted nor endangered (pp.97–98).`);
-    if (
-      !wellFundedBribe &&
-      !(method === "take20" && tracking.take20IgnoresError) &&
-      error > (method === "take20" && attention ? 2 : 1)
-    )
-      blockedReasons.push(
-        loc`Taking ${fixedDie} requires a final error range no worse than ${method === "take20" && attention ? 2 : 1} (pp.97–98,200).`
-      );
-    if (check.tags.includes("Concentration"))
-      blockedReasons.push(loc`Taking 10/20 is unavailable for a Concentration check (pp.97–98).`);
+    const maxError = method === "take20" && attention ? 2 : 1;
+    const gate = evaluateTakeFixedGate({
+      method,
+      checkKind: "skill",
+      tags: check.tags,
+      combatAction: input.combatAction === true,
+      opposed: input.opposed === true || input.opponentResult != null,
+      cooperative: input.cooperative === true || Boolean(input.cooperativeRole || input.cooperativeMode),
+      inCombat: inCombat === true,
+      gcAllowed: input.gcTakingPermissionConfirmed === true || input.gcAllowedTake === true,
+      shakenGrade: 0, // Shaken is already checked above at line 646 so we avoid duplicate messages.
+      error,
+      maxError,
+      ignoreError: wellFundedBribe || (method === "take20" && tracking.take20IgnoresError)
+    });
+    for (const reason of gate.reasons) {
+      if (!blockedReasons.includes(reason)) blockedReasons.push(reason);
+    }
     if (
       !wellFundedBribe &&
       !check.time.includes(`Take ${fixedDie}`) &&

@@ -9,6 +9,8 @@ import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { addQuickRollCue, rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
+import { buildDialogPills } from "../modifier-pills.mjs";
+import { mountDialogModifierPills } from "./pill-strip-bridge.mjs";
 import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
 import { wireOpposedPickers } from "../opposed-picker.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
@@ -45,6 +47,11 @@ registerActorPrompts({
         // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
         const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
         enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen, gearDefaultFor });
+        mountDialogModifierPills(dialog?.element ?? event?.target, {
+          dialog,
+          actor,
+          buildPills: () => buildDialogPills({ kind: "skill", actor })
+        });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
         const root = dialog?.element ?? event?.target;
         if (options.draft) {

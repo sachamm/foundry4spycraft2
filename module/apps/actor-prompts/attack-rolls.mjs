@@ -10,8 +10,10 @@ import { esc } from "../../html.mjs";
 import { characterName, numberedName } from "../../rules/token-numbers.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
-import { addQuickRollCue, restoreChoices, choiceKey } from "../remembered-choices.mjs";
-import { measureInto } from "../map.mjs";
+import { addQuickRollCue, restoreChoices, choiceKey, verifyVehicleMounted } from "../remembered-choices.mjs";
+import { buildDialogPills } from "../modifier-pills.mjs";
+import { mountDialogModifierPills } from "./pill-strip-bridge.mjs";
+import { actorToken, measureAttack, measureInto } from "../map.mjs";
 import { cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import {
@@ -22,7 +24,7 @@ import {
   keepOnScreen,
   linkFireActionChoice
 } from "../attack-dialog-ux.mjs";
-import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
+import { aimMarked, attackActionCost, revalidateBraceState } from "../../rules/combat-actions.mjs";
 import { calledShotPlan } from "../../rules/called-shot.mjs";
 import { flankingAttackEffects } from "../../rules/class-checks.mjs";
 import { weaponAmmunition, weaponHasUnlimitedAmmunition } from "../ammunition-use.mjs";
@@ -69,6 +71,54 @@ registerActorPrompts({
         // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
         // so the choices made are not lost.
         const root = dialog?.element ?? event?.target;
+        const braceValidForTarget = targetUuid => {
+          const brace = actor.getFlag?.("spycraft2", "brace");
+          if (!brace) return false;
+          if (brace.weaponUuid && item?.uuid && brace.weaponUuid !== item.uuid) return false;
+          const atkTok = actorToken(actor)?.document ?? actor.token ?? null;
+          const tgtActor = targetUuid ? globalThis.fromUuidSync?.(targetUuid) : null;
+          const tgtTok = tgtActor?.token ?? tgtActor?.getActiveTokens?.()?.[0]?.document ?? null;
+          return revalidateBraceState(brace, {
+            combat: globalThis.game?.combat ?? null,
+            attackerPos: atkTok ? { x: atkTok.x, y: atkTok.y, elevation: Number(atkTok.elevation) || 0 } : null,
+            targetPos: tgtTok ? { x: tgtTok.x, y: tgtTok.y, elevation: Number(tgtTok.elevation) || 0 } : null
+          }).valid;
+        };
+        const buildAttackPills = () => {
+          const selectedTargetUuid =
+            root?.querySelector?.('[name="targetActorUuid"]')?.value || options?.targetActorUuid || "";
+          const selectedTargetToken = selectedTargetUuid
+            ? ((globalThis.canvas?.tokens?.placeables ?? []).find(t => t.actor?.uuid === selectedTargetUuid) ??
+              globalThis.fromUuidSync?.(selectedTargetUuid)?.getActiveTokens?.()?.[0] ??
+              null)
+            : null;
+          let measuredNow;
+          try {
+            measuredNow =
+              selectedTargetUuid && !selectedTargetToken
+                ? null
+                : measureAttack(
+                    actor,
+                    {
+                      melee: !cqbRangedWeapon(item.system),
+                      reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)
+                    },
+                    selectedTargetToken
+                  );
+          } catch {
+            measuredNow = null;
+          }
+          return buildDialogPills({
+            kind: "attack",
+            actor,
+            measured: measuredNow,
+            environment: measuredNow?.environment ?? null,
+            aimActive: aimMarked(actor.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, selectedTargetUuid),
+            braceActive: braceValidForTarget(selectedTargetUuid),
+            vehicleMountedVerified: verifyVehicleMounted(actor, item).verified
+          });
+        };
+        const pillBridge = mountDialogModifierPills(root, { dialog, actor, buildPills: buildAttackPills });
         linkCalledShotArmor(root, calledShotArmorForTarget);
         installAttackPreview(root, {
           weaponName: item.name,
@@ -98,6 +148,7 @@ registerActorPrompts({
           aimOptedOut = !aimBox.checked;
         });
         root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
+          pillBridge?.refresh?.();
           // Back on the target it was taken at, Aim is ticked again, unless the player unticked it themselves.
           if (aimFromFlag && aimBox) aimBox.checked = aimOptedOut ? false : stillAimed(changed.target.value);
           // The Reach line follows the target chosen, at once rather than at the next Roll.
@@ -123,6 +174,7 @@ registerActorPrompts({
           if (wasHidden && now) keepOnScreen(root.querySelector("form") ?? root);
         });
         holdUntilValid(root, raw => {
+          if (pillBridge?.strip?.blocksOneClick?.()) return loc`Confirm unknown cover or environment before rolling.`;
           // Number fields are read as numbers, as the dialog itself hands them back.
           const values = { ...raw };
           for (const control of root?.querySelectorAll?.('input[type="number"][name]') ?? [])
@@ -323,9 +375,26 @@ registerActorPrompts({
     { attackBonusHits, item, automaticAttackBonus, sideHits, targetChoices, trickSneakHit, options }
   ) => {
     await loadRollDialogTemplate("damage");
+    const attackFacts = options.sourceAttack?.uuid
+      ? (fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2?.attackContext ?? null)
+      : null;
     return systemDialog.input({
       window: { title: attackBonusHits.length ? loc`Damage and attack benefits` : loc`Damage and sneak attack` },
       rejectClose: false,
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        mountDialogModifierPills(root, {
+          dialog,
+          actor,
+          buildPills: () =>
+            buildDialogPills({
+              kind: "damage",
+              actor,
+              measured: attackFacts ? { flanked: attackFacts.targetFlanked === true } : null,
+              braceActive: attackFacts ? Boolean(attackFacts.braced) : Boolean(actor.getFlag?.("spycraft2", "brace"))
+            })
+        });
+      },
       content: rollPipeline.dialog({
         dialog: "damage",
         actor: actor,
@@ -336,9 +405,7 @@ registerActorPrompts({
         targetChoices,
         trickSneakHit,
         // What the attack card already recorded, so the damage dialog does not ask for it again.
-        attackFacts: options.sourceAttack?.uuid
-          ? (fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2?.attackContext ?? null)
-          : null
+        attackFacts
       })
     });
   },
