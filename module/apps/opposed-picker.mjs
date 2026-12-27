@@ -137,6 +137,44 @@ export function hasSuccessfulDiversionThisRound(target, combat = globalThis.game
   return false;
 }
 
+function parseAppliedDamageLoss(entry) {
+  const explicitVitality = Number(entry.vitalityLoss);
+  const explicitWounds = Number(entry.woundLoss);
+  if (Number.isFinite(explicitVitality) || Number.isFinite(explicitWounds)) {
+    return {
+      vitalityLoss: Math.max(0, Math.trunc(explicitVitality || 0)),
+      woundLoss: Math.max(0, Math.trunc(explicitWounds || 0))
+    };
+  }
+  const summary = String(entry.summary ?? "");
+  if (/stopped by DR/i.test(summary)) return { vitalityLoss: 0, woundLoss: 0 };
+  let vitalityLoss = 0;
+  let woundLoss = 0;
+  let parsedReport = false;
+  const lines = Array.isArray(entry.report) ? entry.report : [];
+  for (const line of lines) {
+    const text = String(line ?? "");
+    const vitArrow = text.match(/vitality[^0-9]*(\d+)\s*[→>-]+\s*(-?\d+)/i);
+    if (vitArrow) {
+      vitalityLoss += Math.max(0, Number(vitArrow[1]) - Number(vitArrow[2]));
+      parsedReport = true;
+    }
+    const wndArrow = text.match(/wounds?[^0-9]*(\d+)\s*[→>-]+\s*(-?\d+)/i);
+    if (wndArrow) {
+      woundLoss += Math.max(0, Number(wndArrow[1]) - Number(wndArrow[2]));
+      parsedReport = true;
+    }
+  }
+  if (parsedReport) return { vitalityLoss, woundLoss };
+  const summaryNet = summary.match(/^(\d+)\s+\w+\s+damage applied\b/i);
+  const net = Number.isFinite(Number(entry.net))
+    ? Math.max(0, Math.trunc(Number(entry.net)))
+    : summaryNet
+      ? Math.max(0, Math.trunc(Number(summaryNet[1])))
+      : Math.max(0, Math.trunc(Number(entry.damage) || 0));
+  return { vitalityLoss: net, woundLoss: 0 };
+}
+
 /**
  * Prior damage dealt by `actor` to `target` for Threaten eligibility (p.361).
  * Reads production keyed `damageAppliedBy` entries and legacy `damageApplied` arrays via `appliedDamageEntries()`.
@@ -171,16 +209,9 @@ export function threatenPriorDamage(actor, target, options = {}) {
       if (attackerUuid !== actor.uuid) continue;
       if (combatId && entry.combatId && entry.combatId !== combatId) continue;
       if (["stress", "subdual"].includes(entry.kind)) continue;
-      const explicitVitality = Number(entry.vitalityLoss);
-      const explicitWounds = Number(entry.woundLoss);
-      if (Number.isFinite(explicitVitality) || Number.isFinite(explicitWounds)) {
-        vitalityLoss += Math.max(0, Math.trunc(explicitVitality || 0));
-        woundLoss += Math.max(0, Math.trunc(explicitWounds || 0));
-      } else {
-        const applied = Math.max(0, Math.trunc(Number(entry.net ?? entry.damage) || 0));
-        vitalityLoss += applied;
-        if (entry.ouch === true && applied > 0) woundLoss += 1;
-      }
+      const loss = parseAppliedDamageLoss(entry);
+      vitalityLoss += loss.vitalityLoss;
+      woundLoss += loss.woundLoss;
     }
   }
   return { vitalityLoss, woundLoss };
@@ -662,8 +693,27 @@ const DEFAULT_FIELD_MAP = {
   }
 };
 
+function wireAllyButton(allyBtn, select, wrapper) {
+  allyBtn.addEventListener("click", () => {
+    const uuid = allyBtn.dataset?.sc2AllyUuid ?? "";
+    const label = allyBtn.dataset?.sc2AllyLabel ?? uuid;
+    if (!uuid) return;
+    if (![...(select.options ?? [])].some(o => o.value === uuid)) {
+      const doc = wrapper.ownerDocument ?? globalThis.document;
+      if (doc?.createElement) {
+        const opt = doc.createElement("option");
+        opt.value = uuid;
+        opt.textContent = label;
+        select.append?.(opt);
+      }
+    }
+    select.value = uuid;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 /**
- * Rebuild a live `.sc2-opposed-picker`'s options, prefill map, status notice, and suggestion button
+ * Rebuild a live `.sc2-opposed-picker`'s options, folded allies, prefill map, status notice, and suggestion button
  * (used when weapon/waiver changes or on live target/token/vision hook updates).
  */
 export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, focusOnAmbiguous = false } = {}) {
@@ -681,7 +731,7 @@ export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, 
   const prevToken = prevValue ? anySceneTokenForUuid(prevValue) : null;
   const leftSight = Boolean(prevValue && prevToken && !tokenSeen(prevToken));
 
-  // Rebuild select options cleanly while preserving blank option label.
+  // Rebuild select options via replaceChildren() (never assign read-only HTMLSelectElement.options).
   if (doc?.createElement) {
     const blankText = select.options?.[0]?.textContent || loc`Someone not on the map`;
     const newOptions = [];
@@ -701,7 +751,32 @@ export function refreshOpposedPicker(wrapper, actor, { eligibilityOptions = {}, 
       for (const e of choices.ineligible) newOptions.push(makeOpt(e.uuid, optionLabel(e, { showSize })));
     }
     select.replaceChildren?.(...newOptions);
-    select.options = newOptions;
+
+    // Rebuild folded allies disclosure so allies that left sight or became ineligible are removed immediately.
+    const existingAllies = wrapper.querySelector(".sc2-opposed-allies");
+    if (choices.allies.length) {
+      const details = existingAllies ?? doc.createElement("details");
+      details.className = "sc2-opposed-allies";
+      const summary = doc.createElement("summary");
+      summary.textContent = loc`Allies (${choices.allies.length})`;
+      const list = doc.createElement("div");
+      list.className = "sc2-ally-list";
+      for (const ally of choices.allies) {
+        const allyLabel = optionLabel(ally, { showSize });
+        const allyBtn = doc.createElement("button");
+        allyBtn.type = "button";
+        allyBtn.className = "sc2-pick-ally";
+        allyBtn.dataset.sc2AllyUuid = ally.uuid;
+        allyBtn.dataset.sc2AllyLabel = allyLabel;
+        allyBtn.textContent = allyLabel;
+        wireAllyButton(allyBtn, select, wrapper);
+        list.append(allyBtn);
+      }
+      details.replaceChildren?.(summary, list);
+      if (!existingAllies) (select.closest?.("label") ?? select).after?.(details);
+    } else {
+      existingAllies?.remove?.();
+    }
   }
 
   if (wrapper.dataset && wrapper.dataset.sc2MapPrefill !== undefined) {
@@ -798,23 +873,7 @@ export function wireOpposedPickers(root, { actor = null, dialog = null, getEligi
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     for (const allyBtn of wrapper.querySelectorAll(".sc2-pick-ally")) {
-      allyBtn.addEventListener("click", () => {
-        const uuid = allyBtn.dataset?.sc2AllyUuid ?? "";
-        const label = allyBtn.dataset?.sc2AllyLabel ?? uuid;
-        if (!uuid) return;
-        if (![...(select.options ?? [])].some(o => o.value === uuid)) {
-          const doc = wrapper.ownerDocument ?? globalThis.document;
-          if (doc?.createElement) {
-            const opt = doc.createElement("option");
-            opt.value = uuid;
-            opt.textContent = label;
-            select.append?.(opt);
-            if (Array.isArray(select.options)) select.options.push(opt);
-          }
-        }
-        select.value = uuid;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      wireAllyButton(allyBtn, select, wrapper);
     }
     // Threaten One Warning toggle dynamically updates eligible opponents in place.
     if (actor && wrapper.dataset?.sc2OpposedPicker === "threaten") {

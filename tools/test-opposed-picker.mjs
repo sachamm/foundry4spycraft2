@@ -171,7 +171,9 @@ function makeFakeNode(tag, { name = "", type = "", value = "", checked = false, 
     textContent: "",
     focused: false,
     children,
-    options: [],
+    get options() {
+      return children.filter(c => c.tagName === "OPTION");
+    },
     parentElement: null,
     ownerDocument: null,
     setAttribute(k, v) {
@@ -328,7 +330,7 @@ test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, f
   const guardOpt = doc.createElement("option");
   guardOpt.value = "Actor.guard";
   guardOpt.textContent = "Guard";
-  select.options = [blankOpt, guardOpt];
+  select.append(blankOpt, guardOpt);
   select.value = "";
   holder.append(select);
   form.append(holder);
@@ -369,7 +371,7 @@ test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, f
   assert.equal(statusEl.textContent, staleTargetNoticeText());
 
   // Revalidate immediately before submit blocks submission if a selected target just went unseen.
-  select.options = [blankOpt, guardOpt];
+  select.replaceChildren(blankOpt, guardOpt);
   select.value = "Actor.guard";
   let prevented = false;
   form.dispatchEvent({
@@ -406,6 +408,7 @@ test("W2.3(a): Shift-click never silently substitutes soleOpponent or a remember
   assert.equal(quickAttackHasTarget(hero.actor), false);
   const opts = quickAttackOptions(hero.actor, weapon);
   assert.equal(opts.quickEntered.targetActorUuid, undefined, "remembered target is stripped on stale unseen target");
+  assert.equal(opts.askContext, true, "quickAttackOptions forces dialog open when target is missing or unseen");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -516,8 +519,20 @@ test("W2.3(b): Taunt enforces CQB Range; Threaten enforces CQB Range and product
         spycraft2: {
           actorUuid: "Actor.hero",
           damageAppliedBy: {
-            e1: { targetUuid: "Actor.injured", damage: 6, kind: "lethal" },
-            e2: { targetUuid: "Actor.far", damage: 10, kind: "lethal" }
+            e1: {
+              targetUuid: "Actor.injured",
+              damage: 6,
+              kind: "lethal",
+              summary: "6 lethal damage applied to Injured Guard",
+              report: ["Injured Guard: vitality 15 → 9"]
+            },
+            e2: { targetUuid: "Actor.far", damage: 10, kind: "lethal" },
+            e3: {
+              targetUuid: "Actor.fresh",
+              damage: 6,
+              kind: "lethal",
+              summary: "6 lethal damage stopped by DR, and no subdual got through, for Fresh Guard"
+            }
           }
         }
       }
@@ -526,7 +541,9 @@ test("W2.3(b): Taunt enforces CQB Range; Threaten enforces CQB Range and product
       flags: {
         spycraft2: {
           actorUuid: "Actor.hero",
-          damageApplied: [{ targetUuid: "Actor.legacy", damage: 5, kind: "lethal" }]
+          damageApplied: [
+            { targetUuid: "Actor.legacy", damage: 3, kind: "lethal", report: ["Legacy Guard: wounds 10 → 9"] }
+          ]
         }
       }
     }
@@ -709,16 +726,19 @@ test("W2.3(b): wireOpposedPickers supports folded ally selection, live visibilit
   const foeOpt = doc.createElement("option");
   foeOpt.value = "Actor.foe";
   foeOpt.textContent = "Guard";
-  select.options = [blankOpt, foeOpt];
+  select.append(blankOpt, foeOpt);
   select.value = "Actor.foe";
   const statusEl = doc.createElement("p");
   statusEl.className = "sc2-target-status";
   statusEl.hidden = true;
+  const alliesFold = doc.createElement("details");
+  alliesFold.className = "sc2-opposed-allies";
   const allyBtn = doc.createElement("button");
   allyBtn.className = "sc2-pick-ally";
   allyBtn.dataset.sc2AllyUuid = "Actor.ally";
   allyBtn.dataset.sc2AllyLabel = "Ally";
-  wrapper.append(select, statusEl, allyBtn);
+  alliesFold.append(allyBtn);
+  wrapper.append(select, alliesFold, statusEl);
   form.append(wrapper);
 
   const dialogListeners = new Map();
@@ -734,13 +754,15 @@ test("W2.3(b): wireOpposedPickers supports folded ally selection, live visibilit
   allyBtn.dispatchEvent({ type: "click" });
   assert.equal(select.value, "Actor.ally");
 
-  // Select Guard, then Guard leaves sight -> live hook clears selection & announces via role=status.
+  // Select Guard, then Guard and Ally leave sight -> live hook clears selection, removes unseen ally fold, & announces.
   select.value = "Actor.foe";
   foe.object.visible = false;
+  ally.object.visible = false;
   globalThis.Hooks.callAll("sightRefresh");
   assert.equal(select.value, "");
   assert.equal(statusEl.hidden, false);
   assert.equal(statusEl.textContent, staleTargetNoticeText());
+  assert.equal(wrapper.querySelector(".sc2-opposed-allies"), null, "unseen allies are removed from folded disclosure");
 
   // Re-selecting Guard and attempting submit is blocked by pre-submit revalidation.
   select.value = "Actor.foe";
@@ -820,7 +842,11 @@ test("W2.3(b): map prefill populates editable size difference, distance, adjacen
   const suggestBtn = doc.createElement("button");
   suggestBtn.className = "sc2-confirm-suggestion";
   suggestBtn.dataset.sc2SuggestTarget = "Actor.large";
-  select.options = [{ value: "" }, { value: "Actor.large" }];
+  const emptyOpt = doc.createElement("option");
+  emptyOpt.value = "";
+  const largeOpt = doc.createElement("option");
+  largeOpt.value = "Actor.large";
+  select.replaceChildren(emptyOpt, largeOpt);
   select.value = "";
   wrapper.append(suggestBtn);
   wireOpposedPickers(form);

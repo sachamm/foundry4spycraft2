@@ -85,8 +85,10 @@ function pairedResponse(message, check) {
 }
 
 export async function settleDiversion(message) {
-  const check = message.flags.spycraft2,
-    actor = fromUuidSync(check.actorUuid),
+  const check = message.flags.spycraft2;
+  if (check.diversion?.opponentUuid === "off-map")
+    return refuse(loc`Settle off-map Diversion opponents manually at the table.`);
+  const actor = fromUuidSync(check.actorUuid),
     target = fromUuidSync(check.diversion.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Diversion participants must still exist.`);
   const paired = pairedResponse(message, check);
@@ -149,7 +151,7 @@ rollPipeline.register({
   order: 9722,
   chatControls({ message, check, user }) {
     if (!user?.isGM || check.diversion?.role !== "attacker" || check.resolved !== true || check.superseded) return null;
-    if (check.diversionOutcome) return null;
+    if (check.diversionOutcome || check.diversion?.opponentUuid === "off-map") return null;
     return [{ label: loc`Settle the Diversion`, run: () => settleDiversion(message) }];
   }
 });

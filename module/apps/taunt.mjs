@@ -85,8 +85,10 @@ function pairedResponse(message, check) {
 }
 
 export async function settleTaunt(message) {
-  const check = message.flags.spycraft2,
-    actor = fromUuidSync(check.actorUuid),
+  const check = message.flags.spycraft2;
+  if (check.taunt?.opponentUuid === "off-map")
+    return refuse(loc`Settle off-map Taunt opponents manually at the table.`);
+  const actor = fromUuidSync(check.actorUuid),
     target = fromUuidSync(check.taunt.opponentUuid);
   if (!actor || !target) return refuse(loc`Both Taunt participants must still exist.`);
   const paired = pairedResponse(message, check),
@@ -195,7 +197,7 @@ rollPipeline.register({
   order: 9721,
   chatControls({ message, check, user }) {
     if (!user?.isGM || check.taunt?.role !== "attacker" || check.resolved !== true || check.superseded) return null;
-    if (check.tauntOutcome) return null;
+    if (check.tauntOutcome || check.taunt?.opponentUuid === "off-map") return null;
     return [{ label: loc`Settle the Taunt`, run: () => settleTaunt(message) }];
   }
 });
