@@ -177,8 +177,24 @@ const pressable = button =>
   // A GC step the key pressed once and the GC let be (a declined critical miss) is left for a click, on every path.
   !gcStepsPressed.has(gcStepKey(button));
 
-function clickShortcut(button) {
+function clickShortcut(button, event = null) {
   if (globalThis.game?.user?.isGM && button.dataset?.gcStep === "true") gcStepsPressed.add(gcStepKey(button));
+  if (
+    event &&
+    (event.shiftKey || event.altKey) &&
+    typeof button.dispatchEvent === "function" &&
+    globalThis.MouseEvent
+  ) {
+    button.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        shiftKey: Boolean(event.shiftKey),
+        altKey: Boolean(event.altKey)
+      })
+    );
+    return;
+  }
   button.click();
 }
 
@@ -517,7 +533,7 @@ export function pressNextStep(selector, { event } = {}) {
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
       showPressed(gcStep);
-      clickShortcut(gcStep);
+      clickShortcut(gcStep, event);
       return true;
     }
   }
@@ -542,7 +558,7 @@ export function pressNextStep(selector, { event } = {}) {
     );
     if (button) {
       showPressed(button);
-      clickShortcut(button);
+      clickShortcut(button, event);
       return true;
     }
     // The announced card is not drawn (the log was cleared or scrolled away): say so rather than press another card.
@@ -594,21 +610,21 @@ export function pressNextStep(selector, { event } = {}) {
   const defenseButton = saveButton
     ? null
     : newestChatButton(
-        'button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
+        'button.sc2-primary-action[data-roll-control="targetSendDefense"], button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
         card => thisRound(card) && !defenseDone(card.dataset?.messageId)
       );
   if (defenseButton) {
     const { label, who } = describePress(defenseButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(defenseButton);
-    clickShortcut(defenseButton);
+    clickShortcut(defenseButton, event);
     return true;
   }
   if (saveButton) {
     const { label, who } = describePress(saveButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(saveButton);
-    clickShortcut(saveButton);
+    clickShortcut(saveButton, event);
     return true;
   }
   // A stress or subdual save not yet rolled has no card: it waits on the player's own sheet, so roll it from there.
@@ -1626,6 +1642,18 @@ const bindings = ({ openConsole }) => [
     [{ key: "Enter", modifiers: ["Alt"] }],
     false,
     context => pressNextStep("button.sc2-primary-action[data-roll-control]", context)
+  ],
+  [
+    "cardQuick",
+    locKey`Quick-press the next step on the newest card`,
+    locKey`Runs the next card step with Shift held (for example, quick damage on a confirmed hit).`,
+    [{ key: "Enter", modifiers: ["Shift"] }],
+    false,
+    context =>
+      pressNextStep("button.sc2-primary-action[data-roll-control]", {
+        ...context,
+        event: { ...(context?.event ?? {}), shiftKey: true }
+      })
   ],
   [
     "spendDice",

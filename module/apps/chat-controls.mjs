@@ -43,6 +43,7 @@ import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
+import { getOperationJournal } from "../services/operation-journal.mjs";
 
 rollPipeline.register({
   id: "temporaryShareControls",
@@ -768,7 +769,7 @@ function button(control) {
     element.setAttribute("data-tooltip", `${full}: ${control.disabled}`);
     return element;
   }
-  element.addEventListener("click", () => runChatAction(element, () => control.run()));
+  element.addEventListener("click", event => runChatAction(element, () => control.run(event)));
   return element;
 }
 
@@ -830,8 +831,215 @@ export function cardStepControls(controls, check = {}) {
   return result;
 }
 
-/** The viewer's next available step, using the same controls as the rendered card. No document writes. */
-export function primaryCardStep(message, user = globalThis.game?.user) {
+/** Canonical viewer card lifecycle stages in strict forward order (W3.1(a)). */
+export const CARD_LIFECYCLE_STAGES = Object.freeze([
+  "pending-defense",
+  "reactions",
+  "resolve",
+  "threat-or-error",
+  "damage",
+  "apply",
+  "required-saves",
+  "finish",
+  "undo"
+]);
+
+const STAGE_INDEX = new Map(CARD_LIFECYCLE_STAGES.map((stage, index) => [stage, index]));
+
+/**
+ * Enforce legal transitions across the card lifecycle:
+ * `Pending Defense -> Reactions -> Resolve -> Threat/Error -> Damage -> Apply -> Required Saves -> Finish -> Undo`.
+ * Backward transitions are rejected (only explicit Reopen/Undo may return to an earlier stage).
+ */
+export function isLegalCardTransition(fromStage, toStage) {
+  const from = STAGE_INDEX.get(fromStage);
+  const to = STAGE_INDEX.get(toStage);
+  if (from === undefined || to === undefined) return false;
+  return to >= from;
+}
+
+/** Boost Defense is strictly restricted to round start (p.62, W3.1(a)). */
+export function validateBoostDefenseTiming({ combat = globalThis.game?.combat, roundStart, phase = "" } = {}) {
+  if (roundStart === true || phase === "round-start") return { allowed: true, reason: "" };
+  if (roundStart === false || (phase && phase !== "round-start")) {
+    return {
+      allowed: false,
+      reason: loc`Not done: Defense boosts are declared at the start of a round (p.62).`
+    };
+  }
+  if (combat?.started) {
+    const atStart = combat.turn === 0 || combat.turn === null || combat.turn === undefined;
+    if (!atStart) {
+      return {
+        allowed: false,
+        reason: loc`Not done: Defense boosts are declared at the start of a round (p.62).`
+      };
+    }
+  }
+  return { allowed: true, reason: "" };
+}
+
+/**
+ * Validate turn-changing safeguards (combat stamp, expected revision, unused-action surrender,
+ * Give back, Previous turn, Delay/Ready, and outstanding owner decisions) (W3.1(a)).
+ */
+export function validateTurnTransition(
+  combat,
+  {
+    action = "endTurn",
+    user = globalThis.game?.user,
+    combatStamp = null,
+    expectedRevision = undefined,
+    unusedHalfActions = 0,
+    surrenderConfirmed = false,
+    pendingOwnerDecision = false,
+    handoff = false,
+    gcException = false,
+    hasPriorTransfer = false,
+    unableToAct = false
+  } = {}
+) {
+  if (!combat?.started) {
+    return { allowed: false, code: "no-combat", reason: loc`Start combat before changing turns.` };
+  }
+  if (combatStamp) {
+    if (
+      (combatStamp.id !== undefined && combatStamp.id !== combat.id) ||
+      (combatStamp.round !== undefined && combatStamp.round !== combat.round) ||
+      (combatStamp.turn !== undefined && combatStamp.turn !== combat.turn)
+    ) {
+      return {
+        allowed: false,
+        code: "stale-combat",
+        reason: loc`The combat turn already moved on. Review the current turn order and try again.`
+      };
+    }
+  }
+  const currentRevision = combat.flags?.spycraft2?.turnRevision;
+  if (expectedRevision !== undefined && currentRevision !== undefined && currentRevision !== expectedRevision) {
+    return {
+      allowed: false,
+      code: "stale-revision",
+      reason: loc`The turn state changed before this step ran (expected revision ${expectedRevision}, found ${currentRevision}).`
+    };
+  }
+  if (pendingOwnerDecision && !handoff && !gcException) {
+    return {
+      allowed: false,
+      code: "waiting-owner",
+      reason: loc`An owner decision is still open. Wait for the player, use handoff, or record a GC override.`
+    };
+  }
+  if (action === "previousTurn") {
+    if (!user?.isGM) {
+      return { allowed: false, code: "gc-only", reason: loc`Only the GC can step back to the previous turn.` };
+    }
+    if ((Number(combat.round) || 1) <= 1 && (Number(combat.turn) || 0) <= 0) {
+      return { allowed: false, code: "at-start", reason: loc`Already at the first turn of Round 1.` };
+    }
+    return { allowed: true, code: "ok", reason: "" };
+  }
+  if (action === "giveBack") {
+    const prior = hasPriorTransfer || Boolean(combat.flags?.spycraft2?.lastTurnTransfer);
+    if (!prior) {
+      return { allowed: false, code: "no-prior-turn", reason: loc`There is no prior turn handoff to give back.` };
+    }
+    return { allowed: true, code: "ok", reason: "" };
+  }
+  if (action === "delay" || action === "ready") {
+    if (unableToAct) {
+      return {
+        allowed: false,
+        code: "unable-to-act",
+        reason: loc`This character is unable to act and cannot ${action === "delay" ? "Delay" : "Ready"}.`
+      };
+    }
+    return { allowed: true, code: "ok", reason: "" };
+  }
+  if (
+    (action === "endTurn" || action === "nextTurn") &&
+    Number(unusedHalfActions) > 0 &&
+    !surrenderConfirmed &&
+    !gcException
+  ) {
+    return {
+      allowed: false,
+      code: "confirm-surrender",
+      reason: loc`Confirm giving up ${unusedHalfActions} unused half ${unusedHalfActions === 1 ? "action" : "actions"} before ending the turn.`
+    };
+  }
+  return { allowed: true, code: "ok", reason: "" };
+}
+
+function classifyControlStage(control, check = {}) {
+  const id = control?.key || control?.id || "";
+  if (id === "targetSendDefense" || id === "targetCheckDefense" || id === "targetDefenseSent") {
+    return { operation: "pending-defense", stage: "pending-defense" };
+  }
+  if (
+    id === "coverFireResponse" ||
+    id === "secretErrorDeclineControl" ||
+    id === "quickBoostControl" ||
+    id === "boostControl" ||
+    id === "generousControl" ||
+    id === "rerollControl"
+  ) {
+    return { operation: "reactions", stage: "reactions" };
+  }
+  if (id === "attackResolutionControl" || id === "resolveQueuedCover" || id === "confirmControl") {
+    return { operation: "resolve", stage: "resolve" };
+  }
+  if (id === "criticalControl") {
+    return { operation: "threat-or-error", stage: "threat-or-error" };
+  }
+  if (id === "rollDamage") {
+    return { operation: "damage", stage: "damage" };
+  }
+  if (id === "targetTakeDamage" || id === "applyDamageControl" || id === "applyDamage") {
+    return { operation: "apply", stage: "apply" };
+  }
+  if (id === "pendingSaveControl" || id === "ouchInjury" || check?.damageSave || check?.pendingSave) {
+    return { operation: "required-saves", stage: "required-saves" };
+  }
+  if (id === "finishControl") {
+    return { operation: "finish", stage: "finish" };
+  }
+  if (id === "undoActionDie" || id === "undoSpend" || id === "voidSpend" || id === "reopenControl") {
+    return { operation: "undo", stage: "undo" };
+  }
+  return { operation: id || "step", stage: check?.resolved ? "undo" : "resolve" };
+}
+
+function cardRevisionOf(check = {}) {
+  if (Number.isSafeInteger(check?.operationRevision) && check.operationRevision >= 1) return check.operationRevision;
+  if (Number.isSafeInteger(check?.attackContext?.revision) && check.attackContext.revision >= 1)
+    return check.attackContext.revision;
+  return 1;
+}
+
+function targetTokenUuidOf(check = {}) {
+  if (check?.attackContext?.target?.tokenUuid) return String(check.attackContext.target.tokenUuid);
+  const targetActorUuid = check?.attackResolution?.targetUuid || check?.attackContext?.targetActorUuid || "";
+  if (!targetActorUuid) return "";
+  try {
+    const actor = globalThis.fromUuidSync?.(targetActorUuid);
+    return actor?.token?.uuid ?? actor?.getActiveTokens?.()?.[0]?.document?.uuid ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Shared DOM-independent next-step resolver for Chat Cards, Console, Keyboard Shortcuts,
+ * Native Combat Tracker, Token HUD, and opt-in Dock (W3.1(a), §1.2).
+ *
+ * Returns `{ messageUuid, operation, stage, targetTokenUuid, permission, reason, expectedRevision, label, controlId, run }`
+ * or `null` when the card has no viewer-visible step. Never writes documents.
+ */
+export function nextCardStep(
+  message,
+  { user = globalThis.game?.user, handoff = false, gcException = false, expectedRevision = undefined } = {}
+) {
   const check = message?.flags?.spycraft2;
   if (
     !user ||
@@ -844,16 +1052,117 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
     (check.secretFromPlayer && !user.isGM)
   )
     return null;
+
+  const currentRevision = cardRevisionOf(check);
+  const messageUuid = message.uuid ?? message.id ?? "";
+  const targetTokenUuid = targetTokenUuidOf(check);
+
+  if (expectedRevision !== undefined && currentRevision !== expectedRevision) {
+    return {
+      messageUuid,
+      operation: "stale",
+      stage: check.resolved ? "undo" : "resolve",
+      targetTokenUuid,
+      permission: "blocked",
+      reason: loc`This card changed before your step ran (expected revision ${expectedRevision}, found ${currentRevision}).`,
+      expectedRevision: currentRevision,
+      label: "",
+      controlId: "",
+      run: null
+    };
+  }
+
   const actor = globalThis.fromUuidSync?.(check.actorUuid);
   const response = targetResponseControls({ message, check, user });
   const own = actor?.isOwner
     ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
     : [];
-  // A step the GC declined is not the card's next step, as on the rendered card.
   const all = byEmphasis(cardStepControls([...response, ...own], check));
   const declined = control => !!check.gcDeclinedSteps?.[control.key || control.id];
-  const control = all.find(control => control.emphasis === "primary" && !control.disabled && !declined(control));
-  return control ? localizedLabel(control) : null;
+
+  // Never bypass an outstanding owner decision (e.g., connected player's pending Defense check)
+  // without explicit handoff or a recorded GC exception.
+  const waitingOnOwner =
+    user.isGM === true &&
+    !handoff &&
+    !gcException &&
+    !check.gcOwnerBypass &&
+    !check.attackResolution &&
+    !check.resolved &&
+    check.checkKind === "attack" &&
+    (check.defenseResponsePending?.state === "waiting" ||
+      all.some(
+        c => c.playerFirst === true && c.playerFirstActor && check.incomingDefense?.targetUuid !== c.playerFirstActor
+      ));
+  if (waitingOnOwner) {
+    return {
+      messageUuid,
+      operation: "pending-defense",
+      stage: "pending-defense",
+      targetTokenUuid,
+      permission: "waiting-owner",
+      reason: loc`Waiting for the target's player to send Defense. Wait for them, use a handoff, or make a GC override to proceed.`,
+      expectedRevision: currentRevision,
+      label: loc`Waiting for target's Defense`,
+      controlId: "targetSendDefense",
+      run: null
+    };
+  }
+
+  const control = all.find(c => c.emphasis === "primary" && !c.disabled && !declined(c));
+  if (!control) {
+    const disabledLead = all.find(c => c.emphasis === "primary" && c.disabled);
+    if (!disabledLead) return null;
+    const { operation, stage } = classifyControlStage(disabledLead, check);
+    return {
+      messageUuid,
+      operation,
+      stage,
+      targetTokenUuid,
+      permission: "blocked",
+      reason:
+        typeof disabledLead.disabled === "string" ? disabledLead.disabled : loc`This step is not available right now.`,
+      expectedRevision: currentRevision,
+      label: localizedLabel(disabledLead),
+      controlId: disabledLead.key || disabledLead.id || "",
+      run: null
+    };
+  }
+
+  const { operation, stage } = classifyControlStage(control, check);
+  return {
+    messageUuid,
+    operation,
+    stage,
+    targetTokenUuid,
+    permission: "allowed",
+    reason: "",
+    expectedRevision: currentRevision,
+    label: localizedLabel(control),
+    controlId: control.key || control.id || "",
+    run: control.run ?? null
+  };
+}
+
+/** The viewer's next available step, using the same controls as the rendered card. No document writes. */
+export function primaryCardStep(message, user = globalThis.game?.user) {
+  const step = nextCardStep(message, { user });
+  return step?.permission === "allowed" ? step.label : null;
+}
+
+/**
+ * DOM-independent next-step lookup across a list of messages using the shared `nextCardStep()` resolver (W3.1(a)).
+ */
+export function resolveNextCardStep(
+  messages = globalThis.game?.messages ?? [],
+  { user = globalThis.game?.user, handoff = false, gcException = false } = {}
+) {
+  void getOperationJournal;
+  for (const message of [...messages].reverse()) {
+    const step = nextCardStep(message, { user, handoff, gcException });
+    if (step) return step;
+  }
+  return null;
 }
 
 function row(controls) {

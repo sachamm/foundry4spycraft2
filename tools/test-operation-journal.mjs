@@ -1,0 +1,292 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  OPERATION_STATES,
+  OperationJournal,
+  createMemoryJournalStore,
+  isValidOperationTransition,
+  leadGC,
+  isLeadGC
+} from "../module/services/operation-journal.mjs";
+import { Refusal } from "../module/error-notices.mjs";
+
+test("Operation Journal enforces legal state transitions across all 9 states", () => {
+  assert.equal(isValidOperationTransition(OPERATION_STATES.PENDING, OPERATION_STATES.CLAIMED), true);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.CLAIMED, OPERATION_STATES.APPLYING), true);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.APPLYING, OPERATION_STATES.COMPLETE), true);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.COMPLETE, OPERATION_STATES.UNDOING), true);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.UNDOING, OPERATION_STATES.UNDONE), true);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.APPLYING, OPERATION_STATES.INTERRUPTED), true);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.INTERRUPTED, OPERATION_STATES.NEEDS_REVIEW), true);
+
+  // Illegal transitions are rejected.
+  assert.equal(isValidOperationTransition(OPERATION_STATES.UNDONE, OPERATION_STATES.COMPLETE), false);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.PENDING, OPERATION_STATES.COMPLETE), false);
+  assert.equal(isValidOperationTransition(OPERATION_STATES.COMPLETE, OPERATION_STATES.CLAIMED), false);
+  assert.equal(isValidOperationTransition("unknown", OPERATION_STATES.CLAIMED), false);
+});
+
+test("lead-GC selection is deterministic by lowest active GM id", () => {
+  const world = {
+    user: { id: "gm-2", isGM: true, active: true },
+    users: [
+      { id: "player-1", isGM: false, active: true },
+      { id: "gm-2", isGM: true, active: true },
+      { id: "gm-1", isGM: true, active: true },
+      { id: "gm-0", isGM: true, active: false }
+    ]
+  };
+  assert.equal(leadGC(world)?.id, "gm-1");
+  assert.equal(isLeadGC(world), false);
+  world.user = { id: "gm-1", isGM: true, active: true };
+  assert.equal(isLeadGC(world), true);
+});
+
+test("serialized executor deduplicates by eventId and rejects racing second GC", async () => {
+  const store = createMemoryJournalStore();
+  let ticks = 1000;
+  const journal = new OperationJournal({ store, clock: () => ++ticks });
+  let runs = 0;
+
+  let releaseFirst;
+  const firstHold = new Promise(resolve => {
+    releaseFirst = resolve;
+  });
+
+  const firstPromise = journal.execute({
+    operationId: "op-attack-1",
+    eventId: "evt-1",
+    kind: "resolve",
+    writer: "gm-1",
+    rollEvidence: "roll:18",
+    captureBefore: () => ({ hp: 20 }),
+    captureAfter: () => ({ hp: 14 }),
+    work: async ({ recordReceipt }) => {
+      runs += 1;
+      await firstHold;
+      await recordReceipt({ stepId: "apply-damage", summary: "Applied 6 damage" });
+      return { hit: true, damage: 6 };
+    }
+  });
+
+  // Racing second GC attempts the same operationId with a different eventId while first is in flight.
+  const raceResult = await journal.execute({
+    operationId: "op-attack-1",
+    eventId: "evt-2",
+    kind: "resolve",
+    writer: "gm-2",
+    work: async () => {
+      runs += 1;
+      return { hit: false };
+    }
+  });
+  assert.equal(raceResult.status, "conflict");
+
+  releaseFirst();
+  const firstResult = await firstPromise;
+  assert.equal(firstResult.status, "complete");
+  assert.equal(runs, 1);
+  assert.deepEqual(firstResult.result, { hit: true, damage: 6 });
+  assert.equal(firstResult.entry.state, OPERATION_STATES.COMPLETE);
+  assert.equal(firstResult.entry.receipts.length, 1);
+
+  // Event-ID deduplication returns the committed result without re-running work.
+  const dup = await journal.execute({
+    operationId: "op-attack-1",
+    eventId: "evt-1",
+    kind: "resolve",
+    writer: "gm-2",
+    work: async () => {
+      runs += 1;
+      return { hit: false };
+    }
+  });
+  assert.equal(dup.status, "deduplicated");
+  assert.deepEqual(dup.result, { hit: true, damage: 6 });
+  assert.equal(runs, 1);
+
+  // Stale expectedRevision is refused on completed operation.
+  const stale = await journal.execute({
+    operationId: "op-attack-1",
+    eventId: "evt-3",
+    expectedRevision: 1,
+    writer: "gm-2",
+    work: async () => {
+      runs += 1;
+      return {};
+    }
+  });
+  assert.equal(stale.status, "stale");
+  assert.equal(runs, 1);
+});
+
+test("Refusal transitions operation to declined while unexpected errors mark interrupted", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+
+  const declined = await journal.execute({
+    operationId: "op-refused",
+    eventId: "evt-refused",
+    work: async () => {
+      throw new Refusal("Not enough action dice.");
+    }
+  });
+  assert.equal(declined.status, OPERATION_STATES.DECLINED);
+  assert.equal((await journal.get("op-refused")).state, OPERATION_STATES.DECLINED);
+
+  const interrupted = await journal.execute({
+    operationId: "op-crash",
+    eventId: "evt-crash",
+    work: async ({ recordReceipt }) => {
+      await recordReceipt({ stepId: "roll-dice", status: "complete", summary: "Rolled 17" });
+      throw new Error("Connection lost");
+    }
+  });
+  assert.equal(interrupted.status, OPERATION_STATES.INTERRUPTED);
+  const stored = await journal.get("op-crash");
+  assert.equal(stored.state, OPERATION_STATES.INTERRUPTED);
+  assert.equal(stored.receipts.length, 1);
+  assert.equal(stored.receipts[0].stepId, "roll-dice");
+});
+
+test("reconnect reconciliation retries only proven unfinished steps and flags uncertain writes for review", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+
+  // Simulate an interrupted operation where dice and ammo succeeded, but damage application did not.
+  await journal.execute({
+    operationId: "op-partial",
+    eventId: "evt-partial",
+    work: async ({ recordReceipt }) => {
+      await recordReceipt({ stepId: "roll", status: "complete", summary: "Rolled 19" });
+      await recordReceipt({ stepId: "ammo", status: "complete", summary: "Spent 1 shot" });
+      throw new Error("Socket dropped");
+    }
+  });
+
+  // Simulate an interrupted operation with uncertain state.
+  await journal.execute({
+    operationId: "op-uncertain",
+    eventId: "evt-uncertain",
+    work: async () => {
+      throw new Error("Unknown write state");
+    }
+  });
+
+  const retried = [];
+  const outcomes = await journal.reconcileInterrupted({
+    verify: entry => {
+      if (entry.operationId === "op-partial") {
+        return {
+          status: "retry",
+          unfinishedSteps: ["roll", "ammo", "apply-damage"],
+          after: { hp: 12 }
+        };
+      }
+      return { status: "needsReview", reason: "Damage write uncertain after disconnect." };
+    },
+    retryStep: async (_entry, stepId) => {
+      retried.push(stepId);
+      return { applied: true };
+    }
+  });
+
+  // Already-receipted steps ("roll", "ammo") MUST NOT be repeated.
+  assert.deepEqual(retried, ["apply-damage"]);
+  assert.equal(outcomes.find(o => o.operationId === "op-partial")?.status, "retried-complete");
+  assert.equal((await journal.get("op-partial")).state, OPERATION_STATES.COMPLETE);
+
+  assert.equal(outcomes.find(o => o.operationId === "op-uncertain")?.status, "needsReview");
+  assert.equal((await journal.get("op-uncertain")).state, OPERATION_STATES.NEEDS_REVIEW);
+});
+
+test("dependency-ordered Undo blocks partial parent undo, blocks conflicting after-images, and preserves recovery evidence", async () => {
+  const store = createMemoryJournalStore();
+  let ticks = 100;
+  const journal = new OperationJournal({ store, clock: () => ++ticks });
+  const state = { attackResolved: false, hp: 20, flatFooted: true };
+
+  // Parent op: resolve attack (clears flat-footed).
+  await journal.execute({
+    operationId: "op-resolve",
+    eventId: "evt-resolve",
+    rollEvidence: "atk:18",
+    captureBefore: () => ({ attackResolved: state.attackResolved, flatFooted: state.flatFooted }),
+    captureAfter: () => ({ attackResolved: state.attackResolved, flatFooted: state.flatFooted }),
+    work: async ({ recordReceipt }) => {
+      state.attackResolved = true;
+      state.flatFooted = false;
+      await recordReceipt({ stepId: "resolve", summary: "Hit target" });
+      return { hit: true };
+    }
+  });
+
+  // Dependent child op: apply damage.
+  await journal.execute({
+    operationId: "op-damage",
+    eventId: "evt-damage",
+    parentId: "op-resolve",
+    dependencies: ["op-resolve"],
+    rollEvidence: "dmg:7",
+    captureBefore: () => ({ hp: state.hp }),
+    captureAfter: () => ({ hp: state.hp }),
+    work: async ({ recordReceipt }) => {
+      state.hp -= 7;
+      await recordReceipt({ stepId: "damage", summary: "Applied 7 damage" });
+      return { hp: state.hp };
+    }
+  });
+
+  // Partial undo of parent without cascade is blocked.
+  const blocked = await journal.undo("op-resolve", {
+    applyRestore: async () => {}
+  });
+  assert.equal(blocked.status, "blocked-dependents");
+  assert.deepEqual(blocked.dependents, ["op-damage"]);
+
+  // Conflicting later mutation on hp blocks Undo and marks needsReview.
+  state.hp = 5;
+  const conflict = await journal.undo("op-resolve", {
+    cascade: true,
+    readCurrentState: entry =>
+      entry.operationId === "op-damage"
+        ? { hp: state.hp }
+        : { attackResolved: state.attackResolved, flatFooted: state.flatFooted },
+    applyRestore: async () => {
+      throw new Error("Should not restore on conflict");
+    }
+  });
+  assert.equal(conflict.status, "conflict");
+  assert.equal(conflict.operationId, "op-damage");
+  assert.equal((await journal.get("op-damage")).state, OPERATION_STATES.NEEDS_REVIEW);
+
+  // Restore hp to expected after-image, reset state to complete for clean cascade undo test.
+  state.hp = 13;
+  const rev = (await journal.get("op-damage")).revision;
+  await journal.transition("op-damage", OPERATION_STATES.COMPLETE, { expectedRevision: rev });
+
+  const restoreOrder = [];
+  const undone = await journal.undo("op-resolve", {
+    cascade: true,
+    readCurrentState: entry =>
+      entry.operationId === "op-damage"
+        ? { hp: state.hp }
+        : { attackResolved: state.attackResolved, flatFooted: state.flatFooted },
+    applyRestore: async (entry, before) => {
+      restoreOrder.push(entry.operationId);
+      Object.assign(state, before);
+    }
+  });
+  assert.equal(undone.status, "undone");
+  // Reverse dependency & commit order: child undone BEFORE parent.
+  assert.deepEqual(restoreOrder, ["op-damage", "op-resolve"]);
+  assert.deepEqual(state, { attackResolved: false, hp: 20, flatFooted: true });
+
+  // Recovery evidence is preserved after Finish/Undo.
+  const undoneParent = await journal.get("op-resolve");
+  assert.equal(undoneParent.state, OPERATION_STATES.UNDONE);
+  assert.equal(undoneParent.recoveryEvidence.rollEvidence, "atk:18");
+  assert.equal(undoneParent.recoveryEvidence.receipts.length, 1);
+  assert.deepEqual(undoneParent.recoveryEvidence.before, { attackResolved: false, flatFooted: true });
+});

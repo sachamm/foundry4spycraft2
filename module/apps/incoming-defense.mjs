@@ -29,8 +29,148 @@ const rangedSourceFacts = ({ attacker, weapon }) =>
     classes: classFeatureLevels(attacker.system) ?? {},
     weapon: weapon.system
   });
-const canReadSource = actor =>
-  actor?.isOwner === true || game.user.isGM === true || actor?.testUserPermission?.(game.user, "OBSERVER") === true;
+const canReadSource = (actor, user = globalThis.game?.user) =>
+  actor?.isOwner === true || user?.isGM === true || actor?.testUserPermission?.(user, "OBSERVER") === true;
+
+/**
+ * Evaluate whether 1-click `Send Defense N` is eligible for an incoming attack (W3.1(b)).
+ *
+ * Eligible ONLY when `incomingDefensePlan()` resolves with zero refusal AND zero open defender-side
+ * conditional inputs. Hidden attacker-side feats (such as an unreadable attacker's CQB Supremacy,
+ * Sharpshooter Basics, Precision Takedown, or unseen stance) NEVER hide `Send Defense N` — they are
+ * applied privately on the GC client (§1.3).
+ */
+export function quickDefensePlan(
+  actor,
+  known = {},
+  { actors = globalThis.game?.actors, user = globalThis.game?.user } = {}
+) {
+  if (actor?.type !== "agent" || !actor.isOwner) {
+    return {
+      eligible: false,
+      refusal: loc`Only the target's owner can send Defense for this agent.`,
+      openInputs: [],
+      plan: null,
+      assumptions: null
+    };
+  }
+  const system = actor.system ?? {};
+  const feats = system.activeFeatNames ?? [];
+  const openInputs = [];
+  const addInput = (id, label) => {
+    if (!openInputs.some(entry => entry.id === id)) openInputs.push({ id, label });
+  };
+
+  const laser = known.damageType === "laser" || known.laser === true || known.laserAttack === true;
+  const coverStatus = known.coverStatus ?? (Number.isSafeInteger(known.sceneryCover) ? "known" : "unknown");
+  const sceneryCover = Number.isSafeInteger(known.sceneryCover) ? Math.max(0, Math.min(4, known.sceneryCover)) : 0;
+  const personalCover = Number.isSafeInteger(known.personalCover) ? Math.max(0, Math.min(4, known.personalCover)) : 0;
+
+  if (coverStatus === "unknown") addInput("unknownCover", loc`Map cover`);
+  if (personalCover > 0 || known.personalCoverPossible === true) addInput("personalCover", loc`Personal cover`);
+  if (combatStanceState(system)?.key) addInput("stance", loc`Stance`);
+  if (activeAnticipations(actor).length > 0) addInput("anticipate", loc`Anticipate`);
+  if (system.duelingBasics?.opponentUuid && feats.includes("Dueling Basics")) addInput("dueling", loc`Dueling Basics`);
+  if (feats.includes("Whirling Stance")) addInput("whirling", loc`Whirling Stance`);
+  if (known.humanShieldPossible === true || Number(known.humanShieldDefense) > 0) {
+    addInput("humanShield", loc`Human shield`);
+  }
+  if (
+    known.homeTurfCover === true ||
+    known.partialSubmersionCover === true ||
+    known.underwater === true ||
+    feats.includes("Home Turf") ||
+    feats.includes("Aquatic Training")
+  ) {
+    addInput("terrainCover", loc`Home Turf or submersion cover`);
+  }
+  if (system.weaponSpecialist?.abilities?.includes("Foibles")) addInput("foibles", loc`Foibles`);
+  if (known.securityDevice === true || known.securityDevicePossible === true) {
+    addInput("securityDevice", loc`Security device`);
+  }
+  if (laser) addInput("laserDamage", loc`Laser damage`);
+
+  // Only inspect readable/observed actors so hidden attacker-side feats NEVER leak or hide Send Defense N (§1.3).
+  const readableActors = [...(actors ?? [])].filter(candidate => canReadSource(candidate, user));
+  const readableAttacker = candidate =>
+    known.attackerUuid ? candidate.uuid === known.attackerUuid : candidate !== actor;
+  if (
+    known.ghostCoverPossible === true ||
+    readableActors.some(
+      a =>
+        readableAttacker(a) &&
+        (a.system?.activeFeatNames?.includes("Ghost") || (classFeatureLevels(a.system ?? {})?.ghost ?? 0) > 0)
+    )
+  ) {
+    addInput("ghost", loc`Ghost`);
+  }
+  if (
+    readableActors.some(
+      a =>
+        a !== actor && readableAttacker(a) && ["circling", "shifting"].includes(combatStanceState(a.system ?? {})?.key)
+    )
+  ) {
+    addInput("circlingStance", loc`Circling or Shifting Stance`);
+  }
+  if (
+    known.hordeBasicsAvailable === true ||
+    readableActors.some(a => a.system?.activeFeatNames?.includes("Horde Basics"))
+  ) {
+    addInput("hordeBasics", loc`Horde Basics`);
+  }
+
+  let plan = null;
+  let refusal = "";
+  try {
+    plan = incomingDefensePlan(system, {
+      ...(typeof known.flatFootedAtAttack === "boolean" ? { flatFootedAtAttack: known.flatFootedAtAttack } : {}),
+      flatFooted: known.flatFooted === true,
+      invisibleAttacker: known.invisibleAttacker === true,
+      flanked: known.flanked === true,
+      securityDevice: known.securityDevice === true,
+      adjacent: known.adjacent === true,
+      withinMeleeRange: known.withinMeleeRange === true,
+      ranged: known.ranged === true,
+      damageType: laser ? "laser" : "",
+      laser,
+      weaponProficiency: known.weaponProficiency ?? "",
+      attackerProficiency: known.attackerProficiency ?? "",
+      sensoryDefenseBonus: Number.isSafeInteger(known.sensoryDefenseBonus) ? known.sensoryDefenseBonus : 0,
+      cover: { personalCover, sceneryCover }
+    });
+  } catch (error) {
+    refusal = String(error?.message ?? error);
+  }
+
+  const assumptions = {
+    flatFootedAtAttack: typeof known.flatFootedAtAttack === "boolean" ? known.flatFootedAtAttack : null,
+    ranged: known.ranged === true,
+    adjacent: known.adjacent === true,
+    laser,
+    personalCover,
+    sceneryCover,
+    coverStatus,
+    sensoryDefenseBonus: Number.isSafeInteger(known.sensoryDefenseBonus) ? known.sensoryDefenseBonus : 0
+  };
+
+  return {
+    eligible: !refusal && openInputs.length === 0 && Number.isSafeInteger(plan?.total),
+    refusal,
+    openInputs,
+    plan,
+    assumptions
+  };
+}
+
+/** Short label listing the open defender-side conditional inputs (e.g. `Check: Anticipate?`). */
+export function openDefenseInputPrompt(openInputs = []) {
+  if (!openInputs.length) return "";
+  const names = openInputs
+    .slice(0, 2)
+    .map(entry => entry.label)
+    .join(", ");
+  return openInputs.length > 2 ? loc`Check: ${names} +${openInputs.length - 2} more?` : loc`Check: ${names}?`;
+}
 /**
  * @param {Actor} actor
  * @param {object} [known]  what the attack card already says: { ranged, adjacent, flatFooted, distanceFeet }; these

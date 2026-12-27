@@ -55,7 +55,7 @@ import {
 import { convertedDamageProfile } from "../rules/damage-conversion.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
 import { incomingDefensePlan } from "../rules/defense.mjs";
-import { reconcileAttackDefenseModifiers } from "../rules/attack-defense-ledger.mjs";
+import { reconcileAttackDefenseModifiers, MODIFIER_IDS } from "../rules/attack-defense-ledger.mjs";
 import { sensoryDefensePlan } from "../rules/senses.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
@@ -89,7 +89,7 @@ import { recordAutomaticFluidEvent } from "./gc/combat.mjs";
 import { exposeToFire, hazardSaveResolvers } from "./hazards.mjs";
 import { sufferTypedDamage } from "./damage-types.mjs";
 import { rollCriticalInjury } from "./critical-injuries.mjs";
-import { blastCaught, coverBetween } from "./map.mjs";
+import { blastCaught, coverBetween, coverCheck } from "./map.mjs";
 import { hasDamageSaveBonus, rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
@@ -100,7 +100,13 @@ import { heldDeadline } from "../rules/held-clock.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
-import { COVER_GRADES } from "../rules/cover.mjs";
+import { COVER_GRADES, coverPlan, precisionTakedownGrade } from "../rules/cover.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { classFeatureLevels } from "../rules/class-features.mjs";
+import { sniperWeapon } from "../rules/sniper.mjs";
+import { hasSneakAttackSource, knownSneakAttackImmunity, sneakAttackDamagePlan } from "../rules/sneak-attack.mjs";
+import { skipDialog } from "./remembered-choices.mjs";
+import { sealGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { applyShaken } from "./shaken-application.mjs";
@@ -753,7 +759,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
           { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
           raw(`<p class="hint">`),
           raw(
-            loc`Cover adds to Defense; a miss caused only by cover hits the cover (p.345). Enter another Defense for a declared defense. Spend dice on the attack first.`
+            loc`Cover adds to Defense; a miss caused only by cover hits the cover (p.345). Enter another Defense for a declared defense.`
           ),
           raw(`</p><p class="hint">`),
           raw(loc`Spend action dice on the attack before you resolve: after a miss no more can be added.`),
@@ -801,17 +807,100 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     return refuse(loc`Choose a target with a Defense, or enter the Defense.`);
   // With no cover chosen, the walls the map shows between the two tokens count (p.345); the card says so.
   let measured = null;
-  if (input.cover === undefined && target)
+  let measuredStatus = "known";
+  if (input.cover === undefined && target) {
     try {
-      measured = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+      const checked = coverCheck(attacker, target, {
+        tokenId: message.speaker?.token,
+        attackerTokenUuid: check.attackContext?.attacker?.tokenUuid ?? "",
+        targetTokenUuid: check.attackContext?.target?.tokenUuid ?? ""
+      });
+      if (checked.status === "known") {
+        measured = checked.grade;
+        measuredStatus = "known";
+      } else if (checked.reason === "map-unavailable") {
+        measured = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+        measuredStatus = check.attackContext?.geometry?.cover?.status === "unknown" ? "unknown" : "known";
+      } else {
+        measured = null;
+        measuredStatus = "unknown";
+      }
     } catch {
       measured = null;
+      measuredStatus = "unknown";
     }
-  const cover = coverOnResolution(input.cover ?? (measured > 0 ? measured : undefined));
-  if (cover && input.cover === undefined) cover.measured = true;
+  }
+  const regionCover = Number.isSafeInteger(input.sceneryRegionCover)
+    ? input.sceneryRegionCover
+    : Number.isSafeInteger(check.attackContext?.environment?.regionCover)
+      ? check.attackContext.environment.regionCover
+      : 0;
+  const personalCover = Number.isSafeInteger(input.personalCover)
+    ? input.personalCover
+    : Number.isSafeInteger(check.incomingDefense?.personalCover)
+      ? check.incomingDefense.personalCover
+      : 0;
+  const explicitCoverGrade =
+    input.cover !== undefined && input.cover !== "" && input.cover !== null ? Number(input.cover) : null;
+  const attackerWeapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
+  const plannedCover = resolveCoverPlan({
+    personalCover,
+    sceneryWallCover: Number.isSafeInteger(measured) ? measured : 0,
+    sceneryRegionCover: regionCover,
+    sceneryCover: Number.isSafeInteger(explicitCoverGrade) ? explicitCoverGrade : null,
+    coverStatus: Number.isSafeInteger(explicitCoverGrade) ? "overridden" : measuredStatus,
+    ranged: check.attackContext?.ranged === true,
+    attacker,
+    attackerWeapon,
+    target,
+    distanceFeet: check.attackContext?.distanceFeet ?? check.attackContext?.geometry?.distanceFeet,
+    opponentConfirmed: input.opponentConfirmed !== false,
+    humanShieldDefense: Number.isSafeInteger(input.humanShieldDefense) ? input.humanShieldDefense : 0
+  });
+  if (plannedCover.blocked) return refuse(plannedCover.reason);
+  const cover =
+    plannedCover.plan && plannedCover.plan.grade > 0
+      ? {
+          grade: plannedCover.plan.grade,
+          label: plannedCover.plan.label,
+          bonus: plannedCover.plan.defenseBonus,
+          personalCover: plannedCover.plan.personalCover,
+          sceneryCover: plannedCover.plan.sceneryCover,
+          ...(plannedCover.combinedCover ? { combinedCover: plannedCover.combinedCover } : {}),
+          ...(input.cover === undefined ? { measured: true } : {})
+        }
+      : null;
   // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
   if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
+  // Seal hidden attacker-side cover reductions privately on the GC client (§1.3).
+  if (
+    game.user?.isGM &&
+    plannedCover.plan &&
+    (plannedCover.plan.precisionReduction ||
+      plannedCover.plan.supremacyReduction ||
+      plannedCover.plan.sharpshooterReduction) &&
+    target?.hasPlayerOwner &&
+    !attacker?.hasPlayerOwner
+  ) {
+    try {
+      await sealGCAdjudicationSecret(
+        check.attackContext?.operationId || message.uuid || message.id,
+        {
+          kind: "attacker-cover-reduction",
+          attackerUuid: attacker?.uuid ?? "",
+          precisionReduction: plannedCover.plan.precisionReduction,
+          supremacyReduction: plannedCover.plan.supremacyReduction,
+          sharpshooterReduction: plannedCover.plan.sharpshooterReduction,
+          baseGrade: plannedCover.plan.baseGrade,
+          grade: plannedCover.plan.grade
+        },
+        { revision: check.attackContext?.revision ?? 1 }
+      );
+    } catch {
+      /* client secret storage is best-effort when headless */
+    }
+  }
   const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
   if (calledArmorProblem) return refuse(calledArmorProblem);
   const targetSensory = target ? sensoryDefenseFromCheck(check, attacker, { target }) : measuredSensory;
@@ -820,15 +909,6 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       ? Number(input.sensoryDefense)
       : null;
   const resolvedSensory = Number.isSafeInteger(rawSensory) ? rawSensory : targetSensory.targetDefenseBonus;
-  const ledger = reconcileAttackDefenseModifiers({
-    check,
-    reportedDefense: check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null,
-    measuredCoverBonus:
-      Number.isSafeInteger(measured) && measured >= 0 ? Math.min(4, measured) * 2 : (cover?.bonus ?? 0),
-    resolvedCoverBonus: cover?.bonus ?? 0,
-    measuredSensoryDefense: targetSensory.targetDefenseBonus,
-    resolvedSensoryDefense: resolvedSensory
-  });
   const rawFlankAdj =
     input.flankingDefenseAdjustment !== undefined &&
     input.flankingDefenseAdjustment !== "" &&
@@ -847,8 +927,21 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     }
     return refuse(loc`Wait for the GC to resolve this attack.`);
   }
+  const reconciled = reconcileResolveDefense({
+    baseDefense,
+    baseIncludesReportedCover: input.baseIncludesReportedCover === true,
+    resolvedCoverBonus: cover?.bonus ?? 0,
+    measuredCoverBonus:
+      Number.isSafeInteger(measured) && measured >= 0 ? Math.min(4, measured) * 2 : (cover?.bonus ?? 0),
+    reportedDefense: check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null,
+    resolvedSensoryDefense: resolvedSensory,
+    measuredSensoryDefense: targetSensory.targetDefenseBonus,
+    check,
+    flankAdjustment: flankReview.defenseAdjustment
+  });
+  const ledger = reconciled.ledger;
   const sensoryDefenseBonus = ledger.appliedSensoryDefense;
-  const defense = Math.max(0, baseDefense + (cover?.bonus ?? 0) + sensoryDefenseBonus + flankReview.defenseAdjustment);
+  const defense = reconciled.defense;
   let outcome;
   try {
     outcome = attackOutcome({
@@ -1316,6 +1409,365 @@ export function coverOnResolution(value) {
   return { grade, label: COVER_GRADES[grade], bonus: 2 * grade };
 }
 
+/**
+ * Resolve inline Cover for an attack through `coverPlan()` (W3.1(c), Table 5.10 p.345).
+ *
+ * - Combines `best(personal) + best(scenery)` capped at Total (4), taking `max(wall, Region)` for scenery (never added).
+ * - Blocks 1-click Resolve when map cover is `"unknown"`, unless a known source already gives Total cover.
+ * - Routes attacker reductions (Precision Takedown, CQB Supremacy, Sharpshooter Basics) through `coverPlan()`,
+ *   affecting partial cover only (never Total cover).
+ */
+export function resolveCoverPlan({
+  personalCover = 0,
+  sceneryWallCover = 0,
+  sceneryRegionCover = 0,
+  sceneryCover = null,
+  coverStatus = "known",
+  ranged = false,
+  attacker = null,
+  attackerWeapon = null,
+  target = null,
+  distanceFeet = undefined,
+  opponentConfirmed = true,
+  humanShieldDefense = 0,
+  homeTurfCover = false,
+  homeTurfCoverSource = "scenery",
+  partialSubmersionCover = false
+} = {}) {
+  const personal = Number.isSafeInteger(personalCover) ? Math.max(0, Math.min(4, personalCover)) : 0;
+  const wall = Number.isSafeInteger(sceneryWallCover) ? Math.max(0, Math.min(4, sceneryWallCover)) : 0;
+  const region = Number.isSafeInteger(sceneryRegionCover) ? Math.max(0, Math.min(4, sceneryRegionCover)) : 0;
+  const scenery = Number.isSafeInteger(sceneryCover) ? Math.max(0, Math.min(4, sceneryCover)) : Math.max(wall, region);
+  const knownTotal = personal >= 4 || scenery >= 4;
+  if (coverStatus === "unknown" && !knownTotal) {
+    return {
+      blocked: true,
+      status: "unknown",
+      reason: loc`Cover could not be measured from the map. Confirm the cover grade before resolving.`,
+      plan: null,
+      combinedCover: null
+    };
+  }
+  const attackerSystem = attacker?.system ?? null;
+  const weaponSystem = attackerWeapon?.system ?? attackerWeapon ?? null;
+  const validRangedSource = Boolean(ranged && attackerSystem && weaponSystem && cqbRangedWeapon(weaponSystem));
+  const hasSupremacy = attackerSystem?.activeFeatNames?.includes("CQB Supremacy") === true;
+  const hasSharpshooter = attackerSystem?.activeFeatNames?.includes("Sharpshooter Basics") === true;
+  const dist =
+    typeof distanceFeet === "number" && Number.isFinite(distanceFeet) && distanceFeet >= 0
+      ? distanceFeet
+      : typeof distanceFeet === "string" && distanceFeet.trim() && Number.isFinite(Number(distanceFeet))
+        ? Number(distanceFeet)
+        : undefined;
+  const passRangedAttacker =
+    validRangedSource && (!hasSupremacy || dist !== undefined) && (hasSupremacy || hasSharpshooter);
+  let precisionSystem = null;
+  if (attackerSystem) {
+    try {
+      if (precisionTakedownGrade(attackerSystem) > 0) precisionSystem = attackerSystem;
+    } catch {
+      precisionSystem = null;
+    }
+  }
+  const plan = coverPlan({
+    personalCover: personal,
+    sceneryCover: scenery,
+    ranged: ranged === true,
+    attackerSystem: passRangedAttacker ? attackerSystem : null,
+    attackerWeapon: passRangedAttacker ? weaponSystem : null,
+    precisionAttackerSystem: precisionSystem,
+    distanceFeet: passRangedAttacker ? dist : undefined,
+    opponentConfirmed: opponentConfirmed === true,
+    humanShieldDefense: Number.isSafeInteger(humanShieldDefense) ? humanShieldDefense : 0,
+    defenderSystem: target?.system ?? null,
+    homeTurfCover: homeTurfCover === true,
+    homeTurfCoverSource,
+    partialSubmersionCover: partialSubmersionCover === true
+  });
+  const combinedCover =
+    plan.personalCover > 0 && plan.sceneryCover > 0
+      ? {
+          personalCover: plan.personalCover,
+          sceneryCover: plan.sceneryCover,
+          struckOptions: ["personal", "scenery", "both"]
+        }
+      : null;
+  return {
+    blocked: false,
+    status: coverStatus === "unknown" && knownTotal ? "known-total" : coverStatus,
+    reason: "",
+    plan,
+    combinedCover
+  };
+}
+
+/**
+ * Randomly pick which part of combined cover (personal, scenery, or both) takes a cover-intercepted shot (p.345).
+ */
+export function pickCombinedCoverStruck(rng = Math.random) {
+  const options = ["personal", "scenery", "both"];
+  const value = Number(rng?.());
+  const index = Number.isFinite(value) ? Math.min(2, Math.max(0, Math.floor(value * 3))) : 0;
+  return options[index];
+}
+
+/**
+ * Reconcile Resolve Defense using the unified modifier ledger so cover and sensory bonuses already included
+ * in a reported Defense are never added twice (W1.4, W3.1(c)).
+ */
+export function reconcileResolveDefense({
+  baseDefense,
+  baseIncludesReportedCover = false,
+  resolvedCoverBonus = 0,
+  measuredCoverBonus = 0,
+  reportedDefense = null,
+  resolvedSensoryDefense = null,
+  measuredSensoryDefense = 0,
+  check = null,
+  flankAdjustment = 0
+} = {}) {
+  const ledger = reconcileAttackDefenseModifiers({
+    check,
+    reportedDefense,
+    measuredCoverBonus,
+    resolvedCoverBonus,
+    measuredSensoryDefense,
+    resolvedSensoryDefense
+  });
+  const reportedCoverIncluded =
+    baseIncludesReportedCover &&
+    (Array.isArray(reportedDefense?.includedModifierIds)
+      ? reportedDefense.includedModifierIds.includes(MODIFIER_IDS.COVER)
+      : Number.isSafeInteger(reportedDefense?.coverBonus) && reportedDefense.coverBonus > 0);
+  const reportedSensoryIncluded =
+    baseIncludesReportedCover &&
+    (Array.isArray(reportedDefense?.includedModifierIds)
+      ? reportedDefense.includedModifierIds.includes(MODIFIER_IDS.SENSORY_DEFENSE)
+      : Number.isSafeInteger(reportedDefense?.sensoryDefenseBonus));
+  const coverTerm = reportedCoverIncluded ? ledger.netCoverDelta : ledger.appliedCoverBonus;
+  const sensoryTerm = reportedSensoryIncluded ? ledger.netSensoryDelta : ledger.appliedSensoryDefense;
+  return {
+    defense: Math.max(0, Number(baseDefense) + coverTerm + sensoryTerm + (Number(flankAdjustment) || 0)),
+    coverDelta: coverTerm,
+    sensoryDelta: sensoryTerm,
+    ledger
+  };
+}
+
+/**
+ * Evaluate whether Shift-click Quick Damage may include Sneak Attack automatically (W3.1(d), pp.80, 193–196, 339, 341).
+ *
+ * Includes Sneak Attack automatically ONLY when ALL gates are proven:
+ * - Successful Standard Attack on a character (no Autofire/Strafe; Burst eligible)
+ * - Flanked, helpless, or vulnerable AT DECLARATION
+ * - Within weapon range limit (ranged: CQB Range p.339; Sniper p.80 extends ONLY for helpless/vulnerable, NEVER flanking p.341)
+ * - Vitals confirmed
+ * - Legal damage type (lethal/subdual), unconverted except lethal-to-subdual with Bludgeon
+ * - Earned sneak source (minus No Quarter dice given up)
+ * - Single qualifying hit
+ *
+ * Unknowns or multiple qualifying hits return `{ openDialog: true, focusField }`.
+ * Hidden target immunity resolves privately: non-GC viewers without target visibility see only `"GC review"` (§1.3).
+ */
+export function evaluateQuickSneakAttack({
+  attacker,
+  weapon,
+  target = null,
+  sourceCheck = null,
+  attackBonusHits = [],
+  sideHits = [],
+  viewerIsGM = false,
+  distanceFeet = undefined,
+  damageConversion = undefined,
+  damageType = undefined,
+  noQuarterDice = undefined,
+  vitalsConfirmed = undefined,
+  braced = undefined,
+  sideStanceDie = false,
+  trickSneak = null
+} = {}) {
+  const system = attacker?.system ?? {};
+  const weaponSystem = weapon?.system ?? weapon ?? {};
+  if (!hasSneakAttackSource(system, weaponSystem) && !sideStanceDie && !trickSneak) {
+    return {
+      include: false,
+      openDialog: false,
+      reason: loc`no earned sneak attack dice`,
+      cardLabel: ""
+    };
+  }
+  const ctx = sourceCheck?.attackContext ?? {};
+  const resolution = sourceCheck?.attackResolution ?? null;
+  if (resolution?.hit !== true || sourceCheck?.successConfirmed !== true) {
+    const reason = loc`requires a successful Standard Attack`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  const fireAction = ctx.fireAction?.action ?? "";
+  if (fireAction && !["burst", "twoShotBurst"].includes(fireAction)) {
+    const reason = loc`${fireAction === "autofire" ? "Autofire" : fireAction} cannot include sneak attack`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  if (!target || !["agent", "npc"].includes(target.type)) {
+    const reason = loc`target is not a character`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  if ((Number(resolution.hits) || 1) > 1 || attackBonusHits.length > 1 || sideHits.length > 1) {
+    return {
+      include: false,
+      openDialog: true,
+      focusField: "attackDamageSourceUuid",
+      reason: loc`Multiple qualifying hits — confirm sneak attack in the damage dialog.`,
+      cardLabel: ""
+    };
+  }
+  const targetFlanked = ctx.targetFlanked === true && !ctx.flanking?.removed && !ctx.flanking?.blocked;
+  const targetHelpless = ctx.targetHelpless === true || ctx.targetDefense?.helpless === true;
+  const targetVulnerable = ctx.targetVulnerable === true || ctx.targetDefense?.vulnerable === true;
+  if (!targetFlanked && !targetHelpless && !targetVulnerable) {
+    const reason = loc`target was not flanked, helpless, or vulnerable at declaration`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  const immunity = knownSneakAttackImmunity(target.system ?? {});
+  if (immunity.immune) {
+    const canReadTarget =
+      viewerIsGM === true ||
+      target.isOwner === true ||
+      target.testUserPermission?.(globalThis.game?.user, "OBSERVER") === true;
+    if (!canReadTarget) {
+      return {
+        include: false,
+        openDialog: false,
+        gcReview: true,
+        hiddenImmunity: true,
+        reason: loc`GC review`,
+        cardLabel: loc`Sneak attack: GC review`,
+        privateReason: loc`Target is immune to sneak attack (${immunity.sources.join(", ")}).`
+      };
+    }
+    const reason = loc`target is immune to sneak attack`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  const isUnarmed = weaponSystem.proficiency === "unarmed" || /\bNKL\b/.test(weaponSystem.qualities ?? "");
+  const isMelee =
+    isUnarmed || ["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(weaponSystem.proficiency);
+  let dist = null;
+  if (!isMelee) {
+    const rawDist = distanceFeet ?? ctx.distanceFeet ?? ctx.geometry?.distanceFeet;
+    if (rawDist === null || rawDist === undefined || rawDist === "" || !Number.isFinite(Number(rawDist))) {
+      return {
+        include: false,
+        openDialog: true,
+        focusField: "distanceFeet",
+        reason: loc`Enter the target distance to check sneak attack range.`,
+        cardLabel: ""
+      };
+    }
+    dist = Number(rawDist);
+    if (dist < 0) {
+      return {
+        include: false,
+        openDialog: true,
+        focusField: "distanceFeet",
+        reason: loc`Enter a nonnegative target distance.`,
+        cardLabel: ""
+      };
+    }
+    const cqbRange = system.cqbRange ?? 30;
+    // Sniper (p.80) extends ranged Sneak Attack ONLY for helpless/vulnerable targets — NEVER for flanking (p.341).
+    if (targetFlanked && !targetHelpless && !targetVulnerable && dist > cqbRange) {
+      const reason = loc`ranged flanking requires CQB Range (Sniper does not extend flanking, p.341)`;
+      return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+    }
+    const sniper = classFeatureLevels(system)?.sniper ?? 0;
+    const increment = Number(weaponSystem.range);
+    const limit =
+      sniper >= 4 &&
+      sniperWeapon(weaponSystem) &&
+      Number.isFinite(increment) &&
+      increment > 0 &&
+      (targetHelpless || targetVulnerable)
+        ? Math.max(cqbRange, sniper * increment)
+        : cqbRange;
+    if (dist > limit) {
+      const reason = loc`target beyond sneak attack range`;
+      return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+    }
+  }
+  const vitals = vitalsConfirmed ?? ctx.targetVitalsConfirmed;
+  if (vitals !== true) {
+    return {
+      include: false,
+      openDialog: true,
+      focusField: "targetVitalsConfirmed",
+      reason: loc`Confirm the target has reachable vitals before adding sneak attack.`,
+      cardLabel: ""
+    };
+  }
+  const rawConv = damageConversion ?? ctx.damageConversion ?? "none";
+  const conv =
+    rawConv === "subdual" ? "lethalToSubdual" : rawConv === "lethal" ? "subdualToLethal" : String(rawConv || "none");
+  const baseProfile = damageProfile(weaponSystem.damage ?? "", weaponSystem.qualities ?? "");
+  const dType =
+    damageType ?? (conv === "lethalToSubdual" ? "subdual" : conv === "subdualToLethal" ? "lethal" : baseProfile.kind);
+  if (!["lethal", "subdual"].includes(dType)) {
+    const reason = loc`damage type is not eligible for sneak attack`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  const hasBludgeon = (system.activeFeatNames ?? []).some(n => n.toLowerCase().replace(/\s+/g, "") === "bludgeon");
+  if (conv !== "none" && !(conv === "lethalToSubdual" && hasBludgeon && dType === "subdual")) {
+    const reason = loc`converted damage cannot include sneak attack without Bludgeon`;
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+  const nq = Number.isSafeInteger(noQuarterDice)
+    ? noQuarterDice
+    : Number.isSafeInteger(ctx.noQuarterDice)
+      ? ctx.noQuarterDice
+      : 0;
+  try {
+    const plan = sneakAttackDamagePlan(system, weaponSystem, {
+      includeSneakAttack: true,
+      successfulStandardAttack: true,
+      targetCharacter: true,
+      targetFlanked,
+      targetHelpless,
+      targetVulnerable,
+      targetVitalsConfirmed: true,
+      damageConversion: conv,
+      damageType: dType,
+      distanceFeet: isMelee ? null : dist,
+      braced: braced ?? ctx.braced === true,
+      targetSystem: target.system ?? null,
+      targetSneakAttackImmune: false,
+      sideStanceDie,
+      trickSneak,
+      noQuarterDice: nq
+    });
+    if (!plan.active || !plan.dice) {
+      const reason = nq > 0 ? loc`all sneak attack dice given up to No Quarter` : loc`no earned sneak attack dice`;
+      return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+    }
+    return {
+      include: true,
+      openDialog: false,
+      plan,
+      dice: plan.dice,
+      stress: plan.stress ?? 1,
+      damageConversion: conv,
+      damageType: dType,
+      targetFlanked,
+      targetHelpless,
+      targetVulnerable,
+      targetVitalsConfirmed: true,
+      distanceFeet: isMelee ? null : dist,
+      noQuarterDice: nq,
+      cardLabel: loc`Sneak +${plan.dice}d6 included`
+    };
+  } catch (error) {
+    const reason = String(error?.message ?? error);
+    return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
+  }
+}
+
 /** ": hit" or ": miss" for an attack card's total against a Defense, or "" when it cannot be told yet. */
 export function standingAgainst(check, defense, attacker, uncovered = null) {
   try {
@@ -1639,10 +2091,32 @@ rollPipeline.register({
       } else if (known) {
         // The press counts the cover the map shows between the two tokens, so the label must count it too.
         let grade;
+        let coverUnknown = false;
+        const regionCover = Number.isSafeInteger(check.attackContext?.environment?.regionCover)
+          ? check.attackContext.environment.regionCover
+          : 0;
         try {
-          grade = Math.max(0, coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0);
+          const checked = coverCheck(actor, known.actor, {
+            tokenId: message.speaker?.token,
+            attackerTokenUuid: check.attackContext?.attacker?.tokenUuid ?? "",
+            targetTokenUuid: check.attackContext?.target?.tokenUuid ?? ""
+          });
+          if (checked.status === "known") {
+            grade = Math.max(0, checked.grade, regionCover);
+          } else if (checked.reason === "map-unavailable") {
+            grade = Math.max(
+              0,
+              coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0,
+              regionCover
+            );
+            coverUnknown = check.attackContext?.geometry?.cover?.status === "unknown" && grade < 4;
+          } else {
+            grade = Math.max(0, regionCover);
+            coverUnknown = grade < 4;
+          }
         } catch {
-          grade = 0;
+          grade = Math.max(0, regionCover);
+          coverUnknown = grade < 4;
         }
         // An agent whose player is here answers with their own Defense check first: the GC's key waits for it.
         const players = typeof game.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
@@ -1652,8 +2126,9 @@ rollPipeline.register({
           players.some(user => user.active && !user.isGM && known.actor.testUserPermission?.(user, "OWNER"));
         const bonus = grade > 0 ? (coverOnResolution(grade)?.bonus ?? 0) : 0,
           against = known.defense + bonus,
-          label =
-            grade >= 4
+          label = coverUnknown
+            ? loc`Resolve vs Defense ${known.defense} (cover unmeasured)`
+            : grade >= 4
               ? loc`Resolve vs Defense ${known.defense} + total cover`
               : bonus
                 ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
@@ -1663,15 +2138,20 @@ rollPipeline.register({
           label,
           ...(check.defenseResponsePending?.state === "waiting"
             ? { disabled: loc`The target's player must send this attack's checked Defense first.` }
-            : {}),
-          hint:
-            grade >= 4
+            : coverUnknown
+              ? {
+                  disabled: loc`Cover could not be measured from the map. Use Cover, other target or Defense… to confirm.`
+                }
+              : {}),
+          hint: coverUnknown
+            ? loc`Map cover is unknown; confirm cover in the dialog before resolving against ${tokenName(known.actor)}`
+            : grade >= 4
               ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
               : bonus
                 ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
                 : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
-          emphasis: "primary",
+          ...(coverUnknown ? {} : { emphasis: "primary" }),
           ...(playerFirst ? { playerFirst: true } : {}),
           playerFirstActor: known.actor.type === "agent" ? known.actor.uuid : null,
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
@@ -1770,9 +2250,10 @@ rollPipeline.register({
         placement: "card",
         key: "rollDamage",
         ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
-        run: async () => {
+        run: async event => {
           if (threatOpen && !(await confirmGiveUpThreat())) return null;
-          return actor.rollDamage(weapon, {
+          const quick = event ? skipDialog(event) : false;
+          const baseOptions = {
             // Vehicles are not character targets of a damage roll; they are picked again when the damage is applied.
             ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
             sourceAttack: {
@@ -1780,6 +2261,52 @@ rollPipeline.register({
               targetUuid: resolution.targetUuid,
               ranged: check.attackContext?.ranged === true
             }
+          };
+          if (!quick) return actor.rollDamage(weapon, baseOptions);
+          const evalSneak = evaluateQuickSneakAttack({
+            attacker: actor,
+            weapon,
+            target,
+            sourceCheck: check,
+            viewerIsGM: user?.isGM === true
+          });
+          if (evalSneak.openDialog) {
+            return actor.rollDamage(weapon, {
+              ...baseOptions,
+              quick: false,
+              focusField: evalSneak.focusField
+            });
+          }
+          if (evalSneak.hiddenImmunity && user?.isGM) {
+            try {
+              await sealGCAdjudicationSecret(
+                check.attackContext?.operationId || message.uuid || message.id,
+                { kind: "sneak-attack-immunity", targetUuid: target?.uuid ?? "", reason: evalSneak.privateReason },
+                { revision: check.attackContext?.revision ?? 1 }
+              );
+            } catch {
+              /* client secret storage is best-effort when headless */
+            }
+          }
+          return actor.rollDamage(weapon, {
+            ...baseOptions,
+            quick: true,
+            includeSneakAttack: evalSneak.include,
+            ...(evalSneak.cardLabel ? { sneakAttackSummary: evalSneak.cardLabel } : {}),
+            ...(evalSneak.include
+              ? {
+                  successfulStandardAttack: true,
+                  targetCharacter: true,
+                  targetFlanked: evalSneak.targetFlanked,
+                  targetHelpless: evalSneak.targetHelpless,
+                  targetVulnerable: evalSneak.targetVulnerable,
+                  targetVitalsConfirmed: true,
+                  damageConversion: evalSneak.damageConversion,
+                  damageType: evalSneak.damageType,
+                  ...(evalSneak.distanceFeet !== null ? { distanceFeet: evalSneak.distanceFeet } : {}),
+                  ...(evalSneak.noQuarterDice ? { noQuarterDice: evalSneak.noQuarterDice } : {})
+                }
+              : {})
           });
         }
       });

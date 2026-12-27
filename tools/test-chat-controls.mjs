@@ -182,7 +182,7 @@ test("startup next-step discovery finds a player's incoming Defense without owne
     { checkKind: "attack", effectiveTotal: 18, attackContext: { targetActorUuid: target.uuid } },
     { isAuthor: false }
   );
-  assert.match(primaryCardStep(attack, game.user), /Check Defense for Defender/);
+  assert.match(primaryCardStep(attack, game.user), /(?:Send Defense|Adjust Defense for Defender)/);
   attack.flags.spycraft2.incomingDefense = { targetUuid: target.uuid, total: 20 };
   assert.equal(primaryCardStep(attack, game.user), null, "a Defense already sent does not wait on its player");
   delete attack.flags.spycraft2.incomingDefense;
