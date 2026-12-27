@@ -56,6 +56,7 @@ export function installStrategyChoice(root, choices) {
     put("requirement", choice?.confirm ? loc`Confirm the requirement or consequence: ${choice.confirm}` : "");
     const button = root.querySelector('button[data-action="ok"]');
     if (!button) return;
+    button.textContent = choice?.available ? loc`Lock in ${choice.name}` : loc`Lock in this Strategy`;
     const reason = validateStrategyChoice(choices, { strategy: select.value, confirmOther: confirm.checked });
     button.disabled = !!reason;
     if (reason) {
@@ -75,6 +76,18 @@ export function installStrategyChoice(root, choices) {
 export const STRATEGY_QUERY = "spycraft2.conflictStrategy";
 /** How long the GC waits for the player's choice before choosing on the GC's own screen. */
 export const STRATEGY_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Client-local memory of this player's own submitted Strategy name so the Play strip shows their own choice
+ * without ever persisting or replicating it to other players. */
+const ownSubmittedStrategies = new Map();
+const ownStrategyKey = (id, side, round) => `${id ?? ""}:${side ?? ""}:${round ?? ""}`;
+export const ownSubmittedStrategy = (id, side, round) =>
+  ownSubmittedStrategies.get(ownStrategyKey(id, side, round)) ?? "";
+export function recordOwnSubmittedStrategy(id, side, round, strategyName) {
+  if (!id || !side || !strategyName) return;
+  ownSubmittedStrategies.set(ownStrategyKey(id, side, round), String(strategyName));
+  promptChanged();
+}
 
 /** Strategy prompts open on this client, so the Play strip says so and does not ask for another. */
 const promptsOpen = new Map();
@@ -101,17 +114,19 @@ async function sendLateStrategy(choice) {
     globalThis.ui?.notifications?.warn?.(
       loc`Your Strategy was not locked in: no GC is connected. Ask for the prompt again from the Play tab when a GC is here.`
     );
-    return;
+    return false;
   }
   try {
     await lateSender(choice);
     globalThis.ui?.notifications?.info?.(
       loc`The GC who asked is no longer waiting, so your Strategy went to the GC who leads now. It is locked in.`
     );
+    return true;
   } catch (error) {
     globalThis.ui?.notifications?.warn?.(
       loc`Your Strategy was not locked in: ${error?.message ?? String(error)} Ask for the prompt again from the Play tab.`
     );
+    return false;
   }
 }
 
@@ -138,14 +153,17 @@ export async function answerStrategyQuery(
     });
   try {
     const answer = await strategyPrompt(title, choices);
+    const picked = answer ? choices.find(row => row.id === answer.strategy) : null;
     // The GC's wait began before this prompt opened, so a choice made in its last seconds counts as late too: an
-    // answer to a GC who has just stopped waiting would be dropped without a word. The asking GC, if still waiting,
-    // gets no answer here and finds the choice saved (askPlayerForStrategy in gc/conflicts.mjs).
+    // answer to a GC who has just stopped waiting would be dropped without a word. Only record the local self-receipt
+    // once the answer is actually accepted (either timely or confirmed by sendLateStrategy).
     const wait = (Number(waitMs) || STRATEGY_TIMEOUT_MS) - LATE_MARGIN_MS;
     if (answer && (askerLeft || Date.now() - asked > wait)) {
-      await sendLateStrategy({ id: conflictId, side, round, ...answer });
+      const accepted = await sendLateStrategy({ id: conflictId, side, round, ...answer });
+      if (accepted && picked?.name) recordOwnSubmittedStrategy(conflictId, side, round, picked.name);
       return null;
     }
+    if (answer && picked?.name) recordOwnSubmittedStrategy(conflictId, side, round, picked.name);
     return answer;
   } finally {
     if (listener !== undefined) hooks?.off?.("userConnected", listener);
@@ -157,9 +175,10 @@ export async function answerStrategyQuery(
 }
 
 async function strategyPrompt(title, choices) {
+  const initial = firstChoice(choices);
   const input = await formDialog({
     title,
-    ok: loc`Lock in this Strategy`,
+    ok: initial ? loc`Lock in ${initial.name}` : loc`Lock in this Strategy`,
     fields: [
       raw(
         `<p>${loc`Only you and the GC see this choice. It cannot be changed once locked in.`}</p>${strategyChoiceContent(choices)}`

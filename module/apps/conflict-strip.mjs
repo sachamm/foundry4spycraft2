@@ -5,7 +5,7 @@
 import { loc } from "../i18n.mjs";
 import { askGC, registerRelay } from "./gc-relay.mjs";
 import { publicConflicts } from "./gc/state.mjs";
-import { setLateStrategySender, strategyPromptOpen } from "./conflict-choice.mjs";
+import { ownSubmittedStrategy, setLateStrategySender, strategyPromptOpen } from "./conflict-choice.mjs";
 
 /** The game's name for each kind of conflict. */
 const typeName = type =>
@@ -46,6 +46,7 @@ export function conflictStrips(
     const role = side === "predator" ? loc`Predator` : loc`Prey`,
       choosing = conflict.step === "strategies",
       sent = conflict[`${side}StrategySubmitted`] === true,
+      ownChoice = sent ? ownSubmittedStrategy(id, side, conflict.round) : "",
       // Only this conflict's own prompt counts: another conflict's open prompt leaves this one its way back.
       open =
         choosing && !sent && !user?.isGM && !!(typeof promptOpen === "function" ? promptOpen(id, side) : promptOpen);
@@ -56,7 +57,9 @@ export function conflictStrips(
       status: !choosing
         ? loc`Strategies revealed: the GC resolves this round.`
         : sent
-          ? loc`✓ Strategy sent`
+          ? ownChoice
+            ? loc`✓ Strategy sent: ${ownChoice}`
+            : loc`✓ Strategy sent`
           : open
             ? loc`Your Strategy prompt is open.`
             : loc`Pending: choose your Strategy.`,
