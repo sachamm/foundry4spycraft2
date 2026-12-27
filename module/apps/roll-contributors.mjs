@@ -20,6 +20,7 @@ import "../rolls/limited-uses.mjs";
 import "../rules/npc-skill-checks.mjs";
 import "../rules/npc-weapons.mjs";
 import "./detection-observer.mjs";
+import "./opposed-picker.mjs";
 import "./diversion.mjs";
 import "./driving-stance.mjs";
 import "./dueling-basics.mjs";

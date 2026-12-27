@@ -12,6 +12,7 @@ import { addQuickRollCue, rememberedChoices, restoreChoices } from "../remembere
 import { buildDialogPills } from "../modifier-pills.mjs";
 import { mountDialogModifierPills } from "./pill-strip-bridge.mjs";
 import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
+import { wireOpposedPickers } from "../opposed-picker.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
 import { skillGearDefault } from "../../rules/skill-gear.mjs";
 
@@ -52,8 +53,8 @@ registerActorPrompts({
           buildPills: () => buildDialogPills({ kind: "skill", actor })
         });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
+        const root = dialog?.element ?? event?.target;
         if (options.draft) {
-          const root = dialog?.element ?? event?.target;
           restoreDraft(root, options.draft);
           // Still unanswered, the gear question is what the refusal was about: it takes the keyboard (XP9-04).
           if (focusGearQuestion(root))
@@ -62,6 +63,7 @@ registerActorPrompts({
               if (gear && root.ownerDocument?.activeElement !== gear) focusGearQuestion(root);
             });
         }
+        wireOpposedPickers(root, { actor, dialog, preserveRestored: Boolean(options.draft) });
       },
       content: rollPipeline.dialog({
         dialog: "skill",

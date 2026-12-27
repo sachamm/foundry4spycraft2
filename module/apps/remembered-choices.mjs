@@ -260,10 +260,13 @@ export function quickAttackOptions(actor, item) {
   const entered = { attackAction: "standard", ...remembered };
   if (verifyVehicleMounted(actor, item).verified) entered.vehicleMounted = true;
   const targeted = [...(game.user?.targets ?? [])];
-  // A character is never its own target: a token targeted by mistake under an open sheet is ignored.
-  if (quickAttackHasTarget(actor, targeted)) entered.targetActorUuid = targeted[0].actor.uuid;
+  const hasTarget = quickAttackHasTarget(actor, targeted);
+  // Shift-click executes ONLY against an intentionally targeted, still-visible token: never silently substitute a
+  // remembered target or soleOpponent() when the map target is missing or has left sight (W2.3a).
+  if (hasTarget) entered.targetActorUuid = targeted[0].actor.uuid;
+  else delete entered.targetActorUuid;
   let blockedByUnknown = false;
-  if (mapAvailable())
+  if (mapAvailable() && hasTarget)
     try {
       // A melee weapon flanks only from within its Reach (p.341).
       const melee = item?.system && !cqbRangedWeapon(item.system);
@@ -291,11 +294,11 @@ export function quickAttackOptions(actor, item) {
     } catch {
       /* the map could not be read: the roll goes ahead without it */
     }
-  // An unknown cover measurement blocks one-click quick rolls and opens the dialog for confirmation (W2.2(b)).
-  // The attack reads quickEntered as if it had been entered in its dialog.
+  // Without an eligible visible map target (W2.3a) or with an unknown cover measurement (W2.2(b)), open the dialog.
   return {
-    ...(blockedByUnknown ? { askContext: true, quickBlockedByUnknown: true } : {}),
     quickEntered: entered,
-    quickReused: Object.keys(remembered).length
+    quickReused: Object.keys(remembered).length,
+    ...(!hasTarget || blockedByUnknown ? { askContext: true } : {}),
+    ...(blockedByUnknown ? { quickBlockedByUnknown: true } : {})
   };
 }
