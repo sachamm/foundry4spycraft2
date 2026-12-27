@@ -911,8 +911,11 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
           ...(effectiveCoverInput === undefined ? { measured: true } : {})
         }
       : null;
-  // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
-  if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
+  // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack);
+  // never clamp down a higher cover grade introduced by a Region.
+  if (cover && Number.isSafeInteger(input.coverBonus) && (!reportedDef || cover.grade <= (reportedDef.cover ?? 0))) {
+    cover.bonus = Math.min(cover.bonus, input.coverBonus);
+  }
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   // Seal hidden attacker-side cover reductions privately on the GC client (§1.3).
   if (
@@ -1308,6 +1311,7 @@ export async function settleAttackResolution(
     const journal = getOperationJournal();
     const baseOpId = `${check.attackContext?.operationId || journalMessageKey(message)}:resolve`;
     const reopenCount = Array.isArray(check.npcDefenseReopenHistory) ? check.npcDefenseReopenHistory.length : 0;
+    const priorOperationRevision = check?.operationRevision;
     const nextOperationRevision = (Number(check?.operationRevision) || Number(check?.attackContext?.revision) || 1) + 1;
     const evtId = `${baseOpId}:rev${nextOperationRevision}:${reopenCount}:${resolution.total}:${resolution.targetUuid ?? ""}:${resolution.defense}:${resolution.cover?.grade ?? 0}:${resolution.coverStopped === true ? "stopped" : "open"}:${coverReviewId || npcDefenseReviewId || ""}`;
     const finalizedSnapshot =
@@ -1341,6 +1345,9 @@ export async function settleAttackResolution(
           ...(before
             ? { "flags.spycraft2.attackResolution": before }
             : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
+          ...(priorOperationRevision !== undefined
+            ? { "flags.spycraft2.operationRevision": priorOperationRevision }
+            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.operationRevision")]) }),
           ...(npcDefenseReviewId
             ? beforeBoost
               ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
@@ -1728,7 +1735,22 @@ export function evaluateQuickSneakAttack({
 } = {}) {
   const system = attacker?.system ?? {};
   const weaponSystem = weapon?.system ?? weapon ?? {};
-  if (!hasSneakAttackSource(system, weaponSystem) && !sideStanceDie && !trickSneak) {
+  const ctx = sourceCheck?.attackContext ?? {};
+  const resolution = sourceCheck?.attackResolution ?? null;
+  if (attackBonusHits.length > 1 || sideHits.length > 1) {
+    return {
+      include: false,
+      openDialog: true,
+      focusField: "attackDamageSourceUuid",
+      reason: loc`Multiple qualifying hits — confirm sneak attack in the damage dialog.`,
+      cardLabel: ""
+    };
+  }
+  const effectiveSideStanceDie = Boolean(sideStanceDie || sideHits.length === 1);
+  const singleTrickHit = attackBonusHits.length === 1 ? attackBonusHits[0] : null;
+  const effectiveTrickSneak =
+    trickSneak ?? (singleTrickHit && Number(singleTrickHit.sneakDice) > 0 ? singleTrickHit : null);
+  if (!hasSneakAttackSource(system, weaponSystem) && !effectiveSideStanceDie && !effectiveTrickSneak) {
     return {
       include: false,
       openDialog: false,
@@ -1736,8 +1758,6 @@ export function evaluateQuickSneakAttack({
       cardLabel: ""
     };
   }
-  const ctx = sourceCheck?.attackContext ?? {};
-  const resolution = sourceCheck?.attackResolution ?? null;
   if (resolution?.hit !== true || sourceCheck?.successConfirmed !== true) {
     const reason = loc`requires a successful Standard Attack`;
     return { include: false, openDialog: false, reason, cardLabel: loc`Sneak not included: ${reason}` };
@@ -1807,7 +1827,8 @@ export function evaluateQuickSneakAttack({
   }
   const isUnarmed = weaponSystem.proficiency === "unarmed" || /\bNKL\b/.test(weaponSystem.qualities ?? "");
   const isMelee =
-    isUnarmed || ["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(weaponSystem.proficiency);
+    ctx.ranged !== true &&
+    (isUnarmed || ["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(weaponSystem.proficiency));
   let dist = null;
   if (!isMelee) {
     const rawDist = distanceFeet ?? ctx.distanceFeet ?? ctx.geometry?.distanceFeet;
@@ -1896,8 +1917,8 @@ export function evaluateQuickSneakAttack({
       braced: braced ?? ctx.braced === true,
       targetSystem: canReadTarget ? (target.system ?? null) : null,
       targetSneakAttackImmune: false,
-      sideStanceDie,
-      trickSneak,
+      sideStanceDie: effectiveSideStanceDie,
+      trickSneak: effectiveTrickSneak,
       noQuarterDice: nq
     });
     if (!plan.active || !plan.dice) {

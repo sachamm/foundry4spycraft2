@@ -357,7 +357,7 @@ function invokeGuardedCardButton(button, event) {
       user: globalThis.game?.user,
       expectedRevision: Number.isSafeInteger(expectedRevision) ? expectedRevision : undefined
     });
-    if (step?.permission === "waiting-on-owner") {
+    if (step?.permission === "waiting-owner") {
       ui.notifications.info(step.reason);
       return true;
     }

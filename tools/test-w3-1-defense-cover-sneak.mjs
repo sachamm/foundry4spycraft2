@@ -724,9 +724,24 @@ test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corre
   globalThis.ui = { notifications: { info() {}, warn() {} } };
   try {
     const target = makeAgent({ uuid: "Actor.def-seq" });
-    await reportIncomingDefense(message, target, { total: 15, cover: { grade: 0, defenseBonus: 0 } }, "e1");
-    await reportIncomingDefense(message, target, { total: 17, cover: { grade: 0, defenseBonus: 0 } }, "e2");
-    await reportIncomingDefense(message, target, { total: 15, cover: { grade: 0, defenseBonus: 0 } }, "e3");
+    await reportIncomingDefense(
+      message,
+      target,
+      { total: 15, cover: { grade: 0, defenseBonus: 0 } },
+      { evidence: "e1" }
+    );
+    await reportIncomingDefense(
+      message,
+      target,
+      { total: 17, cover: { grade: 0, defenseBonus: 0 } },
+      { evidence: "e2" }
+    );
+    await reportIncomingDefense(
+      message,
+      target,
+      { total: 15, cover: { grade: 0, defenseBonus: 0 } },
+      { evidence: "e3" }
+    );
     assert.deepEqual(
       marks.map(m => [m.submissionSeq, m.total]),
       [

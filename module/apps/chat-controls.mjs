@@ -788,7 +788,7 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
       if (control.id === "boostDefense") {
         const timing = validateBoostDefenseTiming({
           combat: globalThis.game?.combat,
-          phase: control.boostDefensePhase ?? "round-start"
+          phase: control.boostDefensePhase ?? ""
         });
         if (!timing.allowed) return refuse(timing.reason);
       }
@@ -1023,14 +1023,14 @@ function classifyControlStage(control, check = {}) {
   if (id === "targetTakeDamage" || id === "applyDamageControl" || id === "applyDamage") {
     return { operation: "apply", stage: "apply" };
   }
-  if (id === "pendingSaveControl" || id === "ouchInjury" || check?.damageSave || check?.pendingSave) {
-    return { operation: "required-saves", stage: "required-saves" };
-  }
   if (id === "finishControl") {
     return { operation: "finish", stage: "finish" };
   }
   if (id === "undoActionDie" || id === "undoSpend" || id === "voidSpend" || id === "reopenControl") {
     return { operation: "undo", stage: "undo" };
+  }
+  if (id === "pendingSaveControl" || id === "ouchInjury" || check?.damageSave || check?.pendingSave) {
+    return { operation: "required-saves", stage: "required-saves" };
   }
   return { operation: id || "step", stage: check?.resolved ? "undo" : "resolve" };
 }

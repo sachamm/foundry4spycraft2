@@ -305,20 +305,21 @@ export function targetResponseControls({ message, check, user }) {
         : null;
     // Build fresh known facts for this attack, including tri-state map cover when a map is available.
     const measureDefenseKnown = () => {
-      const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
+      const liveCheck = message.flags?.spycraft2 ?? check;
+      const attacker = liveCheck.actorUuid ? fromUuidSync(liveCheck.actorUuid) : null;
       const attackerName =
         attacker?.visible || attacker?.isOwner ? tokenName(attacker) : message.speaker?.alias || loc`Unknown attacker`;
       let sceneryCover,
         coverStatus,
         adjacent = null;
-      const regionCover = Number.isSafeInteger(check.attackContext?.environment?.regionCover)
-        ? Math.max(0, Math.min(4, check.attackContext.environment.regionCover))
+      const regionCover = Number.isSafeInteger(liveCheck.attackContext?.environment?.regionCover)
+        ? Math.max(0, Math.min(4, liveCheck.attackContext.environment.regionCover))
         : 0;
       try {
         const measuredCover = coverCheck(attacker, target, {
           tokenId: message.speaker?.token,
-          attackerTokenUuid: check.attackContext?.attacker?.tokenUuid ?? "",
-          targetTokenUuid: check.attackContext?.target?.tokenUuid ?? ""
+          attackerTokenUuid: liveCheck.attackContext?.attacker?.tokenUuid ?? "",
+          targetTokenUuid: liveCheck.attackContext?.target?.tokenUuid ?? ""
         });
         if (measuredCover.status === "known") {
           sceneryCover = Math.max(measuredCover.grade, regionCover);
@@ -328,7 +329,7 @@ export function targetResponseControls({ message, check, user }) {
           const fallback = coverBetween(attacker, target, { tokenId: message.speaker?.token });
           sceneryCover = Math.max(Number.isSafeInteger(fallback) ? fallback : 0, regionCover);
           coverStatus =
-            check.attackContext?.geometry?.cover?.status === "unknown" && sceneryCover < 4 ? "unknown" : "known";
+            liveCheck.attackContext?.geometry?.cover?.status === "unknown" && sceneryCover < 4 ? "unknown" : "known";
         } else {
           sceneryCover = regionCover >= 4 ? 4 : null;
           coverStatus = regionCover >= 4 ? "known" : "unknown";
@@ -338,18 +339,18 @@ export function targetResponseControls({ message, check, user }) {
         sceneryCover = regionCover >= 4 ? 4 : null;
         coverStatus = regionCover >= 4 ? "known" : "unknown";
       }
-      if (check.attackContext?.geometry?.cover?.status === "unknown" && regionCover < 4) {
+      if (liveCheck.attackContext?.geometry?.cover?.status === "unknown" && regionCover < 4) {
         sceneryCover = null;
         coverStatus = "unknown";
       }
       return {
-        ...incomingFacts(check),
+        ...incomingFacts(liveCheck),
         ...(typeof adjacent === "boolean" ? { adjacent } : {}),
-        attackerUuid: check.actorUuid,
+        attackerUuid: liveCheck.actorUuid,
         attackerName,
         coverStatus,
         ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
-        ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
+        ...(Number.isFinite(liveCheck.effectiveTotal) ? { attackTotal: liveCheck.effectiveTotal } : {}),
         reportsToCard: true
       };
     };
