@@ -768,4 +768,94 @@ test("sloped sight lines clip to elevation bounds, holes and rotated barriers wo
   });
   assert.equal(resTwo.grade, 2, "distant second barrier still grants half cover");
   assert.equal(resTwo.ignoredBarriers.length, 1, "only the hugged first barrier is ignored");
+
+  // 7. Detached/cloned concealed cover, obscurant, and environment payloads strip all derived concealed values.
+  const concealedCoverRegion = makeRegion({
+    id: "hid-cover",
+    shapes: [{ type: "rectangle", x: 100, y: 0, width: 100, height: 100 }],
+    behaviors: [
+      {
+        cover: "total",
+        coverMode: "barrier",
+        obscurant: "smoke",
+        obscurantDensity: "dense",
+        concealed: true,
+        tags: ["hazard:pit"]
+      }
+    ]
+  });
+  const gmCover = evaluateRegionCover({
+    regions: [concealedCoverRegion],
+    attackerBox: boxAt(0, 0),
+    targetBox: boxAt(3, 0),
+    grid: GRID,
+    viewerIsGM: true
+  });
+  assert.equal(gmCover.grade, 4);
+  assert.equal(stripConcealedRegionData(gmCover).grade, 0);
+  assert.equal(stripConcealedRegionData(structuredClone(gmCover)).grade, 0);
+  assert.equal(stripConcealedRegionData(structuredClone(gmCover)).id, "none");
+
+  const gmObsc = evaluatePathObscurants({
+    regions: [concealedCoverRegion],
+    attackerPointPx: { x: 50, y: 50 },
+    targetPointPx: { x: 350, y: 50 },
+    viewerIsGM: true
+  });
+  assert.equal(gmObsc.obscurant, "smoke");
+  assert.equal(stripConcealedRegionData(structuredClone(gmObsc)).obscurant, "");
+  assert.equal(stripConcealedRegionData(structuredClone(gmObsc)).obscurantDensity, "");
+
+  const gmPointCloned = structuredClone(
+    evaluatePointEnvironment({ regions: [concealedCoverRegion], pointPx: { x: 150, y: 50 }, viewerIsGM: true })
+  );
+  const strippedCloned = stripConcealedRegionData(gmPointCloned);
+  assert.deepEqual(strippedCloned.tags, [], "cloned GM environment drops concealed-region tags");
+
+  // 8. Barriers on unrelated level L2 never grant cover when one endpoint is on L1 and the other has null level.
+  const level2Barrier = makeRegion({
+    id: "l2-wall",
+    levels: new Set(["L2"]),
+    shapes: [{ type: "rectangle", x: 100, y: 0, width: 100, height: 100 }],
+    behaviors: [{ cover: "half", coverMode: "barrier" }]
+  });
+  assert.equal(
+    evaluateRegionCover({
+      regions: [level2Barrier],
+      attackerBox: boxAt(0, 0),
+      targetBox: boxAt(3, 0),
+      grid: GRID,
+      attackerLevelId: "L1",
+      targetLevelId: null
+    }).grade,
+    0
+  );
+  assert.equal(
+    evaluateRegionCover({
+      regions: [level2Barrier],
+      attackerBox: boxAt(0, 0),
+      targetBox: boxAt(3, 0),
+      grid: GRID,
+      attackerLevelId: null,
+      targetLevelId: "L1"
+    }).grade,
+    0
+  );
+
+  // 9. Subpixel cache keys distinguish 49.9 vs 50.1 across a boundary at x = 50 in both lookup orders.
+  clearTacticalEnvironmentCache();
+  const subLeft = getCachedPointEnvironment({
+    scene: sceneSub,
+    pointPx: { x: 49.9, y: 50 },
+    gridSize: 100,
+    viewerIsGM: true
+  });
+  const subRight = getCachedPointEnvironment({
+    scene: sceneSub,
+    pointPx: { x: 50.1, y: 50 },
+    gridSize: 100,
+    viewerIsGM: true
+  });
+  assert.equal(subLeft.terrainMultiplier, 1);
+  assert.equal(subRight.terrainMultiplier, 2);
 });

@@ -989,25 +989,86 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     assert.equal(sparseCost, 25, "sparse drag charges 2x on intermediate mud squares and 1x on open destination");
     assert.equal(subdividedCost, sparseCost, "subdivided and sparse drags agree exactly");
 
-    // Discounted and zero-cost native movement are preserved when no tactical multiplier > 1 applies.
+    // Discounted, zero-cost, and absent native costs are handled accurately when no tactical multiplier > 1 applies.
     const discounted = waypointTerrainCost(
       token,
       { x: 400, y: 0, elevation: 0, distance: 10, cost: 5, action: "walk" },
       { fromPoint: { x: 300, y: 0, elevation: 0 } }
     );
     assert.equal(discounted, 5);
+    assert.equal(
+      waypointTerrainCost(
+        token,
+        { x: 400, y: 0, elevation: 0, distance: 5, cost: 0, action: "walk" },
+        { fromPoint: { x: 300, y: 0, elevation: 0 } }
+      ),
+      0
+    );
+    assert.equal(
+      waypointTerrainCost(
+        token,
+        { x: 400, y: 0, elevation: 0, distance: 5, action: "walk" },
+        { fromPoint: { x: 300, y: 0, elevation: 0 } }
+      ),
+      5,
+      "missing native cost falls back to physical distance"
+    );
+    assert.equal(
+      waypointTerrainCost(
+        token,
+        { x: 400, y: 0, elevation: 0, distance: 5, cost: null, action: "walk" },
+        { fromPoint: { x: 300, y: 0, elevation: 0 } }
+      ),
+      5,
+      "null native cost falls back to physical distance"
+    );
 
-    // Concealed terrain uses consistent public costing across player validation and GM recording (no action mismatch).
+    // Disjoint native 2x terrain (col 0..1 ordinary for tactical) + tactical 2x terrain (col 1..2):
+    // sparse drag (distance 10, native aggregate cost 15) and subdivided drag (10 + 10 = 20) agree at 20.
+    const disjointTactical = {
+      id: "disjoint-tact",
+      name: "Tactical Mud",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 100, height: 100 }],
+      behaviors: [{ id: "b-dt", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [disjointTactical];
+    const sparseDisjoint = waypointTerrainCost(
+      token,
+      { x: 200, y: 0, elevation: 0, distance: 10, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    assert.equal(sparseDisjoint, 20, "sparse drag preserves disjoint native terrain surcharge + tactical surcharge");
+
+    // Unsnapped horizontal movement from (0,60) to (200,60) travels along center y=110 and avoids a strip at y=140..160.
+    const lowStrip = {
+      id: "low-strip",
+      name: "Low Strip",
+      shapes: [{ type: "rectangle", x: 0, y: 140, width: 300, height: 20 }],
+      behaviors: [{ id: "b-ls", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [lowStrip];
+    const unsnappedCost = waypointTerrainCost(
+      token,
+      { x: 200, y: 60, elevation: 0, distance: 10, cost: 10, action: "walk" },
+      { fromPoint: { x: 0, y: 60, elevation: 0 } }
+    );
+    assert.equal(unsnappedCost, 10, "unsnapped interpolation stays on actual path y=110 instead of snapping to y=150");
+
+    // Concealed terrain uses consistent public costing across player validation and GM recording (non-stationary traversal).
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [concealedMud];
     own.flags.spycraft2 = {};
     const concealedDrag = {
       id: "concealed-drag",
       method: "dragging",
-      origin: { x: 300, y: 0, elevation: 0 },
+      origin: { x: 200, y: 0, elevation: 0 },
       passed: {
         cost: 5,
         distance: 5,
         waypoints: [
-          { x: 300, y: 0, cost: 0, distance: 0 },
+          { x: 200, y: 0, cost: 0, distance: 0 },
           { x: 300, y: 0, cost: 5, distance: 5, action: "walk", movementId: "concealed-drag" }
         ]
       }

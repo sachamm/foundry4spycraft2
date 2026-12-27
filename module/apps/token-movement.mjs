@@ -449,10 +449,11 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
   const hasNative = point.cost !== null && point.cost !== undefined && Number.isFinite(Number(point.cost));
   const nativeCost = hasNative ? Math.max(0, Number(point.cost)) : 0;
   const distance = Number.isFinite(Number(point.distance)) ? Math.max(0, Number(point.distance)) : nativeCost;
+  const baseCost = hasNative ? nativeCost : distance;
   const scene = globalThis.canvas?.scene;
   const regions = scene?.regions ? [...scene.regions] : [];
   if (!token || !regions.length || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-    return nativeCost;
+    return baseCost;
   }
   const gridSize = Number(grid?.size ?? globalThis.canvas?.grid?.size) || 100;
   const doc = token.document ?? token;
@@ -470,7 +471,12 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
       levelId,
       viewerIsGM: false
     });
-    return Math.max(1, Number(env.terrainMultiplier) || 1);
+    const mult = Math.max(1, Number(env.terrainMultiplier) || 1);
+    const hasNativeCostBehavior = (env.regions ?? []).some(entry => {
+      const reg = regions.find(r => r.id === entry.regionId);
+      return [...(reg?.behaviors ?? [])].some(b => !b?.disabled && b?.type === "modifyMovementCost");
+    });
+    return { mult, hasNativeCostBehavior };
   };
 
   const endEl = Number.isFinite(point.elevation) ? point.elevation : Number(doc.elevation) || 0;
@@ -482,22 +488,42 @@ export function waypointTerrainCost(token, point, { fromPoint = null, grid = nul
     const dy = point.y - startY;
     const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / gridSize));
     const stepDistance = distance / steps;
+    const stepNativeCosts = Array.isArray(point.stepCosts) && point.stepCosts.length === steps ? point.stepCosts : null;
     let regionCostTotal = 0;
+    let combinedStepTotal = 0;
+    let ordinaryStepsDistance = 0;
+    let tacticalHasNativeBehavior = false;
     let maxMult = 1;
     for (let step = 1; step <= steps; step++) {
       const ratio = step / steps;
-      const sx = step === steps ? point.x : Math.round((startX + dx * ratio) / gridSize) * gridSize;
-      const sy = step === steps ? point.y : Math.round((startY + dy * ratio) / gridSize) * gridSize;
+      // Preserve actual segment coordinates (including unsnapped offsets) instead of snapping to grid multiples.
+      const sx = startX + dx * ratio;
+      const sy = startY + dy * ratio;
       const sel = startEl + (endEl - startEl) * ratio;
-      const mult = sampleAt(sx, sy, sel);
+      const { mult, hasNativeCostBehavior } = sampleAt(sx, sy, sel);
       if (mult > maxMult) maxMult = mult;
+      if (mult <= 1 + EPSILON) ordinaryStepsDistance += stepDistance;
+      else if (hasNativeCostBehavior) tacticalHasNativeBehavior = true;
       regionCostTotal += stepDistance * mult;
+      if (stepNativeCosts) {
+        combinedStepTotal += effectiveTerrainStepCost({
+          distance: stepDistance,
+          nativeCost: stepNativeCosts[step - 1],
+          regionMultiplier: mult
+        });
+      }
     }
-    if (maxMult <= 1 + EPSILON) return nativeCost;
-    return Math.max(nativeCost, regionCostTotal);
+    if (stepNativeCosts) return combinedStepTotal;
+    if (maxMult <= 1 + EPSILON) return baseCost;
+    if (hasNative && nativeCost > distance + EPSILON && ordinaryStepsDistance > EPSILON && !tacticalHasNativeBehavior) {
+      // Disjoint native terrain (on ordinary steps) and tactical terrain (without native modifyMovementCost):
+      // add tactical surcharge onto native cost so sparse and subdivided routes agree.
+      return nativeCost + (regionCostTotal - distance);
+    }
+    return Math.max(baseCost, regionCostTotal);
   }
 
-  const mult = sampleAt(point.x, point.y, endEl);
+  const { mult } = sampleAt(point.x, point.y, endEl);
   return effectiveTerrainStepCost({
     distance,
     nativeCost: hasNative ? nativeCost : null,

@@ -452,14 +452,10 @@ export function buildAttackContext({
     };
   }
   let resolvedEnvironment = environment && Object.keys(environment).length ? stripConcealedRegionData(environment) : {};
-  if (
-    (!resolvedEnvironment || !Object.keys(resolvedEnvironment).length) &&
-    mapAvailable() &&
-    atk.status === "known" &&
-    tgt.status === "known" &&
-    atk.token !== tgt.token
-  ) {
-    // Shared attackContext snapshots always strip concealed/GM-hidden regions and tags (§1.3).
+  const canMeasurePublic =
+    mapAvailable() && atk.status === "known" && tgt.status === "known" && atk.token !== tgt.token;
+  if (canMeasurePublic && (!Object.keys(resolvedEnvironment).length || environment?.hasConcealedSources === true)) {
+    // Shared attackContext snapshots always recompute public environment when missing or supplied with concealed data (§1.3).
     resolvedEnvironment = measureTacticalEnvironment(atk.token, tgt.token, { viewerIsGM: false }) ?? {};
   }
   return {

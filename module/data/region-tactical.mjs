@@ -284,13 +284,27 @@ export function stripConcealedRegionData(payload) {
   if (publicSnapshots.has(payload)) {
     return structuredClone(publicSnapshots.get(payload));
   }
+  // Standalone obscurant payload without WeakMap snapshot (e.g. cloned/serialized).
+  if ("fogSmokes" in payload && "obscurant" in payload && !("lighting" in payload)) {
+    return sanitizeObscurantsObject(payload);
+  }
   const clone = structuredClone(payload);
   if (clone.lighting) clone.lighting = sanitizeLightingObject(payload.lighting);
   if (clone.obscurants) clone.obscurants = sanitizeObscurantsObject(payload.obscurants);
-  if (Array.isArray(clone.tags)) clone.tags = stripConcealedTags(clone.tags, { viewerIsGM: false });
   if (Array.isArray(clone.sources)) clone.sources = clone.sources.filter(src => !src?.concealed);
   if (Array.isArray(clone.regions)) clone.regions = clone.regions.filter(reg => !reg?.concealed);
   if (Array.isArray(clone.ignoredBarriers)) clone.ignoredBarriers = clone.ignoredBarriers.filter(b => !b?.concealed);
+  // Standalone cover payload without WeakMap snapshot: recompute grade/id from visible sources only.
+  if ("grade" in clone && "id" in clone && Array.isArray(clone.sources) && payload.hasConcealedSources) {
+    const visibleGrade = clone.sources.reduce((best, s) => Math.max(best, Number(s?.grade) || 0), 0);
+    clone.grade = visibleGrade;
+    clone.id = COVER_ID_BY_GRADE[visibleGrade] ?? "none";
+  }
+  if (Array.isArray(clone.tags)) {
+    // When a detached/cloned payload had concealed sources, tag provenance is unavailable: drop tags rather than
+    // leaking ordinary tags (e.g. "hazard:pit") originating from a concealed region.
+    clone.tags = payload.hasConcealedSources ? [] : stripConcealedTags(clone.tags, { viewerIsGM: false });
+  }
   if (payload.hasConcealedSources) {
     if (typeof clone.terrainMultiplier === "number") clone.terrainMultiplier = 1;
     else if (clone.terrainMultiplier && typeof clone.terrainMultiplier === "object") {
@@ -327,6 +341,15 @@ function regionHasLevel(region, levelId) {
   if (!levels) return true;
   if (levels instanceof Set) return levels.size === 0 || levels.has(levelId);
   if (Array.isArray(levels)) return levels.length === 0 || levels.includes(levelId);
+  return true;
+}
+
+function segmentMatchesLevels(region, fromLevelId, toLevelId) {
+  if (fromLevelId !== null && toLevelId !== null) {
+    return regionHasLevel(region, fromLevelId) || regionHasLevel(region, toLevelId);
+  }
+  if (fromLevelId !== null) return regionHasLevel(region, fromLevelId);
+  if (toLevelId !== null) return regionHasLevel(region, toLevelId);
   return true;
 }
 
@@ -675,16 +698,7 @@ export function segmentIntersectsRegion(
   } = {}
 ) {
   if (!region || !fromPx || !toPx) return false;
-  if (
-    fromLevelId !== null &&
-    toLevelId !== null &&
-    !regionHasLevel(region, fromLevelId) &&
-    !regionHasLevel(region, toLevelId)
-  ) {
-    return false;
-  }
-  if (fromLevelId !== null && toLevelId === null && !regionHasLevel(region, fromLevelId)) return false;
-  if (toLevelId !== null && fromLevelId === null && !regionHasLevel(region, toLevelId)) return false;
+  if (!segmentMatchesLevels(region, fromLevelId, toLevelId)) return false;
 
   const bounds = regionElevationBounds(region);
   const top = Math.min(bounds.top, Number.isFinite(maxElevation) ? maxElevation : Infinity);
@@ -875,11 +889,7 @@ export function evaluateRegionCover({
             }
           }
           if (activeSolids.length) {
-            const levelOk =
-              attackerLevelId === null ||
-              regionHasLevel(region, attackerLevelId) ||
-              targetLevelId === null ||
-              regionHasLevel(region, targetLevelId);
+            const levelOk = segmentMatchesLevels(region, attackerLevelId, targetLevelId);
             let blocked = 0;
             if (levelOk) {
               for (const pt of targetPointsPx) {
@@ -970,13 +980,31 @@ export function evaluateRegionCover({
     }
   }
 
-  return {
+  const result = {
     grade: bestGrade,
     id: COVER_ID_BY_GRADE[bestGrade],
     sources,
     ignoredBarriers,
     hasConcealedSources
   };
+  if (viewerIsGM && hasConcealedSources) {
+    attachPublicRegionSnapshot(
+      result,
+      evaluateRegionCover({
+        regions,
+        attackerBox,
+        targetBox,
+        grid,
+        attackerElevation,
+        targetElevation,
+        attackerLevelId,
+        targetLevelId,
+        viewerIsGM: false,
+        allowPartialBarrierHugging
+      })
+    );
+  }
+  return result;
 }
 
 /**
@@ -1571,7 +1599,7 @@ export function getCachedPointEnvironment({
   }
   const sceneId = String(scene?.id ?? "");
   const cellKey = tacticalCellKey(pointPx, gridSize);
-  const pxKey = `${Math.round(Number(pointPx?.x) || 0)},${Math.round(Number(pointPx?.y) || 0)}`;
+  const pxKey = `${Number(pointPx?.x) || 0},${Number(pointPx?.y) || 0}`;
   const elevKey = Math.round((Number(elevation) || 0) * 100) / 100;
   const levelKey = String(levelId ?? "");
   const envRevision = getTacticalEnvironmentRevision(sceneId);

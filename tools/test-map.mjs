@@ -816,6 +816,18 @@ test("coverCheckTokens, measureAttack and buildAttackContext integrate v14 tacti
     assert.equal(ctxExplicit.environment.hasConcealedSources, false);
     assert.equal(ctxExplicit.environment.lighting.status, "unknown");
     assert.deepEqual(ctxExplicit.environment.tags, []);
+
+    // Passing a cloned/serialized gmMeasure.environment still strips all concealed data (no WeakMap dependency).
+    const ctxCloned = buildAttackContext({
+      attackerActor: atkActor,
+      targetActor: tgtActor,
+      attackerToken: attacker,
+      targetToken: target,
+      environment: structuredClone(gmMeasure.environment)
+    });
+    assert.equal(ctxCloned.environment.hasConcealedSources, false);
+    assert.equal(ctxCloned.environment.lighting.status, "unknown");
+    assert.deepEqual(ctxCloned.environment.tags, []);
   } finally {
     clearTacticalEnvironmentCache();
     Object.assign(globalThis, before);
