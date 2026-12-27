@@ -99,12 +99,14 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     const detail = autoSpend.querySelector(".sc2-auto-spend-detail");
     const input = autoSpend.querySelector('[name="spendUpTo"]');
     const badge = autoSpend.querySelector(".sc2-auto-spend-carried");
+    const initialCarried = Math.max(0, Math.floor(Number(autoSpend.dataset.sc2Carried) || 0));
     const syncCarried = () => {
       if (!badge || !input) return;
       const n = Math.max(0, Math.floor(Number(input.value) || 0));
       const open = toggle?.getAttribute("aria-expanded") === "true";
-      badge.textContent = n > 0 ? loc`(${n} carried over)` : "";
-      badge.hidden = open || n <= 0;
+      const isCarried = initialCarried > 0 && n === initialCarried;
+      badge.textContent = isCarried ? loc`(${n} carried over)` : "";
+      badge.hidden = open || !isCarried;
     };
     toggle?.addEventListener("click", () => {
       const next = toggle.getAttribute("aria-expanded") !== "true";

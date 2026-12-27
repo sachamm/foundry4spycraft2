@@ -195,9 +195,10 @@ export function enhanceAttackDialog(_event, dialog) {
   }
   for (const group of keep) quick.append(group);
   if (unified) quick.append(unified.backing);
-  // The targeting tip stays beside the Target field it explains, not folded away with the options.
+  // Place the targeting tip after the Target+Range row so it never splits Target and Range onto different rows.
   const tip = root.querySelector("[data-sc2-target-tip]");
-  if (tip && targetGroup) targetGroup.after(tip);
+  const row1End = distanceGroup ?? targetGroup;
+  if (tip && row1End) row1End.after(tip);
   else if (tip) quick.append(tip);
   // Short captions retain the original guidance as a field description.
   for (const [name, caption] of [

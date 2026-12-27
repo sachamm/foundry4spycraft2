@@ -99,6 +99,25 @@ test("W2.4a: owned specialized sections render in DOM and GC gets Show all optio
     assert.ok(liveFieldCount(gcHtml) <= 25, "GC initial live DOM also stays <= 25 fields");
     assert.match(gcHtml, /data-sc2-show-all/, "GC sees Show all options toggle");
     assert.match(gcHtml, /<template data-sc2-gated-options>[\s\S]*name="weaponWork"[\s\S]*<\/template>/);
+    // Even when an agent has 4 action dice (so hailMaryUncap is owned), GC's gated template still includes
+    // unowned individual limited abilities like Cunning Plan and 10-Second Solution.
+    assert.match(gcHtml, /<template data-sc2-gated-options>[\s\S]*name="cunningPlan"[\s\S]*<\/template>/);
+    assert.match(gcHtml, /<template data-sc2-gated-options>[\s\S]*name="timingReduction"[\s\S]*<\/template>/);
+
+    // Search and Notice both retain the surprise declaration checkbox.
+    for (const surpriseSkill of ["search", "notice"]) {
+      const sHtml = rollPipeline.dialog({
+        dialog: "skill",
+        actor: typical,
+        key: surpriseSkill,
+        checks: cfg.skills[surpriseSkill].checks,
+        choices: '<option value="general">General</option>',
+        abilities: '<option value="int">INT</option>',
+        esc: escapeHTML,
+        restraintRollSource: { sources: [] }
+      });
+      assert.match(sHtml, /name="surprise"/, `${surpriseSkill} must include surprise checkbox`);
+    }
 
     const specialist = makeAgent({
       system: {

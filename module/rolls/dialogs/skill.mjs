@@ -544,7 +544,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
       key === "investigation" &&
       (hasClassOption("hacker", "Intelligence Analysis") || hasClassOption("snoop", "Intelligence Analysis")),
     installingTrap: key === "security" && (hasClassOption("intruder", "Booby Trap") || terrain),
-    surprise: ["notice", "survival", "blend", "sneak", "tactics"].includes(key),
+    surprise: ["notice", "search", "survival", "blend", "sneak", "tactics"].includes(key),
     scent: key === "survival" && hasImprovedScent
   };
 }
@@ -666,45 +666,72 @@ function gatedOptionsMarkup(ctx, own) {
       ])
     );
   }
-  if (!own.anyLimited) {
+  const missingLimited = [
+    !own.limited.cunningPlan && { check: "cunningPlan", label: loc`Cunning Plan` },
+    !own.limited.allAccordingToPlan && { check: "allAccordingToPlan", label: loc`All According to Plan` },
+    !own.limited.iKnowWhatDoing && {
+      check: "iKnowWhatDoing",
+      label: globalThis.game?.i18n?.localize?.("SPYCRAFT.RollDialog.Skill.IKnowWhatDoing") ?? "Bonus DC ability"
+    },
+    !own.limited.iKnowWhatDoing && {
+      number: "difficultyClass",
+      label: loc`Bonus DC`,
+      requiredWhen: "iKnowWhatDoing=on",
+      step: 1
+    },
+    !own.limited.tenSecondSolution && { check: "tenSecondSolution", label: loc`10-Second Solution` },
+    !own.limited.tenSecondSolution && {
+      check: "standaloneCheckConfirmed",
+      label: loc`Standalone check`,
+      required: "tenSecondSolution=on"
+    },
+    !own.limited.littleDetails && { check: "littleDetails", label: loc`Little Details` },
+    !own.limited.oneInAMillion && { check: "oneInAMillion", label: loc`One in a Million` },
+    !own.limited.breakthrough && { check: "breakthrough", label: loc`Breakthrough` },
+    !own.limited.breakthrough && {
+      select: "breakthroughAbility",
+      label: loc`Key attribute`,
+      blank: loc`Default`,
+      options: ctx.keyAbilities.map(a => [a.key, a.label])
+    },
+    !own.limited.brightIdea && { check: "brightIdea", label: loc`Bright Idea` },
+    !own.limited.hailMaryUntrained && { check: "hailMaryUntrained", label: loc`Hail Mary: untrained (1 action die)` },
+    !own.limited.hailMaryUncap && { check: "hailMaryUncap", label: loc`Hail Mary: uncap result (3 action dice)` },
+    !own.limited.hailMaryActive && { check: "hailMaryActive", label: loc`Hail Mary: active check (4 action dice)` }
+  ].filter(Boolean);
+  if (missingLimited.length) {
     parts.push(
       fieldsMarkup([
         {
-          details: loc`Limited abilities and action dice`,
-          fields: [
-            { check: "cunningPlan", label: loc`Cunning Plan` },
-            { check: "allAccordingToPlan", label: loc`All According to Plan` },
-            {
-              check: "iKnowWhatDoing",
-              label: globalThis.game?.i18n?.localize?.("SPYCRAFT.RollDialog.Skill.IKnowWhatDoing") ?? "Bonus DC ability"
-            },
-            { number: "difficultyClass", label: loc`Bonus DC`, requiredWhen: "iKnowWhatDoing=on", step: 1 },
-            { check: "tenSecondSolution", label: loc`10-Second Solution` },
-            { check: "standaloneCheckConfirmed", label: loc`Standalone check`, required: "tenSecondSolution=on" },
-            { check: "littleDetails", label: loc`Little Details` },
-            { check: "oneInAMillion", label: loc`One in a Million` },
-            { check: "breakthrough", label: loc`Breakthrough` },
-            {
-              select: "breakthroughAbility",
-              label: loc`Key attribute`,
-              blank: loc`Default`,
-              options: ctx.keyAbilities.map(a => [a.key, a.label])
-            },
-            { check: "brightIdea", label: loc`Bright Idea` },
-            { check: "hailMaryUntrained", label: loc`Hail Mary: untrained (1 action die)` },
-            { check: "hailMaryUncap", label: loc`Hail Mary: uncap result (3 action dice)` },
-            { check: "hailMaryActive", label: loc`Hail Mary: active check (4 action dice)` }
-          ]
+          details: own.anyLimited ? loc`Other limited abilities` : loc`Limited abilities and action dice`,
+          fields: missingLimited
         }
       ])
     );
   }
-  if (!own.timingReduction) {
+  const missingOther = [
+    !own.forte && { check: "forte", label: loc`Apply a forte to this skill check` },
+    !own.gear && {
+      select: "gearStatus",
+      label: loc`Required gear`,
+      options: [
+        ["unknown", loc`Not answered yet`],
+        ["available", loc`Have required gear`],
+        ["missing", loc`Missing required gear`]
+      ]
+    },
+    !own.bound && { check: "bound", label: loc`Bound` },
+    !own.handsOn && { check: "oneHanded", label: loc`One-handed` },
+    !own.language && { check: "noSharedLanguage", label: loc`No shared language` },
+    !own.surprise && { check: "surprise", label: loc`Determining surprise` },
+    !own.timingReduction && raw(fieldSections.timingFields({ ...ctx, showAll: true }))
+  ].filter(Boolean);
+  if (missingOther.length) {
     parts.push(
       fieldsMarkup([
         {
-          details: loc`Time reduction`,
-          fields: [raw(fieldSections.timingFields({ ...ctx, showAll: true }))]
+          details: loc`Other skill circumstances`,
+          fields: missingOther
         }
       ])
     );

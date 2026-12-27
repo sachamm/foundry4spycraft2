@@ -386,13 +386,17 @@ registerActorPrompts({
         const buildDamagePills = () => {
           const targetUuid =
             root?.querySelector?.('[name="targetActorUuid"]')?.value || attackFacts?.targetActorUuid || "";
+          const sameTarget =
+            Boolean(attackFacts) && (!targetUuid || targetUuid === (attackFacts?.targetActorUuid ?? ""));
           const targetActor = targetUuid ? globalThis.fromUuidSync?.(targetUuid) : null;
           const tStatuses = targetActor?.statuses ?? new Set();
           const tCond = targetActor?.system?.conditionContext ?? {};
           const targetHelpless =
-            attackFacts?.targetHelpless === true || tStatuses.has?.("helpless") || tCond.helpless === true;
+            (sameTarget && attackFacts?.targetHelpless === true) ||
+            tStatuses.has?.("helpless") ||
+            tCond.helpless === true;
           const targetVulnerable =
-            attackFacts?.targetVulnerable === true ||
+            (sameTarget && attackFacts?.targetVulnerable === true) ||
             tStatuses.has?.("flatFooted") ||
             tStatuses.has?.("flat-footed") ||
             tCond.flatFooted === true ||
@@ -401,7 +405,7 @@ registerActorPrompts({
             kind: "damage",
             actor,
             measured: {
-              flanked: attackFacts?.targetFlanked === true,
+              flanked: sameTarget && attackFacts?.targetFlanked === true,
               targetHelpless,
               targetVulnerable
             },

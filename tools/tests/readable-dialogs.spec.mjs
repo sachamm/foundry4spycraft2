@@ -70,6 +70,7 @@ test("a named fire action replaces the ordinary attack declaration and switching
 test("attack groups are searchable without losing collapsed or filtered declarations", async ({ page }) => {
   await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>
+    <p class="hint" data-sc2-target-tip>Only characters you can see on the map are listed.</p>
     <label>Attack action <select name="attackAction"><option value="standard">Standard</option></select></label>
     <label><input type="checkbox" name="targetFlanked" /> I am flanking the opponent with legal Reach</label>
     <fieldset><legend>Aim, Brace and attack action</legend>
@@ -444,6 +445,10 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
   await page.locator(".sc2-auto-spend-toggle").click();
   await expect(page.locator(".sc2-auto-spend-detail")).toBeVisible();
   await expect(page.locator(".sc2-auto-spend-carried")).toBeHidden();
+  // Editing Auto-spend to a different value clears the "carried over" label even when closed again.
+  await page.locator(".sc2-auto-spend-toggle").click();
+  await page.locator('[name="spendUpTo"]').fill("3");
+  await expect(page.locator(".sc2-auto-spend-carried")).toBeHidden();
   // Gated options are omitted from DOM until GC clicks "Show all options".
   await expect(page.locator('[name="weaponWork"]')).toHaveCount(0);
   await page.locator("[data-sc2-show-all]").click();
@@ -465,6 +470,7 @@ test("W2.4b: attack dialog merges Action selects, aligns Target + Range in 2 col
     .spycraft2 .sc2-attack-quick > .sc2-attack-modifier-field { grid-column: 2; }
   </style><dialog open class="spycraft2 sc2-dialog" style="width:560px"><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>
+    <p class="hint" data-sc2-target-tip>Only characters you can see on the map are listed.</p>
     <label>Attack action <select name="attackAction"><option value="standard" selected>Standard Attack</option><option value="other">Other attack</option></select></label>
     <fieldset class="spycraft2-fire-action"><legend>Fire action</legend>
       <label>Action <select name="fireAction"><option value="">One attack</option><option value="burst">Burst</option><option value="autofire">Autofire</option></select></label>
