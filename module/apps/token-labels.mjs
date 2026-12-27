@@ -142,6 +142,17 @@ export function installTokenNumbers() {
       refresh(token.parent);
   });
   globalThis.Hooks?.on?.("deleteToken", token => refresh(token.parent));
+  globalThis.Hooks?.on?.("updateActor", (actor, changed) => {
+    if (
+      actor?.type === "npc" &&
+      (changed?.flags?.spycraft2?.damageTrack !== undefined ||
+        Object.hasOwn(changed ?? {}, "flags.spycraft2.damageTrack") ||
+        changed?.system?.npcType !== undefined ||
+        changed?.system?.promotion !== undefined)
+    ) {
+      for (const token of actor.getActiveTokens?.(true) ?? []) token._refreshNpcDamageBadge?.();
+    }
+  });
   globalThis.Hooks?.on?.("canvasReady", canvas => {
     const scene = canvas?.scene ?? globalThis.canvas?.scene;
     refresh(scene);

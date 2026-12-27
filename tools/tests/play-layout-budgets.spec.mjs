@@ -218,6 +218,44 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   });
   expect(metrics.withTwoWeapons).toBeLessThanOrEqual(558);
   expect(metrics.withThreeWeapons).toBeLessThanOrEqual(594);
+
+  // Pre-review P2-1 regression: ungraded Special NPC in Edit mode has exactly one Vitality/Wounds value input.
+  const editSpecialHtml = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", {
+    ...makeNpcContext({ special: true, graded: false }),
+    editMode: true
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application edit-mode" style="width:480px"><div class="window-content" style="padding:8px">${editSpecialHtml}</div></div>`
+  );
+  await expect(page.locator('[name="system.vitality.value"]')).toHaveCount(1);
+  await expect(page.locator('[name="system.wounds.value"]')).toHaveCount(1);
+
+  // Pre-review P2-2 regression: conflict strip as playContextPrimary retains its cue and safety warning.
+  const conflictPrimaryHtml = createEnvironment().render("systems/spycraft2/templates/actor/play/dashboard.hbs", {
+    startedCharacterCombat: false,
+    ownTurn: false,
+    turnHeading: "Actions",
+    playContextPrimary: {
+      kind: "conflict",
+      id: "c-1",
+      heading: "Dockside Chase",
+      status: "Round 2 · Lead 5",
+      cue: "Pick your Strategy before the GC reveals both.",
+      safety: "If you fail this round, the contact escapes."
+    },
+    playContextExtras: [],
+    playMoreActionsLabel: "More actions",
+    playSkillActionLabel: "Skill…",
+    weapons: [],
+    playSkills: [],
+    playLabels: { allSkills: "All skills", allSkillsHint: "Open all skills", reload: "Reload" },
+    system: { speed: 30, postureMovement: { prone: false } }
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet agent application play-mode" style="width:376px"><div class="window-content" style="padding:8px">${conflictPrimaryHtml}</div></div>`
+  );
+  await expect(page.locator(".conflict-safety")).toBeVisible();
+  await expect(page.locator(".conflict-safety")).toHaveText("If you fail this round, the contact escapes.");
 });
 
 test("W4.2e & W4.3d conflict self-receipt stays private and opt-in GC NPC badge respects npcIsSpecial()", () => {
@@ -232,7 +270,7 @@ test("W4.2e & W4.3d conflict self-receipt stays private and opt-in GC NPC badge 
     predator: { actorUuid: "Actor.p1" },
     prey: { actorUuid: "Actor.p2" },
     predatorStrategySubmitted: true,
-    preyStrategySubmitted: false
+    preyStrategySubmitted: true
   };
   const predatorView = conflictStrips(
     { uuid: "Actor.p1", type: "agent", isOwner: true },

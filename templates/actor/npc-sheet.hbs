@@ -119,7 +119,7 @@
     <label>{{localize "SPYCRAFT.Template.ActorNpcSheet.DamageSaveBonus"}} <input
       name="system.manualDamageSave" type="number" value="{{system.manualDamageSave}}"
       class="w-2" /></label>{{/unless}}</p>{{/if}}
-  </div>{{else}}<div class="npc-special-health" role="group" aria-label="{{localize 'SPYCRAFT.Vitality'}}">
+  </div>{{else}}{{#unless @root.editMode}}<div class="npc-special-health" role="group" aria-label="{{localize 'SPYCRAFT.Vitality'}}">
     <div class="npc-special-meters">
       <label class="sc2-pair" {{sc2tip tips.vitality focus=true}}>{{localize "SPYCRAFT.Vitality"}} <input name="system.vitality.value" type="number" value="{{system.vitality.value}}" aria-label="{{localize 'SPYCRAFT.Npc.VitalityNow'}}" /><span>/ {{system.vitality.max}}</span></label>
       <label class="sc2-pair" {{sc2tip tips.wounds focus=true}}>{{localize "SPYCRAFT.Wounds"}} <input name="system.wounds.value" type="number" value="{{system.wounds.value}}" aria-label="{{localize 'SPYCRAFT.Npc.WoundsNow'}}" /><span>/ {{system.wounds.max}}</span></label>
@@ -128,9 +128,8 @@
       <button type="button" class="sc2-action" data-action="restAndRecover">{{playLabels.rest}}</button>
       {{#if dying}}<button type="button" data-action="rollDying" class="bad sc2-action">{{playLabels.dying}}</button>{{/if}}
     </div>
-    {{#unless system.npcProfile.enabled}}{{#if @root.editMode}}<p class="edit-only"><label>{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRoleSetsTheGCS"}} <select
-      name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label></p>{{/if}}{{/unless}}
-  </div>{{/unless}}
+  </div>{{/unless}}{{#unless system.npcProfile.enabled}}{{#if @root.editMode}}<p class="edit-only"><label>{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRoleSetsTheGCS"}} <select
+      name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label></p>{{/if}}{{/unless}}{{/unless}}
 
   {{!-- Saves & frequent skills right below health. --}}
   <div class="npc-saves-skills">
