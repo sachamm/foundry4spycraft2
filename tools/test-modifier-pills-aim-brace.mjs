@@ -45,7 +45,10 @@ const ENV_FIELDS = [
   "targetProneNonAdjacent",
   "targetCrouchedNonAdjacent",
   "inCombat",
-  "bound"
+  "bound",
+  "coverOverride",
+  "precipitationOverride",
+  "stormOverride"
 ];
 
 test("W2.2(a): NEVER_REMEMBERED purges all environmental, condition, and mount fields", () => {
@@ -459,8 +462,13 @@ test("W2.2(d): Persistent Aim & Brace lifecycle, dynamic Aim cost, displacement/
     await Promise.resolve();
     assert.equal(multiFlags.aim, undefined);
 
-    // Deleted combat clears orphaned stance on reload (P2 #8).
+    // Deleted combat clears orphaned stance on reload AND blocks movement Undo resurrection (P2 #8 / review P2).
+    handleTokenMoveStances(tgtToken, { x: 400, y: 100 });
+    await Promise.resolve();
     globalThis.game.combats.delete(combat.id);
+    handleTokenMoveStances(tgtToken, { x: 200, y: 100 }, { isUndo: true });
+    await Promise.resolve();
+    assert.equal(multiFlags.aim, undefined);
     const deletedRes = await reconcileAimBraceOnReload(multiActor, {
       tokens: [{ uuid: "Scene.s1.Token.atk", x: 100, y: 100, elevation: 0 }],
       grid: { size: 100, distance: 5 }

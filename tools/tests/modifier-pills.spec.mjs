@@ -102,10 +102,12 @@ test("modifier pill strip renders aria-pressed buttons, 1-row +N more cap, tab o
   expect(await page.evaluate(() => window.__approvalCalls.length)).toBe(1);
   await expect(page.locator(".sc2-pill-live")).toContainText("GC approval requested");
 
-  // Non-mandatory pill toggles freely and syncs checkbox; live source change marks Changed while preserving human edit.
+  // Non-mandatory pill toggles freely via keyboard, retains focus, and syncs checkbox; live source change marks Changed while preserving human edit.
   const flankBtn = page.locator('button[data-pill-id="flanking"]');
-  await flankBtn.click();
+  await flankBtn.focus();
+  await page.keyboard.press("Space");
   await expect(flankBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(flankBtn).toBeFocused();
   await expect(page.locator('input[name="targetFlanked"]')).not.toBeChecked();
 
   await page.evaluate(() => {

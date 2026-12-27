@@ -31,7 +31,9 @@ export function mountDialogModifierPills(
   let strip = null;
   const onRequestGCApproval = async ({ pill, reason, requestedActive, generation }) => {
     if (!gcAvailable()) {
-      globalThis.ui?.notifications?.warn?.(loc`No GC is connected to approve overriding ${pill.label}.`);
+      const msg = loc`No GC is connected to approve overriding ${pill.label}.`;
+      globalThis.ui?.notifications?.warn?.(msg);
+      strip?.rejectOverride?.(pill.id, { generation, reason: msg });
       return null;
     }
     try {
@@ -43,8 +45,10 @@ export function mountDialogModifierPills(
         reason
       });
       if (response?.approved) strip?.approveOverride?.(pill.id, { requestedActive, generation });
+      else strip?.rejectOverride?.(pill.id, { generation });
       return response;
     } catch {
+      strip?.rejectOverride?.(pill.id, { generation });
       return null;
     }
   };

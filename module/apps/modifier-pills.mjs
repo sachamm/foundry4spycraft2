@@ -294,6 +294,14 @@ export function combineEnvironmentModifiers({
     } else if (bestEntry && bestRank > 0) {
       const def = OBSCURANT_DEFENSE[bucket]?.[bestEntry.density] ?? 0;
       const source = bestEntry._origin === "region" ? "region" : "map";
+      const fieldName =
+        bucket === "fogSmoke"
+          ? "obscurantDensity"
+          : bucket === "underwater"
+            ? "underwater"
+            : bucket === "precipitation"
+              ? "precipitationOverride"
+              : "stormOverride";
       pills.push({
         id: `obscurant:${bucket}`,
         kind: "obscurant",
@@ -304,8 +312,9 @@ export function combineEnvironmentModifiers({
         sourceLabel: sources.length ? sources.join(" & ") : source === "region" ? loc`Region` : loc`Map`,
         sources,
         value: `${bestEntry.kind}:${bestEntry.density}`,
-        field: bucket === "fogSmoke" ? "obscurantDensity" : bucket === "underwater" ? "underwater" : "",
+        field: fieldName,
         fieldValue: bucket === "underwater" ? true : bestEntry.density,
+        ...(bucket === "fogSmoke" ? { companionField: { name: "obscurant", value: bestEntry.kind } } : {}),
         defenseBonus: def,
         active: true,
         unknown: false,
@@ -594,6 +603,7 @@ export function installModifierPillStrip(
     field: p.field ?? "",
     fieldValue: p.fieldValue,
     inactiveValue: p.inactiveValue ?? "",
+    companionField: p.companionField ?? null,
     label: String(p.label ?? p.id),
     effect: String(p.effect ?? ""),
     source: p.source ?? "unknown",
@@ -645,6 +655,12 @@ export function installModifierPillStrip(
       return;
     }
     const effectiveActive = item.humanEdited ? item.humanActive : item.active;
+    const effectiveValue =
+      item.humanEdited && item.humanValue !== undefined
+        ? item.humanValue
+        : effectiveActive
+          ? (item.fieldValue ?? item.value ?? "")
+          : (item.inactiveValue ?? "");
     syncingFromPill = true;
     try {
       if (control.type === "checkbox") {
@@ -653,14 +669,23 @@ export function installModifierPillStrip(
           control.dispatchEvent?.(new Event("change", { bubbles: true }));
         }
       } else if (control.tagName === "SELECT" || control.tagName === "INPUT") {
-        const targetVal = effectiveActive
-          ? String(item.fieldValue ?? item.value ?? "")
-          : String(item.inactiveValue ?? "");
+        const targetVal = String(effectiveValue);
         if (control.tagName === "SELECT" && targetVal && ![...control.options].some(opt => opt.value === targetVal))
           return;
         if (String(control.value) !== targetVal) {
           control.value = targetVal;
           control.dispatchEvent?.(new Event("change", { bubbles: true }));
+        }
+      }
+      if (item.companionField?.name) {
+        const compEsc = globalThis.CSS?.escape?.(item.companionField.name) ?? item.companionField.name;
+        const comp = form.querySelector?.(`[name="${compEsc}"]`);
+        if (comp && !comp.disabled) {
+          const compVal = effectiveActive ? String(item.companionField.value ?? "") : "";
+          if (String(comp.value) !== compVal) {
+            comp.value = compVal;
+            comp.dispatchEvent?.(new Event("change", { bubbles: true }));
+          }
         }
       }
     } finally {
@@ -719,6 +744,9 @@ export function installModifierPillStrip(
   };
 
   const render = () => {
+    const activeEl = doc.activeElement;
+    const focusedPillId = activeEl?.dataset?.pillId ?? null;
+    const focusedMore = activeEl?.classList?.contains?.("sc2-pill-more") === true;
     list.replaceChildren();
     const items = orderedPills();
     strip.hidden = items.length === 0;
@@ -804,6 +832,14 @@ export function installModifierPillStrip(
     }
     resetBtn.hidden = !anyEditedOrChanged;
     applyRowCap(buttons);
+    if (focusedPillId) {
+      const nextBtn = list.querySelector?.(
+        `button[data-pill-id="${globalThis.CSS?.escape?.(focusedPillId) ?? focusedPillId}"]`
+      );
+      if (nextBtn && !nextBtn.hidden) nextBtn.focus?.();
+    } else if (focusedMore) {
+      list.querySelector?.("button.sc2-pill-more")?.focus?.();
+    }
   };
 
   const getState = () =>
@@ -845,12 +881,18 @@ export function installModifierPillStrip(
     const item = [...state.values()].find(p => p.field === target.name);
     if (!item) return;
     const nextActive = target.type === "checkbox" ? Boolean(target.checked) : Boolean(target.value);
+    const nextValue = target.type === "checkbox" ? Boolean(target.checked) : String(target.value ?? "");
     const currentEffective = item.humanEdited ? item.humanActive : item.active;
-    if (nextActive === currentEffective) return;
+    const currentValue = item.humanEdited
+      ? (item.humanValue ?? item.humanActive)
+      : target.type === "checkbox"
+        ? Boolean(item.active)
+        : String(item.fieldValue ?? item.value ?? "");
+    if (nextActive === currentEffective && nextValue === currentValue) return;
     const res = resolveModifierPrecedence(
       [
         { source: item.source, active: item.active, value: item.value, label: item.label, mandatory: item.mandatory },
-        { source: "human", active: nextActive, value: nextActive ? item.value : "", label: item.label }
+        { source: "human", active: nextActive, value: nextValue, label: item.label }
       ],
       { isGM, mandatory: item.mandatory, hasGCRuling: item.hasGCRuling }
     );
@@ -867,6 +909,7 @@ export function installModifierPillStrip(
     }
     item.humanEdited = true;
     item.humanActive = nextActive;
+    item.humanValue = nextValue;
     item.pendingApproval = false;
     render();
     onChange?.({ pill: item, state: getState() });
@@ -894,6 +937,7 @@ export function installModifierPillStrip(
         !prevMeasured ||
         prevMeasured.active !== next.active ||
         prevMeasured.value !== next.value ||
+        prevMeasured.fieldValue !== next.fieldValue ||
         prevMeasured.unknown !== next.unknown ||
         prevMeasured.source !== next.source;
       measuredState.set(id, { ...next });
@@ -907,6 +951,7 @@ export function installModifierPillStrip(
         current.field = next.field;
         current.fieldValue = next.fieldValue;
         current.inactiveValue = next.inactiveValue;
+        current.companionField = next.companionField;
         current.source = next.source;
         current.sourceLabel = next.sourceLabel;
         current.label = next.label;
@@ -915,6 +960,13 @@ export function installModifierPillStrip(
         current.active = next.active;
         current.unknown = next.unknown;
         current.blocksOneClick = next.blocksOneClick;
+        // A changed unknown measurement requires fresh confirmation rather than reusing a prior confirmation.
+        if (next.unknown) {
+          current.humanConfirmed = false;
+          current.humanEdited = false;
+          current.humanActive = null;
+          current.humanValue = undefined;
+        }
         // Preserve human edits! Only sync the form field if the user has not edited this pill.
         if (!current.humanEdited) syncField(current);
         changedLabels.push(next.label);
@@ -965,6 +1017,15 @@ export function installModifierPillStrip(
       syncField(item);
       render();
       onChange?.({ pill: item, state: getState() });
+      return true;
+    },
+    rejectOverride: (pillId, { generation, reason = "" } = {}) => {
+      const item = state.get(pillId);
+      if (!item || !item.pendingApproval) return false;
+      if (generation !== undefined && generation !== approvalGen) return false;
+      item.pendingApproval = false;
+      render();
+      announce(reason || loc`Override for ${item.label} was not approved.`);
       return true;
     }
   };

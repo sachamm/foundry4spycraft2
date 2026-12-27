@@ -163,6 +163,7 @@ export async function reconcileAimBraceAfterMovementUndo(
       cleared: entry.aim,
       currentPos: tokenPos,
       combat,
+      requireCombat: true,
       actionsUsed,
       distanceFn: dist
     });
@@ -178,6 +179,7 @@ export async function reconcileAimBraceAfterMovementUndo(
       cleared: entry.brace,
       currentPos: tokenPos,
       combat,
+      requireCombat: true,
       actionsUsed,
       distanceFn: dist
     });

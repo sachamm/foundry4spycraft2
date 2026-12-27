@@ -15,12 +15,13 @@ import { measureAttack, mapAvailable } from "./map.mjs";
 import { tokenSeen } from "./sight.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../rules/reach.mjs";
+import { buildDialogPills } from "./modifier-pills.mjs";
 
 const memory = new Map();
 
 /** Fields that describe one particular roll or live environment and are never carried over to the next. */
 export const NEVER_REMEMBERED =
-  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted|ambientLight|obscurant|obscurantDensity|underwater|vehicleMounted|blinded|deafened|targetVulnerable|targetProneNonAdjacent|targetCrouchedNonAdjacent|inCombat|bound)$|^target|^calledShot|Confirmed$|Uuid$|Name$/;
+  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted|ambientLight|obscurant|obscurantDensity|underwater|vehicleMounted|blinded|deafened|targetVulnerable|targetProneNonAdjacent|targetCrouchedNonAdjacent|inCombat|bound|coverOverride|precipitationOverride|stormOverride)$|^target|^calledShot|Confirmed$|Uuid$|Name$/;
 
 /**
  * Verify an actual vehicle weapon mount and gunner relationship before defaulting `vehicleMounted` to true.
@@ -286,7 +287,13 @@ export function quickAttackOptions(actor, item) {
         entered.firingOutOfMelee = measured.engaged === true;
         entered.firingIntoMelee = measured.targetEngaged === true;
         if (measured.targetActorUuid) entered.targetActorUuid = measured.targetActorUuid;
-        if (measured.coverStatus === "unknown" || measured.coverId === "unknown") {
+        const envPills = buildDialogPills({
+          kind: "attack",
+          actor,
+          measured,
+          environment: measured.environment ?? null
+        });
+        if (envPills.some(p => p.active && p.blocksOneClick)) {
           blockedByUnknown = true;
           entered.quickBlockedByUnknown = true;
         }
