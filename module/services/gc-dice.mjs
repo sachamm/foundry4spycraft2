@@ -569,7 +569,7 @@ export function gcDiceAttendanceProposal({ mission = null, actors = null, users 
     actor => actor?.type === "agent" && !actor.isToken && !actor.system?.companionOf?.ownerUuid
   );
   const allUsers = [...(users ?? globalThis.game?.users ?? [])];
-  const teamIds = Array.isArray(mission?.team) ? mission.team : [];
+  const teamIds = mission?.active && Array.isArray(mission?.team) ? [...new Set(mission.team)] : [];
   const rosterActors = teamIds.map(id => allActors.find(a => a.id === id)).filter(Boolean);
   const connectedIds = new Set();
   const connectedActors = [];
@@ -666,13 +666,18 @@ export async function offerSessionGCDiceSetup({
     pendingSessionOffer = false;
     return null;
   }
-  const sessionKey = status.session;
+  const sessionKey = status.session ?? "__default__";
   if (offeredSessionPeriods.has(sessionKey)) return null;
   offeredSessionPeriods.add(sessionKey);
 
   const openNow = async () => {
+    if (!isLead()) {
+      pendingSessionOffer = false;
+      renderConsole?.();
+      return null;
+    }
     const freshStatus = gcDiceStatus();
-    if (freshStatus.current || freshStatus.session !== sessionKey) {
+    if (freshStatus.current || (freshStatus.session ?? "__default__") !== sessionKey) {
       pendingSessionOffer = false;
       renderConsole?.();
       return null;
@@ -692,7 +697,11 @@ export async function offerSessionGCDiceSetup({
   if (blockingUIVisible(doc)) {
     pendingSessionOffer = true;
     renderConsole?.();
-    if (!pendingOfferWatcher && typeof globalThis.setInterval === "function") {
+    if (pendingOfferWatcher) {
+      clearInterval(pendingOfferWatcher);
+      pendingOfferWatcher = null;
+    }
+    if (typeof globalThis.setInterval === "function") {
       pendingOfferWatcher = setInterval(() => {
         if (gcDiceStatus().current || !pendingSessionOffer) {
           clearInterval(pendingOfferWatcher);

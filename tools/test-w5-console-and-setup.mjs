@@ -13,7 +13,7 @@ import {
   resetGCDiceOfferState,
   setUpGCDice
 } from "../module/services/gc-dice.mjs";
-import { clearPinnedTurnBar, pinConsoleTurnBar } from "../module/apps/gc/console-view.mjs";
+import { clearPinnedTurnBar, pinConsoleTurnBar, revealActingRow } from "../module/apps/gc/console-view.mjs";
 import { hoverCombatant, openCombatant } from "../module/apps/gc/console-turn.mjs";
 
 test("W5.2 gcDiceAttendanceProposal separates mission roster from connected PCs, flags discrepancies, and never fabricates 1/1", () => {
@@ -184,6 +184,23 @@ test("W5.1 pinConsoleTurnBar removes stale pinned bars when a fight ends or rere
   assert.equal(body.children.filter(c => c.classList.contains("gc-turn-bar")).length, 1);
   clearPinnedTurnBar(body);
   assert.equal(body.children.filter(c => c.classList.contains("gc-turn-bar")).length, 0);
+
+  // revealActingRow keys on persistent console host so recreating .gc-console-body on the same turn does not re-scroll.
+  let scrolls = 0;
+  const host = { matches: () => false };
+  const makeRender = () => {
+    const current = { scrollIntoView: () => scrolls++ };
+    return {
+      closest: sel => (sel.includes(".gc-console") ? host : null),
+      querySelector: sel => (sel.includes(".gc-current-turn") ? current : null)
+    };
+  };
+  assert.equal(revealActingRow(makeRender(), "1:0"), true);
+  assert.equal(scrolls, 1);
+  assert.equal(revealActingRow(makeRender(), "1:0"), false, "same turn after body recreation must not re-scroll");
+  assert.equal(scrolls, 1);
+  assert.equal(revealActingRow(makeRender(), "1:1"), true, "new turn reveals acting row");
+  assert.equal(scrolls, 2);
 });
 
 test("W5.2 openCombatant and hoverCombatant are safe under noCanvas worlds", async () => {

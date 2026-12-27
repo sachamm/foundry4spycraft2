@@ -27,8 +27,10 @@ export function pinConsoleTurnBar(root) {
     ? root
     : (root?.closest?.(".gc-console-body") ?? root?.querySelector?.(".gc-console-body"));
   if (!body) return;
-  const panels = body.querySelector(":scope > .gc-panels") ?? (root !== body ? root : null);
-  const fresh = panels?.querySelector?.(".gc-turn-bar") ?? null;
+  const panels = body.querySelector?.(":scope > .gc-panels") ?? null;
+  const fresh = panels
+    ? (panels.querySelector?.(".gc-turn-bar") ?? null)
+    : ([...(body.querySelectorAll?.(".gc-turn-bar") ?? [])].find(bar => bar.parentElement !== body) ?? null);
   // Remove every stale pinned bar before mounting the freshly rendered bar; if no fresh bar exists (fight ended or
   // moved out of Play), leave zero pinned bars behind.
   for (const child of [...(body.children ?? [])]) {
@@ -45,15 +47,15 @@ export function pinConsoleTurnBar(root) {
 const revealedTurnByRoot = new WeakMap();
 /**
  * Auto-reveal the acting row inside the combat order only when the acting turn changes, preserving manual scroll
- * inspection during the same turn (W5.1).
+ * inspection during the same turn across `.gc-console-body` rerenders (W5.1).
  */
 export function revealActingRow(root, turnKey) {
   if (!root || !turnKey) return false;
-  const body = root.closest?.(".gc-console-body") ?? root;
-  if (revealedTurnByRoot.get(body) === turnKey) return false;
+  const host = root.closest?.(".gc-console, .application, .sidebar-tab") ?? root.closest?.(".gc-console-body") ?? root;
+  if (revealedTurnByRoot.get(host) === turnKey) return false;
   const current = root.querySelector?.(".gc-combat-rows .gc-current-turn");
   if (!current) return false;
-  revealedTurnByRoot.set(body, turnKey);
+  revealedTurnByRoot.set(host, turnKey);
   current.scrollIntoView?.({ block: "nearest" });
   return true;
 }
