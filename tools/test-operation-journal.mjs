@@ -565,3 +565,251 @@ test("reconcileInterrupted finishes interrupted UNDOING operations cleanly to UN
   assert.equal(undone.recoveryEvidence.rollEvidence, "roll:16");
   assert.deepEqual(undone.recoveryEvidence.before, { hp: 20 });
 });
+
+test("replay with a new eventId or after Refusal with completed receipt is blocked as needsReview", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  let runs = 0;
+
+  await journal.execute({
+    operationId: "op-new-evt",
+    eventId: "evt-1",
+    work: async ({ recordReceipt }) => {
+      runs += 1;
+      await recordReceipt({ stepId: "ammo", status: "complete", summary: "Spent 1 shot" });
+      throw new Refusal("Refused after partial step");
+    }
+  });
+  assert.equal(runs, 1);
+
+  const replaySameEvt = await journal.execute({
+    operationId: "op-new-evt",
+    eventId: "evt-1",
+    work: async () => {
+      runs += 1;
+      return {};
+    }
+  });
+  assert.equal(replaySameEvt.status, OPERATION_STATES.NEEDS_REVIEW);
+
+  const replayFreshEvt = await journal.execute({
+    operationId: "op-new-evt",
+    eventId: "evt-2",
+    work: async () => {
+      runs += 1;
+      return {};
+    }
+  });
+  assert.equal(replayFreshEvt.status, OPERATION_STATES.NEEDS_REVIEW);
+  assert.equal(runs, 1);
+});
+
+test("live Undo reserves its operation against concurrent reconcileInterrupted", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  await journal.execute({
+    operationId: "op-live-undo",
+    eventId: "evt-live-undo",
+    captureBefore: () => ({ hp: 20 }),
+    captureAfter: () => ({ hp: 15 }),
+    work: async () => ({ hp: 15 })
+  });
+
+  let restoreCalls = 0;
+  let releaseRestore;
+  const hold = new Promise(resolve => {
+    releaseRestore = resolve;
+  });
+
+  const undoPromise = journal.undo("op-live-undo", {
+    applyRestore: async () => {
+      restoreCalls += 1;
+      await hold;
+    }
+  });
+
+  // Concurrent reconciler MUST skip the actively restoring operation.
+  const recOutcomes = await journal.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["restore"] }),
+    retryStep: async () => {
+      restoreCalls += 1;
+    }
+  });
+  assert.equal(recOutcomes.length, 0);
+
+  releaseRestore();
+  const undoResult = await undoPromise;
+  assert.equal(undoResult.status, "undone");
+  assert.equal(restoreCalls, 1);
+});
+
+test("captureBefore failure releases the persisted CLAIMED entry so a later retry succeeds", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+
+  const failed = await journal.execute({
+    operationId: "op-prework-fail",
+    eventId: "evt-prework-fail",
+    captureBefore: () => {
+      throw new Refusal("Actor locked");
+    },
+    work: async () => ({ ok: true })
+  });
+  assert.equal(failed.status, OPERATION_STATES.DECLINED);
+  assert.equal((await journal.get("op-prework-fail")).state, OPERATION_STATES.DECLINED);
+
+  const retry = await journal.execute({
+    operationId: "op-prework-fail",
+    eventId: "evt-prework-fail",
+    captureBefore: () => ({ hp: 20 }),
+    work: async () => ({ ok: true })
+  });
+  assert.equal(retry.status, OPERATION_STATES.COMPLETE);
+});
+
+test("reverse topological Undo preserves reverse commit order across independent branches", async () => {
+  const store = createMemoryJournalStore();
+  let ticks = 10;
+  const journal = new OperationJournal({ store, clock: () => ++ticks });
+  let hp = 20;
+
+  await journal.execute({
+    operationId: "root",
+    eventId: "e-root",
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async () => {
+      hp = 18;
+    }
+  });
+  await journal.execute({
+    operationId: "child",
+    eventId: "e-child",
+    parentId: "root",
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async () => {
+      hp = 15;
+    }
+  });
+  await journal.execute({
+    operationId: "grandchild",
+    eventId: "e-grandchild",
+    parentId: "child",
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async () => {
+      hp = 12;
+    }
+  });
+  await journal.execute({
+    operationId: "sibling",
+    eventId: "e-sibling",
+    parentId: "root",
+    captureBefore: () => ({ hp }),
+    captureAfter: () => ({ hp }),
+    work: async () => {
+      hp = 9;
+    }
+  });
+
+  const order = (await journal.undoOrderFor("root")).map(e => e.operationId);
+  // sibling has higher commitOrder than grandchild and is an independent leaf -> must undo first!
+  assert.deepEqual(order, ["sibling", "grandchild", "child", "root"]);
+
+  const res = await journal.undo("root", {
+    cascade: true,
+    readCurrentState: () => ({ hp }),
+    applyRestore: async (_entry, before) => {
+      hp = before.hp;
+    }
+  });
+  assert.equal(res.status, "undone");
+  assert.equal(hp, 20);
+});
+
+test("non-GM overlay does not shadow subsequent GM updates to world entries", async () => {
+  const worldState = {
+    version: 1,
+    seq: 1,
+    entries: {
+      "gm-op": {
+        operationId: "gm-op",
+        revision: 2,
+        eventId: "e-gm",
+        state: OPERATION_STATES.COMPLETE,
+        updatedAt: 100
+      }
+    },
+    eventIndex: { "e-gm": "gm-op" }
+  };
+  const playerWorld = {
+    user: { id: "player-1", isGM: false, active: true },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(worldState),
+      set: async () => {}
+    }
+  };
+  const journal = new OperationJournal({ store: createWorldJournalStore(playerWorld), world: () => playerWorld });
+
+  // Player executes an unrelated local operation.
+  await journal.execute({
+    operationId: "player-op",
+    eventId: "e-player",
+    work: async () => ({ ok: true })
+  });
+
+  // GM later undoes gm-op in the replicated world setting.
+  worldState.entries["gm-op"].revision = 3;
+  worldState.entries["gm-op"].state = OPERATION_STATES.UNDONE;
+  worldState.entries["gm-op"].updatedAt = 200;
+
+  assert.equal((await journal.get("gm-op")).state, OPERATION_STATES.UNDONE);
+});
+
+test("two independent createWorldJournalStore adapters for the same world settings serialize concurrent executions", async () => {
+  let shared = { version: 1, seq: 0, entries: {}, eventIndex: {} };
+  const settings = {
+    settings: new Map([["spycraft2.operationJournal", {}]]),
+    get: () => structuredClone(shared),
+    set: async (_ns, _key, value) => {
+      shared = structuredClone(value);
+    }
+  };
+  const world = {
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings
+  };
+  const j1 = new OperationJournal({ store: createWorldJournalStore(world), world: () => world, requireLeadGC: true });
+  const j2 = new OperationJournal({ store: createWorldJournalStore(world), world: () => world, requireLeadGC: true });
+
+  let runs = 0;
+  let release;
+  const hold = new Promise(resolve => {
+    release = resolve;
+  });
+  const p1 = j1.execute({
+    operationId: "op-same-world",
+    eventId: "evt-same-world",
+    work: async () => {
+      runs += 1;
+      await hold;
+      return { ok: true };
+    }
+  });
+  const p2 = j2.execute({
+    operationId: "op-same-world",
+    eventId: "evt-same-world",
+    work: async () => {
+      runs += 1;
+      return { ok: false };
+    }
+  });
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(runs, 1);
+  assert.equal(r1.status, OPERATION_STATES.COMPLETE);
+  assert.equal(r2.status, "conflict");
+});
