@@ -1653,6 +1653,23 @@ test("expired foreign lease blocks automatic retryStep and fences resumed stale 
   // Advance clock past the 15s lease expiry with heartbeat disabled (simulated hung tab).
   now += 16_000;
   let retryCalls = 0;
+  // First verify throws a transient error: expiredForeignLease must stay sticky so a second reconcile still refuses retryStep.
+  let throwOnce = true;
+  const firstRec = await jB.reconcileInterrupted({
+    verify: () => {
+      if (throwOnce) {
+        throwOnce = false;
+        throw new Error("transient verify failure");
+      }
+      return { status: "retry", unfinishedSteps: ["damage"] };
+    },
+    retryStep: async () => {
+      retryCalls += 1;
+      hp -= 6;
+    }
+  });
+  assert.equal(firstRec[0].status, "needsReview");
+
   const outcomes = await jB.reconcileInterrupted({
     verify: () => ({ status: "retry", unfinishedSteps: ["damage"] }),
     retryStep: async () => {
@@ -2238,7 +2255,13 @@ test("non-lead GM write refuses when query is unregistered and relays cleanly wh
       get: id => (id === "gm-1" ? leadUserProxy : null)
     }),
     spycraft2: { journalLock },
-    settings: leadWorld.settings
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        shared = structuredClone(value);
+      }
+    }
   };
 
   const prevConfig = globalThis.CONFIG;
@@ -2272,6 +2295,27 @@ test("non-lead GM write refuses when query is unregistered and relays cleanly wh
     });
     assert.equal(execRes.status, OPERATION_STATES.COMPLETE);
     assert.equal(shared.entries["op-q-exec"].state, OPERATION_STATES.COMPLETE);
+
+    // Structured conflict over socket boundary: different opId reusing same eventId returns conflict cleanly.
+    const conflictRes = await nonLeadJournal.execute({
+      operationId: "op-q-conflict",
+      eventId: "evt-q-exec",
+      work: async () => ({ shouldNotRun: true })
+    });
+    assert.equal(conflictRes.status, "deduplicated");
+    const rawConflict = await store
+      .write(
+        {
+          version: 1,
+          seq: 2,
+          touchSeq: 2,
+          entries: { "op-q-dup": { operationId: "op-q-dup", revision: 1, eventId: "evt-q-exec" } },
+          eventIndex: { "evt-q-exec": "op-q-dup" }
+        },
+        { touched: { "op-q-dup": 0 } }
+      )
+      .catch(err => err);
+    assert.equal(rawConflict?.name, "JournalConflictError");
   } finally {
     globalThis.CONFIG = prevConfig;
   }
