@@ -283,17 +283,25 @@ test("W4.2e & W4.3d conflict self-receipt stays private and opt-in GC NPC badge 
   expect(predatorView[0].status).toContain("Break away");
   expect(preyView[0].status).not.toContain("Break away");
 
-  // GC-only opt-in canvas badge honors npcIsSpecial (standard, special, promoted, partner).
+  // GC-only opt-in canvas badge honors npcIsSpecial (standard, special, promoted, partner) and reads system.damageTrack.
   const prevGame = globalThis.game;
   globalThis.game = {
     user: { isGM: true },
-    settings: { get: (_ns, key) => key === "npcDamageCanvasBadge" }
+    settings: {
+      get: (_ns, key) =>
+        key === "npcDamageCanvasBadge" ? true : key === "usagePeriods" ? { mission: "m1", scene: "s1" } : undefined
+    }
   };
   try {
     const std = {
       type: "npc",
-      system: { npcType: "standard", promotion: null, usagePeriods: { mission: "m1" }, qualityEffects: { tough: 2 } },
-      flags: { spycraft2: { damageTrack: { accumulated: 10, failures: 1, ignored: 1 } } }
+      system: {
+        npcType: "standard",
+        promotion: null,
+        usagePeriods: { mission: "m1", scene: "s1" },
+        npcProfile: { enabled: true, qualities: [{ id: "tough", units: 2 }] },
+        damageTrack: { scene: "s1", accumulated: 10, failures: 1, ignored: 1 }
+      }
     };
     const special = { ...std, system: { ...std.system, npcType: "special" } };
     const promoted = { ...std, system: { ...std.system, promotion: { mission: "m1" } } };

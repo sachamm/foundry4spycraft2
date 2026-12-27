@@ -20,6 +20,7 @@ import { attributeCollapsePlan, conditionAbilityPenalty, conditionRollPenalties 
 import { sizeRow, sizeWounds } from "../rules/size.mjs";
 import { deathThreshold, activeDefenseBoost } from "../rules/health.mjs";
 import { defaultNpcProfile, computeNpcProfile, npcTableValue } from "../rules/npcs.mjs";
+import { currentDamageTrack } from "../rules/gc/npc-damage.mjs";
 const missionThreatLevelSetting = () => {
   try {
     const m = globalThis.game?.settings?.get("spycraft2", "mission");
@@ -334,6 +335,9 @@ export class NpcData extends BaseActorData {
         text: this.companionBenefits.note,
         page: 201
       });
+    const activeDamageTrack = currentDamageTrack(this.damageTrack, this.usagePeriods?.scene ?? "");
+    this.damageAccumulated = Math.max(0, Number(activeDamageTrack.accumulated) || 0);
+    this.failedSaves = Math.max(0, Number(activeDamageTrack.failures) || 0);
     if (!this.npcProfile?.enabled) {
       super.prepareDerivedData();
       this.damageSave =

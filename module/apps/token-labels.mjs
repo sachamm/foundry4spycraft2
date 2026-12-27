@@ -1,6 +1,8 @@
 /** Token numbers on the GC's client and on map nameplates; the numbering itself is in rules/token-numbers.mjs. */
 import { numberedName, tokenNumberUpdates } from "../rules/token-numbers.mjs";
-import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
+import { currentDamageTrack, damageSaveDC } from "../rules/gc/npc-damage.mjs";
+import { npcIsSpecial, spendProfile } from "../rules/gc/npc-state.mjs";
+import { sceneEpoch } from "./gc/state.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { loc } from "../i18n.mjs";
 import { readSetting } from "../settings.mjs";
@@ -20,13 +22,13 @@ export {
 export function npcDamageBadgeText(actor, { gm = globalThis.game?.user?.isGM === true } = {}) {
   if (!gm || !actor || actor.type !== "npc" || npcIsSpecial(actor)) return "";
   if (readSetting(NPC_BADGE_SETTING, false) !== true) return "";
-  const track = actor.flags?.spycraft2?.damageTrack ?? {};
+  const track = currentDamageTrack(actor.system?.damageTrack, sceneEpoch());
   const accumulated = Math.max(0, Number(track.accumulated) || 0);
   const failures = Math.max(0, Number(track.failures) || 0);
   const ignored = Math.max(0, Number(track.ignored) || 0);
   if (accumulated <= 0 && failures <= 0 && ignored <= 0) return "";
-  const nextDC = 10 + Math.floor(accumulated / 2);
-  const tough = Math.max(0, Number(actor.system?.qualityEffects?.tough ?? 0) || 0);
+  const nextDC = damageSaveDC(accumulated);
+  const tough = Math.max(0, Number(spendProfile(actor)?.tough ?? 0) || 0);
   const parts = [loc`DC ${nextDC}`];
   if (failures > 0) parts.push(failures === 1 ? loc`1 fail` : loc`${failures} fails`);
   if (tough > 0) parts.push(loc`Tough ${ignored}/${tough}`);
@@ -145,8 +147,8 @@ export function installTokenNumbers() {
   globalThis.Hooks?.on?.("updateActor", (actor, changed) => {
     if (
       actor?.type === "npc" &&
-      (changed?.flags?.spycraft2?.damageTrack !== undefined ||
-        Object.hasOwn(changed ?? {}, "flags.spycraft2.damageTrack") ||
+      (changed?.system?.damageTrack !== undefined ||
+        Object.hasOwn(changed ?? {}, "system.damageTrack") ||
         changed?.system?.npcType !== undefined ||
         changed?.system?.promotion !== undefined)
     ) {
