@@ -155,7 +155,7 @@ function ensureSettingRegistered(world) {
       scope: "world",
       config: false,
       type: Object,
-      default: { version: 1, seq: 0, entries: {}, eventIndex: {} }
+      default: { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} }
     });
   } catch {
     /* ignore if already registered or headless */
@@ -169,7 +169,7 @@ function ensureSettingRegistered(world) {
  * locally modified by this client and never shadows newer GM updates from the world setting.
  */
 export function createWorldJournalStore(world = globalThis.game) {
-  let memory = { version: 1, seq: 0, entries: {}, eventIndex: {} };
+  let memory = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
   const localEntries = new Map();
   const localEvents = new Map();
   let lastWorldEntries = {};
@@ -202,7 +202,8 @@ export function createWorldJournalStore(world = globalThis.game) {
     coordinatorKey: world?.settings ?? world ?? null,
     async read() {
       if (!hasSettings()) return clone(memory);
-      const worldData = readWorld() ?? (world?.user?.isGM ? null : { version: 1, seq: 0, entries: {}, eventIndex: {} });
+      const worldData =
+        readWorld() ?? (world?.user?.isGM ? null : { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} });
       if (!worldData) return clone(memory);
       lastWorldEntries = clone(worldData.entries);
       if (world?.user?.isGM) return worldData;
@@ -229,6 +230,7 @@ export function createWorldJournalStore(world = globalThis.game) {
       return {
         version: 1,
         seq: Math.max(Number(worldData.seq) || 0, Number(memory.seq) || 0),
+        touchSeq: Math.max(Number(worldData.touchSeq) || 0, Number(memory.touchSeq) || 0),
         entries: mergedEntries,
         eventIndex: mergedEvents
       };
@@ -247,6 +249,7 @@ export function createWorldJournalStore(world = globalThis.game) {
       // Non-GM write: record ONLY entries that differ from the last replicated world snapshot,
       // and prune evicted entries so the local overlay stays bounded.
       memory.seq = Math.max(Number(memory.seq) || 0, Number(trimmed.seq) || 0);
+      memory.touchSeq = Math.max(Number(memory.touchSeq) || 0, Number(trimmed.touchSeq) || 0);
       const keptEntries = trimmed.entries ?? {};
       for (const id of [...localEntries.keys()]) {
         if (!Object.hasOwn(keptEntries, id)) localEntries.delete(id);
@@ -273,6 +276,7 @@ export function createMemoryJournalStore(initial = null) {
     : {
         version: 1,
         seq: 0,
+        touchSeq: 0,
         entries: {},
         eventIndex: {}
       };
@@ -297,10 +301,12 @@ export function createMemoryJournalStore(initial = null) {
 function trimJournalData(data) {
   const entries = data?.entries ?? {};
   const keys = Object.keys(entries);
+  const touchSeq = Number(data?.touchSeq) || 0;
   if (keys.length <= MAX_JOURNAL_ENTRIES) {
     return {
       version: 1,
       seq: Number(data?.seq) || 0,
+      touchSeq,
       entries,
       eventIndex: data?.eventIndex ?? {}
     };
@@ -324,10 +330,16 @@ function trimJournalData(data) {
     if (!TERMINAL_STATES.has(entry?.state)) addWithAncestors(entry.operationId);
   }
 
-  // 2. Keep newest terminal entries (with their full ancestor chains) up to MAX_JOURNAL_ENTRIES.
+  // 2. Keep newest terminal entries by journal-monotonic order (immune to client clock skew),
+  // preserving full ancestor chains up to MAX_JOURNAL_ENTRIES.
   const newestTerminal = keys
     .filter(id => !kept.has(id))
-    .sort((a, b) => (entries[b]?.updatedAt ?? 0) - (entries[a]?.updatedAt ?? 0));
+    .sort(
+      (a, b) =>
+        (entries[b]?.journalOrder ?? entries[b]?.commitOrder ?? 0) -
+          (entries[a]?.journalOrder ?? entries[a]?.commitOrder ?? 0) ||
+        (entries[b]?.updatedAt ?? 0) - (entries[a]?.updatedAt ?? 0)
+    );
   for (const id of newestTerminal) {
     if (kept.size >= MAX_JOURNAL_ENTRIES) break;
     addWithAncestors(id);
@@ -340,6 +352,7 @@ function trimJournalData(data) {
   return {
     version: 1,
     seq: Number(data?.seq) || 0,
+    touchSeq,
     entries: keptEntries,
     eventIndex
   };
@@ -352,6 +365,12 @@ function makeId(prefix = "op") {
 }
 
 const hasCompletedReceipt = entry => (entry?.receipts ?? []).some(r => r?.status === "complete");
+const hasPartialOrCompletedWork = entry => Boolean(entry?.workCompleted) || hasCompletedReceipt(entry);
+const nextJournalOrder = data => {
+  const base = Math.max(Number(data?.touchSeq) || 0, Number(data?.seq) || 0);
+  data.touchSeq = base + 1;
+  return data.touchSeq;
+};
 
 /**
  * Authoritative Operation Journal with serialized lead-GC execution, event-ID deduplication,
@@ -443,6 +462,7 @@ export class OperationJournal {
       }
       const now = this._clock();
       const commitOrder = recordCommitOrder ? (data.seq = (Number(data.seq) || 0) + 1) : current.commitOrder;
+      const journalOrder = nextJournalOrder(data);
       const updated = {
         ...current,
         ...clone(patch),
@@ -451,6 +471,7 @@ export class OperationJournal {
         writer: writer ?? current.writer,
         ...(reason !== undefined ? { reason } : {}),
         commitOrder,
+        journalOrder,
         updatedAt: now
       };
       data.entries[id] = updated;
@@ -512,7 +533,7 @@ export class OperationJournal {
           existingByEvent.state === OPERATION_STATES.NEEDS_REVIEW ||
           ((existingByEvent.state === OPERATION_STATES.INTERRUPTED ||
             existingByEvent.state === OPERATION_STATES.DECLINED) &&
-            hasCompletedReceipt(existingByEvent))
+            hasPartialOrCompletedWork(existingByEvent))
         ) {
           return {
             status: "needsReview",
@@ -561,7 +582,7 @@ export class OperationJournal {
         if (
           existing.state === OPERATION_STATES.NEEDS_REVIEW ||
           ((existing.state === OPERATION_STATES.INTERRUPTED || existing.state === OPERATION_STATES.DECLINED) &&
-            hasCompletedReceipt(existing))
+            hasPartialOrCompletedWork(existing))
         ) {
           return {
             status: "needsReview",
@@ -614,6 +635,7 @@ export class OperationJournal {
       }
 
       const now = this._clock();
+      const journalOrder = nextJournalOrder(data);
       const claimed = existing
         ? {
             ...existing,
@@ -621,6 +643,7 @@ export class OperationJournal {
             eventId: evtId,
             writer: actingWriter,
             state: OPERATION_STATES.CLAIMED,
+            journalOrder,
             updatedAt: now
           }
         : {
@@ -636,9 +659,11 @@ export class OperationJournal {
             before: null,
             after: null,
             receipts: [],
+            workCompleted: false,
             result: null,
             reason: "",
             commitOrder: null,
+            journalOrder,
             createdAt: now,
             updatedAt: now
           };
@@ -666,6 +691,7 @@ export class OperationJournal {
         const cur = data.entries[opId];
         if (!cur) return;
         cur.receipts = clone(receipts);
+        cur.journalOrder = nextJournalOrder(data);
         cur.updatedAt = this._clock();
         data.entries[opId] = cur;
         await this._store.write(data);
@@ -685,6 +711,7 @@ export class OperationJournal {
       if (applyingRes.status !== "ok") return applyingRes;
       enteredApplying = true;
 
+      let workCompleted = false;
       try {
         const result = await work({
           operationId: opId,
@@ -693,12 +720,14 @@ export class OperationJournal {
           recordReceipt,
           receipts
         });
+        workCompleted = true;
         const after = typeof captureAfter === "function" ? clone(await captureAfter(result)) : null;
         const completed = await this.transition(opId, OPERATION_STATES.COMPLETE, {
           expectedRevision: applyingRes.entry.revision,
           patch: {
             after,
             receipts: clone(receipts),
+            workCompleted: true,
             result: clone(result ?? null),
             reason: ""
           },
@@ -709,15 +738,15 @@ export class OperationJournal {
         if (completed.status !== "ok") return completed;
         return { status: "complete", entry: completed.entry, result: completed.entry.result };
       } catch (error) {
-        // A Refusal after already completing an earlier step leaves partial effects that require reconciliation.
+        // A Refusal after work already succeeded or completed an earlier step leaves effects that require reconciliation.
+        const hasCompletedEffect = workCompleted || receipts.some(r => r?.status === "complete");
         const nextState =
-          error instanceof Refusal && !receipts.some(r => r?.status === "complete")
-            ? OPERATION_STATES.DECLINED
-            : OPERATION_STATES.INTERRUPTED;
+          error instanceof Refusal && !hasCompletedEffect ? OPERATION_STATES.DECLINED : OPERATION_STATES.INTERRUPTED;
         const failed = await this.transition(opId, nextState, {
           expectedRevision: applyingRes.entry.revision,
           patch: {
             receipts: clone(receipts),
+            workCompleted,
             reason: String(error?.message ?? error)
           },
           writer: actingWriter,
@@ -778,7 +807,7 @@ export class OperationJournal {
             OPERATION_STATES.INTERRUPTED,
             OPERATION_STATES.UNDOING
           ].includes(entry.state) ||
-          (entry.state === OPERATION_STATES.DECLINED && hasCompletedReceipt(entry))
+          (entry.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(entry))
       )
       .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
       .map(e => e.operationId);
@@ -796,7 +825,7 @@ export class OperationJournal {
             OPERATION_STATES.INTERRUPTED,
             OPERATION_STATES.UNDOING
           ].includes(fresh.state) &&
-            !(fresh.state === OPERATION_STATES.DECLINED && hasCompletedReceipt(fresh)))
+            !(fresh.state === OPERATION_STATES.DECLINED && hasPartialOrCompletedWork(fresh)))
         ) {
           return null;
         }
@@ -1104,7 +1133,7 @@ export class OperationJournal {
       const currentId = queue.shift();
       for (const candidate of Object.values(data.entries)) {
         if (visited.has(candidate.operationId)) continue;
-        if (candidate.state === OPERATION_STATES.UNDONE || candidate.state === OPERATION_STATES.DECLINED) continue;
+        // Traverse even declined or undone intermediates so live descendants are never missed.
         const depends =
           candidate.parentId === currentId ||
           (Array.isArray(candidate.dependencies) && candidate.dependencies.includes(currentId));
@@ -1128,6 +1157,7 @@ export class OperationJournal {
 
     const compareDesc = (a, b) =>
       (b.commitOrder ?? 0) - (a.commitOrder ?? 0) ||
+      (b.journalOrder ?? 0) - (a.journalOrder ?? 0) ||
       (b.updatedAt ?? 0) - (a.updatedAt ?? 0) ||
       (a.operationId < b.operationId ? -1 : a.operationId > b.operationId ? 1 : 0);
 
@@ -1140,7 +1170,12 @@ export class OperationJournal {
       }
       candidates.sort(compareDesc);
       const next = candidates[0];
-      ordered.push(next);
+      if (
+        next.operationId === rootId ||
+        (next.state !== OPERATION_STATES.UNDONE && next.state !== OPERATION_STATES.DECLINED)
+      ) {
+        ordered.push(next);
+      }
       remaining.delete(next.operationId);
       for (const p of parentsOf.get(next.operationId) ?? []) {
         childCount.set(p, Math.max(0, (childCount.get(p) ?? 0) - 1));

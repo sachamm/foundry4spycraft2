@@ -994,3 +994,120 @@ test("trimJournalData preserves unfinished operations and dependency ancestor ch
   assert.equal(after.entries["old-term-0"], undefined, "oldest unreferenced terminal entry evicted");
   assert.equal(after.eventIndex["e-old-term-0"], undefined, "evicted eventIndex entry cleaned up");
 });
+
+test("work that succeeds before bookkeeping fails sets workCompleted and blocks replay", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  let hp = 20;
+  const first = await journal.execute({
+    operationId: "op-bookkeep",
+    eventId: "evt-bookkeep",
+    captureAfter: () => {
+      throw new Error("after-image serialization failed");
+    },
+    work: async () => {
+      hp -= 6;
+      return { dealt: 6 };
+    }
+  });
+  assert.equal(first.status, OPERATION_STATES.INTERRUPTED);
+  assert.equal(first.entry.workCompleted, true);
+  assert.equal(hp, 14);
+
+  const retry = await journal.execute({
+    operationId: "op-bookkeep",
+    eventId: "evt-bookkeep",
+    work: async () => {
+      hp -= 6;
+      return { dealt: 6 };
+    }
+  });
+  assert.equal(retry.status, "needsReview");
+  assert.equal(hp, 14, "work must not replay after already succeeding");
+});
+
+test("journal trimming uses monotonic journalOrder so lead-GC clock skew never evicts new commits", async () => {
+  const store = createMemoryJournalStore();
+  let clockVal = 1_000_000;
+  const lead1 = new OperationJournal({ store, clock: () => ++clockVal });
+  for (let i = 0; i < 300; i++) {
+    await lead1.execute({
+      operationId: `lead1-${i}`,
+      eventId: `evt-lead1-${i}`,
+      work: async () => ({ ok: true })
+    });
+  }
+
+  // Lead GC 2 takes over with a clock far behind Lead GC 1.
+  let skewedClock = 100;
+  const lead2 = new OperationJournal({ store, clock: () => ++skewedClock });
+  let runs = 0;
+  const first = await lead2.execute({
+    operationId: "lead2-recent",
+    eventId: "evt-lead2-recent",
+    work: async () => {
+      runs += 1;
+      return { ok: true };
+    }
+  });
+  assert.equal(first.status, OPERATION_STATES.COMPLETE);
+
+  // Trigger another commit so trimming runs past 300 entries.
+  await lead2.execute({
+    operationId: "lead2-trigger",
+    eventId: "evt-lead2-trigger",
+    work: async () => ({ ok: true })
+  });
+
+  const retry = await lead2.execute({
+    operationId: "lead2-recent",
+    eventId: "evt-lead2-recent",
+    work: async () => {
+      runs += 1;
+      return { ok: true };
+    }
+  });
+  assert.equal(retry.status, "deduplicated");
+  assert.equal(runs, 1, "recently committed operation must not be evicted by clock skew");
+});
+
+test("undoOrderFor traverses declined intermediates to discover and restore live descendants", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+
+  await journal.execute({ operationId: "r-root", eventId: "e-rr", work: async () => ({ ok: true }) });
+  const mid = await journal.execute({
+    operationId: "r-mid",
+    eventId: "e-rm",
+    parentId: "r-root",
+    work: async () => {
+      await journal.execute({
+        operationId: "r-leaf",
+        eventId: "e-rl",
+        parentId: "r-mid",
+        work: async () => ({ ok: true })
+      });
+      throw new Refusal("Middle operation declined after nested child committed.");
+    }
+  });
+  assert.equal(mid.status, OPERATION_STATES.DECLINED);
+
+  const order = await journal.undoOrderFor("r-root");
+  assert.deepEqual(
+    order.map(e => e.operationId),
+    ["r-leaf", "r-root"]
+  );
+
+  // Non-cascade Undo of root must refuse while live leaf descendant exists.
+  const blocked = await journal.undo("r-root", { cascade: false, applyRestore: async () => {} });
+  assert.equal(blocked.status, "blocked-dependents");
+
+  // Cascade Undo restores leaf then root (skipping declined middle).
+  const restored = [];
+  const cascaded = await journal.undo("r-root", {
+    cascade: true,
+    applyRestore: async entry => restored.push(entry.operationId)
+  });
+  assert.equal(cascaded.status, "undone");
+  assert.deepEqual(restored, ["r-leaf", "r-root"]);
+});
