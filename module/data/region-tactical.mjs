@@ -239,14 +239,17 @@ function sanitizeObscurantsObject(obsc) {
   if (!obsc.hasConcealedSources && sources.length === (obsc.sources?.length ?? 0)) {
     return structuredClone(obsc);
   }
-  const fog = sources.find(s => s?.obscurant === "fog" || s?.obscurant === "smoke") ?? null;
+  const fogCandidates = sources.filter(s => s?.obscurant === "fog" || s?.obscurant === "smoke");
+  const maxFogDef = fogCandidates.reduce((best, s) => Math.max(best, Number(s?.defense) || 0), 0);
+  const topFogs = fogCandidates.filter(s => (Number(s?.defense) || 0) === maxFogDef);
+  const primaryFog = topFogs.find(s => s.obscurant === "fog") ?? topFogs[0] ?? null;
   const precip = sources.find(s => s?.kind === "rain" || s?.kind === "snow") ?? null;
   const storm = sources.find(s => s?.key === "storm") ?? null;
   const water = sources.find(s => Object.hasOwn(UNDERWATER_VISIBILITY, s?.key ?? "")) ?? null;
   return {
-    fogSmokes: fog ? [{ obscurant: fog.obscurant, obscurantDensity: fog.obscurantDensity }] : [],
-    obscurant: fog?.obscurant ?? "",
-    obscurantDensity: fog?.obscurantDensity ?? "",
+    fogSmokes: topFogs.map(s => ({ obscurant: s.obscurant, obscurantDensity: s.obscurantDensity })),
+    obscurant: primaryFog?.obscurant ?? "",
+    obscurantDensity: primaryFog?.obscurantDensity ?? "",
     precipitation: precip?.key ?? "",
     storm: storm ? "storm" : "",
     underwater: water?.key ?? "",
@@ -1117,8 +1120,9 @@ function collectObscurantFromEntry(acc, region, entry, { submerged = false } = {
     const density = obscurantDensity === "heavy" ? "dense" : obscurantDensity;
     if (Object.hasOwn(FOG_SMOKE, density)) {
       const def = FOG_SMOKE[density].defense;
-      if (!acc.bestFogSmoke || def > acc.bestFogSmoke.defense) {
-        acc.bestFogSmoke = {
+      const slot = obscurant === "fog" ? "bestFog" : "bestSmoke";
+      if (!acc[slot] || def > acc[slot].defense) {
+        acc[slot] = {
           obscurant,
           obscurantDensity: density,
           defense: def,
@@ -1176,16 +1180,20 @@ function collectObscurantFromEntry(acc, region, entry, { submerged = false } = {
 }
 
 function finalizeObscurants(acc) {
+  // Preserve both fog and smoke candidates when their Defense tie so `sensoryDefensePlan()` can break the tie
+  // using actor-specific penalties (e.g., Firefighter Training halves smoke visual penalty but not fog).
+  const fogCandidates = [acc.bestFog, acc.bestSmoke].filter(Boolean);
+  const maxFogDef = fogCandidates.reduce((best, s) => Math.max(best, s.defense), 0);
+  const topFogs = fogCandidates.filter(s => s.defense === maxFogDef);
+  const primaryFog = topFogs.find(s => s.obscurant === "fog") ?? topFogs[0] ?? null;
   return {
-    fogSmokes: acc.bestFogSmoke
-      ? [{ obscurant: acc.bestFogSmoke.obscurant, obscurantDensity: acc.bestFogSmoke.obscurantDensity }]
-      : [],
-    obscurant: acc.bestFogSmoke?.obscurant ?? "",
-    obscurantDensity: acc.bestFogSmoke?.obscurantDensity ?? "",
+    fogSmokes: topFogs.map(s => ({ obscurant: s.obscurant, obscurantDensity: s.obscurantDensity })),
+    obscurant: primaryFog?.obscurant ?? "",
+    obscurantDensity: primaryFog?.obscurantDensity ?? "",
     precipitation: acc.bestPrecipitation?.key ?? "",
     storm: acc.storm ? "storm" : "",
     underwater: acc.bestUnderwater?.key ?? "",
-    sources: [acc.bestFogSmoke, acc.bestPrecipitation, acc.storm, acc.bestUnderwater].filter(Boolean),
+    sources: [...topFogs, acc.bestPrecipitation, acc.storm, acc.bestUnderwater].filter(Boolean),
     hasConcealedSources: acc.hasConcealedSources
   };
 }
@@ -1343,7 +1351,8 @@ export function evaluatePointEnvironment({
 } = {}) {
   const regionList = regions ?? (scene?.regions ? [...scene.regions] : []);
   const obscurantAcc = {
-    bestFogSmoke: null,
+    bestFog: null,
+    bestSmoke: null,
     bestPrecipitation: null,
     storm: null,
     bestUnderwater: null,
@@ -1444,7 +1453,8 @@ export function evaluatePathObscurants({
   viewerIsGM = globalThis.game?.user?.isGM === true
 } = {}) {
   const acc = {
-    bestFogSmoke: null,
+    bestFog: null,
+    bestSmoke: null,
     bestPrecipitation: null,
     storm: null,
     bestUnderwater: null,

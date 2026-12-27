@@ -370,6 +370,33 @@ test("obscurant stacking takes max within same kind and adds across distinct kin
     { obscurants: aboveWater }
   );
   assert.equal(sensoryAbove.targetDefenseBonus, 10);
+
+  // Equal-density fog + smoke preserves both candidates for Firefighter Training regardless of region order:
+  // with Wis 3 (30 ft. visual), dense smoke (-20 ft. w/ Firefighter) doesn't blind, while dense fog (-40 ft.) DOES blind (+8).
+  const denseFog = makeRegion({
+    id: "df",
+    shapes: fullBox,
+    behaviors: [{ obscurant: "fog", obscurantDensity: "dense" }]
+  });
+  const firefighterSystem = { abilities: { wis: { value: 3 } }, activeFeatNames: ["Firefighter Training"] };
+  const smokeFirst = evaluatePathObscurants({
+    regions: [denseSmoke, denseFog],
+    attackerPointPx: { x: 50, y: 50 },
+    targetPointPx: { x: 450, y: 50 }
+  });
+  const fogFirst = evaluatePathObscurants({
+    regions: [denseFog, denseSmoke],
+    attackerPointPx: { x: 50, y: 50 },
+    targetPointPx: { x: 450, y: 50 }
+  });
+  assert.equal(smokeFirst.fogSmokes.length, 2);
+  assert.equal(fogFirst.fogSmokes.length, 2);
+  const planSmokeFirst = evaluateTacticalSensoryDefense(firefighterSystem, { obscurants: smokeFirst });
+  const planFogFirst = evaluateTacticalSensoryDefense(firefighterSystem, { obscurants: fogFirst });
+  assert.equal(planSmokeFirst.blinded, true);
+  assert.equal(planSmokeFirst.targetDefenseBonus, 8);
+  assert.equal(planFogFirst.blinded, true);
+  assert.equal(planFogFirst.targetDefenseBonus, 8);
 });
 
 test("lighting precedence: override > higher-priority Region > equal-priority conflict > scene light > GC confirmation", () => {
