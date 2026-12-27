@@ -10,6 +10,52 @@
 const centre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const EPSILON = 1e-6;
 
+/**
+ * Normalize a Foundry grid diagonal rule constant to our measuring mode.
+ * Spycraft 2.0 counts every second diagonal as 10 ft. ("alternating", pp.325–326) by default.
+ */
+export function normalizeDiagonalRule(rule, modes = globalThis.CONST?.GRID_DIAGONALS ?? {}) {
+  const alternating = [modes.ALTERNATING_1 ?? 4, modes.ALTERNATING_2 ?? 5];
+  const exact = [modes.EXACT ?? 1, modes.APPROXIMATE ?? 2];
+  const equal = [modes.EQUIDISTANT ?? 0];
+  if (rule === undefined || rule === null || rule === "") return "alternating";
+  if (alternating.includes(rule) || rule === "alternating") return "alternating";
+  if (exact.includes(rule) || rule === "exact") return "exact";
+  if (equal.includes(rule) || rule === "equal") return "equal";
+  return "alternating";
+}
+
+/**
+ * Distance between two characters or occupied-space sets in feet, honoring elevation/levels and scene diagonal rules.
+ * Accepts either plain boxes `{ x, y, width, height, elevation }` or `{ offsets: [{ i, j }], elevation, level }`.
+ */
+export function occupiedGridDistance(a, b, { square = 5, diagonal = "alternating" } = {}) {
+  const offsetsA = Array.isArray(a?.offsets) && a.offsets.length ? a.offsets : null;
+  const offsetsB = Array.isArray(b?.offsets) && b.offsets.length ? b.offsets : null;
+  if (offsetsA && offsetsB) {
+    const dz = Math.round(Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) / square);
+    let best = Infinity;
+    for (const p of offsetsA) {
+      for (const q of offsetsB) {
+        const dx = Math.abs(p.j - q.j),
+          dy = Math.abs(p.i - q.i);
+        let feet;
+        if (diagonal === "exact") {
+          const straight = Math.hypot(dx * square, dy * square, (a.elevation ?? 0) - (b.elevation ?? 0));
+          feet = Math.round(straight / square) * square;
+        } else {
+          const sorted = [dx, dy, dz].sort((m, n) => n - m);
+          const count = diagonal === "alternating" ? sorted[0] + Math.floor(sorted[1] / 2) : sorted[0];
+          feet = count * square;
+        }
+        if (feet < best) best = feet;
+      }
+    }
+    return Number.isFinite(best) ? best : 0;
+  }
+  return distanceFeet(a, b, { square, diagonal });
+}
+
 /** The space a token fills, in feet, from its position in pixels and size in squares. */
 export function tokenBox({ x, y, width = 1, height = 1, elevation = 0 }, { size, distance }) {
   if (!(size > 0) || !(distance > 0)) throw new Error("A grid needs a square size in pixels and in feet.");
@@ -141,15 +187,146 @@ export function coverPoints(target, inset = 0.5) {
   ];
 }
 
+const CONE_VECTORS = Object.freeze({
+  n: { x: 0, y: -1 },
+  north: { x: 0, y: -1 },
+  ne: { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+  northeast: { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+  e: { x: 1, y: 0 },
+  east: { x: 1, y: 0 },
+  se: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+  southeast: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+  s: { x: 0, y: 1 },
+  south: { x: 0, y: 1 },
+  sw: { x: -Math.SQRT1_2, y: Math.SQRT1_2 },
+  southwest: { x: -Math.SQRT1_2, y: Math.SQRT1_2 },
+  w: { x: -1, y: 0 },
+  west: { x: -1, y: 0 },
+  nw: { x: -Math.SQRT1_2, y: -Math.SQRT1_2 },
+  northwest: { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }
+});
+
 /**
- * Which blast increment a character stands in: 0 for Ground Zero, 1 for the next ring, and so on.
- * With the usual one-square increment Ground Zero is the origin square; a larger increment widens every ring.
+ * Whether `target` lies inside a 90-degree blast cone originating from `origin` (p.344).
+ * Supports both cardinal (`n/e/s/w`) and diagonal (`ne/se/sw/nw`) orientations as well as numeric degree bearings.
  */
-export function blastRing(origin, target, incrementFeet = 5) {
-  const step = Math.max(5, Number(incrementFeet) || 5),
-    steps = squareSteps(origin, target),
-    squares = Math.max(steps.x, steps.y, steps.z);
-  return Math.floor((squares * 5) / step);
+export function inBlastCone(origin, target, direction) {
+  if (direction === undefined || direction === null || direction === "") return true;
+  const from = centre(origin),
+    to = centre(target);
+  const dx = to.x - from.x,
+    dy = to.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < EPSILON) return true;
+  let axis;
+  if (typeof direction === "number" && Number.isFinite(direction)) {
+    const rad = (direction * Math.PI) / 180;
+    axis = { x: Math.cos(rad), y: Math.sin(rad) };
+  } else {
+    axis = CONE_VECTORS[String(direction).trim().toLowerCase()];
+  }
+  if (!axis) return false;
+  // A 90-degree cone covers ±45 degrees around its axis (cos 45° = SQRT1_2).
+  const dot = (dx / dist) * axis.x + (dy / dist) * axis.y;
+  return dot >= Math.SQRT1_2 - 1e-4;
+}
+
+/**
+ * Which blast increment a character stands in: 0 for Ground Zero, 1 for the first ring outside Ground Zero, and so on.
+ * Uses the scene's diagonal rule (5/10 alternating by default, pp.326, 343–344) and rounds up on leaving Ground Zero.
+ * For a cone continuation through an opening, `openingRing` carries the ring count onward.
+ */
+export function blastRing(
+  origin,
+  target,
+  incrementFeet = 5,
+  { square = 5, diagonal = "alternating", shape = "circle", direction = null, openingRing = 0 } = {}
+) {
+  const step = Math.max(5, Number(incrementFeet) || 5);
+  const carry = Math.max(0, Math.trunc(Number(openingRing) || 0));
+  if (shape === "cone" && direction != null) {
+    // Test each occupied square of a multi-square target so tokens straddling a cone boundary match the drawn
+    // footprint and attenuate from their nearest affected square (p.344).
+    const cols = Math.max(1, Math.round((target.width ?? square) / square));
+    const rows = Math.max(1, Math.round((target.height ?? square) / square));
+    let bestRing = null;
+    for (let cx = 0; cx < cols; cx++) {
+      for (let cy = 0; cy < rows; cy++) {
+        const cell = {
+          x: target.x + cx * square,
+          y: target.y + cy * square,
+          width: square,
+          height: square,
+          elevation: target.elevation ?? 0
+        };
+        if (!inBlastCone(origin, cell, direction)) continue;
+        const dist = occupiedGridDistance(origin, cell, { square, diagonal });
+        const ring = (dist <= EPSILON ? 0 : Math.ceil(dist / step)) + carry;
+        if (bestRing === null || ring < bestRing) bestRing = ring;
+      }
+    }
+    return bestRing;
+  }
+  const distance = occupiedGridDistance(origin, target, { square, diagonal });
+  const baseRing = distance <= EPSILON ? 0 : Math.ceil(distance / step);
+  return baseRing + carry;
+}
+
+/**
+ * Enumerate grid squares affected by a blast, grouped by ring index, using the exact same ring math as
+ * `blastRing()` (alternating 5/10 circular footprints or 90-degree cones, never a Chebyshev square).
+ * Optionally clips to scene `bounds` (in feet) and caps enumeration at `maxCells` to stay responsive on huge blasts.
+ */
+export function blastFootprintCells(
+  origin,
+  damage,
+  incrementFeet = 5,
+  {
+    square = 5,
+    diagonal = "alternating",
+    shape = "circle",
+    direction = null,
+    openingRing = 0,
+    bounds = null,
+    maxCells = 2500
+  } = {}
+) {
+  const totalRings = blastRings(damage);
+  if (!totalRings) return [];
+  const step = Math.max(5, Number(incrementFeet) || 5);
+  const maxRing = totalRings - 1;
+  const maxFeet = Math.max(0, maxRing - Math.max(0, Math.trunc(Number(openingRing) || 0))) * step;
+  const span = Math.ceil(maxFeet / square);
+  let minCol = Math.floor(origin.x / square) - span;
+  let maxCol = Math.ceil((origin.x + origin.width) / square) - 1 + span;
+  let minRow = Math.floor(origin.y / square) - span;
+  let maxRow = Math.ceil((origin.y + origin.height) / square) - 1 + span;
+  if (bounds) {
+    if (Number.isFinite(bounds.minX)) minCol = Math.max(minCol, Math.floor(bounds.minX / square));
+    if (Number.isFinite(bounds.maxX)) maxCol = Math.min(maxCol, Math.ceil(bounds.maxX / square) - 1);
+    if (Number.isFinite(bounds.minY)) minRow = Math.max(minRow, Math.floor(bounds.minY / square));
+    if (Number.isFinite(bounds.maxY)) maxRow = Math.min(maxRow, Math.ceil(bounds.maxY / square) - 1);
+  }
+  if (minCol > maxCol || minRow > maxRow) return [];
+  const widthCols = maxCol - minCol + 1;
+  const heightRows = maxRow - minRow + 1;
+  if (Number.isFinite(maxCells) && maxCells > 0 && widthCols * heightRows > maxCells) return [];
+  const cells = [];
+  for (let col = minCol; col <= maxCol; col++) {
+    for (let row = minRow; row <= maxRow; row++) {
+      const cell = {
+        x: col * square,
+        y: row * square,
+        width: square,
+        height: square,
+        elevation: origin.elevation ?? 0
+      };
+      const ring = blastRing(origin, cell, step, { square, diagonal, shape, direction, openingRing });
+      if (ring === null || ring > maxRing) continue;
+      cells.push({ col, row, x: cell.x, y: cell.y, ring });
+    }
+  }
+  return cells;
 }
 
 /**
@@ -159,10 +336,11 @@ export function blastRing(origin, target, incrementFeet = 5) {
  * @param {number} damage    the damage at Ground Zero
  * @returns {{id: string, name: string, ring: number, damage: number}[]} only those who take 1 or more
  */
-export function blastTargets(origin, tokens, damage, incrementFeet = 5) {
+export function blastTargets(origin, tokens, damage, incrementFeet = 5, options = {}) {
   const hit = [];
   for (const token of tokens) {
-    const ring = blastRing(origin, token.box, incrementFeet);
+    const ring = blastRing(origin, token.box, incrementFeet, options);
+    if (ring === null) continue;
     let value = Math.max(0, Math.trunc(Number(damage) || 0));
     for (let i = 0; i < ring; i++) value = Math.floor(value / 2);
     if (value >= 1) hit.push({ id: token.id, name: token.name, ring, damage: value });
