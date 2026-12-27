@@ -170,7 +170,9 @@ export function reconcileAttackDefenseModifiers({
   const targetCoverBonus = whole(resolvedCoverBonus)
     ? resolvedCoverBonus
     : Math.max(0, Number(measuredCoverBonus) || 0);
-  const coverAlreadyCounted = includedInReported.has(MODIFIER_IDS.COVER) || whole(reportedDefense?.coverBonus);
+  const coverAlreadyCounted =
+    includedInReported.has(MODIFIER_IDS.COVER) ||
+    (whole(reportedDefense?.coverBonus) && reportedDefense.coverBonus > 0);
   const netCoverDelta = coverAlreadyCounted ? targetCoverBonus - reportedCoverBonus : targetCoverBonus;
   if (targetCoverBonus !== 0 || measuredCoverBonus !== 0 || coverAlreadyCounted) {
     entries.push({

@@ -454,15 +454,22 @@ export function sensoryDefensePlan(system = {}, options = {}) {
   for (const entry of fogList) {
     if (!entry?.obscurant || !entry?.obscurantDensity) continue;
     const planned = fogSmokePlan(system, entry);
-    if (!bestFog || planned.targetDefenseBonus > bestFog.targetDefenseBonus) bestFog = planned;
+    if (!planned?.specified) continue;
+    if (
+      !bestFog ||
+      planned.targetDefenseBonus > bestFog.targetDefenseBonus ||
+      (planned.targetDefenseBonus === bestFog.targetDefenseBonus && planned.visualDelta < bestFog.visualDelta)
+    )
+      bestFog = planned;
   }
   if (bestFog?.specified) {
     environmentalDefenseTotal += bestFog.targetDefenseBonus;
     totalVisualDelta += bestFog.visualDelta;
+    const obsLabel = bestFog.obscurant === "smoke" ? loc`smoke` : loc`fog`;
     breakdown.push({
       kind: "fogSmoke",
       key: bestFog.obscurantDensity,
-      label: `${FOG_SMOKE[bestFog.obscurantDensity].label} ${bestFog.obscurant}`,
+      label: `${FOG_SMOKE[bestFog.obscurantDensity].label} ${obsLabel}`,
       defense: bestFog.targetDefenseBonus
     });
     notes.push(...bestFog.notes);
@@ -512,18 +519,32 @@ export function sensoryDefensePlan(system = {}, options = {}) {
     notes.push(loc`${underwater.row.label}: target Defense +${underwater.row.defense} (p.351).`);
   }
 
-  // 6. Blinded check (explicit condition, pitch-dark, or effective visual range strictly < 0 ft.; honors Night Training).
+  // 6. Blinded check: evaluate range-induced blindness (< 0 ft.) BEFORE Night Training so Night Training's
+  // <= 10 ft. hearing exception waives both pitch-darkness and range-induced blindness (pp.207, 351).
+  const rawRangeBlinded = isVisuallyBlinded(baseVisual, totalVisualDelta, { explicitBlinded: false, pitchDark });
   const explicitTarget = sensoryTargetPlan(system, {
-    blinded: options.blinded === true,
+    blinded: options.blinded === true || rawRangeBlinded,
     deafened: options.deafened === true,
     targetCharacter: options.targetCharacter === true,
     distanceFeet: options.distanceFeet ?? null,
     ambientLight: pitchDark ? "none" : lightKey
   });
-  const rangeBlinded =
-    !explicitTarget.nightTrainingException &&
-    isVisuallyBlinded(baseVisual, totalVisualDelta, { explicitBlinded: false, pitchDark });
-  const blinded = explicitTarget.blinded || rangeBlinded;
+  const blinded = explicitTarget.blinded;
+
+  // When Night Training waives pitch-dark blindness (ambientLight "none" or underwater "pitchDark"), strip the
+  // pitch-dark +8 Defense contribution so the waived darkness does not still inflate targetDefenseBonus.
+  if (explicitTarget.nightTrainingException && pitchDark) {
+    for (let i = breakdown.length - 1; i >= 0; i--) {
+      if (
+        (breakdown[i].kind === "ambientLight" && breakdown[i].key === "none") ||
+        (breakdown[i].kind === "underwater" && breakdown[i].key === "pitchDark")
+      ) {
+        environmentalDefenseTotal -= breakdown[i].defense;
+        breakdown.splice(i, 1);
+      }
+    }
+    environmentalDefenseTotal = Math.max(0, environmentalDefenseTotal);
+  }
 
   // Decision D ruling 5: when Blinded, target Defense takes max(8, environmentalTotal), never their sum.
   const targetDefenseBonus = blinded ? Math.max(8, environmentalDefenseTotal) : environmentalDefenseTotal;

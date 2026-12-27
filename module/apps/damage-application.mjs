@@ -218,14 +218,21 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
 
 /** Derive the measured Table 5.14 sensory Defense modifier recorded on an attack check (W1.4, p.351). */
 export function sensoryDefenseFromCheck(check = {}, attacker = null) {
-  const ambientLight = check?.ambientLight?.ambientLight ?? check?.attackContext?.ambientLight ?? "";
-  const fogSmoke = check?.fogSmoke ?? check?.attackContext?.fogSmoke ?? null;
+  const rawLight = check?.ambientLight ?? check?.attackContext?.ambientLight ?? null;
+  const ambientLight =
+    typeof rawLight === "string"
+      ? rawLight
+      : rawLight && typeof rawLight === "object" && rawLight.specified !== false
+        ? (rawLight.ambientLight ?? "")
+        : "";
+  const rawFog = check?.fogSmoke ?? check?.attackContext?.fogSmoke ?? null;
+  const fogSmoke = rawFog && typeof rawFog === "object" && rawFog.specified !== false ? rawFog : null;
   const precipitation = check?.precipitation ?? check?.attackContext?.precipitation ?? "";
   const storm = check?.storm ?? check?.attackContext?.storm ?? false;
   const underwater = check?.underwater ?? check?.attackContext?.underwater ?? "";
   const blinded = check?.sensoryConditions?.blinded === true || check?.attackContext?.blinded === true;
   const deafened = check?.sensoryConditions?.deafened === true || check?.attackContext?.deafened === true;
-  const distanceFeet = check?.attackContext?.distanceFeet ?? null;
+  const distanceFeet = check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null;
   return sensoryDefensePlan(attacker?.system ?? {}, {
     ambientLight,
     obscurant: fogSmoke?.obscurant ?? "",
@@ -665,8 +672,9 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   const resolvedSensory = Number.isSafeInteger(rawSensory) ? rawSensory : measuredSensory.targetDefenseBonus;
   const ledger = reconcileAttackDefenseModifiers({
     check,
-    reportedDefense: check.incomingDefense ?? null,
-    measuredCoverBonus: Number.isSafeInteger(measured) && measured > 0 ? measured * 2 : (cover?.bonus ?? 0),
+    reportedDefense: check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null,
+    measuredCoverBonus:
+      Number.isSafeInteger(measured) && measured >= 0 ? Math.min(4, measured) * 2 : (cover?.bonus ?? 0),
     resolvedCoverBonus: cover?.bonus ?? 0,
     measuredSensoryDefense: measuredSensory.targetDefenseBonus,
     resolvedSensoryDefense: resolvedSensory
@@ -769,6 +777,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
         defense: baseDefense,
         cover: cover?.grade ?? 0,
         ...(cover ? { coverBonus: cover.bonus } : {}),
+        sensoryDefense: sensoryDefenseBonus,
         ...byHand
       },
       expiresAt: heldDeadline(askTimeoutSeconds() * 1000 + 10000)

@@ -7,6 +7,8 @@
  *   box: { x, y, width, height, elevation }   — the space a token fills, top-left corner and size, in feet
  */
 
+import { reachIncreaseFeet } from "./reach.mjs";
+
 const centre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const EPSILON = 1e-6;
 
@@ -385,12 +387,11 @@ export function tokenReachFeet(actor, { explicitReachFeet = null, duelingReach =
   for (const item of actor?.items ?? []) {
     if (item?.type !== "weapon") continue;
     if (item.system?.equipped !== true || item.system?.carried === false) continue;
-    // Canonical RCH format (p.314): "RCH (1)" / "RCH 1" / "RCH (+1)" adds 5 ft. per listed Reach step.
-    const match = String(item.system?.qualities ?? "").match(/\bRCH\s*(?:\(\s*\+?(\d+)\s*\)|\+?(\d+)\b)/i);
-    if (match) {
-      const steps = Number(match[1] ?? match[2]) || 0;
-      const bonusFeet = steps * 5;
+    try {
+      const bonusFeet = reachIncreaseFeet(item.system?.qualities ?? "");
       if (bonusFeet > weaponBonus) weaponBonus = bonusFeet;
+    } catch {
+      /* malformed Reach quality requires GC review and adds no automatic bonus */
     }
   }
   return baseReach + weaponBonus + (duelingReach ? 5 : 0);
@@ -436,6 +437,7 @@ export function flankingEligibilityPlan({
 } = {}) {
   const empty = {
     flanked: false,
+    privateFlanked: false,
     visibleFlankers: [],
     allFlankers: [],
     hiddenFlankerCount: 0,
@@ -507,6 +509,9 @@ export function flankingEligibilityPlan({
     if (isHiddenFromViewer) hiddenFlankerCount += 1;
     else visibleFlankers.push(partner);
   }
+
+  // Solo (un-flanked) attacks never trigger target flanking immunities or private GC flanking review.
+  if (allFlankers.length === 0) return empty;
 
   // Evaluate target flanking immunities (Uncanny Dodge II+ and Whirling Stance).
   let immunityBlocked = false;

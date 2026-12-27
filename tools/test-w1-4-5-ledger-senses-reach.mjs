@@ -156,7 +156,7 @@ test("W1.4 sensoryDefensePlan covers Table 5.14 light/fog/rain/snow/storm/underw
   );
   assert.equal(llv.targetDefenseBonus, 0);
 
-  // Night Training waives pitch-dark blindness within 10 ft. while able to hear.
+  // Night Training waives pitch-dark blindness within 10 ft. while able to hear AND strips pitch-dark +8 Defense.
   const nt = sensoryDefensePlan(baseSystem({ activeFeatNames: ["Night Training"] }), {
     ambientLight: "none",
     targetCharacter: true,
@@ -164,12 +164,27 @@ test("W1.4 sensoryDefensePlan covers Table 5.14 light/fog/rain/snow/storm/underw
   });
   assert.equal(nt.nightTrainingException, true);
   assert.equal(nt.blinded, false);
+  assert.equal(nt.targetDefenseBonus, 0);
+
+  // Night Training also waives range-induced blindness (< 0 ft. effective range) while retaining fog's +4 Defense.
+  const ntRange = sensoryDefensePlan(
+    baseSystem({ abilities: { wis: { value: 3, mod: -4 } }, activeFeatNames: ["Night Training"] }),
+    {
+      obscurant: "fog",
+      obscurantDensity: "dense",
+      targetCharacter: true,
+      distanceFeet: 5
+    }
+  );
+  assert.equal(ntRange.nightTrainingException, true);
+  assert.equal(ntRange.blinded, false);
+  assert.equal(ntRange.targetDefenseBonus, 4);
 });
 
 test("W1.5 engagedInMelee honors character Reach, wall obstruction and full p.326 inactive list (Decision D ruling 7)", () => {
   const reachActor = {
     system: { reachFeet: 5 },
-    items: [{ type: "weapon", system: { equipped: true, carried: true, qualities: "RCH (1)" } }]
+    items: [{ type: "weapon", system: { equipped: true, carried: true, qualities: "RCH (+5 ft.)" } }]
   };
   assert.equal(tokenReachFeet(reachActor), 10);
 
@@ -313,8 +328,21 @@ test("W1.5 flankingEligibilityPlan enforces own Reach (Decision D ruling 1), obs
   assert.equal(gcView.hiddenFlankerCount, 1);
   assert.equal(gcView.requiresPrivateGCReview, true);
 
-  // Unrevealed NPC Uncanny Dodge: hidden from player (private GC review), blocked for GC.
+  // Solo (un-flanked) attack against an unrevealed Uncanny Dodge target never triggers immunity or GC review.
   const uncannyTarget = { ...target, cannotBeFlanked: true, immunityRevealed: false };
+  const soloUncanny = flankingEligibilityPlan({
+    attacker,
+    target: uncannyTarget,
+    partners: [],
+    melee: true,
+    viewerIsGM: false
+  });
+  assert.equal(soloUncanny.flanked, false);
+  assert.equal(soloUncanny.requiresPrivateGCReview, false);
+  assert.equal(soloUncanny.immunityPrivate, false);
+  assert.equal(soloUncanny.immunityBlocked, false);
+
+  // Unrevealed NPC Uncanny Dodge: hidden from player (private GC review), blocked for GC.
   const playerUncanny = flankingEligibilityPlan({
     attacker,
     target: uncannyTarget,

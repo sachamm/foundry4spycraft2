@@ -33,6 +33,7 @@ export function checkedDefenseInput(check, targetUuid = check?.attackContext?.ta
   if (!targetUuid || reported?.targetUuid !== targetUuid || !whole(reported.total)) return null;
   const grade = reported.cover ?? 0;
   const bonus = reported.coverBonus ?? grade * 2;
+  if (reported.sensoryDefenseBonus !== undefined && !Number.isSafeInteger(reported.sensoryDefenseBonus)) return null;
   const sensoryBonus = Number.isSafeInteger(reported.sensoryDefenseBonus) ? reported.sensoryDefenseBonus : 0;
   if (
     !whole(grade) ||

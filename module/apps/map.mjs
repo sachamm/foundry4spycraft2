@@ -444,7 +444,7 @@ function tokenParticipant(token, { explicitReachFeet = null, viewerIsGM = global
     canFlankMelee: weaponReadOk && (hasMeleeWeapon || ranged.length === 0),
     canFlankRanged: weaponReadOk && ranged.length > 0,
     cannotBeFlanked: uncanny.cannotBeFlanked === true,
-    whirlingStance: whirling.stance === true,
+    whirlingStance: Boolean(whirling.stance),
     careerLevel,
     isNpc: actor?.type === "npc",
     immunityRevealed: token.document?.flags?.spycraft2?.flankingImmunityRevealed === true
@@ -506,7 +506,7 @@ export function adjacentBetween(attackerActor, targetActor, { tokenId = null } =
  * of sight are left out of the flanking partners, the line of fire and the melee around the two.
  * @returns {object|null} null when it cannot be measured
  */
-export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chosen = null) {
+export function measureAttack(actor, { melee = false, reachFeet = null } = {}, chosen = null) {
   const attacker = actorToken(actor),
     target = chosen ?? targetedToken();
   if (!attacker || !target || attacker === target || !tokenSeen(target)) return null;
@@ -518,7 +518,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
   const isAdjacent = adjacent(a, t),
     distance = distanceFeet(a, t, { square, diagonal: diag });
   const cqb = actor.system?.cqbRange ?? 30;
-  const atkReach = melee ? Math.max(5, Number(reachFeet) || 5) : tokenReachFeet(actor);
+  const atkReach = melee && Number.isFinite(reachFeet) && reachFeet >= 5 ? reachFeet : tokenReachFeet(actor);
   const attackerPart = tokenParticipant(attacker, { explicitReachFeet: atkReach, viewerIsGM });
   const targetPart = tokenParticipant(target, { viewerIsGM });
   const allParts = (canvas.tokens.placeables ?? []).map(token =>
@@ -573,8 +573,9 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     flanked: flankPlan.flanked,
     flankers: flankPlan.visibleFlankers.map(p => p.name),
     flankingPrivateGCReview: flankPlan.requiresPrivateGCReview,
-    flankingImmunityBlocked: flankPlan.immunityBlocked,
-    flankingImmunityReason: flankPlan.immunityReason,
+    // Never expose an unrevealed NPC's flanking immunity onto the public attack context (route through private GC review).
+    flankingImmunityBlocked: targetPart.isNpc && !targetPart.immunityRevealed ? false : flankPlan.immunityBlocked,
+    flankingImmunityReason: targetPart.isNpc && !targetPart.immunityRevealed ? "" : flankPlan.immunityReason,
     cover,
     coverStatus: coverResult.status,
     coverId: coverResult.status === "known" ? COVER[cover].id : "unknown",
