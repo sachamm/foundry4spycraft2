@@ -1835,3 +1835,85 @@ test("3-generation nested execution (root -> child -> grandchild) reenters witho
   assert.equal(rootRes.status, OPERATION_STATES.COMPLETE);
   assert.equal(hp, 20, "3-generation nesting must complete without deadlock and serialize sibling grandchildren");
 });
+
+test("competing sibling branches (root -> [child1 -> gc1, child2 -> gc2]) serialize ancestor-owned actor mutations", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const sharedActor = { id: "actor-branch", uuid: "Actor.branch", name: "Agent" };
+  let hp = 30;
+
+  const rootRes = await journal.execute({
+    operationId: "br-root",
+    eventId: "evt-br-root",
+    actors: [sharedActor],
+    work: async ({ executeChild }) => {
+      const [b1, b2] = await Promise.all([
+        executeChild({
+          operationId: "br-child-1",
+          eventId: "evt-br-child-1",
+          work: async ({ executeChild: runLeaf }) =>
+            runLeaf({
+              operationId: "br-gc-1",
+              eventId: "evt-br-gc-1",
+              actors: [sharedActor],
+              work: async () => {
+                const before = hp;
+                await Promise.resolve();
+                hp = before - 5;
+                return { hp };
+              }
+            })
+        }),
+        executeChild({
+          operationId: "br-child-2",
+          eventId: "evt-br-child-2",
+          work: async ({ executeChild: runLeaf }) =>
+            runLeaf({
+              operationId: "br-gc-2",
+              eventId: "evt-br-gc-2",
+              actors: [sharedActor],
+              work: async () => {
+                const before = hp;
+                await Promise.resolve();
+                hp = before - 5;
+                return { hp };
+              }
+            })
+        })
+      ]);
+      assert.equal(b1.status, OPERATION_STATES.COMPLETE);
+      assert.equal(b2.status, OPERATION_STATES.COMPLETE);
+      return { hp };
+    }
+  });
+
+  assert.equal(rootRes.status, OPERATION_STATES.COMPLETE);
+  assert.equal(hp, 20, "competing sibling branches must serialize mutations on ancestor-owned actor");
+});
+
+test("ready GM world without native resourceLocks fails closed rather than writing unguarded", async () => {
+  const readyWithoutLocks = {
+    ready: true,
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => ({ version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} }),
+      set: async () => {}
+    }
+  };
+  const journal = new OperationJournal({
+    store: createWorldJournalStore(readyWithoutLocks),
+    world: () => readyWithoutLocks,
+    requireLeadGC: true
+  });
+  await assert.rejects(
+    () =>
+      journal.execute({
+        operationId: "op-no-lock-svc",
+        eventId: "evt-no-lock-svc",
+        work: async () => ({ ok: true })
+      }),
+    Refusal
+  );
+});

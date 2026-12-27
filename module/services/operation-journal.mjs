@@ -16,7 +16,7 @@
  *   and dependency-chain-preserving trimming.
  */
 
-import { queueResources } from "./transactions.mjs";
+import { GC_RESOURCE_LOCK_ID, queueResources, queueResourceScope, refreshWorldSetting } from "./transactions.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
@@ -266,13 +266,34 @@ export function createWorldJournalStore(world = () => globalThis.game, { lock = 
       return w?.settings ?? w ?? null;
     },
     /**
-     * Exclusive cross-tab / cross-client writer mutex: uses an explicit lock, `world.spycraft2.journalLock`,
-     * or the browser Web Locks API (`navigator.locks`) when available so concurrent tabs serialize atomically.
+     * Exclusive cross-tab / cross-client writer mutex:
+     * 1. Explicit injected `lock(fn)` or `world.spycraft2.journalLock(fn)`.
+     * 2. Server-enforced Foundry v14 native lock (`queueResourceScope` + `refreshWorldSetting`) across
+     *    all browsers/devices logged in as the lead GC, failing closed if a ready GM world lacks it.
+     * 3. Browser Web Locks API (`navigator.locks`) when running without Foundry's native lock service.
      */
     withLock(fn) {
       if (typeof lock === "function") return lock(fn);
       const w = resolveWorld();
       if (typeof w?.spycraft2?.journalLock === "function") return w.spycraft2.journalLock(fn);
+      if (w?.user?.isGM && w?.spycraft2?.resourceLocks?.native === true) {
+        const controllerId = w.settings?.get?.("spycraft2", "gcActionDice")?.controllerId;
+        const controller = controllerId ? w.actors?.get?.(controllerId) : null;
+        if (controller) {
+          return queueResourceScope(
+            controller,
+            GC_RESOURCE_LOCK_ID,
+            async () => {
+              await refreshWorldSetting("spycraft2", OPERATION_JOURNAL_SETTING);
+              return fn();
+            },
+            { throwBusy: true }
+          );
+        }
+      }
+      if (w?.ready && w?.user?.isGM && !w?.spycraft2?.resourceLocks?.native) {
+        throw new Refusal(loc`The operation journal lock service is unavailable. Reload the world before committing.`);
+      }
       if (typeof globalThis.navigator?.locks?.request === "function") {
         return globalThis.navigator.locks.request("spycraft2.operationJournal", fn);
       }
@@ -521,21 +542,55 @@ export class OperationJournal {
     return coordinatorFor(this._store);
   }
 
-  /** Serialize sibling operations on their parent context's child queue (reentrant across deeper generations). */
-  _queueOnContext(parentCtx, resources, work) {
-    const unique = [...new Set(resources.filter(Boolean))];
-    if (!unique.length || !parentCtx) return work();
-    const queues = parentCtx.childQueues;
-    const previous = unique.map(res => (queues.get(res) ?? Promise.resolve()).catch(() => {}));
-    const pending = Promise.all(previous).then(() => work());
-    const settled = pending.catch(() => {});
-    for (const res of unique) queues.set(res, settled);
-    settled.finally(() => {
-      for (const res of unique) {
-        if (queues.get(res) === settled) queues.delete(res);
+  /**
+   * Reentrant tree-lock for inherited ancestor resources:
+   * - Genuine descendants of the current holder reenter without waiting (supporting arbitrary nesting depth).
+   * - Competing sibling branches (under the same or different intermediate parents) wait until the active
+   *   branch releases the resource, preventing overlapping mutations across sibling subtrees.
+   */
+  async _withInheritedLocks(childCtx, inheritedEntries, work) {
+    if (!inheritedEntries.length) return work();
+    const isDescendant = (candidate, ancestor) => {
+      for (let cursor = candidate; cursor; cursor = cursor.parent) {
+        if (cursor === ancestor) return true;
       }
-    });
-    return pending;
+      return false;
+    };
+    const acquired = [];
+    try {
+      for (const { ownerCtx, resource } of inheritedEntries) {
+        let lock = ownerCtx.resourceLocks.get(resource);
+        if (!lock) {
+          lock = { holders: [], waiters: [] };
+          ownerCtx.resourceLocks.set(resource, lock);
+        }
+        const top = lock.holders[lock.holders.length - 1] ?? null;
+        if (!top || isDescendant(childCtx, top)) {
+          lock.holders.push(childCtx);
+        } else {
+          await new Promise(resolve => {
+            lock.waiters.push({ ctx: childCtx, resolve });
+          });
+        }
+        acquired.push({ ownerCtx, resource, lock });
+      }
+      return await work();
+    } finally {
+      for (let i = acquired.length - 1; i >= 0; i--) {
+        const { ownerCtx, resource, lock } = acquired[i];
+        const idx = lock.holders.lastIndexOf(childCtx);
+        if (idx !== -1) lock.holders.splice(idx, 1);
+        const top = lock.holders[lock.holders.length - 1] ?? null;
+        const nextIdx = lock.waiters.findIndex(w => !top || isDescendant(w.ctx, top));
+        if (nextIdx !== -1) {
+          const [next] = lock.waiters.splice(nextIdx, 1);
+          lock.holders.push(next.ctx);
+          next.resolve();
+        } else if (!lock.holders.length && !lock.waiters.length) {
+          ownerCtx.resourceLocks.delete(resource);
+        }
+      }
+    }
   }
 
   /** Serialize critical sections across in-process handles and any store-provided cross-tab/cross-client mutex. */
@@ -953,20 +1008,27 @@ export class OperationJournal {
 
     // Only inherit parent resource locks when the caller supplies a genuine active lockContext token.
     const parentCtx = lockContext ? (this._coord.activeContexts.get(lockContext) ?? null) : null;
-    const inheritedActors = new Set();
-    const inheritedMessages = new Set();
-    for (let cursor = parentCtx; cursor; cursor = cursor.parent) {
-      for (const a of cursor.actors) inheritedActors.add(a);
-      for (const m of cursor.messages) inheritedMessages.add(m);
+    const findOwnerCtx = (resource, kindKey) => {
+      for (let cursor = parentCtx; cursor; cursor = cursor.parent) {
+        if (cursor[kindKey].has(resource)) return cursor;
+      }
+      return null;
+    };
+    const actorsList = [...new Set((Array.isArray(actors) ? actors : []).filter(Boolean))];
+    const messagesList = [...new Set((Array.isArray(messages) ? messages : []).filter(Boolean))];
+    const actorsToLock = [];
+    const messagesToLock = [];
+    const inheritedEntries = [];
+    for (const a of actorsList) {
+      const ownerCtx = findOwnerCtx(a, "actors");
+      if (ownerCtx) inheritedEntries.push({ ownerCtx, resource: a });
+      else actorsToLock.push(a);
     }
-    const actorsList = Array.isArray(actors) ? actors.filter(Boolean) : [];
-    const messagesList = Array.isArray(messages) ? messages.filter(Boolean) : [];
-    const actorsToLock = actorsList.filter(a => !inheritedActors.has(a));
-    const messagesToLock = messagesList.filter(m => !inheritedMessages.has(m));
-    const inheritedResources = [
-      ...actorsList.filter(a => inheritedActors.has(a)),
-      ...messagesList.filter(m => inheritedMessages.has(m))
-    ];
+    for (const m of messagesList) {
+      const ownerCtx = findOwnerCtx(m, "messages");
+      if (ownerCtx) inheritedEntries.push({ ownerCtx, resource: m });
+      else messagesToLock.push(m);
+    }
     const childContextToken = Object.freeze({ operationId: opId, claimToken: claim.claimToken });
 
     let enteredApplying = false;
@@ -1045,14 +1107,15 @@ export class OperationJournal {
     };
 
     try {
+      const childCtx = {
+        opId,
+        parent: parentCtx,
+        actors: new Set(actorsToLock),
+        messages: new Set(messagesToLock),
+        resourceLocks: new Map()
+      };
       const runWithContext = async () => {
-        this._coord.activeContexts.set(childContextToken, {
-          opId,
-          parent: parentCtx,
-          actors: new Set(actorsToLock),
-          messages: new Set(messagesToLock),
-          childQueues: new Map()
-        });
+        this._coord.activeContexts.set(childContextToken, childCtx);
         try {
           return await runBody();
         } finally {
@@ -1060,8 +1123,8 @@ export class OperationJournal {
         }
       };
       const runWithInheritedSerialization = () =>
-        inheritedResources.length > 0 && parentCtx
-          ? this._queueOnContext(parentCtx, inheritedResources, runWithContext)
+        inheritedEntries.length > 0
+          ? this._withInheritedLocks(childCtx, inheritedEntries, runWithContext)
           : runWithContext();
       if (actorsToLock.length > 0 || messagesToLock.length > 0) {
         return await queueResources(actorsToLock, runWithInheritedSerialization, {
