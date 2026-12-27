@@ -422,12 +422,23 @@ function tokenParticipant(token, { explicitReachFeet = null, viewerIsGM = global
       item.system?.carried !== false &&
       !cqbRangedWeapon(item.system ?? {})
   );
-  const uncanny = actor?.system ? uncannyDodgePlan(actor.system) : { cannotBeFlanked: false };
-  const whirling = actor?.system ? whirlingStancePlan(actor.system) : { stance: false };
   const careerLevel =
     actor?.type === "npc"
       ? (actor?.system?.effectiveThreatLevel ?? actor?.system?.threatLevel ?? null)
       : (actor?.system?.level ?? null);
+  const uncanny = actor?.system ? uncannyDodgePlan(actor.system) : { cannotBeFlanked: false };
+  let whirling = { stance: false };
+  if (actor?.system) {
+    try {
+      const whirlingSystem =
+        actor.type === "npc"
+          ? { ...actor.system, level: Number.isSafeInteger(careerLevel) ? careerLevel : (actor.system.level ?? 1) }
+          : actor.system;
+      whirling = whirlingStancePlan(whirlingSystem);
+    } catch {
+      whirling = { stance: false };
+    }
+  }
   return {
     id: token.id,
     name: numberedName(token.name, token.document),

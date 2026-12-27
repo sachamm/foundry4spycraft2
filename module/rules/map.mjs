@@ -396,8 +396,14 @@ export function tokenReachFeet(actor, { explicitReachFeet = null, duelingReach =
     const prof = item.system?.proficiency ?? "";
     if (prof && !MELEE_PROFICIENCIES.has(prof)) continue;
     if (prof) {
-      const npcTraining = actor?.type === "npc" ? npcWeaponTraining(sys, item.system) : null;
-      const builtIn = builtInQuality(sys, item.system);
+      const weaponSource = {
+        ...item.system,
+        id: item.id ?? item._id ?? "",
+        name: item.name ?? "",
+        ...(item.ruleName ? { ruleName: item.ruleName } : {})
+      };
+      const npcTraining = actor?.type === "npc" ? npcWeaponTraining(sys, weaponSource) : null;
+      const builtIn = builtInQuality(sys, weaponSource);
       const p = (sys.proficiencyTotals ?? sys.proficiencies)?.[prof];
       const trained = npcTraining
         ? npcTraining.trained

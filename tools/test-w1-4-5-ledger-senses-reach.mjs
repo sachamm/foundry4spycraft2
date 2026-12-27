@@ -439,6 +439,79 @@ test("W1.4 sensoryDefenseFromCheck reads attackContext.sensoryConditions frozen 
     assert.equal(frozenClear.blinded, false);
     assert.equal(frozenClear.targetDefenseBonus, 0);
 
+    // Night Training hearing exception applies only to characters, never to vehicles/objects (p.207).
+    const ntAttacker = {
+      system: {
+        abilities: { wis: { value: 10, mod: 0 } },
+        activeFeatNames: ["Night Training"],
+        conditionContext: { blinded: true }
+      }
+    };
+    const vehicleTarget = { uuid: "Actor.veh", type: "vehicle", system: {} };
+    const vsVehicle = sensoryDefenseFromCheck(
+      { attackContext: { distanceFeet: 5, sensoryConditions: { blinded: true, deafened: false } } },
+      ntAttacker,
+      { target: vehicleTarget }
+    );
+    assert.equal(vsVehicle.blinded, true);
+    assert.equal(vsVehicle.targetDefenseBonus, 8);
+
+    // NPC with active Whirling Stance and effectiveThreatLevel (no agent `level`) never throws in measureAttack.
+    const { measureAttack } = await import("../module/apps/map.mjs");
+    const whirlingNpc = {
+      uuid: "Actor.whirl-npc",
+      name: "Blade",
+      type: "npc",
+      hasPlayerOwner: false,
+      statuses: new Set(),
+      items: [],
+      system: {
+        reach: 1,
+        effectiveThreatLevel: 6,
+        combatStance: { active: true, key: "whirling", name: "Whirling Stance" },
+        activeFeatNames: ["Whirling Stance"]
+      },
+      getActiveTokens: () => [whirlTok]
+    };
+    const whirlTok = {
+      id: "t-whirl",
+      name: "Blade",
+      visible: true,
+      document: { id: "t-whirl", x: 100, y: 0, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+      actor: whirlingNpc
+    };
+    const prevCanvasWhirl = globalThis.canvas;
+    const prevTargets = game.user.targets;
+    try {
+      const heroTok = {
+        id: "t-hero",
+        name: "Hero",
+        visible: true,
+        document: { id: "t-hero", x: 0, y: 0, width: 1, height: 1, elevation: 0, disposition: 1, hidden: false },
+        actor: {
+          uuid: "Actor.hero",
+          name: "Hero",
+          type: "agent",
+          statuses: new Set(),
+          items: [],
+          system: { reach: 1, level: 4 },
+          getActiveTokens: () => [heroTok]
+        }
+      };
+      globalThis.canvas = {
+        ready: true,
+        grid: { size: 100, distance: 5 },
+        scene: { grid: { distance: 5, diagonals: 4 } },
+        tokens: { placeables: [heroTok, whirlTok] }
+      };
+      game.user.targets = new Set([whirlTok]);
+      const m = measureAttack(heroTok.actor, { melee: true });
+      assert.ok(m, "NPC with Whirling Stance and effectiveThreatLevel must not throw in measureAttack");
+    } finally {
+      globalThis.canvas = prevCanvasWhirl;
+      game.user.targets = prevTargets;
+    }
+
     // Private GC flanking resolution: unrevealed NPC Uncanny Dodge cancels a player's declared +2 flank (+2 Defense
     // on GC client, blocked on player client) and a hidden ally grants −2 Defense privately on GC client.
     const { resolveFlankingAdjustment } = await import("../module/apps/damage-application.mjs");

@@ -217,7 +217,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
 }
 
 /** Derive the measured Table 5.14 sensory Defense modifier recorded on an attack check (W1.4, p.351). */
-export function sensoryDefenseFromCheck(check = {}, attacker = null) {
+export function sensoryDefenseFromCheck(check = {}, attacker = null, { target = null } = {}) {
   const empty = { specified: false, blinded: false, targetDefenseBonus: 0, breakdown: [], notes: [] };
   const rawLight = check?.ambientLight ?? check?.attackContext?.ambientLight ?? null;
   const ambientLight =
@@ -241,6 +241,17 @@ export function sensoryDefenseFromCheck(check = {}, attacker = null) {
     check?.attackContext?.sensoryConditions?.deafened === true ||
     check?.attackContext?.deafened === true;
   const distanceFeet = check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null;
+  const resolvedTarget =
+    target ??
+    (check?.attackContext?.targetActorUuid ? globalThis.fromUuidSync?.(check.attackContext.targetActorUuid) : null);
+  const targetCharacter =
+    typeof check?.attackContext?.targetCharacter === "boolean"
+      ? check.attackContext.targetCharacter
+      : typeof recordedSensory?.targetCharacter === "boolean"
+        ? recordedSensory.targetCharacter
+        : resolvedTarget
+          ? resolvedTarget.type === "agent" || resolvedTarget.type === "npc"
+          : check?.attackContext?.targetKind !== "object" && check?.attackContext?.targetKind !== "vehicle";
   const systemSnapshot =
     recordedSensory && attacker?.system
       ? {
@@ -262,7 +273,7 @@ export function sensoryDefenseFromCheck(check = {}, attacker = null) {
       underwater,
       blinded,
       deafened,
-      targetCharacter: true,
+      targetCharacter,
       distanceFeet
     });
   } catch {
@@ -760,18 +771,19 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
   if (calledArmorProblem) return refuse(calledArmorProblem);
+  const targetSensory = target ? sensoryDefenseFromCheck(check, attacker, { target }) : measuredSensory;
   const rawSensory =
     input.sensoryDefense !== undefined && input.sensoryDefense !== "" && input.sensoryDefense !== null
       ? Number(input.sensoryDefense)
       : null;
-  const resolvedSensory = Number.isSafeInteger(rawSensory) ? rawSensory : measuredSensory.targetDefenseBonus;
+  const resolvedSensory = Number.isSafeInteger(rawSensory) ? rawSensory : targetSensory.targetDefenseBonus;
   const ledger = reconcileAttackDefenseModifiers({
     check,
     reportedDefense: check.incomingDefense?.targetUuid === target?.uuid ? check.incomingDefense : null,
     measuredCoverBonus:
       Number.isSafeInteger(measured) && measured >= 0 ? Math.min(4, measured) * 2 : (cover?.bonus ?? 0),
     resolvedCoverBonus: cover?.bonus ?? 0,
-    measuredSensoryDefense: measuredSensory.targetDefenseBonus,
+    measuredSensoryDefense: targetSensory.targetDefenseBonus,
     resolvedSensoryDefense: resolvedSensory
   });
   const rawFlankAdj =
@@ -843,11 +855,11 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     // Updates merge, so resolving again without cover clears what an earlier resolution recorded.
     cover: cover ?? null,
     sensoryDefense:
-      sensoryDefenseBonus !== 0 || measuredSensory.targetDefenseBonus !== 0
+      sensoryDefenseBonus !== 0 || targetSensory.targetDefenseBonus !== 0
         ? {
             measured: ledger.measuredSensoryDefense,
             applied: sensoryDefenseBonus,
-            blinded: measuredSensory.blinded
+            blinded: targetSensory.blinded
           }
         : null,
     modifierLedger: ledger.entries.length ? ledger.entries : null,
