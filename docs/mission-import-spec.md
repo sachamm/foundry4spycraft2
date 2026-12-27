@@ -458,7 +458,9 @@ For a `legacy: true` file imported with `includeState: false`, only `name` and `
 
 ### Complete list of refusal conditions
 
-`readMissionFile`, `prepareMissionImport`, `importMission`, and `adoptImportedMission` throw a `Refusal` (creating nothing in the world) in every one of these cases:
+#### Pre-creation refusals (nothing is created)
+
+`readMissionFile`, `prepareMissionImport`, and `importMission`'s pre-create check throw a `Refusal` before `JournalEntry.create` runs, so **nothing is created in the world** in any of these cases:
 
 1. Input string is not valid JSON (`That file is not valid JSON.`).
 2. Payload is not a plain object or `format !== "spycraft2.mission"` (`That file is not an exported Spycraft 2.0 mission.`).
@@ -473,7 +475,13 @@ For a `legacy: true` file imported with `includeState: false`, only `name` and `
 11. Any page has a non-object `title`, `text`, `image`, `video`, or `flags`, or a non-string `src` (`The exported mission contains malformed page data (…).`).
 12. `missionRecordProblems(normalized)` reports any missing/wrong-type field, unknown key, invalid story scene, or invalid `ROW_RESULTS` value (`The exported mission data is not valid: …`).
 13. Importing an `"active"` or `"ended"` file with `includeState: true` while another mission is already in play (`Another mission (…) is already in play. …`).
-14. Adopting a live import fails on the lead GC (e.g., an interrupted Start is still awaiting usage-period review, or the newly created journal disappeared before adoption); any unbegun temporary journal is deleted automatically.
+
+#### Live adoption outcomes (`adoptImportedMission`)
+
+An `"active"` or `"ended"` import with `includeState: true` creates its journal initially as Planned and then runs `adoptImportedMission` through the lead GC. If adoption does not complete immediately, `importMission` throws a `Refusal` and handles the newly created journal in one of two ways:
+
+14. **Unbegun live adoption (temporary journal deleted):** When the lead GC turns the adoption away before it begins — for example, another mission entered play, the journal disappeared before adoption, another console held a busy/pending/failed earlier step, or the lead GC definitely never received the request (`refused`, `busy`, `moved`, `pending`, `failed` from an earlier step, or certain `noAnswer`), and the `mission` setting neither names the journal (`missionId`) nor holds `pending.journalId` for it — the temporary Planned journal is deleted automatically. No stray mission is left behind, so the file can be imported again once the blocker clears.
+15. **Begun or uncertain live adoption (journal and `pending` state retained for repair):** Once `adoptImportedMission` has begun and recorded `pending` naming the journal — for example, its `period` step stops because a resource lock is busy, an interrupted GC payment awaits review, an interrupted Start awaits usage-period review, or a setting write fails mid-step — or when the lead GC's response is uncertain (`noAnswer` with `uncertain: true`, `leadLeft`, `lost`, `takenOver`) or the setting already names the journal, **both the newly created journal and the `pending` operation state are kept**. After the blocking review or lock clears, reconciliation/repair (**Try again** or `reconcileMissions`) finishes adopting the retained journal into play. **Do not import the file again while a begun or uncertain adoption is awaiting repair**, as doing so can create a duplicate mission.
 
 ---
 
