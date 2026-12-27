@@ -9,7 +9,12 @@ import {
   isUnboostedDamageType
 } from "../module/rules/damage-types.mjs";
 import { gcBoostable } from "../module/apps/gc/npc-card-dice.mjs";
-import { createMobBatchRecord, reconcileMobBatch, validateMobPair } from "../module/apps/gc/console-turn.mjs";
+import {
+  createMobBatchRecord,
+  inspectPendingMobBatch,
+  reconcileMobBatch,
+  validateMobPair
+} from "../module/apps/gc/console-turn.mjs";
 
 const ALL_16_BANNED_TYPES = [
   "acid",
@@ -48,6 +53,8 @@ test("all 16 banned damage types block action-die boosts identically across play
     damageBoostEligibility({ checkKind: "damage", damageProfile: { kind: "stress", type: "" } }).allowed,
     false
   );
+  // Lowercase "flashbang" alias is also barred.
+  assert.equal(isUnboostedDamageType("flashbang"), true);
   // Plain lethal weapon damage is boostable once (max 1 action die per damage result, p.61).
   const lethal = { checkKind: "damage", rawTotal: 9, damageProfile: { kind: "lethal", type: "" } };
   assert.equal(damageBoostEligibility(lethal).allowed, true);
@@ -180,7 +187,25 @@ test("durable mob batches persist stable pair operationIds, revalidate before ro
   assert.equal(rec.pendingPairs.length, 1);
   assert.equal(rec.pendingPairs[0].operationId, "batch-1:p1");
 
+  // Exhausted action budget preserves GC override by default (warns via overBudget), while strict mode rejects.
+  m1.parent = combat;
+  m1.flags = { spycraft2: { actions: { round: 1, used: 2 } } };
+  const overGc = validateMobPair(combat, batch, batch.pairs[0]);
+  assert.equal(overGc.ok, true);
+  assert.equal(overGc.overBudget, true);
+  const overStrict = validateMobPair(combat, batch, batch.pairs[0], { allowOverBudget: false });
+  assert.equal(overStrict.ok, false);
+  m1.flags = {};
+
   const dup = reconcileMobBatch(batch, { messages: [card0, { ...card0, id: "msg-dup" }], combat });
   assert.equal(dup.needsReviewPairs.length, 1);
   assert.equal(dup.needsReviewPairs[0].state, "review-required");
+
+  // inspectPendingMobBatch detects an unfinished saved batch for the current turn and reconciles it before resuming.
+  combat.flags = { spycraft2: { mobAttack: batch } };
+  const pending = inspectPendingMobBatch(combat, { messages: [card0] });
+  assert.ok(pending);
+  assert.equal(pending.completedMemberIds.length, 1);
+  assert.equal(pending.pendingPairs.length, 1);
+  assert.equal(pending.pendingPairs[0].operationId, "batch-1:p1");
 });

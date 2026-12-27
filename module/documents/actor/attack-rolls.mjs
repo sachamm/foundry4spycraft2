@@ -640,6 +640,8 @@ export const ActorAttackRolls = Base =>
           oneInAMillion: !!options.oneInAMillion,
           allOrNothing: options.allOrNothing === true,
           checkKind: "attack",
+          mobBatchId: options.mobBatchId ?? null,
+          mobOperationId: options.mobOperationId ?? null,
           ability: atk.ability,
           weaponUuid: item.uuid,
           weaponProficiency: atk.proficiency ?? w.proficiency,

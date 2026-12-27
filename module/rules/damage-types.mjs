@@ -82,7 +82,8 @@ function normalizeDamageToken(value) {
   if (!raw) return "";
   if (raw === "flashBang") return "flashBang";
   const lower = raw.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
-  if (lower === "flash bang" || lower === "flash & bang" || lower === "flash and bang") return "flashBang";
+  if (lower === "flashbang" || lower === "flash bang" || lower === "flash & bang" || lower === "flash and bang")
+    return "flashBang";
   if (lower === "sneak attack" || lower === "sneakattack" || lower === "sneak") return "sneak attack";
   return lower;
 }
