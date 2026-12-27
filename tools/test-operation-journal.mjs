@@ -1303,18 +1303,17 @@ test("replay protection is preserved even when 300 unfinished entries are in the
 test("nested execute() reuses its parent's actor lock instead of deadlocking", async () => {
   const store = createMemoryJournalStore();
   const journal = new OperationJournal({ store });
-  const sharedActor = { id: "actor-shared", name: "Agent" };
+  const sharedActor = { id: "actor-shared", uuid: "Actor.shared", name: "Agent" };
 
   let childRan = false;
   const parentRes = await journal.execute({
     operationId: "nest-parent",
     eventId: "evt-nest-parent",
     actors: [sharedActor],
-    work: async () => {
-      const childRes = await journal.execute({
+    work: async ({ executeChild }) => {
+      const childRes = await executeChild({
         operationId: "nest-child",
         eventId: "evt-nest-child",
-        parentId: "nest-parent",
         actors: [sharedActor],
         work: async () => {
           childRan = true;
@@ -1330,15 +1329,18 @@ test("nested execute() reuses its parent's actor lock instead of deadlocking", a
   assert.equal(childRan, true);
 });
 
-test("delayed tab B claim cannot overwrite tab A once tab A enters work(), and unrelated commits survive", async () => {
+test("delayed tab B settings.set() cannot overwrite tab A under exclusive writer lock", async () => {
   let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
-  let tabAEnteredWork;
-  const tabAInWork = new Promise(resolve => {
-    tabAEnteredWork = resolve;
-  });
-  let allowTabAFinish;
-  const tabAFinishGate = new Promise(resolve => {
-    allowTabAFinish = resolve;
+  let mutexTail = Promise.resolve();
+  const journalLock = fn => {
+    const run = mutexTail.catch(() => {}).then(fn);
+    mutexTail = run.catch(() => {});
+    return run;
+  };
+
+  let releaseDelayedSet;
+  const delayedSetGate = new Promise(resolve => {
+    releaseDelayedSet = resolve;
   });
 
   const makeFacade = ({ delayFirstSet = false } = {}) => {
@@ -1346,12 +1348,13 @@ test("delayed tab B claim cannot overwrite tab A once tab A enters work(), and u
     return {
       user: { id: "gm-1", isGM: true, active: true },
       users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+      spycraft2: { journalLock },
       settings: {
         settings: new Map([["spycraft2.operationJournal", {}]]),
         get: () => structuredClone(shared),
         set: async (_ns, _key, value) => {
           sets += 1;
-          if (delayFirstSet && sets === 1) await tabAInWork;
+          if (delayFirstSet && sets === 1) await delayedSetGate;
           shared = structuredClone(value);
         }
       }
@@ -1362,18 +1365,6 @@ test("delayed tab B claim cannot overwrite tab A once tab A enters work(), and u
   const wB = makeFacade({ delayFirstSet: true });
   const jA = new OperationJournal({ store: createWorldJournalStore(wA), world: () => wA, requireLeadGC: true });
   const jB = new OperationJournal({ store: createWorldJournalStore(wB), world: () => wB, requireLeadGC: true });
-
-  // Simulate tab B reading before tab A starts, then tab A claims & enters work(), then tab B attempts write.
-  const origReadB = jB._store.read.bind(jB._store);
-  let firstReadB = true;
-  jB._store.read = async () => {
-    const res = await origReadB();
-    if (firstReadB) {
-      firstReadB = false;
-      await tabAInWork;
-    }
-    return res;
-  };
 
   let runs = 0;
   const pB = jB.execute({
@@ -1389,18 +1380,16 @@ test("delayed tab B claim cannot overwrite tab A once tab A enters work(), and u
     eventId: "evt-delayed-race",
     work: async () => {
       runs += 1;
-      tabAEnteredWork();
-      await tabAFinishGate;
       return { from: "A" };
     }
   });
 
-  const resB = await pB;
-  assert.equal(resB.status, "conflict");
-  allowTabAFinish();
-  const resA = await pA;
-  assert.equal(resA.status, OPERATION_STATES.COMPLETE);
+  // Release B's delayed set without any read delay; exclusive lock ensures strictly one winner.
+  await Promise.resolve();
+  releaseDelayedSet();
+  const [resA, resB] = await Promise.all([pA, pB]);
   assert.equal(runs, 1);
+  assert.deepEqual([resA.status, resB.status].sort(), [OPERATION_STATES.COMPLETE, "conflict"]);
 });
 
 test("concurrent reconcileInterrupted on another client skips active leased APPLYING operation", async () => {
@@ -1493,12 +1482,11 @@ test("concurrent sibling operations sharing an inherited actor lock serialize mu
     operationId: "sib-parent",
     eventId: "evt-sib-parent",
     actors: [sharedActor],
-    work: async () => {
+    work: async ({ executeChild }) => {
       const [c1, c2] = await Promise.all([
-        journal.execute({
+        executeChild({
           operationId: "sib-1",
           eventId: "evt-sib-1",
-          parentId: "sib-parent",
           actors: [sharedActor],
           work: async () => {
             const before = hp;
@@ -1507,10 +1495,9 @@ test("concurrent sibling operations sharing an inherited actor lock serialize mu
             return { hp };
           }
         }),
-        journal.execute({
+        executeChild({
           operationId: "sib-2",
           eventId: "evt-sib-2",
-          parentId: "sib-parent",
           actors: [sharedActor],
           work: async () => {
             const before = hp;
@@ -1599,4 +1586,252 @@ test("reconcileInterrupted deduplicates repeated unfinishedSteps before calling 
   });
   assert.equal(outcomes[0].status, "retried-complete");
   assert.deepEqual(calls, ["damage"], "duplicate and already-completed steps must not run twice");
+});
+
+test("long-running active work (>15s) renews its lease via heartbeat and is not stolen by reconcileInterrupted", async () => {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const makeFacade = () => ({
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        shared = structuredClone(value);
+      }
+    }
+  });
+  let now = 10_000;
+  const wA = makeFacade();
+  const wB = makeFacade();
+  const jA = new OperationJournal({
+    store: createWorldJournalStore(wA),
+    world: () => wA,
+    clock: () => now,
+    heartbeatIntervalMs: 15,
+    requireLeadGC: true
+  });
+  const jB = new OperationJournal({
+    store: createWorldJournalStore(wB),
+    world: () => wB,
+    clock: () => now,
+    requireLeadGC: true
+  });
+
+  let entered;
+  const inWork = new Promise(resolve => {
+    entered = resolve;
+  });
+  let release;
+  const hold = new Promise(resolve => {
+    release = resolve;
+  });
+
+  const pA = jA.execute({
+    operationId: "op-heartbeat",
+    eventId: "evt-heartbeat",
+    work: async () => {
+      entered();
+      await hold;
+      return { ok: true };
+    }
+  });
+  await inWork;
+
+  // Advance clock by 10s, let heartbeat renew lease to now+15s, then advance another 10s (20s total > 15s TTL).
+  now += 10_000;
+  await new Promise(resolve => setTimeout(resolve, 40));
+  now += 10_000;
+
+  let retries = 0;
+  const outcomes = await jB.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["damage"] }),
+    retryStep: async () => {
+      retries += 1;
+    }
+  });
+  assert.equal(outcomes.length, 0, "renewed lease must prevent another client from stealing active work");
+  assert.equal(retries, 0);
+
+  release();
+  const done = await pA;
+  assert.equal(done.status, OPERATION_STATES.COMPLETE);
+});
+
+test("expired foreign lease blocks automatic retryStep and fences resumed stale work before applying effects", async () => {
+  let shared = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
+  const makeFacade = () => ({
+    user: { id: "gm-1", isGM: true, active: true },
+    users: { activeGM: { id: "gm-1", isGM: true, active: true } },
+    settings: {
+      settings: new Map([["spycraft2.operationJournal", {}]]),
+      get: () => structuredClone(shared),
+      set: async (_ns, _key, value) => {
+        shared = structuredClone(value);
+      }
+    }
+  });
+  let now = 10_000;
+  const wA = makeFacade();
+  const wB = makeFacade();
+  const jA = new OperationJournal({
+    store: createWorldJournalStore(wA),
+    world: () => wA,
+    clock: () => now,
+    heartbeatIntervalMs: 0,
+    requireLeadGC: true
+  });
+  const jB = new OperationJournal({
+    store: createWorldJournalStore(wB),
+    world: () => wB,
+    clock: () => now,
+    requireLeadGC: true
+  });
+
+  let hp = 20;
+  let entered;
+  const inWork = new Promise(resolve => {
+    entered = resolve;
+  });
+  let release;
+  const hold = new Promise(resolve => {
+    release = resolve;
+  });
+
+  const pA = jA.execute({
+    operationId: "op-fenced",
+    eventId: "evt-fenced",
+    work: async ({ runStep }) => {
+      entered();
+      await hold;
+      await runStep(() => {
+        hp -= 6;
+      });
+      return { hp };
+    }
+  });
+  await inWork;
+
+  // Advance clock past the 15s lease expiry with heartbeat disabled (simulated hung tab).
+  now += 16_000;
+  let retryCalls = 0;
+  const outcomes = await jB.reconcileInterrupted({
+    verify: () => ({ status: "retry", unfinishedSteps: ["damage"] }),
+    retryStep: async () => {
+      retryCalls += 1;
+      hp -= 6;
+    }
+  });
+  assert.equal(retryCalls, 0, "expired foreign active lease must not auto-replay side effects");
+  assert.equal(outcomes[0].status, "needsReview");
+
+  // When the hung tab finally resumes, runStep() fences it before applying damage.
+  release();
+  const resA = await pA;
+  assert.equal(hp, 20, "fenced stale callback must not apply damage after ownership loss");
+  assert.notEqual(resA.status, OPERATION_STATES.COMPLETE);
+});
+
+test("independent caller declaring parentId without lockContext waits for parent actor lock", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const sharedActor = { id: "actor-indep", uuid: "Actor.indep", name: "Agent" };
+  const timeline = [];
+
+  let entered;
+  const inParent = new Promise(resolve => {
+    entered = resolve;
+  });
+  let release;
+  const hold = new Promise(resolve => {
+    release = resolve;
+  });
+
+  const pParent = journal.execute({
+    operationId: "indep-parent",
+    eventId: "evt-indep-parent",
+    actors: [sharedActor],
+    work: async () => {
+      timeline.push("parent-start");
+      entered();
+      await hold;
+      timeline.push("parent-end");
+      return { ok: true };
+    }
+  });
+  await inParent;
+
+  // Independent caller passes parentId WITHOUT lockContext -> must queue behind parent, not bypass lock.
+  const pExternal = journal.execute({
+    operationId: "indep-external",
+    eventId: "evt-indep-external",
+    parentId: "indep-parent",
+    actors: [sharedActor],
+    work: async () => {
+      timeline.push("external-start");
+      return { ok: true };
+    }
+  });
+
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(timeline, ["parent-start"], "external caller must not enter while parent holds actor lock");
+
+  release();
+  await Promise.all([pParent, pExternal]);
+  assert.deepEqual(timeline, ["parent-start", "parent-end", "external-start"]);
+});
+
+test("3-generation nested execution (root -> child -> grandchild) reenters without deadlocking and serializes grandchildren", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const sharedActor = { id: "actor-3gen", uuid: "Actor.3gen", name: "Agent" };
+  let hp = 30;
+
+  const rootRes = await journal.execute({
+    operationId: "g-root",
+    eventId: "evt-g-root",
+    actors: [sharedActor],
+    work: async ({ executeChild }) => {
+      const childRes = await executeChild({
+        operationId: "g-child",
+        eventId: "evt-g-child",
+        actors: [sharedActor],
+        work: async ({ executeChild: executeGrandchild }) => {
+          const [gc1, gc2] = await Promise.all([
+            executeGrandchild({
+              operationId: "g-gc-1",
+              eventId: "evt-g-gc-1",
+              actors: [sharedActor],
+              work: async () => {
+                const before = hp;
+                await Promise.resolve();
+                hp = before - 5;
+                return { hp };
+              }
+            }),
+            executeGrandchild({
+              operationId: "g-gc-2",
+              eventId: "evt-g-gc-2",
+              actors: [sharedActor],
+              work: async () => {
+                const before = hp;
+                await Promise.resolve();
+                hp = before - 5;
+                return { hp };
+              }
+            })
+          ]);
+          assert.equal(gc1.status, OPERATION_STATES.COMPLETE);
+          assert.equal(gc2.status, OPERATION_STATES.COMPLETE);
+          return { hp };
+        }
+      });
+      assert.equal(childRes.status, OPERATION_STATES.COMPLETE);
+      return { hp };
+    }
+  });
+
+  assert.equal(rootRes.status, OPERATION_STATES.COMPLETE);
+  assert.equal(hp, 20, "3-generation nesting must complete without deadlock and serialize sibling grandchildren");
 });

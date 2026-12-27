@@ -179,9 +179,7 @@ function coordinatorFor(store) {
       tail: Promise.resolve(),
       inFlightOps: new Set(),
       undoingOps: new Set(),
-      heldActors: new Map(),
-      heldMessages: new Map(),
-      nestedQueues: new Map()
+      activeContexts: new Map()
     };
     storeCoordinators.set(key, coord);
   }
@@ -236,7 +234,7 @@ function mergeAndValidateWrite(current, next, touched = null) {
  * Non-GM clients cannot write world settings in Foundry, so their overlay tracks ONLY entries
  * locally modified by this client and never shadows newer GM updates from the world setting.
  */
-export function createWorldJournalStore(world = () => globalThis.game) {
+export function createWorldJournalStore(world = () => globalThis.game, { lock = null } = {}) {
   const resolveWorld = () => (typeof world === "function" ? world() : world);
   let memory = { version: 1, seq: 0, touchSeq: 0, entries: {}, eventIndex: {} };
   const localEntries = new Map();
@@ -266,6 +264,19 @@ export function createWorldJournalStore(world = () => globalThis.game) {
     get coordinatorKey() {
       const w = resolveWorld();
       return w?.settings ?? w ?? null;
+    },
+    /**
+     * Exclusive cross-tab / cross-client writer mutex: uses an explicit lock, `world.spycraft2.journalLock`,
+     * or the browser Web Locks API (`navigator.locks`) when available so concurrent tabs serialize atomically.
+     */
+    withLock(fn) {
+      if (typeof lock === "function") return lock(fn);
+      const w = resolveWorld();
+      if (typeof w?.spycraft2?.journalLock === "function") return w.spycraft2.journalLock(fn);
+      if (typeof globalThis.navigator?.locks?.request === "function") {
+        return globalThis.navigator.locks.request("spycraft2.operationJournal", fn);
+      }
+      return fn();
     },
     async read() {
       const w = resolveWorld();
@@ -304,6 +315,14 @@ export function createWorldJournalStore(world = () => globalThis.game) {
     async write(next, { touched = null } = {}) {
       const w = resolveWorld();
       if (hasSettings(w) && w?.user?.isGM) {
+        if (!isLeadGC(w)) {
+          const lead = leadGC(w);
+          const relay = lead?.id ? w.users?.get?.(lead.id)?.query : null;
+          if (typeof relay === "function") {
+            return relay("spycraft2.operationJournalWrite", { next: clone(next), touched: clone(touched) });
+          }
+          throw new Refusal(loc`Only the lead GC can commit this operation.`);
+        }
         const fresh = readWorld(w);
         const merged = mergeAndValidateWrite(fresh, next, touched);
         await w.settings.set("spycraft2", OPERATION_JOURNAL_SETTING, merged);
@@ -483,11 +502,18 @@ const nextJournalOrder = data => {
  * reconnect reconciliation, and reverse-dependency Undo.
  */
 export class OperationJournal {
-  constructor({ store = null, clock = () => Date.now(), world = () => globalThis.game, requireLeadGC = false } = {}) {
+  constructor({
+    store = null,
+    clock = () => Date.now(),
+    world = () => globalThis.game,
+    requireLeadGC = false,
+    heartbeatIntervalMs = Math.floor(LEASE_TTL_MS / 3)
+  } = {}) {
     this._world = world;
     this._store = store ?? createWorldJournalStore(this._world);
     this._clock = clock;
     this._requireLeadGC = requireLeadGC;
+    this._heartbeatIntervalMs = heartbeatIntervalMs;
     this._instanceId = makeId("client");
   }
 
@@ -495,11 +521,11 @@ export class OperationJournal {
     return coordinatorFor(this._store);
   }
 
-  /** Serialize sibling operations that share inherited ancestor resources without waiting on the parent lock. */
-  _queueNested(resources, work) {
+  /** Serialize sibling operations on their parent context's child queue (reentrant across deeper generations). */
+  _queueOnContext(parentCtx, resources, work) {
     const unique = [...new Set(resources.filter(Boolean))];
-    if (!unique.length) return work();
-    const queues = this._coord.nestedQueues;
+    if (!unique.length || !parentCtx) return work();
+    const queues = parentCtx.childQueues;
     const previous = unique.map(res => (queues.get(res) ?? Promise.resolve()).catch(() => {}));
     const pending = Promise.all(previous).then(() => work());
     const settled = pending.catch(() => {});
@@ -512,11 +538,32 @@ export class OperationJournal {
     return pending;
   }
 
-  /** Serialize critical sections across all handles sharing the same backing store. */
+  /** Serialize critical sections across in-process handles and any store-provided cross-tab/cross-client mutex. */
   _serialize(task) {
-    const run = this._coord.tail.catch(() => {}).then(task);
+    const guarded = () => (typeof this._store?.withLock === "function" ? this._store.withLock(task) : task());
+    const run = this._coord.tail.catch(() => {}).then(guarded);
     this._coord.tail = run.catch(() => {});
     return run;
+  }
+
+  /** Start a periodic lease renewal heartbeat while an operation is actively executing. */
+  _startLeaseHeartbeat(opId, claimToken, controller = null) {
+    if (!Number.isFinite(this._heartbeatIntervalMs) || this._heartbeatIntervalMs <= 0) return () => {};
+    const timer = setInterval(() => {
+      this._serialize(async () => {
+        const data = await this._store.read();
+        const cur = data.entries[opId];
+        if (!cur || cur.claimToken !== claimToken || !ACTIVE_LEASE_STATES.has(cur.state)) {
+          controller?.abort?.(new Refusal(loc`Operation ownership changed before this step could apply.`));
+          return;
+        }
+        cur.leaseExpiresAt = this._clock() + LEASE_TTL_MS;
+        data.entries[opId] = cur;
+        await this._store.write(data, { touched: { [opId]: cur.revision } });
+      }).catch(() => {});
+    }, this._heartbeatIntervalMs);
+    timer.unref?.();
+    return () => clearInterval(timer);
   }
 
   _checkLeadGC(override) {
@@ -654,6 +701,7 @@ export class OperationJournal {
     writer = null,
     actors = [],
     messages = [],
+    lockContext = null,
     requireLeadGC = undefined,
     captureBefore = null,
     captureAfter = null,
@@ -857,23 +905,25 @@ export class OperationJournal {
           entry: verified ?? claimed
         };
       }
-      const ancestorIds = new Set();
-      const ancestorQueue = [...declaredDeps];
-      while (ancestorQueue.length) {
-        const aid = ancestorQueue.shift();
-        if (!aid || ancestorIds.has(aid)) continue;
-        ancestorIds.add(aid);
-        const aEntry = data.entries[aid];
-        if (!aEntry) continue;
-        for (const nextDep of [aEntry.parentId, ...(aEntry.dependencies ?? [])]) {
-          if (nextDep && !ancestorIds.has(nextDep)) ancestorQueue.push(String(nextDep));
-        }
-      }
       this._coord.inFlightOps.add(opId);
-      return { status: "claimed", entry: claimed, claimToken, ancestorIds };
+      return { status: "claimed", entry: claimed, claimToken };
     });
 
     if (claim.status !== "claimed") return claim;
+
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const assertLease = async () => {
+      const cur = (await this._store.read()).entries[opId];
+      if (!cur || cur.claimToken !== claim.claimToken || !ACTIVE_LEASE_STATES.has(cur.state)) {
+        const refusal = new Refusal(loc`Operation ownership changed before this step could apply.`);
+        controller?.abort?.(refusal);
+        throw refusal;
+      }
+    };
+    const runStep = async stepFn => {
+      await assertLease();
+      return stepFn();
+    };
 
     const receipts = [...(claim.entry.receipts ?? [])];
     const recordReceipt = async receipt => {
@@ -884,11 +934,13 @@ export class OperationJournal {
         data: clone(receipt?.data ?? null),
         at: this._clock()
       };
-      receipts.push(item);
       await this._serialize(async () => {
         const data = await this._store.read();
         const cur = data.entries[opId];
-        if (!cur) return;
+        if (!cur || cur.claimToken !== claim.claimToken || !ACTIVE_LEASE_STATES.has(cur.state)) {
+          throw new Refusal(loc`Operation ownership changed before this step could apply.`);
+        }
+        receipts.push(item);
         cur.receipts = clone(receipts);
         cur.journalOrder = nextJournalOrder(data);
         cur.leaseExpiresAt = this._clock() + LEASE_TTL_MS;
@@ -898,6 +950,24 @@ export class OperationJournal {
       });
       return item;
     };
+
+    // Only inherit parent resource locks when the caller supplies a genuine active lockContext token.
+    const parentCtx = lockContext ? (this._coord.activeContexts.get(lockContext) ?? null) : null;
+    const inheritedActors = new Set();
+    const inheritedMessages = new Set();
+    for (let cursor = parentCtx; cursor; cursor = cursor.parent) {
+      for (const a of cursor.actors) inheritedActors.add(a);
+      for (const m of cursor.messages) inheritedMessages.add(m);
+    }
+    const actorsList = Array.isArray(actors) ? actors.filter(Boolean) : [];
+    const messagesList = Array.isArray(messages) ? messages.filter(Boolean) : [];
+    const actorsToLock = actorsList.filter(a => !inheritedActors.has(a));
+    const messagesToLock = messagesList.filter(m => !inheritedMessages.has(m));
+    const inheritedResources = [
+      ...actorsList.filter(a => inheritedActors.has(a)),
+      ...messagesList.filter(m => inheritedMessages.has(m))
+    ];
+    const childContextToken = Object.freeze({ operationId: opId, claimToken: claim.claimToken });
 
     let enteredApplying = false;
     const runBody = async () => {
@@ -912,6 +982,7 @@ export class OperationJournal {
       if (applyingRes.status !== "ok") return applyingRes;
       enteredApplying = true;
 
+      const stopHeartbeat = this._startLeaseHeartbeat(opId, claim.claimToken, controller);
       let workCompleted = false;
       try {
         const result = await work({
@@ -919,12 +990,20 @@ export class OperationJournal {
           revision: applyingRes.entry.revision,
           eventId: evtId,
           recordReceipt,
-          receipts
+          receipts,
+          signal: controller?.signal ?? null,
+          assertActive: assertLease,
+          assertLease,
+          runStep,
+          lockContext: childContextToken,
+          executeChild: opts =>
+            this.execute({ ...opts, parentId: opts?.parentId ?? opId, lockContext: childContextToken })
         });
         workCompleted = true;
         const after = typeof captureAfter === "function" ? clone(await captureAfter(result)) : null;
         const completed = await this.transition(opId, OPERATION_STATES.COMPLETE, {
           expectedRevision: applyingRes.entry.revision,
+          expectedClaimToken: claim.claimToken,
           patch: {
             after,
             receipts: clone(receipts),
@@ -945,6 +1024,7 @@ export class OperationJournal {
           error instanceof Refusal && !hasCompletedEffect ? OPERATION_STATES.DECLINED : OPERATION_STATES.INTERRUPTED;
         const failed = await this.transition(opId, nextState, {
           expectedRevision: applyingRes.entry.revision,
+          expectedClaimToken: claim.claimToken,
           patch: {
             receipts: clone(receipts),
             workCompleted,
@@ -959,36 +1039,30 @@ export class OperationJournal {
           entry: failed.entry ?? applyingRes.entry,
           error
         };
+      } finally {
+        stopHeartbeat();
       }
     };
 
     try {
-      const inheritedActors = new Set();
-      const inheritedMessages = new Set();
-      for (const aid of claim.ancestorIds ?? []) {
-        for (const a of this._coord.heldActors.get(aid) ?? []) inheritedActors.add(a);
-        for (const m of this._coord.heldMessages.get(aid) ?? []) inheritedMessages.add(m);
-      }
-      const actorsList = Array.isArray(actors) ? actors.filter(Boolean) : [];
-      const messagesList = Array.isArray(messages) ? messages.filter(Boolean) : [];
-      const actorsToLock = actorsList.filter(a => !inheritedActors.has(a));
-      const messagesToLock = messagesList.filter(m => !inheritedMessages.has(m));
-      const inheritedResources = [
-        ...actorsList.filter(a => inheritedActors.has(a)),
-        ...messagesList.filter(m => inheritedMessages.has(m))
-      ];
-      const runWithTracking = async () => {
-        if (actorsToLock.length) this._coord.heldActors.set(opId, new Set(actorsToLock));
-        if (messagesToLock.length) this._coord.heldMessages.set(opId, new Set(messagesToLock));
+      const runWithContext = async () => {
+        this._coord.activeContexts.set(childContextToken, {
+          opId,
+          parent: parentCtx,
+          actors: new Set(actorsToLock),
+          messages: new Set(messagesToLock),
+          childQueues: new Map()
+        });
         try {
           return await runBody();
         } finally {
-          this._coord.heldActors.delete(opId);
-          this._coord.heldMessages.delete(opId);
+          this._coord.activeContexts.delete(childContextToken);
         }
       };
       const runWithInheritedSerialization = () =>
-        inheritedResources.length > 0 ? this._queueNested(inheritedResources, runWithTracking) : runWithTracking();
+        inheritedResources.length > 0 && parentCtx
+          ? this._queueOnContext(parentCtx, inheritedResources, runWithContext)
+          : runWithContext();
       if (actorsToLock.length > 0 || messagesToLock.length > 0) {
         return await queueResources(actorsToLock, runWithInheritedSerialization, {
           messages: messagesToLock,
@@ -1062,15 +1136,13 @@ export class OperationJournal {
           return null;
         }
         const now = this._clock();
+        const ownedByOtherClient = Boolean(fresh.claimOwner && fresh.claimOwner !== this._instanceId);
         // Do not steal an active operation whose lease is currently held by another live client.
-        if (
-          ACTIVE_LEASE_STATES.has(fresh.state) &&
-          fresh.claimOwner &&
-          fresh.claimOwner !== this._instanceId &&
-          (fresh.leaseExpiresAt ?? 0) > now
-        ) {
+        if (ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) > now) {
           return null;
         }
+        const expiredForeignActiveLease =
+          ACTIVE_LEASE_STATES.has(fresh.state) && ownedByOtherClient && (fresh.leaseExpiresAt ?? 0) <= now;
         // Acquire a persisted exclusive recovery claim via CAS before invoking verify() or retryStep().
         const recoveryToken = makeId("rec");
         const claimedForRecovery = {
@@ -1094,12 +1166,12 @@ export class OperationJournal {
           return null;
         }
         this._coord.inFlightOps.add(opId);
-        return { entry: claimedForRecovery, recoveryToken };
+        return { entry: claimedForRecovery, recoveryToken, expiredForeignActiveLease };
       });
       if (!reserved) continue;
 
       try {
-        const { entry, recoveryToken } = reserved;
+        const { entry, recoveryToken, expiredForeignActiveLease } = reserved;
         const verdict = await verify(clone(entry));
         if (!verdict || verdict.status === "needsReview") {
           const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
@@ -1264,6 +1336,23 @@ export class OperationJournal {
             });
             continue;
           }
+          if (expiredForeignActiveLease) {
+            // Never automatically replay side effects for an active operation whose previous owner's
+            // lease expired while its callback could still be suspended; require explicit GC review.
+            const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
+              expectedRevision: entry.revision,
+              expectedClaimToken: recoveryToken,
+              reason: loc`Previous owner lease expired while this operation was active; GC review required before retrying.`,
+              writer: actingWriter,
+              requireLeadGC: false
+            });
+            outcomes.push({
+              operationId: opId,
+              status: res.status === "ok" ? "needsReview" : res.status,
+              entry: res.entry
+            });
+            continue;
+          }
           if (typeof retryStep !== "function") {
             const res = await this.transition(opId, OPERATION_STATES.NEEDS_REVIEW, {
               expectedRevision: entry.revision,
@@ -1315,11 +1404,13 @@ export class OperationJournal {
               data: clone(receipt?.data ?? null),
               at: this._clock()
             };
-            receipts.push(item);
             await this._serialize(async () => {
               const latest = await this._store.read();
               const cur = latest.entries[opId];
-              if (!cur) return;
+              if (!cur || cur.claimToken !== recoveryToken) {
+                throw new Refusal(loc`Operation ownership changed before this step could apply.`);
+              }
+              receipts.push(item);
               if (isUndo) cur.undoReceipts = clone(receipts);
               else cur.receipts = clone(receipts);
               cur.leaseExpiresAt = this._clock() + LEASE_TTL_MS;
@@ -1329,6 +1420,7 @@ export class OperationJournal {
             });
             return item;
           };
+          const stopRetryHeartbeat = this._startLeaseHeartbeat(opId, recoveryToken);
           try {
             let lastResult = current.result;
             for (const stepId of remaining) {
@@ -1393,6 +1485,8 @@ export class OperationJournal {
               reason: String(error?.message ?? error),
               entry: review.entry
             });
+          } finally {
+            stopRetryHeartbeat();
           }
           continue;
         }
@@ -1577,8 +1671,10 @@ export class OperationJournal {
               };
             }
           }
+          const undoToken = makeId("undo");
           const toUndoing = await this.transition(entry.operationId, OPERATION_STATES.UNDOING, {
             expectedRevision: entry.revision,
+            patch: { claimToken: undoToken },
             writer: actingWriter,
             requireLeadGC: false
           });
@@ -1590,10 +1686,12 @@ export class OperationJournal {
               undone
             };
           }
+          const stopUndoHeartbeat = this._startLeaseHeartbeat(entry.operationId, undoToken);
           try {
             await applyRestore(clone(toUndoing.entry), clone(toUndoing.entry.before));
             const finished = await this.transition(entry.operationId, OPERATION_STATES.UNDONE, {
               expectedRevision: toUndoing.entry.revision,
+              expectedClaimToken: undoToken,
               patch: {
                 undoneAt: this._clock(),
                 undoneBy: actingWriter,
@@ -1619,6 +1717,7 @@ export class OperationJournal {
           } catch (error) {
             await this.transition(entry.operationId, OPERATION_STATES.NEEDS_REVIEW, {
               expectedRevision: toUndoing.entry.revision,
+              expectedClaimToken: undoToken,
               reason: String(error?.message ?? error),
               writer: actingWriter,
               requireLeadGC: false
@@ -1629,6 +1728,8 @@ export class OperationJournal {
               reason: String(error?.message ?? error),
               undone
             };
+          } finally {
+            stopUndoHeartbeat();
           }
         }
         return { status: "undone", undone };
