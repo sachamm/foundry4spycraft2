@@ -19,8 +19,9 @@ import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
 import { getSceneState } from "../../../state.mjs";
 import { isWorldMissionJournal, missionInPlay, missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies-world.mjs";
-import { buildMissionExport, missionExportFilename } from "../../export-import.mjs";
+import { buildMissionExport, missionExportFilename, missionFileSummary } from "../../export-import.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
+import { missionState } from "../../record.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import { NO_REDRAW, consoleAction, consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { CAMPAIGN_OPS } from "./campaign-ops.mjs";
@@ -35,6 +36,7 @@ import {
 } from "./campaign-view.mjs";
 import { createMission, ensureDeletedFolder, importMission as importMissionDoc } from "./create.mjs";
 import { openMissionDetails } from "./mission-details-dialog.mjs";
+import { askExportState, askImportState } from "./mission-file-dialog.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
 import { lastTeam, newMissionCollides, placingWarning } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
@@ -119,7 +121,7 @@ function prepare(shell) {
       newMission: loc`New mission…`,
       newMissionHint: loc`Plan a mission: its name, season, date, Caliber and team`,
       importMission: loc`Import…`,
-      importMissionHint: loc`Import an exported mission JSON file (including its state)`,
+      importMissionHint: loc`Import an exported mission JSON file (with or without its state)`,
       empty: loc`No missions yet. A mission holds one operation's plan: its story scenes, maps, objectives and NPCs.`,
       noMatch: loc`No missions match these filters.`,
       clearFilters: loc`Clear filters`,
@@ -179,14 +181,20 @@ async function openJournal(id) {
   await journal.sheet.render(true, pageId ? { pageId } : {});
 }
 
-/** Download a mission's full record (including live mission state) and pages as JSON. */
-function exportMissionFile(id, app) {
+/** Download a mission's record and pages as JSON, with its state or, when the GC leaves that out, its plan alone. */
+async function exportMissionFile(id, app) {
+  const { name } = journalOf(id),
+    record = missionRecordOf(journalOf(id)),
+    includeState = await askExportState({ name, state: missionState(record), legacy: record?.legacy === true });
+  if (includeState === null) return;
+  // Read after the question: the mission may have moved on while it was open.
   const journal = journalOf(id),
     inPlay = missionInPlay(),
     isLive = inPlay?.id === id,
     payload = buildMissionExport(journal, {
       activeRecord: missionRecordOf(journal),
-      sceneState: isLive ? getSceneState() : null
+      sceneState: isLive ? getSceneState() : null,
+      includeState
     }),
     json = JSON.stringify(payload, null, 2),
     filename = missionExportFilename(journal.name);
@@ -206,7 +214,7 @@ function exportMissionFile(id, app) {
   app?.announce?.(text);
 }
 
-/** Prompt for a JSON file and import a mission (with its saved mission state). */
+/** Ask for an exported mission's JSON file; null when the GC picks none. */
 function pickMissionFile() {
   return new Promise(resolve => {
     const input = document.createElement("input");
@@ -435,7 +443,12 @@ export function registerCampaignView() {
         const file = await pickMissionFile();
         if (!file) return;
         const text = await file.text(),
-          journal = await importMissionDoc(text, campaignWorld({ prepMissionId: app.missionId }));
+          includeState = await askImportState({
+            ...missionFileSummary(text),
+            inPlay: missionInPlay()?.record.name ?? null
+          });
+        if (includeState === null) return;
+        const journal = await importMissionDoc(text, campaignWorld({ prepMissionId: app.missionId }), { includeState });
         if (!journal) throw new Refusal(loc`The mission could not be imported.`);
         if (missionInPlay()?.id !== journal.id && newMissionCollides(journal, campaignWorld().missions)) {
           const placed = await run("placeNewMission", { journalId: journal.id }).catch(error => ({ error }));

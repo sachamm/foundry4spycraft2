@@ -206,7 +206,8 @@ const adoptionNotBegun = answer =>
   NOT_BEGUN.has(answer?.status) || (answer?.status === "noAnswer" && answer.uncertain !== true);
 
 /**
- * Import a mission from an exported JSON string or object, preserving its mission state and pages.
+ * Import a mission from an exported JSON string or object, preserving its pages and, unless `includeState` is
+ * false, its mission state. Without its state it arrives Planned and nothing in play is touched.
  * Live (`active`/`ended`) imports are created as Planned first and then adopted atomically via the lead-GC
  * `adoptImportedMission` operation so concurrent GCs cannot race and any outgoing Filed mission is mirrored first.
  * That Planned journal carries the whole imported record, so when the adoption did not begin it is deleted again:
@@ -215,21 +216,23 @@ const adoptionNotBegun = answer =>
  * @param {string|object} payload
  * @param {object} world  `campaignWorld()`
  * @param {object} [options]
+ * @param {boolean} [options.includeState]
  * @param {{ missionOp: Function }} [options.ops]  the write path to use instead of ops.mjs (tests)
  * @returns {Promise<JournalEntry>}
  */
-export async function importMission(payload, world, { ops = null } = {}) {
+export async function importMission(payload, world, { ops = null, includeState = true } = {}) {
   const prepared = prepareMissionImport(payload, {
     missions: world?.missions ?? [],
     newId,
-    noneOwnership: NONE()
+    noneOwnership: NONE(),
+    includeState
   });
   const isLive = prepared.record.state === "active" || prepared.record.state === "ended";
   if (isLive) {
     const current = missionInPlay();
     if (current) {
       throw new Refusal(
-        loc`Another mission (${current.record?.name ?? loc`in play`}) is already in play. End and file it before importing an active or ended mission.`
+        loc`Another mission (${current.record?.name ?? loc`in play`}) is already in play. End and file it before importing an active or ended mission, or import this one without its state.`
       );
     }
   }
