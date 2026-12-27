@@ -440,10 +440,10 @@ test("stress and subdual damage wear off faster as the total falls", () => {
   assert.deepEqual(wearOffPlan(9, [], 86400), { total: 9, recovered: 0 });
 });
 
-test("blast damage halves for each whole increment out from Ground Zero", () => {
+test("blast damage halves upon leaving Ground Zero, rounding increments up (pp.343–344)", () => {
   assert.deepEqual(blastDamageAt(40, 0, 5), { rings: 0, damage: 40 });
-  assert.deepEqual(blastDamageAt(40, 12, 5), { rings: 2, damage: 10 });
-  assert.deepEqual(blastDamageAt(40, 30, 25), { rings: 1, damage: 20 });
+  assert.deepEqual(blastDamageAt(40, 12, 5), { rings: 3, damage: 5 });
+  assert.deepEqual(blastDamageAt(40, 30, 25), { rings: 2, damage: 10 });
   assert.equal(blastDamageAt(3, 20, 5).damage, 0);
 });
 

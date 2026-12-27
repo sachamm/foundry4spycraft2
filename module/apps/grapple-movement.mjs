@@ -21,6 +21,7 @@ import {
   grappleWallBlocks
 } from "../rules/grapple-movement.mjs";
 import { derivedMovementReasons, speedReasonLabel } from "../rules/derived-movement.mjs";
+import { normalizeDiagonalRule } from "../rules/map.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
 import { COMBAT_STANCES, combatStanceState } from "../rules/combat-stance.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
@@ -208,9 +209,7 @@ function snapshot(token, eligibility = null) {
 
 /** How the scene counts diagonal steps: Spycraft 2.0 counts every second diagonal as 10 ft. (p.325) by default. */
 function diagonalRule(scene) {
-  const modes = globalThis.CONST?.GRID_DIAGONALS ?? {},
-    rule = scene.grid?.diagonals;
-  return modes.EQUIDISTANT !== undefined && rule === modes.EQUIDISTANT ? "equal" : "alternating";
+  return normalizeDiagonalRule(scene?.grid?.diagonals);
 }
 
 /**

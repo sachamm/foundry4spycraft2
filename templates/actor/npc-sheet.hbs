@@ -26,14 +26,14 @@
          
             name="system.followMission" {{checked system.followMission}} /> {{localize "SPYCRAFT.Template.ActorNpcSheet.FollowMissionTL"}}{{#if system.usesMissionThreatLevel}} ({{system.effectiveThreatLevel}}){{/if}}</label>
       </div>{{/if}}
-      {{#unless system.npcProfile.enabled}}{{#if gcPlay.special}}<div class="resources">
+      {{#if @root.editMode}}{{#unless system.npcProfile.enabled}}{{#if gcPlay.special}}<div class="resources edit-only">
         <span class="sc2-pair" role="group" aria-label="{{localize 'SPYCRAFT.Vitality'}}">{{localize "SPYCRAFT.Vitality"}}
           <input name="system.vitality.value" type="number" value="{{system.vitality.value}}" aria-label="{{localize 'SPYCRAFT.Npc.VitalityNow'}}" />
           / <input name="system.vitality.max" type="number" value="{{system.vitality.max}}" aria-label="{{localize 'SPYCRAFT.Npc.VitalityMax'}}" /></span>
         <span class="sc2-pair" role="group" aria-label="{{localize 'SPYCRAFT.Wounds'}}">{{localize "SPYCRAFT.Wounds"}}
           <input name="system.wounds.value" type="number" value="{{system.wounds.value}}" aria-label="{{localize 'SPYCRAFT.Npc.WoundsNow'}}" />
           / <input name="system.wounds.max" type="number" value="{{system.wounds.max}}" aria-label="{{localize 'SPYCRAFT.Npc.WoundsMax'}}" /></span>
-      </div>{{/if}}{{/unless}}
+      </div>{{/if}}{{/unless}}{{/if}}
     </div>
   </header>
   {{#unless editMode}}<h2 class="sc2-visually-hidden">{{localize "SPYCRAFT.Tab.Play"}}</h2>{{/unless}}
@@ -74,8 +74,75 @@
     <label>{{localize "SPYCRAFT.NpcDefense.Dodge"}} <input name="system.defenseExtras.dodge" type="number" step="1" value="{{system.defenseExtras.dodge}}" /></label>
   </fieldset>
   {{/if}}
-  {{#if system.defenseConditions.vulnerable}}<p class="hint">{{localize "SPYCRAFT.NpcDefense.Vulnerable" dex=system.defense.dexterity lost=system.defense.dodgeLost}}</p>{{/if}}
-  {{#if editable}}{{#if system.npcBuiltIn.warnings}}<ul class="npc-warnings" role="status">{{#each system.npcBuiltIn.warnings}}<li>{{this}}</li>{{/each}}</ul>{{/if}}{{/if}}
+  {{#if showVulnerableNote}}<p class="hint">{{localize "SPYCRAFT.NpcDefense.Vulnerable" dex=system.defense.dexterity lost=system.defense.dodgeLost}}</p>{{/if}}
+  {{#if editable}}{{#if editMode}}{{#if system.npcBuiltIn.warnings}}<ul class="npc-warnings" role="status">{{#each system.npcBuiltIn.warnings}}<li>{{this}}</li>{{/each}}</ul>{{/if}}{{/if}}{{/if}}
+
+  {{!-- Stat-block-first Play layout (W4.3): Weapons -> Health / Damage Save -> Saves & Skills -> Attributes -> Additional actions. --}}
+  <div class="npc-weapons-block">
+    {{#if editable}}{{#if editMode}}{{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Weapons" type="weapon" browse="SPYCRAFT.Template.ActorAgentGear.BrowseWeapons" add="SPYCRAFT.Template.ActorAgentGear.AddWeapon"}}
+    {{else}}<h3>{{localize "SPYCRAFT.Weapons"}}</h3>{{/if}}
+    {{else}}<h3>{{localize "SPYCRAFT.Weapons"}}</h3>{{/if}}
+    <ul class="item-list compact">
+      {{#each weapons}}{{> "systems/spycraft2/templates/actor/parts/weapon-row.hbs" removable=true}}{{else}}<li class="muted">{{localize "SPYCRAFT.Npc.NoWeapons"}}</li>{{/each}}
+    </ul>
+  </div>
+
+  {{!-- Health block directly under Weapons: Standard NPCs show Damage Save; Special NPCs combine current/max + stress/subdual. --}}
+  {{#unless gcPlay.special}}<div class="npc-damage-save">
+    <div class="npc-health-head">
+      <h3>{{localize "SPYCRAFT.Npc.DamageHeading"}}</h3>
+      <button type="button"
+        class="sc2-primary-action sc2-action"
+        data-action="npcDamageSave"
+        data-tooltip="{{localize 'SPYCRAFT.Npc.RollDamageSaveHint'}}">{{localize "SPYCRAFT.Npc.RollDamageSave"}} ({{sc2signed gcPlay.damage.bonus}} · DC {{gcPlay.damage.nextDC}})</button>
+      {{#if @root.editMode}}<button type="button"
+        class="sc2-action edit-only"
+        data-action="resetDamageTrack"
+        data-tooltip="{{localize 'SPYCRAFT.Npc.ResetTrackHint'}}">{{localize "SPYCRAFT.Npc.ResetTrack"}}</button>{{/if}}
+    </div>
+    <div class="npc-damage-strip">
+      <div class="sc2-field" {{sc2tip tips.damageSave focus=true}}><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageSave"}}</span><b class="sc2-value">{{sc2signed gcPlay.damage.bonus}}</b></div>
+      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageTaken"}}</span><b class="sc2-value">{{gcPlay.damage.track.accumulated}}</b></div>
+      <div class="sc2-field" {{sc2tip tips.nextDC focus=true}}><span class="sc2-caption">{{localize "SPYCRAFT.Npc.NextDC"}}</span><b class="sc2-value">{{gcPlay.damage.nextDC}}</b></div>
+      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.FailedSaves"}}</span><b class="sc2-value">{{gcPlay.damage.track.failures}}</b></div>
+      {{#if gcPlay.damage.tough}}<div
+        class="sc2-field"><span
+        class="sc2-caption">{{localize "SPYCRAFT.Npc.Tough"}}</span><b
+        class="sc2-value">{{gcPlay.damage.track.ignored}}/{{gcPlay.damage.tough}}</b></div>{{/if}}
+      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.State"}}</span><b class="sc2-value">{{gcPlay.damage.stateLabel}}</b></div>
+    </div>
+    {{#if @root.editMode}}<p class="edit-only">
+    <label>{{localize "SPYCRAFT.Template.ActorNpcSheet.SaveAdjustmentVitalityWoundEffectsP"}} <input
+      name="system.damageSaveAdjust" type="number" value="{{system.damageSaveAdjust}}" class="w-2" /></label>
+    {{#unless system.npcProfile.enabled}}<label>{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRole"}} <select
+      name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label>
+    <label>{{localize "SPYCRAFT.Template.ActorNpcSheet.DamageSaveBonus"}} <input
+      name="system.manualDamageSave" type="number" value="{{system.manualDamageSave}}"
+      class="w-2" /></label>{{/unless}}</p>{{/if}}
+  </div>{{else}}<div class="npc-special-health" role="group" aria-label="{{localize 'SPYCRAFT.Vitality'}}">
+    <div class="npc-special-meters">
+      {{#if showSpecialVitalsInBlock}}<label class="sc2-pair" {{sc2tip tips.vitality focus=true}}>{{localize "SPYCRAFT.Vitality"}} <input name="system.vitality.value" type="number" value="{{system.vitality.value}}" aria-label="{{localize 'SPYCRAFT.Npc.VitalityNow'}}" /><span>/ {{system.vitality.max}}</span></label>
+      <label class="sc2-pair" {{sc2tip tips.wounds focus=true}}>{{localize "SPYCRAFT.Wounds"}} <input name="system.wounds.value" type="number" value="{{system.wounds.value}}" aria-label="{{localize 'SPYCRAFT.Npc.WoundsNow'}}" /><span>/ {{system.wounds.max}}</span></label>{{/if}}
+      <label class="sc2-pair">{{playLabels.stress}} <input name="flags.spycraft2.nonLethal.stress" type="number" min="0" step="1" value="{{nonLethal.stress}}" class="w-2" /></label>
+      <label class="sc2-pair">{{playLabels.subdual}} <input name="flags.spycraft2.nonLethal.subdual" type="number" min="0" step="1" value="{{nonLethal.subdual}}" class="w-2" /></label>
+      <button type="button" class="sc2-action" data-action="restAndRecover">{{playLabels.rest}}</button>
+      {{#if dying}}<button type="button" data-action="rollDying" class="bad sc2-action">{{playLabels.dying}}</button>{{/if}}
+    </div>
+  </div>{{#unless system.npcProfile.enabled}}{{#if @root.editMode}}<p class="edit-only"><label>{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRoleSetsTheGCS"}} <select
+      name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label></p>{{/if}}{{/unless}}{{/unless}}
+
+  {{!-- Saves & frequent skills right below health. --}}
+  <div class="npc-saves-skills">
+    <div class="npc-saves-row">
+      {{#each saves}}<button type="button" class="sc2-action" data-action="rollSave" data-save="{{key}}" {{sc2tip tip}}>{{label}} {{sc2signed total}}</button>{{/each}}
+      <button type="button" class="sc2-action" data-action="rollNpcSkill">{{localize "SPYCRAFT.Template.ActorNpcSheet.SkillCheck"}}</button>
+      <button type="button" class="sc2-action" data-action="manageDisposition">{{localize "SPYCRAFT.Template.ActorNpcSheet.Disposition"}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})</button>
+      {{#if system.promoted}} · <b>{{localize "SPYCRAFT.Template.ActorNpcSheet.PromotedToSpecialForThisMission"}}</b> <button type="button" class="sc2-action" data-action="endPromotion">{{localize "SPYCRAFT.Template.ActorNpcSheet.End"}}</button>{{/if}}
+    </div>
+    {{#if system.npcProfile.enabled}}{{#if npc.skills.length}}<p class="npc-skill-line"><b>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Skills"}}</b> {{#each npc.skills}}<button type="button" class="sc2-action" data-action="rollNpcSkill" data-skill="{{key}}" {{sc2tip tip}}>{{lookup ../npc.skillOptions key}} {{sc2signed resolved.bonus}}</button>{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}{{/if}}
+  </div>
+
+  {{!-- Attributes directly below saves & skills. --}}
   <div class="abilities-row">
     {{#each abilities}}
       <div class="ability"><button type="button" class="sc2-action" data-action="rollAbility" data-ability="{{key}}"
@@ -85,8 +152,31 @@
         {{#if @root.editMode}}<input name="system.abilities.{{key}}.value" type="number" value="{{originalValue}}" class="w-2 edit-only" aria-label="{{localize 'SPYCRAFT.Action.ScoreOf' name=label}}" />{{/if}} <span class="mod edit-only">{{sc2signed mod}}</span></div>
     {{/each}}
   </div>
+
+  {{!-- Additional actions right after Attributes so Play content through Additional actions stays <= 536px. --}}
+  <div class="npc-actions" role="group" aria-labelledby="{{appId}}-npc-actions">
+    <details class="npc-more-actions" data-key="npcActions"><summary id="{{appId}}-npc-actions">{{localize "SPYCRAFT.Template.ActorNpcSheet.MoreActions"}}</summary>
+    <div class="npc-action-buttons">
+      <button type="button" class="sc2-action" data-action="manageTakedown">{{localize "SPYCRAFT.Template.ActorNpcSheet.TakedownSavesOutcomes"}}</button>
+      <button type="button" class="sc2-action" data-action="manageCheapShots">{{localize "SPYCRAFT.Template.ActorNpcSheet.CheapShotOutcomesRecovery"}}</button>
+      {{> "systems/spycraft2/templates/actor/parts/combat-outcome-buttons.hbs"}}
+      <button type="button" class="sc2-action" data-action="applyShaken">{{localize "SPYCRAFT.Template.ActorNpcSheet.ApplyANewShakenSource"}}</button>
+      {{#if system.npcProfile.enabled}}<button type="button" class="sc2-action" data-action="applyBaffled">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ApplyNewBaffledEffect"}}</button>
+      {{#unless system.conditionContext.baffled}}<button type="button"
+        class="sc2-action"
+        data-action="setNpcSkillCondition"
+        data-condition="baffled">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ReviewBaffledState"}}</button>{{/unless}}
+      {{#unless system.conditionContext.incompetent}}<button type="button"
+        class="sc2-action"
+        data-action="setNpcSkillCondition"
+        data-condition="incompetent">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ReviewIncompetentState"}}</button>{{/unless}}{{/if}}
+    </div>
+    </details>
+  </div>
+
+  {{!-- Secondary graded or ungraded statistics and hazards below Additional actions. --}}
   {{#unless system.npcProfile.enabled}}
-  <div class="stat-grid">
+  <div class="stat-grid npc-secondary-stats">
     <div
       class="stat"><span>{{localize "SPYCRAFT.BAB"}}</span>{{#if @root.editMode}}<input
       name="system.bab" type="number" value="{{system.bab}}"
@@ -115,75 +205,8 @@
   {{else}}
   {{> "systems/spycraft2/templates/actor/npc-graded-play.hbs"}}
   {{/unless}}
-  {{!-- Weapons first: attacking is what an NPC does most in play. --}}
-  {{#if editable}}{{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Weapons" type="weapon" browse="SPYCRAFT.Template.ActorAgentGear.BrowseWeapons" add="SPYCRAFT.Template.ActorAgentGear.AddWeapon"}}
-  {{else}}<h3>{{localize "SPYCRAFT.Weapons"}}</h3>{{/if}}
-  <ul class="item-list compact">
-    {{#each weapons}}{{> "systems/spycraft2/templates/actor/parts/weapon-row.hbs" removable=true}}{{else}}<li class="muted">{{localize "SPYCRAFT.Npc.NoWeapons"}}</li>{{/each}}
-  </ul>
-  {{!-- A standard NPC is hit as often as it attacks: its Damage save sits right under the weapons. --}}
-  {{#unless gcPlay.special}}<div class="npc-damage-save">
-    <h3>{{localize "SPYCRAFT.Npc.DamageHeading"}}</h3>
-    <div class="npc-results">
-      <div class="sc2-field" {{sc2tip tips.damageSave focus=true}}><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageSave"}}</span><b class="sc2-value">{{sc2signed gcPlay.damage.bonus}}</b></div>
-      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageTaken"}}</span><b class="sc2-value">{{gcPlay.damage.track.accumulated}}</b></div>
-      <div class="sc2-field" {{sc2tip tips.nextDC focus=true}}><span class="sc2-caption">{{localize "SPYCRAFT.Npc.NextDC"}}</span><b class="sc2-value">{{gcPlay.damage.nextDC}}</b></div>
-      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.FailedSaves"}}</span><b class="sc2-value">{{gcPlay.damage.track.failures}}</b></div>
-      {{#if gcPlay.damage.tough}}<div
-        class="sc2-field"><span
-        class="sc2-caption">{{localize "SPYCRAFT.Npc.Tough"}}</span><b
-        class="sc2-value">{{gcPlay.damage.track.ignored}}/{{gcPlay.damage.tough}}</b></div>{{/if}}
-      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.State"}}</span><b class="sc2-value">{{gcPlay.damage.stateLabel}}</b></div>
-    </div>
-    <p><button type="button"
-      class="sc2-primary-action sc2-action"
-      data-action="npcDamageSave"
-      data-tooltip="{{localize 'SPYCRAFT.Npc.RollDamageSaveHint'}}">{{localize "SPYCRAFT.Npc.RollDamageSave"}}</button> {{#if @root.editMode}}<button type="button"
-      class="sc2-action edit-only"
-      data-action="resetDamageTrack"
-      data-tooltip="{{localize 'SPYCRAFT.Npc.ResetTrackHint'}}">{{localize "SPYCRAFT.Npc.ResetTrack"}}</button>{{/if}}</p>
-    <p>
-    {{#if @root.editMode}}<label class="edit-only">{{localize "SPYCRAFT.Template.ActorNpcSheet.SaveAdjustmentVitalityWoundEffectsP"}} <input
-      name="system.damageSaveAdjust" type="number" value="{{system.damageSaveAdjust}}" class="w-2" /></label>{{/if}}
-    {{#unless system.npcProfile.enabled}}{{#if @root.editMode}}<label class="edit-only">{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRole"}} <select
-      name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label>{{/if}}
-    {{#if @root.editMode}}<label
-      class="edit-only">{{localize "SPYCRAFT.Template.ActorNpcSheet.DamageSaveBonus"}} <input
-      name="system.manualDamageSave" type="number" value="{{system.manualDamageSave}}"
-      class="w-2" /></label>{{/if}}{{/unless}}</p></div>{{/unless}}
-  <h3>{{localize "SPYCRAFT.Npc.ActionsHeading"}}</h3>
-  {{#if (sc2eq system.npcType "animal")}}<p class="hint">{{localize "SPYCRAFT.Npc.AnimalActionReview"}}</p>{{/if}}
-  <div class="npc-play">
-    {{#if gcPlay.special}}{{#unless system.npcProfile.enabled}}{{#if @root.editMode}}<p class="edit-only"><label>{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRoleSetsTheGCS"}} <select
-      name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label></p>{{/if}}{{/unless}}{{/if}}
-    <p><button type="button" class="sc2-action" data-action="rollNpcSkill">{{localize "SPYCRAFT.Template.ActorNpcSheet.SkillCheck"}}</button> <button
-      type="button" class="sc2-action" data-action="manageDisposition">{{localize "SPYCRAFT.Template.ActorNpcSheet.Disposition"}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})</button>{{#if system.promoted}} · <b>{{localize "SPYCRAFT.Template.ActorNpcSheet.PromotedToSpecialForThisMission"}}</b> <button
-      type="button" class="sc2-action" data-action="endPromotion">{{localize "SPYCRAFT.Template.ActorNpcSheet.End"}}</button>{{/if}}</p>
-    {{#if gcPlay.special}}<p><label>{{playLabels.stress}} <input name="flags.spycraft2.nonLethal.stress"
-      type="number" min="0" step="1" value="{{nonLethal.stress}}" class="w-2" /></label> <label>{{playLabels.subdual}} <input
-      name="flags.spycraft2.nonLethal.subdual" type="number" min="0" step="1" value="{{nonLethal.subdual}}"
-      class="w-2" /></label> <button type="button" class="sc2-action" data-action="restAndRecover">{{playLabels.rest}}</button>{{#if dying}} <button
-      type="button" data-action="rollDying" class="bad sc2-action">{{playLabels.dying}}</button>{{/if}}</p>{{/if}}
+  <div class="npc-hazards-block">
     {{> "systems/spycraft2/templates/actor/parts/hazards.hbs"}}
-  </div>
-  <div class="npc-actions" role="group" aria-labelledby="{{appId}}-npc-actions">
-    <details class="npc-more-actions" data-key="npcActions"><summary id="{{appId}}-npc-actions">{{localize "SPYCRAFT.Template.ActorNpcSheet.MoreActions"}}</summary>
-    <div class="npc-action-buttons">
-      <button type="button" class="sc2-action" data-action="manageTakedown">{{localize "SPYCRAFT.Template.ActorNpcSheet.TakedownSavesOutcomes"}}</button>
-      <button type="button" class="sc2-action" data-action="manageCheapShots">{{localize "SPYCRAFT.Template.ActorNpcSheet.CheapShotOutcomesRecovery"}}</button>
-      {{> "systems/spycraft2/templates/actor/parts/combat-outcome-buttons.hbs"}}
-      <button type="button" class="sc2-action" data-action="applyShaken">{{localize "SPYCRAFT.Template.ActorNpcSheet.ApplyANewShakenSource"}}</button>
-      {{#if system.npcProfile.enabled}}<button type="button" class="sc2-action" data-action="applyBaffled">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ApplyNewBaffledEffect"}}</button>
-      {{#unless system.conditionContext.baffled}}<button type="button"
-        class="sc2-action"
-        data-action="setNpcSkillCondition"
-        data-condition="baffled">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ReviewBaffledState"}}</button>{{/unless}}
-      {{#unless system.conditionContext.incompetent}}<button type="button"
-        class="sc2-action"
-        data-action="setNpcSkillCondition"
-        data-condition="incompetent">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ReviewIncompetentState"}}</button>{{/unless}}{{/if}}
-    </div>
-    </details>
     {{> "systems/spycraft2/templates/actor/parts/shaken-sources.hbs"}}
     {{#each shakenInitiativeReviews}}<p
       class="bad">{{localize "SPYCRAFT.Review.ShakenInitiative" name=name count=count reason=reason}} {{#if @root.isGM}}<button type="button"
@@ -193,6 +216,7 @@
       data-combatant-id="{{id}}">{{localize "SPYCRAFT.Template.ActorNpcSheet.ReviewIncludedPenalty"}}</button>{{/if}}</p>{{/each}}
     {{#each system.cheapShotActive}}<p class="bad">{{localize "SPYCRAFT.Template.ActorNpcSheet.CheapShot"}} {{#if (sc2eq choice "speed")}}{{localize "SPYCRAFT.Template.ActorNpcSheet.Speed10FtApplyToThe"}}{{else}}{{choice}} {{localize "SPYCRAFT.Template.ActorNpcSheet.AttackSkillChecks2"}}{{/if}}{{localize "SPYCRAFT.Template.ActorNpcSheet.EndsWithTheSceneOrA"}}</p>{{/each}}
   </div>
+  {{#if (sc2eq system.npcType "animal")}}<p class="hint">{{localize "SPYCRAFT.Npc.AnimalActionReview"}}</p>{{/if}}
   {{#if system.qualityEffects.notes.length}}<div class="npc-qualities-play">
     <h3>{{localize "SPYCRAFT.Template.ActorNpcSheet.QualitiesInPlay"}}</h3>
     <p>{{localize "SPYCRAFT.Template.ActorNpcSheet.Speed"}} {{system.qualityEffects.speed}} {{localize "SPYCRAFT.Template.ActorNpcSheet.Ft"}}{{#if system.qualityEffects.flySpeed}}, {{localize "SPYCRAFT.Template.ActorNpcSheet.Flying"}} {{system.qualityEffects.flySpeed}} {{localize "SPYCRAFT.Template.ActorNpcSheet.Ft"}}{{/if}} · {{localize "SPYCRAFT.Template.ActorNpcSheet.Size"}} {{system.qualityEffects.size}}{{#if system.qualityEffects.damageReduction}} · {{localize "SPYCRAFT.Template.ActorNpcSheet.DamageReduction"}} {{system.qualityEffects.damageReduction}}{{/if}}</p>

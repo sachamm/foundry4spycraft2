@@ -13,6 +13,24 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.chat-message.sc2-card .sc2-card-token-link {
+  cursor: pointer;
+  text-decoration: underline dotted transparent;
+  text-underline-offset: 2px;
+}
+.chat-message.sc2-card .sc2-card-token-link:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+.chat-message.sc2-card .sc2-card-target-chip {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  font: 600 var(--sc2-text-s)/1.5 var(--font-body, var(--font-primary, sans-serif));
+  color: var(--sc2-on-bar);
+  background: transparent;
+  border: 1px solid var(--sc2-on-bar-muted);
+  border-radius: var(--sc2-radius);
+}
 .chat-message.sc2-card .message-header .flavor-text {
   display: block;
   margin-top: 2px;
@@ -208,12 +226,14 @@
 }
 
 /* One surface for the whole card. The card takes its paper and ink from the same tokens as the sheets, so the two
- * always pair: without this the card kept Foundry's own background under this system's text colours, which left
- * the dice formula and secondary text too faint to read in the dark theme. */
+ * always pair: without this the card kept Foundry's own parchment background under this system's text colours, which
+ * left cards bright white or faint in dark mode inside Foundry v14's .chat-log.themed.theme-light list. */
+.chat-log.themed.theme-light .chat-message.sc2-card,
+#chat-notifications .chat-message.sc2-card,
 .chat-message.sc2-card {
   color: var(--sc2-ink);
   background: var(--sc2-surface);
-  border-color: var(--sc2-rule);
+  border-color: var(--sc2-rule-strong);
 }
 .chat-message.sc2-card .message-content {
   color: var(--sc2-ink);

@@ -5,29 +5,30 @@
   {{#if missionGear}}<div class="sc2-mission-gear">
     <p class="sc2-mission-line"><b>{{missionGear.name}}</b>{{#if missionGear.caliberLabel}} · <span class="sc2-mission-caliber">
       {{~missionGear.caliberLabel}}</span>{{/if}}{{#if missionGear.rose}} <span class="sc2-stamp sc2-caliber-rose" role="status" data-tooltip="
-      {{~missionGear.roseTip}}">{{missionGear.roseLabel}}</span>{{/if}}</p>
+      {{~missionGear.roseTip}}">{{missionGear.roseLabel}}</span>{{/if}}{{#if missionGear.briefing}} <button type="button" class="sc2-action" data-action="openBriefing" data-tooltip="
+      {{~missionGear.briefingTip}}"><i class="fa-solid fa-book-open" aria-hidden="true"></i> {{missionGear.briefingLabel}}</button>{{/if}}</p>
     <p class="hint">{{missionGear.cue}}</p>
   </div>{{/if}}
   <h3 class="sc2-visually-hidden">{{gearLoadoutLabel}}</h3>
   <details class="gear-loadout gear-section" data-key="gearLoadout" open{{#if chaPickOwed}} data-force-open="chaPick"{{/if}}>
     <summary>{{gearLoadoutLabel}}</summary>
-    <div class="gear-loadout-bar" role="group" aria-label="{{gearBarLabel}}">
-      {{#if missionGear.briefing}}<button type="button" class="sc2-action" data-action="openBriefing" data-tooltip="
-        {{~missionGear.briefingTip}}"><i class="fa-solid fa-book-open" aria-hidden="true"></i> {{missionGear.briefingLabel}}</button>
-        {{~/if}}
-      {{#if gearSuggestion}}<button type="button" class="sc2-action{{#if gearSuggestion.primary}} sc2-primary-action
+    {{#if gearSuggestion}}<div class="gear-loadout-bar" role="group" aria-label="{{gearBarLabel}}">
+      <button type="button" class="sc2-action{{#if gearSuggestion.primary}} sc2-primary-action
         {{~/if}}" data-action="packSuggested" aria-describedby="{{gearUid}}-suggested">
         {{~gearSuggestion.label}}</button>
-      <span class="sc2-pack-preview" id="{{gearUid}}-suggested">{{gearSuggestion.line}}</span>{{/if}}
-    </div>
+      <span class="sc2-pack-preview" id="{{gearUid}}-suggested">{{gearSuggestion.line}}</span>
+    </div>{{/if}}
     <ul class="gear-picks" aria-label="{{pickPoolsLabel}}">
-      {{#each pickPools}}<li class="slot{{#if over}} bad sc2-over{{/if}}" tabindex="0" data-tooltip="
+      {{#each activePickPools}}<li class="slot{{#if over}} bad sc2-over{{/if}}" tabindex="0" data-tooltip="
         {{~tip}}"{{#if overId}} aria-describedby="{{overId}}"{{/if}}><b>{{key}}</b> {{name}} {{text}}
         {{~#if over}} <span class="sc2-over-note" id="{{overId}}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{overText}}</span>
         {{~/if}}</li>{{/each}}
       <li class="slot sc2-pool-extra">{{commonItemsLine}}</li>
       <li class="slot sc2-pool-extra" tabindex="0" data-tooltip="{{reserveTip}}">{{reserveLine}}</li>
     </ul>
+    {{#if emptyPickPools.length}}<details class="sc2-empty-pools" data-key="gearEmptyPools"><summary>{{emptyPickPoolsLabel}}</summary>
+      <ul class="gear-picks">{{#each emptyPickPools}}<li class="slot" tabindex="0" data-tooltip="{{tip}}"><b>{{key}}</b> {{name}} {{text}}</li>{{/each}}</ul>
+    </details>{{/if}}
     <p class="hint">{{localize "SPYCRAFT.GearPickHint"}}</p>
     {{#if pendingPossessions}}<p class="sc2-possession-approval" role="status">
       {{~possessionApprovalStatus}} <button type="button" class="sc2-action" data-action="requestPossessionApproval" {{#if possessionApprovalWaiting}}disabled aria-description="
@@ -98,7 +99,7 @@
       {{#if attack.quirky.quirky}}{{#unless attack.trained}}<p class="inventory-warning">{{localize "SPYCRAFT.Template.ActorAgentGear.Quirky4WhileUntrained"}}</p>{{/unless}}{{/if}}
       {{#if attack.trainedOnly.trainedOnly}}{{#unless attack.trained}}<p class="inventory-warning">{{localize "SPYCRAFT.Template.ActorAgentGear.TrainingRequiredForThisWeapon"}}</p>{{/unless}}{{/if}}
       {{#if ammoConfiguration.reason}}<p class="inventory-warning">{{ammoConfiguration.reason}}</p>{{/if}}
-<button type="button" class="sc2-action" data-action="itemDelete" aria-label="{{localize 'SPYCRAFT.Action.RemoveNamed' name=item.name}}">{{localize "SPYCRAFT.Template.ActorAgentGear.RemoveWeapon"}}</button>
+{{#if @root.editMode}}<button type="button" class="sc2-action edit-only" data-action="itemDelete" aria-label="{{localize 'SPYCRAFT.Action.RemoveNamed' name=item.name}}">{{localize "SPYCRAFT.Template.ActorAgentGear.RemoveWeapon"}}</button>{{/if}}
       <details class="inventory-details" data-key="weapon-{{item.id}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.EquipmentAmmunition"}}</summary>
         <dl class="inventory-stats"><div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</dt><dd>{{caliber}}</dd></div><div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.MissionPick"}}</dt><dd>{{#if item.system.pick}}{{item.system.pick}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.PersonalGear"}}{{/if}}</dd></div></dl>
         {{#if ammoConfiguration.selected}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.PrintedAmmunitionStockpile"}} <b>{{ammoConfiguration.selected.shots}} {{localize "SPYCRAFT.Template.ActorAgentGear.Shots"}}</b> ({{ammoConfiguration.selected.code}}){{localize "SPYCRAFT.Template.ActorAgentGear.ThisIsTheStockpileSizeNot"}}</p>{{/if}}

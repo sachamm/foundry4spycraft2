@@ -36,8 +36,9 @@ test("Blockbuster uses tripled blast increments consistently at ring boundaries"
   assert.equal(increment, 15);
   for (const [feet, expected] of [
     [0, 32],
-    [14.99, 32],
+    [5, 16],
     [15, 16],
+    [20, 8],
     [30, 8],
     [45, 4]
   ])

@@ -1,0 +1,361 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+import { test, expect } from "@playwright/test";
+import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { systemCss } from "../lib/system-css.mjs";
+import { npcDamageBadgeText } from "../../module/apps/token-labels.mjs";
+import { npcIsSpecial } from "../../module/rules/gc/npc-state.mjs";
+import { recordOwnSubmittedStrategy } from "../../module/apps/conflict-choice.mjs";
+import { conflictStrips } from "../../module/apps/conflict-strip.mjs";
+
+const css = systemCss();
+
+function makeNpcContext({ special = false, graded = true, weapons = 3 } = {}) {
+  const weaponRows = Array.from({ length: weapons }, (_, i) => ({
+    item: { id: `w${i}`, name: `Weapon ${i + 1}`, system: { damage: "1d10+1" } },
+    attack: { total: 6 - i },
+    shots: { loaded: 12, capacity: 12, empty: false },
+    facts: "20 ft · 19–20"
+  }));
+  return {
+    appId: "npc-test",
+    editable: true,
+    editMode: false,
+    isGM: true,
+    actor: { name: special ? "Viper Specialist" : "Dock Guard", img: "", flags: { spycraft2: {} } },
+    npcTypes: { standard: "Standard", special: "Special" },
+    system: {
+      effectiveThreatLevel: 5,
+      npcType: special ? "special" : "standard",
+      defense: { total: 15, dexterity: 0, dodgeLost: 0 },
+      initiative: { total: 3 },
+      bab: 4,
+      vitality: { value: 38, max: 42 },
+      wounds: { value: 14, max: 14 },
+      npcProfile: { enabled: graded },
+      defenseConditions: { vulnerable: true },
+      qualityEffects: { notes: [] }
+    },
+    showVulnerableNote: false,
+    healthChip: special ? "Vitality 38/42 · Wounds 14/14" : "Damage save +4 · DC 14 (Up)",
+    conditionStamps: [],
+    weapons: weaponRows,
+    abilities: [
+      { key: "str", label: "Strength", abbr: "STR", mod: 1, value: 12 },
+      { key: "dex", label: "Dexterity", abbr: "DEX", mod: 2, value: 14 },
+      { key: "con", label: "Constitution", abbr: "CON", mod: 1, value: 12 },
+      { key: "int", label: "Intelligence", abbr: "INT", mod: 0, value: 10 },
+      { key: "wis", label: "Wisdom", abbr: "WIS", mod: 1, value: 12 },
+      { key: "cha", label: "Charisma", abbr: "CHA", mod: 0, value: 10 }
+    ],
+    saves: [
+      { key: "fort", label: "Fort", total: 4 },
+      { key: "ref", label: "Ref", total: 5 },
+      { key: "will", label: "Will", total: 3 }
+    ],
+    npc: {
+      special,
+      animal: false,
+      result: {
+        stats: { resilience: 3 },
+        competence: 4,
+        normalCompetence: 4,
+        competenceCondition: { state: "normal" }
+      },
+      skills: [
+        { key: "notice", resolved: { bonus: 7 } },
+        { key: "sneak", resolved: { bonus: 6 } }
+      ],
+      skillOptions: { notice: "Notice", sneak: "Sneak" }
+    },
+    gcPlay: {
+      special,
+      baseDisposition: "hostile",
+      dispositions: [],
+      damage: {
+        bonus: 4,
+        nextDC: 14,
+        tough: 0,
+        stateLabel: "Up",
+        track: { accumulated: 8, failures: 0, ignored: 0 }
+      }
+    },
+    nonLethal: { stress: 0, subdual: 0 },
+    showSpecialVitalsInBlock: true,
+    playLabels: { stress: "Stress", subdual: "Subdual", rest: "Rest", dying: "Dying", reload: "Reload" },
+    tips: {}
+  };
+}
+
+for (const branch of [
+  { name: "graded Standard NPC", special: false, graded: true },
+  { name: "ungraded Standard NPC", special: false, graded: false },
+  { name: "graded Special NPC", special: true, graded: true },
+  { name: "ungraded Special NPC", special: true, graded: false }
+]) {
+  test(`W4.3 ${branch.name} Play sheet puts Weapons & Health first, hides Edit/max tiles, and fits <= 536px at 480x640`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 480, height: 640 });
+    const html = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", makeNpcContext(branch));
+    await page.setContent(
+      `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application play-mode" style="width:480px"><div class="window-content" style="padding:8px">${html}</div></div>`
+    );
+    // Play mode hides Browse/Add weapon builder buttons and Vulnerable note when loss is 0.
+    await expect(page.locator('[data-action="browse"]')).toHaveCount(0);
+    await expect(page.locator('[data-action="createItem"]')).toHaveCount(0);
+    // Standalone Vitality max / Wounds max tiles are never rendered in Play.
+    await expect(page.getByText("Vitality max", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Wounds max", { exact: true })).toHaveCount(0);
+    // Special NPCs never display Standard Damage Save; Standard NPCs always do.
+    if (branch.special) {
+      await expect(page.locator(".npc-damage-save")).toHaveCount(0);
+      await expect(page.locator(".npc-special-health")).toHaveCount(1);
+    } else {
+      await expect(page.locator(".npc-damage-save")).toHaveCount(1);
+      await expect(page.locator(".npc-special-health")).toHaveCount(0);
+    }
+    const metrics = await page.evaluate(() => {
+      const sheet = document.querySelector(".spycraft2-sheet.npc");
+      const top = sheet.getBoundingClientRect().top;
+      const weapons = sheet.querySelector(".npc-weapons-block").getBoundingClientRect();
+      const actions = sheet.querySelector(".npc-actions").getBoundingClientRect();
+      const abilities = sheet.querySelector(".abilities-row").getBoundingClientRect();
+      return {
+        weaponsBeforeAbilities: weapons.top < abilities.top,
+        throughActionsHeight: Math.round(actions.bottom - top)
+      };
+    });
+    expect(metrics.weaponsBeforeAbilities).toBe(true);
+    expect(metrics.throughActionsHeight).toBeLessThanOrEqual(536);
+  });
+}
+
+test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary turn buttons + More actions", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const html = createEnvironment().render("systems/spycraft2/templates/actor/play/dashboard.hbs", {
+    startedCharacterCombat: true,
+    halfActionsPerTurn: "2 half",
+    roundActions: [
+      { index: 0, spent: false, label: "Half action 1 of 2: free", tip: "Free" },
+      { index: 1, spent: false, label: "Half action 2 of 2: free", tip: "Free" }
+    ],
+    roundActionsLeft: 2,
+    ownTurn: true,
+    turnHeading: "Your turn",
+    playContextPrimary: {
+      kind: "defense",
+      line: "Guard is attacking you.",
+      action: "checkWaitingDefense",
+      messageId: "m1",
+      label: "Check Defense"
+    },
+    playContextExtras: [
+      { kind: "mission", name: "Operation Glass Wake", caliberLabel: "Caliber II", briefingLabel: "Briefing" },
+      { kind: "readied", line: "Readied action waiting." }
+    ],
+    playContextExtrasLabel: "2 waiting",
+    playMoreActionsLabel: "More actions",
+    playSkillActionLabel: "Skill…",
+    turnAttack: { id: "w1", label: "Attack: Walther PPK", ariaLabel: "Roll attack with Walther PPK +6" },
+    endTurnLabel: "End turn",
+    canEndTurn: true,
+    endTurnPrimary: false,
+    weapons: [
+      {
+        item: { id: "w1", name: "Walther PPK", system: { damage: "1d10+1" } },
+        attack: { total: 6 },
+        aim: { id: "w1", label: "Aim", ariaLabel: "Aim Walther PPK", taken: false },
+        shots: { loaded: 7, capacity: 7, empty: false },
+        facts: "20 ft · 20"
+      },
+      {
+        item: { id: "w2", name: "Combat Knife", system: { damage: "1d6+1" } },
+        attack: { total: 5 },
+        secondaryAttack: true,
+        facts: "Melee · 19–20"
+      },
+      {
+        item: { id: "w3", name: "Backup Pistol", system: { damage: "1d8" } },
+        attack: { total: 4 },
+        secondaryAttack: true,
+        facts: "15 ft"
+      }
+    ],
+    playSkills: [
+      { key: "notice", name: "Notice", totalsLabel: "+7", rollLabel: "Roll Notice +7" },
+      { key: "sneak", name: "Sneak", totalsLabel: "+6", rollLabel: "Roll Sneak +6" },
+      { key: "bluff", name: "Bluff", totalsLabel: "+5", rollLabel: "Roll Bluff +5" },
+      { key: "search", name: "Search", totalsLabel: "+5", rollLabel: "Roll Search +5" }
+    ],
+    playLabels: { allSkills: "All skills", allSkillsHint: "Open all skills", reload: "Reload" },
+    system: { speed: 30, postureMovement: { prone: false } }
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet agent application play-mode" style="width:376px"><div class="window-content" style="padding:8px">${html}</div></div>`
+  );
+  // Aim stays strictly on weapon rows, never duplicated in the top turn strip.
+  await expect(page.locator('.play-turn-primary [data-action="takeAim"]')).toHaveCount(0);
+  await expect(page.locator('.dashboard-weapons [data-action="takeAim"]')).toHaveCount(1);
+  // Extra contexts collapse cleanly under "2 waiting".
+  await expect(page.locator(".sc2-extra-context > summary")).toHaveText("2 waiting");
+  // Strictly 1 .sc2-primary-action in the Play region.
+  await expect(page.locator(".play-dashboard .sc2-primary-action")).toHaveCount(1);
+  // Base blocks + 1 context line through 2 weapons + skills fit <= 594px body height without scrolling
+  // (with the third weapon naturally below the fold when more than two weapons are equipped).
+  const metrics = await page.evaluate(() => {
+    const dash = document.querySelector(".play-dashboard");
+    const top = dash.getBoundingClientRect().top;
+    const weapons = [...dash.querySelectorAll(".dashboard-weapons .sc2-weapon")];
+    const thirdWeaponHeight = weapons[2] ? weapons[2].getBoundingClientRect().height : 0;
+    const skills = dash.querySelector(".dashboard-skills").getBoundingClientRect();
+    return {
+      withTwoWeapons: Math.round(skills.bottom - top - thirdWeaponHeight),
+      withThreeWeapons: Math.round(skills.bottom - top)
+    };
+  });
+  expect(metrics.withTwoWeapons).toBeLessThanOrEqual(558);
+  expect(metrics.withThreeWeapons).toBeLessThanOrEqual(594);
+
+  // Pre-review P2-1 regression: ungraded Special NPC in Edit mode has exactly one Vitality/Wounds value input.
+  const editSpecialHtml = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", {
+    ...makeNpcContext({ special: true, graded: false }),
+    editMode: true,
+    showSpecialVitalsInBlock: false
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application edit-mode" style="width:480px"><div class="window-content" style="padding:8px">${editSpecialHtml}</div></div>`
+  );
+  await expect(page.locator('[name="system.vitality.value"]')).toHaveCount(1);
+  await expect(page.locator('[name="system.wounds.value"]')).toHaveCount(1);
+
+  // Pre-review P2-2 regression: conflict strip as playContextPrimary retains its cue and safety warning.
+  const conflictPrimaryHtml = createEnvironment().render("systems/spycraft2/templates/actor/play/dashboard.hbs", {
+    startedCharacterCombat: false,
+    ownTurn: false,
+    turnHeading: "Actions",
+    playContextPrimary: {
+      kind: "conflict",
+      id: "c-1",
+      heading: "Dockside Chase",
+      status: "Round 2 · Lead 5",
+      cue: "Pick your Strategy before the GC reveals both.",
+      safety: "If you fail this round, the contact escapes."
+    },
+    playContextExtras: [],
+    playMoreActionsLabel: "More actions",
+    playSkillActionLabel: "Skill…",
+    weapons: [],
+    playSkills: [],
+    playLabels: { allSkills: "All skills", allSkillsHint: "Open all skills", reload: "Reload" },
+    system: { speed: 30, postureMovement: { prone: false } }
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet agent application play-mode" style="width:376px"><div class="window-content" style="padding:8px">${conflictPrimaryHtml}</div></div>`
+  );
+  await expect(page.locator(".conflict-safety")).toBeVisible();
+  await expect(page.locator(".conflict-safety")).toHaveText("If you fail this round, the contact escapes.");
+
+  // Conflict safety warnings remain visible above the fold even when a waiting defense occupies playContextPrimary.
+  const hoistedSafetyHtml = createEnvironment().render("systems/spycraft2/templates/actor/play/dashboard.hbs", {
+    startedCharacterCombat: true,
+    halfActionsPerTurn: "2",
+    roundActions: [{ index: 0, spent: false, label: "Half action 1", tip: "Free" }],
+    roundActionsLeft: 1,
+    playContextPrimary: {
+      kind: "defense",
+      line: "Guard attacked you.",
+      action: "checkWaitingDefense",
+      messageId: "m-def",
+      label: "Check Defense"
+    },
+    playContextSafetyWarnings: [{ heading: "Dockside Chase", safety: "If you fail this round, the contact escapes." }],
+    playContextExtras: [
+      {
+        kind: "conflict",
+        id: "c-2",
+        heading: "Dockside Chase",
+        status: "Pending: choose your Strategy.",
+        side: "predator",
+        canAsk: true,
+        cue: "Pick a Strategy.",
+        safety: "If you fail this round, the contact escapes."
+      }
+    ],
+    playContextExtrasLabel: "1 more waiting",
+    turnHeading: "Your turn",
+    playSkillActionLabel: "Skill…",
+    playMoreActionsLabel: "More actions",
+    playLabels: { allSkillsHint: "All skills" },
+    system: { speed: 30, postureMovement: { prone: false } }
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet agent application play-mode" style="width:376px"><div class="window-content" style="padding:8px">${hoistedSafetyHtml}</div></div>`
+  );
+  await expect(page.locator(".play-dashboard > .conflict-cue .conflict-safety")).toBeVisible();
+});
+
+test("W4.2e & W4.3d conflict self-receipt stays private and opt-in GC NPC badge respects npcIsSpecial()", () => {
+  // Submitting player sees their own Strategy name; opponent never sees it.
+  recordOwnSubmittedStrategy("c-1", "predator", 2, "Break away");
+  const conflict = {
+    name: "Dockside Chase",
+    type: "chase",
+    round: 2,
+    lead: 5,
+    step: "strategies",
+    predator: { actorUuid: "Actor.p1" },
+    prey: { actorUuid: "Actor.p2" },
+    predatorStrategySubmitted: true,
+    preyStrategySubmitted: true
+  };
+  const predatorView = conflictStrips(
+    { uuid: "Actor.p1", type: "agent", isOwner: true },
+    { user: { isGM: false }, conflicts: { "c-1": conflict }, promptOpen: () => false }
+  );
+  const preyView = conflictStrips(
+    { uuid: "Actor.p2", type: "agent", isOwner: true },
+    { user: { isGM: false }, conflicts: { "c-1": conflict }, promptOpen: () => false }
+  );
+  expect(predatorView[0].status).toContain("Break away");
+  expect(preyView[0].status).not.toContain("Break away");
+
+  // GC-only opt-in canvas badge honors npcIsSpecial (standard, special, promoted, partner) and reads system.damageTrack.
+  const prevGame = globalThis.game;
+  globalThis.game = {
+    user: { isGM: true },
+    settings: {
+      get: (_ns, key) =>
+        key === "npcDamageCanvasBadge" ? true : key === "usagePeriods" ? { mission: "m1", scene: "s1" } : undefined
+    }
+  };
+  try {
+    const std = {
+      type: "npc",
+      system: {
+        npcType: "standard",
+        promotion: null,
+        usagePeriods: { mission: "m1", scene: "s1" },
+        npcProfile: { enabled: true, qualities: [{ id: "tough", units: 2 }] },
+        damageTrack: { scene: "s1", accumulated: 10, failures: 1, ignored: 1 }
+      }
+    };
+    const special = { ...std, system: { ...std.system, npcType: "special" } };
+    const promoted = { ...std, system: { ...std.system, promotion: { mission: "m1" } } };
+    const partner = { ...std, system: { ...std.system, animalPartner: true } };
+    expect(npcIsSpecial(std)).toBe(false);
+    expect(npcIsSpecial(special)).toBe(true);
+    expect(npcIsSpecial(promoted)).toBe(true);
+    expect(npcIsSpecial(partner)).toBe(true);
+    expect(npcDamageBadgeText(std, { gm: true })).toBe("DC 15 · 1 fail · Tough 1/2");
+    expect(npcDamageBadgeText(std, { gm: false })).toBe("");
+    expect(npcDamageBadgeText(special, { gm: true })).toBe("");
+    expect(npcDamageBadgeText(promoted, { gm: true })).toBe("");
+    expect(npcDamageBadgeText(partner, { gm: true })).toBe("");
+  } finally {
+    globalThis.game = prevGame;
+  }
+});
