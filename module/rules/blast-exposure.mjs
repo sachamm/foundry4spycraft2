@@ -3,18 +3,24 @@ import { loc } from "../i18n.mjs";
 import { sameValues } from "./equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 
-/** GC-confirmed direct paths, including character/scenery cover; never invent cover saves or bend a blast. */
+/**
+ * GC-confirmed direct paths, including character/scenery cover; never invent cover saves or bend a blast.
+ * Contained-space bonus (when unbreached) and smothering Constitution adjust Ground Zero damage before halving outward
+ * across rings (pp.343–345).
+ */
 export function blastExposurePlan(
   damage,
   targets,
   incrementFeet,
-  { shape = "circle", containedBonus = 0, smothered = 0 } = {}
+  { shape = "circle", containedBonus = 0, containedBreached = false, smothered = 0, smothererUuid = "" } = {}
 ) {
   blastDamageAt(damage, 0, incrementFeet);
-  // A space too small for the blast adds to what everyone inside takes; a body over it takes off before it spreads (p.343).
   if (!Number.isSafeInteger(containedBonus) || containedBonus < 0 || !Number.isSafeInteger(smothered) || smothered < 0)
     throw new Refusal(loc`Review the blast's contained-space bonus and the Constitution covering it.`);
-  const spreading = Math.max(0, Math.max(0, damage) - smothered);
+  const baseDamage = Math.max(0, damage);
+  const appliedContainedBonus = containedBreached ? 0 : containedBonus;
+  // p.345: effective Ground Zero damage = rolled - smothering Con + unbreached contained bonus, then halve per ring.
+  const effectiveDamage = Math.max(0, baseDamage - smothered + appliedContainedBonus);
   if (!["circle", "cone"].includes(shape)) throw new Refusal(loc`Choose a circle or cone blast shape.`);
   if (!Array.isArray(targets) || !targets.length) throw new Refusal(loc`Choose the characters caught in the blast.`);
   const seen = new Set();
@@ -32,24 +38,29 @@ export function blastExposurePlan(
       throw new Refusal(
         loc`Identify the intervening cover and its failed Damage save before passing the blast through it.`
       );
-    const at = blastDamageAt(spreading, row.distanceFeet, incrementFeet);
+    const isSmotherer = Boolean(smothererUuid) && row.uuid === smothererUuid;
+    const at = blastDamageAt(effectiveDamage, row.distanceFeet, incrementFeet);
     return {
       uuid: row.uuid,
       distanceFeet: row.distanceFeet,
       route,
       coverNote,
       rings: at.rings,
-      damage: route === "blocked" ? 0 : at.damage + (spreading > 0 ? containedBonus : 0)
+      ...(isSmotherer ? { smotherer: true } : {}),
+      damage: route === "blocked" ? 0 : isSmotherer ? baseDamage : at.damage
     };
   });
   return {
     version: 1,
-    damage: Math.max(0, damage),
+    damage: baseDamage,
+    effectiveDamage,
     incrementFeet,
     shape,
     routeConfirmed: true,
     ...(containedBonus ? { containedBonus } : {}),
+    ...(containedBreached ? { containedBreached: true } : {}),
     ...(smothered ? { smothered } : {}),
+    ...(smothererUuid ? { smothererUuid } : {}),
     targets: rows
   };
 }

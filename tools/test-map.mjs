@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   COVER,
   adjacent,
+  blastFootprintCells,
   blastRing,
   blastTargets,
   coverGrade,
@@ -10,6 +12,9 @@ import {
   distanceFeet,
   flanking,
   gapFeet,
+  inBlastCone,
+  normalizeDiagonalRule,
+  occupiedGridDistance,
   squareSteps,
   tokenBox,
   withinReach
@@ -102,15 +107,35 @@ test("cover is a quarter for each blocked sight line in four, with Table 5.10's 
   ]);
 });
 
-test("a blast halves with each ring out from Ground Zero and lists only those it still hurts", () => {
+test("a blast halves with each alternating-diagonal ring out from Ground Zero and lists only those it still hurts", () => {
   const origin = at(5, 5);
   assert.equal(blastRing(origin, at(5, 5)), 0);
+  // 5/10 alternating diagonals (pp.325–326, 343–344): (1,1)=5ft->1, (2,2)=15ft->3, (3,3)=20ft->4.
   assert.equal(blastRing(origin, at(6, 6)), 1);
+  assert.equal(blastRing(origin, at(7, 7)), 3);
+  assert.equal(blastRing(origin, at(8, 8)), 4);
   assert.equal(blastRing(origin, at(8, 5)), 3);
-  // A 10-ft. increment covers two squares a ring.
-  assert.equal(blastRing(origin, at(6, 5), 10), 0);
+  // A 10-ft. increment halves immediately on leaving Ground Zero (p.344 ceiling rule).
+  assert.equal(blastRing(origin, at(6, 5), 10), 1);
   assert.equal(blastRing(origin, at(7, 5), 10), 1);
-  assert.equal(blastRing(origin, at(9, 5), 10), 2);
+  assert.equal(blastRing(origin, at(8, 5), 10), 2);
+  // 90-degree cones support both cardinal and diagonal directions and carry openingRing onward.
+  assert.equal(inBlastCone(origin, at(8, 5), "e"), true);
+  assert.equal(inBlastCone(origin, at(5, 8), "e"), false);
+  assert.equal(inBlastCone(origin, at(7, 7), "se"), true);
+  assert.equal(inBlastCone(origin, at(3, 7), "se"), false);
+  assert.equal(blastRing(origin, at(6, 5), 5, { shape: "cone", direction: "e", openingRing: 2 }), 3);
+  assert.equal(blastRing(origin, at(5, 6), 5, { shape: "cone", direction: "e", openingRing: 2 }), null);
+  // Footprint cells follow the alternating ring count rather than a square outline.
+  const cells = blastFootprintCells(origin, 10, 5);
+  assert.equal(
+    cells.some(c => c.col === 7 && c.row === 7 && c.ring === 3),
+    true
+  );
+  assert.equal(
+    cells.some(c => c.col === 7 && c.row === 7 && c.ring === 2),
+    false
+  );
   const tokens = [
     { id: "far", name: "Far", box: at(10, 5) },
     { id: "near", name: "Near", box: at(6, 5) },
@@ -125,6 +150,22 @@ test("a blast halves with each ring out from Ground Zero and lists only those it
     { id: "up", name: "Up", ring: 3, damage: 2 }
   ]);
   assert.deepEqual(blastTargets(origin, tokens, 0), []);
+});
+
+test("system.json defaults to 5/10 alternating diagonals and occupiedGridDistance matches offsets", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../system.json", import.meta.url), "utf8"));
+  assert.equal(manifest.grid.diagonals, 4);
+  assert.equal(normalizeDiagonalRule(undefined), "alternating");
+  assert.equal(normalizeDiagonalRule(4), "alternating");
+  assert.equal(normalizeDiagonalRule(0), "equal");
+  assert.equal(normalizeDiagonalRule(1), "exact");
+  // Five diagonals = 35 ft., six diagonals = 45 ft. under alternating 5/10 (pp.325–326).
+  assert.equal(occupiedGridDistance(at(0, 0), at(5, 5)), 35);
+  assert.equal(occupiedGridDistance(at(0, 0), at(6, 6)), 45);
+  assert.equal(
+    occupiedGridDistance({ offsets: [{ i: 0, j: 0 }], elevation: 0 }, { offsets: [{ i: 2, j: 2 }], elevation: 0 }),
+    15
+  );
 });
 
 /* ---- on a scene ---- */
@@ -377,6 +418,102 @@ test("an attack with no target marked suggests the adjacent opponent, else the o
       "Actor.c"
     );
     assert.equal(soleOpponent(hero.actor, { started: false, combatants: [hero] }), null);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
+test("tri-state cover never collapses collision errors to zero, and attackContext detects drift and multi-token ambiguity", async () => {
+  const before = {
+    game: globalThis.game,
+    canvas: globalThis.canvas,
+    CONFIG: globalThis.CONFIG,
+    CONST: globalThis.CONST
+  };
+  const atk = {
+    ...token("atk", "Agent", 0, 0, { controlled: true }),
+    uuid: "Scene.s1.Token.atk"
+  };
+  atk.document.uuid = "Scene.s1.Token.atk";
+  const tgt = {
+    ...token("tgt", "Guard", 4, 0, { disposition: -1 }),
+    uuid: "Scene.s1.Token.tgt"
+  };
+  tgt.document.uuid = "Scene.s1.Token.tgt";
+  const clone = {
+    ...token("tgt2", "Guard 2", 6, 0, { disposition: -1, actorUuid: "Actor.tgt" }),
+    uuid: "Scene.s1.Token.tgt2"
+  };
+  clone.document.uuid = "Scene.s1.Token.tgt2";
+  const attackerActor = { uuid: "Actor.atk", getActiveTokens: () => [atk] };
+  const targetActor = { uuid: "Actor.tgt", getActiveTokens: () => [tgt, clone] };
+  globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
+  globalThis.game = { settings: { get: () => true }, user: { isGM: true, targets: new Set() } };
+  globalThis.canvas = {
+    ready: true,
+    scene: { id: "s1", uuid: "Scene.s1", grid: { distance: 5, diagonals: 4 } },
+    grid: { size: 100, distance: 5, diagonals: 4 },
+    tokens: { placeables: [atk, tgt, clone] }
+  };
+  // Collision failure returns status "unknown" and coverBetween returns null (never 0).
+  globalThis.CONFIG = {
+    Canvas: {
+      polygonBackends: {
+        sight: {
+          testCollision() {
+            throw new Error("backend failure");
+          }
+        }
+      }
+    }
+  };
+  try {
+    const {
+      coverCheck,
+      coverBetween,
+      resolveExplicitToken,
+      buildAttackContext,
+      recheckAttackContext,
+      migrateSceneDiagonals
+    } = await import("../module/apps/map.mjs");
+    assert.equal(resolveExplicitToken(targetActor, { preferControlled: false }).status, "ambiguous");
+    const errCover = coverCheck(attackerActor, targetActor, { targetTokenUuid: tgt.document.uuid });
+    assert.equal(errCover.status, "unknown");
+    assert.equal(errCover.grade, null);
+    assert.equal(coverBetween(attackerActor, targetActor, { targetTokenUuid: tgt.document.uuid }), null);
+
+    // Working collision backend produces canonical snapshot and detects movement drift.
+    globalThis.CONFIG.Canvas.polygonBackends.sight.testCollision = () => false;
+    const snap = buildAttackContext({
+      operationId: "op-1",
+      attackerActor,
+      targetActor,
+      attackerToken: atk,
+      targetToken: tgt,
+      weaponUuid: "Item.w1",
+      action: "standardAttack"
+    });
+    assert.equal(snap.geometry.status, "known");
+    assert.equal(snap.geometry.distanceFeet, 20);
+    assert.equal(recheckAttackContext(snap).status, "match");
+    tgt.document.x = 600;
+    const drifted = recheckAttackContext(snap);
+    assert.equal(drifted.status, "drifted");
+    assert.ok(drifted.changes.includes("distance"));
+
+    // Scene diagonal migration respects explicit per-scene override flag.
+    let updated = null;
+    const scene = { grid: { diagonals: 0 }, flags: {}, update: async patch => (updated = patch) };
+    assert.equal(await migrateSceneDiagonals(scene), true);
+    assert.deepEqual(updated, { "grid.diagonals": 4 });
+    updated = null;
+    const overridden = {
+      grid: { diagonals: 0 },
+      flags: { spycraft2: { diagonalOverride: true } },
+      update: async patch => (updated = patch)
+    };
+    assert.equal(await migrateSceneDiagonals(overridden), false);
+    assert.equal(updated, null);
   } finally {
     Object.assign(globalThis, before);
   }

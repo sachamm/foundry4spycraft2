@@ -10,6 +10,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
   COVER,
   adjacent,
+  blastFootprintCells,
   blastRings,
   blastTargets,
   inLineOfFire,
@@ -17,11 +18,14 @@ import {
   coverPoints,
   distanceFeet,
   flanking,
+  normalizeDiagonalRule,
+  occupiedGridDistance,
   tokenBox,
   withinReach
 } from "../rules/map.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
+import { sealGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
@@ -67,13 +71,73 @@ const boxOf = token =>
     gridFacts()
   );
 
-/** How the scene counts diagonal steps, as the measuring rules name it. */
-function diagonalRule() {
-  const rule = canvas.grid?.diagonals,
-    modes = globalThis.CONST?.GRID_DIAGONALS ?? {};
-  if ([modes.ALTERNATING_1, modes.ALTERNATING_2].includes(rule)) return "alternating";
-  if ([modes.EXACT, modes.APPROXIMATE].includes(rule)) return "exact";
-  return "equal";
+/** How the scene counts diagonal steps, as the measuring rules name it (defaults to 5/10 alternating, pp.325–326). */
+export function diagonalRule(scene = globalThis.canvas?.scene) {
+  const rule =
+    scene && scene !== globalThis.canvas?.scene
+      ? scene.grid?.diagonals
+      : (globalThis.canvas?.grid?.diagonals ?? scene?.grid?.diagonals);
+  return normalizeDiagonalRule(rule);
+}
+
+/** Whether an existing scene still uses non-alternating diagonals without an explicit per-scene GC override. */
+export function sceneNeedsDiagonalMigration(scene = globalThis.canvas?.scene) {
+  if (!scene || scene.flags?.spycraft2?.diagonalOverride === true) return false;
+  const alternating = globalThis.CONST?.GRID_DIAGONALS?.ALTERNATING_1 ?? 4;
+  return scene.grid?.diagonals !== alternating;
+}
+
+/** One-click GC scene migration to Spycraft 2.0's 5/10 alternating diagonal rule while preserving per-scene overrides. */
+export async function migrateSceneDiagonals(scene = globalThis.canvas?.scene, { force = false } = {}) {
+  if (!globalThis.game?.user?.isGM || !scene?.update) return false;
+  if (!force && scene.flags?.spycraft2?.diagonalOverride === true) return false;
+  const alternating = globalThis.CONST?.GRID_DIAGONALS?.ALTERNATING_1 ?? 4;
+  if (scene.grid?.diagonals === alternating) return false;
+  await scene.update({ "grid.diagonals": alternating });
+  return true;
+}
+
+/**
+ * Resolve a participant's explicit scene token without silently substituting the first token when a linked actor has
+ * multiple tokens on the scene.
+ */
+export function resolveExplicitToken(actor, { tokenUuid = "", tokenId = "", preferControlled = true } = {}) {
+  if (!mapAvailable() || !actor) return { status: "unavailable", token: null, reason: "map-unavailable" };
+  const tokens = actor.getActiveTokens?.(true) ?? [];
+  if (tokenUuid) {
+    const exact =
+      tokens.find(token => token.document?.uuid === tokenUuid || token.uuid === tokenUuid) ??
+      (globalThis.canvas?.tokens?.placeables ?? []).find(
+        token => token.document?.uuid === tokenUuid || token.uuid === tokenUuid
+      ) ??
+      null;
+    return exact
+      ? { status: "known", token: exact, reason: "" }
+      : { status: "missing", token: null, reason: "token-not-on-scene" };
+  }
+  if (tokenId) {
+    const exact =
+      tokens.find(token => token.id === tokenId || token.document?.id === tokenId) ??
+      (globalThis.canvas?.tokens?.placeables ?? []).find(token => token.id === tokenId) ??
+      null;
+    return exact
+      ? { status: "known", token: exact, reason: "" }
+      : { status: "missing", token: null, reason: "token-not-on-scene" };
+  }
+  if (!tokens.length) return { status: "missing", token: null, reason: "no-token" };
+  if (tokens.length === 1) return { status: "known", token: tokens[0], reason: "" };
+  if (preferControlled) {
+    const controlled = tokens.filter(token => token.controlled);
+    if (controlled.length === 1) return { status: "known", token: controlled[0], reason: "" };
+  }
+  const targeted = tokens.filter(token => globalThis.game?.user?.targets?.has?.(token));
+  if (targeted.length === 1) return { status: "known", token: targeted[0], reason: "" };
+  return {
+    status: "ambiguous",
+    token: null,
+    reason: "multiple-tokens",
+    candidates: tokens.map(token => token.document?.uuid ?? token.id)
+  };
 }
 
 /** The character's token on this scene: one the user controls if there is one, otherwise the first. */
@@ -89,21 +153,236 @@ export function targetedToken() {
   return targets.length === 1 ? targets[0] : null;
 }
 
-/** Whether a wall of this kind stands between two points given in feet. Unknown (no walls layer) counts as clear. */
-function wallBetween(from, to, type) {
+/**
+ * Tri-state collision check between two points in feet.
+ * Collision backend errors or missing map/backend return `{ status: "unknown" }` and never silently resolve as clear.
+ */
+export function wallCheck(from, to, type) {
+  if (!mapAvailable()) return { status: "unknown", blocked: null, reason: "map-unavailable" };
   try {
+    const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.[type];
+    if (!backend || typeof backend.testCollision !== "function") {
+      return { status: "unknown", blocked: null, reason: "collision-backend-unavailable" };
+    }
     const feet = gridFacts().size / gridFacts().distance,
       a = { x: from.x * feet, y: from.y * feet },
       b = { x: to.x * feet, y: to.y * feet };
-    const backend = CONFIG.Canvas?.polygonBackends?.[type];
-    return backend?.testCollision ? !!backend.testCollision(a, b, { type, mode: "any" }) : false;
-  } catch {
-    return false;
+    return { status: "known", blocked: !!backend.testCollision(a, b, { type, mode: "any" }), reason: "" };
+  } catch (error) {
+    return { status: "unknown", blocked: null, reason: error?.message || "collision-error" };
   }
 }
-const sightBlocked = (from, to) => wallBetween(from, to, "sight");
+
+/** Whether a wall of this kind stands between two points given in feet. */
+function wallBetween(from, to, type) {
+  const check = wallCheck(from, to, type);
+  return check.status === "known" ? check.blocked : false;
+}
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
+
+/** Measure tri-state wall cover between two explicit tokens (never collapses collision failures to grade 0). */
+export function coverCheckTokens(attacker, target) {
+  const base = {
+    attackerTokenUuid: attacker?.document?.uuid ?? attacker?.uuid ?? "",
+    targetTokenUuid: target?.document?.uuid ?? target?.uuid ?? "",
+    sceneUuid: globalThis.canvas?.scene?.uuid ?? ""
+  };
+  if (!mapAvailable() || !attacker || !target || attacker === target) {
+    return { status: "unknown", grade: null, id: "unknown", reason: "map-unavailable", ...base };
+  }
+  const a = boxOf(attacker),
+    centre = boxCentre(a);
+  const points = coverPoints(boxOf(target));
+  let blocked = 0;
+  for (const point of points) {
+    const res = wallCheck(centre, point, "sight");
+    if (res.status !== "known") {
+      return { status: "unknown", grade: null, id: "unknown", reason: res.reason, ...base };
+    }
+    if (res.blocked) blocked += 1;
+  }
+  const grade = coverGrade(blocked, points.length);
+  return { status: "known", grade, id: COVER[grade].id, reason: "", ...base };
+}
+
+/** Tri-state wall cover between two actors (p.345), honoring explicit token selection when linked actors repeat. */
+export function coverCheck(
+  attackerActor,
+  targetActor,
+  { tokenId = null, attackerTokenUuid = "", targetTokenUuid = "" } = {}
+) {
+  const base = {
+    attackerTokenUuid: attackerTokenUuid || "",
+    targetTokenUuid: targetTokenUuid || "",
+    sceneUuid: globalThis.canvas?.scene?.uuid ?? ""
+  };
+  if (!mapAvailable() || !attackerActor || !targetActor) {
+    return { status: "unknown", grade: null, id: "unknown", reason: "map-unavailable", ...base };
+  }
+  const atk = resolveExplicitToken(attackerActor, { tokenUuid: attackerTokenUuid, tokenId: tokenId || "" });
+  if (atk.status !== "known") return { status: "unknown", grade: null, id: "unknown", reason: atk.reason, ...base };
+  const tgt = resolveExplicitToken(targetActor, { tokenUuid: targetTokenUuid, preferControlled: false });
+  if (tgt.status !== "known") {
+    return {
+      status: "unknown",
+      grade: null,
+      id: "unknown",
+      reason: tgt.reason,
+      ...base,
+      attackerTokenUuid: atk.token.document?.uuid ?? atk.token.id ?? ""
+    };
+  }
+  return coverCheckTokens(atk.token, tgt.token);
+}
+
+function occupiedOffsetsOf(token) {
+  try {
+    const offsets = token?.document?.getOccupiedGridSpaceOffsets?.();
+    if (Array.isArray(offsets) && offsets.length) return offsets.map(o => ({ i: o.i, j: o.j }));
+  } catch {
+    /* fallback to box coordinates when running without Foundry Grid */
+  }
+  return null;
+}
+
+function participantSnapshot(token, actor = token?.actor) {
+  const doc = token?.document ?? {};
+  const offsets = occupiedOffsetsOf(token);
+  return {
+    actorUuid: actor?.uuid ?? "",
+    tokenUuid: doc.uuid ?? token?.uuid ?? "",
+    combatantUuid: doc.combatant?.uuid ?? "",
+    position:
+      Number.isFinite(doc.x) && Number.isFinite(doc.y)
+        ? { x: doc.x, y: doc.y, width: doc.width, height: doc.height }
+        : null,
+    elevation: Number(doc.elevation) || 0,
+    level: doc.level ?? doc.flags?.spycraft2?.level ?? null,
+    ...(offsets ? { occupiedOffsets: offsets } : {})
+  };
+}
+
+/**
+ * Build a versioned canonical `attackContext` snapshot at declaration time (W1.3).
+ * Records explicit token/actor/combatant identity, occupied offsets, geometry, environment, modifiers and overrides.
+ */
+export function buildAttackContext({
+  operationId = "",
+  revision = 1,
+  attackerActor = null,
+  targetActor = null,
+  attackerToken = null,
+  targetToken = null,
+  weaponUuid = "",
+  action = "",
+  environment = {},
+  modifiers = [],
+  overrides = {}
+} = {}) {
+  const combat = globalThis.game?.combat ?? null;
+  const atk = attackerToken
+    ? { status: "known", token: attackerToken }
+    : resolveExplicitToken(attackerActor, { preferControlled: true });
+  const tgt = targetToken
+    ? { status: "known", token: targetToken }
+    : resolveExplicitToken(targetActor, { preferControlled: false });
+  let geometry = {
+    status: "unknown",
+    reason: atk.status !== "known" ? atk.reason : tgt.status !== "known" ? tgt.reason : "map-unavailable",
+    distanceFeet: null,
+    adjacent: null,
+    diagonal: diagonalRule(),
+    cover: { status: "unknown", grade: null, id: "unknown", reason: "map-unavailable" }
+  };
+  if (mapAvailable() && atk.status === "known" && tgt.status === "known" && atk.token !== tgt.token) {
+    const aBox = boxOf(atk.token),
+      tBox = boxOf(tgt.token);
+    const aOffsets = occupiedOffsetsOf(atk.token),
+      tOffsets = occupiedOffsetsOf(tgt.token);
+    const square = gridFacts().distance,
+      diag = diagonalRule();
+    const dist =
+      aOffsets && tOffsets
+        ? occupiedGridDistance(
+            { offsets: aOffsets, elevation: aBox.elevation },
+            { offsets: tOffsets, elevation: tBox.elevation },
+            { square, diagonal: diag }
+          )
+        : distanceFeet(aBox, tBox, { square, diagonal: diag });
+    const cover = coverCheckTokens(atk.token, tgt.token);
+    geometry = {
+      status: cover.status === "known" ? "known" : "unknown",
+      reason: cover.reason,
+      distanceFeet: dist,
+      adjacent: adjacent(aBox, tBox),
+      diagonal: diag,
+      cover
+    };
+  }
+  return {
+    version: 1,
+    operationId: String(operationId || foundry?.utils?.randomID?.() || `atk-${Date.now()}`),
+    revision: Math.max(1, Math.trunc(Number(revision) || 1)),
+    combatUuid: combat?.uuid ?? "",
+    round: combat?.round ?? null,
+    turn: combat?.turn ?? null,
+    sceneUuid: globalThis.canvas?.scene?.uuid ?? "",
+    attacker: participantSnapshot(atk.token, attackerActor ?? atk.token?.actor),
+    target: participantSnapshot(tgt.token, targetActor ?? tgt.token?.actor),
+    weaponUuid: String(weaponUuid || ""),
+    action: String(action || ""),
+    geometry,
+    environment: structuredClone(environment ?? {}),
+    modifiers: structuredClone(modifiers ?? []),
+    overrides: structuredClone(overrides ?? {})
+  };
+}
+
+/**
+ * Revalidate a recorded `attackContext` against current live scene geometry before settlement.
+ * Returns `{ status: "match" | "drifted" | "unknown", changes, snapshot, current }`.
+ */
+export function recheckAttackContext(snapshot) {
+  if (!snapshot || !mapAvailable()) {
+    return { status: "unknown", changes: ["map-unavailable"], snapshot, current: null };
+  }
+  if (snapshot.sceneUuid && globalThis.canvas?.scene?.uuid && snapshot.sceneUuid !== globalThis.canvas.scene.uuid) {
+    return { status: "unknown", changes: ["scene-changed"], snapshot, current: null };
+  }
+  const tokens = globalThis.canvas?.tokens?.placeables ?? [];
+  const findByUuid = uuid => (uuid ? (tokens.find(t => (t.document?.uuid ?? t.uuid) === uuid) ?? null) : null);
+  const atkToken = findByUuid(snapshot.attacker?.tokenUuid);
+  const tgtToken = findByUuid(snapshot.target?.tokenUuid);
+  if (!atkToken || !tgtToken) {
+    return { status: "unknown", changes: ["token-missing"], snapshot, current: null };
+  }
+  const current = buildAttackContext({
+    operationId: snapshot.operationId,
+    revision: snapshot.revision,
+    attackerToken: atkToken,
+    targetToken: tgtToken,
+    weaponUuid: snapshot.weaponUuid,
+    action: snapshot.action
+  });
+  if (current.geometry.status !== "known") {
+    return { status: "unknown", changes: [current.geometry.reason || "geometry-unknown"], snapshot, current };
+  }
+  const changes = [];
+  if (snapshot.geometry?.distanceFeet !== current.geometry.distanceFeet) changes.push("distance");
+  if (snapshot.geometry?.adjacent !== current.geometry.adjacent) changes.push("adjacent");
+  if (snapshot.geometry?.cover?.grade !== current.geometry.cover?.grade) changes.push("cover");
+  if (snapshot.attacker?.elevation !== current.attacker?.elevation) changes.push("attacker-elevation");
+  if (snapshot.target?.elevation !== current.target?.elevation) changes.push("target-elevation");
+  if (snapshot.attacker?.level !== current.attacker?.level) changes.push("attacker-level");
+  if (snapshot.target?.level !== current.target?.level) changes.push("target-level");
+  return {
+    status: changes.length ? "drifted" : "match",
+    changes,
+    snapshot,
+    current
+  };
+}
 
 /** Whether this character's token stands next to an opponent still able to fight, on the scene shown. */
 export function besideOpponent(actor) {
@@ -137,14 +416,19 @@ function tokensBetween(attackerActor, targetActor, tokenId) {
   return { attacker, target };
 }
 
-/** Wall cover as a grade 0–4, or null when this scene cannot provide a measurement (p.345). */
-export function coverBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+/** Wall cover as a grade 0–4, or null when this scene cannot provide a measurement or collision fails (p.345). */
+export function coverBetween(
+  attackerActor,
+  targetActor,
+  { tokenId = null, attackerTokenUuid = "", targetTokenUuid = "" } = {}
+) {
   const pair = tokensBetween(attackerActor, targetActor, tokenId);
   if (!pair) return null;
-  const { attacker, target } = pair;
-  const a = boxOf(attacker),
-    centre = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
-  return coverGrade(coverPoints(boxOf(target)).filter(point => sightBlocked(centre, point)).length);
+  const check =
+    attackerTokenUuid || targetTokenUuid
+      ? coverCheck(attackerActor, targetActor, { tokenId, attackerTokenUuid, targetTokenUuid })
+      : coverCheckTokens(pair.attacker, pair.target);
+  return check.status === "known" ? check.grade : null;
 }
 
 /** Adjacency to this attacker's speaker token, without changing the player's targets. */
@@ -166,7 +450,6 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
   const a = boxOf(attacker),
     t = boxOf(target),
     square = gridFacts().distance;
-  const centre = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
   const isAdjacent = adjacent(a, t),
     distance = distanceFeet(a, t, { square, diagonal: diagonalRule() });
   // Flanking partners: tokens on the attacker's side, near enough to the target, standing opposite the attacker.
@@ -182,8 +465,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
       distanceFeet(box, t, { square }) <= partnerCqb && flanking(a, box, t) && flanksFrom(token.actor, adjacent(box, t))
     );
   });
-  const blocked = coverPoints(t).filter(point => sightBlocked(centre, point)).length,
-    cover = coverGrade(blocked);
+  const coverResult = coverCheckTokens(attacker, target),
+    cover = coverResult.status === "known" ? coverResult.grade : null;
   // Other characters standing between the two: the GC rules on the cover they give.
   const between = isAdjacent
     ? []
@@ -237,7 +520,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     flanked: (melee ? withinReach(a, t, reachFeet) : distance <= cqb && !isAdjacent) && partners.length > 0,
     flankers: partners.map(token => numberedName(token.name, token.document)),
     cover,
-    coverId: COVER[cover].id,
+    coverStatus: coverResult.status,
+    coverId: coverResult.status === "known" ? COVER[cover].id : "unknown",
     inLine: between.map(row => row.name)
   };
 }
@@ -309,7 +593,8 @@ const COVER_LABEL = {
   quarter: () => loc`one-quarter cover from walls (+2 Defense)`,
   half: () => loc`one-half cover from walls (+4 Defense)`,
   threeQuarters: () => loc`three-quarters cover from walls (+6 Defense)`,
-  total: () => loc`total cover from walls (+8 Defense, and the attack must get through it)`
+  total: () => loc`total cover from walls (+8 Defense, and the attack must get through it)`,
+  unknown: () => loc`cover not measured from walls (confirm before resolving)`
 };
 
 /** The shooting-around-melee parts of the map line, with the penalty the roll will apply. */
@@ -542,46 +827,88 @@ export function measureInto(actor, reach = {}) {
 /* -------------------------------------------- */
 
 /**
- * Everyone a blast of this size reaches around the one targeted token, nearest first, each with its token's actor.
- * Null when there is no scene to measure on or no single token is targeted.
+ * Everyone a blast of this size reaches around Ground Zero, nearest first, each with its token's actor.
+ * Uses the scene's diagonal rule (5/10 alternating by default) and strictly respects recipient visibility (`tokenSeen`)
+ * unless `includeUnseen` is requested for GC-local sealing.
+ * Null when there is no scene to measure on or no Ground Zero origin is available.
  */
-export function blastCaught(total, increment) {
+export function blastCaught(
+  total,
+  increment,
+  {
+    originToken = null,
+    originBox = null,
+    shape = "circle",
+    direction = null,
+    openingRing = 0,
+    includeUnseen = false
+  } = {}
+) {
   if (!mapAvailable() || !Number.isFinite(total)) return null;
-  const zero = targetedToken();
-  if (!zero) return null;
-  const tokens = canvas.tokens.placeables.filter(token => !token.document.hidden),
-    origin = boxOf(zero);
+  const zero = originToken ?? (originBox ? null : targetedToken());
+  if (!zero && !originBox) return null;
+  const origin = originBox ?? boxOf(zero);
+  const { distance: square } = gridFacts(),
+    diag = diagonalRule();
+  const tokens = (canvas.tokens.placeables ?? []).filter(token => {
+    if (includeUnseen) return true;
+    return !token.document.hidden && tokenSeen(token);
+  });
   return blastTargets(
     origin,
     tokens.map(token => ({ id: token.id, name: numberedName(token.name, token.document), box: boxOf(token) })),
     total,
-    increment
+    increment,
+    { square, diagonal: diag, shape, direction, openingRing }
   ).map(row => {
     const token = tokens.find(entry => entry.id === row.id);
+    const wall =
+      token && token !== zero
+        ? wallCheck(boxCentre(origin), boxCentre(boxOf(token)), "move")
+        : { status: "known", blocked: false };
     return {
       ...row,
       actor: token?.actor ?? null,
+      tokenUuid: token?.document?.uuid ?? token?.uuid ?? "",
+      visibleToPlayers: !!token && !token.document.hidden && tokenSeen(token),
       // A wall that stops movement between Ground Zero and the character: cover the blast must get through.
-      behindWall: !!token && token !== zero && wallBetween(boxCentre(origin), boxCentre(boxOf(token)), "move")
+      behindWall: wall.status === "known" ? wall.blocked : false,
+      wallStatus: wall.status
     };
   });
 }
 
-/** Outline a blast's rings on this user's view for a few seconds, and ping Ground Zero for everyone. */
-export function drawBlast(zero, total, increment, { seconds = 8 } = {}) {
+/** Outline a blast's alternating-diagonal rings (or 90-degree cone) on this user's view, and ping Ground Zero. */
+export function drawBlast(
+  zero,
+  total,
+  increment,
+  { seconds = 8, originBox = null, shape = "circle", direction = null, openingRing = 0 } = {}
+) {
   try {
     const rings = blastRings(total);
     if (!rings || !globalThis.PIXI || !canvas.interface) return false;
     const { size, distance } = gridFacts(),
       pixels = size / distance,
-      centre = zero.center ?? { x: zero.document.x + (zero.w ?? size) / 2, y: zero.document.y + (zero.h ?? size) / 2 },
-      half = (Math.max(zero.document.width, zero.document.height) * size) / 2;
+      origin = originBox ?? boxOf(zero),
+      centre = zero?.center ?? {
+        x: (origin.x + origin.width / 2) * pixels,
+        y: (origin.y + origin.height / 2) * pixels
+      };
+    const cells = blastFootprintCells(origin, total, increment, {
+      square: distance,
+      diagonal: diagonalRule(),
+      shape,
+      direction,
+      openingRing
+    });
     const drawing = new globalThis.PIXI.Graphics();
-    for (let ring = 0; ring < rings; ring++) {
-      const reach = half + ring * Math.max(5, increment) * pixels;
-      drawing.lineStyle(3, 0xff5a1f, Math.max(0.25, 0.9 - ring * 0.15));
-      // Rings follow the grid: a blast reaches whole squares, so each ring is a square outline.
-      drawing.drawRect(centre.x - reach, centre.y - reach, reach * 2, reach * 2);
+    for (const cell of cells) {
+      const alpha = Math.max(0.25, 0.9 - cell.ring * 0.15);
+      drawing.lineStyle(2, 0xff5a1f, alpha);
+      drawing.beginFill(0xff5a1f, Math.max(0.04, 0.16 - cell.ring * 0.03));
+      drawing.drawRect(cell.x * pixels, cell.y * pixels, size, size);
+      drawing.endFill();
     }
     canvas.interface.addChild(drawing);
     setTimeout(() => {
@@ -599,22 +926,46 @@ export function drawBlast(zero, total, increment, { seconds = 8 } = {}) {
   }
 }
 
-/** List everyone a rolled blast reaches around the targeted token, and outline its reach on the scene. */
-export async function blastOnMap(message) {
+/** List everyone visible that a rolled blast reaches around Ground Zero, sealing hidden occupants GC-locally. */
+export async function blastOnMap(message, options = {}) {
   const check = message.flags?.spycraft2,
     total = check?.effectiveTotal ?? message.rolls?.[0]?.total;
   if (!mapAvailable() || !Number.isFinite(total)) return null;
-  const zero = targetedToken();
-  if (!zero) return refuse(loc`Target the one token standing at Ground Zero, then try again.`);
-  const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects),
-    caught = blastCaught(total, increment) ?? [];
-  drawBlast(zero, total, increment);
+  const zero = options.originToken ?? (options.originBox ? null : targetedToken());
+  if (!zero && !options.originBox) return refuse(loc`Target the one token standing at Ground Zero, then try again.`);
+  const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
+  const publicCaught = blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: false }) ?? [];
+  let sealed = null;
+  if (globalThis.game?.user?.isGM) {
+    const allCaught = blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: true }) ?? [];
+    const publicIds = new Set(publicCaught.map(row => row.id));
+    const hiddenCaught = allCaught.filter(row => !publicIds.has(row.id));
+    if (hiddenCaught.length) {
+      sealed = await sealGCAdjudicationSecret(`blast:${message.id ?? Date.now()}`, {
+        messageId: message.id ?? "",
+        total,
+        increment,
+        allTargets: allCaught.map(({ id, name, tokenUuid, ring, damage, behindWall, wallStatus }) => ({
+          id,
+          name,
+          tokenUuid,
+          ring,
+          damage,
+          behindWall,
+          wallStatus
+        }))
+      });
+    }
+  }
+  drawBlast(zero, total, increment, options);
   const esc = foundry.utils.escapeHTML;
+  const originLabel = zero ? esc(zero.name) : loc`selected square`;
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: fromUuidSync(check.actorUuid) }),
+    ...(sealed ? { flags: { spycraft2: { blastSealed: sealed } } } : {}),
     content: [
-      loc`Blast of ${total} at ${esc(zero.name)}, increment ${increment} ft.:`,
-      `<ul>${caught
+      loc`Blast of ${total} at ${originLabel}, increment ${increment} ft.:`,
+      `<ul>${publicCaught
         .map(
           row =>
             `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
@@ -625,7 +976,7 @@ export async function blastOnMap(message) {
       .map(line => (line.startsWith("<ul>") ? line : `<p>${line}</p>`))
       .join("")
   });
-  return caught;
+  return publicCaught;
 }
 
 rollPipeline.register({

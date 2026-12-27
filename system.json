@@ -343,7 +343,8 @@
   ],
   "grid": {
     "distance": 5,
-    "units": "ft"
+    "units": "ft",
+    "diagonals": 4
   },
   "primaryTokenAttribute": "vitality",
   "secondaryTokenAttribute": "wounds",

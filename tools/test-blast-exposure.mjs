@@ -46,7 +46,7 @@ test("missing, coerced, negative or nonfinite distances never become Ground Zero
   for (const damage of [NaN, Infinity, 1.5, "40"]) assert.throws(() => blastDamageAt(damage, 0, 5));
   for (const increment of [0, -5, NaN, Infinity, 5.5, "5"]) assert.throws(() => blastDamageAt(40, 0, increment));
   assert.deepEqual(blastDamageAt(-2, 0, 5), { rings: 0, damage: 0 });
-  assert.deepEqual(blastDamageAt(40, 12, 5), { rings: 2, damage: 10 });
+  assert.deepEqual(blastDamageAt(40, 12, 5), { rings: 3, damage: 5 });
 });
 
 test("multiple linked scene tokens cannot overwrite a shared actor with the final outer ring", () => {
@@ -62,22 +62,33 @@ test("multiple linked scene tokens cannot overwrite a shared actor with the fina
   assert.equal(near.ring, 0);
 });
 
-test("a contained blast adds its bonus to everyone inside, and a body over it takes off first (p.343)", () => {
+test("a contained blast adds its bonus at Ground Zero before halving outward, breached containment adds nothing, and smothering adjusts before spread (pp.343–345)", () => {
+  // p.345 worked example: 36 rolled + 14 contained bonus = 50 at GZ -> 25 at ring 1 -> 12 at ring 2.
   const targets = [
     { uuid: "Actor.a", distanceFeet: 0 },
     { uuid: "Actor.b", distanceFeet: 5 },
-    { uuid: "Actor.c", distanceFeet: 5, route: "blocked" }
+    { uuid: "Actor.c", distanceFeet: 10 },
+    { uuid: "Actor.d", distanceFeet: 5, route: "blocked" }
   ];
-  const plan = blastExposurePlan(40, targets, 5, { containedBonus: 7 });
+  const plan = blastExposurePlan(36, targets, 5, { containedBonus: 14 });
+  assert.equal(plan.effectiveDamage, 50);
   assert.deepEqual(
     plan.targets.map(row => row.damage),
-    [47, 27, 0]
+    [50, 25, 12, 0]
   );
   assert.ok(validBlastExposureReview(plan));
-  const covered = blastExposurePlan(40, targets, 5, { smothered: 14 });
+  // Containment adds nothing if the confining space is breached.
+  const breached = blastExposurePlan(36, targets, 5, { containedBonus: 14, containedBreached: true });
+  assert.deepEqual(
+    breached.targets.map(row => row.damage),
+    [36, 18, 9, 0]
+  );
+  // Smothering reduces spreading damage by Constitution while the smotherer takes full rolled damage.
+  const covered = blastExposurePlan(40, targets, 5, { smothered: 14, smothererUuid: "Actor.a" });
   assert.deepEqual(
     covered.targets.map(row => row.damage),
-    [26, 13, 0]
+    [40, 13, 6, 0]
   );
+  assert.equal(covered.targets[0].smotherer, true);
   assert.throws(() => blastExposurePlan(40, targets, 5, { containedBonus: -1 }), /contained/);
 });
