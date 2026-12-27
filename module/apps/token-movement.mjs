@@ -751,11 +751,9 @@ export async function recordTokenMovement(token, movement) {
             ? routeAction
             : "standardMove";
       const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
-      if (fullModes.includes(planAction) && !continuingFullMode && !state.bonusStepUsed && state.feet > EPSILON) {
-        throw new Refusal(
-          loc`You already took a paid movement this turn and cannot start a full-action movement mode afterward.`
-        );
-      }
+      // Declaration restrictions (such as starting a full-action mode after paid movement) are enforced in
+      // preTokenMovement(), where players are refused and GCs receive a warning-only override. Once a move has
+      // actually completed on the canvas, record its distance and action budget faithfully.
       const bonusStepCheck = useFreeStep ? inspectRouteAdjacency(token, movement) : null;
       const bonusStepOrigin = useFreeStep
         ? movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)

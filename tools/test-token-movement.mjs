@@ -813,12 +813,25 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
     assert.equal(inspectRouteAdjacency(token, passSecret).adjacentThreateningOpponent, false);
     assert.equal(inspectRouteAdjacency(token, passSecret).occupiedError, "");
 
-    // (i) Starting a full-action movement mode (Run) after a paid Standard Move is refused.
+    // (i) Starting a full-action movement mode (Run) after a paid Standard Move is refused for players,
+    // while a GC override warns and records the completed distance and action budget faithfully.
     own.flags.spycraft2 = {};
     await recordTokenMovement(token, move("paid-first", 10));
     const runAfterPaid = move("run-after", 30);
     runAfterPaid.passed.waypoints[1].action = RUN_ACTION;
     assert.equal(preTokenMovement(token, runAfterPaid), false);
+    const prevGM = game.user.isGM;
+    game.user.isGM = true;
+    try {
+      assert.notEqual(preTokenMovement(token, runAfterPaid), false);
+      await recordTokenMovement(token, runAfterPaid);
+      assert.equal(tokenMovementState(token).feet, 40);
+      assert.equal(tokenMovementState(token).mode, "run");
+      assert.equal(tokenMovementState(token).modeFeet, 30);
+      assert.equal(own.flags.spycraft2.actions.used, 2);
+    } finally {
+      game.user.isGM = prevGM;
+    }
   } finally {
     globalThis.canvas = prevCanvas;
   }
