@@ -178,6 +178,7 @@ test("durable mob batches persist stable pair operationIds, revalidate before ro
   m1.token.uuid = "Scene.s1.Token.g1";
 
   // Reload reconciliation recovers existing card without re-rolling, leaves pair 1 pending, and flags duplicate cards.
+  m1.flags = { spycraft2: { mobActionReceipts: { key: "1:0", ops: ["batch-1:p0"] } } };
   const card0 = {
     id: "msg-0",
     flags: { spycraft2: { mobOperationId: "batch-1:p0", attackResolution: { hit: true } } }
@@ -196,7 +197,7 @@ test("durable mob batches persist stable pair operationIds, revalidate before ro
   assert.equal(overGc.overBudget, true);
   const overStrict = validateMobPair(combat, batch, batch.pairs[0], { allowOverBudget: false });
   assert.equal(overStrict.ok, false);
-  m1.flags = {};
+  m1.flags = { spycraft2: { mobActionReceipts: { key: "1:0", ops: ["batch-1:p0"] } } };
 
   const dup = reconcileMobBatch(batch, { messages: [card0, { ...card0, id: "msg-dup" }], combat });
   assert.equal(dup.needsReviewPairs.length, 1);
@@ -276,7 +277,8 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
       weapon: weaponGroup,
       attackers: [m1],
       targets: [target],
-      batchId: "batch-2"
+      batchId: "batch-2",
+      groupKey: "group-a"
     });
     const opId = batch.pairs[0].operationId;
 
@@ -290,6 +292,16 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
     assert.equal(recBeforeReceipt.batch.pairs[0].ammoPaid, false);
     assert.equal(recBeforeReceipt.batch.pairs[0].state, "rolled");
 
+    // Even if the card was manually resolved before action/ammo were spent, state stays rolled until receipts exist.
+    const settledUnpaid = {
+      id: "msg-settled-unpaid",
+      flags: { spycraft2: { mobOperationId: opId, shotsFired: 1, attackResolution: { hit: true } } }
+    };
+    const recSettledUnpaid = reconcileMobBatch(batch, { messages: [settledUnpaid], combat });
+    assert.equal(recSettledUnpaid.batch.pairs[0].resolved, true);
+    assert.equal(recSettledUnpaid.batch.pairs[0].state, "rolled");
+    assert.equal(recSettledUnpaid.unfinishedPairs.length, 1);
+
     // 2. Operation-specific ammo spending records mobAmmoReceipts[opId] and is idempotent on retry.
     const firstSpend = await spendWeaponShots(w1, 1, { mobOperationId: opId });
     assert.ok(firstSpend);
@@ -300,10 +312,11 @@ test("mob reconciliation uses operation-specific action and ammo receipts and re
     assert.equal(w1.system.shotsLoaded, 5);
 
     // 3. Once the operation-specific action receipt is recorded, state becomes action-paid, and inspectPendingMobBatch
-    // STILL reports the batch as unfinished because the card has not settled yet.
+    // STILL reports the batch as unfinished for group-a while NOT matching a different mob group (group-b).
     m1.flags.spycraft2.mobActionReceipts = { key: "1:0", ops: [opId] };
     combat.flags = { spycraft2: { mobAttack: batch } };
-    const recPaid = inspectPendingMobBatch(combat, { messages: [unresolvedCard] });
+    assert.equal(inspectPendingMobBatch(combat, { messages: [unresolvedCard], groupKey: "group-b" }), null);
+    const recPaid = inspectPendingMobBatch(combat, { messages: [unresolvedCard], groupKey: "group-a" });
     assert.ok(recPaid);
     assert.equal(recPaid.batch.pairs[0].actionPaid, true);
     assert.equal(recPaid.batch.pairs[0].ammoPaid, true);

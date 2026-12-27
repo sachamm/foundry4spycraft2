@@ -843,7 +843,8 @@ export function createMobBatchRecord({
   targets,
   beyondReach = false,
   advance = true,
-  batchId = ""
+  batchId = "",
+  groupKey = ""
 }) {
   const id = String(batchId || globalThis.foundry?.utils?.randomID?.() || `mob-${Date.now()}`);
   const armed = attackers.filter(member => weapon.items.has(member.id));
@@ -862,6 +863,7 @@ export function createMobBatchRecord({
       state: "pending",
       cardId: null,
       actionPaid: false,
+      ammoPaid: false,
       resolved: false,
       reason: ""
     };
@@ -869,6 +871,7 @@ export function createMobBatchRecord({
   return {
     version: 1,
     batchId: id,
+    groupKey: String(groupKey ?? ""),
     combatId: combat.id,
     round: combat.round,
     turn: combat.turn,
@@ -979,7 +982,7 @@ export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) 
       !ammoTracked ||
       pair.ammoPaid === true ||
       Boolean(weaponItem?.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]);
-    const state = settled ? "resolved" : paidByReceipt ? "action-paid" : "rolled";
+    const state = settled && paidByReceipt && ammoByReceipt ? "resolved" : paidByReceipt ? "action-paid" : "rolled";
     return {
       ...pair,
       cardId: card.id ?? pair.cardId,
@@ -994,7 +997,10 @@ export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) 
   const pendingPairs = nextPairs.filter(pair => pair.state === "pending");
   const needsReviewPairs = nextPairs.filter(pair => pair.state === "review-required");
   const unfinishedPairs = nextPairs.filter(
-    pair => pair.state === "pending" || pair.state === "rolled" || (pair.state === "action-paid" && !pair.resolved)
+    pair =>
+      pair.state === "pending" ||
+      pair.state === "rolled" ||
+      (pair.state === "action-paid" && (!pair.resolved || !pair.ammoPaid))
   );
   const completedMemberIds = nextPairs
     .filter(pair => ["action-paid", "resolved"].includes(pair.state))
@@ -1141,11 +1147,12 @@ export async function finishMobAction(combatant, message, { operationId = "" } =
  * Inspect any saved mob batch on this combat for the current round and acting turn, reconciling against live chat
  * messages and combatant receipts so an interrupted batch can resume without repeating already-rolled attacks.
  */
-export function inspectPendingMobBatch(combat, { messages = globalThis.game?.messages ?? [] } = {}) {
+export function inspectPendingMobBatch(combat, { messages = globalThis.game?.messages ?? [], groupKey = "" } = {}) {
   const saved = combat?.flags?.spycraft2?.mobAttack;
   if (!saved || !Array.isArray(saved.pairs)) return null;
   if (saved.combatId && saved.combatId !== combat.id) return null;
   if (saved.round !== combat.round || saved.actingCombatantId !== combat.combatant?.id) return null;
+  if (groupKey && saved.groupKey && saved.groupKey !== groupKey) return null;
   const reconciled = reconcileMobBatch(saved, { messages, combat });
   const hasUnfinished = reconciled.unfinishedPairs.length > 0 || reconciled.needsReviewPairs.length > 0;
   return hasUnfinished ? reconciled : null;
@@ -1231,6 +1238,9 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
               pair.state = "resolved";
               await saveBatch();
             }
+          } else if (pair.actionPaid && pair.ammoPaid) {
+            pair.state = "resolved";
+            await saveBatch();
           }
         }
         continue;
@@ -1268,7 +1278,11 @@ async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initia
         continue;
       }
       pair.cardId = message.id;
-      pair.ammoPaid = true;
+      const shotsFired = Number(message.flags?.spycraft2?.shotsFired ?? 0);
+      pair.ammoPaid =
+        shotsFired <= 0 ||
+        !weaponAmmunition(item) ||
+        Boolean(item.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]);
       pair.state = "rolled";
       if (!batch.cards.includes(message.id)) batch.cards.push(message.id);
       await saveBatch();
@@ -1341,8 +1355,9 @@ export async function mobAttackDialog(combat, key = null) {
   const attackers = mobAttackers(combat, group),
     weapons = mobWeapons(attackers),
     foes = mobFoes(combat, group);
-  // If an interrupted mob batch exists on this turn, reconcile it first so already-rolled attacks are never repeated.
-  const interrupted = inspectPendingMobBatch(combat);
+  // If an interrupted mob batch exists on this turn for this group, reconcile it first so already-rolled attacks are
+  // never repeated and another group on the same Count never adopts this batch.
+  const interrupted = inspectPendingMobBatch(combat, { groupKey: group.key });
   if (interrupted) {
     await combat.update({ "flags.spycraft2.mobAttack": structuredClone(interrupted.batch) });
     const pendingCount = interrupted.pendingPairs.length;
@@ -1360,7 +1375,15 @@ export async function mobAttackDialog(combat, key = null) {
     if (!sameTurn())
       return refuse(loc`The turn changed while the mob attack was open. Open it again for the current turn.`);
     if (resumeChoice.recovery === "resume") {
-      return executeMobBatchPairs({ combat, batch: interrupted.batch, attackers, sameTurn });
+      const batchAttackers = interrupted.batch.members
+        .map(id => combat.combatants?.get?.(id) ?? combat.turns?.find?.(c => c.id === id))
+        .filter(Boolean);
+      return executeMobBatchPairs({
+        combat,
+        batch: interrupted.batch,
+        attackers: batchAttackers.length ? batchAttackers : attackers,
+        sameTurn
+      });
     }
   }
   // The group check counts every member's weapons; those acting on this Count may carry none of them.
@@ -1470,7 +1493,8 @@ export async function mobAttackDialog(combat, key = null) {
     attackers,
     targets,
     beyondReach: input.beyondReach,
-    advance: input.advance
+    advance: input.advance,
+    groupKey: group.key
   });
   // Persist the approved batch and stable pair operation IDs BEFORE rolling the first attack (W1.6b).
   await combat.update({ "flags.spycraft2.mobAttack": structuredClone(batch) });
