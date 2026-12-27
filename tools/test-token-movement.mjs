@@ -921,24 +921,102 @@ test("tactical Scene Region terrain multiplier applies once and never double-mul
     const overlap = { x: 200, y: 0, elevation: 0, distance: 10, cost: 10, action: "walk" };
     assert.equal(waypointTerrainCost(token, overlap), 30);
 
-    // End-to-end recordTokenMovement: physical 20 ft. through 2x region costs 40 ft. (2 half actions), while
-    // stanceRoundMovement records physical 20 ft.
-    const drag = {
-      id: "reg-terrain-drag",
+    // End-to-end recordTokenMovement with UNMULTIPLIED native cost (20) inside 2x region -> records 40 ft. (2 actions)
+    // while stanceRoundMovement records physical 20 ft.
+    const dragUnmultiplied = {
+      id: "reg-terrain-drag-unmult",
       method: "dragging",
+      origin: { x: 0, y: 0, elevation: 0 },
       passed: {
-        cost: 40,
+        cost: 20,
         distance: 20,
         waypoints: [
           { x: 0, y: 0, cost: 0, distance: 0 },
-          { x: 100, y: 0, cost: 40, distance: 20, action: "walk", movementId: "reg-terrain-drag" }
+          { x: 100, y: 0, cost: 20, distance: 20, action: "walk", movementId: "reg-terrain-drag-unmult" }
         ]
       }
     };
-    await recordTokenMovement(token, drag);
+    await recordTokenMovement(token, dragUnmultiplied);
     assert.equal(tokenMovementState(token).feet, 40);
     assert.equal(own.flags.spycraft2.actions.used, 2);
     assert.equal(actor.system.stanceRoundMovement.feet, 20);
+
+    // Sparse single-segment drag crossing intermediate mud (col 1..2 is 2x mud, col 3 is open ground) produces the
+    // exact same cost as a square-by-square subdivided drag: 5 (col 1->2? Wait: col 0 -> col 1 (mud 10) + col 2 (mud 10) + col 3 (open 5) = 25).
+    const mudStrip = {
+      id: "mud-strip",
+      name: "Mud Strip",
+      shapes: [{ type: "rectangle", x: 100, y: 0, width: 200, height: 100 }],
+      behaviors: [{ id: "b-strip", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    const concealedMud = {
+      id: "hidden-mud",
+      name: "Concealed Quicksand",
+      shapes: [{ type: "rectangle", x: 300, y: 0, width: 100, height: 100 }],
+      behaviors: [
+        {
+          id: "b-hidden",
+          type: TACTICAL_REGION_TYPE,
+          disabled: false,
+          system: { terrainMultiplier: 3, concealed: true }
+        }
+      ]
+    };
+    clearTacticalEnvironmentCache();
+    globalThis.canvas.scene.regions = [mudStrip, concealedMud];
+
+    const sparseCost = waypointTerrainCost(
+      token,
+      { x: 300, y: 0, elevation: 0, distance: 15, cost: 15, action: "walk" },
+      { fromPoint: { x: 0, y: 0, elevation: 0 } }
+    );
+    const subdividedCost =
+      waypointTerrainCost(
+        token,
+        { x: 100, y: 0, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 0, y: 0, elevation: 0 } }
+      ) +
+      waypointTerrainCost(
+        token,
+        { x: 200, y: 0, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 100, y: 0, elevation: 0 } }
+      ) +
+      waypointTerrainCost(
+        token,
+        { x: 300, y: 0, elevation: 0, distance: 5, cost: 5, action: "walk" },
+        { fromPoint: { x: 200, y: 0, elevation: 0 } }
+      );
+    assert.equal(sparseCost, 25, "sparse drag charges 2x on intermediate mud squares and 1x on open destination");
+    assert.equal(subdividedCost, sparseCost, "subdivided and sparse drags agree exactly");
+
+    // Discounted and zero-cost native movement are preserved when no tactical multiplier > 1 applies.
+    const discounted = waypointTerrainCost(
+      token,
+      { x: 400, y: 0, elevation: 0, distance: 10, cost: 5, action: "walk" },
+      { fromPoint: { x: 300, y: 0, elevation: 0 } }
+    );
+    assert.equal(discounted, 5);
+
+    // Concealed terrain uses consistent public costing across player validation and GM recording (no action mismatch).
+    own.flags.spycraft2 = {};
+    const concealedDrag = {
+      id: "concealed-drag",
+      method: "dragging",
+      origin: { x: 300, y: 0, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 300, y: 0, cost: 0, distance: 0 },
+          { x: 300, y: 0, cost: 5, distance: 5, action: "walk", movementId: "concealed-drag" }
+        ]
+      }
+    };
+    globalThis.game.user.isGM = false;
+    assert.notEqual(preTokenMovement(token, concealedDrag), false);
+    globalThis.game.user.isGM = true;
+    await recordTokenMovement(token, concealedDrag);
+    assert.equal(tokenMovementState(token).feet, 5, "GM recorder agrees with player validation on concealed terrain");
   } finally {
     clearTacticalEnvironmentCache();
     globalThis.canvas = prevCanvas;

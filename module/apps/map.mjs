@@ -31,11 +31,13 @@ import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { sealGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 import {
+  attachPublicRegionSnapshot,
   combineSceneryCover,
   evaluatePathObscurants,
   evaluateRegionCover,
   evaluateTacticalSensoryDefense,
   getCachedPointEnvironment,
+  stripConcealedRegionData,
   stripConcealedTags
 } from "../data/region-tactical.mjs";
 import { countNoun, loc } from "../i18n.mjs";
@@ -205,7 +207,11 @@ const sceneRegions = () => (globalThis.canvas?.scene?.regions ? [...globalThis.c
  * Combines wall and region cover as `max(wallGrade, regionGrade)` (scenery never adds) and never collapses wall
  * collision failures to grade 0 unless a known region already grants Total cover.
  */
-export function coverCheckTokens(attacker, target, { allowPartialBarrierHugging } = {}) {
+export function coverCheckTokens(
+  attacker,
+  target,
+  { allowPartialBarrierHugging, viewerIsGM = globalThis.game?.user?.isGM === true } = {}
+) {
   const base = {
     attackerTokenUuid: attacker?.document?.uuid ?? attacker?.uuid ?? "",
     targetTokenUuid: target?.document?.uuid ?? target?.uuid ?? "",
@@ -244,7 +250,7 @@ export function coverCheckTokens(attacker, target, { allowPartialBarrierHugging 
         targetElevation: t.elevation,
         attackerLevelId: tokenLevelId(attacker),
         targetLevelId: tokenLevelId(target),
-        viewerIsGM: globalThis.game?.user?.isGM === true,
+        viewerIsGM,
         ...(allowPartialBarrierHugging !== undefined ? { allowPartialBarrierHugging } : {})
       })
     : { grade: 0, id: "none", sources: [], ignoredBarriers: [], hasConcealedSources: false };
@@ -308,7 +314,9 @@ export function measureTacticalEnvironment(
   const lighting = tgtEnv.lighting.status !== "unknown" ? tgtEnv.lighting : atkEnv.lighting;
   const tags = stripConcealedTags([...(tgtEnv.tags ?? []), ...(atkEnv.tags ?? [])], { viewerIsGM });
   const sensoryDefense = evaluateTacticalSensoryDefense(attacker.actor?.system ?? {}, { lighting, obscurants });
-  return {
+  const hasConcealedSources =
+    atkEnv.hasConcealedSources || tgtEnv.hasConcealedSources || obscurants.hasConcealedSources;
+  const result = {
     lighting,
     obscurants,
     terrainMultiplier: {
@@ -318,8 +326,15 @@ export function measureTacticalEnvironment(
     tags,
     regions: [...(tgtEnv.regions ?? []), ...(atkEnv.regions ?? [])],
     sensoryDefense,
-    hasConcealedSources: atkEnv.hasConcealedSources || tgtEnv.hasConcealedSources || obscurants.hasConcealedSources
+    hasConcealedSources
   };
+  if (viewerIsGM && hasConcealedSources) {
+    attachPublicRegionSnapshot(
+      result,
+      measureTacticalEnvironment(attacker, target, { viewerIsGM: false, approvedLightOverride, lightSampler })
+    );
+  }
+  return result;
 }
 
 /** Tri-state wall cover between two actors (p.345), honoring explicit token selection when linked actors repeat. */
@@ -426,7 +441,7 @@ export function buildAttackContext({
             { square, diagonal: diag }
           )
         : distanceFeet(aBox, tBox, { square, diagonal: diag });
-    const cover = coverCheckTokens(atk.token, tgt.token);
+    const cover = coverCheckTokens(atk.token, tgt.token, { viewerIsGM: false });
     geometry = {
       status: cover.status === "known" ? "known" : "unknown",
       reason: cover.reason,
@@ -436,7 +451,7 @@ export function buildAttackContext({
       cover
     };
   }
-  let resolvedEnvironment = environment ?? {};
+  let resolvedEnvironment = environment && Object.keys(environment).length ? stripConcealedRegionData(environment) : {};
   if (
     (!resolvedEnvironment || !Object.keys(resolvedEnvironment).length) &&
     mapAvailable() &&

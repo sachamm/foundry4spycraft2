@@ -438,12 +438,16 @@ function qualifiesAsFreeBonusStep(c, state, { routeAction, costFeet, physicalFee
   return check.eligible;
 }
 /**
- * Compute a movement waypoint's effective terrain cost, applying tactical Scene Region terrain multipliers
- * **once** (never double-multiplying when Foundry v14's native movement cost already includes terrain).
+ * Compute a movement waypoint's effective terrain cost, stepping across every traversed square from `fromPoint` to
+ * `point` so sparse drags and subdivided drags agree, applying tactical Scene Region terrain multipliers **once**
+ * (never double-multiplying native v14 terrain costs), preserving discounted/zero-cost native movement when no
+ * tactical multiplier applies, and using public visible terrain (`viewerIsGM: false`) consistently across player
+ * validation and GM recording.
  */
-export function waypointTerrainCost(token, point, grid = null) {
+export function waypointTerrainCost(token, point, { fromPoint = null, grid = null } = {}) {
   if (!point || point.action === FREE_MOVEMENT) return 0;
-  const nativeCost = Math.max(0, Number(point.cost) || 0);
+  const hasNative = point.cost !== null && point.cost !== undefined && Number.isFinite(Number(point.cost));
+  const nativeCost = hasNative ? Math.max(0, Number(point.cost)) : 0;
   const distance = Number.isFinite(Number(point.distance)) ? Math.max(0, Number(point.distance)) : nativeCost;
   const scene = globalThis.canvas?.scene;
   const regions = scene?.regions ? [...scene.regions] : [];
@@ -454,18 +458,50 @@ export function waypointTerrainCost(token, point, grid = null) {
   const doc = token.document ?? token;
   const widthPx = (Number(doc.width) || 1) * gridSize;
   const heightPx = (Number(doc.height) || 1) * gridSize;
-  const env = getCachedPointEnvironment({
-    scene,
-    regions,
-    pointPx: { x: point.x + widthPx / 2, y: point.y + heightPx / 2 },
-    gridSize,
-    elevation: Number.isFinite(point.elevation) ? point.elevation : Number(doc.elevation) || 0,
-    levelId: point.level ?? doc.level ?? doc.flags?.spycraft2?.level ?? null
-  });
+  const levelId = point.level ?? doc.level ?? doc.flags?.spycraft2?.level ?? null;
+
+  const sampleAt = (x, y, elevation) => {
+    const env = getCachedPointEnvironment({
+      scene,
+      regions,
+      pointPx: { x: x + widthPx / 2, y: y + heightPx / 2 },
+      gridSize,
+      elevation,
+      levelId,
+      viewerIsGM: false
+    });
+    return Math.max(1, Number(env.terrainMultiplier) || 1);
+  };
+
+  const endEl = Number.isFinite(point.elevation) ? point.elevation : Number(doc.elevation) || 0;
+  if (fromPoint && Number.isFinite(fromPoint.x) && Number.isFinite(fromPoint.y)) {
+    const startX = Number(fromPoint.x);
+    const startY = Number(fromPoint.y);
+    const startEl = Number.isFinite(fromPoint.elevation) ? fromPoint.elevation : endEl;
+    const dx = point.x - startX;
+    const dy = point.y - startY;
+    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / gridSize));
+    const stepDistance = distance / steps;
+    let regionCostTotal = 0;
+    let maxMult = 1;
+    for (let step = 1; step <= steps; step++) {
+      const ratio = step / steps;
+      const sx = step === steps ? point.x : Math.round((startX + dx * ratio) / gridSize) * gridSize;
+      const sy = step === steps ? point.y : Math.round((startY + dy * ratio) / gridSize) * gridSize;
+      const sel = startEl + (endEl - startEl) * ratio;
+      const mult = sampleAt(sx, sy, sel);
+      if (mult > maxMult) maxMult = mult;
+      regionCostTotal += stepDistance * mult;
+    }
+    if (maxMult <= 1 + EPSILON) return nativeCost;
+    return Math.max(nativeCost, regionCostTotal);
+  }
+
+  const mult = sampleAt(point.x, point.y, endEl);
   return effectiveTerrainStepCost({
     distance,
-    nativeCost,
-    regionMultiplier: env.terrainMultiplier
+    nativeCost: hasNative ? nativeCost : null,
+    regionMultiplier: mult
   });
 }
 
@@ -474,10 +510,18 @@ function measuredFeet(movement, token = null) {
   if (!["dragging", "keyboard"].includes(movement.method)) return 0;
   const points = movement.passed?.waypoints ?? [];
   if (!points.length) return movement.passed?.cost ?? 0;
-  return points.reduce(
-    (sum, point) => sum + (point.action === FREE_MOVEMENT ? 0 : waypointTerrainCost(token, point)),
-    0
-  );
+  let prev =
+    movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+      ? movement.origin
+      : null;
+  let sum = 0;
+  for (const point of points) {
+    if (point.action !== FREE_MOVEMENT) {
+      sum += waypointTerrainCost(token, point, { fromPoint: prev });
+    }
+    if (Number.isFinite(point?.x) && Number.isFinite(point?.y)) prev = point;
+  }
+  return sum;
 }
 function readyAvailable(c, state) {
   const ready = c.own.flags?.spycraft2?.readiedTriggered;
@@ -1056,11 +1100,12 @@ export function movementRulerClass(Base) {
         0,
         state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
       );
-      const totalPlannedCost = path.reduce((sum, pt) => {
+      const totalPlannedCost = path.reduce((sum, pt, idx) => {
         const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
+        const prev = pt.previous ?? (idx > 0 ? path[idx - 1] : null);
         const ptCost =
           counted && typeof waypointTerrainCost === "function"
-            ? waypointTerrainCost(this.token.document, pt)
+            ? waypointTerrainCost(this.token.document, pt, { fromPoint: prev })
             : counted
               ? Math.max(0, pt.cost ?? 0)
               : 0;
@@ -1073,9 +1118,10 @@ export function movementRulerClass(Base) {
           beforePhysical = physicalTotal;
         const counted =
           point.action !== FREE_MOVEMENT && (point.stage !== "passed" || state.receipts[point.movementId] != null);
+        const prev = point.previous ?? (i > 0 ? path[i - 1] : null);
         const stepCost =
           counted && typeof waypointTerrainCost === "function"
-            ? waypointTerrainCost(this.token.document, point)
+            ? waypointTerrainCost(this.token.document, point, { fromPoint: prev })
             : counted
               ? Math.max(0, point.cost ?? 0)
               : 0;

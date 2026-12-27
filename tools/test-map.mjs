@@ -801,8 +801,21 @@ test("coverCheckTokens, measureAttack and buildAttackContext integrate v14 tacti
       attackerToken: attacker,
       targetToken: target
     });
+    assert.equal(ctx.geometry.cover.grade, 2, "shared attackContext cover excludes concealed total cover");
     assert.equal(ctx.environment.hasConcealedSources, false);
     assert.equal(ctx.environment.lighting.status, "unknown");
+
+    // Passing gmMeasure.environment explicitly into buildAttackContext still strips all concealed data.
+    const ctxExplicit = buildAttackContext({
+      attackerActor: atkActor,
+      targetActor: tgtActor,
+      attackerToken: attacker,
+      targetToken: target,
+      environment: gmMeasure.environment
+    });
+    assert.equal(ctxExplicit.environment.hasConcealedSources, false);
+    assert.equal(ctxExplicit.environment.lighting.status, "unknown");
+    assert.deepEqual(ctxExplicit.environment.tags, []);
   } finally {
     clearTacticalEnvironmentCache();
     Object.assign(globalThis, before);

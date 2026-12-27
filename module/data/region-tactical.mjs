@@ -33,6 +33,12 @@ const CONCEALED_PREFIXES = ["concealed:", "gm:", "gm-hidden:", "hidden:"];
 const EPSILON = 1e-6;
 const MAX_CACHE_ENTRIES = 512;
 
+/**
+ * WeakMap associating GM-evaluated environment/cover objects with their exact recomputed non-GC public view,
+ * ensuring `stripConcealedRegionData()` never leaks concealed tags, lighting, obscurants, or terrain values.
+ */
+const publicSnapshots = new WeakMap();
+
 /* -------------------------------------------- */
 /*  DataModel & Foundry v14 Registration        */
 /* -------------------------------------------- */
@@ -218,16 +224,87 @@ export function tacticalBehaviorsOf(region, { viewerIsGM = globalThis.game?.user
   return out;
 }
 
-/** Strip concealed sources and concealed tags from an evaluation payload before sharing with non-GC clients. */
+/** Associate a GM-evaluated result object with its exact recomputed non-GC public snapshot. */
+export function attachPublicRegionSnapshot(result, publicView) {
+  if (result && typeof result === "object" && publicView && typeof publicView === "object") {
+    publicSnapshots.set(result, publicView);
+  }
+  return result;
+}
+
+function sanitizeObscurantsObject(obsc) {
+  if (!obsc || typeof obsc !== "object") return obsc;
+  if (publicSnapshots.has(obsc)) return structuredClone(publicSnapshots.get(obsc));
+  const sources = Array.isArray(obsc.sources) ? obsc.sources.filter(s => !s?.concealed) : [];
+  if (!obsc.hasConcealedSources && sources.length === (obsc.sources?.length ?? 0)) {
+    return structuredClone(obsc);
+  }
+  const fog = sources.find(s => s?.obscurant === "fog" || s?.obscurant === "smoke") ?? null;
+  const precip = sources.find(s => s?.kind === "rain" || s?.kind === "snow") ?? null;
+  const storm = sources.find(s => s?.key === "storm") ?? null;
+  const water = sources.find(s => Object.hasOwn(UNDERWATER_VISIBILITY, s?.key ?? "")) ?? null;
+  return {
+    fogSmokes: fog ? [{ obscurant: fog.obscurant, obscurantDensity: fog.obscurantDensity }] : [],
+    obscurant: fog?.obscurant ?? "",
+    obscurantDensity: fog?.obscurantDensity ?? "",
+    precipitation: precip?.key ?? "",
+    storm: storm ? "storm" : "",
+    underwater: water?.key ?? "",
+    sources: structuredClone(sources),
+    hasConcealedSources: false
+  };
+}
+
+function sanitizeLightingObject(lighting) {
+  if (!lighting || typeof lighting !== "object") return lighting;
+  if (publicSnapshots.has(lighting)) return structuredClone(publicSnapshots.get(lighting));
+  if (!lighting.hasConcealedSources && !(lighting.regions ?? []).some(r => r?.concealed)) {
+    return structuredClone(lighting);
+  }
+  const visibleRegions = (lighting.regions ?? []).filter(r => !r?.concealed);
+  if (visibleRegions.length) return resolveLightingEnvironment({ lightRegions: visibleRegions });
+  return {
+    status: "unknown",
+    source: "gc-confirmation",
+    ambientLight: "",
+    priority: null,
+    regions: [],
+    conflictValues: [],
+    hasConcealedSources: false
+  };
+}
+
+/**
+ * Strip concealed sources, derived values, and concealed tags from an evaluation payload before sharing with
+ * non-GC clients. When a GM-evaluated object carries an attached public snapshot, returns that exact recomputed
+ * non-GC view; otherwise deep-sanitizes nested lighting, obscurants, regions, sources, terrain, and tags.
+ */
 export function stripConcealedRegionData(payload) {
   if (!payload || typeof payload !== "object") return payload;
+  if (publicSnapshots.has(payload)) {
+    return structuredClone(publicSnapshots.get(payload));
+  }
   const clone = structuredClone(payload);
+  if (clone.lighting) clone.lighting = sanitizeLightingObject(payload.lighting);
+  if (clone.obscurants) clone.obscurants = sanitizeObscurantsObject(payload.obscurants);
   if (Array.isArray(clone.tags)) clone.tags = stripConcealedTags(clone.tags, { viewerIsGM: false });
   if (Array.isArray(clone.sources)) clone.sources = clone.sources.filter(src => !src?.concealed);
   if (Array.isArray(clone.regions)) clone.regions = clone.regions.filter(reg => !reg?.concealed);
   if (Array.isArray(clone.ignoredBarriers)) clone.ignoredBarriers = clone.ignoredBarriers.filter(b => !b?.concealed);
+  if (payload.hasConcealedSources) {
+    if (typeof clone.terrainMultiplier === "number") clone.terrainMultiplier = 1;
+    else if (clone.terrainMultiplier && typeof clone.terrainMultiplier === "object") {
+      clone.terrainMultiplier = { attacker: 1, target: 1 };
+    }
+    if (clone.sensoryDefense) {
+      clone.sensoryDefense = evaluateTacticalSensoryDefense(
+        {},
+        { lighting: clone.lighting, obscurants: clone.obscurants }
+      );
+    }
+  }
   delete clone.concealedSourceIds;
-  clone.hasConcealedSources = false;
+  if ("hasConcealedSources" in clone) clone.hasConcealedSources = false;
   return clone;
 }
 
@@ -262,6 +339,49 @@ export function regionMatchesLevelAndElevation(region, elevation = 0, levelId = 
   return el >= bottom - EPSILON && el <= top + EPSILON;
 }
 
+/**
+ * Clip a 3D segment `[fromPx @ fromElevation -> toPx @ toElevation]` to the parameter interval `[tMin, tMax]`
+ * where the interpolated elevation lies within `[bottom, top]`. Returns null if the segment never enters the band.
+ */
+function clipSegmentToElevation(fromPx, toPx, fromElevation, toElevation, bottom, top) {
+  const e0 = Number(fromElevation) || 0;
+  const e1 = Number(toElevation) || 0;
+  const dE = e1 - e0;
+  let tMin = 0;
+  let tMax = 1;
+  if (Math.abs(dE) <= EPSILON) {
+    if (e0 < bottom - EPSILON || e0 > top + EPSILON) return null;
+  } else {
+    const tLow = Number.isFinite(bottom) ? (bottom - e0) / dE : dE > 0 ? -Infinity : Infinity;
+    const tHigh = Number.isFinite(top) ? (top - e0) / dE : dE > 0 ? Infinity : -Infinity;
+    tMin = Math.max(0, Math.min(tLow, tHigh));
+    tMax = Math.min(1, Math.max(tLow, tHigh));
+    if (tMin > tMax + EPSILON) return null;
+  }
+  return {
+    tMin,
+    tMax,
+    from: {
+      x: fromPx.x + (toPx.x - fromPx.x) * tMin,
+      y: fromPx.y + (toPx.y - fromPx.y) * tMin
+    },
+    to: {
+      x: fromPx.x + (toPx.x - fromPx.x) * tMax,
+      y: fromPx.y + (toPx.y - fromPx.y) * tMax
+    }
+  };
+}
+
+function rotatePoint(pt, cx, cy, degrees) {
+  if (!Number.isFinite(degrees) || Math.abs(degrees) <= EPSILON) return pt;
+  const rad = (degrees * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = pt.x - cx;
+  const dy = pt.y - cy;
+  return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+}
+
 function polygonVertices(poly) {
   if (!poly) return [];
   const pts = Array.isArray(poly) ? poly : Array.isArray(poly.points) ? poly.points : [];
@@ -274,22 +394,6 @@ function polygonVertices(poly) {
   return pts.filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y));
 }
 
-function pointInPolygon(point, vertices) {
-  if (vertices.length < 3) return false;
-  let inside = false;
-  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
-    const xi = vertices[i].x,
-      yi = vertices[i].y;
-    const xj = vertices[j].x,
-      yj = vertices[j].y;
-    // Points on boundary edges count as inside/touching.
-    if (pointToSegmentDistanceSq(point, vertices[j], vertices[i]) <= EPSILON) return true;
-    const intersect = yi > point.y !== yj > point.y && point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
 function pointToSegmentDistanceSq(p, a, b) {
   const dx = b.x - a.x,
     dy = b.y - a.y;
@@ -299,6 +403,21 @@ function pointToSegmentDistanceSq(p, a, b) {
   const projX = a.x + t * dx,
     projY = a.y + t * dy;
   return (p.x - projX) ** 2 + (p.y - projY) ** 2;
+}
+
+function pointInPolygon(point, vertices, { includeBoundary = true } = {}) {
+  if (vertices.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+    const xi = vertices[i].x,
+      yi = vertices[i].y;
+    const xj = vertices[j].x,
+      yj = vertices[j].y;
+    if (pointToSegmentDistanceSq(point, vertices[j], vertices[i]) <= EPSILON) return includeBoundary;
+    const intersect = yi > point.y !== yj > point.y && point.x < ((xj - xi) * (point.y - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
 }
 
 function orientation(a, b, c) {
@@ -329,61 +448,97 @@ function segmentsIntersect(a1, a2, b1, b2) {
   return false;
 }
 
-function shapePolygons(region) {
-  const out = [];
+function segmentIntersectionT(a1, a2, b1, b2) {
+  const rX = a2.x - a1.x,
+    rY = a2.y - a1.y;
+  const sX = b2.x - b1.x,
+    sY = b2.y - b1.y;
+  const denom = rX * sY - rY * sX;
+  if (Math.abs(denom) <= EPSILON) return null;
+  const qpx = b1.x - a1.x,
+    qpy = b1.y - a1.y;
+  const t = (qpx * sY - qpy * sX) / denom;
+  const u = (qpx * rY - qpy * rX) / denom;
+  if (t >= -EPSILON && t <= 1 + EPSILON && u >= -EPSILON && u <= 1 + EPSILON) {
+    return Math.max(0, Math.min(1, t));
+  }
+  return null;
+}
+
+function buildSingleShape(shape) {
+  if (!shape) return null;
+  const rotation = Number(shape.rotation) || 0;
+  if (shape.type === "rectangle" || (Number.isFinite(shape.width) && Number.isFinite(shape.height))) {
+    const x = Number(shape.x) || 0,
+      y = Number(shape.y) || 0,
+      w = Number(shape.width) || 0,
+      h = Number(shape.height) || 0;
+    if (w <= 0 || h <= 0) return null;
+    const cx = x + w / 2,
+      cy = y + h / 2;
+    const corners = [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h }
+    ].map(pt => rotatePoint(pt, cx, cy, rotation));
+    return { kind: "polygon", vertices: corners };
+  }
+  if (shape.type === "polygon") {
+    const verts = polygonVertices(shape.points);
+    if (verts.length < 3) return null;
+    return { kind: "polygon", vertices: verts };
+  }
+  if (shape.type === "circle" || shape.type === "ellipse") {
+    const rx = Number(shape.radiusX ?? shape.radius) || 0;
+    const ry = Number(shape.radiusY ?? shape.radius) || 0;
+    if (rx <= 0 || ry <= 0) return null;
+    return { kind: "ellipse", x: Number(shape.x) || 0, y: Number(shape.y) || 0, rx, ry, rotation };
+  }
+  return null;
+}
+
+/** Partition a region's shapes/polygons into `{ solids, holes }` preserving rotation and hole semantics. */
+function regionGeometry(region) {
+  const solids = [];
+  const holes = [];
   if (Array.isArray(region?.polygons) && region.polygons.length) {
     for (const poly of region.polygons) {
       const verts = polygonVertices(poly);
-      if (verts.length >= 3) out.push({ kind: "polygon", vertices: verts });
+      if (verts.length < 3) continue;
+      if (poly.positive === false || poly.hole === true) holes.push({ kind: "polygon", vertices: verts });
+      else solids.push({ kind: "polygon", vertices: verts });
     }
-    if (out.length) return out;
+    if (solids.length || holes.length) return { solids, holes };
   }
   for (const shape of region?.shapes ?? []) {
-    if (!shape || shape.hole === true) continue;
-    if (shape.type === "rectangle" || (Number.isFinite(shape.width) && Number.isFinite(shape.height))) {
-      const x = Number(shape.x) || 0,
-        y = Number(shape.y) || 0,
-        w = Number(shape.width) || 0,
-        h = Number(shape.height) || 0;
-      if (w > 0 && h > 0) {
-        out.push({
-          kind: "polygon",
-          vertices: [
-            { x, y },
-            { x: x + w, y },
-            { x: x + w, y: y + h },
-            { x, y: y + h }
-          ]
-        });
-      }
-    } else if (shape.type === "polygon") {
-      const verts = polygonVertices(shape.points);
-      if (verts.length >= 3) out.push({ kind: "polygon", vertices: verts });
-    } else if (shape.type === "circle" || shape.type === "ellipse") {
-      const rx = Number(shape.radiusX ?? shape.radius) || 0;
-      const ry = Number(shape.radiusY ?? shape.radius) || 0;
-      if (rx > 0 && ry > 0) {
-        out.push({ kind: "ellipse", x: Number(shape.x) || 0, y: Number(shape.y) || 0, rx, ry });
-      }
-    }
+    const built = buildSingleShape(shape);
+    if (!built) continue;
+    if (shape.hole === true) holes.push(built);
+    else solids.push(built);
   }
-  return out;
+  return { solids, holes };
 }
 
-function pointInShapes(point, shapes) {
-  for (const shape of shapes) {
-    if (shape.kind === "polygon") {
-      if (pointInPolygon(point, shape.vertices)) return true;
-    } else if (shape.kind === "ellipse") {
-      const nx = (point.x - shape.x) / shape.rx;
-      const ny = (point.y - shape.y) / shape.ry;
-      if (nx * nx + ny * ny <= 1 + EPSILON) return true;
-    }
+function pointInSingleShape(point, shape, { includeBoundary = true } = {}) {
+  if (shape.kind === "polygon") return pointInPolygon(point, shape.vertices, { includeBoundary });
+  if (shape.kind === "ellipse") {
+    const local = rotatePoint(point, shape.x, shape.y, -(shape.rotation || 0));
+    const nx = (local.x - shape.x) / shape.rx;
+    const ny = (local.y - shape.y) / shape.ry;
+    const val = nx * nx + ny * ny;
+    return includeBoundary ? val <= 1 + EPSILON : val < 1 - EPSILON;
   }
   return false;
 }
 
-function segmentIntersectsShape(a, b, shape) {
+function pointInGeometry(point, { solids, holes }) {
+  if (!solids.some(s => pointInSingleShape(point, s, { includeBoundary: true }))) return false;
+  if (holes.some(h => pointInSingleShape(point, h, { includeBoundary: false }))) return false;
+  return true;
+}
+
+function segmentIntersectsSingleShape(a, b, shape) {
   if (shape.kind === "polygon") {
     const verts = shape.vertices;
     if (pointInPolygon(a, verts) || pointInPolygon(b, verts)) return true;
@@ -394,19 +549,98 @@ function segmentIntersectsShape(a, b, shape) {
     return false;
   }
   if (shape.kind === "ellipse") {
-    // Transform segment into unit circle space.
-    const ax = (a.x - shape.x) / shape.rx,
-      ay = (a.y - shape.y) / shape.ry;
-    const bx = (b.x - shape.x) / shape.rx,
-      by = (b.y - shape.y) / shape.ry;
+    const la = rotatePoint(a, shape.x, shape.y, -(shape.rotation || 0));
+    const lb = rotatePoint(b, shape.x, shape.y, -(shape.rotation || 0));
+    const ax = (la.x - shape.x) / shape.rx,
+      ay = (la.y - shape.y) / shape.ry;
+    const bx = (lb.x - shape.x) / shape.rx,
+      by = (lb.y - shape.y) / shape.ry;
     return pointToSegmentDistanceSq({ x: 0, y: 0 }, { x: ax, y: ay }, { x: bx, y: by }) <= 1 + EPSILON;
+  }
+  return false;
+}
+
+function collectShapeCutParameters(a, b, shape, params) {
+  if (shape.kind === "polygon") {
+    const verts = shape.vertices;
+    for (let i = 0; i < verts.length; i++) {
+      const t = segmentIntersectionT(a, b, verts[i], verts[(i + 1) % verts.length]);
+      if (t !== null) params.push(t);
+    }
+  } else if (shape.kind === "ellipse") {
+    const la = rotatePoint(a, shape.x, shape.y, -(shape.rotation || 0));
+    const lb = rotatePoint(b, shape.x, shape.y, -(shape.rotation || 0));
+    const ax = (la.x - shape.x) / shape.rx,
+      ay = (la.y - shape.y) / shape.ry;
+    const dx = (lb.x - la.x) / shape.rx,
+      dy = (lb.y - la.y) / shape.ry;
+    const A = dx * dx + dy * dy;
+    if (A > EPSILON) {
+      const B = 2 * (ax * dx + ay * dy);
+      const C = ax * ax + ay * ay - 1;
+      const disc = B * B - 4 * A * C;
+      if (disc >= 0) {
+        const root = Math.sqrt(disc);
+        for (const t of [(-B - root) / (2 * A), (-B + root) / (2 * A)]) {
+          if (t >= 0 && t <= 1) params.push(t);
+        }
+      }
+    }
+  }
+}
+
+/** Test whether segment `[a, b]` intersects `solid` outside of `holes`. */
+function segmentIntersectsSolidMinusHoles(a, b, solid, holes) {
+  if (!segmentIntersectsSingleShape(a, b, solid)) return false;
+  if (!holes.length) return true;
+  const params = [0, 1];
+  collectShapeCutParameters(a, b, solid, params);
+  for (const h of holes) collectShapeCutParameters(a, b, h, params);
+  params.sort((u, v) => u - v);
+  const geom = { solids: [solid], holes };
+  for (let i = 0; i < params.length; i++) {
+    const t = params[i];
+    const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    if (pointInGeometry(pt, geom)) return true;
+    if (i + 1 < params.length) {
+      const mid = (t + params[i + 1]) / 2;
+      const midPt = { x: a.x + (b.x - a.x) * mid, y: a.y + (b.y - a.y) * mid };
+      if (pointInGeometry(midPt, geom)) return true;
+    }
+  }
+  return false;
+}
+
+/** Test whether bounding box `boxPx` touches/overlaps `solid` outside of `holes`. */
+function boxTouchesSolidMinusHoles(boxPx, solid, holes, tolerancePx = 2) {
+  const expanded = {
+    x: boxPx.x - tolerancePx,
+    y: boxPx.y - tolerancePx,
+    width: boxPx.width + tolerancePx * 2,
+    height: boxPx.height + tolerancePx * 2
+  };
+  const rectVerts = [
+    { x: expanded.x, y: expanded.y },
+    { x: expanded.x + expanded.width, y: expanded.y },
+    { x: expanded.x + expanded.width, y: expanded.y + expanded.height },
+    { x: expanded.x, y: expanded.y + expanded.height }
+  ];
+  const geom = { solids: [solid], holes };
+  const center = { x: expanded.x + expanded.width / 2, y: expanded.y + expanded.height / 2 };
+  if (pointInGeometry(center, geom)) return true;
+  if (rectVerts.some(v => pointInGeometry(v, geom))) return true;
+  if (solid.kind === "polygon" && solid.vertices.some(v => pointInPolygon(v, rectVerts) && pointInGeometry(v, geom))) {
+    return true;
+  }
+  for (let i = 0; i < 4; i++) {
+    if (segmentIntersectsSolidMinusHoles(rectVerts[i], rectVerts[(i + 1) % 4], solid, holes)) return true;
   }
   return false;
 }
 
 /**
  * Test whether a pixel point `(x, y)` at `(elevation, levelId)` lies inside a Foundry v14 Region.
- * Uses `region.testPoint()` when available and falls back to explicit polygon/shape geometry.
+ * Uses `region.testPoint()` when available and falls back to explicit polygon/shape geometry (with rotation & holes).
  */
 export function regionContainsPoint(region, pointPx, { elevation = 0, levelId = null } = {}) {
   if (!region || !pointPx || !Number.isFinite(pointPx.x) || !Number.isFinite(pointPx.y)) return false;
@@ -418,20 +652,27 @@ export function regionContainsPoint(region, pointPx, { elevation = 0, levelId = 
       /* fall through to shape test */
     }
   }
-  const shapes = shapePolygons(region);
-  return shapes.length ? pointInShapes(pointPx, shapes) : false;
+  const geom = regionGeometry(region);
+  return geom.solids.length ? pointInGeometry(pointPx, geom) : false;
 }
 
 /**
- * Test whether a line segment from `fromPx` to `toPx` intersects a Foundry v14 Region (for barrier cover and
- * intervening path obscurants). Checks v14 levels, elevation overlap, exact shape intersection, and falls back
- * to dense `testPoint()` sampling when a region exposes only `testPoint()`.
+ * Test whether a 3D line segment from `fromPx` to `toPx` intersects a Foundry v14 Region (for barrier cover and
+ * intervening path obscurants). Clips sloped segments to the region's elevation band (and optional `maxElevation`)
+ * before testing 2D geometry (respecting rotation and holes), falling back to dense `testPoint()` sampling.
  */
 export function segmentIntersectsRegion(
   region,
   fromPx,
   toPx,
-  { fromElevation = 0, toElevation = 0, fromLevelId = null, toLevelId = null, gridSize = 100 } = {}
+  {
+    fromElevation = 0,
+    toElevation = 0,
+    fromLevelId = null,
+    toLevelId = null,
+    gridSize = 100,
+    maxElevation = Infinity
+  } = {}
 ) {
   if (!region || !fromPx || !toPx) return false;
   if (
@@ -445,23 +686,25 @@ export function segmentIntersectsRegion(
   if (fromLevelId !== null && toLevelId === null && !regionHasLevel(region, fromLevelId)) return false;
   if (toLevelId !== null && fromLevelId === null && !regionHasLevel(region, toLevelId)) return false;
 
-  const { bottom, top } = regionElevationBounds(region);
-  const loEl = Math.min(Number(fromElevation) || 0, Number(toElevation) || 0);
-  const hiEl = Math.max(Number(fromElevation) || 0, Number(toElevation) || 0);
-  if (hiEl < bottom - EPSILON || loEl > top + EPSILON) return false;
+  const bounds = regionElevationBounds(region);
+  const top = Math.min(bounds.top, Number.isFinite(maxElevation) ? maxElevation : Infinity);
+  if (bounds.bottom > top + EPSILON) return false;
+  const clipped = clipSegmentToElevation(fromPx, toPx, fromElevation, toElevation, bounds.bottom, top);
+  if (!clipped) return false;
 
-  const shapes = shapePolygons(region);
-  if (shapes.length) {
-    return shapes.some(shape => segmentIntersectsShape(fromPx, toPx, shape));
+  const geom = regionGeometry(region);
+  if (geom.solids.length) {
+    return geom.solids.some(solid => segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, geom.holes));
   }
   if (typeof region.testPoint === "function") {
-    const dist = Math.hypot(toPx.x - fromPx.x, toPx.y - fromPx.y);
+    const dist = Math.hypot(clipped.to.x - clipped.from.x, clipped.to.y - clipped.from.y);
     const step = Math.max(8, (Number(gridSize) || 100) / 4);
     const samples = Math.max(8, Math.ceil(dist / step));
     for (let i = 0; i <= samples; i++) {
-      const t = i / samples;
-      const x = fromPx.x + (toPx.x - fromPx.x) * t;
-      const y = fromPx.y + (toPx.y - fromPx.y) * t;
+      const u = i / samples;
+      const t = clipped.tMin + (clipped.tMax - clipped.tMin) * u;
+      const x = clipped.from.x + (clipped.to.x - clipped.from.x) * u;
+      const y = clipped.from.y + (clipped.to.y - clipped.from.y) * u;
       const el = (Number(fromElevation) || 0) + ((Number(toElevation) || 0) - (Number(fromElevation) || 0)) * t;
       if (regionContainsPoint(region, { x, y }, { elevation: el, levelId: t < 0.5 ? fromLevelId : toLevelId })) {
         return true;
@@ -478,49 +721,25 @@ export function segmentIntersectsRegion(
 export function boxTouchesRegion(boxPx, region, { elevation = 0, levelId = null, tolerancePx = 2 } = {}) {
   if (!boxPx || !region) return false;
   if (!regionMatchesLevelAndElevation(region, elevation, levelId)) return false;
-  const expanded = {
-    x: boxPx.x - tolerancePx,
-    y: boxPx.y - tolerancePx,
-    width: boxPx.width + tolerancePx * 2,
-    height: boxPx.height + tolerancePx * 2
-  };
-  const rectVerts = [
-    { x: expanded.x, y: expanded.y },
-    { x: expanded.x + expanded.width, y: expanded.y },
-    { x: expanded.x + expanded.width, y: expanded.y + expanded.height },
-    { x: expanded.x, y: expanded.y + expanded.height }
-  ];
-  const shapes = shapePolygons(region);
-  if (shapes.length) {
-    for (const shape of shapes) {
-      if (shape.kind === "polygon") {
-        if (rectVerts.some(v => pointInPolygon(v, shape.vertices))) return true;
-        if (shape.vertices.some(v => pointInPolygon(v, rectVerts))) return true;
-        for (let i = 0; i < 4; i++) {
-          const rNext = rectVerts[(i + 1) % 4];
-          for (let j = 0; j < shape.vertices.length; j++) {
-            const sNext = shape.vertices[(j + 1) % shape.vertices.length];
-            if (segmentsIntersect(rectVerts[i], rNext, shape.vertices[j], sNext)) return true;
-          }
-        }
-      } else if (shape.kind === "ellipse") {
-        // Test center + corners + perimeter edges against ellipse.
-        const center = { x: expanded.x + expanded.width / 2, y: expanded.y + expanded.height / 2 };
-        if (pointInShapes(center, [shape])) return true;
-        for (let i = 0; i < 4; i++) {
-          if (segmentIntersectsShape(rectVerts[i], rectVerts[(i + 1) % 4], shape)) return true;
-        }
-      }
-    }
-    return false;
+  const geom = regionGeometry(region);
+  if (geom.solids.length) {
+    return geom.solids.some(solid => boxTouchesSolidMinusHoles(boxPx, solid, geom.holes, tolerancePx));
   }
   if (typeof region.testPoint === "function") {
-    // Sample box center, corners, and edge midpoints (expanded by tolerancePx).
+    const expanded = {
+      x: boxPx.x - tolerancePx,
+      y: boxPx.y - tolerancePx,
+      width: boxPx.width + tolerancePx * 2,
+      height: boxPx.height + tolerancePx * 2
+    };
     const cx = expanded.x + expanded.width / 2,
       cy = expanded.y + expanded.height / 2;
     const probes = [
       { x: cx, y: cy },
-      ...rectVerts,
+      { x: expanded.x, y: expanded.y },
+      { x: expanded.x + expanded.width, y: expanded.y },
+      { x: expanded.x + expanded.width, y: expanded.y + expanded.height },
+      { x: expanded.x, y: expanded.y + expanded.height },
       { x: cx, y: expanded.y },
       { x: cx, y: expanded.y + expanded.height },
       { x: expanded.x, y: cy },
@@ -547,9 +766,9 @@ function feetBoxToPx(box, grid) {
 
 /**
  * Evaluate cover from Foundry v14 tactical Scene Regions between `attackerBox` and `targetBox` (in feet).
- * Supports `coverMode: "occupant" | "barrier" | "both"` and enforces Decision D ruling 8 (`S5-OB4`, p.345):
- * an attacker directly against a partial-cover barrier may fire over/around it without granting that barrier's
- * cover to the target, EXCEPT for total cover or when the target is also directly against the same barrier.
+ * Supports `coverMode: "occupant" | "barrier" | "both"` and enforces Decision D ruling 8 (`S5-OB4`, p.345)
+ * per barrier component: hugging one partial-cover barrier never suppresses a separate barrier component,
+ * never applies to total cover, and never applies when the target also hugs the same barrier component.
  */
 export function evaluateRegionCover({
   regions = [],
@@ -590,13 +809,15 @@ export function evaluateRegionCover({
   let hasConcealedSources = false;
 
   for (const region of regions) {
+    const geom = regionGeometry(region);
+    const bounds = regionElevationBounds(region);
     for (const entry of tacticalBehaviorsOf(region, { viewerIsGM })) {
       const configuredGrade = COVER_GRADE_BY_ID[entry.system.cover ?? ""] ?? 0;
       if (configuredGrade <= 0) continue;
       const mode = COVER_MODES.includes(entry.system.coverMode) ? entry.system.coverMode : "both";
       let occupantGrade = 0;
       let barrierGrade = 0;
-      let ignoredByHugging = false;
+      let ignoredAnyComponent = false;
 
       if (mode === "occupant" || mode === "both") {
         const inside = regionContainsPoint(region, targetCenterPx, {
@@ -607,53 +828,125 @@ export function evaluateRegionCover({
       }
 
       if (mode === "barrier" || mode === "both") {
-        let blocked = 0;
-        for (const pt of targetPointsPx) {
-          if (
-            segmentIntersectsRegion(region, attackerCenterPx, pt, {
-              fromElevation: attackerElevation,
-              toElevation: targetElevation,
-              fromLevelId: attackerLevelId,
-              toLevelId: targetLevelId,
-              gridSize: grid.size
-            })
-          ) {
-            blocked += 1;
+        const override = entry.system.partialBarrierHugging;
+        const rulingEnabled =
+          override === "allow" ? true : override === "deny" ? false : allowPartialBarrierHugging === true;
+        const isPartial = configuredGrade < 4;
+
+        if (geom.solids.length > 0) {
+          // Evaluate Decision D ruling 8 per solid component so hugging one shape never suppresses a distant shape.
+          const activeSolids = [];
+          for (const solid of geom.solids) {
+            const attackerHugging =
+              isPartial &&
+              rulingEnabled &&
+              regionMatchesLevelAndElevation(region, attackerElevation, attackerLevelId) &&
+              boxTouchesSolidMinusHoles(attackerBoxPx, solid, geom.holes);
+            const targetHugging =
+              attackerHugging &&
+              regionMatchesLevelAndElevation(region, targetElevation, targetLevelId) &&
+              boxTouchesSolidMinusHoles(targetBoxPx, solid, geom.holes);
+            if (attackerHugging && !targetHugging) {
+              // Check if any ray actually crosses this hugged component before recording it as ignored.
+              const componentCrossed = targetPointsPx.some(pt => {
+                const clipped = clipSegmentToElevation(
+                  attackerCenterPx,
+                  pt,
+                  attackerElevation,
+                  targetElevation,
+                  bounds.bottom,
+                  bounds.top
+                );
+                return clipped && segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, geom.holes);
+              });
+              if (componentCrossed) {
+                ignoredAnyComponent = true;
+                ignoredBarriers.push({
+                  regionId: region.id ?? "",
+                  regionName: region.name ?? "",
+                  behaviorId: entry.behavior.id ?? "",
+                  cover: COVER_ID_BY_GRADE[configuredGrade],
+                  reason: "partial-barrier-hugging",
+                  concealed: entry.concealed
+                });
+              }
+            } else {
+              activeSolids.push(solid);
+            }
           }
-        }
-        const rawBarrierGrade = Math.min(configuredGrade, coverGrade(blocked, targetPointsPx.length));
-        if (rawBarrierGrade > 0) {
-          const override = entry.system.partialBarrierHugging;
-          const rulingEnabled =
-            override === "allow" ? true : override === "deny" ? false : allowPartialBarrierHugging === true;
-          // Decision D ruling 8 (S5-OB4, p.345): applies ONLY to partial cover (< 4), never total cover, and never
-          // when the target is also directly against the far side of the same barrier.
-          const isPartial = configuredGrade < 4;
-          const attackerHugging =
-            isPartial &&
-            rulingEnabled &&
-            boxTouchesRegion(attackerBoxPx, region, {
-              elevation: attackerElevation,
-              levelId: attackerLevelId
-            });
-          const targetHugging =
-            attackerHugging &&
-            boxTouchesRegion(targetBoxPx, region, {
-              elevation: targetElevation,
-              levelId: targetLevelId
-            });
-          if (attackerHugging && !targetHugging) {
-            ignoredByHugging = true;
-            ignoredBarriers.push({
-              regionId: region.id ?? "",
-              regionName: region.name ?? "",
-              behaviorId: entry.behavior.id ?? "",
-              cover: COVER_ID_BY_GRADE[configuredGrade],
-              reason: "partial-barrier-hugging",
-              concealed: entry.concealed
-            });
-          } else {
-            barrierGrade = rawBarrierGrade;
+          if (activeSolids.length) {
+            const levelOk =
+              attackerLevelId === null ||
+              regionHasLevel(region, attackerLevelId) ||
+              targetLevelId === null ||
+              regionHasLevel(region, targetLevelId);
+            let blocked = 0;
+            if (levelOk) {
+              for (const pt of targetPointsPx) {
+                const clipped = clipSegmentToElevation(
+                  attackerCenterPx,
+                  pt,
+                  attackerElevation,
+                  targetElevation,
+                  bounds.bottom,
+                  bounds.top
+                );
+                if (
+                  clipped &&
+                  activeSolids.some(solid =>
+                    segmentIntersectsSolidMinusHoles(clipped.from, clipped.to, solid, geom.holes)
+                  )
+                ) {
+                  blocked += 1;
+                }
+              }
+            }
+            barrierGrade = Math.min(configuredGrade, coverGrade(blocked, targetPointsPx.length));
+          }
+        } else {
+          // Fallback for regions exposing only `testPoint()` without explicit shape arrays.
+          let blocked = 0;
+          for (const pt of targetPointsPx) {
+            if (
+              segmentIntersectsRegion(region, attackerCenterPx, pt, {
+                fromElevation: attackerElevation,
+                toElevation: targetElevation,
+                fromLevelId: attackerLevelId,
+                toLevelId: targetLevelId,
+                gridSize: grid.size
+              })
+            ) {
+              blocked += 1;
+            }
+          }
+          const rawBarrierGrade = Math.min(configuredGrade, coverGrade(blocked, targetPointsPx.length));
+          if (rawBarrierGrade > 0) {
+            const attackerHugging =
+              isPartial &&
+              rulingEnabled &&
+              boxTouchesRegion(attackerBoxPx, region, {
+                elevation: attackerElevation,
+                levelId: attackerLevelId
+              });
+            const targetHugging =
+              attackerHugging &&
+              boxTouchesRegion(targetBoxPx, region, {
+                elevation: targetElevation,
+                levelId: targetLevelId
+              });
+            if (attackerHugging && !targetHugging) {
+              ignoredAnyComponent = true;
+              ignoredBarriers.push({
+                regionId: region.id ?? "",
+                regionName: region.name ?? "",
+                behaviorId: entry.behavior.id ?? "",
+                cover: COVER_ID_BY_GRADE[configuredGrade],
+                reason: "partial-barrier-hugging",
+                concealed: entry.concealed
+              });
+            } else {
+              barrierGrade = rawBarrierGrade;
+            }
           }
         }
       }
@@ -671,7 +964,7 @@ export function evaluateRegionCover({
           id: COVER_ID_BY_GRADE[appliedGrade],
           concealed: entry.concealed
         });
-      } else if (ignoredByHugging && entry.concealed) {
+      } else if (ignoredAnyComponent && entry.concealed) {
         hasConcealedSources = true;
       }
     }
@@ -763,7 +1056,7 @@ function isSubmergedAt(system, elevation) {
   return (Number(elevation) || 0) <= surface + EPSILON;
 }
 
-function collectObscurantFromEntry(acc, region, entry, elevation) {
+function collectObscurantFromEntry(acc, region, entry, { submerged = false } = {}) {
   const { obscurant, obscurantDensity, underwater } = entry.system;
   if (obscurant === "fog" || obscurant === "smoke") {
     const density = obscurantDensity === "heavy" ? "dense" : obscurantDensity;
@@ -811,7 +1104,7 @@ function collectObscurantFromEntry(acc, region, entry, elevation) {
     if (entry.concealed) acc.hasConcealedSources = true;
   }
 
-  if (underwater && Object.hasOwn(UNDERWATER_VISIBILITY, underwater) && isSubmergedAt(entry.system, elevation)) {
+  if (submerged && underwater && Object.hasOwn(UNDERWATER_VISIBILITY, underwater)) {
     const def = UNDERWATER_VISIBILITY[underwater].defense;
     if (!acc.bestUnderwater || def > acc.bestUnderwater.defense) {
       acc.bestUnderwater = {
@@ -1018,7 +1311,9 @@ export function evaluatePointEnvironment({
           behaviorId: entry.behavior.id ?? "",
           concealed: entry.concealed
         });
-        collectObscurantFromEntry(obscurantAcc, region, entry, elevation);
+        collectObscurantFromEntry(obscurantAcc, region, entry, {
+          submerged: isSubmergedAt(entry.system, elevation)
+        });
         if (entry.system.ambientLight) {
           lightRegions.push({
             regionId: region.id ?? "",
@@ -1047,20 +1342,40 @@ export function evaluatePointEnvironment({
     lightSampler
   });
   const tags = stripConcealedTags(rawTags, { viewerIsGM });
+  const anyConcealed = hasConcealedSources || obscurants.hasConcealedSources || lighting.hasConcealedSources;
 
-  return {
+  const result = {
     lighting,
     obscurants,
     terrainMultiplier,
     tags,
     regions: matchedRegions,
-    hasConcealedSources: hasConcealedSources || obscurants.hasConcealedSources || lighting.hasConcealedSources
+    hasConcealedSources: anyConcealed
   };
+
+  // Attach the exact recomputed non-GC snapshot so `stripConcealedRegionData(gmEnv)` matches player view identically.
+  if (viewerIsGM && (anyConcealed || rawTags.some(t => isConcealedTag(t)))) {
+    const publicView = evaluatePointEnvironment({
+      scene,
+      regions: regionList,
+      pointPx,
+      elevation,
+      levelId,
+      viewerIsGM: false,
+      approvedLightOverride,
+      lightSampler
+    });
+    attachPublicRegionSnapshot(result, publicView);
+    attachPublicRegionSnapshot(result.lighting, publicView.lighting);
+    attachPublicRegionSnapshot(result.obscurants, publicView.obscurants);
+  }
+  return result;
 }
 
 /**
  * Evaluate obscurants & underwater across occupied spaces (attacker & target) AND the intervening line of sight.
- * Overlapping same-kind obscurants take highest density; different kinds each apply their own Table 5.14 row and add.
+ * Symmetric across attack direction: evaluates both occupied endpoints and the actual submerged portion of the
+ * intersecting path. Same-kind obscurants take highest density; different kinds add.
  */
 export function evaluatePathObscurants({
   regions = [],
@@ -1081,7 +1396,6 @@ export function evaluatePathObscurants({
     hasConcealedSources: false
   };
   if (!regions?.length || !attackerPointPx || !targetPointPx) return finalizeObscurants(acc);
-  const midElevation = ((Number(attackerElevation) || 0) + (Number(targetElevation) || 0)) / 2;
 
   for (const region of regions) {
     const touchesAttacker = regionContainsPoint(region, attackerPointPx, {
@@ -1103,12 +1417,49 @@ export function evaluatePathObscurants({
         gridSize
       });
     if (!crossesPath) continue;
-    const sampleElevation = touchesTarget ? targetElevation : touchesAttacker ? attackerElevation : midElevation;
     for (const entry of tacticalBehaviorsOf(region, { viewerIsGM })) {
-      collectObscurantFromEntry(acc, region, entry, sampleElevation);
+      let submerged = false;
+      if (entry.system.underwater) {
+        if (
+          (touchesAttacker && isSubmergedAt(entry.system, attackerElevation)) ||
+          (touchesTarget && isSubmergedAt(entry.system, targetElevation))
+        ) {
+          submerged = true;
+        } else {
+          const surface = entry.system.waterSurfaceElevation;
+          const maxEl =
+            surface !== null && surface !== undefined && Number.isFinite(Number(surface)) ? Number(surface) : Infinity;
+          submerged = segmentIntersectsRegion(region, attackerPointPx, targetPointPx, {
+            fromElevation: attackerElevation,
+            toElevation: targetElevation,
+            fromLevelId: attackerLevelId,
+            toLevelId: targetLevelId,
+            gridSize,
+            maxElevation: maxEl
+          });
+        }
+      }
+      collectObscurantFromEntry(acc, region, entry, { submerged });
     }
   }
-  return finalizeObscurants(acc);
+  const result = finalizeObscurants(acc);
+  if (viewerIsGM && result.hasConcealedSources) {
+    attachPublicRegionSnapshot(
+      result,
+      evaluatePathObscurants({
+        regions,
+        attackerPointPx,
+        targetPointPx,
+        attackerElevation,
+        targetElevation,
+        attackerLevelId,
+        targetLevelId,
+        gridSize,
+        viewerIsGM: false
+      })
+    );
+  }
+  return result;
 }
 
 /**
@@ -1127,12 +1478,15 @@ export function evaluateTacticalSensoryDefense(actorSystem, { lighting, obscuran
 
 /**
  * Compute effective terrain movement cost for a step, ensuring terrain cost is applied **once** (never double-multiplied
- * when Foundry v14's native movement ruler already applied region terrain costs).
+ * when Foundry v14's native movement ruler already applied region terrain costs) while preserving discounted or
+ * zero-cost native movement whenever no tactical multiplier (> 1) applies.
  */
 export function effectiveTerrainStepCost({ distance = 0, nativeCost = null, regionMultiplier = 1 } = {}) {
   const dist = Math.max(0, Number(distance) || 0);
   const mult = Math.max(1, Number(regionMultiplier) || 1);
-  const nativeVal = Number.isFinite(Number(nativeCost)) && nativeCost !== null ? Math.max(0, Number(nativeCost)) : dist;
+  const hasNative = nativeCost !== null && nativeCost !== undefined && Number.isFinite(Number(nativeCost));
+  const nativeVal = hasNative ? Math.max(0, Number(nativeCost)) : dist;
+  if (mult <= 1 + EPSILON) return nativeVal;
   return Math.max(nativeVal, dist * mult);
 }
 
@@ -1187,8 +1541,9 @@ export function tacticalCellKey(pointPx, gridSize = 100) {
 }
 
 /**
- * Memoized lookup of tactical point environment keyed by `(sceneId, cellKey, elevation, levelId, envRevision)`
- * (plus `viewerIsGM` isolation so GM and player views never cross-contaminate).
+ * Memoized lookup of tactical point environment keyed by `(sceneId, cellKey, pointPx, elevation, levelId, envRevision)`
+ * (plus `viewerIsGM` isolation so GM and player views never cross-contaminate, and sub-cell boundary positions remain
+ * order-independent).
  */
 export function getCachedPointEnvironment({
   scene = globalThis.canvas?.scene ?? null,
@@ -1216,10 +1571,11 @@ export function getCachedPointEnvironment({
   }
   const sceneId = String(scene?.id ?? "");
   const cellKey = tacticalCellKey(pointPx, gridSize);
+  const pxKey = `${Math.round(Number(pointPx?.x) || 0)},${Math.round(Number(pointPx?.y) || 0)}`;
   const elevKey = Math.round((Number(elevation) || 0) * 100) / 100;
   const levelKey = String(levelId ?? "");
   const envRevision = getTacticalEnvironmentRevision(sceneId);
-  const cacheKey = `${sceneId}|${cellKey}|${elevKey}|${levelKey}|${envRevision}|${viewerIsGM ? "gm" : "player"}`;
+  const cacheKey = `${sceneId}|${cellKey}|${pxKey}|${elevKey}|${levelKey}|${envRevision}|${viewerIsGM ? "gm" : "player"}`;
 
   if (pointEnvCache.has(cacheKey)) {
     return pointEnvCache.get(cacheKey);
@@ -1269,11 +1625,19 @@ function sceneIdOfDocument(doc) {
   return doc.parent?.id ?? doc.scene?.id ?? doc.id ?? null;
 }
 
+function tokenHasLight(doc, changed = null) {
+  if (changed && (Object.hasOwn(changed, "light") || Object.keys(changed).some(k => k.startsWith("light.")))) {
+    return true;
+  }
+  const light = doc?.light;
+  return Boolean(light && (Number(light.bright) > 0 || Number(light.dim) > 0));
+}
+
 let installedHooksObj = null;
 
 /**
- * Install Foundry hooks that bump `envRevision` on Scene, Region, RegionBehavior, Wall, AmbientLight, and Level
- * create/update/delete, and clear the cache on `canvasReady` / `canvasTearDown`.
+ * Install Foundry hooks that bump `envRevision` on Scene, Region, RegionBehavior, Wall, AmbientLight, Level,
+ * and light-emitting Token create/update/delete, and clear the cache on `canvasReady` / `canvasTearDown`.
  */
 export function installTacticalEnvironmentHooks() {
   const hooks = globalThis.Hooks;
@@ -1282,6 +1646,13 @@ export function installTacticalEnvironmentHooks() {
   for (const event of INVALIDATION_HOOKS) {
     hooks.on(event, doc => {
       bumpTacticalEnvironmentRevision(sceneIdOfDocument(doc));
+    });
+  }
+  for (const event of ["createToken", "updateToken", "deleteToken"]) {
+    hooks.on(event, (doc, changed) => {
+      if (tokenHasLight(doc, event === "updateToken" ? changed : null)) {
+        bumpTacticalEnvironmentRevision(sceneIdOfDocument(doc));
+      }
     });
   }
   hooks.on("canvasReady", () => clearTacticalEnvironmentCache());

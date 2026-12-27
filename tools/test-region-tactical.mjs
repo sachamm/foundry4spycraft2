@@ -464,17 +464,21 @@ test("concealed regions and GM-hidden tags are stripped for non-GC clients while
   assert.ok(gmEnv.tags.includes("concealed"));
   assert.ok(gmEnv.tags.includes("gm:ambush-trigger"));
 
-  // Stripping helper cleans shared payloads.
+  // Stripping helper returns the exact non-GC public view (no concealed tags, lighting, obscurants, or terrain leak).
   const cleaned = stripConcealedRegionData(gmEnv);
+  assert.deepEqual(cleaned, playerEnv);
   assert.equal(cleaned.hasConcealedSources, false);
-  assert.deepEqual(cleaned.tags, ["terrain:urban", "homeTurf", "hazard:pit"]);
+  assert.equal(cleaned.terrainMultiplier, 2);
+  assert.equal(cleaned.obscurants.obscurant, "");
+  assert.equal(cleaned.lighting.status, "unknown");
+  assert.deepEqual(cleaned.tags, ["terrain:urban", "homeTurf"]);
   assert.deepEqual(
     stripConcealedTags(["homeTurf", "CONCEALED", "hidden:trap", "terrain:forest"], { viewerIsGM: false }),
     ["homeTurf", "terrain:forest"]
   );
 });
 
-test("terrain multiplier takes max across overlapping regions and effectiveTerrainStepCost applies once", () => {
+test("terrain multiplier takes max across overlapping regions, applies once, and preserves discounted native costs", () => {
   const area = [{ type: "rectangle", x: 0, y: 0, width: 200, height: 200 }];
   const r2 = makeRegion({ id: "t2", shapes: area, behaviors: [{ terrainMultiplier: 2 }] });
   const r3 = makeRegion({ id: "t3", shapes: area, behaviors: [{ terrainMultiplier: 3 }] });
@@ -485,6 +489,9 @@ test("terrain multiplier takes max across overlapping regions and effectiveTerra
   assert.equal(effectiveTerrainStepCost({ distance: 10, nativeCost: 20, regionMultiplier: 2 }), 20);
   // Native Foundry cost 1x (10 for 10 ft.): applying region 3x yields 30 once.
   assert.equal(effectiveTerrainStepCost({ distance: 10, nativeCost: 10, regionMultiplier: 3 }), 30);
+  // Discounted or zero-cost native movement is preserved when regionMultiplier === 1.
+  assert.equal(effectiveTerrainStepCost({ distance: 10, nativeCost: 5, regionMultiplier: 1 }), 5);
+  assert.equal(effectiveTerrainStepCost({ distance: 10, nativeCost: 0, regionMultiplier: 1 }), 0);
 });
 
 test("multi-level cache keys by (sceneId, cellKey, elevation, levelId, envRevision) and invalidates on document hooks", t => {
@@ -521,10 +528,10 @@ test("multi-level cache keys by (sceneId, cellKey, elevation, levelId, envRevisi
   assert.equal(first.lighting.ambientLight, "dim");
   assert.equal(testCalls, 1);
 
-  // Second identical lookup hits cache (no extra testPoint call).
+  // Second identical lookup at same point hits cache (no extra testPoint call).
   const second = getCachedPointEnvironment({
     scene,
-    pointPx: { x: 60, y: 60 },
+    pointPx: { x: 50, y: 50 },
     gridSize: 100,
     elevation: 0,
     levelId: "L1",
@@ -590,4 +597,175 @@ test("multi-level cache keys by (sceneId, cellKey, elevation, levelId, envRevisi
   const revOwn = getTacticalEnvironmentRevision("scene-cache-1");
   bumpTacticalEnvironmentRevision("other-scene");
   assert.equal(getTacticalEnvironmentRevision("scene-cache-1"), revOwn);
+
+  // Dynamic token light updates bump envRevision; non-light token updates do not thrash cache.
+  globalThis.Hooks.callAll(
+    "updateToken",
+    { documentName: "Token", parent: { documentName: "Scene", id: "scene-cache-1" }, light: { bright: 0, dim: 0 } },
+    { x: 100 }
+  );
+  assert.equal(getTacticalEnvironmentRevision("scene-cache-1"), revOwn);
+  globalThis.Hooks.callAll(
+    "updateToken",
+    { documentName: "Token", parent: { documentName: "Scene", id: "scene-cache-1" }, light: { bright: 20, dim: 40 } },
+    { x: 100 }
+  );
+  assert.equal(getTacticalEnvironmentRevision("scene-cache-1"), revOwn + 1);
+});
+
+test("sloped sight lines clip to elevation bounds, holes and rotated barriers work, underwater is symmetric, sub-cell cache is order-independent, and hugging is per-component", () => {
+  // 1. Sloped sight line (0 -> 20 ft.) crossing an elevated region (15..20 ft.) near attacker where shot is at < 5 ft.
+  const highPlatform = makeRegion({
+    id: "high-ledge",
+    elevation: { bottom: 15, top: 20 },
+    shapes: [{ type: "rectangle", x: 100, y: 0, width: 100, height: 100 }],
+    behaviors: [{ cover: "total", coverMode: "barrier" }]
+  });
+  // Ascending 0 -> 20 from col 0 to col 6: at x=100..200 (t ≈ 0.08..0.25), elevation is 1.6..5 ft (< 15 ft) -> NO hit!
+  assert.equal(
+    evaluateRegionCover({
+      regions: [highPlatform],
+      attackerBox: boxAt(0, 0, { elevation: 0 }),
+      targetBox: boxAt(6, 0, { elevation: 20 }),
+      grid: GRID
+    }).grade,
+    0
+  );
+  // Descending 20 -> 0 from col 0 to col 6: at x=100..200 (t ≈ 0.08..0.25), elevation is 15..18.4 ft (in 15..20) -> HIT!
+  assert.equal(
+    evaluateRegionCover({
+      regions: [highPlatform],
+      attackerBox: boxAt(0, 0, { elevation: 20 }),
+      targetBox: boxAt(6, 0, { elevation: 0 }),
+      grid: GRID
+    }).grade,
+    4
+  );
+
+  // 2. Region hole: ray passing wholly through a cutout hole gets 0 cover.
+  const windowWall = makeRegion({
+    id: "cutout",
+    shapes: [
+      { type: "rectangle", x: 100, y: 0, width: 200, height: 300 },
+      { type: "rectangle", x: 100, y: 100, width: 200, height: 100, hole: true }
+    ],
+    behaviors: [{ cover: "half", coverMode: "barrier" }]
+  });
+  assert.equal(
+    evaluateRegionCover({
+      regions: [windowWall],
+      attackerBox: boxAt(0, 1),
+      targetBox: boxAt(4, 1),
+      grid: GRID
+    }).grade,
+    0
+  );
+
+  // 3. Rotated rectangular barrier (90° around center (250, 150)): a thin 200x20 wall rotated 90° becomes 20x200 vertical.
+  const rotatedBarrier = makeRegion({
+    id: "rot",
+    shapes: [{ type: "rectangle", x: 150, y: 140, width: 200, height: 20, rotation: 90 }],
+    behaviors: [{ cover: "half", coverMode: "barrier" }]
+  });
+  // Shot along y = 150 crosses vertical rotated bar at x = 240..260 -> cover applies.
+  assert.equal(
+    evaluateRegionCover({
+      regions: [rotatedBarrier],
+      attackerBox: boxAt(0, 1),
+      targetBox: boxAt(4, 1),
+      grid: GRID
+    }).grade,
+    2
+  );
+  // Shot along y = 350 misses the vertical bar (which only spans y = 50..250) -> 0 cover.
+  assert.equal(
+    evaluateRegionCover({
+      regions: [rotatedBarrier],
+      attackerBox: boxAt(0, 3),
+      targetBox: boxAt(4, 3),
+      grid: GRID
+    }).grade,
+    0
+  );
+
+  // 4. Underwater visibility is symmetric when reversing endpoints (-5 submerged vs +5 above water surface 0).
+  const pool = makeRegion({
+    id: "pool",
+    shapes: [{ type: "rectangle", x: 0, y: 0, width: 500, height: 200 }],
+    behaviors: [{ underwater: "murky", waterSurfaceElevation: 0 }]
+  });
+  const subToAir = evaluatePathObscurants({
+    regions: [pool],
+    attackerPointPx: { x: 50, y: 50 },
+    targetPointPx: { x: 350, y: 50 },
+    attackerElevation: -5,
+    targetElevation: 5
+  });
+  const airToSub = evaluatePathObscurants({
+    regions: [pool],
+    attackerPointPx: { x: 350, y: 50 },
+    targetPointPx: { x: 50, y: 50 },
+    attackerElevation: 5,
+    targetElevation: -5
+  });
+  assert.equal(subToAir.underwater, "murky");
+  assert.equal(airToSub.underwater, "murky");
+
+  // 5. Sub-cell boundary caching is order-independent.
+  clearTacticalEnvironmentCache();
+  const halfCellRegion = makeRegion({
+    id: "half-cell",
+    shapes: [{ type: "rectangle", x: 50, y: 0, width: 50, height: 100 }],
+    behaviors: [{ ambientLight: "dim", terrainMultiplier: 2 }]
+  });
+  const sceneSub = { id: "scene-subcell", regions: [halfCellRegion] };
+  const leftFirst = getCachedPointEnvironment({
+    scene: sceneSub,
+    pointPx: { x: 20, y: 50 },
+    gridSize: 100,
+    viewerIsGM: true
+  });
+  const rightSecond = getCachedPointEnvironment({
+    scene: sceneSub,
+    pointPx: { x: 80, y: 50 },
+    gridSize: 100,
+    viewerIsGM: true
+  });
+  assert.equal(leftFirst.terrainMultiplier, 1);
+  assert.equal(rightSecond.terrainMultiplier, 2);
+
+  clearTacticalEnvironmentCache();
+  const rightFirst = getCachedPointEnvironment({
+    scene: sceneSub,
+    pointPx: { x: 80, y: 50 },
+    gridSize: 100,
+    viewerIsGM: true
+  });
+  const leftSecond = getCachedPointEnvironment({
+    scene: sceneSub,
+    pointPx: { x: 20, y: 50 },
+    gridSize: 100,
+    viewerIsGM: true
+  });
+  assert.equal(rightFirst.terrainMultiplier, 2);
+  assert.equal(leftSecond.terrainMultiplier, 1);
+
+  // 6. Per-component Decision D ruling 8: hugging barrier A does NOT suppress distant barrier B in the same region.
+  const twoWalls = makeRegion({
+    id: "two-walls",
+    shapes: [
+      { type: "rectangle", x: 100, y: 0, width: 100, height: 100 },
+      { type: "rectangle", x: 300, y: 0, width: 100, height: 100 }
+    ],
+    behaviors: [{ cover: "half", coverMode: "barrier" }]
+  });
+  const resTwo = evaluateRegionCover({
+    regions: [twoWalls],
+    attackerBox: boxAt(0, 0), // hugs first wall [100..200], does NOT hug second wall [300..400]
+    targetBox: boxAt(5, 0),
+    grid: GRID,
+    allowPartialBarrierHugging: true
+  });
+  assert.equal(resTwo.grade, 2, "distant second barrier still grants half cover");
+  assert.equal(resTwo.ignoredBarriers.length, 1, "only the hugged first barrier is ignored");
 });
