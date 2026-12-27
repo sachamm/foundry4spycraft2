@@ -4,6 +4,8 @@
  * slots place it. SKILL_DIALOG.anchors gives the position just inside the end of each named section.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
+import { classFeatureLevels } from "../../rules/class-features.mjs";
+import { skillCapsLifted } from "../../rules/campaign-rules.mjs";
 import { combatStanceState } from "../../rules/combat-stance.mjs";
 import { isResourceLock } from "../../services/transactions.mjs";
 import { possessionUnavailable } from "../../rules/gear.mjs";
@@ -325,32 +327,39 @@ const fieldSections = {
           }
         ])
       : "",
-  timingFields: () =>
-    fieldsMarkup([
+  timingFields: ({ showAll = false, own = null }) => {
+    const allowed = showAll ? null : own?.timingReductionOptions;
+    if (!showAll && (!allowed || !allowed.size)) return "";
+    const allOptions = [
+      ["auto", loc`Choose fastest available (review minima for variable times)`],
+      ["none", loc`No reduction`],
+      ["take10", loc`Normal-time take 10 (class ability / forte)`],
+      ["falseStart", loc`False Start (take 20)`],
+      ["professional", loc`Mark of a Professional (unopposed)`],
+      ["class", loc`Applicable class time reduction`],
+      ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
+      ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
+      ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
+      ["contactMission", loc`Lower-Threat mission Contact time`],
+      ["contactFeat", loc`Initial contact feat (chosen contact)`],
+      ["charmer", loc`Charmer (confirmed Influence NPC)`],
+      ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
+      ["solution", loc`10-Second Solution (declare below)`],
+      ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
+      ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
+    ];
+    const options = allowed
+      ? allOptions.filter(([id]) => id === "auto" || id === "none" || allowed.has(id))
+      : allOptions;
+    return fieldsMarkup([
       {
         select: "timingReduction",
         label: loc`Time reduction (one source, p.102)`,
-        options: [
-          ["auto", loc`Choose fastest available (review minima for variable times)`],
-          ["none", loc`No reduction`],
-          ["take10", loc`Normal-time take 10 (class ability / forte)`],
-          ["falseStart", loc`False Start (take 20)`],
-          ["professional", loc`Mark of a Professional (unopposed)`],
-          ["class", loc`Applicable class time reduction`],
-          ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
-          ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
-          ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
-          ["contactMission", loc`Lower-Threat mission Contact time`],
-          ["contactFeat", loc`Initial contact feat (chosen contact)`],
-          ["charmer", loc`Charmer (confirmed Influence NPC)`],
-          ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
-          ["solution", loc`10-Second Solution (declare below)`],
-          ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
-          ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
-        ]
+        options
       },
       { check: "unopposed", label: loc`Unopposed check` }
-    ]),
+    ]);
+  },
   manhuntFields: ({ actor }) =>
     actor.system.activeFeatNames?.some(n => ["Always Get Your Man", "Escape and Evasion Training"].includes(n))
       ? fieldsMarkup([
@@ -432,6 +441,277 @@ export function ownedFocusChoice(actor, key) {
   };
 }
 
+const TERRAIN_FEATS = [
+  "Home Turf",
+  "Local Hero",
+  "Unfair Advantage",
+  "Aquatic Training",
+  "Arctic Training",
+  "Desert Training",
+  "Forest Training",
+  "Jungle Training",
+  "Mountain Training",
+  "Swamp Training",
+  "Urban Training"
+];
+
+/**
+ * Mirror knowledge.mjs ownership gating for the skill dialog (W2.4a): omit unowned specialized sections
+ * (Weapon work, Terrain, Tracking, Nest, Limited abilities, timingReduction) and irrelevant skill-tag fields
+ * from the DOM so a typical agent sees <= 25 fields. GCs can reveal everything via "Show all options".
+ */
+export function skillDialogOwnership(actor, key, checks = []) {
+  const system = actor?.system ?? {};
+  const feats = new Set(system.activeFeatNames ?? []);
+  const uses = actor?.limitedUseStatus ?? [];
+  const hasUse = workflow => uses.some(use => use.workflow === workflow);
+  const classOptions = system.classOptionSelections ?? [];
+  const hasClassOption = (classId, name) => classOptions.some(s => s.classId === classId && s.name === name);
+  const levels = classFeatureLevels(system) ?? {};
+  const tagText = (Array.isArray(checks) ? checks : []).map(c => String(c?.tags ?? "")).join(" ");
+  const hasTag = re => !checks?.length || re.test(tagText);
+  const actionDice = actor?.type === "agent" ? Number(system.actionDice?.value) || 0 : 0;
+  const skillRanks = Number(system.skillTotals?.[key]?.ranks ?? 0);
+  const hasSecretOrPassive = (Array.isArray(checks) ? checks : []).some(
+    c => /Passive/i.test(c?.mode ?? "") || /Secret/i.test(c?.mode ?? "") || c?.secret === true
+  );
+
+  const timingReductionOptions = new Set();
+  if (feats.has("False Start")) timingReductionOptions.add("falseStart");
+  if (feats.has("Mark of a Professional")) timingReductionOptions.add("professional");
+  if (feats.has("Ambush Mastery")) timingReductionOptions.add("ambushMastery");
+  if (feats.has("Ambush Supremacy")) timingReductionOptions.add("ambushSupremacy");
+  if (feats.has("Simply Irresistible") && ["impress", "networking"].includes(key))
+    timingReductionOptions.add("irresistible");
+  if (key === "networking" && (system.contacts?.length || feats.has("Contact"))) {
+    timingReductionOptions.add("contactMission");
+    timingReductionOptions.add("contactFeat");
+  }
+  if (key === "impress" && feats.has("Charmer")) timingReductionOptions.add("charmer");
+  if (key === "impress" && feats.has("Hard Core")) timingReductionOptions.add("hardCore");
+  if (hasUse("tenSecondSolution")) timingReductionOptions.add("solution");
+  if ((levels.fieldAnalyst ?? 0) >= 3) timingReductionOptions.add("questionsI");
+  if ((levels.fieldAnalyst ?? 0) >= 7) timingReductionOptions.add("questionsII");
+  if (
+    hasClassOption("hacker", "Intelligence Analysis") ||
+    hasClassOption("snoop", "Intelligence Analysis") ||
+    hasClassOption("intruder", "Booby Trap")
+  )
+    timingReductionOptions.add("class");
+  if (system.fortes?.length || Object.keys(system.forteSkills ?? {}).length) timingReductionOptions.add("take10");
+
+  const limited = {
+    cunningPlan: hasUse("cunningPlan"),
+    allAccordingToPlan: hasUse("allAccordingToPlan") || (levels.schemer ?? 0) >= 4,
+    iKnowWhatDoing: hasUse("iKnowWhatDoing"),
+    tenSecondSolution: hasUse("tenSecondSolution"),
+    littleDetails: hasUse("littleDetails"),
+    oneInAMillion: hasUse("oneInAMillion"),
+    breakthrough: hasUse("breakthrough"),
+    brightIdea: hasUse("brightIdea"),
+    hailMaryUntrained: actionDice >= 1 && skillRanks === 0,
+    hailMaryUncap: actionDice >= 3 && !skillCapsLifted(),
+    hailMaryActive: actionDice >= 4 && hasSecretOrPassive
+  };
+  const terrain = TERRAIN_FEATS.some(f => feats.has(f)) || hasClassOption("scout", "Woodcraft");
+  const blindedNow = Boolean(system.conditionContext?.blinded || actor?.statuses?.has?.("blinded"));
+  const hasImprovedScent = (system.originEffects ?? []).some(e => /improved scent/i.test(e?.name ?? e?.label ?? ""));
+
+  const hasForte = Boolean(system.fortes?.length || Object.keys(system.forteSkills ?? {}).length);
+  const boundNow = Boolean(system.conditionContext?.bound || actor?.statuses?.has?.("bound"));
+  return {
+    weaponWork: ["electronics", "mechanics"].includes(key) && feats.has("Weapon Focus"),
+    terrain,
+    tracking: key === "survival" || feats.has("Tracking Mastery"),
+    nest: key === "sneak" && (levels.sniper ?? 0) >= 4 && hasClassOption("sniper", "Nest"),
+    limited,
+    anyLimited: Object.values(limited).some(Boolean),
+    timingReduction: timingReductionOptions.size > 0,
+    timingReductionOptions,
+    forte: hasForte,
+    bound: boundNow || ["athletics", "acrobatics"].includes(key),
+    gear: hasTag(/\bGear\b/i),
+    medical: key === "medicine",
+    handsOn: hasTag(/\bHands-On\b/i),
+    language: hasTag(/\bLanguage\b/i),
+    hearing: hasTag(/\bHearing\b/i),
+    vision: hasTag(/\bVision\b/i),
+    visionDetail: hasTag(/\bVision\b/i) && (blindedNow || feats.has("Night Training")),
+    ambush: key === "tactics",
+    takePermission: (Array.isArray(checks) ? checks : []).some(c => /with permission/i.test(c?.time ?? "")),
+    crossCheck: key === "tactics" || hasTag(/\bCross-Check\b/i),
+    usingComputer:
+      key === "investigation" &&
+      (hasClassOption("hacker", "Intelligence Analysis") || hasClassOption("snoop", "Intelligence Analysis")),
+    installingTrap: key === "security" && (hasClassOption("intruder", "Booby Trap") || terrain),
+    surprise: ["notice", "survival", "blend", "sneak", "tactics"].includes(key),
+    scent: key === "survival" && hasImprovedScent
+  };
+}
+
+/** Build the omitted gated sections for a GC's "Show all options" toggle (placed in a <template>, not live DOM). */
+function gatedOptionsMarkup(ctx, own) {
+  const parts = [];
+  if (!own.weaponWork) {
+    parts.push(
+      fieldsMarkup([
+        {
+          details: loc`Weapon work — Weapon Focus`,
+          fields: [
+            { check: "weaponWork", label: loc`Apply Weapon Focus to weapon Build, Modify or Repair (p.176)` },
+            {
+              select: "weaponWorkItemId",
+              label: loc`Owned weapon`,
+              blank: loc`Other weapon`,
+              options: ctx.weapons.map(w => [w.id, w.name])
+            },
+            { text: "weaponWorkName", label: loc`Weapon name`, requiredWhen: "weaponWork=on;weaponWorkItemId=" },
+            {
+              select: "weaponWorkProficiency",
+              label: loc`Weapon proficiency`,
+              options: ctx.proficiencies.map(p => [p.key, p.label])
+            },
+            {
+              number: "weaponWorkDC",
+              label: loc`Base DC before Weapon Focus`,
+              requiredWhen: "weaponWork=on",
+              min: 0,
+              step: 1
+            }
+          ]
+        }
+      ])
+    );
+  }
+  if (!own.terrain) {
+    parts.push(
+      fieldsMarkup([
+        {
+          details: loc`Terrain feat circumstances`,
+          fields: [
+            { check: "homeTurf", label: loc`Within Home Turf` },
+            {
+              select: "opposingSkill",
+              label: loc`Opposing skill (Local Hero)`,
+              blank: loc`None`,
+              options: ctx.localHeroSkills.map(s => [s.key, s.name])
+            },
+            { check: "targetingYou", label: loc`Targeting you` },
+            {
+              select: "terrain",
+              label: loc`Terrain`,
+              blank: loc`Unspecified`,
+              options: ctx.terrains.map(t => [t.id, t.label])
+            },
+            { check: "underwater", label: loc`Underwater` },
+            { check: "navigating", label: loc`Navigating` },
+            { check: "naturalSurface", label: loc`Natural surface` },
+            { check: "hearingCheck", label: loc`Hearing check` },
+            { number: "cityPopulation", label: loc`City population`, min: 0, step: 1, value: 0 },
+            { check: "nightAmbush", label: loc`Night ambush` }
+          ]
+        }
+      ])
+    );
+  }
+  if (!own.tracking) {
+    parts.push(
+      fieldsMarkup([
+        {
+          details: loc`Tracking circumstances`,
+          fields: [
+            {
+              select: "trackingSurface",
+              label: loc`Tracking surface`,
+              blank: loc`None`,
+              options: ctx.trackingSurfaces.map(s => [s.id, s.label])
+            },
+            { number: "trackingAgeHours", label: loc`Trail age (hours)`, min: 0, step: "any", value: 0 },
+            { number: "trackingWeatherHours", label: loc`Weather since trail (hours)`, min: 0, step: "any", value: 0 },
+            { check: "trackingLargeGroup", label: loc`Large group` },
+            {
+              select: "trackingPace",
+              label: loc`Tracking pace`,
+              options: [
+                ["half", loc`Half Speed`],
+                ["full", loc`Full Speed`],
+                ["faster", loc`Faster than full Speed`]
+              ]
+            },
+            { check: "followingPhysicalTrail", label: loc`Following a physical trail` }
+          ]
+        }
+      ])
+    );
+  }
+  if (!own.nest) {
+    parts.push(
+      fieldsMarkup([
+        {
+          details: loc`Nest — Sniper Perfect Killer`,
+          fields: [
+            { check: "nest", label: loc`Use Nest` },
+            { check: "nestHalfCoverConfirmed", label: loc`At least half cover confirmed`, required: "nest=on" },
+            {
+              select: "nestAbility",
+              label: loc`Nest Tactics attribute`,
+              blank: loc`Default`,
+              options: [
+                ["wis", "WIS"],
+                ["cha", "CHA"]
+              ]
+            }
+          ]
+        }
+      ])
+    );
+  }
+  if (!own.anyLimited) {
+    parts.push(
+      fieldsMarkup([
+        {
+          details: loc`Limited abilities and action dice`,
+          fields: [
+            { check: "cunningPlan", label: loc`Cunning Plan` },
+            { check: "allAccordingToPlan", label: loc`All According to Plan` },
+            {
+              check: "iKnowWhatDoing",
+              label: globalThis.game?.i18n?.localize?.("SPYCRAFT.RollDialog.Skill.IKnowWhatDoing") ?? "Bonus DC ability"
+            },
+            { number: "difficultyClass", label: loc`Bonus DC`, requiredWhen: "iKnowWhatDoing=on", step: 1 },
+            { check: "tenSecondSolution", label: loc`10-Second Solution` },
+            { check: "standaloneCheckConfirmed", label: loc`Standalone check`, required: "tenSecondSolution=on" },
+            { check: "littleDetails", label: loc`Little Details` },
+            { check: "oneInAMillion", label: loc`One in a Million` },
+            { check: "breakthrough", label: loc`Breakthrough` },
+            {
+              select: "breakthroughAbility",
+              label: loc`Key attribute`,
+              blank: loc`Default`,
+              options: ctx.keyAbilities.map(a => [a.key, a.label])
+            },
+            { check: "brightIdea", label: loc`Bright Idea` },
+            { check: "hailMaryUntrained", label: loc`Hail Mary: untrained (1 action die)` },
+            { check: "hailMaryUncap", label: loc`Hail Mary: uncap result (3 action dice)` },
+            { check: "hailMaryActive", label: loc`Hail Mary: active check (4 action dice)` }
+          ]
+        }
+      ])
+    );
+  }
+  if (!own.timingReduction) {
+    parts.push(
+      fieldsMarkup([
+        {
+          details: loc`Time reduction`,
+          fields: [raw(fieldSections.timingFields({ ...ctx, showAll: true }))]
+        }
+      ])
+    );
+  }
+  return parts.join("");
+}
+
 /** What the template shows, from the acting character, the check and the roll's values so far. */
 export function skillDialogContext(context) {
   const {
@@ -442,7 +722,8 @@ export function skillDialogContext(context) {
     restraintRollSource = { sources: [] },
     checks = [],
     options = {},
-    gearDefaultFor = null
+    gearDefaultFor = null,
+    showAll = Boolean(options?.showAllOptions)
   } = context;
   const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
   const taskPressure = key === "resolve" && pressuredTask(actor);
@@ -455,7 +736,36 @@ export function skillDialogContext(context) {
       : initialCheck
         ? skillGearDefault(initialCheck, actor?.items, { system: actor?.system })
         : null;
-  return {
+  const own = skillDialogOwnership(actor, key, checks);
+  const fundingControl = actor.actionDiceFundingControl();
+  const surchargeControl = actor.actionDiceSurchargeControl({ perBenefit: true, unrolled: true });
+  const showLimited = showAll || own.anyLimited || Boolean(fundingControl) || Boolean(surchargeControl);
+  const show = {
+    weaponWork: showAll || own.weaponWork,
+    gear: showAll || own.gear,
+    terrain: showAll || own.terrain,
+    tracking: showAll || own.tracking,
+    nest: showAll || own.nest,
+    limited: showLimited,
+    limitedOwn: showAll ? Object.fromEntries(Object.keys(own.limited).map(k => [k, true])) : own.limited,
+    medical: showAll || own.medical,
+    handsOn: showAll || own.handsOn,
+    forte: showAll || own.forte,
+    bound: showAll || own.bound,
+    language: showAll || own.language,
+    hearing: showAll || own.hearing,
+    vision: showAll || own.vision,
+    visionDetail: showAll || own.visionDetail,
+    ambush: showAll || own.ambush,
+    takePermission: showAll || own.takePermission,
+    crossCheck: showAll || own.crossCheck,
+    usingComputer: showAll || own.usingComputer,
+    installingTrap: showAll || own.installingTrap,
+    surprise: showAll || own.surprise,
+    scent: showAll || own.scent
+  };
+  const fieldCtx = { ...context, showAll, own };
+  const base = {
     focusTyped,
     ownedFocuses,
     otherFocuses,
@@ -463,7 +773,7 @@ export function skillDialogContext(context) {
     focusDefault,
     gearStatusDefault: initialGear?.required ? initialGear.gearStatus : "unknown",
     gearItemDefault: initialGear?.required ? (initialGear.gearItemId ?? "") : "",
-    ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(context)])),
+    ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(fieldCtx)])),
     choices,
     abilities,
     restraintSources: sources.map(s => s.name ?? s.id).join(", "),
@@ -509,11 +819,19 @@ export function skillDialogContext(context) {
     brightIdeaSources: actor.limitedUseStatus
       .filter(s => s.workflow === "brightIdea")
       .map(s => ({ id: s.id, name: s.name, remaining: s.remaining })),
-    fundingControl: actor.actionDiceFundingControl(),
-    surchargeControl: actor.actionDiceSurchargeControl({ perBenefit: true, unrolled: true }),
+    fundingControl,
+    surchargeControl,
     paralyzed:
       attributeCollapsePlan(actor.system).conditions.includes("Paralyzed") ||
-      Boolean(actor.system.conditionContext?.paralyzed)
+      Boolean(actor.system.conditionContext?.paralyzed),
+    show
+  };
+  const isGM = globalThis.game?.user?.isGM === true;
+  const gatedOptionsHtml = isGM && !showAll ? gatedOptionsMarkup(base, own) : "";
+  return {
+    ...base,
+    canShowAll: isGM && !showAll && Boolean(gatedOptionsHtml),
+    gatedOptionsHtml
   };
 }
 

@@ -17,31 +17,26 @@ const opponentChoices = actor => observedAttackTargetChoices(actor, { world: tru
 export function tauntContent(key, actor) {
   if (!["manipulate", "senseMotive"].includes(key)) return "";
   const acting = key === "manipulate";
-  return fieldsMarkup([
+  return `<div class="sc2-opposed-section" data-sc2-check-section="taunt">${fieldsMarkup([
     {
-      details: acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`,
-      fields: [
-        {
-          note: acting
-            ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).`
-            : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`
-        },
-        raw(
-          opposedPickerMarkup({
-            actor,
-            action: "taunt",
-            role: acting ? "attacker" : "defender",
-            selectName: "tauntOpponentUuid",
-            label: acting ? loc`Opponent` : loc`The taunting opponent`,
-            nameField: "tauntOpponentName",
-            nameLabel: loc`Someone not on the map`,
-            blankLabel: loc`Someone not on the map`,
-            prefill: false
-          })
-        )
-      ]
-    }
-  ]);
+      note: acting
+        ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).`
+        : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`
+    },
+    raw(
+      opposedPickerMarkup({
+        actor,
+        action: "taunt",
+        role: acting ? "attacker" : "defender",
+        selectName: "tauntOpponentUuid",
+        label: acting ? loc`Opponent` : loc`The taunting opponent`,
+        nameField: "tauntOpponentName",
+        nameLabel: loc`Someone not on the map`,
+        blankLabel: loc`Someone not on the map`,
+        prefill: false
+      })
+    )
+  ])}</div>`;
 }
 
 export function tauntInput(input = {}, actor = null) {

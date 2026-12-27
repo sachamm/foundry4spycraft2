@@ -383,17 +383,37 @@ registerActorPrompts({
       rejectClose: false,
       render: (event, dialog) => {
         const root = dialog?.element ?? event?.target;
-        mountDialogModifierPills(root, {
+        const buildDamagePills = () => {
+          const targetUuid =
+            root?.querySelector?.('[name="targetActorUuid"]')?.value || attackFacts?.targetActorUuid || "";
+          const targetActor = targetUuid ? globalThis.fromUuidSync?.(targetUuid) : null;
+          const tStatuses = targetActor?.statuses ?? new Set();
+          const tCond = targetActor?.system?.conditionContext ?? {};
+          const targetHelpless =
+            attackFacts?.targetHelpless === true || tStatuses.has?.("helpless") || tCond.helpless === true;
+          const targetVulnerable =
+            attackFacts?.targetVulnerable === true ||
+            tStatuses.has?.("flatFooted") ||
+            tStatuses.has?.("flat-footed") ||
+            tCond.flatFooted === true ||
+            tCond.vulnerable === true;
+          return buildDialogPills({
+            kind: "damage",
+            actor,
+            measured: {
+              flanked: attackFacts?.targetFlanked === true,
+              targetHelpless,
+              targetVulnerable
+            },
+            braceActive: attackFacts ? Boolean(attackFacts.braced) : Boolean(actor.getFlag?.("spycraft2", "brace"))
+          });
+        };
+        const pillBridge = mountDialogModifierPills(root, {
           dialog,
           actor,
-          buildPills: () =>
-            buildDialogPills({
-              kind: "damage",
-              actor,
-              measured: attackFacts ? { flanked: attackFacts.targetFlanked === true } : null,
-              braceActive: attackFacts ? Boolean(attackFacts.braced) : Boolean(actor.getFlag?.("spycraft2", "brace"))
-            })
+          buildPills: buildDamagePills
         });
+        root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", () => pillBridge?.refresh?.());
       },
       content: rollPipeline.dialog({
         dialog: "damage",

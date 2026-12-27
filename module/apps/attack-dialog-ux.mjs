@@ -44,13 +44,114 @@ export function linkFireActionChoice(element) {
   update();
 }
 
-/** Reorganize the existing fields without changing their values or the roll readers. */
+const UNIFIED_ACTION_LABELS = {
+  "attack:standard": () => loc`Standard Attack (Half)`,
+  "attack:other": () => loc`Other attack`,
+  "fire:burst": () => loc`Burst — Burst mode, 3 shots (Half)`,
+  "fire:twoShotBurst": () => loc`Two-Shot Burst — 2 shots (Half)`,
+  "fire:autofire": () => loc`Autofire — Full Auto, 3 shots/volley (Full)`,
+  "fire:strafe": () => loc`Strafe — Full Auto, 3 shots/sq (Full)`,
+  "fire:coverFire": () => loc`Cover Fire — 5 shots (Full)`,
+  "fire:suppressiveFire": () => loc`Suppressive Fire — 5 shots (Full)`,
+  "fire:suppressiveFinal": () => loc`Suppressive Final — 1 shot, −4 (Free)`
+};
+
+/** Merge Attack action + Fire action into one unified Action select (W2.4b), syncing the underlying fields. */
+function buildUnifiedActionControl(root, doc) {
+  const attack = root.querySelector('select[name="attackAction"]');
+  const fire = root.querySelector('select[name="fireAction"]');
+  if (!attack && !fire) return null;
+  const label = doc.createElement("label");
+  label.className = "sc2-attack-action-label";
+  label.append(doc.createTextNode(loc`Action` + " "));
+  const select = doc.createElement("select");
+  select.dataset.sc2UnifiedAction = "true";
+  if (attack) {
+    for (const opt of attack.options) {
+      const next = doc.createElement("option");
+      const key = `attack:${opt.value}`;
+      next.value = key;
+      next.textContent = UNIFIED_ACTION_LABELS[key]?.() ?? opt.textContent;
+      select.append(next);
+    }
+  }
+  if (fire) {
+    for (const opt of fire.options) {
+      if (!opt.value) continue;
+      const next = doc.createElement("option");
+      const key = `fire:${opt.value}`;
+      next.value = key;
+      next.textContent = UNIFIED_ACTION_LABELS[key]?.() ?? opt.textContent;
+      select.append(next);
+    }
+  }
+  label.append(select);
+  const backing = doc.createElement("div");
+  backing.className = "sc2-unified-action-backing";
+  backing.hidden = true;
+  if (attack) {
+    const attackHost = attack.closest("label");
+    backing.append(attack);
+    if (attackHost && !attackHost.querySelector("input, select, textarea")) attackHost.remove();
+  }
+  if (fire) {
+    const fireHost = fire.closest("label");
+    backing.append(fire);
+    if (fireHost && !fireHost.querySelector("input, select, textarea")) fireHost.remove();
+  }
+  const fireCount = root.querySelector('[name="fireCount"]');
+  const fireCountLabel = fireCount?.closest("label") ?? null;
+  const syncFromUnified = (dispatch = false) => {
+    const val = select.value;
+    if (val.startsWith("fire:")) {
+      const action = val.slice(5);
+      if (fire) {
+        fire.disabled = false;
+        if (fire.value !== action) fire.value = action;
+        if (dispatch) fire.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (attack) attack.disabled = true;
+    } else if (val.startsWith("attack:")) {
+      const kind = val.slice(7);
+      if (fire) {
+        if (fire.value !== "") fire.value = "";
+        if (dispatch) fire.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (attack) {
+        attack.disabled = false;
+        if (attack.value !== kind) attack.value = kind;
+        if (dispatch) attack.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    if (fireCount && fireCountLabel) {
+      const needsCount = val === "fire:autofire" || val === "fire:strafe";
+      fireCountLabel.hidden = !needsCount;
+      fireCount.disabled = !needsCount;
+    }
+  };
+  select.value = fire?.value ? `fire:${fire.value}` : `attack:${attack?.value || "standard"}`;
+  syncFromUnified(false);
+  select.addEventListener("change", () => syncFromUnified(true));
+  // Keep unified select in sync if another helper (like remembered choices) changes the backing selects.
+  const syncToUnified = () => {
+    const next = fire?.value ? `fire:${fire.value}` : `attack:${attack?.value || "standard"}`;
+    if (select.value !== next) {
+      select.value = next;
+      syncFromUnified(false);
+    }
+  };
+  attack?.addEventListener("change", syncToUnified);
+  fire?.addEventListener("change", syncToUnified);
+  return { label, backing, fireCountLabel };
+}
+
+/** Reorganize the existing fields without changing their values or the roll readers (W2.4b). */
 export function enhanceAttackDialog(_event, dialog) {
   const root = dialog.element?.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.attackUx) return;
   root.dataset.attackUx = "true";
-  linkFireActionChoice(root);
   const doc = root.ownerDocument;
+  const unified = buildUnifiedActionControl(root, doc);
   const quick = doc.createElement("div");
   quick.className = "sc2-attack-quick";
   const advanced = doc.createElement("details");
@@ -58,23 +159,34 @@ export function enhanceAttackDialog(_event, dialog) {
   const summary = doc.createElement("summary");
   advanced.append(summary);
   const keep = new Set();
-  for (const name of [
-    "targetActorUuid",
-    "attackAction",
-    // Burst, Autofire, Strafe, Cover Fire and Suppressive Fire are a choice of action, made beside the attack's
-    // own action rather than deep in the special circumstances.
-    "fireAction",
-    "fireCount",
-    "distanceFeet",
-    "targetOpponentConfirmed",
-    "reachAdjacency",
-    "situationalModifier"
-  ]) {
+  const pickGroup = name => {
     const control = root.querySelector(`[name="${name}"]`);
-    if (!control) continue;
-    const group =
+    if (!control) return null;
+    return (
       control.closest(".spycraft2-character-target") ??
-      (name === "reachAdjacency" ? control.closest("fieldset") : control.closest("label"));
+      (name === "reachAdjacency" ? control.closest("fieldset") : control.closest("label"))
+    );
+  };
+  // 4 primary controls: Row 1 = Target + Range (2-col balanced), Row 2 = unified Action + Situational modifier.
+  const targetGroup = pickGroup("targetActorUuid");
+  if (targetGroup) {
+    targetGroup.classList.add("sc2-attack-target-field");
+    keep.add(targetGroup);
+  }
+  const distanceGroup = pickGroup("distanceFeet");
+  if (distanceGroup) {
+    distanceGroup.classList.add("sc2-attack-range-field");
+    keep.add(distanceGroup);
+  }
+  if (unified) keep.add(unified.label);
+  const modifierGroup = pickGroup("situationalModifier");
+  if (modifierGroup) {
+    modifierGroup.classList.add("sc2-attack-modifier-field");
+    keep.add(modifierGroup);
+  }
+  if (unified?.fireCountLabel) keep.add(unified.fireCountLabel);
+  for (const name of ["targetOpponentConfirmed", "reachAdjacency"]) {
+    const group = pickGroup(name);
     if (group) keep.add(group);
   }
   for (const control of root.querySelectorAll("[required]")) {
@@ -82,9 +194,9 @@ export function enhanceAttackDialog(_event, dialog) {
     if (![...keep].some(parent => parent.contains(group))) keep.add(group);
   }
   for (const group of keep) quick.append(group);
+  if (unified) quick.append(unified.backing);
   // The targeting tip stays beside the Target field it explains, not folded away with the options.
-  const tip = root.querySelector("[data-sc2-target-tip]"),
-    targetGroup = quick.querySelector('[name="targetActorUuid"]')?.closest("label");
+  const tip = root.querySelector("[data-sc2-target-tip]");
   if (tip && targetGroup) targetGroup.after(tip);
   else if (tip) quick.append(tip);
   // Short captions retain the original guidance as a field description.
@@ -110,6 +222,10 @@ export function enhanceAttackDialog(_event, dialog) {
   quick.append(hint);
   const pillSlot = root.querySelector("[data-sc2-pill-strip]");
   if (pillSlot) pillSlot.remove();
+  // Remove empty fire-action fieldset wrapper if all its controls moved out.
+  for (const fs of [...root.querySelectorAll("fieldset.spycraft2-fire-action")]) {
+    if (!fs.querySelector("input, select, textarea")) fs.remove();
+  }
   advanced.append(...root.childNodes);
   if (pillSlot) root.append(quick, pillSlot, advanced);
   else root.append(quick, advanced);

@@ -507,8 +507,14 @@ export function buildDialogPills({
 
   // Save-specific sheet pills
   if (kind === "save") {
-    if (hasStatus("flatFooted") || cond.flatFooted)
+    if (hasStatus("flatFooted", "flat-footed") || cond.flatFooted)
       add("flatFooted", loc`Flat-footed`, loc`Evasion restricted`, "sheet", loc`Sheet condition`, { mandatory: true });
+    if (hasStatus("baffled") || cond.baffled)
+      add("resistingBaffled", loc`Baffled`, loc`+8 resisting Baffled`, "sheet", loc`Sheet condition`, {
+        mandatory: false
+      });
+    if ((hasStatus("underwater") || cond.underwater) && !pills.some(p => p.id === "obscurant:underwater"))
+      add("underwater", loc`Underwater`, loc`Reflex save affected`, "sheet", loc`Sheet condition`, { mandatory: true });
     if (braceActive) {
       const pen = actor?.system?.activeFeatNames?.includes("Marksmanship Basics") ? -1 : -4;
       add("braced", loc`Braced`, loc`${pen} Reflex save`, "sheet", loc`Taken Brace`, { mandatory: true });
@@ -518,6 +524,10 @@ export function buildDialogPills({
   // Damage-specific pills
   if (kind === "damage") {
     if (measured?.flanked) add("targetFlanked", loc`Flanking`, loc`Sneak Attack eligible`, "map", loc`Map`);
+    if (measured?.targetHelpless)
+      add("targetHelpless", loc`Target helpless`, loc`Sneak Attack eligible`, "sheet", loc`Target condition`);
+    if (measured?.targetVulnerable)
+      add("targetVulnerable", loc`Target vulnerable`, loc`Sneak Attack eligible`, "sheet", loc`Target condition`);
     if (braceActive) add("braced", loc`Braced`, loc`Brace damage bonus`, "sheet", loc`Taken Brace`);
   }
 
