@@ -318,8 +318,8 @@ export const ActorSkillRolls = Base =>
         const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
         const checkId = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
         const selectedCheck = checks.find(c => c.id === checkId);
-        const currentScene = this.system?.usagePeriods?.scene ?? "";
-        const rememberedSceneMatch = !!saved.gearStatus && !!currentScene && saved.gearScene === currentScene;
+        // Reuse line 232's sceneId (play scene or viewed scene) so dialog saves (line 417) and quick rolls agree.
+        const rememberedSceneMatch = !!saved.gearStatus && (saved.gearScene ?? "") === sceneId;
         const gearDefault = skillGearDefault(selectedCheck, this.items, {
           rememberedStatus: saved.gearStatus ?? "",
           rememberedSceneMatch,
