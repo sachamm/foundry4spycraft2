@@ -8,6 +8,7 @@ import {
   spendShotsPlan,
   unlimitedAmmunition
 } from "../rules/ammunition-use.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { weaponErrorState } from "../rules/weapon-use.mjs";
@@ -72,9 +73,10 @@ export function weaponShotsLeft(item) {
 }
 
 /** Take shots out of a weapon after an attack. Returns the plan, or null when shots are not counted. */
-export async function spendWeaponShots(item, shots) {
+export async function spendWeaponShots(item, shots, { mobOperationId = null } = {}) {
   const state = weaponAmmunition(item);
   if (!state || !shots) return null;
+  if (mobOperationId && item.flags?.spycraft2?.mobAmmoReceipts?.[mobOperationId]) return null;
   let plan;
   try {
     plan = spendShotsPlan(state, shots);
@@ -82,7 +84,20 @@ export async function spendWeaponShots(item, shots) {
     ui.notifications.warn(`${item.name}: ${error.message}`);
     return null;
   }
-  await item.update({ "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare });
+  const update = { "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare };
+  if (mobOperationId) {
+    const existing = item.flags?.spycraft2?.mobAmmoReceipts ?? {};
+    const keys = Object.keys(existing).filter(k => k !== mobOperationId);
+    update[`flags.spycraft2.mobAmmoReceipts.${mobOperationId}`] = shots;
+    // Use Foundry deletion operators via deletionEntry() so recursive Document#update merges prune old receipts cleanly.
+    if (keys.length >= 32) {
+      for (const oldKey of keys.slice(0, keys.length - 31)) {
+        const [delPath, delVal] = deletionEntry(`flags.spycraft2.mobAmmoReceipts.${oldKey}`);
+        update[delPath] = delVal;
+      }
+    }
+  }
+  await item.update(update);
   if (plan.shotsLoaded === 0) ui.notifications.info(loc`${item.name} is empty.`);
   return plan;
 }

@@ -43,6 +43,7 @@ import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { meleeReachBetween } from "../map.mjs";
+import { spendWeaponShots, weaponAmmunition } from "../ammunition-use.mjs";
 
 export { combatantLabels };
 import { attackActionCost } from "../../rules/combat-actions.mjs";
@@ -855,6 +856,231 @@ async function attackMade(actor, message, quick = true) {
   return quick ? resolveQuickAttack(message) : message;
 }
 
+/** Build a durable mob batch record with stable per-pair operation IDs before any roll is made (W1.6b). */
+export function createMobBatchRecord({
+  combat,
+  weapon,
+  attackers,
+  targets,
+  beyondReach = false,
+  advance = true,
+  batchId = "",
+  groupKey = ""
+}) {
+  const id = String(batchId || globalThis.foundry?.utils?.randomID?.() || `mob-${Date.now()}`);
+  const armed = attackers.filter(member => weapon.items.has(member.id));
+  const pairs = shareTargets(armed, targets).map(([attacker, target], index) => {
+    const item = weapon.items.get(attacker.id);
+    return {
+      operationId: `${id}:p${index}`,
+      attackerCombatantId: attacker.id,
+      attackerActorUuid: attacker.actor?.uuid ?? "",
+      attackerTokenUuid: attacker.token?.uuid ?? attacker.token?.document?.uuid ?? "",
+      targetCombatantId: target.id,
+      targetActorUuid: target.actor?.uuid ?? "",
+      targetTokenUuid: target.token?.uuid ?? target.token?.document?.uuid ?? "",
+      weaponId: item?.id ?? weapon.id ?? "",
+      weaponName: item?.name ?? weapon.name ?? "",
+      state: "pending",
+      cardId: null,
+      actionPaid: false,
+      ammoPaid: false,
+      resolved: false,
+      reason: ""
+    };
+  });
+  return {
+    version: 1,
+    batchId: id,
+    groupKey: String(groupKey ?? ""),
+    combatId: combat.id,
+    round: combat.round,
+    turn: combat.turn,
+    actingCombatantId: combat.combatant?.id ?? "",
+    actingCount: combat.combatant?.initiative ?? null,
+    sceneId: combat.scene?.id ?? globalThis.canvas?.scene?.id ?? "",
+    weaponId: weapon.id ?? "",
+    beyondReach: !!beyondReach,
+    advance: !!advance,
+    advanceCompleted: !advance,
+    members: attackers.map(member => member.id),
+    cards: [],
+    pairs
+  };
+}
+
+/**
+ * Revalidate one durable mob pair immediately before rolling: combat, round, acting Count, membership, explicit
+ * token/actor identities, scene, geometry, weapon, ammunition and action eligibility (never canvas selection).
+ */
+export function validateMobPair(combat, batch, pair, { currentSceneId = null, allowOverBudget = true } = {}) {
+  if (!combat?.started || combat.id !== batch.combatId) return { ok: false, reason: loc`Combat changed.` };
+  if (combat.round !== batch.round || combat.turn !== batch.turn || combat.combatant?.id !== batch.actingCombatantId)
+    return { ok: false, reason: loc`Turn changed.` };
+  if (batch.actingCount !== null && combat.combatant?.initiative !== batch.actingCount)
+    return { ok: false, reason: loc`Acting Initiative Count changed.` };
+  const activeScene = currentSceneId ?? combat.scene?.id ?? globalThis.canvas?.scene?.id ?? "";
+  if (batch.sceneId && activeScene && batch.sceneId !== activeScene) return { ok: false, reason: loc`Scene changed.` };
+  if (!batch.members.includes(pair.attackerCombatantId))
+    return { ok: false, reason: loc`Attacker is no longer in this mob group.` };
+  const attacker =
+    combat.combatants?.get?.(pair.attackerCombatantId) ?? combat.turns?.find?.(c => c.id === pair.attackerCombatantId);
+  const target =
+    combat.combatants?.get?.(pair.targetCombatantId) ?? combat.turns?.find?.(c => c.id === pair.targetCombatantId);
+  if (!attacker || !target) return { ok: false, reason: loc`Combatant removed.` };
+  if (batch.actingCount !== null && attacker.id !== combat.combatant?.id && attacker.initiative !== batch.actingCount)
+    return { ok: false, reason: loc`Attacker is no longer on the acting Initiative Count.` };
+  if (batch.groupKey && Array.isArray(combat.turns)) {
+    const liveGroup = mobGroups(combat).find(group => group.key === batch.groupKey);
+    if (liveGroup && !liveGroup.members.some(member => member.id === attacker.id))
+      return { ok: false, reason: loc`Attacker is no longer in this mob group.` };
+  }
+  if (pair.attackerActorUuid && attacker.actor?.uuid !== pair.attackerActorUuid)
+    return { ok: false, reason: loc`Attacker actor changed.` };
+  if (pair.targetActorUuid && target.actor?.uuid !== pair.targetActorUuid)
+    return { ok: false, reason: loc`Target actor changed.` };
+  const atkTokenUuid = attacker.token?.uuid ?? attacker.token?.document?.uuid ?? "";
+  const tgtTokenUuid = target.token?.uuid ?? target.token?.document?.uuid ?? "";
+  if (pair.attackerTokenUuid && atkTokenUuid !== pair.attackerTokenUuid)
+    return { ok: false, reason: loc`Attacker token changed.` };
+  if (pair.targetTokenUuid && tgtTokenUuid !== pair.targetTokenUuid)
+    return { ok: false, reason: loc`Target token changed.` };
+  const item =
+    attacker.actor?.items?.get?.(pair.weaponId) ??
+    [...(attacker.actor?.items ?? [])].find(entry => entry.type === "weapon" && entry.id === pair.weaponId) ??
+    null;
+  if (!item) return { ok: false, reason: loc`Weapon no longer carried.` };
+  if (item.system?.destroyed === true) return { ok: false, reason: loc`Weapon destroyed.` };
+  const trackedAmmo = weaponAmmunition(item);
+  if (trackedAmmo && trackedAmmo.loaded <= 0) return { ok: false, reason: loc`Out of ammunition.` };
+  const ammoCap = Number(item.system?.ammo?.max ?? 0);
+  if (ammoCap > 0 && Number(item.system?.ammo?.value ?? 0) <= 0) return { ok: false, reason: loc`Out of ammunition.` };
+  const halfLeft = halfActionsLeft(attacker);
+  const overBudget = Number.isFinite(halfLeft) && halfLeft < 1;
+  if (overBudget && allowOverBudget === false) return { ok: false, reason: loc`No half actions remaining.` };
+  const singleWeapon = { id: item.id, name: item.name, items: new Map([[attacker.id, item]]), without: [] };
+  const pairing = mobAttackPlan([attacker], [target], singleWeapon, { beyondReach: batch.beyondReach })[0];
+  if (!pairing || pairing.blocked) return { ok: false, reason: pairing?.blocked ?? loc`Gone` };
+  return { ok: true, attacker, target, item, pairing, overBudget };
+}
+
+/**
+ * Follow an explicit `superseded` chain among matching mob cards. Returns the sole live replacement card if every
+ * other matching card supersedes into that chain; returns `{ ambiguous: true }` for genuine duplicate writes.
+ */
+function resolveMobOperationCard(matching) {
+  if (matching.length === 0) return { card: null, ambiguous: false };
+  if (matching.length === 1) return { card: matching[0], ambiguous: false };
+  const byKey = new Map();
+  for (const m of matching) {
+    if (m.id) byKey.set(m.id, m);
+    if (m.uuid) byKey.set(m.uuid, m);
+  }
+  const live = matching.filter(m => !m?.flags?.spycraft2?.superseded);
+  if (live.length !== 1) return { card: null, ambiguous: true };
+  const terminal = live[0];
+  for (const m of matching) {
+    if (m === terminal) continue;
+    const seen = new Set([m]);
+    let cur = m;
+    while (cur !== terminal) {
+      const nextKey = cur?.flags?.spycraft2?.superseded;
+      if (typeof nextKey !== "string" || !nextKey) return { card: null, ambiguous: true };
+      const next = byKey.get(nextKey);
+      if (!next || seen.has(next)) return { card: null, ambiguous: true };
+      seen.add(next);
+      cur = next;
+    }
+  }
+  return { card: terminal, ambiguous: false };
+}
+
+/**
+ * Reconcile a persisted mob batch against existing chat cards and combatant receipts after a reload or interruption.
+ * Retries only proven pending pairs, flags ambiguous duplicate writes as `review-required`, and never repeats dice.
+ */
+export function reconcileMobBatch(batch, { messages = [], combat = null } = {}) {
+  if (!batch || !Array.isArray(batch.pairs)) {
+    return { batch: null, pendingPairs: [], unfinishedPairs: [], completedMemberIds: [], needsReviewPairs: [] };
+  }
+  const msgList = typeof messages?.values === "function" ? [...messages.values()] : [...(messages ?? [])];
+  const nextPairs = batch.pairs.map(pair => {
+    if (pair.state === "review-required") return { ...pair };
+    const matching = msgList.filter(m => m?.flags?.spycraft2?.mobOperationId === pair.operationId);
+    const resolvedCard = resolveMobOperationCard(matching);
+    if (resolvedCard.ambiguous) {
+      return { ...pair, state: "review-required", reason: loc`More than one attack was logged for this pair.` };
+    }
+    const card = resolvedCard.card ?? (pair.cardId ? (msgList.find(m => m?.id === pair.cardId) ?? null) : null);
+    if (!card) {
+      if (pair.state === "omitted") return { ...pair };
+      if (pair.state === "rolled" || pair.state === "action-paid" || pair.state === "resolved") {
+        return { ...pair, state: "review-required", reason: loc`The logged attack for this pair could not be found.` };
+      }
+      return { ...pair, state: "pending" };
+    }
+    const check = card.flags?.spycraft2 ?? {};
+    const settled =
+      !!check.attackResolution &&
+      !check.npcDefensePending &&
+      (!check.coverAwaiting || check.coverInterception?.state === "complete");
+    const combatant =
+      combat?.combatants?.get?.(pair.attackerCombatantId) ??
+      combat?.turns?.find?.(c => c.id === pair.attackerCombatantId);
+    const turnKey = `${batch.round}:${batch.turn}`;
+    const actionReceipts = combatant?.flags?.spycraft2?.mobActionReceipts;
+    const paidByReceipt =
+      pair.actionPaid === true ||
+      (actionReceipts?.key === turnKey &&
+        Array.isArray(actionReceipts.ops) &&
+        actionReceipts.ops.includes(pair.operationId));
+    const shotsNeeded = Number(check.shotsFired ?? 0);
+    const weaponItem =
+      combatant?.actor?.items?.get?.(pair.weaponId) ??
+      [...(combatant?.actor?.items ?? [])].find(entry => entry.type === "weapon" && entry.id === pair.weaponId) ??
+      null;
+    if (shotsNeeded > 0 && pair.ammoPaid !== true && !weaponItem) {
+      return {
+        ...pair,
+        cardId: card.id ?? pair.cardId,
+        actionPaid: paidByReceipt,
+        ammoPaid: false,
+        resolved: settled,
+        state: "review-required",
+        reason: loc`Ammunition spend could not be verified: weapon missing.`
+      };
+    }
+    const ammoTracked = shotsNeeded > 0 && weaponItem ? !!weaponAmmunition(weaponItem) : false;
+    const ammoByReceipt =
+      !ammoTracked ||
+      pair.ammoPaid === true ||
+      Boolean(weaponItem?.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]);
+    const state = settled && paidByReceipt && ammoByReceipt ? "resolved" : paidByReceipt ? "action-paid" : "rolled";
+    return {
+      ...pair,
+      cardId: card.id ?? pair.cardId,
+      actionPaid: paidByReceipt,
+      ammoPaid: ammoByReceipt,
+      resolved: settled,
+      state
+    };
+  });
+  const cards = nextPairs.map(pair => pair.cardId).filter(Boolean);
+  const reconciled = { ...batch, cards, pairs: nextPairs };
+  const pendingPairs = nextPairs.filter(pair => pair.state === "pending");
+  const needsReviewPairs = nextPairs.filter(pair => pair.state === "review-required");
+  const unfinishedPairs = nextPairs.filter(
+    pair =>
+      pair.state === "pending" ||
+      pair.state === "rolled" ||
+      (pair.state === "action-paid" && (!pair.resolved || !pair.ammoPaid))
+  );
+  const completedMemberIds = nextPairs
+    .filter(pair => ["action-paid", "resolved"].includes(pair.state))
+    .map(pair => pair.attackerCombatantId);
+  return { batch: reconciled, pendingPairs, unfinishedPairs, completedMemberIds, needsReviewPairs };
+}
+
 /** Share targets among attackers in turn: the first attacker takes the first target, and so on round the list. */
 export function shareTargets(attackers, targets) {
   if (!targets.length) return [];
@@ -940,10 +1166,11 @@ export function mobFoes(combat, group) {
 }
 
 /** Why the mob button cannot run now, or "" when it can. */
-export function mobAttackBlocked(combat, group) {
+export function mobAttackBlocked(combat, group, { ignorePending = false } = {}) {
   if (!combat?.started) return loc`Start the combat first.`;
   if (!group.members.some(member => member.id === combat.combatant?.id))
     return loc`Mob attack is for the group's own turn: wait until one of ${group.name} is acting.`;
+  if (!ignorePending && inspectPendingMobBatch(combat, { groupKey: group.key })) return "";
   if (!mobWeapons(group.members).length) return loc`${group.name} has no weapon on its sheet.`;
   if (!mobFoes(combat, group).length) return loc`There is nobody on another side in the fight to attack.`;
   return "";
@@ -953,12 +1180,32 @@ export function mobAttackBlocked(combat, group) {
  * Act for a mob: every standing member of one group on the acting Count makes one attack with the same weapon, the
  * targets shared out in order, and the turn then moves past those members.
  */
-export async function finishMobAction(combatant, message) {
+export async function finishMobAction(combatant, message, { operationId = "" } = {}) {
   const combat = combatant.parent ?? combatant.combat,
     actor = combatant.actor;
-  if (combatant.id === combat.combatant?.id)
-    await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
-  else await spendTurnAction(combatant, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+  const turnKey = `${combat.round}:${combat.turn}`;
+  const savedReceipts = combatant.flags?.spycraft2?.mobActionReceipts;
+  const alreadyRecorded =
+    !!operationId &&
+    savedReceipts?.key === turnKey &&
+    Array.isArray(savedReceipts.ops) &&
+    savedReceipts.ops.includes(operationId);
+  if (!alreadyRecorded) {
+    let extraUpdate = null;
+    if (operationId) {
+      const ops = savedReceipts?.key === turnKey && Array.isArray(savedReceipts.ops) ? [...savedReceipts.ops] : [];
+      if (!ops.includes(operationId)) ops.push(operationId);
+      extraUpdate = { "flags.spycraft2.mobActionReceipts": { key: turnKey, ops } };
+    }
+    if (combatant.id === combat.combatant?.id)
+      await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack`, extraUpdate });
+    else
+      await spendTurnAction(combatant, attackActionCost(message), {
+        quiet: true,
+        label: loc`Mob attack`,
+        extraUpdate
+      });
+  }
   if (!actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
   if (
     !flatFootedEndsOnTurn(
@@ -976,18 +1223,286 @@ export async function finishMobAction(combatant, message) {
   }
 }
 
+/**
+ * Inspect any saved mob batch on this combat for the current round and acting turn, reconciling against live chat
+ * messages and combatant receipts so an interrupted batch can resume without repeating already-rolled attacks.
+ */
+export function inspectPendingMobBatch(combat, { messages = globalThis.game?.messages ?? [], groupKey = "" } = {}) {
+  const saved = combat?.flags?.spycraft2?.mobAttack;
+  if (!saved || !Array.isArray(saved.pairs)) return null;
+  if (saved.combatId && saved.combatId !== combat.id) return null;
+  if (
+    saved.round !== combat.round ||
+    (saved.turn !== undefined && saved.turn !== combat.turn) ||
+    saved.actingCombatantId !== combat.combatant?.id
+  )
+    return null;
+  if (groupKey && saved.groupKey && saved.groupKey !== groupKey) return null;
+  const reconciled = reconcileMobBatch(saved, { messages, combat });
+  const advancePending = saved.advance === true && saved.advanceCompleted !== true;
+  const hasUnfinished =
+    reconciled.unfinishedPairs.length > 0 || reconciled.needsReviewPairs.length > 0 || advancePending;
+  return hasUnfinished ? { ...reconciled, advancePending } : null;
+}
+
+/** Run the remaining pending pairs of a persisted mob batch with immediate revalidation and cleanup. */
+async function executeMobBatchPairs({ combat, batch, attackers, sameTurn, initialLeftOut = [] }) {
+  const before = [...(game.user?.targets ?? [])].map(token => token.id),
+    selected = [...(canvas?.tokens?.controlled ?? [])].map(token => token.id);
+  const attacked = [],
+    waiting = [],
+    leftOut = [...initialLeftOut];
+  const saveBatch = () => combat.update({ "flags.spycraft2.mobAttack": structuredClone(batch) });
+  try {
+    // The GC's own target must not stand in for a ticked one whose token is not on this map.
+    for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
+    for (const pair of batch.pairs) {
+      if (pair.state === "resolved") continue;
+      if (pair.state === "omitted" || pair.state === "review-required") {
+        const memberName = combat.combatants?.get?.(pair.attackerCombatantId)?.name ?? pair.attackerCombatantId;
+        leftOut.push(loc`${memberName} (${pair.reason || pair.state})`);
+        continue;
+      }
+      if (!sameTurn()) {
+        for (const rest of batch.pairs) {
+          if (rest.state === "pending") {
+            rest.state = "omitted";
+            rest.reason = loc`Turn changed`;
+          }
+        }
+        leftOut.push(loc`Turn changed: remaining members did not attack`);
+        await saveBatch();
+        break;
+      }
+      // If a card was already created before an interruption (`rolled` or `action-paid` awaiting resolution), reconcile
+      // ammunition, action payment, and resolution without re-rolling.
+      if ((pair.state === "rolled" || pair.state === "action-paid") && pair.cardId) {
+        const existingMessage = game.messages?.get?.(pair.cardId) ?? null;
+        const attacker =
+          combat.combatants?.get?.(pair.attackerCombatantId) ??
+          combat.turns?.find?.(c => c.id === pair.attackerCombatantId);
+        if (existingMessage && attacker) {
+          const checkBefore = existingMessage.flags?.spycraft2 ?? {};
+          const shotsNeeded = Number(checkBefore.shotsFired ?? 0);
+          if (shotsNeeded > 0 && !pair.ammoPaid) {
+            const weaponItem =
+              attacker.actor?.items?.get?.(pair.weaponId) ??
+              [...(attacker.actor?.items ?? [])].find(entry => entry.type === "weapon" && entry.id === pair.weaponId) ??
+              null;
+            if (!weaponItem) {
+              pair.state = "review-required";
+              pair.reason = loc`Ammunition spend could not be verified: weapon missing.`;
+              leftOut.push(loc`${combatantName(attacker)} (${pair.reason})`);
+              await saveBatch();
+              continue;
+            }
+            if (weaponAmmunition(weaponItem) && !weaponItem.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]) {
+              const spent = await spendWeaponShots(weaponItem, shotsNeeded, { mobOperationId: pair.operationId });
+              if (!spent && !weaponItem.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]) {
+                pair.state = "review-required";
+                pair.reason = loc`Ammunition spend could not be reconciled.`;
+                leftOut.push(loc`${combatantName(attacker)} (${pair.reason})`);
+                await saveBatch();
+                continue;
+              }
+            }
+            pair.ammoPaid = true;
+            await saveBatch();
+          }
+          if (!pair.actionPaid) {
+            await finishMobAction(attacker, existingMessage, { operationId: pair.operationId });
+            pair.actionPaid = true;
+            pair.state = "action-paid";
+            await saveBatch();
+          }
+          if (!pair.resolved) {
+            await resolveQuickAttack(existingMessage);
+            const check = existingMessage.flags?.spycraft2;
+            if (
+              !check?.attackResolution ||
+              check.npcDefensePending ||
+              (check.coverAwaiting && check.coverInterception?.state !== "complete")
+            ) {
+              waiting.push(existingMessage.id);
+            } else {
+              pair.resolved = true;
+              pair.state = "resolved";
+              await saveBatch();
+            }
+          } else if (pair.actionPaid && pair.ammoPaid) {
+            pair.state = "resolved";
+            await saveBatch();
+          }
+        } else {
+          pair.state = "review-required";
+          pair.reason = !attacker ? loc`Attacker is no longer in combat.` : loc`The logged attack could not be found.`;
+          leftOut.push(loc`${pair.attackerCombatantId} (${pair.reason})`);
+          await saveBatch();
+        }
+        continue;
+      }
+      const checkPair = validateMobPair(combat, batch, pair, { allowOverBudget: true });
+      if (!checkPair.ok) {
+        pair.state = "omitted";
+        pair.reason = checkPair.reason;
+        const memberName = combat.combatants?.get?.(pair.attackerCombatantId)?.name ?? pair.attackerCombatantId;
+        leftOut.push(loc`${memberName} (${checkPair.reason})`);
+        await saveBatch();
+        continue;
+      }
+      const { attacker, target, item } = checkPair;
+      const actor = attacker.actor;
+      // Set explicit token control/target only for Foundry's measurement layer; pairing never reads prior selection.
+      attacker.token?.object?.control?.({ releaseOthers: true });
+      target.token.object?.setTarget?.(true, { releaseOthers: true });
+      const options = quickAttackHasTarget(actor)
+        ? quickAttackOptions(actor, item)
+        : { targetActorUuid: target.actor.uuid };
+      // Attach stable mobBatchId and mobOperationId at card creation so reloads reconcile cleanly.
+      const message = await actor.rollAttack(item, {
+        ...options,
+        reachConfirmed: true,
+        quickTargetSettled: true,
+        mobBatchId: batch.batchId,
+        mobOperationId: pair.operationId
+      });
+      if (!message) {
+        pair.state = "omitted";
+        pair.reason = loc`not rolled`;
+        leftOut.push(loc`${combatantName(attacker)} (not rolled)`);
+        await saveBatch();
+        continue;
+      }
+      pair.cardId = message.id;
+      const shotsFired = Number(message.flags?.spycraft2?.shotsFired ?? 0);
+      pair.ammoPaid =
+        shotsFired <= 0 ||
+        !weaponAmmunition(item) ||
+        Boolean(item.flags?.spycraft2?.mobAmmoReceipts?.[pair.operationId]);
+      pair.state = "rolled";
+      if (!batch.cards.includes(message.id)) batch.cards.push(message.id);
+      await saveBatch();
+      await finishMobAction(attacker, message, { operationId: pair.operationId });
+      pair.actionPaid = true;
+      if (!pair.ammoPaid) {
+        pair.state = "review-required";
+        pair.reason = loc`Ammunition spend could not be reconciled.`;
+        leftOut.push(loc`${combatantName(attacker)} (${pair.reason})`);
+        await saveBatch();
+        continue;
+      }
+      pair.state = "action-paid";
+      await saveBatch();
+      await resolveQuickAttack(message);
+      const check = message.flags?.spycraft2;
+      if (
+        !check?.attackResolution ||
+        check.npcDefensePending ||
+        (check.coverAwaiting && check.coverInterception?.state !== "complete")
+      ) {
+        waiting.push(message.id);
+      } else if (pair.ammoPaid) {
+        pair.resolved = true;
+        pair.state = "resolved";
+        await saveBatch();
+      }
+      attacked.push(loc`${combatantName(attacker)} → ${combatantName(target)}`);
+    }
+  } finally {
+    // Leave the GC's own targets as they were.
+    for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
+    for (const id of before) canvas?.tokens?.get?.(id)?.setTarget?.(true, { releaseOthers: false });
+    // And the GC's own selection.
+    canvas?.tokens?.releaseAll?.();
+    for (const id of selected) canvas?.tokens?.get?.(id)?.control?.({ releaseOthers: false });
+  }
+  const survivingIds = new Set(attackers.map(c => c.id));
+  const completedTotal = batch.pairs.filter(
+    pair => survivingIds.has(pair.attackerCombatantId) && ["action-paid", "resolved"].includes(pair.state)
+  ).length;
+  // One line says who attacked whom and who did not, whether or not every roll went through.
+  if (attacked.length || leftOut.length)
+    ui.notifications.info(
+      [
+        attacked.length ? loc`Attacked: ${attacked.join(", ")}.` : "",
+        leftOut.length ? loc`Left out: ${leftOut.join(", ")}.` : ""
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+  // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
+  if (batch.advance && (!sameTurn() || waiting.length)) {
+    // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
+    if (completedTotal >= attackers.length) await rememberGroupPass(combat, attackers);
+    batch.advanceCompleted = true;
+    await saveBatch();
+    ui.notifications.info(
+      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
+    );
+  } else if (batch.advance && completedTotal >= attackers.length) {
+    await passGroup(combat, attackers);
+    batch.advanceCompleted = true;
+    await saveBatch();
+  } else if (batch.advance) {
+    batch.advanceCompleted = true;
+    await saveBatch();
+    ui.notifications.info(
+      loc`${completedTotal} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
+    );
+  }
+  return attacked.length;
+}
+
 export async function mobAttackDialog(combat, key = null) {
   if (!combat?.started) return refuse(loc`Start the combat first.`);
   const openedTurn = JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]);
-  const openedRound = combat.round;
   const sameTurn = () =>
     combat.started && JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]) === openedTurn;
   const groups = mobGroups(combat);
-  if (!groups.length) return refuse(loc`No group of two or more standard NPCs of one kind is in this fight.`);
   // A group that has since fallen below two members is not replaced by another one.
   const group = key ? groups.find(entry => entry.key === key) : groups[0];
+  // Check for an interrupted mob batch BEFORE enforcing new-attack prerequisites (e.g. living foes or two standing
+  // members) so pending payments or saved group advancement always remain recoverable.
+  const interrupted = inspectPendingMobBatch(combat, { groupKey: group?.key ?? key ?? "" });
+  if (interrupted) {
+    await combat.update({ "flags.spycraft2.mobAttack": structuredClone(interrupted.batch) });
+    const pendingCount = interrupted.unfinishedPairs.length;
+    const reviewCount = interrupted.needsReviewPairs.length;
+    const titleName = group?.name ?? combat.combatant?.name ?? loc`Mob`;
+    const summaryParts = [
+      pendingCount ? loc`${pendingCount} unfinished` : "",
+      interrupted.completedMemberIds.length ? loc`${interrupted.completedMemberIds.length} already rolled` : "",
+      interrupted.advancePending && !pendingCount ? loc`group turn advancement pending` : "",
+      reviewCount ? loc`${reviewCount} needing GC review` : ""
+    ].filter(Boolean);
+    const resumeChoice = await formDialog({
+      title: loc`${titleName}: unfinished mob attack`,
+      ok: loc`Continue`,
+      fields: [
+        raw(`<p>${loc`This turn has an unfinished mob attack (${summaryParts.join(", ")}).`}</p>
+        <label><input type="radio" name="recovery" value="resume" checked /> ${loc`Resume remaining steps without re-rolling completed attacks`}</label>
+        <label><input type="radio" name="recovery" value="fresh" /> ${loc`Discard saved progress and start a new mob attack`}</label>`)
+      ]
+    });
+    if (!resumeChoice) return null;
+    if (!sameTurn())
+      return refuse(loc`The turn changed while the mob attack was open. Open it again for the current turn.`);
+    if (resumeChoice.recovery === "resume") {
+      const batchAttackers = interrupted.batch.members
+        .map(id => combat.combatants?.get?.(id) ?? combat.turns?.find?.(c => c.id === id))
+        .filter(Boolean);
+      const fallbackAttackers = group ? mobAttackers(combat, group) : [];
+      return executeMobBatchPairs({
+        combat,
+        batch: interrupted.batch,
+        attackers: batchAttackers.length ? batchAttackers : fallbackAttackers,
+        sameTurn
+      });
+    }
+  }
+  if (!groups.length) return refuse(loc`No group of two or more standard NPCs of one kind is in this fight.`);
   if (!group) return refuse(loc`That group no longer has two standing members.`);
-  const blocked = mobAttackBlocked(combat, group);
+  const blocked = mobAttackBlocked(combat, group, { ignorePending: true });
   if (blocked) return refuse(blocked);
   // Members on a later Count act on their own turn, so only those on this Count attack now.
   const attackers = mobAttackers(combat, group),
@@ -1094,92 +1609,24 @@ export async function mobAttackDialog(combat, key = null) {
     armed = attackers.filter(member => weapon.items.has(member.id));
   const plan = mobAttackPlan(armed, targets, weapon, input);
   if (!plan.some(pair => !pair.blocked)) return refuse(loc`No attacks can reach the ticked targets.`);
-  const before = [...(game.user?.targets ?? [])].map(token => token.id),
-    selected = [...(canvas?.tokens?.controlled ?? [])].map(token => token.id);
-  const attacked = [],
-    batchCards = [],
-    waiting = [],
-    leftOut = weapon.without.map(member => loc`${member.name} (no ${weapon.name})`);
-  try {
-    // The GC's own target must not stand in for a ticked one whose token is not on this map.
-    for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
-    for (const [attacker, target] of shareTargets(armed, targets)) {
-      if (!sameTurn()) {
-        leftOut.push(loc`Turn changed: remaining members did not attack`);
-        break;
-      }
-      const actor = attacker.actor,
-        item = weapon.items.get(attacker.id);
-      // A member or target removed while the dialog was open is passed over and counts as not rolled.
-      const pairing = mobAttackPlan([attacker], [target], weapon, input)[0];
-      if (!pairing || pairing.blocked) {
-        leftOut.push(loc`${combatantName(attacker)} (${pairing?.blocked ?? loc`Gone`})`);
-        continue;
-      }
-      // The quick attack reads the one targeted token and measures from the attacker's controlled token, so both
-      // are set just before each roll: members that share one linked actor still measure from where they stand.
-      attacker.token?.object?.control?.({ releaseOthers: true });
-      target.token.object?.setTarget?.(true, { releaseOthers: true });
-      const options = quickAttackHasTarget(actor)
-        ? quickAttackOptions(actor, item)
-        : { targetActorUuid: target.actor.uuid };
-      // A mob's members spread over their pairings: each target was settled when the mob attack was set up.
-      const message = await actor.rollAttack(item, { ...options, reachConfirmed: true, quickTargetSettled: true });
-      if (!message) {
-        leftOut.push(loc`${combatantName(attacker)} (not rolled)`);
-        continue;
-      }
-      // Each member that attacked spends the time on its own turn record, the acting one as from the sheet.
-      batchCards.push(message.id);
-      await combat.update({
-        "flags.spycraft2.mobAttack": {
-          round: openedRound,
-          members: attackers.map(member => member.id),
-          cards: [...batchCards]
-        }
-      });
-      await finishMobAction(attacker, message);
-      await resolveQuickAttack(message);
-      const check = message.flags?.spycraft2;
-      if (
-        !check?.attackResolution ||
-        check.npcDefensePending ||
-        (check.coverAwaiting && check.coverInterception?.state !== "complete")
-      )
-        waiting.push(message.id);
-      attacked.push(loc`${combatantName(attacker)} → ${combatantName(target)}`);
-    }
-  } finally {
-    // Leave the GC's own targets as they were.
-    for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
-    for (const id of before) canvas?.tokens?.get?.(id)?.setTarget?.(true, { releaseOthers: false });
-    // And the GC's own selection.
-    canvas?.tokens?.releaseAll?.();
-    for (const id of selected) canvas?.tokens?.get?.(id)?.control?.({ releaseOthers: false });
-  }
-  // One line says who attacked whom and who did not, whether or not every roll went through.
-  if (attacked.length || leftOut.length)
-    ui.notifications.info(
-      [
-        attacked.length ? loc`Attacked: ${attacked.join(", ")}.` : "",
-        leftOut.length ? loc`Left out: ${leftOut.join(", ")}.` : ""
-      ]
-        .filter(Boolean)
-        .join(" ")
-    );
-  // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
-  if (input.advance && (!sameTurn() || waiting.length)) {
-    // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
-    if (attacked.length === attackers.length) await rememberGroupPass(combat, attackers);
-    ui.notifications.info(
-      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
-    );
-  } else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
-  else if (input.advance)
-    ui.notifications.info(
-      loc`${attacked.length} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
-    );
-  return attacked.length;
+  const batch = createMobBatchRecord({
+    combat,
+    weapon,
+    attackers,
+    targets,
+    beyondReach: input.beyondReach,
+    advance: input.advance,
+    groupKey: group.key
+  });
+  // Persist the approved batch and stable pair operation IDs BEFORE rolling the first attack (W1.6b).
+  await combat.update({ "flags.spycraft2.mobAttack": structuredClone(batch) });
+  return executeMobBatchPairs({
+    combat,
+    batch,
+    attackers,
+    sameTurn,
+    initialLeftOut: weapon.without.map(member => loc`${member.name} (no ${weapon.name})`)
+  });
 }
 
 /** Mob advancement is shared combat state, so reloads and a second GC retain the same members. */

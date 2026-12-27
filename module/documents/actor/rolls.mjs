@@ -372,6 +372,9 @@ export const ActorRolls = Base =>
       });
       const check = {
         ...rollPipeline.flags(rollContext),
+        ...(options.mobOperationId
+          ? { mobBatchId: String(options.mobBatchId ?? ""), mobOperationId: String(options.mobOperationId) }
+          : {}),
         ...(options.combatPersuasion ? { combatPersuasion: options.combatPersuasion } : {}),
         ...(pipelineModifiers.rows.length ? { pipelineModifiers: pipelineModifiers.rows } : {}),
         // Rows contributors added while the total was planned are already inside the total; they are recorded only.
