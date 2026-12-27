@@ -1080,3 +1080,45 @@ test("the duplicate operation: order shifts, then the copy by an effect that may
   assert.throws(() => duplicateChanges(current(source, [source]), { id: "short" }), /ids chosen first/);
   assert.throws(() => duplicateChanges({ record: null, journals: [] }, args), /journal is gone/);
 });
+
+test("incomingMission binds defaultSeasonId only for seasonless non-legacy missions", () => {
+  const seasonless = journal(filedRecord({ state: "planned", seasonId: null }));
+  const bound = incomingMission(seasonless, { fromCompendium: true }, { ...worldOf(), defaultSeasonId: "season-1" });
+  assert.equal(bound.kind, "copy");
+  assert.equal(bound.record.seasonId, "season-1");
+
+  const foreign = journal(filedRecord({ state: "planned", seasonId: "foreign-season" }));
+  const kept = incomingMission(foreign, { fromCompendium: true }, { ...worldOf(), defaultSeasonId: "season-1" });
+  assert.equal(kept.kind, "copy");
+  assert.equal(kept.record.seasonId, "foreign-season");
+
+  const legacy = journal(filedRecord({ legacy: true, seasonId: null }));
+  const legacyCopy = incomingMission(legacy, {}, { ...worldOf(), defaultSeasonId: "season-1" });
+  assert.equal(legacyCopy.kind, "copy");
+  assert.equal(legacyCopy.record.seasonId, null);
+});
+
+test("preCreateJournalEntry binds seasonless imports to the world's default season", () => {
+  const world = hookWorld();
+  try {
+    world.settings.seasons = {
+      s1: { name: "Season 1", sort: 1 },
+      s2: { name: "Season 2", sort: 2 }
+    };
+    world.settings.campaign = { seasonId: "s2" };
+
+    const seasonless = journal(filedRecord({ state: "planned", seasonId: null }), { _id: id("impSeasonless") });
+    Hooks.callAll("preCreateJournalEntry", fakeDoc(seasonless, world), seasonless, { fromCompendium: true }, "user1");
+    assert.equal(seasonless.flags.spycraft2.mission.seasonId, "s2");
+
+    const foreign = journal(filedRecord({ state: "planned", seasonId: "other-world" }), { _id: id("impForeign") });
+    Hooks.callAll("preCreateJournalEntry", fakeDoc(foreign, world), foreign, { fromCompendium: true }, "user1");
+    assert.equal(foreign.flags.spycraft2.mission.seasonId, "other-world");
+
+    const legacy = journal(filedRecord({ legacy: true, seasonId: null }), { _id: id("impLegacy") });
+    Hooks.callAll("preCreateJournalEntry", fakeDoc(legacy, world), legacy, {}, "user1");
+    assert.equal(legacy.flags.spycraft2.mission.seasonId, null);
+  } finally {
+    world.restore();
+  }
+});

@@ -267,8 +267,8 @@ The base XP is worked out when the mission ends and can still be changed in Wrap
 ## Sharing and reusing missions
 
 - **A similar mission**: Duplicate on its Campaign row, or Copy from in New mission.
-- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. A mission imported in an Adventure always arrives as a new Planned mission and never replaces one already in the world. If its season does not exist there, Readiness offers **Pick season**.
-- **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy, except that a filed mission the world no longer has returns as filed.
+- **Between worlds**: put the mission's journal, its maps folder and its NPCs in a Foundry Adventure document in a compendium, then import that Adventure in the other world. A mission imported in an Adventure always arrives as a new Planned mission and never replaces one already in the world. A seasonless mission binds automatically to the world's default season; if it carries a foreign season ID that does not exist there, Readiness still offers **Pick season**.
+- **From a compendium**: a mission journal dragged into a compendium keeps everything. Imported back, it becomes a Planned copy (binding to the world's default season when seasonless, or offering **Pick season** for a foreign season ID), except that a filed mission the world no longer has returns as filed.
 - **As a file**: **Export JSON…** on its Campaign row, then **Import…** in Campaign. The file carries one mission with its pages, and its state if you include it, without its maps and NPCs (see [Campaign view](#campaign-view)).
 - **An older journal**: **Treat as a filed mission…** (see [Setting figures and states by hand](#setting-figures-and-states-by-hand)).
 

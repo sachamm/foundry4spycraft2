@@ -321,7 +321,7 @@ export function placeReturned(record, filed = []) {
 
 /**
  * What a journal on its way into the world becomes. `entry` is its plain data, `options` the create options,
- * `world` is `{ missions: [{ id, pageIds, record }], newId }`.
+ * `world` is `{ missions: [{ id, pageIds, record }], newId, defaultSeasonId }`.
  * Returns `{ kind }`: "none" (no record), "keep" (its maker keeps the record, or it goes into a pack),
  * "returned" (a Filed record this world lacks, back from a pack; with `record`), or "copy" (with `record`,
  * `pages`, `ownership`, `flags`, `sourceId`, `legacy`).
@@ -357,6 +357,7 @@ export function incomingMission(entry, options = {}, world = {}) {
     copiedFrom: sourceId,
     recordId: world.newId?.() ?? null
   });
+  if (!legacy && !record.seasonId && world.defaultSeasonId) copy.seasonId = world.defaultSeasonId;
   return {
     kind: "copy",
     sourceId,

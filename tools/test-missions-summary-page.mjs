@@ -4,6 +4,8 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { installFoundry } from "./lib/fake-foundry.mjs";
+import { summaryFacts } from "../module/apps/gc/missions/summary-page/context.mjs";
 import {
   MISSION_PAGE_ID,
   MISSION_PAGE_NAME,
@@ -658,4 +660,48 @@ test("the embed card: three lines per state", () => {
   ]);
   assert.equal(card(filedRecord()).at(-1), "1 of 2 played · 1 of 2 objectives done · 1,325 base XP");
   assert.equal(missionEmbedView(paperMoon(), facts()).title, "Paper Moon (PM)");
+});
+
+test("Mission-wide lists bundle picks with Roman-numeral Caliber and Common Items, and figures reconcile", () => {
+  const record = paperMoon({
+    bundle: [
+      { key: "b1", name: "Cover identity", caliber: 1, count: 3 },
+      { key: "b2", name: "Night glasses", caliber: 2, count: 1 }
+    ],
+    bundleCommonItems: 5
+  });
+  const view = missionSummaryView(record, facts());
+  const wideLine = view.plan.loose.map(lineText).find(line => line.startsWith("Mission-wide:"));
+  assert.equal(
+    wideLine,
+    "Mission-wide: Bleak; Cover identity (Caliber I × 3) (mission bundle); Night glasses (Caliber II) (mission bundle); 5 Common Items (mission bundle); Time limit."
+  );
+
+  const singleItemView = missionSummaryView(paperMoon({ bundleCommonItems: 1 }), facts());
+  assert.ok(
+    singleItemView.plan.loose.map(lineText).some(line => line.includes("1 Common Item (mission bundle)")),
+    "singular Common Item"
+  );
+
+  const world = installFoundry({ user: { isGM: true }, settings: { mission: {}, seasons: {} } });
+  try {
+    const journal = {
+      id: "j1",
+      name: "Paper Moon",
+      pack: null,
+      ownership: { default: 0 },
+      flags: { spycraft2: { mission: record } },
+      pages: []
+    };
+    globalThis.game.journal = [journal];
+    globalThis.game.users = [];
+    globalThis.game.scenes = [];
+    globalThis.game.actors = Object.assign([], { get: () => null });
+    const { world: computed } = summaryFacts({ parent: journal });
+    const { baseXP, objectives, antagonists, complications } = computed.figures;
+    assert.equal(objectives.xp + antagonists.xp + complications.xp, baseXP);
+    assert.ok(complications.count >= 5, "includes Mission bundle rows alongside Complications");
+  } finally {
+    world.restore();
+  }
 });

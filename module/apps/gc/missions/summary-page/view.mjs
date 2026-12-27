@@ -29,7 +29,7 @@
  *   copy, source         { uuid, name } of the Planned copy and of the mission this one was copied from
  *   legacyPage           { uuid, name }: an older record's written page
  */
-import { loc } from "../../../../i18n.mjs";
+import { countNoun, loc } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE, OWNERSHIP } from "./constants.mjs";
 import { rowState as effectiveRowState } from "../counts.mjs";
 import { dateLabel, missionDatesLabel } from "../dates.mjs";
@@ -489,6 +489,17 @@ export function missionSummaryView(record, world = {}) {
     ...list(record.gearRestrictions).map(row => ({ ...row, catalog: "gearRestriction" })),
     ...list(record.exposure).map(row => ({ ...row, catalog: "exposure" }))
   ].map(row => complicationPart(row, ignored(row)));
+  for (const row of list(record.bundle)) {
+    const count = Math.max(1, Math.trunc(Number(row?.count)) || 1);
+    const caliber = ROMAN[row?.caliber] ?? row?.caliber;
+    const spec = count > 1 ? loc`Caliber ${caliber} × ${count}` : loc`Caliber ${caliber}`;
+    const name = row?.name || loc`Gear pick`;
+    wide.push(loc`${name} (${spec}) (${loc`mission bundle`})`);
+  }
+  if (Number.isSafeInteger(record.bundleCommonItems) && record.bundleCommonItems > 0) {
+    const n = record.bundleCommonItems;
+    wide.push(loc`${n} ${countNoun(n, loc`Common Item`, loc`Common Items`)} (${loc`mission bundle`})`);
+  }
   if (record.timeLimit)
     wide.push(results && record.timeLimit.ignored ? `${loc`Time limit`} (${loc`ignored`})` : loc`Time limit`);
   if (wide.length) loose.push([{ label: loc`Mission-wide:` }, " ", ...join(wide, "; "), "."]);

@@ -88,6 +88,7 @@ function figuresOf(record, season) {
   try {
     const planned = missionBaseXP(withSeason(seasonal), missionCatalog, { planned: true }),
       group = name => planned.rows.filter(row => row.group === name),
+      complications = [...group("Complications"), ...group("Mission bundle")],
       scenes = storyScenesOf(record).filter(scene => scene.number).length,
       atEnd = Array.isArray(record.qualitiesAtEnd)
         ? record.qualitiesAtEnd
@@ -100,7 +101,7 @@ function figuresOf(record, season) {
       record: missionBaseXP(withSeason(atEnd), missionCatalog).total,
       objectives: { xp: sum(group("Objectives")) },
       antagonists: { xp: sum(group("Antagonists")) },
-      complications: { count: group("Complications").length, xp: sum(group("Complications")) }
+      complications: { count: complications.length, xp: sum(complications) }
     };
   } catch (error) {
     console.warn("spycraft2 | Mission summary: base XP could not be worked out", error);

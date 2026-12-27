@@ -317,7 +317,7 @@ test("the sections: a count, the XP of their rows, tags and where each row is li
     complications.rows.map(row => [row.list, row.key, row.name, row.kind, row.detail, !!row.canEdit]),
     [
       ["security", "s1", "Alarm grid (PR 3) × 2", "security", "+100 XP", false],
-      ["bundle", "b1", "Night glasses (Caliber 2)", "mission bundle", "", false],
+      ["bundle", "b1", "Night glasses (Caliber II)", "mission bundle", "−20 XP", false],
       ["otherComplications", "c1", "The buyer is early", "", "−25 XP", true],
       ["scriptedEvents", "e1", "Phone line cut", "scripted event, 2 GC dice", "", false]
     ]
@@ -376,9 +376,9 @@ test("More mission tools offers another workstream's tool only once it is regist
   assert.equal(sections({ has, guide: { canShow: true } }).more.tools[0].key, "pm");
 });
 
-test("Add complication: one form for six kinds, and what each tells the operation", () => {
+test("Add complication: one form for eight kinds, and what each tells the operation", () => {
   const form = complicationForm({ threatLevel: 4, another: true });
-  assert.equal([...form.matchAll(/<select name="kind"[^>]*>([\s\S]*?)<\/select>/g)][0][1].match(/<option /g).length, 6);
+  assert.equal([...form.matchAll(/<select name="kind"[^>]*>([\s\S]*?)<\/select>/g)][0][1].match(/<option /g).length, 8);
   assert.match(form, /name="pr" min="1" value="4"/);
   assert.match(form, /name="another" checked/);
   for (const name of [
@@ -454,6 +454,12 @@ test("Add complication: one form for six kinds, and what each tells the operatio
     caliber: 2,
     count: 1
   });
+  assert.deepEqual(complicationArgs({ kind: "timelimit" }), { kind: "timelimit" });
+  assert.throws(
+    () => complicationArgs({ kind: "timelimit" }, { record: { timeLimit: true } }),
+    /already has a time limit/
+  );
+  assert.deepEqual(complicationArgs({ kind: "common", count: "5" }), { kind: "common", count: 5 });
   assert.deepEqual(complicationArgs({ kind: "other", name: "Rain", xp: "15" }), {
     kind: "other",
     name: "Rain",
@@ -561,4 +567,87 @@ test("an Edit dialog sends only what the GC changed, a field drawn from a missin
   });
   assert.deepEqual(changedFields(drawn, { ...drawn }), {});
   assert.deepEqual(changedFields(drawn, { ...drawn, full: true, xp: 40 }), { full: true, xp: 40 });
+});
+
+test("timeLimit and bundleCommonItems render with signed XP and support Add, Remove, and Undo", () => {
+  // Add timeLimit, refuse duplicate, remove, refuse when ignored, restore, refuse restore when present.
+  let record = after("addComplication", { kind: "timelimit", key: "tl1" });
+  assert.equal(record.timeLimit, true);
+  assert.throws(() => apply("addComplication", { kind: "timelimit", key: "tl2" }, record), /already has a time limit/);
+
+  const shown = prepSections({ record, missionId: "pm", lookup: missionCatalog }).complications.rows;
+  assert.ok(
+    shown.some(
+      row => row.list === "timeLimit" && row.key === "timeLimit" && row.name === "Time limit" && row.detail === "+50 XP"
+    )
+  );
+
+  const ignored = { ...record, timeLimit: { ignored: true } };
+  const ignoredRows = prepSections({ record: ignored, missionId: "pm", lookup: missionCatalog }).complications.rows;
+  assert.ok(ignoredRows.some(row => row.list === "timeLimit" && row.detail === "+25 XP"));
+  assert.throws(
+    () => apply("removeRow", { list: "timeLimit", key: "timeLimit" }, ignored),
+    /already has a result in play/
+  );
+
+  const removedTl = apply("removeRow", { list: "timeLimit", key: "timeLimit" }, record);
+  assert.deepEqual(removedTl.record, { timeLimit: false });
+  assert.deepEqual(removedTl.result, {
+    list: "timeLimit",
+    key: "timeLimit",
+    row: { value: true },
+    at: null,
+    listings: {},
+    listingAt: {}
+  });
+  const withoutTl = { ...record, ...removedTl.record };
+  assert.throws(
+    () => apply("removeRow", { list: "timeLimit", key: "timeLimit" }, withoutTl),
+    /no longer in the mission/
+  );
+  const restoredTl = after("restoreRow", removedTl.result, withoutTl);
+  assert.equal(restoredTl.timeLimit, true);
+  assert.throws(() => apply("restoreRow", removedTl.result, restoredTl), /already back/);
+
+  // Add bundleCommonItems, accumulate up to 1000, render singular/plural, remove, restore.
+  record = after("addComplication", { kind: "common", key: "cm1", count: 1 }, paperMoon());
+  assert.equal(record.bundleCommonItems, 1);
+  let commonRows = prepSections({ record, missionId: "pm", lookup: missionCatalog }).complications.rows;
+  assert.ok(
+    commonRows.some(
+      row =>
+        row.list === "bundleCommonItems" &&
+        row.key === "bundleCommonItems" &&
+        row.name === "1 Common Item" &&
+        row.detail === "−1 XP" &&
+        row.kind === "mission bundle"
+    )
+  );
+  record = after("addComplication", { kind: "common", key: "cm2", count: 4 }, record);
+  assert.equal(record.bundleCommonItems, 5);
+  commonRows = prepSections({ record, missionId: "pm", lookup: missionCatalog }).complications.rows;
+  assert.ok(
+    commonRows.some(row => row.list === "bundleCommonItems" && row.name === "5 Common Items" && row.detail === "−5 XP")
+  );
+  assert.equal(after("addComplication", { kind: "common", key: "cm3", count: 999 }, record).bundleCommonItems, 1000);
+
+  const removedCommon = apply("removeRow", { list: "bundleCommonItems", key: "bundleCommonItems" }, record);
+  assert.deepEqual(removedCommon.record, { bundleCommonItems: 0 });
+  assert.deepEqual(removedCommon.result, {
+    list: "bundleCommonItems",
+    key: "bundleCommonItems",
+    row: { count: 5 },
+    at: null,
+    listings: {},
+    listingAt: {}
+  });
+  const withoutCommon = { ...record, ...removedCommon.record };
+  assert.throws(
+    () => apply("removeRow", { list: "bundleCommonItems", key: "bundleCommonItems" }, withoutCommon),
+    /no longer in the mission/
+  );
+  const restoredCommon = after("restoreRow", removedCommon.result, withoutCommon);
+  assert.equal(restoredCommon.bundleCommonItems, 5);
+  assert.throws(() => apply("restoreRow", removedCommon.result, restoredCommon), /already back/);
+  valid(restoredCommon);
 });

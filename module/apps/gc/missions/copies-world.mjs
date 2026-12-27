@@ -14,6 +14,7 @@ import { loc } from "../../../i18n.mjs";
 import { missionState } from "./record.mjs";
 import { missionOp, registerMissionEffect, registerMissionOp } from "./ops.mjs";
 import { ensureOptions } from "./ownership.mjs";
+import { getSeasons, newMissionSeasonId } from "./seasons.mjs";
 import {
   COPY_JOURNAL_EFFECT,
   DUPLICATE_OPTIONS,
@@ -85,8 +86,21 @@ function told(done) {
 }
 
 function onPreCreateJournalEntry(doc, _data, options) {
+  let defaultSeasonId;
+  try {
+    defaultSeasonId = newMissionSeasonId({
+      seasons: getSeasons(),
+      campaign: game.settings.get("spycraft2", "campaign") ?? {}
+    });
+  } catch {
+    defaultSeasonId = null;
+  }
   const entry = doc.toObject(),
-    incoming = incomingMission({ ...entry, pack: doc.pack }, options, { missions: worldMissions(), newId });
+    incoming = incomingMission({ ...entry, pack: doc.pack }, options, {
+      missions: worldMissions(),
+      newId,
+      defaultSeasonId
+    });
   if (incoming.kind !== "returned" && incoming.kind !== "copy") return;
   reserved.push({ record: incoming.record, at: Date.now() });
   // Pages keep their ids (core's default, said outright): the record's page ids and links depend on it.
