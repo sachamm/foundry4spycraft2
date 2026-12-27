@@ -76,12 +76,37 @@ test("a tag that is already published stops the run before anything is uploaded"
   assert.ok(attach.indexOf("published)") < attach.indexOf("gh release upload"));
 });
 
-test("the test build never creates its rolling release, and checks it can still be changed before building", () => {
-  assert.doesNotMatch(testBuild, /gh release create/, "a release created now is locked as soon as it is published");
-  const check = testBuild.indexOf('releases/tags/${TEST_TAG}" --jq .immutable');
-  assert.ok(check >= 0, "expected a lookup of the rolling release");
-  assert.ok(check < testBuild.indexOf("actions/checkout"), "the lookup runs before the build");
-  const guard = testBuild.slice(check, testBuild.indexOf("actions/checkout"));
-  assert.equal(guard.match(/\n\s+exit 1\n/g)?.length, 2, "a failed lookup and an immutable release both stop the run");
-  assert.match(guard, /\[ "\$IMMUTABLE" != "false" \]/);
+// The order that keeps test installs on a build that works, whatever step a run stops at.
+test("a test build is attached to a draft, published, downloaded, and only then named by the manifest", () => {
+  const order = [
+    /publish-test-manifest\.mjs check /,
+    /node tools\/package\.mjs /,
+    /gh release create [^\n]*--draft --prerelease --verify-tag\b/,
+    /gh release upload [^\n]*\$ARCHIVE[^\n]*system\.json/,
+    /gh release edit [^\n]*--draft=false --prerelease --latest=false/,
+    /curl --fail [^]*?"\$DOWNLOAD_URL"/,
+    /publish-test-manifest\.mjs publish /
+  ].map(pattern => testBuild.search(pattern));
+  assert.ok(!order.includes(-1), `a step is missing: ${order}`);
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b)
+  );
+  assert.equal(testBuild.match(/gh release (create|upload|edit|delete)/g).length, 3, "one of each, and no delete");
+  assert.doesNotMatch(testBuild, /git push [^\n]*(--force|-f\b|\+)/);
+});
+
+test("a test tag starts no release, and an already published one stops the run before any upload", () => {
+  assert.match(testBuild, /TAG="test-\$\{VERSION\}"/);
+  const guard = testBuild.slice(testBuild.indexOf('case "$FOUND"'), testBuild.indexOf("gh release upload"));
+  assert.match(guard, /\n\s+\*\)\n\s+echo "::error::[^\n]*\n\s+exit 1\n/);
+});
+
+test("the documented test Manifest URL is the one the workflow stamps", () => {
+  const url = "https://raw.githubusercontent.com/sachamm/foundry4spycraft2/refs/heads/test-manifest/system.json";
+  const docs = readFileSync(new URL("../docs/test-install.md", import.meta.url), "utf8");
+  assert.ok(
+    testBuild.includes(`MANIFEST_URL: ${url.replace("sachamm/foundry4spycraft2", "${{ github.repository }}")}\n`)
+  );
+  assert.ok(docs.includes(`\n${url}`));
 });
