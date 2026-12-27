@@ -111,26 +111,29 @@ export async function reportIncomingDefense(
   }
   // The card's line beside the button says what came of the request.
   try {
-    const journal = getOperationJournal();
-    const baseOpId = `${message.uuid || message.id}:defense:${target.uuid}`;
-    const evtId = `${baseOpId}:seq${submissionSeq}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
-    const exec = await journal.execute({
-      operationId: evtId,
-      eventId: evtId,
-      parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
-      kind: "defense",
-      rollEvidence: evidence,
-      // Non-GM players relay the authoritative card update through askGC("markCard", ...), so only enforce
-      // local lead-GC authority when the caller itself is a GM.
-      requireLeadGC: globalThis.game?.user?.isGM === true,
-      work: async ({ recordReceipt }) => {
-        await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
-        await recordReceipt({ stepId: "send-defense", summary: loc`Defense ${plan.total} sent` });
-        return true;
+    if (globalThis.game?.user?.isGM) {
+      const journal = getOperationJournal();
+      const baseOpId = `${message.uuid || message.id}:defense:${target.uuid}`;
+      const evtId = `${baseOpId}:seq${submissionSeq}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
+      const exec = await journal.execute({
+        operationId: evtId,
+        eventId: evtId,
+        parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
+        kind: "defense",
+        rollEvidence: evidence,
+        requireLeadGC: true,
+        work: async ({ recordReceipt }) => {
+          await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+          await recordReceipt({ stepId: "send-defense", summary: loc`Defense ${plan.total} sent` });
+          return true;
+        }
+      });
+      if (exec.status !== "complete" && exec.status !== "deduplicated") {
+        throw exec.error ?? new Refusal(exec.reason || loc`Could not send Defense to this card.`);
       }
-    });
-    if (exec.status !== "complete" && exec.status !== "deduplicated") {
-      throw exec.error ?? new Refusal(exec.reason || loc`Could not send Defense to this card.`);
+    } else {
+      // Non-GM players relay the authoritative card update directly to the GC via askGC("markCard", ...).
+      await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
     }
     plan.cardStatus = loc`Defense ${plan.total} sent to this card${plan.verdict ?? ""}.`;
     // There is no result window: a notice says it too, for a player whose chat is out of sight.
@@ -335,7 +338,7 @@ export function targetResponseControls({ message, check, user }) {
         sceneryCover = regionCover >= 4 ? 4 : null;
         coverStatus = regionCover >= 4 ? "known" : "unknown";
       }
-      if (check.attackContext?.geometry?.cover?.status === "unknown") {
+      if (check.attackContext?.geometry?.cover?.status === "unknown" && regionCover < 4) {
         sceneryCover = null;
         coverStatus = "unknown";
       }

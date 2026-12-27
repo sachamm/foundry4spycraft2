@@ -84,6 +84,7 @@ import { targetResponseControls, closedDamageTarget } from "./target-response.mj
 import { damageHitCount } from "../documents/actor/damage-hits.mjs";
 import { damageBoostEligibility } from "../rules/damage-types.mjs";
 import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
+import { registerCardStepHooks } from "./keybindings.mjs";
 
 /** The viewer rolled this check (or is the GC) and it carries a result. */
 const ownsResult = ({ message, check, user }) => Number.isFinite(check.rawTotal) && (message.isAuthor || user.isGM);
@@ -773,12 +774,23 @@ function button(control, { message = null, expectedRevision = undefined } = {}) 
   element.addEventListener("click", event =>
     runChatAction(element, () => {
       if (message && Number.isSafeInteger(expectedRevision)) {
-        const liveRev = cardRevisionOf(message.flags?.spycraft2);
+        const liveCheck = message.flags?.spycraft2;
+        const liveRev = cardRevisionOf(liveCheck);
         if (liveRev !== expectedRevision) {
           return refuse(
             loc`This card changed before your step ran (expected revision ${expectedRevision}, found ${liveRev}).`
           );
         }
+        if (control.fromStage && control.toStage && !isLegalCardTransition(control.fromStage, control.toStage)) {
+          return refuse(loc`This step is no longer legal for the card’s current stage.`);
+        }
+      }
+      if (control.id === "boostDefense") {
+        const timing = validateBoostDefenseTiming({
+          combat: globalThis.game?.combat,
+          phase: control.boostDefensePhase ?? "round-start"
+        });
+        if (!timing.allowed) return refuse(timing.reason);
       }
       return control.run(event);
     })
@@ -1024,10 +1036,16 @@ function classifyControlStage(control, check = {}) {
 }
 
 function cardRevisionOf(check = {}) {
-  if (Number.isSafeInteger(check?.operationRevision) && check.operationRevision >= 1) return check.operationRevision;
-  if (Number.isSafeInteger(check?.attackContext?.revision) && check.attackContext.revision >= 1)
-    return check.attackContext.revision;
-  return 1;
+  const base =
+    Number.isSafeInteger(check?.operationRevision) && check.operationRevision >= 1
+      ? check.operationRevision
+      : Number.isSafeInteger(check?.attackContext?.revision) && check.attackContext.revision >= 1
+        ? check.attackContext.revision
+        : 1;
+  const defenseSeq = Number.isSafeInteger(check?.incomingDefense?.submissionSeq)
+    ? check.incomingDefense.submissionSeq
+    : 0;
+  return base + defenseSeq;
 }
 
 function targetTokenUuidOf(check = {}) {
@@ -1190,6 +1208,8 @@ export function resolveNextCardStep(
   }
   return null;
 }
+
+registerCardStepHooks({ nextCardStep, validateTurnTransition });
 
 function row(controls, context = {}) {
   const element = document.createElement("div");

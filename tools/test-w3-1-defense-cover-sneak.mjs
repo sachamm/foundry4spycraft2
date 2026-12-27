@@ -9,7 +9,8 @@ import {
   validateTurnTransition
 } from "../module/apps/chat-controls.mjs";
 import { quickDefensePlan, openDefenseInputPrompt } from "../module/apps/incoming-defense.mjs";
-import { targetResponseControls } from "../module/apps/target-response.mjs";
+import { reportIncomingDefense, targetResponseControls } from "../module/apps/target-response.mjs";
+import { registerRelay } from "../module/apps/gc-relay.mjs";
 import {
   evaluateQuickSneakAttack,
   pickCombinedCoverStruck,
@@ -689,4 +690,93 @@ test("reconcileResolveDefense applies Sharpshooter Size reduction when quick Sen
   });
   assert.equal(fromFull.sharpshooterDelta, 0);
   assert.equal(fromFull.defense, 15);
+});
+
+test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corrections and advances card revision", async () => {
+  const prevGame = globalThis.game;
+  const prevUi = globalThis.ui;
+  const marks = [];
+  const message = {
+    id: "msg-seq",
+    uuid: "ChatMessage.msg-seq",
+    flags: { spycraft2: { checkKind: "attack", actorUuid: "Actor.att", attackContext: { revision: 1 } } },
+    async update(patch) {
+      if (patch["flags.spycraft2.incomingDefense"]) {
+        marks.push(patch["flags.spycraft2.incomingDefense"]);
+        message.flags.spycraft2.incomingDefense = patch["flags.spycraft2.incomingDefense"];
+      }
+    }
+  };
+  const gmUser = { id: "gm-1", isGM: true, active: true };
+  registerRelay("markCard", {
+    describe: () => "markCard",
+    run: async ({ value }) => {
+      marks.push(value);
+      message.flags.spycraft2.incomingDefense = value;
+      return true;
+    }
+  });
+  globalThis.game = {
+    user: gmUser,
+    users: Object.assign([gmUser], { activeGM: gmUser }),
+    messages: new Map([[message.id, message]])
+  };
+  globalThis.ui = { notifications: { info() {}, warn() {} } };
+  try {
+    const target = makeAgent({ uuid: "Actor.def-seq" });
+    await reportIncomingDefense(message, target, { total: 15, cover: { grade: 0, defenseBonus: 0 } }, "e1");
+    await reportIncomingDefense(message, target, { total: 17, cover: { grade: 0, defenseBonus: 0 } }, "e2");
+    await reportIncomingDefense(message, target, { total: 15, cover: { grade: 0, defenseBonus: 0 } }, "e3");
+    assert.deepEqual(
+      marks.map(m => [m.submissionSeq, m.total]),
+      [
+        [1, 15],
+        [2, 17],
+        [3, 15]
+      ]
+    );
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.ui = prevUi;
+  }
+});
+
+test("nextCardStep refuses stale revision after operationRevision or submissionSeq advances", () => {
+  const prevGame = globalThis.game;
+  const prevFromUuid = globalThis.fromUuidSync;
+  const target = makeAgent({ uuid: "Actor.stale-t", isOwner: true });
+  const attacker = makeNpc({ uuid: "Actor.stale-a", isOwner: false });
+  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : uuid === attacker.uuid ? attacker : null);
+  globalThis.game = {
+    user: { id: "p-1", isGM: false, active: true },
+    users: [{ id: "p-1", isGM: false, active: true }]
+  };
+  try {
+    const message = {
+      id: "msg-stale",
+      uuid: "ChatMessage.msg-stale",
+      speaker: { alias: "Guard" },
+      flags: {
+        spycraft2: {
+          checkKind: "attack",
+          actorUuid: attacker.uuid,
+          rawTotal: 15,
+          effectiveTotal: 15,
+          attackContext: { targetActorUuid: target.uuid, revision: 1 }
+        }
+      }
+    };
+    const initial = nextCardStep(message, { user: globalThis.game.user });
+    assert.equal(initial.permission, "allowed");
+    assert.equal(initial.expectedRevision, 1);
+
+    // Simulate incomingDefense arriving -> bumps revision via submissionSeq.
+    message.flags.spycraft2.incomingDefense = { targetUuid: target.uuid, total: 16, submissionSeq: 1 };
+    const stale = nextCardStep(message, { user: globalThis.game.user, expectedRevision: 1 });
+    assert.equal(stale.permission, "blocked");
+    assert.match(stale.reason, /changed/i);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.fromUuidSync = prevFromUuid;
+  }
 });

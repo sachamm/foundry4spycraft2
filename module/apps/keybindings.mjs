@@ -7,6 +7,13 @@ import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
+
+let cardStepHooks = { nextCardStep: null, validateTurnTransition: null };
+
+/** Register shared card-step and turn-transition validators from `chat-controls.mjs` without creating an import cycle. */
+export function registerCardStepHooks(hooks = {}) {
+  cardStepHooks = { ...cardStepHooks, ...hooks };
+}
 import { combatantName, shownCombatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -337,6 +344,37 @@ export function pressNewestCard(
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
   }
   showPressed(button);
+  return invokeGuardedCardButton(button, event);
+}
+
+/** Invoke the guarded `nextCardStep().run` when a matching structured step exists, else fall back to DOM click. */
+function invokeGuardedCardButton(button, event) {
+  const card = button?.closest?.("[data-message-id]");
+  const message = card ? cardMessage(card) : null;
+  if (message && typeof cardStepHooks.nextCardStep === "function") {
+    const expectedRevision = button.dataset?.expectedRevision ? Number(button.dataset.expectedRevision) : undefined;
+    const step = cardStepHooks.nextCardStep(message, {
+      user: globalThis.game?.user,
+      expectedRevision: Number.isSafeInteger(expectedRevision) ? expectedRevision : undefined
+    });
+    if (step?.permission === "waiting-on-owner") {
+      ui.notifications.info(step.reason);
+      return true;
+    }
+    if (step?.permission === "blocked" && Number.isSafeInteger(expectedRevision)) {
+      ui.notifications.warn(step.reason);
+      return true;
+    }
+    const controlId = button.dataset?.rollKey || button.dataset?.rollControl || "";
+    if (
+      step?.permission === "allowed" &&
+      typeof step.run === "function" &&
+      (!controlId || step.controlId === controlId)
+    ) {
+      Promise.resolve(step.run(event)).catch(() => {});
+      return true;
+    }
+  }
   clickShortcut(button, event);
   return true;
 }
@@ -701,8 +739,7 @@ export function pressNextStep(selector, { event } = {}) {
     const { label, who } = describePress(damage);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(damage);
-    clickShortcut(damage, event);
-    return true;
+    return invokeGuardedCardButton(damage, event);
   }
   if (pressAnnounced()) return true;
   if (ownTurn && pressActorCard(acting, selector, { quiet: true, event })) return true;
@@ -1050,8 +1087,7 @@ export function pressActorCard(
       const { label } = describePress(button);
       ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
       showPressed(button);
-      clickShortcut(button, event);
-      return true;
+      return invokeGuardedCardButton(button, event);
     }
   }
   if (quiet) return false;
@@ -1290,10 +1326,25 @@ function endMyTurn() {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     const acting = fight.combatant?.id,
       round = fight.round;
+    const combatStamp = { id: fight.id, round: fight.round, turn: fight.turn };
     oneTurnChange(() =>
       import("./gc/console-turn.mjs").then(async module => {
+        const turnCheck =
+          typeof cardStepHooks.validateTurnTransition === "function"
+            ? cardStepHooks.validateTurnTransition(fight, {
+                action: "endTurn",
+                user: game.user,
+                combatStamp,
+                surrenderConfirmed: true,
+                unableToAct: actorUnableToAct(fight.combatant?.actor)
+              })
+            : { allowed: true };
         // The turn this press was for: a turn that has already moved on is not ended a second time.
-        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true }))
+        if (
+          !turnCheck.allowed ||
+          fight.combatant?.id !== acting ||
+          !module.nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true })
+        )
           return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
         // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.

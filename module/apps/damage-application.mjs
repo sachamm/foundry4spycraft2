@@ -1318,52 +1318,63 @@ export async function settleAttackResolution(
             !!(target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted"))
           )
         : null;
-    const commit = await journal.execute({
-      operationId: evtId,
-      eventId: evtId,
-      parentId: check.attackContext?.operationId || null,
-      kind: "resolve",
-      rollEvidence: resolution.total,
-      requireLeadGC: globalThis.game?.user?.isGM === true,
-      captureBefore: () => ({ attackResolution: before }),
-      captureAfter: () => ({ attackResolution: resolution }),
-      work: async ({ recordReceipt }) => {
-        await message.update({
-          "flags.spycraft2.attackResolution": resolution,
-          ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
-          ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
-        });
-        await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
-        try {
-          if (!completingCover) {
-            await attacker.confirmCheckOutcome(message, {
-              succeeded: outcome.hit,
-              difficultyClass: defense,
-              ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
-            });
-          }
-        } catch (error) {
-          await message.update({
-            ...(before
-              ? { "flags.spycraft2.attackResolution": before }
-              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
-            ...(npcDefenseReviewId
-              ? beforeBoost
-                ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
-                : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
-              : {}),
-            ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
-          });
-          throw new Refusal(error.message);
-        }
+    const nextOperationRevision = (Number(check?.operationRevision) || Number(check?.attackContext?.revision) || 1) + 1;
+    const applyResolutionWrite = async recordReceipt => {
+      await message.update({
+        "flags.spycraft2.attackResolution": resolution,
+        "flags.spycraft2.operationRevision": nextOperationRevision,
+        ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
+        ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
+      });
+      if (recordReceipt) await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
+      try {
         if (!completingCover) {
-          await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
+          await attacker.confirmCheckOutcome(message, {
+            succeeded: outcome.hit,
+            difficultyClass: defense,
+            ...(npcDefenseReviewId ? { npcDefenseReviewId } : {})
+          });
         }
-        return true;
+      } catch (error) {
+        await message.update({
+          ...(before
+            ? { "flags.spycraft2.attackResolution": before }
+            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
+          ...(npcDefenseReviewId
+            ? beforeBoost
+              ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
+              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
+            : {}),
+          ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
+        });
+        throw new Refusal(error.message);
       }
-    });
-    if (commit.status !== "complete" && commit.status !== "deduplicated") {
-      return refuse(commit.reason || loc`This attack could not be settled right now. Review the card and try again.`);
+      if (!completingCover && recordReceipt) {
+        await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
+      }
+      return true;
+    };
+    if (globalThis.game?.user?.isGM) {
+      const commit = await journal.execute({
+        operationId: evtId,
+        eventId: evtId,
+        parentId: check.attackContext?.operationId || null,
+        kind: "resolve",
+        rollEvidence: resolution.total,
+        requireLeadGC: true,
+        captureBefore: () => ({ attackResolution: before }),
+        captureAfter: () => ({ attackResolution: resolution }),
+        work: ({ recordReceipt }) => applyResolutionWrite(recordReceipt)
+      });
+      if (commit.status !== "complete" && commit.status !== "deduplicated") {
+        return refuse(commit.reason || loc`This attack could not be settled right now. Review the card and try again.`);
+      }
+    } else {
+      try {
+        await applyResolutionWrite(null);
+      } catch (error) {
+        return refuseOrThrow(error);
+      }
     }
     if (!completingCover && npcDefenseReviewId && message.flags.spycraft2.successConfirmed !== outcome.hit) return null;
   }
