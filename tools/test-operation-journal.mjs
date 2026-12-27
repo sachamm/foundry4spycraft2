@@ -1256,3 +1256,76 @@ test("cascade undo pre-validates all members upfront and restores nothing if any
   assert.deepEqual(restored, [], "no descendant may be restored when a cascade member is INTERRUPTED");
   assert.equal((await journal.get("u-leaf")).state, OPERATION_STATES.COMPLETE);
 });
+
+test("replay protection is preserved even when 300 unfinished entries are in the journal", async () => {
+  const entries = {};
+  const eventIndex = {};
+  for (let i = 0; i < 300; i++) {
+    const id = `unfin-${i}`;
+    entries[id] = {
+      operationId: id,
+      revision: 1,
+      eventId: `evt-${id}`,
+      parentId: null,
+      dependencies: [],
+      state: OPERATION_STATES.INTERRUPTED,
+      journalOrder: i + 1,
+      updatedAt: 100 + i
+    };
+    eventIndex[`evt-${id}`] = id;
+  }
+  const store = createMemoryJournalStore({ version: 1, seq: 300, touchSeq: 300, entries, eventIndex });
+  const journal = new OperationJournal({ store });
+
+  let runs = 0;
+  const first = await journal.execute({
+    operationId: "op-after-300-unfin",
+    eventId: "evt-after-300-unfin",
+    work: async () => {
+      runs += 1;
+      return { ok: true };
+    }
+  });
+  assert.equal(first.status, OPERATION_STATES.COMPLETE);
+
+  const second = await journal.execute({
+    operationId: "op-after-300-unfin",
+    eventId: "evt-after-300-unfin",
+    work: async () => {
+      runs += 1;
+      return { ok: true };
+    }
+  });
+  assert.equal(second.status, "deduplicated");
+  assert.equal(runs, 1, "completed operation must retain replay protection past 300 unfinished entries");
+});
+
+test("nested execute() reuses its parent's actor lock instead of deadlocking", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const sharedActor = { id: "actor-shared", name: "Agent" };
+
+  let childRan = false;
+  const parentRes = await journal.execute({
+    operationId: "nest-parent",
+    eventId: "evt-nest-parent",
+    actors: [sharedActor],
+    work: async () => {
+      const childRes = await journal.execute({
+        operationId: "nest-child",
+        eventId: "evt-nest-child",
+        parentId: "nest-parent",
+        actors: [sharedActor],
+        work: async () => {
+          childRan = true;
+          return { nested: true };
+        }
+      });
+      assert.equal(childRes.status, OPERATION_STATES.COMPLETE);
+      return { ok: true };
+    }
+  });
+
+  assert.equal(parentRes.status, OPERATION_STATES.COMPLETE);
+  assert.equal(childRan, true);
+});

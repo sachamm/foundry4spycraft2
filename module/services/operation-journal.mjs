@@ -164,7 +164,13 @@ function coordinatorFor(store) {
   const key = store?.coordinatorKey ?? store;
   let coord = storeCoordinators.get(key);
   if (!coord) {
-    coord = { tail: Promise.resolve(), inFlightOps: new Set(), undoingOps: new Set() };
+    coord = {
+      tail: Promise.resolve(),
+      inFlightOps: new Set(),
+      undoingOps: new Set(),
+      heldActors: new Map(),
+      heldMessages: new Map()
+    };
     storeCoordinators.set(key, coord);
   }
   return coord;
@@ -384,7 +390,10 @@ function trimJournalData(data) {
   }
 
   // 2. Keep newest terminal groups by journal-monotonic order (immune to client clock skew),
-  // retaining or evicting each connected dependency group atomically up to MAX_JOURNAL_ENTRIES.
+  // reserving a full MAX_JOURNAL_ENTRIES terminal budget even when unfinished entries are numerous
+  // so completed operations never lose replay protection immediately upon commit.
+  const unfinishedCount = kept.size;
+  const terminalCap = unfinishedCount + MAX_JOURNAL_ENTRIES;
   const newestTerminal = keys
     .filter(id => !kept.has(id))
     .sort(
@@ -395,9 +404,9 @@ function trimJournalData(data) {
     );
   for (const id of newestTerminal) {
     if (kept.has(id)) continue;
-    if (kept.size >= MAX_JOURNAL_ENTRIES) break;
+    if (kept.size >= terminalCap) break;
     const comp = componentOf(id).filter(cid => !kept.has(cid));
-    if (kept.size > 0 && kept.size + comp.length > MAX_JOURNAL_ENTRIES) continue;
+    if (kept.size > unfinishedCount && kept.size + comp.length > terminalCap) continue;
     for (const cid of comp) kept.add(cid);
   }
 
@@ -758,8 +767,20 @@ export class OperationJournal {
           entry: verified ?? claimed
         };
       }
+      const ancestorIds = new Set();
+      const ancestorQueue = [...declaredDeps];
+      while (ancestorQueue.length) {
+        const aid = ancestorQueue.shift();
+        if (!aid || ancestorIds.has(aid)) continue;
+        ancestorIds.add(aid);
+        const aEntry = data.entries[aid];
+        if (!aEntry) continue;
+        for (const nextDep of [aEntry.parentId, ...(aEntry.dependencies ?? [])]) {
+          if (nextDep && !ancestorIds.has(nextDep)) ancestorQueue.push(String(nextDep));
+        }
+      }
       this._coord.inFlightOps.add(opId);
-      return { status: "claimed", entry: claimed, claimToken };
+      return { status: "claimed", entry: claimed, claimToken, ancestorIds };
     });
 
     if (claim.status !== "claimed") return claim;
@@ -851,10 +872,28 @@ export class OperationJournal {
     };
 
     try {
-      if (Array.isArray(actors) && actors.length > 0) {
-        return await queueResources(actors, runBody, { messages, throwBusy: true });
+      const inheritedActors = new Set();
+      const inheritedMessages = new Set();
+      for (const aid of claim.ancestorIds ?? []) {
+        for (const a of this._coord.heldActors.get(aid) ?? []) inheritedActors.add(a);
+        for (const m of this._coord.heldMessages.get(aid) ?? []) inheritedMessages.add(m);
       }
-      return await runBody();
+      const actorsToLock = (Array.isArray(actors) ? actors : []).filter(a => a && !inheritedActors.has(a));
+      const messagesToLock = (Array.isArray(messages) ? messages : []).filter(m => m && !inheritedMessages.has(m));
+      const runWithTracking = async () => {
+        if (actorsToLock.length) this._coord.heldActors.set(opId, new Set(actorsToLock));
+        if (messagesToLock.length) this._coord.heldMessages.set(opId, new Set(messagesToLock));
+        try {
+          return await runBody();
+        } finally {
+          this._coord.heldActors.delete(opId);
+          this._coord.heldMessages.delete(opId);
+        }
+      };
+      if (actorsToLock.length > 0 || messagesToLock.length > 0) {
+        return await queueResources(actorsToLock, runWithTracking, { messages: messagesToLock, throwBusy: true });
+      }
+      return await runWithTracking();
     } catch (error) {
       // Release the persisted CLAIMED entry if queueResources or captureBefore threw before entering APPLYING.
       if (!enteredApplying) {
