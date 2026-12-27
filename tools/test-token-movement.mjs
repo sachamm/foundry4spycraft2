@@ -469,3 +469,135 @@ test("W1.7 pre-review fixes: repeated explicit Bonus Step is refused and multi-s
   assert.equal(withdraw5[1].sc2BonusStep, false);
   assert.match(ruler._getWaypointLabelContext(withdraw5[1], {}).sc2MovementLabel, /full action/);
 });
+
+test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, Withdraw stops at a second foe, bonus step preserves starting adjacency, active modes cannot switch to free walk, and ruler baseline matches prior feet", async t => {
+  const { token, own, actor } = setup(t, { gm: false });
+  actor.system.canRun = true;
+  token.document = { id: "t", x: 0, y: 0, width: 1, height: 1, elevation: 0, disposition: 1 };
+  const prevCanvas = globalThis.canvas;
+  const foeA = {
+    id: "foeA",
+    visible: true,
+    document: { id: "foeA", x: 100, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+    actor: { statuses: new Set() }
+  };
+  const foeB = {
+    id: "foeB",
+    visible: true,
+    document: { id: "foeB", x: 300, y: 100, width: 1, height: 1, elevation: 0, disposition: -1, hidden: false },
+    actor: { statuses: new Set() }
+  };
+  globalThis.canvas = {
+    ready: true,
+    grid: { size: 100, distance: 5 },
+    scene: { grid: { distance: 5 } },
+    tokens: { placeables: [token, foeA, foeB] }
+  };
+  try {
+    // 1. Two-waypoint straight drag from (0,0) -> (400,0) passes adjacent to foeA at (100,100) without explicit
+    // intermediate waypoints, and must trigger passesThreateningAdjacency.
+    const straightDrag = {
+      id: "straight",
+      method: "dragging",
+      origin: { x: 0, y: 0, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 0, y: 0, cost: 0 },
+          { x: 400, y: 0, cost: 20, distance: 20, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(inspectRouteAdjacency(token, straightDrag).passesThreateningAdjacency, true);
+    assert.equal(preTokenMovement(token, straightDrag), false);
+
+    // 2. Withdraw starting adjacent to foeA at (100,0), clearing foeA at (200,0) then passing foeB at (300,100) to (400,0)
+    // must still detect passesThreateningAdjacency for foeB.
+    token.document.x = 100;
+    const withdrawPastSecond = {
+      id: "w2",
+      method: "dragging",
+      origin: { x: 100, y: 0, elevation: 0 },
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: 100, y: 0, cost: 0 },
+          { x: 500, y: 0, cost: 20, distance: 20, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    const wAdj = inspectRouteAdjacency(token, withdrawPastSecond);
+    assert.equal(wAdj.adjacentThreateningOpponent, true);
+    assert.equal(wAdj.passesThreateningAdjacency, true);
+    assert.equal(preTokenMovement(token, withdrawPastSecond), false);
+
+    // 3. Starting adjacent to foeA, taking a free 5-ft. bonus step away to (100,-100), and then trying to convert
+    // into a paid Standard Move is refused because the combined route began adjacent to a threatening foe.
+    const stepAway = {
+      id: "bs-away",
+      method: "dragging",
+      origin: { x: 100, y: 0, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 0, cost: 0 },
+          { x: 100, y: -100, cost: 5, distance: 5, action: "walk" }
+        ]
+      }
+    };
+    assert.notEqual(preTokenMovement(token, stepAway), false);
+    await recordTokenMovement(token, stepAway);
+    assert.equal(tokenMovementState(token).bonusStepStartedAdjacent, true);
+    token.document.y = -100;
+    const tryConvert = {
+      id: "bs-convert",
+      method: "dragging",
+      origin: { x: 100, y: -100, elevation: 0 },
+      passed: {
+        cost: 10,
+        distance: 10,
+        waypoints: [
+          { x: 100, y: -100, cost: 0 },
+          { x: 100, y: -300, cost: 10, distance: 10, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, tryConvert), false);
+
+    // 4. Starting a 5-ft. Run and then dragging with walk continues under Run's modeFeet cap (not free Standard Move),
+    // and switching to explicit Withdraw mid-Run is refused.
+    own.flags.spycraft2 = {};
+    token.document.x = 0;
+    token.document.y = -500;
+    const runStart = move("r1", 5);
+    runStart.passed.waypoints[1].action = RUN_ACTION;
+    await recordTokenMovement(token, runStart);
+    assert.equal(tokenMovementState(token).mode, "run");
+    const walkAfterRun = move("r2", 25);
+    await recordTokenMovement(token, walkAfterRun);
+    assert.equal(tokenMovementState(token).modeFeet, 30);
+    // Exceeding Run's 120-ft. allowance via walk is refused.
+    assert.equal(preTokenMovement(token, move("r3", 100)), false);
+    // Switching directly to Withdraw mid-Run is refused.
+    const switchMode = move("r4", 10);
+    switchMode.passed.waypoints[1].action = WITHDRAW_ACTION;
+    assert.equal(preTokenMovement(token, switchMode), false);
+
+    // 5. Ruler physicalTotal starts from prior recorded movement so ordinary terrain never shows "(cost)" falsely.
+    own.flags.spycraft2 = {};
+    await recordTokenMovement(token, move("prior10", 10));
+    const ruler = new (movementRulerClass(BaseRuler))();
+    ruler.token = { document: token };
+    const next5 = pathFor(5);
+    next5[1].distance = 5;
+    ruler._preparePath(next5);
+    const label = ruler._getWaypointLabelContext(next5[1], {}).sc2MovementLabel;
+    assert.doesNotMatch(label, /cost/);
+    assert.match(label, /15 \/ 30 ft\./);
+  } finally {
+    globalThis.canvas = prevCanvas;
+  }
+});

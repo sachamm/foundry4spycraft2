@@ -138,13 +138,51 @@ export function inspectRouteAdjacency(
         y: moverDoc.y ?? 0,
         elevation: moverDoc.elevation ?? 0
       });
-  const routePoints = hasExplicitOrigin
+  const rawRoutePoints = hasExplicitOrigin
     ? waypoints.filter(
         (pt, idx) => !(idx === 0 && pt?.x === originPoint.x && pt?.y === originPoint.y && (pt?.cost ?? 0) === 0)
       )
     : waypoints.length > 1
       ? waypoints.slice(1)
       : [];
+  // Enumerate every traversed grid square along each waypoint segment so straight two-point drags cannot skip over
+  // intermediate occupied squares or threatening opponent adjacency (p.326).
+  const routePoints = [];
+  let segStart = originPoint;
+  for (const pt of rawRoutePoints) {
+    const startX = Number(segStart?.x ?? 0),
+      startY = Number(segStart?.y ?? 0),
+      startEl = Number(segStart?.elevation ?? 0);
+    const endX = Number(pt?.x ?? startX),
+      endY = Number(pt?.y ?? startY),
+      endEl = Number(pt?.elevation ?? startEl);
+    const dx = endX - startX,
+      dy = endY - startY;
+    const steps = Math.max(1, Math.round(Math.max(Math.abs(dx), Math.abs(dy)) / grid.size));
+    const segCost = Math.max(0, pt?.cost ?? pt?.distance ?? steps * grid.distance);
+    for (let step = 1; step <= steps; step++) {
+      const ratio = step / steps;
+      const sampleX = step === steps ? endX : Math.round((startX + dx * ratio) / grid.size) * grid.size;
+      const sampleY = step === steps ? endY : Math.round((startY + dy * ratio) / grid.size) * grid.size;
+      const sampleEl = startEl + (endEl - startEl) * ratio;
+      const prevSample = routePoints.at(-1);
+      if (
+        step < steps &&
+        prevSample &&
+        Math.abs(prevSample.x - sampleX) < EPSILON &&
+        Math.abs(prevSample.y - sampleY) < EPSILON
+      )
+        continue;
+      routePoints.push({
+        x: sampleX,
+        y: sampleY,
+        elevation: sampleEl,
+        cost: segCost / steps,
+        distance: (pt?.distance ?? segCost) / steps
+      });
+    }
+    segStart = pt;
+  }
   const originBox = waypointBox(token, originPoint, grid);
 
   const threateningAt = box =>
@@ -168,6 +206,7 @@ export function inspectRouteAdjacency(
     });
 
   const startingThreats = threateningAt(originBox);
+  const startingThreatIds = new Set(startingThreats.map(t => t.document?.id ?? t.id));
   const adjacentThreateningOpponent = startingThreats.length > 0;
   const withdrawBetweenOpponents = startingThreats.length >= 2;
   let withdrawClearsFirstSquare = true;
@@ -176,7 +215,7 @@ export function inspectRouteAdjacency(
     let covered = 0;
     let checkPoint = routePoints[0];
     for (const pt of routePoints) {
-      covered += Math.max(0, pt.cost ?? pt.distance ?? 5);
+      covered += Math.max(0, pt.cost ?? pt.distance ?? grid.distance);
       checkPoint = pt;
       if (covered >= clearFeet - EPSILON) break;
     }
@@ -184,6 +223,7 @@ export function inspectRouteAdjacency(
   }
 
   let passesThreateningAdjacency = false;
+  let clearedInitialThreats = !adjacentThreateningOpponent;
   let occupiedError = "";
   for (let i = 0; i < routePoints.length; i++) {
     const pt = routePoints[i];
@@ -212,14 +252,19 @@ export function inspectRouteAdjacency(
       }
     }
     if (occupiedError) break;
-    // First mandatory stop: if an intermediate square enters adjacency to a threatening opponent, continuing past it
-    // violates p.326 ("Stop upon entering adjacency with a threatening opponent").
-    if (!isLast && !adjacentThreateningOpponent) {
-      const midThreats = threateningAt(box);
-      if (midThreats.length > 0) {
+    // First mandatory stop (p.326): enforce stopping when entering adjacency to any new threatening opponent, or any
+    // threatening opponent after initial starting adjacency has been cleared (e.g. Withdraw past foe A into foe B).
+    const midThreats = threateningAt(box);
+    if (!clearedInitialThreats) {
+      const enteredNewThreat = midThreats.some(t => !startingThreatIds.has(t.document?.id ?? t.id));
+      if (!isLast && enteredNewThreat) {
         passesThreateningAdjacency = true;
         break;
       }
+      if (!midThreats.some(t => startingThreatIds.has(t.document?.id ?? t.id))) clearedInitialThreats = true;
+    } else if (!isLast && midThreats.length > 0) {
+      passesThreateningAdjacency = true;
+      break;
     }
   }
 
@@ -367,11 +412,33 @@ export function preTokenMovement(token, movement) {
     }
 
     const fullModes = ["run", "withdraw", "totalDefense"];
-    const planAction = fullModes.includes(routeAction) ? routeAction : "standardMove";
+    const points = movement?.passed?.waypoints ?? [];
+    const lastExplicitRaw = [...points]
+      .reverse()
+      .find(point => point?.action && point.action !== FREE_MOVEMENT)?.action;
+    const explicitStandardMove = lastExplicitRaw === STANDARD_MOVE_ACTION;
+    // Once a full-action movement mode (Run / Withdraw / Total Defense) is active this turn, plain drags continue
+    // within that mode's cap instead of sneaking free Standard Move distance; switching to a different mode is refused.
+    if (state.mode && fullModes.includes(state.mode)) {
+      if (explicitStandardMove || (fullModes.includes(routeAction) && routeAction !== state.mode)) {
+        throw new Refusal(loc`A full-action movement mode is already active this turn. Continue that mode or undo it.`);
+      }
+    }
+    const planAction =
+      state.mode && fullModes.includes(state.mode) && routeAction === "standardMove"
+        ? state.mode
+        : fullModes.includes(routeAction)
+          ? routeAction
+          : "standardMove";
     const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
 
-    // Converting an earlier free 5-ft. bonus step into a paid move requires no intervening non-movement action.
+    // Converting an earlier free 5-ft. bonus step into a paid move requires no intervening non-movement action AND
+    // must validate the combined route including whether the bonus step started adjacent to a threatening enemy.
     let priorPaidFeet = state.feet;
+    let combinedAdjacentThreat = mapCheck.adjacentThreateningOpponent;
+    let combinedPassesThreat = mapCheck.passesThreateningAdjacency;
+    let combinedWithdrawClears = mapCheck.withdrawClearsFirstSquare;
+    let combinedWithdrawBetween = mapCheck.withdrawBetweenOpponents;
     if (state.bonusStepUsed) {
       const intervening = actions.used > (state.bonusStepActionsSnapshot ?? 0);
       const neededAfterConvert = fullModes.includes(planAction) ? 2 : moves((state.feet + feet) / state.speed);
@@ -383,6 +450,29 @@ export function preTokenMovement(token, movement) {
         postureAllowsStandardMove: c.actor.system?.postureMovement?.standardMove !== false
       });
       if (!convert.allowed) throw new Refusal(convert.reason);
+      if (state.bonusStepStartedAdjacent) combinedAdjacentThreat = true;
+      if (state.bonusStepOrigin) {
+        const combinedMovement = {
+          ...movement,
+          origin: state.bonusStepOrigin,
+          passed: {
+            ...(movement.passed ?? {}),
+            waypoints: [
+              ...(state.bonusStepFirstPoint ? [state.bonusStepFirstPoint] : []),
+              ...(movement.passed?.waypoints ?? [])
+            ]
+          }
+        };
+        const combinedCheck = inspectRouteAdjacency(token, combinedMovement, {
+          bullRushTargetId: movement?.spycraftBullRushTargetId ?? null,
+          grappleTargetId: movement?.spycraftGrappleTargetId ?? null
+        });
+        if (combinedCheck.occupiedError) throw new Refusal(combinedCheck.occupiedError);
+        combinedAdjacentThreat = combinedAdjacentThreat || combinedCheck.adjacentThreateningOpponent;
+        combinedPassesThreat = combinedPassesThreat || combinedCheck.passesThreateningAdjacency;
+        combinedWithdrawClears = combinedCheck.withdrawClearsFirstSquare;
+        combinedWithdrawBetween = combinedCheck.withdrawBetweenOpponents;
+      }
       priorPaidFeet = 0;
     }
 
@@ -397,10 +487,10 @@ export function preTokenMovement(token, movement) {
       distanceFeet: planDistance,
       costFeet: feet,
       statuses: c.actor.statuses,
-      adjacentThreateningOpponent: mapCheck.adjacentThreateningOpponent,
-      passesThreateningAdjacency: mapCheck.passesThreateningAdjacency,
-      withdrawClearsFirstSquare: mapCheck.withdrawClearsFirstSquare,
-      withdrawBetweenOpponents: mapCheck.withdrawBetweenOpponents,
+      adjacentThreateningOpponent: combinedAdjacentThreat,
+      passesThreateningAdjacency: combinedPassesThreat,
+      withdrawClearsFirstSquare: combinedWithdrawClears,
+      withdrawBetweenOpponents: combinedWithdrawBetween,
       stanceDistanceFeet: movement.passed?.distance ?? feet,
       stanceCombat: stanceClock(c)
     });
@@ -471,10 +561,38 @@ export async function recordTokenMovement(token, movement) {
         ? routeAction === "proneCrawl" || c.actor.statuses?.has?.("prone")
           ? "proneCrawl"
           : "bonusStep"
-        : fullModes.includes(routeAction)
-          ? routeAction
-          : "standardMove";
+        : state.mode && fullModes.includes(state.mode) && routeAction === "standardMove"
+          ? state.mode
+          : fullModes.includes(routeAction)
+            ? routeAction
+            : "standardMove";
       const continuingFullMode = fullModes.includes(planAction) && state.mode === planAction;
+      const bonusStepCheck = useFreeStep ? inspectRouteAdjacency(token, movement) : null;
+      const bonusStepOrigin = useFreeStep
+        ? movement?.origin && Number.isFinite(movement.origin.x) && Number.isFinite(movement.origin.y)
+          ? {
+              x: movement.origin.x,
+              y: movement.origin.y,
+              elevation: movement.origin.elevation ?? 0
+            }
+          : movement?.passed?.waypoints?.[0]
+            ? {
+                x: movement.passed.waypoints[0].x ?? 0,
+                y: movement.passed.waypoints[0].y ?? 0,
+                elevation: movement.passed.waypoints[0].elevation ?? 0
+              }
+            : null
+        : null;
+      const bonusStepFirstPoint =
+        useFreeStep && movement?.passed?.waypoints?.at(-1)
+          ? {
+              x: movement.passed.waypoints.at(-1).x ?? 0,
+              y: movement.passed.waypoints.at(-1).y ?? 0,
+              elevation: movement.passed.waypoints.at(-1).elevation ?? 0,
+              cost: added,
+              distance: physicalFeet
+            }
+          : null;
       const priorPaidFeet = state.bonusStepUsed ? 0 : state.feet;
       const needed =
         ready || useFreeStep
@@ -520,6 +638,9 @@ export async function recordTokenMovement(token, movement) {
           receipts: { ...state.receipts, [movement.id]: feet },
           bonusStepUsed: useFreeStep,
           bonusStepActionsSnapshot: useFreeStep ? actions.used : 0,
+          bonusStepStartedAdjacent: useFreeStep ? bonusStepCheck?.adjacentThreateningOpponent === true : false,
+          bonusStepOrigin: useFreeStep ? bonusStepOrigin : null,
+          bonusStepFirstPoint: useFreeStep ? bonusStepFirstPoint : null,
           mode: nextMode,
           modeFeet: nextModeFeet,
           actionDiagonals: 0,
@@ -600,7 +721,11 @@ export function movementRulerClass(Base) {
       this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
       if (!positive(state.speed)) return;
-      const c = context(this.token.document);
+      const c = typeof context === "function" ? context(this.token.document) : null;
+      const actionMap =
+        typeof MOVEMENT_ACTION_MAP !== "undefined"
+          ? MOVEMENT_ACTION_MAP
+          : { walk: "standardMove", [FREE_MOVEMENT]: "free" };
       const represented = new Map();
       for (const point of path)
         if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null)
@@ -613,7 +738,7 @@ export function movementRulerClass(Base) {
         const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
         return sum + (counted ? Math.max(0, pt.cost ?? 0) : 0);
       }, 0);
-      let physicalTotal = 0;
+      let physicalTotal = total;
       for (let i = 0; i < path.length; i++) {
         const point = path[i],
           before = total;
@@ -627,7 +752,7 @@ export function movementRulerClass(Base) {
         point.sc2PhysicalFeet = physicalTotal;
         point.sc2Speed = state.speed;
         point.sc2Free = point.action === FREE_MOVEMENT;
-        const pointRouteAction = MOVEMENT_ACTION_MAP[point.action] ?? "standardMove";
+        const pointRouteAction = actionMap[point.action] ?? "standardMove";
         point.sc2RouteAction = pointRouteAction;
         point.sc2BonusStep =
           !point.sc2Free &&
