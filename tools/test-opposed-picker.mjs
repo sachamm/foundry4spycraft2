@@ -389,6 +389,18 @@ test("W2.3(a): measureInto requires intentional confirmation for soleOpponent, f
   assert.equal(guardOpt.defaultSelected, false, "clears defaultSelected before re-appending");
   assert.equal(select.value, "", "recovered option remains unselected until chosen");
 
+  // Ghost was unseen at dialog open; when Ghost enters sight, syncOptionVisibility adds it (unselected).
+  ghost.object.visible = true;
+  globalThis.Hooks.callAll("sightRefresh");
+  assert.equal(
+    select.options.some(o => o.value === "Actor.ghost"),
+    true,
+    "newly visible target absent at open is added on live refresh"
+  );
+  assert.equal(select.value, "", "newly added target stays unselected");
+  ghost.object.visible = false;
+  globalThis.Hooks.callAll("sightRefresh");
+
   // Revalidate immediately before submit blocks submission if a selected target just went unseen.
   select.value = "Actor.guard";
   guard.object.visible = false;
@@ -627,6 +639,17 @@ test("W2.3(b): Disarm enforces LoS, armed target, and Reach (melee/unarmed) vs C
     rangedChoices.allEligible.map(e => e.uuid),
     ["Actor.near", "Actor.mid"]
   );
+  // When collision backend is unavailable, los stays null (unknown) rather than auto-confirming sight.
+  const savedSight = globalThis.CONFIG.Canvas.polygonBackends.sight;
+  globalThis.CONFIG.Canvas.polygonBackends.sight = null;
+  const unknownLos = evaluateOpposedEligibility(hero.actor, armedNear.actor, "disarm", {
+    combat,
+    ranged: false,
+    reachFeet: 5
+  });
+  assert.equal(unknownLos.map.los, null, "unavailable collision backend keeps map.los null");
+  assert.equal(unknownLos.map.inRange, true);
+  globalThis.CONFIG.Canvas.polygonBackends.sight = savedSight;
   sightBlockedBetween = () => false;
 });
 
@@ -781,8 +804,11 @@ test("W2.3(b): wireOpposedPickers supports folded ally selection, live visibilit
   assert.equal(statusEl.textContent, staleTargetNoticeText());
   assert.equal(wrapper.querySelector(".sc2-opposed-allies"), null, "unseen allies are removed from folded disclosure");
 
-  // Re-selecting Guard and attempting submit is blocked by pre-submit revalidation.
+  // Re-selecting Guard while visible, then losing sight before submit is blocked by pre-submit revalidation.
+  foe.object.visible = true;
+  globalThis.Hooks.callAll("sightRefresh");
   select.value = "Actor.foe";
+  foe.object.visible = false;
   let prevented = false;
   form.dispatchEvent({
     type: "submit",
@@ -906,6 +932,17 @@ test("W2.3(b): map prefill populates editable size difference, distance, adjacen
   assert.equal(sizeInput.value, "0", "manual size edit of 0 is preserved on refresh");
   assert.equal(adjInput.checked, false, "manual unchecked adjacent box is preserved on refresh");
   assert.equal(distInput.value, "20", "untouched distance refreshes when the selected token moves");
+
+  // Switching to off-map ("") resets untouched map-derived fields (distance, name, etc.) to neutral defaults.
+  select.value = "";
+  applyOpposedOptionPrefill(wrapper, select, {
+    nameField: "tripAttackOpponentName",
+    sizeDiffField: "bullRushAttackSizeDifference",
+    adjacentField: "tripAttackAdjacent",
+    distanceField: "bullRushAttackDistanceFeet"
+  });
+  assert.equal(distInput.value, "", "untouched distance clears when switching to off-map");
+  assert.equal(nameInput.value, "", "prefilled name clears when switching to off-map");
 
   // Wire picker also handles suggestion confirmation button.
   const suggestBtn = doc.createElement("button");

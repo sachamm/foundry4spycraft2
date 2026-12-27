@@ -579,7 +579,7 @@ rollPipeline.register({
         const name = opposedPickerProvider?.lookupName?.(actor, input[uuidField]) ?? "";
         if (!name && opposedPickerProvider?.lookupName)
           throw new Refusal(loc`That opponent is no longer in view. Choose one of the listed opponents.`);
-        if (name && !String(input[nameField] ?? "").trim()) patch[nameField] = name;
+        if (name) patch[nameField] = name;
       }
     }
     return patch;

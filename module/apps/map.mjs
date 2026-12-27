@@ -1012,6 +1012,21 @@ export function measureInto(actor, reach = {}) {
           detachedOptions.delete(uuid);
         }
       }
+      // Also surface tokens that were unseen when the dialog opened and have now entered sight (unselected).
+      if (doc?.createElement) {
+        const existingUuids = new Set([...(select.options ?? [])].map(o => o.value).filter(Boolean));
+        for (const tok of globalThis.canvas?.tokens?.placeables ?? []) {
+          const uuid = tok?.actor?.uuid;
+          if (!uuid || uuid === actor?.uuid || existingUuids.has(uuid) || !tokenSeen(tok)) continue;
+          if (!["agent", "npc"].includes(tok.actor?.type)) continue;
+          const opt = doc.createElement("option");
+          opt.value = uuid;
+          opt.textContent = numberedName(tok.name ?? tok.actor.name, tok.document);
+          clearOptionSelected(opt);
+          select.append?.(opt);
+          existingUuids.add(uuid);
+        }
+      }
       for (const opt of [...(select.options ?? [])]) {
         if (!opt.value) continue;
         const tok = tokenForUuid(opt.value);

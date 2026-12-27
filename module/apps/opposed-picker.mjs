@@ -388,6 +388,7 @@ export function evaluateOpposedEligibility(actor, target, action, options = {}) 
     }
   }
 
+  const inApplicableRange = action === "disarm" ? (disarmRanged ? inCqb : inReach) : null;
   return {
     eligible: reasons.length === 0,
     reasons,
@@ -397,8 +398,9 @@ export function evaluateOpposedEligibility(actor, target, action, options = {}) 
       sizeDifference,
       withinReach: inReach,
       withinCqb: inCqb,
+      inRange: inApplicableRange,
       armed,
-      los: los ? los.clear : null
+      los: los ? (los.known ? los.clear : null) : null
     }
   };
 }
@@ -496,7 +498,8 @@ function buildPrefillMap(entries) {
         armed: e.map.armed,
         los: e.map.los,
         withinReach: e.map.withinReach,
-        withinCqb: e.map.withinCqb
+        withinCqb: e.map.withinCqb,
+        inRange: e.map.inRange
       }
     ])
   );
@@ -634,11 +637,24 @@ export function applyOpposedOptionPrefill(container, select, fieldMap = {}, { fo
       nameInput.value = "";
       nameInput.dataset.sc2Prefilled = "";
     }
+    if (sizeInput && sizeInput.dataset?.sc2Measured && sizeInput.dataset?.sc2UserEdited !== "true") {
+      if (sizeInput.value === sizeInput.dataset.sc2Measured) sizeInput.value = "0";
+      sizeInput.dataset.sc2Measured = "";
+    }
+    if (distInput && distInput.dataset?.sc2Measured && distInput.dataset?.sc2UserEdited !== "true") {
+      if (distInput.value === distInput.dataset.sc2Measured) distInput.value = "";
+      distInput.dataset.sc2Measured = "";
+    }
+    for (const box of [adjInput, armedInput, losInput, rangeInput]) {
+      if (!box || box.dataset?.sc2UserEdited === "true") continue;
+      if (box.dataset?.sc2Measured === "true") box.checked = false;
+      if (box.dataset) box.dataset.sc2Measured = "";
+    }
     return false;
   }
 
   if (nameInput && prefill.name && nameInput.dataset?.sc2UserEdited !== "true") {
-    if (!nameInput.value || nameInput.dataset?.sc2Prefilled === "true") {
+    if (targetChanged || !nameInput.value || nameInput.dataset?.sc2Prefilled === "true") {
       nameInput.value = prefill.name;
       if (nameInput.dataset) nameInput.dataset.sc2Prefilled = "true";
     }
@@ -673,11 +689,10 @@ export function applyOpposedOptionPrefill(container, select, fieldMap = {}, { fo
       if (losInput.dataset) losInput.dataset.sc2Measured = prefill.los ? "true" : "";
     }
   }
-  if (rangeInput && typeof prefill.withinReach === "boolean" && rangeInput.dataset?.sc2UserEdited !== "true") {
-    const inRange = prefill.withinReach || prefill.withinCqb === true;
+  if (rangeInput && typeof prefill.inRange === "boolean" && rangeInput.dataset?.sc2UserEdited !== "true") {
     if (!rangeInput.checked || rangeInput.dataset?.sc2Measured === "true") {
-      rangeInput.checked = inRange;
-      if (rangeInput.dataset) rangeInput.dataset.sc2Measured = inRange ? "true" : "";
+      rangeInput.checked = prefill.inRange;
+      if (rangeInput.dataset) rangeInput.dataset.sc2Measured = prefill.inRange ? "true" : "";
     }
   }
   return true;
