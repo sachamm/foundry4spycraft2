@@ -659,6 +659,44 @@ test("W1.4 sensoryDefenseFromCheck reads attackContext.sensoryConditions frozen 
       assert.equal(gmHidden.requiresPrivateGCReview, true);
       assert.equal(gmHidden.defenseAdjustment, -2);
       assert.equal(gmHidden.hideDefense, true);
+
+      // Deliberately declined visible flanking (hiddenFlankerCount === 0) must NOT trigger private GC override.
+      globalThis.canvas.tokens.placeables = [atkTok, mookTok, allyTok];
+      const declinedVisible = resolveFlankingAdjustment(undeclaredCheck, atkActor, normalNpc, {
+        viewerIsGM: true,
+        tokenId: "t-atk"
+      });
+      assert.equal(declinedVisible.requiresPrivateGCReview, false);
+      assert.equal(declinedVisible.defenseAdjustment, 0);
+
+      // Wolfpack Basics melee (+4) and ranged (+1) use actual flanking bonus rather than hardcoded ±2.
+      const wolfpackAtk = {
+        ...atkActor,
+        system: { ...atkActor.system, activeFeatNames: ["Wolfpack Basics"] }
+      };
+      globalThis.canvas.tokens.placeables = [atkTok, npcTok, allyTok];
+      const gmWolfpack = resolveFlankingAdjustment(
+        { attackContext: { ranged: false, targetFlanked: true, flanking: { attackBonus: 4 } } },
+        wolfpackAtk,
+        immuneNpc,
+        { viewerIsGM: true, tokenId: "t-atk" }
+      );
+      assert.equal(gmWolfpack.defenseAdjustment, 4);
+
+      const rangedAtkTok = makeTok("t-ratk", -100, 0, 1, atkActor);
+      const rangedActor = { ...atkActor, getActiveTokens: () => [rangedAtkTok] };
+      rangedAtkTok.actor = rangedActor;
+      globalThis.canvas.tokens.placeables = [rangedAtkTok, npcTok, allyTok];
+      const gmRanged = resolveFlankingAdjustment(
+        {
+          weaponProficiency: "handgun",
+          attackContext: { ranged: true, targetFlanked: true, distanceFeet: 10, flanking: { attackBonus: 1 } }
+        },
+        rangedActor,
+        immuneNpc,
+        { viewerIsGM: true, tokenId: "t-ratk" }
+      );
+      assert.equal(gmRanged.defenseAdjustment, 1);
     } finally {
       globalThis.canvas = prevCanvas;
     }

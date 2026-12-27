@@ -5,6 +5,7 @@ import { attackTargetName } from "../rules/outcomes.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { flankingResolutionAssessment, meleeReach } from "./map.mjs";
+import { flankingAttackEffects } from "../rules/class-checks.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
@@ -304,13 +305,36 @@ export function resolveFlankingAdjustment(
   const reachFeet = melee
     ? 5 + (check?.attackContext?.reach?.extraReachFeet ?? 0) + (check?.attackContext?.duelingReach === true ? 5 : 0)
     : null;
+  const declaredFlanked = check?.attackContext?.targetFlanked === true;
+  const recordedBonus = check?.attackContext?.flanking?.attackBonus;
+  const weaponStub = {
+    proficiency: check?.weaponProficiency ?? (melee ? "unarmed" : "handgun"),
+    qualities: check?.weaponQualities ?? ""
+  };
+  let computedBonus = null;
+  if (declaredFlanked && Number.isSafeInteger(recordedBonus) && recordedBonus > 0) {
+    computedBonus = recordedBonus;
+  } else {
+    try {
+      const planned = flankingAttackEffects(attacker.system ?? {}, weaponStub, {
+        targetFlanked: true,
+        distanceFeet: check?.attackContext?.distanceFeet ?? check?.attackContext?.distance ?? null
+      });
+      if (!planned.blocked && Number.isSafeInteger(planned.attackBonus) && planned.attackBonus > 0) {
+        computedBonus = planned.attackBonus;
+      }
+    } catch {
+      computedBonus = null;
+    }
+  }
   let assessment;
   try {
     assessment = flankingResolutionAssessment(attacker, target, {
       melee,
       reachFeet,
       tokenId,
-      declaredFlanked: check?.attackContext?.targetFlanked === true
+      declaredFlanked,
+      flankingBonus: computedBonus
     });
   } catch {
     return empty;
@@ -326,9 +350,10 @@ export function resolveFlankingAdjustment(
     };
   }
   const adjustment = Number.isSafeInteger(override) ? override : assessment.defenseAdjustment;
+  const bonusMag = assessment.flankingBonus || Math.abs(assessment.defenseAdjustment) || 2;
   const gcNote = assessment.immunityBlocksDeclaredFlank
-    ? loc`Private GC review: target cannot be flanked (${assessment.immunityReason || loc`immunity`}); +2 Defense cancels the declared flanking bonus.`
-    : loc`Private GC review: hidden ally qualifies to flank; −2 Defense applies the +2 flanking bonus privately.`;
+    ? loc`Private GC review: target cannot be flanked (${assessment.immunityReason || loc`immunity`}); +${bonusMag} Defense cancels the declared flanking bonus.`
+    : loc`Private GC review: hidden ally qualifies to flank; −${bonusMag} Defense applies the +${bonusMag} flanking bonus privately.`;
   return {
     requiresPrivateGCReview: true,
     blockedForPlayer: false,

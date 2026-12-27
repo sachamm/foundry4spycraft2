@@ -605,13 +605,14 @@ export function measureAttack(actor, { melee = false, reachFeet = null } = {}, c
 export function flankingResolutionAssessment(
   attackerActor,
   targetActor,
-  { melee = true, reachFeet = null, tokenId = null, declaredFlanked = false } = {}
+  { melee = true, reachFeet = null, tokenId = null, declaredFlanked = false, flankingBonus = null } = {}
 ) {
   const none = {
     requiresPrivateGCReview: false,
     immunityBlocksDeclaredFlank: false,
     hiddenGrantsFlank: false,
     defenseAdjustment: 0,
+    flankingBonus: 0,
     immunityReason: "",
     hiddenFlankerCount: 0,
     privateFlanked: false
@@ -642,14 +643,22 @@ export function flankingResolutionAssessment(
     wallBlocked: moveWallBlocked,
     viewerIsGM: true
   });
+  const bonus = Number.isSafeInteger(flankingBonus) && flankingBonus > 0 ? flankingBonus : melee ? 2 : 1;
   const immunityBlocksDeclaredFlank = declaredFlanked === true && flankPlan.immunityBlocked === true;
-  const hiddenGrantsFlank = declaredFlanked !== true && flankPlan.privateFlanked === true;
-  const defenseAdjustment = immunityBlocksDeclaredFlank ? 2 : hiddenGrantsFlank ? -2 : 0;
+  // Only restore undeclared flanking when hidden contributors supply it without a visible flanker; never override
+  // a player or GC who deliberately declined a visible flanking bonus.
+  const hiddenGrantsFlank =
+    declaredFlanked !== true &&
+    !flankPlan.flanked &&
+    flankPlan.privateFlanked === true &&
+    flankPlan.hiddenFlankerCount > 0;
+  const defenseAdjustment = immunityBlocksDeclaredFlank ? bonus : hiddenGrantsFlank ? -bonus : 0;
   return {
     requiresPrivateGCReview: immunityBlocksDeclaredFlank || hiddenGrantsFlank,
     immunityBlocksDeclaredFlank,
     hiddenGrantsFlank,
     defenseAdjustment,
+    flankingBonus: bonus,
     immunityReason: flankPlan.immunityReason,
     hiddenFlankerCount: flankPlan.hiddenFlankerCount,
     privateFlanked: flankPlan.privateFlanked
