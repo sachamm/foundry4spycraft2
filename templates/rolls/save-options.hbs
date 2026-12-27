@@ -3,6 +3,7 @@
 <div class="spycraft2-roll-options">
   {{sc2slot 0 15}}
   <label>{{localize "SPYCRAFT.RollDialog.Save.Modifier"}} <input type="number" name="situationalModifier" step="1" value="0" /></label>
+  <section class="sc2-modifier-pills-slot" data-sc2-pill-strip></section>
   {{sc2slot 15 30}}
   {{{stillStandingContent}}}
   {{#if baffled}}<label><input type="checkbox" name="resistingBaffled" /> {{localize "SPYCRAFT.RollDialog.Save.ResistBaffled"}}</label>{{/if}}

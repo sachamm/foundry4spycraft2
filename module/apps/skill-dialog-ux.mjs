@@ -21,6 +21,7 @@ const CHECK_SECTIONS = {
   threatenOpponentName: ["threaten", "resist-threaten"],
   tauntOpponentUuid: ["taunt", "resist-taunt"],
   diversionOpponentUuid: ["diversion", "resist-diversion"],
+  tireOpponentUuid: ["tire"],
   skillTrick: ["trip", "bull-rush", "feint", "grapple"],
   // This section is generated only for Athletics; holding two opponents affects every use of that skill.
   grappleHoldingTwo: ["*"],
@@ -100,6 +101,8 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     if (after?.parentElement === quick) after.after(focusLabel, ...company);
   }
   root.prepend(quick);
+  const pillSlot = root.querySelector("[data-sc2-pill-strip]");
+  if (pillSlot) quick.after(pillSlot);
   // A check named after one of the skill's focuses (a Science field) uses that focus, owned or not.
   // The focus this set by itself is remembered: it is taken back when the next check names none, and a focus the
   // player picked by hand is never replaced by that.

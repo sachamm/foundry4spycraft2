@@ -6,7 +6,185 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { chatActionRunning } from "./chat-action-feedback.mjs";
 import { distanceFeet } from "../rules/map.mjs";
+import {
+  aimAfterActionRefund,
+  braceAfterActionRefund,
+  reconcileStanceAfterMovementUndo,
+  revalidateAimState,
+  revalidateBraceState
+} from "../rules/combat-actions.mjs";
+import { actionBudget } from "../rules/action-budget.mjs";
 import { primaryWriterFor } from "../writers.mjs";
+
+/** Recently invalidated Aim/Brace records by actor UUID so a movement Undo can restore them cleanly. */
+const invalidatedStances = new Map();
+
+/** Reconcile cached invalidated Aim/Brace entries when their originating action pip is refunded (P2 #7). */
+export function reconcileInvalidatedStancesAfterRefund(actorUuid, refundInfo) {
+  const entry = invalidatedStances.get(actorUuid);
+  if (!entry) return;
+  if (entry.aim) {
+    const next = aimAfterActionRefund(entry.aim, refundInfo);
+    if (!next) delete entry.aim;
+    else entry.aim = next;
+  }
+  if (entry.brace) {
+    const next = braceAfterActionRefund(entry.brace, refundInfo);
+    if (!next) delete entry.brace;
+    else entry.brace = next;
+  }
+  if (!entry.aim && !entry.brace) invalidatedStances.delete(actorUuid);
+}
+
+function actionsUsedForStance(stance, combat) {
+  const receipt = stance?.actionReceipt ?? stance?.actionOrigin;
+  if (!receipt?.combatantUuid || !combat) return null;
+  const combatant =
+    combat.combatants?.find?.(c => c?.uuid === receipt.combatantUuid) ??
+    globalThis.fromUuidSync?.(receipt.combatantUuid) ??
+    null;
+  if (!combatant) return null;
+  return actionBudget(combatant.flags?.spycraft2?.actions, { round: combat.round }).used;
+}
+
+function sceneDiagonalMode(grid) {
+  const rule = grid?.diagonals,
+    modes = globalThis.CONST?.GRID_DIAGONALS ?? {};
+  return rule === undefined
+    ? "equal"
+    : [modes.ALTERNATING_1, modes.ALTERNATING_2].includes(rule)
+      ? "alternating"
+      : [modes.EXACT, modes.APPROXIMATE].includes(rule)
+        ? "exact"
+        : "equal";
+}
+
+function tokenDistanceFn(grid) {
+  const size = grid?.size || 100,
+    feet = grid?.distance || 5,
+    diagonal = sceneDiagonalMode(grid);
+  const box = at => ({
+    x: (at.x / size) * feet,
+    y: (at.y / size) * feet,
+    width: feet,
+    height: feet,
+    elevation: Number(at.elevation) || 0
+  });
+  return (from, to) => distanceFeet(box(from), box(to), { square: feet, diagonal });
+}
+
+function combatForStance(stance, fallbackCombat = null) {
+  if (!stance) return fallbackCombat;
+  if (stance.combatId && globalThis.game?.combats?.get) {
+    return globalThis.game.combats.get(stance.combatId) ?? null;
+  }
+  if (stance.combatUuid && globalThis.fromUuidSync) {
+    return globalThis.fromUuidSync(stance.combatUuid) ?? null;
+  }
+  return fallbackCombat;
+}
+
+/** Reconcile persisted Aim/Brace on reload, resolving each stance's own combat. */
+export async function reconcileAimBraceOnReload(
+  actor,
+  { combat = null, tokens = [], actionsUsed = null, grid = globalThis.canvas?.grid } = {}
+) {
+  if (!actor?.getFlag || !actor?.unsetFlag) return { aimValid: false, braceValid: false };
+  const dist = tokenDistanceFn(grid);
+  const tokenByUuid = uuid =>
+    tokens.find(t => t && (t.uuid === uuid || t.document?.uuid === uuid)) ?? globalThis.fromUuidSync?.(uuid) ?? null;
+  const posOf = tok => {
+    const doc = tok?.document ?? tok;
+    if (!doc || !Number.isFinite(doc.x) || !Number.isFinite(doc.y)) return null;
+    return { x: doc.x, y: doc.y, elevation: Number(doc.elevation) || 0 };
+  };
+
+  let aimValid = false;
+  const aim = actor.getFlag("spycraft2", "aim");
+  if (aim) {
+    const aimCombat = combat ?? combatForStance(aim, null);
+    const targetTok =
+      aim.targetTokenUuid || aim.targetAt?.uuid ? tokenByUuid(aim.targetTokenUuid || aim.targetAt?.uuid) : null;
+    const res = revalidateAimState(aim, {
+      combat: aimCombat,
+      requireCombat: true,
+      targetPos: targetTok ? posOf(targetTok) : null,
+      distanceFn: dist,
+      actionsUsed: actionsUsed ?? actionsUsedForStance(aim, aimCombat)
+    });
+    if (!res.valid && res.ended) {
+      await actor.unsetFlag("spycraft2", "aim").catch(() => null);
+    } else {
+      aimValid = res.valid;
+    }
+  }
+
+  let braceValid = false;
+  const brace = actor.getFlag("spycraft2", "brace");
+  if (brace) {
+    const braceCombat = combat ?? combatForStance(brace, null);
+    const atkTok = brace.attackerTokenUuid ? tokenByUuid(brace.attackerTokenUuid) : null;
+    const res = revalidateBraceState(brace, {
+      combat: braceCombat,
+      requireCombat: true,
+      attackerPos: atkTok ? posOf(atkTok) : null,
+      actionsUsed: actionsUsed ?? actionsUsedForStance(brace, braceCombat)
+    });
+    if (!res.valid && res.ended) {
+      await actor.unsetFlag("spycraft2", "brace").catch(() => null);
+    } else {
+      braceValid = res.valid;
+    }
+  }
+  return { aimValid, braceValid };
+}
+
+/** Reconcile recently invalidated Aim/Brace when a movement Undo restores a token. */
+export async function reconcileAimBraceAfterMovementUndo(
+  actor,
+  tokenPos,
+  { kind = "both", combat = globalThis.game?.combat ?? null, actionsUsed = null, grid = globalThis.canvas?.grid } = {}
+) {
+  if (!actor?.uuid || !tokenPos) return { restoredAim: false, restoredBrace: false };
+  const entry = invalidatedStances.get(actor.uuid);
+  if (!entry) return { restoredAim: false, restoredBrace: false };
+  const dist = tokenDistanceFn(grid);
+  let restoredAim = false;
+  let restoredBrace = false;
+  if ((kind === "both" || kind === "aim") && entry.aim && !actor.getFlag?.("spycraft2", "aim")) {
+    const restored = reconcileStanceAfterMovementUndo({
+      kind: "aim",
+      cleared: entry.aim,
+      currentPos: tokenPos,
+      combat,
+      requireCombat: true,
+      actionsUsed,
+      distanceFn: dist
+    });
+    if (restored) {
+      await actor.setFlag("spycraft2", "aim", restored).catch(() => null);
+      delete entry.aim;
+      restoredAim = true;
+    }
+  }
+  if ((kind === "both" || kind === "brace") && entry.brace && !actor.getFlag?.("spycraft2", "brace")) {
+    const restored = reconcileStanceAfterMovementUndo({
+      kind: "brace",
+      cleared: entry.brace,
+      currentPos: tokenPos,
+      combat,
+      requireCombat: true,
+      actionsUsed
+    });
+    if (restored) {
+      await actor.setFlag("spycraft2", "brace", restored).catch(() => null);
+      delete entry.brace;
+      restoredBrace = true;
+    }
+  }
+  if (!entry.aim && !entry.brace) invalidatedStances.delete(actor.uuid);
+  return { restoredAim, restoredBrace };
+}
 
 /** Attack cards whose Called Shot Count cost this client has already sent. */
 const sentCalledShots = new Set();
@@ -168,60 +346,112 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   await actor
     .setFlag("spycraft2", "aim", {
       ...aim,
+      weaponUuid: aim.weaponUuid || check.weaponUuid || "",
+      combatUuid: aim.combatUuid || globalThis.game?.combat?.uuid || "",
       targetUuid: target,
+      targetTokenUuid: token?.uuid ?? aim.targetTokenUuid ?? "",
+      origin: aim.origin ?? (token ? { x: token.x, y: token.y, elevation: Number(token.elevation) || 0 } : null),
       targetAt: token ? { uuid: token.uuid, x: token.x, y: token.y, elevation: Number(token.elevation) || 0 } : null
     })
     .catch(() => null);
 });
-// The target moving more than 5 ft. from where it stood ends the Aim (p.354).
-globalThis.Hooks?.on?.("updateToken", (token, changed) => {
+// The target moving more than 5 ft. from where it stood ends Aim (p.354); the attacker moving ends Brace (p.355).
+// A movement Undo (options.isUndo === true) reconciles and restores recently invalidated Aim/Brace when legal.
+export function handleTokenMoveStances(token, changed, options = {}) {
   const moved = token.actor?.uuid;
   if (!moved || !["x", "y", "elevation"].some(key => key in (changed ?? {}))) return;
   const grid = token.parent?.grid ?? globalThis.canvas?.grid;
-  const size = grid?.size || 100,
-    feet = grid?.distance || 5;
-  // World actors and the scene's unlinked token actors, whose Aim is kept on the token's own actor.
+  const dist = tokenDistanceFn(grid);
+  // Where the token is going, not where an animated move still draws it.
+  const to = {
+    x: changed.x ?? token._source?.x ?? token.x,
+    y: changed.y ?? token._source?.y ?? token.y,
+    elevation: changed.elevation ?? token._source?.elevation ?? token.elevation
+  };
+  // World actors and the scene's unlinked token actors, whose Aim/Brace is kept on the token's own actor.
   const actors = new Map(
     [...(globalThis.game?.actors ?? []), ...[...(token.parent?.tokens ?? [])].map(t => t.actor)]
       .filter(Boolean)
       .map(a => [a.uuid, a])
   );
   for (const actor of actors.values()) {
-    const aim = actor.isOwner ? actor.getFlag?.("spycraft2", "aim") : null;
-    if (!aim?.targetAt || aim.targetUuid !== moved) continue;
-    // The aimed token itself: another token of the same linked actor moving leaves the Aim alone.
-    if (aim.targetAt.uuid && aim.targetAt.uuid !== token.uuid) continue;
-    // Counted in squares as the scene counts a diagonal step, as the map's other measurements are.
-    const box = at => ({
-      x: (at.x / size) * feet,
-      y: (at.y / size) * feet,
-      width: feet,
-      height: feet,
-      elevation: Number(at.elevation) || 0
-    });
-    const rule = grid?.diagonals,
-      modes = globalThis.CONST?.GRID_DIAGONALS ?? {};
-    const diagonal =
-      rule === undefined
-        ? "equal"
-        : [modes.ALTERNATING_1, modes.ALTERNATING_2].includes(rule)
-          ? "alternating"
-          : [modes.EXACT, modes.APPROXIMATE].includes(rule)
-            ? "exact"
-            : "equal";
-    // Where the token is going, not where an animated move still draws it.
-    const to = {
-      x: changed.x ?? token._source?.x ?? token.x,
-      y: changed.y ?? token._source?.y ?? token.y,
-      elevation: changed.elevation ?? token._source?.elevation ?? token.elevation
-    };
-    const distance = distanceFeet(box(aim.targetAt), box(to), { square: feet, diagonal });
-    if (distance <= 5) continue;
-    // One client writes (see primaryWriterFor); every client that owns the aimer is told.
-    if (primaryWriterFor(actor)?.id === globalThis.game.user.id) actor.unsetFlag("spycraft2", "aim").catch(() => null);
-    globalThis.ui?.notifications?.info?.(
-      loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.354).`
-    );
+    if (!actor.isOwner) continue;
+    const stashed = invalidatedStances.get(actor.uuid);
+    if (options?.isUndo === true && stashed && primaryWriterFor(actor)?.id === globalThis.game?.user?.id) {
+      if (stashed.aim && (!stashed.aim.targetTokenUuid || stashed.aim.targetTokenUuid === token.uuid)) {
+        const aimCombat = combatForStance(stashed.aim, null);
+        reconcileAimBraceAfterMovementUndo(actor, to, {
+          kind: "aim",
+          combat: aimCombat,
+          actionsUsed: actionsUsedForStance(stashed.aim, aimCombat),
+          grid
+        }).catch(() => null);
+      }
+      if (
+        stashed.brace &&
+        (stashed.brace.attackerTokenUuid === token.uuid || (!stashed.brace.attackerTokenUuid && actor.uuid === moved))
+      ) {
+        const braceCombat = combatForStance(stashed.brace, null);
+        reconcileAimBraceAfterMovementUndo(actor, to, {
+          kind: "brace",
+          combat: braceCombat,
+          actionsUsed: actionsUsedForStance(stashed.brace, braceCombat),
+          grid
+        }).catch(() => null);
+      }
+    }
+    const aim = actor.getFlag?.("spycraft2", "aim");
+    if (aim?.targetAt && aim.targetUuid === moved) {
+      // The aimed token itself: another token of the same linked actor moving leaves the Aim alone.
+      if (!aim.targetAt.uuid || aim.targetAt.uuid === token.uuid) {
+        const res = revalidateAimState(aim, { targetPos: to, distanceFn: dist });
+        if (!res.valid && res.ended) {
+          const stash = invalidatedStances.get(actor.uuid) ?? {};
+          stash.aim = aim;
+          invalidatedStances.set(actor.uuid, stash);
+          if (primaryWriterFor(actor)?.id === globalThis.game.user.id)
+            actor.unsetFlag("spycraft2", "aim").catch(() => null);
+          globalThis.ui?.notifications?.info?.(
+            loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.354).`
+          );
+        }
+      }
+    }
+    const brace = actor.getFlag?.("spycraft2", "brace");
+    if (
+      brace?.origin &&
+      (brace.attackerTokenUuid === token.uuid || (!brace.attackerTokenUuid && actor.uuid === moved))
+    ) {
+      const res = revalidateBraceState(brace, { attackerPos: to });
+      if (!res.valid && res.ended) {
+        const stash = invalidatedStances.get(actor.uuid) ?? {};
+        stash.brace = brace;
+        invalidatedStances.set(actor.uuid, stash);
+        if (primaryWriterFor(actor)?.id === globalThis.game.user.id)
+          actor.unsetFlag("spycraft2", "brace").catch(() => null);
+        globalThis.ui?.notifications?.info?.(
+          loc`${characterName(actor)}'s Brace has ended: the attacker moved (p.355).`
+        );
+      }
+    }
+  }
+}
+globalThis.Hooks?.on?.("updateToken", handleTokenMoveStances);
+// Revalidate persisted Aim/Brace on load after a client reload (world actors and unlinked token actors).
+globalThis.Hooks?.once?.("ready", () => {
+  const tokens = [...(globalThis.canvas?.tokens?.placeables ?? [])];
+  const sceneActors = [...(globalThis.game?.scenes ?? [])].flatMap(s =>
+    [...(s?.tokens ?? [])].map(t => t?.actor).filter(Boolean)
+  );
+  const allActors = new Map([...(globalThis.game?.actors ?? []), ...sceneActors].filter(Boolean).map(a => [a.uuid, a]));
+  for (const actor of allActors.values()) {
+    if (!actor?.isOwner) continue;
+    if (actor.getFlag?.("spycraft2", "aim") || actor.getFlag?.("spycraft2", "brace")) {
+      if (primaryWriterFor(actor)?.id === globalThis.game?.user?.id) {
+        const grid = actor.token?.parent?.grid ?? globalThis.canvas?.grid;
+        reconcileAimBraceOnReload(actor, { tokens, grid }).catch(() => null);
+      }
+    }
   }
 });
 // The aimer moving does not end Aim (p.354): only the target moving more than 5 ft. does.

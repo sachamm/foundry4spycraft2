@@ -328,7 +328,7 @@ NPC actors now offer opt-in graded creation, source-backed core tables, equipmen
 
 ## Game Control tools
 
-The GC Console (Alt+G, or the sidebar tab after Combat, marked with a spy icon) has four views: **Campaign** (every mission, the seasons, agents and organizations), **Prep** (one mission's plan, from a quick narrated outline to full story scenes), **Play** (the story scene being played, fights, checks, GC action dice, dramatic scenes and Dramatic Conflicts) and **Wrap-up** (End, the XP report, settlement and File). Each mission is a journal entry in the Missions folder, and every figure the console works out can be overridden by the GC. New to it? See [the GC quickstart](docs/gc-quickstart.md). See [Game Control tools](docs/gc-tools.md) for what each does and what remains manual.
+The GC Console (Alt+G, or the sidebar tab after Combat, marked with a spy icon) has four views: **Campaign** (every mission, the seasons, agents and organizations), **Prep** (one mission's plan, from a quick narrated outline to full story scenes), **Play** (the story scene being played, fights, checks, GC action dice, dramatic scenes and Dramatic Conflicts) and **Wrap-up** (End, the XP report, settlement and File). Each mission is a journal entry in the Missions folder, and every figure the console works out can be overridden by the GC. New to it? See [the GC quickstart](docs/gc-quickstart.md). See [Game Control tools](docs/gc-tools.md) for what each does and what remains manual, and [the mission import file specification](docs/mission-import-spec.md) for the portable mission JSON format.
 
 ## Character sheet views
 

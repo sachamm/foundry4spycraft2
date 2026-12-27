@@ -108,8 +108,11 @@ export function enhanceAttackDialog(_event, dialog) {
       ? loc`Range is required for this attack. Open special circumstances for Aim, Brace, tricks and other modifiers.`
       : loc`Leave range empty for an unmeasured roll. Open special circumstances for Aim, Brace, tricks and other modifiers.`;
   quick.append(hint);
+  const pillSlot = root.querySelector("[data-sc2-pill-strip]");
+  if (pillSlot) pillSlot.remove();
   advanced.append(...root.childNodes);
-  root.append(quick, advanced);
+  if (pillSlot) root.append(quick, pillSlot, advanced);
+  else root.append(quick, advanced);
   // What the map filled in before the dialog was arranged stays on its face, not folded away with the options.
   const measured = advanced.querySelector(".spycraft2-map-measure");
   if (measured) root.prepend(measured);
