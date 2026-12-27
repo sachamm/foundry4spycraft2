@@ -193,17 +193,18 @@ test("the damage dialog starts from the conversion the attack declared", async (
       attackFacts
     });
   const declared = html(attack.flags.spycraft2.attackContext);
-  assert.match(declared, /<option value="subdual" selected>/);
+  assert.match(declared, /name="damageMode"/);
   assert.match(declared, /<option value="lethalToSubdual" selected>/);
-  assert.doesNotMatch(declared, /<option value="(lethal|none|subdualToLethal)" selected>/);
+  assert.doesNotMatch(declared, /<option value="(lethal|subdual|subdualToLethal)" selected>/);
   const plain = html({ ...attack.flags.spycraft2.attackContext, damageConversion: null });
+  assert.match(plain, /<option value="lethal" selected>/);
   assert.doesNotMatch(plain, /<option value="(subdual|lethalToSubdual|subdualToLethal)" selected>/);
   const reverse = html({
     ...attack.flags.spycraft2.attackContext,
     damageConversion: { blocked: false, version: 1, from: "subdual", to: "lethal", attackPenalty: -4, waivedBy: null }
   });
-  assert.match(reverse, /<option value="lethal" selected>/);
   assert.match(reverse, /<option value="subdualToLethal" selected>/);
+  assert.doesNotMatch(reverse, /<option value="(lethal|subdual|lethalToSubdual)" selected>/);
 });
 
 test("sneak attack dice follow the conversion declared at the attack when the damage roll names none", async () => {

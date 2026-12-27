@@ -1132,27 +1132,22 @@ rollPipeline.register({
       ? [
           {
             at: 211,
-            html: fieldsMarkup([
+            html: `<div class="sc2-opposed-section" data-sc2-check-section="tire">${fieldsMarkup([
               {
-                details: loc`Tire action (p.361)`,
-                fields: [
-                  {
-                    note: loc`Choose Tire Action above: half action, opposed Resolve (Con) against an adjacent opponent, error +1.`
-                  },
-                  raw(
-                    opposedPickerMarkup({
-                      actor,
-                      action: "tire",
-                      role: "attacker",
-                      selectName: "tireOpponentUuid",
-                      label: loc`Adjacent opponent`,
-                      nameField: "tireOpponentName",
-                      nameLabel: loc`Someone not on the map`
-                    })
-                  )
-                ]
-              }
-            ])
+                note: loc`Choose Tire Action above: half action, opposed Resolve (Con) against an adjacent opponent, error +1.`
+              },
+              raw(
+                opposedPickerMarkup({
+                  actor,
+                  action: "tire",
+                  role: "attacker",
+                  selectName: "tireOpponentUuid",
+                  label: loc`Adjacent opponent`,
+                  nameField: "tireOpponentName",
+                  nameLabel: loc`Someone not on the map`
+                })
+              )
+            ])}</div>`
           }
         ]
       : []

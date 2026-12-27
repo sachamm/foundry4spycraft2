@@ -84,9 +84,21 @@ test("skill roll dialog defaults gearStatus to unknown when no matching kit is c
     assert.equal(resolveSkillCheck(skillState(), "medicine", firstAid, { gearStatus: "missing" }).blocked, true);
     assert.equal(skillGearPlan(firstAid, { gearStatus: "missing" }).autoFail, true);
 
-    // Conditional required confirmations on optional skill features are wired to their toggles.
-    assert.match(html, /name="nestHalfCoverConfirmed"[^>]*data-sc2-required="nest=on"/);
-    assert.match(html, /name="standaloneCheckConfirmed"[^>]*data-sc2-required="tenSecondSolution=on"/);
+    // Unowned specialized sections are omitted for a typical agent (W2.4a), and wired when shown via showAll.
+    assert.doesNotMatch(html, /name="nestHalfCoverConfirmed"/);
+    assert.doesNotMatch(html, /name="standaloneCheckConfirmed"/);
+    const fullHtml = rollPipeline.dialog({
+      dialog: "skill",
+      actor,
+      key: "analysis",
+      choices: '<option value="appraise" selected>Appraise</option>',
+      abilities: '<option value="int" selected>INT</option>',
+      esc: escapeHTML,
+      restraintRollSource: { sources: [] },
+      showAll: true
+    });
+    assert.match(fullHtml, /name="nestHalfCoverConfirmed"[^>]*data-sc2-required="nest=on"/);
+    assert.match(fullHtml, /name="standaloneCheckConfirmed"[^>]*data-sc2-required="tenSecondSolution=on"/);
     // Modifier pill strip mount point sits in the dialog template (W2.2(b)).
     assert.match(html, /data-sc2-pill-strip/);
   } finally {

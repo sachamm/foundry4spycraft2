@@ -411,17 +411,27 @@ export function lastSpendOrder(actor, messages = globalThis.game?.messages ?? []
   return 0;
 }
 
-// The order's field on the skill dialog, for an agent with action dice to spend.
+// The order's field on the skill dialog, for an agent with action dice to spend (1-line stepper, W2.4a).
 export const spendOrderContent = ({ actor }, messages) => {
   const dice = Number(actor?.system?.actionDice?.value) || 0;
   if (actor?.type !== "agent" || dice <= 0) return [];
   const start = Math.min(dice, lastSpendOrder(actor, messages));
-  return [
-    {
-      at: 975,
-      html: `<label>${loc`Spend up to`} <input type="number" name="spendUpTo" min="0" max="${dice}" step="1" value="${start}" /> ${loc`action dice if needed`}</label><p class="hint sc2-option-hint">${loc`Spent one at a time once the GC sets the DC, only until the total reaches it.`}</p>`
-    }
+  const tip = loc`Spent one at a time once the GC sets the DC, only until the total reaches it.`;
+  const escTip = String(tip).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+  const panelId = `sc2-auto-spend-detail-${Math.random().toString(36).slice(2, 8)}`;
+  const carried = start > 0 ? loc`(${start} carried over)` : "";
+  const lines = [
+    `<div class="sc2-auto-spend" data-sc2-auto-spend data-sc2-carried="${start}">`,
+    `<label class="sc2-auto-spend-label" data-tooltip="${escTip}">${loc`Auto-spend:`} `,
+    `<input type="number" name="spendUpTo" min="0" max="${dice}" step="1" value="${start}" /></label>`,
+    `<button type="button" class="sc2-quiet-action sc2-auto-spend-toggle" aria-expanded="false" `,
+    `aria-controls="${panelId}" aria-label="${loc`Auto-spend details`}" data-tooltip="${escTip}">`,
+    `<span class="sc2-auto-spend-carried"${carried ? "" : " hidden"}>${carried}</span> `,
+    `<span class="sc2-auto-spend-caret" aria-hidden="true">▾</span></button>`,
+    `<p class="hint sc2-auto-spend-detail" id="${panelId}" hidden>${tip}</p>`,
+    `</div>`
   ];
+  return [{ at: 975, html: lines.join("") }];
 };
 rollPipeline.register({
   id: "spendOrderContent:skill",

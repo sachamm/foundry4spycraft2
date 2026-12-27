@@ -2814,8 +2814,12 @@ test("ordinary Feint and response dialogs keep eligibility, hand controls and co
         await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${name}]`).check();
       }
-      await page.locator("[name=oneHanded]").scrollIntoViewIfNeeded();
-      await page.locator("[name=oneHanded]").check();
+      if (key === "sleightOfHand") {
+        await page.locator("[name=oneHanded]").scrollIntoViewIfNeeded();
+        await page.locator("[name=oneHanded]").check();
+      } else {
+        await expect(page.locator("[name=oneHanded]")).toHaveCount(0);
+      }
       const options = page.locator(".spycraft2-roll-options");
       expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await page.locator("#confirm").scrollIntoViewIfNeeded();

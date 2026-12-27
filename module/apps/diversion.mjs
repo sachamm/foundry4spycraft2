@@ -9,7 +9,7 @@ import { shiftCount } from "./dueling.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-import { fieldsMarkup, formDialog, raw } from "./dialog-kit.mjs";
+import { formDialog, raw } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
 
@@ -20,26 +20,17 @@ export function diversionContent(key, actor) {
   const fan = key === "impress" && actor?.system?.activeFeatNames?.includes("Fan Service");
   if (!["bluff", "senseMotive"].includes(key) && !fan) return "";
   const acting = key !== "senseMotive";
-  return fieldsMarkup([
-    {
-      details: acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`,
-      fields: [
-        raw(
-          opposedPickerMarkup({
-            actor,
-            action: "diversion",
-            role: acting ? "attacker" : "defender",
-            selectName: "diversionOpponentUuid",
-            label: acting ? loc`Opponent` : loc`The diverting opponent`,
-            nameField: "diversionOpponentName",
-            nameLabel: loc`Someone not on the map`,
-            blankLabel: loc`Someone not on the map`,
-            prefill: false
-          })
-        )
-      ]
-    }
-  ]);
+  return `<div class="sc2-opposed-section" data-sc2-check-section="diversion">${opposedPickerMarkup({
+    actor,
+    action: "diversion",
+    role: acting ? "attacker" : "defender",
+    selectName: "diversionOpponentUuid",
+    label: acting ? loc`Diversion opponent` : loc`The diverting opponent`,
+    nameField: "diversionOpponentName",
+    nameLabel: loc`Someone not on the map`,
+    blankLabel: loc`Someone not on the map`,
+    prefill: false
+  })}</div>`;
 }
 
 rollPipeline.register({
