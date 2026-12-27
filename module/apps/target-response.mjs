@@ -8,11 +8,11 @@ import { characterName } from "../rules/token-numbers.mjs";
  * agent's sheet offers; nothing is settled here.
  */
 import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
 import { coverFireResponseControls } from "./combat-actions.mjs";
-import { checkIncomingDefense } from "./incoming-defense.mjs";
+import { checkIncomingDefense, openDefenseInputPrompt, quickDefensePlan } from "./incoming-defense.mjs";
 import {
   applyDamage,
   closedDamageTarget,
@@ -25,10 +25,11 @@ export { closedDamageTarget };
 import { loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { tokenName } from "./damage-application.mjs";
-import { coverBetween, adjacentBetween } from "./map.mjs";
+import { coverBetween, coverCheck, adjacentBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, applyDamageLabel, attackResolutionNote } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
+import { getOperationJournal } from "../services/operation-journal.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
 const playerPresent = actor =>
@@ -60,20 +61,34 @@ export async function reportIncomingDefense(
   message,
   target,
   plan,
-  { evidence = rollEvidence(message.flags?.spycraft2) } = {}
+  { evidence = rollEvidence(message.flags?.spycraft2), assumptions = null } = {}
 ) {
   if (!plan || !Number.isSafeInteger(plan.total)) return plan;
+  const priorSeq = Number.isSafeInteger(message.flags?.spycraft2?.incomingDefense?.submissionSeq)
+    ? message.flags.spycraft2.incomingDefense.submissionSeq
+    : 0;
+  const submissionSeq = priorSeq + 1;
   const value = {
     evidence,
+    submissionSeq,
     targetUuid: target.uuid,
     total: plan.total,
     cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
     // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
     ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {}),
+    ...(Number.isSafeInteger(plan.cover?.personalCover) ? { personalCover: plan.cover.personalCover } : {}),
+    ...(Number.isSafeInteger(plan.cover?.sceneryCover) ? { sceneryCover: plan.cover.sceneryCover } : {}),
+    ...(Number.isSafeInteger(plan.sharpshooter?.sizeReduction) && plan.sharpshooter.sizeReduction > 0
+      ? { sharpshooterSizeReduction: plan.sharpshooter.sizeReduction }
+      : {}),
     ...(Number.isSafeInteger(plan.sensoryDefenseBonus) && plan.sensoryDefenseBonus !== 0
       ? { sensoryDefenseBonus: plan.sensoryDefenseBonus }
       : {}),
-    ...(Array.isArray(plan.includedModifierIds) ? { includedModifierIds: [...plan.includedModifierIds] } : {})
+    ...(Array.isArray(plan.includedModifierIds) ? { includedModifierIds: [...plan.includedModifierIds] } : {}),
+    ...(Array.isArray(plan.breakdown)
+      ? { breakdown: plan.breakdown.map(part => ({ label: part.label, value: part.value })) }
+      : {}),
+    ...(assumptions && typeof assumptions === "object" ? { assumptions } : {})
   };
   // With no GC connected the figure is announced and posted for the GC to read later.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) {
@@ -96,7 +111,30 @@ export async function reportIncomingDefense(
   }
   // The card's line beside the button says what came of the request.
   try {
-    await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    if (globalThis.game?.user?.isGM) {
+      const journal = getOperationJournal();
+      const baseOpId = `${message.uuid || message.id}:defense:${target.uuid}`;
+      const evtId = `${baseOpId}:seq${submissionSeq}:${evidence}:${plan.total}:${value.cover}:${value.coverBonus ?? 0}`;
+      const exec = await journal.execute({
+        operationId: evtId,
+        eventId: evtId,
+        parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
+        kind: "defense",
+        rollEvidence: evidence,
+        requireLeadGC: true,
+        work: async ({ recordReceipt }) => {
+          await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+          await recordReceipt({ stepId: "send-defense", summary: loc`Defense ${plan.total} sent` });
+          return true;
+        }
+      });
+      if (exec.status !== "complete" && exec.status !== "deduplicated") {
+        throw exec.error ?? new Refusal(exec.reason || loc`Could not send Defense to this card.`);
+      }
+    } else {
+      // Non-GM players relay the authoritative card update directly to the GC via askGC("markCard", ...).
+      await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    }
     plan.cardStatus = loc`Defense ${plan.total} sent to this card${plan.verdict ?? ""}.`;
     // There is no result window: a notice says it too, for a player whose chat is out of sight.
     globalThis.ui?.notifications?.info?.(loc`Defense ${plan.total} sent to the attack card${plan.verdict ?? ""}.`);
@@ -139,7 +177,10 @@ export function waitingDefenseChecks(
     if (check.incomingDefense?.targetUuid === actor.uuid) continue;
     let control;
     try {
-      control = targetResponseControls({ message, check, user }).find(c => c.id === "targetCheckDefense");
+      const controls = targetResponseControls({ message, check, user });
+      control =
+        controls.find(c => c.id === "targetSendDefense" && !c.disabled) ??
+        controls.find(c => c.id === "targetCheckDefense");
     } catch {
       control = null;
     }
@@ -262,66 +303,143 @@ export function targetResponseControls({ message, check, user }) {
       check.incomingDefense?.targetUuid === target.uuid && Number.isSafeInteger(check.incomingDefense.total)
         ? check.incomingDefense
         : null;
-    // An action-die Defense boost is declared at the start of a round (p.62), never against one attack already
-    // made, so it is not offered here; the sheet keeps it for the round start.
-    // Sent or still owed is said in words and a mark, never by colour alone. Checking Defense costs the target no
-    // half action and no action die, and the label says so.
+    // Build fresh known facts for this attack, including tri-state map cover when a map is available.
+    const measureDefenseKnown = () => {
+      const liveCheck = message.flags?.spycraft2 ?? check;
+      const attacker = liveCheck.actorUuid ? fromUuidSync(liveCheck.actorUuid) : null;
+      const attackerName =
+        attacker?.visible || attacker?.isOwner ? tokenName(attacker) : message.speaker?.alias || loc`Unknown attacker`;
+      let sceneryCover,
+        coverStatus,
+        adjacent = null;
+      const regionCover = Number.isSafeInteger(liveCheck.attackContext?.environment?.regionCover)
+        ? Math.max(0, Math.min(4, liveCheck.attackContext.environment.regionCover))
+        : 0;
+      try {
+        const measuredCover = coverCheck(attacker, target, {
+          tokenId: message.speaker?.token,
+          attackerTokenUuid: liveCheck.attackContext?.attacker?.tokenUuid ?? "",
+          targetTokenUuid: liveCheck.attackContext?.target?.tokenUuid ?? ""
+        });
+        if (measuredCover.status === "known") {
+          sceneryCover = Math.max(measuredCover.grade, regionCover);
+          coverStatus = "known";
+        } else if (measuredCover.reason === "map-unavailable" && !globalThis.canvas?.scene) {
+          // No active map scene: fall back to coverBetween if present, otherwise 0 (no map cover to measure).
+          const fallback = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+          sceneryCover = Math.max(Number.isSafeInteger(fallback) ? fallback : 0, regionCover);
+          coverStatus =
+            liveCheck.attackContext?.geometry?.cover?.status === "unknown" && sceneryCover < 4 ? "unknown" : "known";
+        } else {
+          sceneryCover = regionCover >= 4 ? 4 : null;
+          coverStatus = regionCover >= 4 ? "known" : "unknown";
+        }
+        adjacent = adjacentBetween(attacker, target, { tokenId: message.speaker?.token });
+      } catch {
+        sceneryCover = regionCover >= 4 ? 4 : null;
+        coverStatus = regionCover >= 4 ? "known" : "unknown";
+      }
+      if (liveCheck.attackContext?.geometry?.cover?.status === "unknown" && regionCover < 4) {
+        sceneryCover = null;
+        coverStatus = "unknown";
+      }
+      return {
+        ...incomingFacts(liveCheck),
+        ...(typeof adjacent === "boolean" ? { adjacent } : {}),
+        attackerUuid: liveCheck.actorUuid,
+        attackerName,
+        coverStatus,
+        ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
+        ...(Number.isFinite(liveCheck.effectiveTotal) ? { attackTotal: liveCheck.effectiveTotal } : {}),
+        reportsToCard: true
+      };
+    };
+
+    const initialKnown = measureDefenseKnown();
+    const quick = !sent ? quickDefensePlan(target, initialKnown, { user }) : null;
+    const openPrompt = quick?.openInputs?.length ? openDefenseInputPrompt(quick.openInputs) : "";
+    const openDialog = () =>
+      oneDefenseCheck(message, () => {
+        if (message.flags.spycraft2.attackResolution || message.flags.spycraft2.resolved)
+          return refuse(
+            loc`This attack is already settled. Its checked Defense cannot be changed from an older button.`
+          );
+        const evidence = rollEvidence(message.flags.spycraft2);
+        const known = measureDefenseKnown();
+        return checkIncomingDefense(target, known).then(plan =>
+          reportIncomingDefense(message, target, plan, { evidence })
+        );
+      });
+
+    if (sent) {
+      return [
+        {
+          id: "targetDefenseSent",
+          label: loc`✓ Defense ${sent.total} sent — waiting for attack resolution`,
+          disabled: loc`${shown}'s Defense ${sent.total} is on this card for the attacker to resolve.`,
+          run: () => null
+        },
+        {
+          id: "targetCheckDefense",
+          label: loc`Adjust…`,
+          hint: loc`Work out ${shown}'s Defense again: the new figure replaces the one on this card until the attack is resolved.`,
+          run: openDialog
+        }
+      ];
+    }
+
+    if (quick?.eligible) {
+      const expectedTotal = quick.plan.total;
+      const attackerLabel = initialKnown.attackerName;
+      return [
+        {
+          id: "targetSendDefense",
+          label: loc`Send Defense ${expectedTotal} (${attackerLabel})`,
+          hint: loc`Send ${shown}'s Defense ${expectedTotal} against ${attackerLabel} straight to this attack card`,
+          ...(ownsAttacker ? {} : { emphasis: "primary" }),
+          run: () =>
+            oneDefenseCheck(message, async () => {
+              if (message.flags.spycraft2.attackResolution || message.flags.spycraft2.resolved)
+                return refuse(
+                  loc`This attack is already settled. Its checked Defense cannot be changed from an older button.`
+                );
+              const evidence = rollEvidence(message.flags.spycraft2);
+              const freshKnown = measureDefenseKnown();
+              const fresh = quickDefensePlan(target, freshKnown, { user });
+              if (!fresh.eligible) {
+                const why = fresh.refusal || openDefenseInputPrompt(fresh.openInputs) || loc`Circumstances changed.`;
+                return refuse(loc`Defense changed before sending (${why}). Use Adjust… to review.`);
+              }
+              if (fresh.plan.total !== expectedTotal) {
+                return refuse(
+                  loc`Defense changed from ${expectedTotal} to ${fresh.plan.total} before sending. Review and send the updated value.`
+                );
+              }
+              return reportIncomingDefense(message, target, fresh.plan, {
+                evidence,
+                assumptions: fresh.assumptions
+              });
+            })
+        },
+        {
+          id: "targetCheckDefense",
+          label: loc`Adjust…`,
+          hint: loc`Review or change ${shown}'s Defense circumstances before sending`,
+          run: openDialog
+        }
+      ];
+    }
+
+    // Open defender-side conditional input(s) or refusal: Adjust… is primary and names what needs checking.
     return [
-      ...(sent
-        ? [
-            {
-              id: "targetDefenseSent",
-              label: loc`✓ Defense ${sent.total} sent — waiting for attack resolution`,
-              disabled: loc`${shown}'s Defense ${sent.total} is on this card for the attacker to resolve.`,
-              run: () => null
-            }
-          ]
-        : []),
       {
         id: "targetCheckDefense",
-        ...(sent
-          ? {
-              label: loc`Send again`,
-              hint: loc`Work out ${shown}'s Defense again: the new figure replaces the one on this card, so the card keeps one Defense.`
-            }
-          : {
-              label: loc`Pending: Check Defense for ${shown} (0 half actions, 0 dice)`,
-              hint: loc`${shown} is the target: work out Defense against this attack`,
-              ...(ownsAttacker ? {} : { emphasis: "primary" })
-            }),
-        run: () =>
-          oneDefenseCheck(message, () => {
-            if (message.flags.spycraft2.attackResolution || message.flags.spycraft2.resolved)
-              return refuse(
-                loc`This attack is already settled. Its checked Defense cannot be changed from an older button.`
-              );
-            const evidence = rollEvidence(message.flags.spycraft2);
-            // The walls the map shows between the two tokens start as the scenery cover (p.345).
-            let sceneryCover,
-              adjacent = null;
-            try {
-              const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
-              sceneryCover = coverBetween(attacker, target, { tokenId: message.speaker?.token });
-              adjacent = adjacentBetween(attacker, target, { tokenId: message.speaker?.token });
-            } catch {
-              sceneryCover = null;
-            }
-            return checkIncomingDefense(target, {
-              ...incomingFacts(check),
-              ...(typeof adjacent === "boolean" ? { adjacent } : {}),
-              attackerUuid: check.actorUuid,
-              attackerName: (() => {
-                const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
-                // The card already names who attacked: its speaker is the name the table sees.
-                return attacker?.visible || attacker?.isOwner
-                  ? tokenName(attacker)
-                  : message.speaker?.alias || loc`Unknown attacker`;
-              })(),
-              ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
-              ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
-              reportsToCard: true
-            }).then(plan => reportIncomingDefense(message, target, plan, { evidence }));
-          })
+        label: openPrompt ? loc`Adjust Defense… (${openPrompt})` : loc`Adjust Defense for ${shown}…`,
+        hint: openPrompt
+          ? loc`${shown} is the target (${openPrompt}): review and send Defense against ${initialKnown.attackerName}`
+          : loc`${shown} is the target: review and send Defense against ${initialKnown.attackerName}`,
+        ...(ownsAttacker ? {} : { emphasis: "primary" }),
+        run: openDialog
       }
     ];
   }

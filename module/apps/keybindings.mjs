@@ -7,6 +7,13 @@ import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
+
+let cardStepHooks = { nextCardStep: null, validateTurnTransition: null, runChatAction: null };
+
+/** Register shared card-step and turn-transition validators from `chat-controls.mjs` without creating an import cycle. */
+export function registerCardStepHooks(hooks = {}) {
+  cardStepHooks = { ...cardStepHooks, ...hooks };
+}
 import { combatantName, shownCombatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -177,8 +184,24 @@ const pressable = button =>
   // A GC step the key pressed once and the GC let be (a declined critical miss) is left for a click, on every path.
   !gcStepsPressed.has(gcStepKey(button));
 
-function clickShortcut(button) {
+function clickShortcut(button, event = null) {
   if (globalThis.game?.user?.isGM && button.dataset?.gcStep === "true") gcStepsPressed.add(gcStepKey(button));
+  if (
+    event &&
+    (event.shiftKey || event.altKey) &&
+    typeof button.dispatchEvent === "function" &&
+    globalThis.MouseEvent
+  ) {
+    button.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        shiftKey: Boolean(event.shiftKey),
+        altKey: Boolean(event.altKey)
+      })
+    );
+    return;
+  }
   button.click();
 }
 
@@ -301,7 +324,7 @@ function describePress(button) {
  */
 export function pressNewestCard(
   selector,
-  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false, since = 0 } = {}
+  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false, since = 0, event = null } = {}
 ) {
   const authorOf = card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
   const mine = card => (authorOf(card)?.id ?? authorOf(card)) === game.user?.id;
@@ -316,12 +339,50 @@ export function pressNewestCard(
     if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
   }
-  if (notify) {
-    const { label, who } = describePress(button);
-    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+  return invokeGuardedCardButton(button, event, () => {
+    if (notify) {
+      const { label, who } = describePress(button);
+      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    }
+    showPressed(button);
+  });
+}
+
+/** Invoke the guarded `nextCardStep().run` when a matching structured step exists, else fall back to DOM click. */
+function invokeGuardedCardButton(button, event, announcePress = null) {
+  const card = button?.closest?.("[data-message-id]");
+  const message = card ? cardMessage(card) : null;
+  if (message && typeof cardStepHooks.nextCardStep === "function") {
+    const expectedRevision = button.dataset?.expectedRevision ? Number(button.dataset.expectedRevision) : undefined;
+    const step = cardStepHooks.nextCardStep(message, {
+      user: globalThis.game?.user,
+      expectedRevision: Number.isSafeInteger(expectedRevision) ? expectedRevision : undefined
+    });
+    const controlId = button.dataset?.rollKey || button.dataset?.rollControl || "";
+    if (step?.permission === "waiting-owner") {
+      ui.notifications.info(step.reason);
+      return true;
+    }
+    if (step?.permission === "blocked" && (step.operation === "stale" || (controlId && step.controlId === controlId))) {
+      ui.notifications.warn(step.reason);
+      return true;
+    }
+    if (
+      step?.permission === "allowed" &&
+      typeof step.run === "function" &&
+      (!controlId || step.controlId === controlId)
+    ) {
+      announcePress?.();
+      if (globalThis.game?.user?.isGM && button.dataset?.gcStep === "true") gcStepsPressed.add(gcStepKey(button));
+      const exec = () => step.run(event);
+      const result =
+        typeof cardStepHooks.runChatAction === "function" ? cardStepHooks.runChatAction(button, exec) : exec();
+      Promise.resolve(result).catch(() => {});
+      return true;
+    }
   }
-  showPressed(button);
-  clickShortcut(button);
+  announcePress?.();
+  clickShortcut(button, event);
   return true;
 }
 
@@ -517,7 +578,7 @@ export function pressNextStep(selector, { event } = {}) {
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
       showPressed(gcStep);
-      clickShortcut(gcStep);
+      clickShortcut(gcStep, event);
       return true;
     }
   }
@@ -542,7 +603,7 @@ export function pressNextStep(selector, { event } = {}) {
     );
     if (button) {
       showPressed(button);
-      clickShortcut(button);
+      clickShortcut(button, event);
       return true;
     }
     // The announced card is not drawn (the log was cleared or scrolled away): say so rather than press another card.
@@ -594,21 +655,21 @@ export function pressNextStep(selector, { event } = {}) {
   const defenseButton = saveButton
     ? null
     : newestChatButton(
-        'button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
+        'button.sc2-primary-action[data-roll-control="targetSendDefense"], button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
         card => thisRound(card) && !defenseDone(card.dataset?.messageId)
       );
   if (defenseButton) {
     const { label, who } = describePress(defenseButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(defenseButton);
-    clickShortcut(defenseButton);
+    clickShortcut(defenseButton, event);
     return true;
   }
   if (saveButton) {
     const { label, who } = describePress(saveButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(saveButton);
-    clickShortcut(saveButton);
+    clickShortcut(saveButton, event);
     return true;
   }
   // A stress or subdual save not yet rolled has no card: it waits on the player's own sheet, so roll it from there.
@@ -682,19 +743,20 @@ export function pressNextStep(selector, { event } = {}) {
         (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
     )[0];
   if (damage) {
-    const { label, who } = describePress(damage);
-    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
-    showPressed(damage);
-    clickShortcut(damage);
-    return true;
+    return invokeGuardedCardButton(damage, event, () => {
+      const { label, who } = describePress(damage);
+      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+      showPressed(damage);
+    });
   }
   if (pressAnnounced()) return true;
-  if (ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
-  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
+  if (ownTurn && pressActorCard(acting, selector, { quiet: true, event })) return true;
+  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card), event }))
+    return true;
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
   if (!acting) {
-    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: fightEndedAt })) return true;
+    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: fightEndedAt, event })) return true;
     ui.notifications.info(game.user?.isGM ? loc`No chat card is waiting for a next step.` : noPlayerStepNotice());
     return true;
   }
@@ -707,7 +769,7 @@ export function pressNextStep(selector, { event } = {}) {
       ui.notifications.info(loc`Waiting for the GC to answer your request.`);
       return true;
     }
-    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) {
+    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true, event })) {
       // A card of theirs with buttons but no single next step (a threat: ask for the critical, or roll damage and give
       // it up) is a choice, not nothing: the keyboard is put on it.
       const choice = newestChatButton(
@@ -985,7 +1047,11 @@ export async function chooseAgentStep(selector, steps, { find = agentSteps, take
  * Another combatant's card, or a player's card about someone else, is never pressed in its place.
  * @param {Combatant} combatant
  */
-export function pressActorCard(combatant, selector, { quiet = false, keep = () => true, dry = false } = {}) {
+export function pressActorCard(
+  combatant,
+  selector,
+  { quiet = false, keep = () => true, dry = false, event = null } = {}
+) {
   const actorId = combatant?.actor?.id,
     tokenId = combatant?.tokenId ?? combatant?.token?.id;
   const about = card => {
@@ -1026,11 +1092,11 @@ export function pressActorCard(combatant, selector, { quiet = false, keep = () =
       const button = [...card.querySelectorAll(selector)].find(pressable);
       if (!button || !keep(card)) continue;
       if (dry) return true;
-      const { label } = describePress(button);
-      ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
-      showPressed(button);
-      clickShortcut(button);
-      return true;
+      return invokeGuardedCardButton(button, event, () => {
+        const { label } = describePress(button);
+        ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
+        showPressed(button);
+      });
     }
   }
   if (quiet) return false;
@@ -1269,10 +1335,25 @@ function endMyTurn() {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     const acting = fight.combatant?.id,
       round = fight.round;
+    const combatStamp = { id: fight.id, round: fight.round, turn: fight.turn };
     oneTurnChange(() =>
       import("./gc/console-turn.mjs").then(async module => {
+        const turnCheck =
+          typeof cardStepHooks.validateTurnTransition === "function"
+            ? cardStepHooks.validateTurnTransition(fight, {
+                action: "endTurn",
+                user: game.user,
+                combatStamp,
+                surrenderConfirmed: true,
+                unableToAct: actorUnableToAct(fight.combatant?.actor)
+              })
+            : { allowed: true };
         // The turn this press was for: a turn that has already moved on is not ended a second time.
-        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true }))
+        if (
+          !turnCheck.allowed ||
+          fight.combatant?.id !== acting ||
+          !module.nextTurnAllowed(fight, { ownTurn: true, unspentAnswered: true })
+        )
           return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
         // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.
@@ -1626,6 +1707,18 @@ const bindings = ({ openConsole }) => [
     [{ key: "Enter", modifiers: ["Alt"] }],
     false,
     context => pressNextStep("button.sc2-primary-action[data-roll-control]", context)
+  ],
+  [
+    "cardQuick",
+    locKey`Quick-press the next step on the newest card`,
+    locKey`Runs the next card step with Shift held (for example, quick damage on a confirmed hit).`,
+    [{ key: "Enter", modifiers: ["Shift"] }],
+    false,
+    context =>
+      pressNextStep("button.sc2-primary-action[data-roll-control]", {
+        ...context,
+        event: { ...(context?.event ?? {}), shiftKey: true }
+      })
   ],
   [
     "spendDice",
