@@ -1167,14 +1167,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const condition = target.dataset.condition;
           // The Conditions list reviews a condition someone imposed (a trip, a GC ruling): it takes no action. Only
           // the Your turn strip's Drop prone or Stand up is the character's own movement.
-          if (condition !== "prone" || !target.closest?.(".tool-actions"))
+          if ((condition !== "prone" && condition !== "standUp") || !target.closest?.(".tool-actions"))
             return void (await this.actor.setReviewedCondition(condition));
-          const standing =
-            !!this.actor.system.postureMovement?.prone ||
-            !!this.actor.system.postureMovement?.crouched ||
-            !!this.actor.system.postureMovement?.sprawled ||
-            ["prone", "crouched", "sprawled"].some(id => this.actor.statuses?.has?.(id));
-          if (standing) {
+          const isProne = !!this.actor.system.postureMovement?.prone || this.actor.statuses?.has?.("prone") === true;
+          if (condition === "standUp" || (condition === "prone" && isProne)) {
             const { standUpPlan } = await import("../rules/combat-movement.mjs");
             const plan = standUpPlan(this.actor);
             if (plan.actionCost === "half") {

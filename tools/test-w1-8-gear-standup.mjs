@@ -136,3 +136,95 @@ test("W1.8c Full action labels and corrected printed page citations", () => {
   assert.deepEqual(RULE_REFERENCES.combat.Aim, [354]);
   assert.deepEqual(RULE_REFERENCES.combat.Strafe, [360, 361]);
 });
+
+test("W1.8 pre-review fixes: Stand Up flat-footed survives same-turn action spend and remembered gear requires matching scene", async () => {
+  const { markActionSpent } = await import("../module/apps/gc/combat.mjs");
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const world = installFoundry({ user: { id: "gm", isGM: true } });
+  try {
+    const statuses = new Set(["flat-footed"]);
+    const effects = [
+      {
+        id: "ef-ff",
+        active: true,
+        statuses: new Set(["flat-footed"]),
+        changes: [],
+        toObject: () => ({ _id: "ef-ff", statuses: ["flat-footed"], changes: [] })
+      }
+    ];
+    const flags = {
+      spycraft2: {
+        flatFootedSource: { source: "standUp", combatId: "c1", round: 1, turn: 0 }
+      }
+    };
+    const actor = {
+      uuid: "Actor.a1",
+      name: "Agent",
+      hasPlayerOwner: true,
+      statuses,
+      effects: Object.assign(effects, { has: id => effects.some(e => e.id === id) }),
+      flags,
+      deleteEmbeddedDocuments: async (_type, ids) => {
+        for (const id of ids) {
+          const idx = effects.findIndex(e => e.id === id);
+          if (idx >= 0) {
+            for (const s of effects[idx].statuses) statuses.delete(s);
+            effects.splice(idx, 1);
+          }
+        }
+      },
+      update: async patch => {
+        if ("flags.spycraft2.flatFootedSource" in patch) {
+          flags.spycraft2.flatFootedSource = patch["flags.spycraft2.flatFootedSource"];
+        }
+      }
+    };
+    const combatant = {
+      id: "cmb1",
+      actor,
+      isOwner: true,
+      flags: { spycraft2: { actions: { round: 1, used: 1, sources: ["Stand up"] } } },
+      update: async patch => {
+        if (patch["flags.spycraft2.actions"]) combatant.flags.spycraft2.actions = patch["flags.spycraft2.actions"];
+      }
+    };
+    const combat = {
+      id: "c1",
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant,
+      combatants: [combatant],
+      flags: {}
+    };
+    combatant.parent = combat;
+    actor.participatingCombat = combat;
+
+    // Taking a second half action on the SAME turn after Stand Up must NOT strip Stand Up's flat-footed.
+    await markActionSpent(actor, "half", { label: "Attack" });
+    assert.equal(statuses.has("flat-footed"), true);
+
+    // On a later round, taking an action clears flat-footed normally.
+    combat.round = 2;
+    combatant.flags.spycraft2.actions = { round: 2, used: 0, sources: [] };
+    await markActionSpent(actor, "half", { label: "Attack" });
+    assert.equal(statuses.has("flat-footed"), false);
+
+    // Triggered readied action off-turn must NOT strip existing flat-footed.
+    statuses.add("flat-footed");
+    combat.turn = 1;
+    combat.combatant = { id: "other", actor: { uuid: "Actor.other" } };
+    combatant.flags.spycraft2.readiedTriggered = { round: 2, turn: 1, used: false };
+    await markActionSpent(actor, "half", { label: "Readied" });
+    assert.equal(statuses.has("flat-footed"), true);
+  } finally {
+    world.restore();
+  }
+
+  // Remembered gear from another scene must NOT match row 4.
+  const check = { tags: "Gear (Tool Kit)" };
+  const stale = skillGearDefault(check, [], { rememberedStatus: "available", rememberedSceneMatch: false });
+  assert.equal(stale.gearStatus, "unknown");
+  assert.equal(stale.fromThisScene, false);
+  assert.equal(stale.quickCanRoll, false);
+});

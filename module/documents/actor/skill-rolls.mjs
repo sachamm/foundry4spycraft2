@@ -318,9 +318,11 @@ export const ActorSkillRolls = Base =>
         const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
         const checkId = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
         const selectedCheck = checks.find(c => c.id === checkId);
+        const currentScene = this.system?.usagePeriods?.scene ?? "";
+        const rememberedSceneMatch = !!saved.gearStatus && !!currentScene && saved.gearScene === currentScene;
         const gearDefault = skillGearDefault(selectedCheck, this.items, {
           rememberedStatus: saved.gearStatus ?? "",
-          rememberedSceneMatch: !!saved.gearStatus,
+          rememberedSceneMatch,
           system: this.system
         });
         // Taking 10 or 20 needs this moment's safety declared in the dialog, so the fast path always rolls.

@@ -1319,10 +1319,16 @@ export async function standUp(actor) {
   if (!plan.canStandUp) return null;
   const labels = POSTURE_LABELS();
   const name = esc(characterName(actor));
+  const combat = actor?.participatingCombat;
+  let cancelled = false;
   await withUndo([actor], loc`Stand up: ${characterName(actor)}`, async () => {
     for (const condition of plan.fromPostures) {
       if (typeof actor.setReviewedCondition === "function" && actor.type === "agent") {
-        await actor.setReviewedCondition(condition, { confirmed: true, active: false });
+        const res = await actor.setReviewedCondition(condition, { confirmed: true, active: false });
+        if (res === null) {
+          cancelled = true;
+          return;
+        }
       } else {
         await setConditionStatus(actor, condition, false, { label: labels[condition] ?? condition });
       }
@@ -1332,8 +1338,17 @@ export async function standUp(actor) {
         label: loc`Flat-footed`,
         aliases: ["flatFooted"]
       });
+      await actor.update?.({
+        "flags.spycraft2.flatFootedSource": {
+          source: "standUp",
+          combatId: combat?.id ?? null,
+          round: combat?.round ?? null,
+          turn: combat?.turn ?? null
+        }
+      });
     }
   });
+  if (cancelled) return null;
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     flags: { spycraft2: { postureNote: true } },

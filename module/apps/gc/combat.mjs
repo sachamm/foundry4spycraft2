@@ -810,6 +810,15 @@ export async function markActionSpent(actor, kind, { label = "", warned = false,
   const combat = actor?.participatingCombat;
   const clearFlatFootedAfterAction = async () => {
     if (preserveFlatFooted || !actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
+    // Stand Up imposes flat-footed for the rest of the round (p.360); another half action on the same turn must not clear it.
+    const ffSource = actor.flags?.spycraft2?.flatFootedSource;
+    if (
+      ffSource?.source === "standUp" &&
+      ffSource.combatId === (combat?.id ?? null) &&
+      ffSource.round === (combat?.round ?? null) &&
+      ffSource.turn === (combat?.turn ?? null)
+    )
+      return;
     if (
       !flatFootedEndsOnTurn(
         { round: combat?.round, surprise: combat?.flags?.spycraft2?.surprise ?? null },
@@ -819,6 +828,7 @@ export async function markActionSpent(actor, kind, { label = "", warned = false,
       return;
     try {
       await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+      if (ffSource?.source === "standUp") await actor.update?.({ "flags.spycraft2.flatFootedSource": null });
     } catch {
       /* flat-footed clearing stays non-fatal if another write raced */
     }
@@ -828,7 +838,6 @@ export async function markActionSpent(actor, kind, { label = "", warned = false,
     : null;
   if (ready?.isOwner) {
     await ready.update({ "flags.spycraft2.readiedTriggered.used": true });
-    await clearFlatFootedAfterAction();
     return { ok: true, readied: true };
   }
   const combatant = combat?.started ? combat.combatant : null;
