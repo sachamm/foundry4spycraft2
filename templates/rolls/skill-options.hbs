@@ -101,7 +101,14 @@
     {{#if show.medical}}<label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label>
     <label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label>
     <label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>{{/if}}
-    <template data-sc2-take-distractions><label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>{{#unless show.medical}}<label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label><label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label><label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>{{/unless}}</template>
+    <template data-sc2-take-distractions>
+      <label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>
+      {{#unless show.medical}}
+        <label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label>
+        <label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label>
+        <label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>
+      {{/unless}}
+    </template>
     {{sc2slot 560 570}}
     {{#if seductive}}{{#unless paranoid}}<label><input type="checkbox" name="shiftingDisposition" /> {{localize "SPYCRAFT.RollDialog.Skill.SeductiveShift"}}</label>{{/unless}}<label><input type="checkbox" name="seductionConflict" /> {{localize "SPYCRAFT.RollDialog.Skill.SeductiveConflict"}}</label>{{/if}}
     {{sc2slot 570 575}}
@@ -155,7 +162,12 @@
     {{#if show.visionDetail}}<label><input type="checkbox" name="requiresEyesight" /> {{localize "SPYCRAFT.RollDialog.Skill.RequiresEyesight"}}</label>{{/if}}
     {{#if show.hearing}}<label><input type="checkbox" name="requiresHearing" /> {{localize "SPYCRAFT.RollDialog.Skill.RequiresHearing"}}</label>{{/if}}
     {{#if show.visionDetail}}<label><input type="checkbox" name="targetCharacter" /> {{localize "SPYCRAFT.RollDialog.Skill.TargetCharacter"}}</label>
-    <label>{{localize "SPYCRAFT.RollDialog.Skill.NightDistance"}} <input name="distanceFeet" type="number" min="0" step="any" /></label>{{else if show.vision}}<template data-sc2-blinded-detail><label><input type="checkbox" name="requiresEyesight" /> {{localize "SPYCRAFT.RollDialog.Skill.RequiresEyesight"}}</label><label><input type="checkbox" name="targetCharacter" /> {{localize "SPYCRAFT.RollDialog.Skill.TargetCharacter"}}</label><label>{{localize "SPYCRAFT.RollDialog.Skill.NightDistance"}} <input name="distanceFeet" type="number" min="0" step="any" /></label></template>{{/if}}
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.NightDistance"}} <input name="distanceFeet" type="number" min="0" step="any" /></label>
+    {{else if show.vision}}<template data-sc2-blinded-detail>
+      <label><input type="checkbox" name="requiresEyesight" /> {{localize "SPYCRAFT.RollDialog.Skill.RequiresEyesight"}}</label>
+      <label><input type="checkbox" name="targetCharacter" /> {{localize "SPYCRAFT.RollDialog.Skill.TargetCharacter"}}</label>
+      <label>{{localize "SPYCRAFT.RollDialog.Skill.NightDistance"}} <input name="distanceFeet" type="number" min="0" step="any" /></label>
+    </template>{{/if}}
     {{#if show.scent}}<label><input type="checkbox" name="scentUsable" /> {{localize "SPYCRAFT.RollDialog.Skill.Scent"}}</label>{{/if}}
     {{!-- The targeted NPC's disposition (720) sat inside the density list before; it now comes before the fog fields. --}}
     {{sc2slot 720 730}}
