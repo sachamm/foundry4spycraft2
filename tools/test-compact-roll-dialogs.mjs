@@ -71,6 +71,8 @@ test("W2.4a: typical agent skill dialog renders <= 25 fields and omits unowned s
       for (const gated of ["weaponWork", "homeTurf", "trackingSurface", "nest", "cunningPlan", "timingReduction"]) {
         assert.doesNotMatch(html, new RegExp(`name="${gated}"`), `${key} should omit unowned ${gated}`);
       }
+      // Underwater is a general circumstance independent of terrain feats and stays available for every skill.
+      assert.match(html, /name="underwater"/, `${key} keeps underwater checkbox outside terrain feat gate`);
       assert.doesNotMatch(html, /data-sc2-show-all/, "non-GM player does not see GC Show all options toggle");
     }
   } finally {
@@ -144,6 +146,22 @@ test("W2.4a: owned specialized sections render in DOM and GC gets Show all optio
       cfg.skills.science?.checks ?? []
     );
     assert.equal(ownFocused.limited.hailMaryUntrained, true);
+    // Stuntman I Know What I'm Doing registers workflow: "difficultSkillBonus" with id: "iKnowWhatDoing".
+    const ownStuntman = skillDialogOwnership(
+      makeAgent({
+        limitedUseStatus: [{ id: "iKnowWhatDoing", workflow: "difficultSkillBonus", name: "Bonus DC", remaining: 1 }]
+      }),
+      "athletics",
+      cfg.skills.athletics?.checks ?? []
+    );
+    assert.equal(ownStuntman.limited.iKnowWhatDoing, true);
+    // Attention to Detail grants Cross-Check on secret checks (e.g. Analysis).
+    const ownAttention = skillDialogOwnership(
+      makeAgent({ system: { activeFeatNames: ["Attention to Detail"] } }),
+      "analysis",
+      cfg.skills.analysis?.checks ?? []
+    );
+    assert.equal(ownAttention.crossCheck, true);
     const ownSneak = skillDialogOwnership(specialist, "sneak", cfg.skills.sneak.checks);
     assert.equal(ownSneak.nest, true);
     const ctx = skillDialogContext({

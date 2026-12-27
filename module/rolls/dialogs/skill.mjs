@@ -466,7 +466,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
   const system = actor?.system ?? {};
   const feats = new Set(system.activeFeatNames ?? []);
   const uses = actor?.limitedUseStatus ?? [];
-  const hasUse = workflow => uses.some(use => use.workflow === workflow);
+  const hasUse = workflow => uses.some(use => use.workflow === workflow || use.id === workflow);
   const classOptions = system.classOptionSelections ?? [];
   const hasClassOption = (classId, name) => classOptions.some(s => s.classId === classId && s.name === name);
   const levels = classFeatureLevels(system) ?? {};
@@ -474,9 +474,11 @@ export function skillDialogOwnership(actor, key, checks = []) {
   const hasTag = re => !checks?.length || re.test(tagText);
   const actionDice = actor?.type === "agent" ? Number(system.actionDice?.value) || 0 : 0;
   const skillRanks = Number(system.skillTotals?.[key]?.ranks ?? 0);
-  const hasSecretOrPassive = (Array.isArray(checks) ? checks : []).some(
-    c => /Passive/i.test(c?.mode ?? "") || /Secret/i.test(c?.mode ?? "") || c?.secret === true
+  const hasSecretCheck = (Array.isArray(checks) ? checks : []).some(
+    c => /Secret/i.test(c?.mode ?? "") || c?.secret === true
   );
+  const hasSecretOrPassive =
+    hasSecretCheck || (Array.isArray(checks) ? checks : []).some(c => /Passive/i.test(c?.mode ?? ""));
 
   const timingReductionOptions = new Set();
   if (feats.has("False Start")) timingReductionOptions.add("falseStart");
@@ -512,7 +514,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
   const limited = {
     cunningPlan: hasUse("cunningPlan"),
     allAccordingToPlan: hasUse("allAccordingToPlan") || (levels.schemer ?? 0) >= 4,
-    iKnowWhatDoing: hasUse("iKnowWhatDoing"),
+    iKnowWhatDoing: hasUse("difficultSkillBonus") || hasUse("iKnowWhatDoing"),
     tenSecondSolution: hasUse("tenSecondSolution"),
     littleDetails: hasUse("littleDetails"),
     oneInAMillion: hasUse("oneInAMillion"),
@@ -538,7 +540,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
     forte: hasForte,
     bound: boundNow || ["athletics", "acrobatics"].includes(key),
     gear: hasTag(/\bGear\b/i),
-    // combatInSight, complexTaskNearby, dramaticConflictNearby are read solely by medicalSkillPlan (Medicine pp.141-143).
+    // Medicine renders combatInSight/complexTaskNearby/dramaticConflictNearby immediately; other skills mount them dynamically for Take 10/20.
     medical: key === "medicine",
     handsOn: hasTag(/\bHands-On\b/i),
     language: hasTag(/\bLanguage\b/i),
@@ -547,7 +549,7 @@ export function skillDialogOwnership(actor, key, checks = []) {
     visionDetail: hasTag(/\bVision\b/i) && (blindedNow || feats.has("Night Training")),
     ambush: key === "tactics",
     takePermission: (Array.isArray(checks) ? checks : []).some(c => /with permission/i.test(c?.time ?? "")),
-    crossCheck: key === "tactics" || hasTag(/\bCross-Check\b/i),
+    crossCheck: key === "tactics" || hasTag(/\bCross-Check\b/i) || (feats.has("Attention to Detail") && hasSecretCheck),
     usingComputer:
       key === "investigation" &&
       (hasClassOption("hacker", "Intelligence Analysis") || hasClassOption("snoop", "Intelligence Analysis")),
@@ -611,7 +613,6 @@ function gatedOptionsMarkup(ctx, own) {
               blank: loc`Unspecified`,
               options: ctx.terrains.map(t => [t.id, t.label])
             },
-            { check: "underwater", label: loc`Underwater` },
             { check: "navigating", label: loc`Navigating` },
             { check: "naturalSurface", label: loc`Natural surface` },
             { check: "hearingCheck", label: loc`Hearing check` },

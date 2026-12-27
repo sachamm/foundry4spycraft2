@@ -118,24 +118,32 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     input?.addEventListener("change", syncCarried);
     syncCarried();
   }
+  const hasFieldName = name => Boolean(name && root.querySelector(`[name="${name}"]`));
+  const stripDuplicateControls = el => {
+    for (const ctrl of [...el.querySelectorAll("[name]")]) {
+      if (hasFieldName(ctrl.name)) (ctrl.closest("label") ?? ctrl).remove();
+    }
+    return el.matches("[name]") ? !hasFieldName(el.name) : Boolean(el.querySelector("[name]") || el.matches("option"));
+  };
   // Reveal Take 10/20 distraction checkboxes dynamically when Method switches to Take 10 or Take 20, keeping
   // initial default-roll DOM <= 25 fields while remaining reachable for non-GM players.
   const takeDistractionsTpl = root.querySelector("template[data-sc2-take-distractions]");
   const methodSelect = quick.querySelector('select[name="method"]') ?? root.querySelector('select[name="method"]');
+  const syncTakeDistractions = () => {
+    if (!takeDistractionsTpl || !methodSelect) return;
+    const taking = methodSelect.value === "take10" || methodSelect.value === "take20";
+    const existing = [...root.querySelectorAll('[data-sc2-from-take-distractions="true"]')];
+    if (taking && !existing.length) {
+      const frag = takeDistractionsTpl.content.cloneNode(true);
+      const anchor = root.querySelector('input[name="inCombat"]')?.closest("label") ?? takeDistractionsTpl;
+      const added = [...frag.children].filter(stripDuplicateControls);
+      for (const el of added) el.dataset.sc2FromTakeDistractions = "true";
+      if (added.length) anchor.after(...added);
+    } else if (!taking && existing.length) {
+      for (const el of existing) el.remove();
+    }
+  };
   if (takeDistractionsTpl && methodSelect) {
-    const syncTakeDistractions = () => {
-      const taking = methodSelect.value === "take10" || methodSelect.value === "take20";
-      const existing = [...root.querySelectorAll('[data-sc2-from-take-distractions="true"]')];
-      if (taking && !existing.length) {
-        const frag = takeDistractionsTpl.content.cloneNode(true);
-        const anchor = root.querySelector('input[name="inCombat"]')?.closest("label") ?? takeDistractionsTpl;
-        const added = [...frag.children];
-        for (const el of added) el.dataset.sc2FromTakeDistractions = "true";
-        anchor.after(...added);
-      } else if (!taking && existing.length) {
-        for (const el of existing) el.remove();
-      }
-    };
     methodSelect.addEventListener("change", syncTakeDistractions);
     syncTakeDistractions();
   }
@@ -144,20 +152,21 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   const blindedDetailTpl = root.querySelector("template[data-sc2-blinded-detail]");
   const blindedBox = root.querySelector('input[name="blinded"]');
   const ambientSelect = root.querySelector('select[name="ambientLight"]');
+  const syncBlindedDetail = () => {
+    if (!blindedDetailTpl || (!blindedBox && !ambientSelect)) return;
+    const needsDetail = Boolean(blindedBox?.checked) || ambientSelect?.value === "none";
+    const existing = [...root.querySelectorAll('[data-sc2-from-blinded-detail="true"]')];
+    if (needsDetail && !existing.length) {
+      const frag = blindedDetailTpl.content.cloneNode(true);
+      const anchor = blindedBox?.closest("label") ?? blindedDetailTpl;
+      const added = [...frag.children].filter(stripDuplicateControls);
+      for (const el of added) el.dataset.sc2FromBlindedDetail = "true";
+      if (added.length) anchor.after(...added);
+    } else if (!needsDetail && existing.length) {
+      for (const el of existing) el.remove();
+    }
+  };
   if (blindedDetailTpl && (blindedBox || ambientSelect)) {
-    const syncBlindedDetail = () => {
-      const needsDetail = Boolean(blindedBox?.checked) || ambientSelect?.value === "none";
-      const existing = [...root.querySelectorAll('[data-sc2-from-blinded-detail="true"]')];
-      if (needsDetail && !existing.length) {
-        const frag = blindedDetailTpl.content.cloneNode(true);
-        const anchor = blindedBox?.closest("label") ?? blindedDetailTpl;
-        const added = [...frag.children];
-        for (const el of added) el.dataset.sc2FromBlindedDetail = "true";
-        anchor.after(...added);
-      } else if (!needsDetail && existing.length) {
-        for (const el of existing) el.remove();
-      }
-    };
     blindedBox?.addEventListener("change", syncBlindedDetail);
     ambientSelect?.addEventListener("change", syncBlindedDetail);
     syncBlindedDetail();
@@ -176,9 +185,10 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
         for (const el of [...frag.children]) {
           el.dataset.sc2FromGated = "true";
           if (el.hasAttribute("data-sc2-gated-timing-option") && timingSelect) {
-            timingSelect.append(el);
+            if (![...timingSelect.options].some(opt => opt.value === el.value)) timingSelect.append(el);
             continue;
           }
+          if (!stripDuplicateControls(el)) continue;
           if (el.tagName === "DETAILS" || el.hasAttribute("data-sc2-check-section")) sections.push(el);
           advanced.append(el);
         }
@@ -189,6 +199,8 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
           if (idx >= 0) sections.splice(idx, 1);
           el.remove();
         }
+        syncTakeDistractions();
+        syncBlindedDetail();
       }
       update();
     });

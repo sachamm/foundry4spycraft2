@@ -425,6 +425,7 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
     <template data-sc2-gated-options>
       <details><summary>Weapon work — Weapon Focus</summary><label><input type="checkbox" name="weaponWork" /> Apply Weapon Focus</label></details>
       <details><summary>Terrain feat circumstances</summary><label><input type="checkbox" name="homeTurf" /> Within Home Turf</label></details>
+      <details><summary>Other skill circumstances</summary><label><input type="checkbox" name="combatInSight" /> Combat in sight</label><label><input type="checkbox" name="requiresEyesight" /> Requires eyesight</label></details>
     </template>
   </div><footer><button type="button" data-action="ok">Roll</button></footer></form></dialog>`);
   await page.evaluate(async url => {
@@ -473,6 +474,15 @@ test("W2.4a: skill dialog hides single-attribute select, defaults to General, ru
   await page.getByText("Time and class circumstances", { exact: true }).click();
   await page.locator('[name="blinded"]').check();
   await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  // Toggling GC "Show all options" while Take 10 and Blinded are active never creates duplicate [name] inputs.
+  await page.locator('[name="method"]').selectOption("take10");
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator("[data-sc2-show-all]").click();
+  await expect(page.locator('[name="combatInSight"]')).toHaveCount(1);
+  await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(1);
+  await page.locator('[name="method"]').selectOption("roll");
   await page.locator('[name="blinded"]').uncheck();
   await expect(page.locator('[name="requiresEyesight"]')).toHaveCount(0);
 });

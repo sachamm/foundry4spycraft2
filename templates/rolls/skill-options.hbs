@@ -100,7 +100,8 @@
     <label><input type="checkbox" name="inCombat" /> {{localize "SPYCRAFT.RollDialog.Skill.InCombat"}}</label>
     {{#if show.medical}}<label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label>
     <label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label>
-    <label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>{{else}}<template data-sc2-take-distractions><label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label><label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label><label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label></template>{{/if}}
+    <label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>{{/if}}
+    <template data-sc2-take-distractions><label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>{{#unless show.medical}}<label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label><label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label><label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>{{/unless}}</template>
     {{sc2slot 560 570}}
     {{#if seductive}}{{#unless paranoid}}<label><input type="checkbox" name="shiftingDisposition" /> {{localize "SPYCRAFT.RollDialog.Skill.SeductiveShift"}}</label>{{/unless}}<label><input type="checkbox" name="seductionConflict" /> {{localize "SPYCRAFT.RollDialog.Skill.SeductiveConflict"}}</label>{{/if}}
     {{sc2slot 570 575}}
@@ -124,7 +125,7 @@
       <option value="take10">{{localize "SPYCRAFT.RollDialog.Skill.Take10"}}</option>
       <option value="take20">{{localize "SPYCRAFT.RollDialog.Skill.Take20"}}</option>
     </select></label>
-    <label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>
+    <label><input type="checkbox" name="underwater" /> {{localize "SPYCRAFT.RollDialog.Skill.Underwater"}}</label>
     {{#if show.takePermission}}<label><input type="checkbox" name="gcTakingPermissionConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.GcTakingPermission"}}</label>{{/if}}
     {{sc2slot 580 590}}
     {{#if manhuntPrey}}<label><input type="checkbox" name="manhuntPrey" /> {{localize "SPYCRAFT.RollDialog.Skill.ManhuntPrey"}}</label>{{/if}}
@@ -184,7 +185,6 @@
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.Unspecified"}}</option>
       {{sc2slot 790 800}}{{#each terrains}}<option value="{{id}}">{{label}}</option>{{/each}}{{sc2slot 800 810}}
     </select></label>
-    <label><input type="checkbox" name="underwater" /> {{localize "SPYCRAFT.RollDialog.Skill.Underwater"}}</label>
     <label><input type="checkbox" name="navigating" /> {{localize "SPYCRAFT.RollDialog.Skill.Navigating"}}</label>
     <label><input type="checkbox" name="naturalSurface" /> {{localize "SPYCRAFT.RollDialog.Skill.NaturalSurface"}}</label>
     <label><input type="checkbox" name="hearingCheck" /> {{localize "SPYCRAFT.RollDialog.Skill.HearingCheck"}}</label>
