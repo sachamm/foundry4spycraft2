@@ -228,11 +228,11 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         if (picked === "shellClockOpen") return this.options.actions.shellClockOpen.call(this, event, target);
         const handler = consoleAction(picked);
         if (!handler) return null;
-        // Preserve the selected tool's action identity (e.g. non-blocking `requestCheck`) when dispatching through runAction.
-        const actionTarget = Object.create(target ?? null, {
-          dataset: { value: { ...(target?.dataset ?? {}), action: picked }, configurable: true }
+        // Pass the real DOM button and forward the picked tool's exclusivity policy (e.g. non-blocking `requestCheck`).
+        return this.runAction(handler, event, target, {
+          detached: true,
+          exclusive: !NON_BLOCKING_ACTIONS.has(picked)
         });
-        return this.runAction(handler, event, actionTarget, { detached: true });
       },
       async shellSpendDice(event, target) {
         if (unavailableNotice(target)) return null;

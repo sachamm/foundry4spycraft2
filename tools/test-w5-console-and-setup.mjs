@@ -187,11 +187,16 @@ test("W5.1 pinConsoleTurnBar removes stale pinned bars when a fight ends or rere
 
   // revealActingRow keys on persistent console host so recreating .gc-console-body on the same turn does not re-scroll.
   let scrolls = 0;
-  const host = { matches: () => false };
+  const host = { id: "persistent-host" };
   const makeRender = () => {
+    const freshBody = { id: `body-${scrolls}` };
     const current = { scrollIntoView: () => scrolls++ };
     return {
-      closest: sel => (sel.includes(".gc-console") ? host : null),
+      closest: sel => {
+        if (sel === ".gc-console-body") return freshBody;
+        if (sel.includes(".application") || sel.includes(".sidebar-tab")) return host;
+        return null;
+      },
       querySelector: sel => (sel.includes(".gc-current-turn") ? current : null)
     };
   };
@@ -228,4 +233,17 @@ test("W5.2 openCombatant and hoverCombatant are safe under noCanvas worlds", asy
   } finally {
     globalThis.canvas = prevCanvas;
   }
+});
+
+test("W5.1 shellTableTools dispatches on the real button element with tool-specific exclusivity", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../module/apps/gc/missions/console/shell.mjs", import.meta.url), "utf8");
+  const fnIdx = src.indexOf("async shellTableTools(");
+  assert.ok(fnIdx > 0);
+  const body = src.slice(fnIdx, fnIdx + 1600);
+  assert.doesNotMatch(body, /Object\.create\(/, "must pass real DOM element, never a fabricated wrapper");
+  assert.match(
+    body,
+    /this\.runAction\(handler,\s*event,\s*target,\s*\{[\s\S]*exclusive:\s*!NON_BLOCKING_ACTIONS\.has\(picked\)/
+  );
 });
