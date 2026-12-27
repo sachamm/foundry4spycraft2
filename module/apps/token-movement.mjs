@@ -394,6 +394,7 @@ export function tokenMovementState(token) {
     return {
       feet: 0,
       receipts: {},
+      physicalReceipts: {},
       bonusStepUsed: false,
       bonusStepActionsSnapshot: 0,
       mode: null,
@@ -404,11 +405,12 @@ export function tokenMovementState(token) {
   const saved = c.own.flags?.spycraft2?.movement;
   return {
     ...(saved?.key === c.key
-      ? { mode: null, modeFeet: 0, ...saved }
+      ? { mode: null, modeFeet: 0, physicalReceipts: {}, ...saved }
       : {
           key: c.key,
           feet: 0,
           receipts: {},
+          physicalReceipts: {},
           bonusStepUsed: false,
           bonusStepActionsSnapshot: 0,
           mode: null,
@@ -733,12 +735,14 @@ export async function recordTokenMovement(token, movement) {
         return null;
       }
       const physicalFeet = physicalFeetOf(movement);
+      const priorPhysical = state.physicalReceipts?.[movement.id] ?? 0;
+      const addedPhysical = Math.max(0, physicalFeet - priorPhysical);
       const actions = actionBudget(c.own.flags?.spycraft2?.actions, { round: c.combat.round });
       const total = state.feet + added;
       const useFreeStep = qualifiesAsFreeBonusStep(c, state, {
         routeAction,
         costFeet: added,
-        physicalFeet
+        physicalFeet: addedPhysical
       });
       const fullModes = ["run", "withdraw", "totalDefense"];
       const planAction = useFreeStep
@@ -777,7 +781,7 @@ export async function recordTokenMovement(token, movement) {
               y: movement.passed.waypoints.at(-1).y ?? 0,
               elevation: movement.passed.waypoints.at(-1).elevation ?? 0,
               cost: added,
-              distance: physicalFeet
+              distance: addedPhysical
             }
           : null;
       const priorPaidFeet = state.bonusStepUsed ? 0 : state.feet;
@@ -853,15 +857,18 @@ export async function recordTokenMovement(token, movement) {
       let nextWithdrawPhysicalFeet = 0;
       let nextWithdrawStartThreatIds = [];
       let nextModeStoppedAtThreat = false;
-      const recordAdj = inspectRouteAdjacency(token, movement);
+      const recordAdj = inspectRouteAdjacency(token, movement, {
+        bullRushTargetId: movement?.spycraftBullRushTargetId ?? null,
+        grappleTargetId: movement?.spycraftGrappleTargetId ?? null
+      });
       if (planAction === "withdraw") {
         if (continuingFullMode) {
-          nextWithdrawPhysicalFeet = (state.withdrawPhysicalFeet ?? 0) + physicalFeet;
+          nextWithdrawPhysicalFeet = (state.withdrawPhysicalFeet ?? 0) + addedPhysical;
           nextWithdrawPendingClear = Boolean(state.withdrawPendingClear) && nextWithdrawPhysicalFeet < 10 - EPSILON;
           nextWithdrawStartThreatIds = nextWithdrawPendingClear ? (state.withdrawStartThreatIds ?? []) : [];
           if (!nextWithdrawPendingClear && recordAdj.endThreatCount > 0) nextModeStoppedAtThreat = true;
         } else {
-          nextWithdrawPhysicalFeet = (state.bonusStepUsed ? 5 : 0) + physicalFeet;
+          nextWithdrawPhysicalFeet = (state.bonusStepUsed ? 5 : 0) + addedPhysical;
           nextWithdrawPendingClear =
             recordAdj.withdrawBetweenOpponents &&
             !recordAdj.withdrawClearsFirstSquare &&
@@ -878,6 +885,7 @@ export async function recordTokenMovement(token, movement) {
           key,
           feet: total,
           receipts: { ...state.receipts, [movement.id]: feet },
+          physicalReceipts: { ...(state.physicalReceipts ?? {}), [movement.id]: physicalFeet },
           bonusStepUsed: useFreeStep,
           bonusStepActionsSnapshot: useFreeStep ? actions.used : 0,
           bonusStepStartedAdjacent: useFreeStep ? bonusStepCheck?.adjacentThreateningOpponent === true : false,

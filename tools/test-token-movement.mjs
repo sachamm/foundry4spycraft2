@@ -832,6 +832,51 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
     } finally {
       game.user.isGM = prevGM;
     }
+
+    // (j) Cumulative checkpoint events sharing one movement.id delta-track physical feet so Withdraw never double-counts.
+    globalThis.canvas.tokens.placeables = [token, foeLeft, foeRight];
+    own.flags.spycraft2 = {};
+    token.document.x = 100;
+    token.document.y = 100;
+    const ckpt1 = {
+      id: "withdraw-ckpt",
+      method: "dragging",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 5,
+        distance: 5,
+        waypoints: [
+          { x: 100, y: 100, elevation: 0, cost: 0, distance: 0, action: WITHDRAW_ACTION },
+          { x: 100, y: 200, elevation: 0, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    const ckpt2 = {
+      id: "withdraw-ckpt",
+      method: "dragging",
+      origin: { x: 100, y: 100, elevation: 0 },
+      passed: {
+        cost: 10,
+        distance: 10,
+        waypoints: [
+          { x: 100, y: 100, elevation: 0, cost: 0, distance: 0, action: WITHDRAW_ACTION },
+          { x: 100, y: 200, elevation: 0, cost: 5, distance: 5, action: WITHDRAW_ACTION },
+          { x: 100, y: 300, elevation: 0, cost: 5, distance: 5, action: WITHDRAW_ACTION }
+        ]
+      }
+    };
+    await recordTokenMovement(token, ckpt1);
+    assert.equal(tokenMovementState(token).withdrawPhysicalFeet, 5);
+    assert.equal(tokenMovementState(token).withdrawPendingClear, true);
+    assert.equal(tokenMovementState(token).physicalReceipts["withdraw-ckpt"], 5);
+    await recordTokenMovement(token, ckpt2);
+    assert.equal(
+      tokenMovementState(token).withdrawPhysicalFeet,
+      10,
+      "same movement.id must not double-count physical feet"
+    );
+    assert.equal(tokenMovementState(token).withdrawPendingClear, false);
+    assert.equal(tokenMovementState(token).physicalReceipts["withdraw-ckpt"], 10);
   } finally {
     globalThis.canvas = prevCanvas;
   }
