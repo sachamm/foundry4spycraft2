@@ -277,6 +277,286 @@ export function sensorySkillConditionPlan(system, check, options = {}) {
   };
 }
 
+/** Precipitation (rain/snow), Table 5.14 p.351. Same-kind overlays take max; different kinds add. */
+export const PRECIPITATION = {
+  lightRain: {
+    get label() {
+      return loc`Light rain`;
+    },
+    visual: -10,
+    skill: -1,
+    defense: 1
+  },
+  moderateRain: {
+    get label() {
+      return loc`Moderate rain`;
+    },
+    visual: -20,
+    skill: -2,
+    defense: 2
+  },
+  heavyRain: {
+    get label() {
+      return loc`Heavy rain`;
+    },
+    visual: -40,
+    skill: -4,
+    defense: 4
+  },
+  lightSnow: {
+    get label() {
+      return loc`Light snow`;
+    },
+    visual: -10,
+    skill: -1,
+    defense: 1
+  },
+  moderateSnow: {
+    get label() {
+      return loc`Moderate snow`;
+    },
+    visual: -20,
+    skill: -2,
+    defense: 2
+  },
+  heavySnow: {
+    get label() {
+      return loc`Heavy snow`;
+    },
+    visual: -40,
+    skill: -4,
+    defense: 4
+  }
+};
+
+/** Storm conditions (blizzard, hurricane, sandstorm, gale), Table 5.14 p.351 — separate kind from rain/snow. */
+export const STORM_CONDITIONS = {
+  storm: {
+    get label() {
+      return loc`Storm`;
+    },
+    visual: -60,
+    skill: -4,
+    defense: 4
+  }
+};
+
+/** Underwater visibility clarity and depth, Table 5.14 p.351. */
+export const UNDERWATER_VISIBILITY = {
+  clear: {
+    get label() {
+      return loc`Clear water`;
+    },
+    visual: -10,
+    skill: -1,
+    defense: 1
+  },
+  murky: {
+    get label() {
+      return loc`Murky water`;
+    },
+    visual: -30,
+    skill: -2,
+    defense: 2
+  },
+  deep: {
+    get label() {
+      return loc`Deep water`;
+    },
+    visual: -60,
+    skill: -4,
+    defense: 4
+  },
+  pitchDark: {
+    get label() {
+      return loc`Pitch-dark depth`;
+    },
+    visual: null,
+    skill: -8,
+    defense: 8
+  }
+};
+
+/**
+ * Blindness starts strictly below 0 ft. effective visual range, never at 0 ft. (Table 5.14, p.351, S4-OB9),
+ * unless pitch-dark / explicit blindness applies.
+ */
+export function isVisuallyBlinded(
+  baseVisualIncrement,
+  totalVisualDelta,
+  { explicitBlinded = false, pitchDark = false } = {}
+) {
+  if (explicitBlinded || pitchDark) return true;
+  if (!Number.isFinite(baseVisualIncrement)) return false;
+  return baseVisualIncrement + (Number(totalVisualDelta) || 0) < 0;
+}
+
+function bestRowOf(table, values) {
+  const list = Array.isArray(values) ? values : values ? [values] : [];
+  let best = null;
+  let bestKey = "";
+  for (const key of list) {
+    if (!key || !Object.hasOwn(table, key)) continue;
+    const row = table[key];
+    if (!best || row.defense > best.defense) {
+      best = row;
+      bestKey = key;
+    }
+  }
+  return best ? { key: bestKey, row: best } : null;
+}
+
+/**
+ * Complete Table 5.14 sensory Defense pipeline (p.351, S4-OB9, Decision D ruling 5).
+ * - Overlapping obscurants of the same kind take the highest density; different kinds (ambient light, fog/smoke,
+ *   rain/snow, storm, underwater) each apply their own Table 5.14 row and add.
+ * - Honors Low-Light Vision (ignores faint/dim light), Night Training (halves faint/dim visual penalty; waives
+ *   blindness against a heard target within 10 ft.), and Firefighter Training (halves smoke visual penalty).
+ * - Decision D ruling 5: when the attacker is Blinded, target Defense takes max(8, environmentalTotal), never their
+ *   sum; Blinded also brings vulnerable and half Speed for the blinded character.
+ */
+export function sensoryDefensePlan(system = {}, options = {}) {
+  const ranges = baseSensoryRanges(system);
+  const baseVisual = Number.isFinite(options.baseVisualIncrement)
+    ? options.baseVisualIncrement
+    : ranges.visualIncrement;
+  const breakdown = [];
+  const notes = [];
+  let environmentalDefenseTotal = 0;
+  let totalVisualDelta = 0;
+  let pitchDark = false;
+
+  // 1. Ambient light (single row; Low-Light Vision ignores faint/dim).
+  const lightKey = options.ambientLight ?? "";
+  const light = lightKey ? ambientLightPlan(system, { ambientLight: lightKey }) : null;
+  if (light?.specified) {
+    environmentalDefenseTotal += light.targetDefenseBonus;
+    if (light.visualDelta === null) pitchDark = true;
+    else totalVisualDelta += light.visualDelta;
+    if (light.targetDefenseBonus !== 0) {
+      breakdown.push({
+        kind: "ambientLight",
+        key: lightKey,
+        label: AMBIENT_LIGHT[lightKey].label,
+        defense: light.targetDefenseBonus
+      });
+    }
+    notes.push(...light.notes);
+  }
+
+  // 2. Fog / smoke (same-kind takes max density).
+  const fogList = [];
+  if (Array.isArray(options.fogSmokes)) fogList.push(...options.fogSmokes);
+  else if (options.obscurant && options.obscurantDensity) {
+    fogList.push({ obscurant: options.obscurant, obscurantDensity: options.obscurantDensity });
+  }
+  let bestFog = null;
+  for (const entry of fogList) {
+    if (!entry?.obscurant || !entry?.obscurantDensity) continue;
+    const planned = fogSmokePlan(system, entry);
+    if (!bestFog || planned.targetDefenseBonus > bestFog.targetDefenseBonus) bestFog = planned;
+  }
+  if (bestFog?.specified) {
+    environmentalDefenseTotal += bestFog.targetDefenseBonus;
+    totalVisualDelta += bestFog.visualDelta;
+    breakdown.push({
+      kind: "fogSmoke",
+      key: bestFog.obscurantDensity,
+      label: `${FOG_SMOKE[bestFog.obscurantDensity].label} ${bestFog.obscurant}`,
+      defense: bestFog.targetDefenseBonus
+    });
+    notes.push(...bestFog.notes);
+  }
+
+  // 3. Precipitation (rain/snow; same-kind takes max).
+  const precip = bestRowOf(PRECIPITATION, options.precipitation);
+  if (precip) {
+    environmentalDefenseTotal += precip.row.defense;
+    totalVisualDelta += precip.row.visual;
+    breakdown.push({
+      kind: "precipitation",
+      key: precip.key,
+      label: precip.row.label,
+      defense: precip.row.defense
+    });
+    notes.push(loc`${precip.row.label}: target Defense +${precip.row.defense} (p.351).`);
+  }
+
+  // 4. Storm (separate kind from rain/snow per Table 5.14; adds).
+  const stormKey = options.storm === true ? "storm" : options.storm || "";
+  const storm = bestRowOf(STORM_CONDITIONS, stormKey);
+  if (storm) {
+    environmentalDefenseTotal += storm.row.defense;
+    totalVisualDelta += storm.row.visual;
+    breakdown.push({
+      kind: "storm",
+      key: storm.key,
+      label: storm.row.label,
+      defense: storm.row.defense
+    });
+    notes.push(loc`${storm.row.label}: target Defense +${storm.row.defense} (p.351).`);
+  }
+
+  // 5. Underwater clarity/depth (same-kind takes max).
+  const underwater = bestRowOf(UNDERWATER_VISIBILITY, options.underwater);
+  if (underwater) {
+    environmentalDefenseTotal += underwater.row.defense;
+    if (underwater.row.visual === null) pitchDark = true;
+    else totalVisualDelta += underwater.row.visual;
+    breakdown.push({
+      kind: "underwater",
+      key: underwater.key,
+      label: underwater.row.label,
+      defense: underwater.row.defense
+    });
+    notes.push(loc`${underwater.row.label}: target Defense +${underwater.row.defense} (p.351).`);
+  }
+
+  // 6. Blinded check (explicit condition, pitch-dark, or effective visual range strictly < 0 ft.; honors Night Training).
+  const explicitTarget = sensoryTargetPlan(system, {
+    blinded: options.blinded === true,
+    deafened: options.deafened === true,
+    targetCharacter: options.targetCharacter === true,
+    distanceFeet: options.distanceFeet ?? null,
+    ambientLight: pitchDark ? "none" : lightKey
+  });
+  const rangeBlinded =
+    !explicitTarget.nightTrainingException &&
+    isVisuallyBlinded(baseVisual, totalVisualDelta, { explicitBlinded: false, pitchDark });
+  const blinded = explicitTarget.blinded || rangeBlinded;
+
+  // Decision D ruling 5: when Blinded, target Defense takes max(8, environmentalTotal), never their sum.
+  const targetDefenseBonus = blinded ? Math.max(8, environmentalDefenseTotal) : environmentalDefenseTotal;
+  if (blinded) {
+    breakdown.push({
+      kind: "blinded",
+      key: "blinded",
+      label: loc`Blinded`,
+      defense: 8
+    });
+    if (environmentalDefenseTotal > 0 && targetDefenseBonus === 8) {
+      notes.push(loc`Blinded: target Defense takes the greater of +8 or environmental modifiers (p.351).`);
+    } else if (environmentalDefenseTotal === 0) {
+      notes.push(loc`Blinded: target Defense +8; attacker is vulnerable and moves at half Speed (pp.340, 351).`);
+    }
+  }
+
+  return {
+    specified: breakdown.length > 0 || blinded,
+    blinded,
+    attackerVulnerable: blinded,
+    attackerHalfSpeed: blinded,
+    nightTrainingException: explicitTarget.nightTrainingException,
+    baseVisualIncrement: baseVisual,
+    visualDelta: pitchDark ? null : totalVisualDelta,
+    effectiveVisualIncrement: pitchDark ? null : baseVisual + totalVisualDelta,
+    environmentalDefenseTotal,
+    targetDefenseBonus,
+    breakdown,
+    notes
+  };
+}
+
 /** Blinded character's targets gain +8 Defense, Table 5.14; separate from attack bonuses. */
 export function sensoryAttackConditionPlan(system, options = {}) {
   const target = sensoryTargetPlan(system, { ...options, ambientLight: "" });
@@ -295,5 +575,5 @@ export function sensoryAttackConditionPlan(system, options = {}) {
 rollPipeline.register({
   id: "sensesRecord",
   order: 9740,
-  record: ["ambientLight", "fogSmoke", "senses", "sensoryConditions"]
+  record: ["ambientLight", "fogSmoke", "precipitation", "storm", "underwater", "senses", "sensoryConditions"]
 });

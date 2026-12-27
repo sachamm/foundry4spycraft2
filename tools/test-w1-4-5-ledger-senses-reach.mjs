@@ -1,0 +1,340 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MODIFIER_IDS,
+  attackAppliedModifierIds,
+  reconcileAttackDefenseModifiers
+} from "../module/rules/attack-defense-ledger.mjs";
+import {
+  PRECIPITATION,
+  STORM_CONDITIONS,
+  UNDERWATER_VISIBILITY,
+  isVisuallyBlinded,
+  sensoryDefensePlan
+} from "../module/rules/senses.mjs";
+import { incomingDefensePlan } from "../module/rules/defense.mjs";
+import { checkedDefenseInput } from "../module/rules/damage-application.mjs";
+import {
+  NON_ENGAGING_CONDITIONS,
+  engagedInMelee,
+  flankingEligibilityPlan,
+  tokenReachFeet
+} from "../module/rules/map.mjs";
+
+const baseSystem = (overrides = {}) => ({
+  abilities: { wis: { value: 10, mod: 0 }, dex: { value: 12, mod: 1 } },
+  defense: { total: 14, base: 10, dexterity: 1, classBonus: 2, size: 0, dodgeBonuses: 1, dodgeLost: 0 },
+  activeFeatNames: [],
+  classOptionSelections: [],
+  originEffects: [],
+  conditionContext: {},
+  ...overrides
+});
+
+test("W1.4 modifier ledger prevents double-counting pinned/crouched/prone and reconciles reported cover and sensory Defense", () => {
+  const attackCheck = {
+    attackContext: { ranged: false, targetPinnedAdjacent: true },
+    pinnedTargetBonus: 4
+  };
+  assert.deepEqual(attackAppliedModifierIds(attackCheck), [MODIFIER_IDS.PINNED_ADJACENT_MELEE]);
+
+  const defensePlan = {
+    pinnedAttackerBonus: 4,
+    crouchedAttackerPenalty: 0,
+    proneAttackerPenalty: 0,
+    blindedAttackerBonus: 2,
+    helplessAttackerBonus: 4,
+    vulnerable: true
+  };
+  const reconciled = reconcileAttackDefenseModifiers({
+    check: attackCheck,
+    defensePlan,
+    reportedDefense: {
+      total: 20,
+      cover: 2,
+      coverBonus: 4,
+      sensoryDefenseBonus: 4,
+      includedModifierIds: [MODIFIER_IDS.COVER, MODIFIER_IDS.SENSORY_DEFENSE]
+    },
+    measuredCoverBonus: 4,
+    resolvedCoverBonus: 4,
+    measuredSensoryDefense: 4,
+    resolvedSensoryDefense: 4
+  });
+
+  // Pinned +4 was already on the attack roll -> dropped; only blinded (+2) and helpless (+4) are new attack bonuses.
+  assert.deepEqual(reconciled.droppedAttackDuplicates, [MODIFIER_IDS.PINNED_ADJACENT_MELEE]);
+  assert.equal(reconciled.netAttackDelta, 6);
+  // Cover (+4) and sensory (+4) were already in reported Defense -> net delta is 0 (no double-add).
+  assert.equal(reconciled.netCoverDelta, 0);
+  assert.equal(reconciled.netSensoryDelta, 0);
+  assert.equal(reconciled.netDefenseDelta, 0);
+
+  // Overriding sensory Defense from measured +4 to +2 produces net delta -2 and preserves both measured & applied values.
+  const overridden = reconcileAttackDefenseModifiers({
+    check: { attackContext: { ranged: true, targetProneNonAdjacent: true }, targetPosturePenalty: -2 },
+    defensePlan: { proneAttackerPenalty: -2 },
+    reportedDefense: { total: 18, sensoryDefenseBonus: 4, includedModifierIds: [MODIFIER_IDS.SENSORY_DEFENSE] },
+    measuredSensoryDefense: 4,
+    resolvedSensoryDefense: 2
+  });
+  assert.deepEqual(overridden.droppedAttackDuplicates, [MODIFIER_IDS.PRONE_RANGED_NON_ADJACENT]);
+  assert.equal(overridden.netAttackDelta, 0);
+  assert.equal(overridden.netSensoryDelta, -2);
+  assert.equal(overridden.measuredSensoryDefense, 4);
+  assert.equal(overridden.appliedSensoryDefense, 2);
+
+  // incomingDefensePlan emits canonical includedModifierIds and checkedDefenseInput preserves sensoryDefense cleanly.
+  const inc = incomingDefensePlan(baseSystem(), { cover: { sceneryCover: 1 }, sensoryDefenseBonus: 2 });
+  assert.ok(inc.includedModifierIds.includes(MODIFIER_IDS.COVER));
+  assert.ok(inc.includedModifierIds.includes(MODIFIER_IDS.SENSORY_DEFENSE));
+  const parsed = checkedDefenseInput(
+    {
+      attackContext: { targetActorUuid: "Actor.t1" },
+      incomingDefense: {
+        targetUuid: "Actor.t1",
+        total: 18,
+        cover: 1,
+        coverBonus: 2,
+        sensoryDefenseBonus: 2,
+        includedModifierIds: inc.includedModifierIds
+      }
+    },
+    "Actor.t1"
+  );
+  assert.equal(parsed.defense, 14);
+  assert.equal(parsed.coverBonus, 2);
+  assert.equal(parsed.sensoryDefense, 2);
+});
+
+test("W1.4 sensoryDefensePlan covers Table 5.14 light/fog/rain/snow/storm/underwater, <0 ft. blindness, and Decision D ruling 5", () => {
+  assert.ok(PRECIPITATION.heavyRain && STORM_CONDITIONS.storm && UNDERWATER_VISIBILITY.murky);
+
+  // Blindness starts strictly BELOW 0 ft., never at 0 ft. (S4-OB9).
+  assert.equal(isVisuallyBlinded(60, -60), false, "0 ft. effective visual range is NOT blinded");
+  assert.equal(isVisuallyBlinded(60, -61), true, "below 0 ft. effective visual range IS blinded");
+
+  // Same-kind overlays take max; different kinds (dim light +2, moderate fog +2, heavy rain +4, storm +4) ADD.
+  const combined = sensoryDefensePlan(baseSystem({ abilities: { wis: { value: 20, mod: 5 } } }), {
+    ambientLight: "dim",
+    fogSmokes: [
+      { obscurant: "fog", obscurantDensity: "light" },
+      { obscurant: "fog", obscurantDensity: "moderate" }
+    ],
+    precipitation: ["lightRain", "heavyRain"],
+    storm: true
+  });
+  assert.equal(combined.blinded, false);
+  assert.equal(combined.environmentalDefenseTotal, 2 + 2 + 4 + 4);
+  assert.equal(combined.targetDefenseBonus, 12);
+
+  // Decision D ruling 5: when Blinded, target Defense takes max(8, environmentalTotal), NEVER 8 + environmentalTotal.
+  const blindedInDim = sensoryDefensePlan(baseSystem(), { ambientLight: "dim", blinded: true });
+  assert.equal(blindedInDim.blinded, true);
+  assert.equal(blindedInDim.attackerVulnerable, true);
+  assert.equal(blindedInDim.attackerHalfSpeed, true);
+  assert.equal(blindedInDim.targetDefenseBonus, 8, "Blinded + Dim light (+2) takes max(8, 2) = 8, not 10");
+
+  const blindedInExtreme = sensoryDefensePlan(baseSystem(), {
+    ambientLight: "faint",
+    obscurant: "fog",
+    obscurantDensity: "dense",
+    storm: true,
+    blinded: true
+  });
+  assert.equal(blindedInExtreme.environmentalDefenseTotal, 12);
+  assert.equal(blindedInExtreme.targetDefenseBonus, 12, "Blinded + environmental 12 takes max(8, 12) = 12, not 20");
+
+  // Low-Light Vision ignores faint/dim light Defense bonuses.
+  const llv = sensoryDefensePlan(
+    baseSystem({ classOptionSelections: [{ classId: "scout", name: "Low-Light Vision" }] }),
+    { ambientLight: "faint" }
+  );
+  assert.equal(llv.targetDefenseBonus, 0);
+
+  // Night Training waives pitch-dark blindness within 10 ft. while able to hear.
+  const nt = sensoryDefensePlan(baseSystem({ activeFeatNames: ["Night Training"] }), {
+    ambientLight: "none",
+    targetCharacter: true,
+    distanceFeet: 10
+  });
+  assert.equal(nt.nightTrainingException, true);
+  assert.equal(nt.blinded, false);
+});
+
+test("W1.5 engagedInMelee honors character Reach, wall obstruction and full p.326 inactive list (Decision D ruling 7)", () => {
+  const reachActor = {
+    system: { reachFeet: 5 },
+    items: [{ type: "weapon", system: { equipped: true, carried: true, qualities: "RCH (1)" } }]
+  };
+  assert.equal(tokenReachFeet(reachActor), 10);
+
+  const hero = { id: "h", box: { x: 0, y: 0, width: 5, height: 5, elevation: 0 }, disposition: 1, reachFeet: 10 };
+  const foeAt10 = {
+    id: "f",
+    box: { x: 10, y: 0, width: 5, height: 5, elevation: 0 },
+    disposition: -1,
+    statuses: new Set()
+  };
+
+  // Within hero's 10-ft. Reach -> engaged; with 5-ft. Reach -> not engaged.
+  assert.equal(engagedInMelee(hero, [foeAt10]), true);
+  assert.equal(engagedInMelee({ ...hero, reachFeet: 5 }, [foeAt10]), false);
+
+  // Wall obstruction cancels engagement.
+  assert.equal(engagedInMelee(hero, [foeAt10], { wallBlocked: () => true }), false);
+
+  // Every condition in NON_ENGAGING_CONDITIONS cancels engagement.
+  for (const cond of NON_ENGAGING_CONDITIONS) {
+    assert.equal(
+      engagedInMelee(hero, [{ ...foeAt10, statuses: new Set([cond]) }]),
+      false,
+      `${cond} opponent must not engage in melee`
+    );
+  }
+});
+
+test("W1.5 flankingEligibilityPlan enforces own Reach (Decision D ruling 1), obstruction, immunities and player confidentiality", () => {
+  const target = {
+    id: "t",
+    box: { x: 10, y: 0, width: 5, height: 5, elevation: 0 },
+    disposition: -1,
+    isNpc: true,
+    cannotBeFlanked: false,
+    whirlingStance: false,
+    careerLevel: 6,
+    immunityRevealed: false
+  };
+  const attacker = {
+    id: "a",
+    box: { x: 5, y: 0, width: 5, height: 5, elevation: 0 },
+    disposition: 1,
+    reachFeet: 5,
+    cqbFeet: 30,
+    statuses: new Set()
+  };
+  // Partner stands 10 ft. opposite with a 10-ft. Reach melee weapon (Decision D ruling 1).
+  const reachPartner = {
+    id: "p1",
+    name: "Reach Ally",
+    box: { x: 20, y: 0, width: 5, height: 5, elevation: 0 },
+    disposition: 1,
+    reachFeet: 10,
+    cqbFeet: 30,
+    canFlankMelee: true,
+    canFlankRanged: false,
+    seenByViewer: true,
+    statuses: new Set()
+  };
+
+  // Qualifies from partner's own 10-ft. Reach.
+  const ok = flankingEligibilityPlan({ attacker, target, partners: [reachPartner], melee: true, attackerReachFeet: 5 });
+  assert.equal(ok.flanked, true);
+  assert.equal(ok.visibleFlankers.length, 1);
+
+  // Fails if partner has only 5-ft. Reach and no ranged weapon.
+  const shortReach = flankingEligibilityPlan({
+    attacker,
+    target,
+    partners: [{ ...reachPartner, reachFeet: 5 }],
+    melee: true,
+    attackerReachFeet: 5
+  });
+  assert.equal(shortReach.flanked, false);
+
+  // Fails if wall blocks partner-to-target or partner is grappling.
+  assert.equal(
+    flankingEligibilityPlan({
+      attacker,
+      target,
+      partners: [reachPartner],
+      melee: true,
+      wallBlocked: p => p.id === "p1"
+    }).flanked,
+    false
+  );
+  assert.equal(
+    flankingEligibilityPlan({
+      attacker,
+      target,
+      partners: [{ ...reachPartner, statuses: new Set(["held"]) }],
+      melee: true
+    }).flanked,
+    false
+  );
+
+  // Hidden partner: never leaks to players, flags private GC review; GC sees the hidden partner.
+  const hiddenPartner = { ...reachPartner, id: "p-hid", name: "Ghost", hidden: true, seenByViewer: false };
+  const playerView = flankingEligibilityPlan({
+    attacker,
+    target,
+    partners: [hiddenPartner],
+    melee: true,
+    viewerIsGM: false
+  });
+  assert.equal(playerView.flanked, false);
+  assert.equal(playerView.visibleFlankers.length, 0);
+  assert.equal(playerView.hiddenFlankerCount, 0);
+  assert.equal(playerView.requiresPrivateGCReview, true);
+
+  const gcView = flankingEligibilityPlan({
+    attacker,
+    target,
+    partners: [hiddenPartner],
+    melee: true,
+    viewerIsGM: true
+  });
+  assert.equal(gcView.flanked, true);
+  assert.equal(gcView.hiddenFlankerCount, 1);
+
+  // Unrevealed NPC Uncanny Dodge: hidden from player (private GC review), blocked for GC.
+  const uncannyTarget = { ...target, cannotBeFlanked: true, immunityRevealed: false };
+  const playerUncanny = flankingEligibilityPlan({
+    attacker,
+    target: uncannyTarget,
+    partners: [reachPartner],
+    melee: true,
+    viewerIsGM: false
+  });
+  assert.equal(playerUncanny.immunityBlocked, false, "unrevealed NPC immunity must not leak to player");
+  assert.equal(playerUncanny.immunityPrivate, true);
+  assert.equal(playerUncanny.requiresPrivateGCReview, true);
+
+  const gcUncanny = flankingEligibilityPlan({
+    attacker,
+    target: uncannyTarget,
+    partners: [reachPartner],
+    melee: true,
+    viewerIsGM: true
+  });
+  assert.equal(gcUncanny.flanked, false);
+  assert.equal(gcUncanny.immunityBlocked, true);
+
+  // Whirling Stance: lower-level attacker blocked; peer/higher attacker keeps flanking.
+  const whirlingTarget = { ...target, whirlingStance: true, careerLevel: 6, immunityRevealed: true };
+  assert.equal(
+    flankingEligibilityPlan({
+      attacker,
+      target: whirlingTarget,
+      partners: [reachPartner],
+      melee: true,
+      attackerLevel: 5,
+      viewerIsGM: true
+    }).flanked,
+    false
+  );
+  assert.equal(
+    flankingEligibilityPlan({
+      attacker,
+      target: whirlingTarget,
+      partners: [reachPartner],
+      melee: true,
+      attackerLevel: 6,
+      viewerIsGM: true
+    }).flanked,
+    true
+  );
+});

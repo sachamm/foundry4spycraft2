@@ -53,6 +53,8 @@ import {
 import { convertedDamageProfile } from "../rules/damage-conversion.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
 import { incomingDefensePlan } from "../rules/defense.mjs";
+import { reconcileAttackDefenseModifiers } from "../rules/attack-defense-ledger.mjs";
+import { sensoryDefensePlan } from "../rules/senses.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
@@ -212,6 +214,30 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
     actors: opponentsFirst([...actors.values()], exclude ? globalThis.fromUuidSync?.(exclude) : null),
     selected: targeted.length === 1 ? targeted[0].actor.uuid : ""
   };
+}
+
+/** Derive the measured Table 5.14 sensory Defense modifier recorded on an attack check (W1.4, p.351). */
+export function sensoryDefenseFromCheck(check = {}, attacker = null) {
+  const ambientLight = check?.ambientLight?.ambientLight ?? check?.attackContext?.ambientLight ?? "";
+  const fogSmoke = check?.fogSmoke ?? check?.attackContext?.fogSmoke ?? null;
+  const precipitation = check?.precipitation ?? check?.attackContext?.precipitation ?? "";
+  const storm = check?.storm ?? check?.attackContext?.storm ?? false;
+  const underwater = check?.underwater ?? check?.attackContext?.underwater ?? "";
+  const blinded = check?.sensoryConditions?.blinded === true || check?.attackContext?.blinded === true;
+  const deafened = check?.sensoryConditions?.deafened === true || check?.attackContext?.deafened === true;
+  const distanceFeet = check?.attackContext?.distanceFeet ?? null;
+  return sensoryDefensePlan(attacker?.system ?? {}, {
+    ambientLight,
+    obscurant: fogSmoke?.obscurant ?? "",
+    obscurantDensity: fogSmoke?.obscurantDensity ?? "",
+    precipitation,
+    storm,
+    underwater,
+    blinded,
+    deafened,
+    targetCharacter: true,
+    distanceFeet
+  });
 }
 
 /** The Defense a target's sheet shows now, or null when it has none. */
@@ -435,6 +461,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   // Whether the values came from this user's own dialog, not from a Defense check its target reported.
   let typedHere = false;
   const declared = check.attackContext?.targetActorUuid || "";
+  const measuredSensory = sensoryDefenseFromCheck(check, attacker);
   if (
     options.ask !== true &&
     !check.attackResolution &&
@@ -550,6 +577,23 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
                 `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
             ).join("")}</select></label>`
           ),
+          {
+            number: "sensoryDefense",
+            label: measuredSensory.specified
+              ? loc`Lighting and visibility Defense (measured ${measuredSensory.targetDefenseBonus >= 0 ? "+" : ""}${measuredSensory.targetDefenseBonus})`
+              : loc`Lighting and visibility Defense`,
+            value: measuredSensory.targetDefenseBonus,
+            step: 1
+          },
+          raw(
+            measuredSensory.breakdown.length
+              ? `<p class="hint sc2-sensory-note">${esc(
+                  measuredSensory.breakdown
+                    .map(row => `${row.label} (${row.defense >= 0 ? "+" : ""}${row.defense})`)
+                    .join(" · ")
+                )}</p>`
+              : ""
+          ),
           { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
           raw(`<p class="hint">`),
           raw(
@@ -614,7 +658,21 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
   if (calledArmorProblem) return refuse(calledArmorProblem);
-  const defense = baseDefense + (cover?.bonus ?? 0);
+  const rawSensory =
+    input.sensoryDefense !== undefined && input.sensoryDefense !== "" && input.sensoryDefense !== null
+      ? Number(input.sensoryDefense)
+      : null;
+  const resolvedSensory = Number.isSafeInteger(rawSensory) ? rawSensory : measuredSensory.targetDefenseBonus;
+  const ledger = reconcileAttackDefenseModifiers({
+    check,
+    reportedDefense: check.incomingDefense ?? null,
+    measuredCoverBonus: Number.isSafeInteger(measured) && measured > 0 ? measured * 2 : (cover?.bonus ?? 0),
+    resolvedCoverBonus: cover?.bonus ?? 0,
+    measuredSensoryDefense: measuredSensory.targetDefenseBonus,
+    resolvedSensoryDefense: resolvedSensory
+  });
+  const sensoryDefenseBonus = ledger.appliedSensoryDefense;
+  const defense = Math.max(0, baseDefense + (cover?.bonus ?? 0) + sensoryDefenseBonus);
   let outcome;
   try {
     outcome = attackOutcome({
@@ -667,6 +725,15 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     total: check.effectiveTotal,
     // Updates merge, so resolving again without cover clears what an earlier resolution recorded.
     cover: cover ?? null,
+    sensoryDefense:
+      sensoryDefenseBonus !== 0 || measuredSensory.targetDefenseBonus !== 0
+        ? {
+            measured: ledger.measuredSensoryDefense,
+            applied: sensoryDefenseBonus,
+            blinded: measuredSensory.blinded
+          }
+        : null,
+    modifierLedger: ledger.entries.length ? ledger.entries : null,
     hitsCover: cover ? !outcome.hit && check.effectiveTotal >= defense - cover.bonus : false,
     // The card is public: an NPC's Defense stays off it when the GC keeps it from players.
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),

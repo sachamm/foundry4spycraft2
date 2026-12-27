@@ -69,7 +69,11 @@ export async function reportIncomingDefense(
     total: plan.total,
     cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
     // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
-    ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {})
+    ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {}),
+    ...(Number.isSafeInteger(plan.sensoryDefenseBonus) && plan.sensoryDefenseBonus !== 0
+      ? { sensoryDefenseBonus: plan.sensoryDefenseBonus }
+      : {}),
+    ...(Array.isArray(plan.includedModifierIds) ? { includedModifierIds: [...plan.includedModifierIds] } : {})
   };
   // With no GC connected the figure is announced and posted for the GC to read later.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) {

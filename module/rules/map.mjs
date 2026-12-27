@@ -330,6 +330,230 @@ export function blastFootprintCells(
 }
 
 /**
+ * Conditions under which a character does not threaten melee engagement or provide flanking (p.326, p.341).
+ * Matches the full p.326 inactive list: bound, flat-footed, helpless, hidden, invisible, stunned, unconscious, dead
+ * (plus dying, paralyzed, sleeping, buried).
+ */
+export const NON_ENGAGING_CONDITIONS = Object.freeze([
+  "bound",
+  "flat-footed",
+  "helpless",
+  "hidden",
+  "invisible",
+  "stunned",
+  "unconscious",
+  "dead",
+  "dying",
+  "paralyzed",
+  "sleeping",
+  "buried"
+]);
+
+const hasCondition = (statuses, cond) => Boolean(statuses?.has?.(cond) || statuses?.includes?.(cond));
+
+/** Whether a participant is inactive for melee engagement (full p.326 inactive list). */
+export function isInactiveForEngagement(participant) {
+  if (!participant) return true;
+  if (participant.hidden === true || participant.defeated === true || participant.isDefeated === true) return true;
+  const statuses = participant.statuses ?? participant.actor?.statuses;
+  if (statuses) {
+    for (const cond of NON_ENGAGING_CONDITIONS) if (hasCondition(statuses, cond)) return true;
+  }
+  return false;
+}
+
+/** Whether a participant is currently grappling, held or pinned (ineligible to flank, p.341). */
+export function isGrapplingParticipant(participant) {
+  if (!participant) return false;
+  if (participant.grappling === true || participant.held === true || participant.pinned === true) return true;
+  const statuses = participant.statuses ?? participant.actor?.statuses;
+  if (hasCondition(statuses, "held") || hasCondition(statuses, "pinned") || hasCondition(statuses, "grappling"))
+    return true;
+  const ctx = participant.actor?.system?.conditionContext ?? participant.system?.conditionContext;
+  return Boolean(ctx?.grappling || ctx?.held || ctx?.pinned);
+}
+
+/**
+ * Derive a character's effective melee Reach in feet (p.327, Decision D ruling 7).
+ * Base Reach is 5 ft. (or larger creature/NPC quality reach), extended by readied melee weapon RCH(n) or explicit reach.
+ */
+export function tokenReachFeet(actor, { explicitReachFeet = null, duelingReach = false } = {}) {
+  if (Number.isFinite(explicitReachFeet) && explicitReachFeet >= 5) return explicitReachFeet;
+  const sys = actor?.system ?? {};
+  const baseReach = Math.max(5, Number(sys.reachFeet) || Number(sys.qualityEffects?.reach) || 5);
+  let weaponBonus = 0;
+  for (const item of actor?.items ?? []) {
+    if (item?.type !== "weapon") continue;
+    if (item.system?.equipped !== true || item.system?.carried === false) continue;
+    const match = String(item.system?.qualities ?? "").match(/\bRCH\s*\(\s*(\d+)\s*\)/i);
+    if (match) {
+      const extra = Number(match[1]) || 0;
+      // RCH(n) lists extra squares (5 ft. each) or total feet when >= 5.
+      const bonusFeet = extra >= 5 ? extra - 5 : extra * 5;
+      if (bonusFeet > weaponBonus) weaponBonus = bonusFeet;
+    }
+  }
+  return baseReach + weaponBonus + (duelingReach ? 5 : 0);
+}
+
+/**
+ * Whether `subject` is engaged in melee (R-07, Decision D ruling 7): an active, unobstructed opponent stands within
+ * `subject`'s own Reach. Excludes the full p.326 inactive list, secret dispositions (-2) and wall-blocked opponents.
+ */
+export function engagedInMelee(subject, others = [], { wallBlocked = null } = {}) {
+  if (!subject?.box) return false;
+  const subjectSide = subject.disposition ?? 0;
+  if (![-1, 0, 1].includes(subjectSide) || subjectSide === 0) return false;
+  const reach = Math.max(5, Number(subject.reachFeet) || 5);
+  return others.some(other => {
+    if (!other?.box || other === subject || (other.id && other.id === subject.id)) return false;
+    const otherSide = other.disposition ?? 0;
+    if (![-1, 0, 1].includes(otherSide) || subjectSide * otherSide >= 0) return false;
+    if (isInactiveForEngagement(other)) return false;
+    if (!withinReach(subject.box, other.box, reach)) return false;
+    if (typeof wallBlocked === "function" && wallBlocked(subject, other)) return false;
+    return true;
+  });
+}
+
+/**
+ * Evaluate flanking eligibility, each flanker's own Reach / CQB Range (Decision D ruling 1, p.341), obstruction,
+ * grappling/inactive exclusions, target flanking immunities (Uncanny Dodge / Whirling Stance) and recipient privacy
+ * (S1-OB1 / S1-OB6: hidden partners and unrevealed NPC immunities require private GC review and never leak to players).
+ */
+export function flankingEligibilityPlan({
+  attacker,
+  target,
+  partners = [],
+  melee = false,
+  attackerReachFeet = 5,
+  attackerCqbFeet = 30,
+  attackerLevel = null,
+  square = 5,
+  diagonal = "alternating",
+  wallBlocked = null,
+  viewerIsGM = false
+} = {}) {
+  const empty = {
+    flanked: false,
+    visibleFlankers: [],
+    allFlankers: [],
+    hiddenFlankerCount: 0,
+    requiresPrivateGCReview: false,
+    immunityBlocked: false,
+    immunityPrivate: false,
+    immunityReason: ""
+  };
+  if (!attacker?.box || !target?.box) return empty;
+  if (isInactiveForEngagement(attacker) || isGrapplingParticipant(attacker)) return empty;
+  if (typeof wallBlocked === "function" && wallBlocked(attacker, target)) return empty;
+
+  const isAdjacentToTarget = adjacent(attacker.box, target.box);
+  const attackerDist = distanceFeet(attacker.box, target.box, { square, diagonal });
+  const attackerInPosition = melee
+    ? withinReach(attacker.box, target.box, Math.max(5, Number(attackerReachFeet) || 5))
+    : attackerDist <= (Number(attackerCqbFeet) || 30) && !isAdjacentToTarget;
+  if (!attackerInPosition) return empty;
+
+  const visibleFlankers = [];
+  const allFlankers = [];
+  let hiddenFlankerCount = 0;
+
+  for (const partner of partners) {
+    if (!partner?.box) continue;
+    if (partner.id && (partner.id === attacker.id || partner.id === target.id)) continue;
+    if (partner.disposition !== attacker.disposition) continue;
+    if (partner.defeated === true || partner.isDefeated === true) continue;
+    // Check inactive conditions (allow hidden partners on the GC-only private track, never on player track).
+    const statuses = partner.statuses ?? partner.actor?.statuses;
+    let inactiveNonHidden = false;
+    if (statuses) {
+      for (const cond of NON_ENGAGING_CONDITIONS) {
+        if (cond === "hidden" || cond === "invisible") continue;
+        if (hasCondition(statuses, cond)) {
+          inactiveNonHidden = true;
+          break;
+        }
+      }
+    }
+    if (inactiveNonHidden || isGrapplingParticipant(partner)) continue;
+    if (!flanking(attacker.box, partner.box, target.box)) continue;
+    if (typeof wallBlocked === "function" && wallBlocked(partner, target)) continue;
+
+    // Decision D ruling 1: each flanker qualifies from its own Reach with a readied melee weapon (or unarmed when no
+    // ranged weapon is readied), or from within its own CQB Range beyond adjacency with a readied ranged weapon.
+    const partnerReach = Math.max(5, Number(partner.reachFeet) || 5);
+    const partnerCqb = Number(partner.cqbFeet) || 30;
+    const partnerAdjacent = adjacent(partner.box, target.box);
+    const partnerInMeleeReach = withinReach(partner.box, target.box, partnerReach);
+    const partnerDist = distanceFeet(partner.box, target.box, { square, diagonal });
+    const hasMeleeThreat = partner.canFlankMelee === true && partnerInMeleeReach;
+    const hasRangedThreat = partner.canFlankRanged === true && !partnerAdjacent && partnerDist <= partnerCqb;
+    if (!hasMeleeThreat && !hasRangedThreat) continue;
+
+    const isHiddenFromViewer =
+      partner.hidden === true ||
+      partner.seenByViewer === false ||
+      hasCondition(statuses, "hidden") ||
+      hasCondition(statuses, "invisible");
+
+    allFlankers.push(partner);
+    if (isHiddenFromViewer) hiddenFlankerCount += 1;
+    else visibleFlankers.push(partner);
+  }
+
+  // Evaluate target flanking immunities (Uncanny Dodge II+ and Whirling Stance).
+  let immunityBlocked = false;
+  let immunityReason = "";
+  const uncannyImmune = target.cannotBeFlanked === true;
+  const whirlingActive = target.whirlingStance === true;
+  const defenderLevel = Number.isFinite(target.careerLevel) ? target.careerLevel : null;
+  if (uncannyImmune) {
+    immunityBlocked = true;
+    immunityReason = "Uncanny Dodge";
+  } else if (
+    whirlingActive &&
+    Number.isFinite(attackerLevel) &&
+    Number.isFinite(defenderLevel) &&
+    attackerLevel < defenderLevel
+  ) {
+    immunityBlocked = true;
+    immunityReason = "Whirling Stance";
+  }
+
+  const isUnrevealedNpcImmunity =
+    immunityBlocked && !viewerIsGM && target.isNpc === true && target.immunityRevealed !== true;
+  const visibleHasFlank = visibleFlankers.length > 0;
+  const hiddenChangesOutcome = !visibleHasFlank && hiddenFlankerCount > 0;
+
+  if (!viewerIsGM) {
+    // Player view: NEVER leak hidden partner identities/counts or unrevealed NPC flanking immunities!
+    return {
+      flanked: visibleHasFlank && (!immunityBlocked || isUnrevealedNpcImmunity),
+      visibleFlankers,
+      allFlankers: visibleFlankers,
+      hiddenFlankerCount: 0,
+      requiresPrivateGCReview: hiddenChangesOutcome || isUnrevealedNpcImmunity,
+      immunityBlocked: isUnrevealedNpcImmunity ? false : immunityBlocked,
+      immunityPrivate: isUnrevealedNpcImmunity,
+      immunityReason: isUnrevealedNpcImmunity ? "" : immunityReason
+    };
+  }
+
+  return {
+    flanked: allFlankers.length > 0 && !immunityBlocked,
+    visibleFlankers,
+    allFlankers,
+    hiddenFlankerCount,
+    requiresPrivateGCReview:
+      hiddenChangesOutcome || (immunityBlocked && target.isNpc === true && target.immunityRevealed !== true),
+    immunityBlocked,
+    immunityPrivate: false,
+    immunityReason
+  };
+}
+
+/**
  * Everyone a blast reaches, nearest first.
  * @param {object} origin    Ground Zero's box
  * @param {{id: string, name: string, box: object}[]} tokens
