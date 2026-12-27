@@ -95,7 +95,9 @@ export function complicationForm({ threatLevel = 1, another = false } = {}) {
         ["quality", loc`Campaign quality`],
         ["gear", loc`Gear restriction`],
         ["exposure", loc`Exposure objective`, loc`Table 7.7`],
+        ["timelimit", loc`Time limit`, loc`+50 XP`],
         ["bundle", loc`Mission bundle gear pick`],
+        ["common", loc`Mission bundle common items`, loc`−1 XP each`],
         ["other", loc`Other`]
       ],
       "security"
@@ -116,7 +118,7 @@ export function complicationForm({ threatLevel = 1, another = false } = {}) {
     <label data-when="kind=bundle|other">${esc(loc`Name`)} <input name="name" maxlength="${NAME_MAX}" /></label>
     <label data-when="kind=bundle">${esc(loc`Bundle pick Caliber (−10 XP per Caliber)`)} <input type="number" name="caliber" min="1" max="5" value="1" /></label>
     <label data-when="kind=other">${esc(loc`XP`)} <input type="number" name="xp" value="0" /></label>
-    <label data-when="kind=security|bundle">${esc(loc`How many`)} <input type="number" name="count" min="1" max="99" value="1" /></label>
+    <label data-when="kind=security|bundle|common">${esc(loc`How many`)} <input type="number" name="count" min="1" max="99" value="1" /></label>
     <label><input type="checkbox" name="another"${another ? " checked" : ""} /> ${esc(loc`Add another`)}</label>
   </div>`;
 }
@@ -166,8 +168,13 @@ export function complicationArgs(input, { record = {}, season = null } = {}) {
       if (exposureKept(record, input.exposure))
         throw new Refusal(loc`That exposure objective already has a result in play: it stays as it is.`);
       return { kind: "exposure", id: input.exposure };
+    case "timelimit":
+      if (record.timeLimit) throw new Refusal(loc`This mission already has a time limit.`);
+      return { kind: "timelimit" };
     case "bundle":
       return { kind: "bundle", name: String(input.name ?? "").trim(), caliber: Number(input.caliber), count };
+    case "common":
+      return { kind: "common", count };
     default:
       if (!String(input.name ?? "").trim()) throw new Refusal(loc`Name the complication.`);
       return { kind: "other", name: input.name, xp: Number.isFinite(Number(input.xp)) ? Number(input.xp) : 0 };

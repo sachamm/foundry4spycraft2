@@ -7,10 +7,13 @@
  * More mission tools, as a pure function of the mission record. Objectives say "secondary" and where they are
  * listed ("In: 1, 4").
  */
-import { loc } from "../../../../../i18n.mjs";
+import { countNoun, loc } from "../../../../../i18n.mjs";
+import { GC_CORE_DATA as GC_DATA } from "../../../../../rules/gc-core-tables.mjs";
 import { rowKey, storyScenesOf } from "../../counts.mjs";
 import { GRADE_MAX } from "./rows.mjs";
 
+const M = GC_DATA.core.mission;
+const ROMAN = [null, "I", "II", "III", "IV", "V"];
 const signed = xp => (xp > 0 ? `+${xp}` : xp < 0 ? `−${Math.abs(xp)}` : "0");
 const xpText = xp => loc`${Math.round(xp).toLocaleString("en-US")} XP`;
 
@@ -70,9 +73,31 @@ function complicationRows(record, lookup = {}) {
     add("exposure", entry, found?.name ?? entry.id, found?.xp, { kind: loc`exposure objective` });
   }
   for (const entry of record.bundle ?? [])
-    add("bundle", entry, named(loc`${entry.name || loc`Gear pick`} (Caliber ${entry.caliber})`, entry), null, {
+    add(
+      "bundle",
+      entry,
+      named(loc`${entry.name || loc`Gear pick`} (Caliber ${ROMAN[entry.caliber] ?? entry.caliber})`, entry),
+      entry.caliber * M.bundle.xpPerCaliber * times(entry),
+      { kind: loc`mission bundle` }
+    );
+  if (Number.isSafeInteger(record.bundleCommonItems) && record.bundleCommonItems > 0)
+    rows.push({
+      list: "bundleCommonItems",
+      key: "bundleCommonItems",
+      name: loc`${record.bundleCommonItems} ${countNoun(record.bundleCommonItems, loc`Common Item`, loc`Common Items`)}`,
+      detail: loc`${signed(record.bundleCommonItems * M.bundle.commonItemXP)} XP`,
       kind: loc`mission bundle`
     });
+  if (record.timeLimit) {
+    const xp = record.timeLimit?.ignored ? Math.ceil(M.timeLimitXP / 2) : M.timeLimitXP;
+    rows.push({
+      list: "timeLimit",
+      key: "timeLimit",
+      name: loc`Time limit`,
+      detail: loc`${signed(xp)} XP`,
+      kind: loc`time limit`
+    });
+  }
   for (const entry of record.otherComplications ?? [])
     add("otherComplications", entry, entry.name || loc`Complication`, Number(entry.xp), {
       kind: "",

@@ -178,7 +178,17 @@ function prepared(shell, missionId, found) {
       ),
       section(
         lower.complications,
-        ["qualities", "security", "gearRestrictions", "exposure", "bundle", "otherComplications", "scriptedEvents"],
+        [
+          "qualities",
+          "security",
+          "gearRestrictions",
+          "exposure",
+          "bundle",
+          "bundleCommonItems",
+          "timeLimit",
+          "otherComplications",
+          "scriptedEvents"
+        ],
         { action: "prepAddComplication", label: sectionLabels().addComplication },
         "prepEditComplication",
         {

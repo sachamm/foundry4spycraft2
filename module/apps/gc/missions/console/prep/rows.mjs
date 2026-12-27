@@ -335,9 +335,17 @@ const updateComplication = (current, { key, changes } = {}) =>
  */
 function addComplication(current, { kind, key, ...row } = {}) {
   const record = recordOf(current),
-    id = idOf(key),
-    count = wholeIn(row.count, 1, 99, 1),
     list = name => record[name] ?? [];
+  if (kind === "timelimit") {
+    if (record.timeLimit) throw new Refusal(loc`This mission already has a time limit.`);
+    return { record: { timeLimit: true }, result: { key: "timeLimit" } };
+  }
+  if (kind === "common") {
+    const next = Math.min(1000, (Number(record.bundleCommonItems) || 0) + wholeIn(row.count, 1, 1000, 1));
+    return { record: { bundleCommonItems: next }, result: { key: "bundleCommonItems" } };
+  }
+  const id = idOf(key),
+    count = wholeIn(row.count, 1, 99, 1);
   switch (kind) {
     case "quality": {
       const quality = String(row.quality ?? "");
@@ -417,7 +425,9 @@ const REMOVABLE = {
   qualities: null,
   gearRestrictions: null,
   exposure: null,
-  bundle: null
+  bundle: null,
+  bundleCommonItems: null,
+  timeLimit: null
 };
 
 /** Whether a row already has a result that XP is worked out from: it then stays in the mission. */
@@ -449,6 +459,36 @@ const NO_RESULT = ["nothere", "notfaced"];
 function removeRow(current, { list, key } = {}) {
   const record = recordOf(current);
   if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not removed from "${list}" here.`);
+  if (list === "timeLimit") {
+    if (!record.timeLimit) throw new Refusal(loc`That row is no longer in the mission.`);
+    if (record.timeLimit?.ignored === true)
+      throw new Refusal(loc`Time limit already has a result in play: it stays, so the XP it counts toward is kept.`);
+    return {
+      record: { timeLimit: false },
+      result: {
+        list: "timeLimit",
+        key: "timeLimit",
+        row: { value: record.timeLimit },
+        at: null,
+        listings: {},
+        listingAt: {}
+      }
+    };
+  }
+  if (list === "bundleCommonItems") {
+    if (!(Number(record.bundleCommonItems) > 0)) throw new Refusal(loc`That row is no longer in the mission.`);
+    return {
+      record: { bundleCommonItems: 0 },
+      result: {
+        list: "bundleCommonItems",
+        key: "bundleCommonItems",
+        row: { count: Math.trunc(Number(record.bundleCommonItems)) },
+        at: null,
+        listings: {},
+        listingAt: {}
+      }
+    };
+  }
   const rows = record[list] ?? [],
     entry = String(key ?? ""),
     at = rows.findIndex(candidate => rowKey(candidate) === entry);
@@ -485,6 +525,17 @@ function restoreRow(current, { list, row, at = null, listings = {}, listingAt = 
   const record = recordOf(current);
   if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not put back into "${list}" here.`);
   if (!row || typeof row !== "object") throw new TypeError("restoreRow needs the removed row.");
+  if (list === "timeLimit") {
+    if (record.timeLimit) throw new Refusal(loc`That row is already back in the mission.`);
+    return { record: { timeLimit: row.value ?? true }, result: { list: "timeLimit", key: "timeLimit" } };
+  }
+  if (list === "bundleCommonItems") {
+    if (Number(record.bundleCommonItems) > 0) throw new Refusal(loc`That row is already back in the mission.`);
+    return {
+      record: { bundleCommonItems: wholeIn(row.count, 1, 1000, 1) },
+      result: { list: "bundleCommonItems", key: "bundleCommonItems" }
+    };
+  }
   const rows = [...(record[list] ?? [])],
     key = rowKey(row);
   if (rows.some(candidate => rowKey(candidate) === key))
