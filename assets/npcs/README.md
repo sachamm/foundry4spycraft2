@@ -28,3 +28,7 @@ The Core NPC Templates compendium uses each portrait as its actor image and the 
 | Executive | [PNG](portraits/executive.png) | [PNG](tokens/executive.png) |
 | Journalist | [PNG](portraits/journalist.png) | [PNG](tokens/journalist.png) |
 | Ordinary Civilian | [PNG](portraits/ordinary-civilian.png) | [PNG](tokens/ordinary-civilian.png) |
+
+## Named NPC artwork
+
+Bespoke painted portraits (`512 × 512` WebP) and matching transparent-exterior circular tokens (`256 × 256` WebP with charcoal-and-brass double border) for named sample and adventure NPCs live under `assets/npcs/named/<slug>/`, including **Tessa Serrin** (`assets/npcs/named/tessa-serrin/portrait.webp` and `assets/npcs/named/tessa-serrin/token.webp`) for Operation Glass Wake. Provenance notes and hashes for Tessa Serrin are recorded alongside the core cast in [generation-prompts.json](generation-prompts.json).

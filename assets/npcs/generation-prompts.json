@@ -408,6 +408,26 @@
         "transparentPixels": 370197,
         "reference": "assets/npcs/portraits/ordinary-civilian.png"
       }
+    },
+    {
+      "templateId": "tessa-serrin",
+      "role": "Tessa Serrin (Operation Glass Wake)",
+      "portrait": {
+        "file": "assets/npcs/named/tessa-serrin/portrait.webp",
+        "width": 512,
+        "height": 512,
+        "sha256": "7a538ae287a102791ee5a903b9ea5de5f8e7e7c94db3ecf64f4021e32210eee3",
+        "prompt": "Original painted editorial character portrait for a grounded modern espionage RPG matching Niko Serrin's painterly style: Tessa Serrin, a composed woman in her early thirties with dark hair loosely tied back, rain-damp dark port-authority windbreaker over a pale collared shirt with a blank blue clip-on ID badge, muted overcast harbor cranes behind her, head-and-shoulders three-quarter composition, no text or logos."
+      },
+      "token": {
+        "file": "assets/npcs/named/tessa-serrin/token.webp",
+        "width": 256,
+        "height": 256,
+        "sha256": "4b36ce49a6cedcca5f7e88cf89201cdb54bda314c545e32d623ab8c4fe79bbcf",
+        "prompt": "Circular Foundry VTT token derived from Tessa Serrin's portrait with matching 256x256 dimensions, close head-and-shoulders circular crop, charcoal-and-muted-brass double border matching niko-serrin/token.webp, and transparent exterior alpha.",
+        "transparentPixels": 18987,
+        "reference": "assets/npcs/named/tessa-serrin/portrait.webp"
+      }
     }
   ]
 }
