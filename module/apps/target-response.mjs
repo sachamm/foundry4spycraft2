@@ -78,6 +78,9 @@ export async function reportIncomingDefense(
     ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {}),
     ...(Number.isSafeInteger(plan.cover?.personalCover) ? { personalCover: plan.cover.personalCover } : {}),
     ...(Number.isSafeInteger(plan.cover?.sceneryCover) ? { sceneryCover: plan.cover.sceneryCover } : {}),
+    ...(Number.isSafeInteger(plan.sharpshooter?.sizeReduction) && plan.sharpshooter.sizeReduction > 0
+      ? { sharpshooterSizeReduction: plan.sharpshooter.sizeReduction }
+      : {}),
     ...(Number.isSafeInteger(plan.sensoryDefenseBonus) && plan.sensoryDefenseBonus !== 0
       ? { sensoryDefenseBonus: plan.sensoryDefenseBonus }
       : {}),
@@ -117,6 +120,9 @@ export async function reportIncomingDefense(
       parentId: message.flags?.spycraft2?.attackContext?.operationId || null,
       kind: "defense",
       rollEvidence: evidence,
+      // Non-GM players relay the authoritative card update through askGC("markCard", ...), so only enforce
+      // local lead-GC authority when the caller itself is a GM.
+      requireLeadGC: globalThis.game?.user?.isGM === true,
       work: async ({ recordReceipt }) => {
         await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
         await recordReceipt({ stepId: "send-defense", summary: loc`Defense ${plan.total} sent` });

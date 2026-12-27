@@ -668,3 +668,25 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
   assert.equal(multiHit.openDialog, true);
   assert.equal(multiHit.focusField, "attackDamageSourceUuid");
 });
+
+test("reconcileResolveDefense applies Sharpshooter Size reduction when quick Send Defense omitted it without double-subtracting", () => {
+  // 1-click Send Defense N never saw hidden Sharpshooter Basics (reported sharpshooterSizeReduction = 0).
+  const fromQuick = reconcileResolveDefense({
+    baseDefense: 16,
+    baseIncludesReportedCover: true,
+    reportedDefense: { total: 16, cover: 0, coverBonus: 0, includedModifierIds: [] },
+    sharpshooterSizeReduction: 1
+  });
+  assert.equal(fromQuick.sharpshooterDelta, 1);
+  assert.equal(fromQuick.defense, 15);
+
+  // Full Check Defense already subtracted Sharpshooter Size reduction (reported sharpshooterSizeReduction = 1).
+  const fromFull = reconcileResolveDefense({
+    baseDefense: 15,
+    baseIncludesReportedCover: true,
+    reportedDefense: { total: 15, cover: 0, coverBonus: 0, sharpshooterSizeReduction: 1, includedModifierIds: [] },
+    sharpshooterSizeReduction: 1
+  });
+  assert.equal(fromFull.sharpshooterDelta, 0);
+  assert.equal(fromFull.defense, 15);
+});

@@ -55,6 +55,7 @@ import {
 import { convertedDamageProfile } from "../rules/damage-conversion.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
 import { incomingDefensePlan } from "../rules/defense.mjs";
+import { sharpshooterDefensePlan } from "../rules/sharpshooter.mjs";
 import { reconcileAttackDefenseModifiers, MODIFIER_IDS } from "../rules/attack-defense-ledger.mjs";
 import { sensoryDefensePlan } from "../rules/senses.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
@@ -967,6 +968,23 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     }
     return refuse(loc`Wait for the GC to resolve this attack.`);
   }
+  let sharpshooterSizeReduction = 0;
+  if (
+    check.attackContext?.ranged === true &&
+    target?.system &&
+    attacker?.system?.activeFeatNames?.includes("Sharpshooter Basics") &&
+    attackerWeapon?.system &&
+    cqbRangedWeapon(attackerWeapon.system) &&
+    Number.isSafeInteger(target.system.sizeModifier)
+  ) {
+    const ssPlan = sharpshooterDefensePlan(target.system, {
+      ranged: true,
+      attackerSystem: attacker.system,
+      attackerWeapon: attackerWeapon.system,
+      opponentConfirmed: input.opponentConfirmed !== false
+    });
+    sharpshooterSizeReduction = ssPlan.sizeReduction ?? 0;
+  }
   const reconciled = reconcileResolveDefense({
     baseDefense,
     baseIncludesReportedCover: input.baseIncludesReportedCover === true,
@@ -977,7 +995,8 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
     resolvedSensoryDefense: resolvedSensory,
     measuredSensoryDefense: targetSensory.targetDefenseBonus,
     check,
-    flankAdjustment: flankReview.defenseAdjustment
+    flankAdjustment: flankReview.defenseAdjustment,
+    sharpshooterSizeReduction
   });
   const ledger = reconciled.ledger;
   const sensoryDefenseBonus = ledger.appliedSensoryDefense;
@@ -1305,6 +1324,7 @@ export async function settleAttackResolution(
       parentId: check.attackContext?.operationId || null,
       kind: "resolve",
       rollEvidence: resolution.total,
+      requireLeadGC: globalThis.game?.user?.isGM === true,
       captureBefore: () => ({ attackResolution: before }),
       captureAfter: () => ({ attackResolution: resolution }),
       work: async ({ recordReceipt }) => {
@@ -1618,7 +1638,8 @@ export function reconcileResolveDefense({
   resolvedSensoryDefense = null,
   measuredSensoryDefense = 0,
   check = null,
-  flankAdjustment = 0
+  flankAdjustment = 0,
+  sharpshooterSizeReduction = 0
 } = {}) {
   const ledger = reconcileAttackDefenseModifiers({
     check,
@@ -1640,10 +1661,20 @@ export function reconcileResolveDefense({
       : Number.isSafeInteger(reportedDefense?.sensoryDefenseBonus));
   const coverTerm = reportedCoverIncluded ? ledger.netCoverDelta : ledger.appliedCoverBonus;
   const sensoryTerm = reportedSensoryIncluded ? ledger.netSensoryDelta : ledger.appliedSensoryDefense;
+  const reportedSharpshooter = Number.isSafeInteger(reportedDefense?.sharpshooterSizeReduction)
+    ? reportedDefense.sharpshooterSizeReduction
+    : 0;
+  const sharpshooterDelta = baseIncludesReportedCover
+    ? (Number(sharpshooterSizeReduction) || 0) - reportedSharpshooter
+    : Number(sharpshooterSizeReduction) || 0;
   return {
-    defense: Math.max(0, Number(baseDefense) + coverTerm + sensoryTerm + (Number(flankAdjustment) || 0)),
+    defense: Math.max(
+      0,
+      Number(baseDefense) + coverTerm + sensoryTerm + (Number(flankAdjustment) || 0) - sharpshooterDelta
+    ),
     coverDelta: coverTerm,
     sensoryDelta: sensoryTerm,
+    sharpshooterDelta,
     ledger
   };
 }
