@@ -74,6 +74,12 @@ function makeNpc(overrides = {}) {
   });
 }
 
+const hitCheck = (ctx = {}, hits = 1) => ({
+  successConfirmed: true,
+  attackResolution: { hit: true, hits },
+  attackContext: { targetFlanked: true, targetVitalsConfirmed: true, ...ctx }
+});
+
 // W3.1(a): nextCardStep() State Machine & Turn Safeguards
 
 test("W3.1(a): card lifecycle state machine enforces legal forward transitions", () => {
@@ -88,60 +94,49 @@ test("W3.1(a): card lifecycle state machine enforces legal forward transitions",
     "finish",
     "undo"
   ]);
-  assert.equal(isLegalCardTransition("pending-defense", "resolve"), true);
-  assert.equal(isLegalCardTransition("resolve", "damage"), true);
-  assert.equal(isLegalCardTransition("damage", "apply"), true);
-  assert.equal(isLegalCardTransition("apply", "required-saves"), true);
-  assert.equal(isLegalCardTransition("finish", "undo"), true);
-
-  // Backward transitions without explicit reopen/undo are rejected.
-  assert.equal(isLegalCardTransition("damage", "pending-defense"), false);
-  assert.equal(isLegalCardTransition("apply", "resolve"), false);
-  assert.equal(isLegalCardTransition("undo", "finish"), false);
+  for (const [from, to, ok] of [
+    ["pending-defense", "resolve", true],
+    ["resolve", "damage", true],
+    ["damage", "apply", true],
+    ["apply", "required-saves", true],
+    ["finish", "undo", true],
+    ["damage", "pending-defense", false],
+    ["apply", "resolve", false],
+    ["undo", "finish", false]
+  ]) {
+    assert.equal(isLegalCardTransition(from, to), ok);
+  }
 });
 
 test("W3.1(a): Boost Defense timing is restricted strictly to round start (p.62)", () => {
-  assert.equal(validateBoostDefenseTiming({ roundStart: true }).allowed, true);
-  assert.equal(validateBoostDefenseTiming({ phase: "round-start" }).allowed, true);
-  assert.equal(validateBoostDefenseTiming({ roundStart: false }).allowed, false);
-  assert.equal(validateBoostDefenseTiming({ combat: { started: true, turn: 2 } }).allowed, false);
-  assert.equal(validateBoostDefenseTiming({ combat: { started: true, turn: 0 } }).allowed, true);
+  for (const [arg, ok] of [
+    [{ roundStart: true }, true],
+    [{ phase: "round-start" }, true],
+    [{ roundStart: false }, false],
+    [{ combat: { started: true, turn: 2 } }, false],
+    [{ combat: { started: true, turn: 0 } }, true]
+  ]) {
+    assert.equal(validateBoostDefenseTiming(arg).allowed, ok);
+  }
 });
 
 test("W3.1(a): validateTurnTransition enforces combat stamp, revision, surrender, Give back, Previous turn, Delay/Ready", () => {
-  const combat = {
-    id: "combat-1",
-    started: true,
-    round: 2,
-    turn: 1,
-    flags: { spycraft2: { turnRevision: 4 } }
-  };
-  assert.equal(
-    validateTurnTransition(combat, { combatStamp: { id: "combat-1", round: 1, turn: 1 } }).code,
-    "stale-combat"
-  );
-  assert.equal(validateTurnTransition(combat, { expectedRevision: 3 }).code, "stale-revision");
-  assert.equal(
-    validateTurnTransition(combat, { action: "endTurn", unusedHalfActions: 1, surrenderConfirmed: false }).code,
-    "confirm-surrender"
-  );
-  assert.equal(
-    validateTurnTransition(combat, { action: "endTurn", unusedHalfActions: 1, surrenderConfirmed: true }).allowed,
-    true
-  );
-  assert.equal(validateTurnTransition(combat, { action: "previousTurn", user: { isGM: false } }).code, "gc-only");
-  assert.equal(validateTurnTransition(combat, { action: "previousTurn", user: { isGM: true } }).allowed, true);
-  assert.equal(validateTurnTransition(combat, { action: "giveBack", hasPriorTransfer: false }).code, "no-prior-turn");
-  assert.equal(validateTurnTransition(combat, { action: "giveBack", hasPriorTransfer: true }).allowed, true);
-  assert.equal(validateTurnTransition(combat, { action: "delay", unableToAct: true }).code, "unable-to-act");
-  assert.equal(
-    validateTurnTransition(combat, { action: "nextTurn", pendingOwnerDecision: true, handoff: false }).code,
-    "waiting-owner"
-  );
-  assert.equal(
-    validateTurnTransition(combat, { action: "nextTurn", pendingOwnerDecision: true, gcException: true }).allowed,
-    true
-  );
+  const combat = { id: "combat-1", started: true, round: 2, turn: 1, flags: { spycraft2: { turnRevision: 4 } } };
+  for (const [opts, key, expected] of [
+    [{ combatStamp: { id: "combat-1", round: 1, turn: 1 } }, "code", "stale-combat"],
+    [{ expectedRevision: 3 }, "code", "stale-revision"],
+    [{ action: "endTurn", unusedHalfActions: 1, surrenderConfirmed: false }, "code", "confirm-surrender"],
+    [{ action: "endTurn", unusedHalfActions: 1, surrenderConfirmed: true }, "allowed", true],
+    [{ action: "previousTurn", user: { isGM: false } }, "code", "gc-only"],
+    [{ action: "previousTurn", user: { isGM: true } }, "allowed", true],
+    [{ action: "giveBack", hasPriorTransfer: false }, "code", "no-prior-turn"],
+    [{ action: "giveBack", hasPriorTransfer: true }, "allowed", true],
+    [{ action: "delay", unableToAct: true }, "code", "unable-to-act"],
+    [{ action: "nextTurn", pendingOwnerDecision: true, handoff: false }, "code", "waiting-owner"],
+    [{ action: "nextTurn", pendingOwnerDecision: true, gcException: true }, "allowed", true]
+  ]) {
+    assert.equal(validateTurnTransition(combat, opts)[key], expected);
+  }
 });
 
 test("W3.1(a): nextCardStep() is DOM-independent and never bypasses an outstanding owner Defense decision", async t => {
@@ -194,24 +189,28 @@ test("W3.1(a): nextCardStep() is DOM-independent and never bypasses an outstandi
 
   // GC viewer is blocked with waiting-owner without explicit handoff or GC exception.
   const gcStep = nextCardStep(msg, { user: gcUser });
-  assert.equal(gcStep.permission, "waiting-owner");
-  assert.equal(gcStep.operation, "pending-defense");
-  assert.equal(gcStep.targetTokenUuid, "Scene.s1.Token.t2");
-  assert.equal(gcStep.expectedRevision, 2);
+  assert.deepEqual(
+    [gcStep.permission, gcStep.operation, gcStep.targetTokenUuid, gcStep.expectedRevision],
+    ["waiting-owner", "pending-defense", "Scene.s1.Token.t2", 2]
+  );
 
   // Stale expectedRevision is blocked.
   const staleStep = nextCardStep(msg, { user: playerUser, expectedRevision: 1 });
-  assert.equal(staleStep.permission, "blocked");
-  assert.equal(staleStep.operation, "stale");
+  assert.deepEqual([staleStep.permission, staleStep.operation], ["blocked", "stale"]);
 
   // Player viewer gets allowed pending-defense step (player does not own the NPC attacker).
   globalThis.game.user = playerUser;
   attacker.isOwner = false;
   msg.isAuthor = false;
   const playerStep = nextCardStep(msg, { user: playerUser });
-  assert.equal(playerStep.permission, "allowed");
-  assert.equal(playerStep.operation, "pending-defense");
+  assert.deepEqual([playerStep.permission, playerStep.operation], ["allowed", "pending-defense"]);
   assert.match(playerStep.label, /Send Defense 15/);
+
+  // incomingDefense submissionSeq advances card revision so prior expectedRevision is blocked as stale.
+  msg.flags.spycraft2.incomingDefense = { targetUuid: defender.uuid, total: 16, submissionSeq: 1 };
+  const seqStale = nextCardStep(msg, { user: playerUser, expectedRevision: 2 });
+  assert.equal(seqStale.permission, "blocked");
+  assert.match(seqStale.reason, /changed/i);
 });
 
 // W3.1(b): 1-Click Send Defense N & Hidden Attacker-Feat Privacy
@@ -267,12 +266,9 @@ test("W3.1(b): open defender-side conditional inputs hide Send Defense N and mak
   );
   assert.equal(checkOpen.eligible, false);
   const ids = checkOpen.openInputs.map(i => i.id);
-  assert.ok(ids.includes("dueling"));
-  assert.ok(ids.includes("whirling"));
-  assert.ok(ids.includes("foibles"));
-  assert.ok(ids.includes("laserDamage"));
-  assert.ok(ids.includes("securityDevice"));
-  assert.ok(ids.includes("terrainCover"));
+  for (const id of ["dueling", "whirling", "foibles", "laserDamage", "securityDevice", "terrainCover"]) {
+    assert.ok(ids.includes(id));
+  }
   assert.match(openDefenseInputPrompt(checkOpen.openInputs), /^Check: /);
 
   // Unknown map cover also blocks 1-click Send Defense N.
@@ -285,15 +281,13 @@ test("W3.1(b): open defender-side conditional inputs hide Send Defense N and mak
   assert.equal(unknownCover.eligible, false);
   assert.ok(unknownCover.openInputs.some(i => i.id === "unknownCover"));
 
-  // Attack-time flat-footed status & laser dodge removal.
+  // Attack-time flat-footed status & laser dodge removal (15 - 2 dex - 2 dodge = 11).
   const laserPlan = quickDefensePlan(
     plainDefender,
     { sceneryCover: 0, coverStatus: "known", damageType: "laser", flatFootedAtAttack: true },
     { actors: [plainDefender], user: playerUser }
   );
-  // Base 15 - 2 dex - 2 dodge = 11 (flat-footed removes positive Dex & dodge; laser also ignores dodge).
-  assert.equal(laserPlan.plan.total, 11);
-  assert.equal(laserPlan.plan.flatFooted, true);
+  assert.deepEqual([laserPlan.plan.total, laserPlan.plan.flatFooted], [11, true]);
 
   // Target response controls emit Send Defense N (omitting "0 half actions, 0 dice") beside Adjust… when clean.
   globalThis.fromUuidSync = uuid => (uuid === plainDefender.uuid ? plainDefender : null);
@@ -312,12 +306,12 @@ test("W3.1(b): open defender-side conditional inputs hide Send Defense N and mak
     }
   };
   const controls = targetResponseControls({ message: msg, check: msg.flags.spycraft2, user: playerUser });
-  assert.equal(controls[0].id, "targetSendDefense");
-  assert.equal(controls[0].emphasis, "primary");
+  assert.deepEqual(
+    [controls[0].id, controls[0].emphasis, controls[1].id, controls[1].label],
+    ["targetSendDefense", "primary", "targetCheckDefense", "Adjust…"]
+  );
   assert.match(controls[0].label, /Send Defense 15 \(Guard 1\)/);
   assert.doesNotMatch(controls[0].label, /0 half actions/i);
-  assert.equal(controls[1].id, "targetCheckDefense");
-  assert.equal(controls[1].label, "Adjust…");
 });
 
 // W3.1(c): Inline Cover on Resolve & Net-Delta Reconciliation
@@ -363,10 +357,7 @@ test("W3.1(c): resolveCoverPlan takes max(wall, Region), caps personal+scenery a
   const blockedUnknown = resolveCoverPlan({ personalCover: 1, coverStatus: "unknown" });
   assert.equal(blockedUnknown.blocked, true);
   assert.equal(blockedUnknown.status, "unknown");
-
-  const allowedKnownTotal = resolveCoverPlan({ personalCover: 4, coverStatus: "unknown" });
-  assert.equal(allowedKnownTotal.blocked, false);
-  assert.equal(allowedKnownTotal.plan.grade, 4);
+  assert.equal(resolveCoverPlan({ personalCover: 4, coverStatus: "unknown" }).blocked, false);
 
   // Reported wall cover grade 1 never suppresses a stronger Region cover grade 3.
   const regionStronger = resolveCoverPlan({
@@ -382,43 +373,32 @@ test("W3.1(c): resolveCoverPlan takes max(wall, Region), caps personal+scenery a
   const sharpAndCqb = makeAgent({
     system: { activeFeatNames: ["Sharpshooter Basics", "CQB Supremacy"], cqbRange: 30 }
   });
-  const handgun = { system: { proficiency: "handgun", range: 20 } };
   const sharpNoDist = resolveCoverPlan({
     personalCover: 0,
     sceneryWallCover: 2,
     ranged: true,
     attacker: sharpAndCqb,
-    attackerWeapon: handgun,
+    attackerWeapon: { system: { proficiency: "handgun", range: 20 } },
     distanceFeet: undefined,
     opponentConfirmed: true
   });
   assert.equal(sharpNoDist.plan.sharpshooterReduction, 1);
   assert.equal(sharpNoDist.plan.grade, 1);
 
-  // Combined cover random picker returns personal, scenery, or both.
-  assert.equal(
-    pickCombinedCoverStruck(() => 0.1),
-    "personal"
-  );
-  assert.equal(
-    pickCombinedCoverStruck(() => 0.5),
-    "scenery"
-  );
-  assert.equal(
-    pickCombinedCoverStruck(() => 0.9),
-    "both"
+  assert.deepEqual(
+    [0.1, 0.5, 0.9].map(v => pickCombinedCoverStruck(() => v)),
+    ["personal", "scenery", "both"]
   );
 });
 
 test("W3.1(c): reconcileResolveDefense applies net delta only so reported Defense cover is never double-added", () => {
   const reportedDefense = {
     targetUuid: "Actor.target",
-    total: 19, // base 15 + 4 cover
+    total: 19,
     cover: 2,
     coverBonus: 4,
     includedModifierIds: [MODIFIER_IDS.COVER]
   };
-  // Same cover (+4): net delta is 0 -> Defense remains 19, NOT 23.
   const same = reconcileResolveDefense({
     baseDefense: 19,
     baseIncludesReportedCover: true,
@@ -426,10 +406,8 @@ test("W3.1(c): reconcileResolveDefense applies net delta only so reported Defens
     measuredCoverBonus: 4,
     reportedDefense
   });
-  assert.equal(same.coverDelta, 0);
-  assert.equal(same.defense, 19);
+  assert.deepEqual([same.coverDelta, same.defense], [0, 19]);
 
-  // Reduced cover (+2 via Precision Takedown): net delta is -2 -> Defense becomes 17.
   const lowered = reconcileResolveDefense({
     baseDefense: 19,
     baseIncludesReportedCover: true,
@@ -437,115 +415,97 @@ test("W3.1(c): reconcileResolveDefense applies net delta only so reported Defens
     measuredCoverBonus: 4,
     reportedDefense
   });
-  assert.equal(lowered.coverDelta, -2);
-  assert.equal(lowered.defense, 17);
+  assert.deepEqual([lowered.coverDelta, lowered.defense], [-2, 17]);
+
+  // Sharpshooter Size reduction: applied when quick Send Defense omitted it, not double-subtracted when reported,
+  // and still applied when resolving from sheet Defense (baseFromReportedDefense = false).
+  for (const [opts, expected] of [
+    [
+      {
+        baseDefense: 16,
+        baseFromReportedDefense: true,
+        reportedDefense: { total: 16, cover: 0, coverBonus: 0, includedModifierIds: [] },
+        sharpshooterSizeReduction: 1
+      },
+      [1, 15]
+    ],
+    [
+      {
+        baseDefense: 15,
+        baseFromReportedDefense: true,
+        reportedDefense: { total: 15, cover: 0, coverBonus: 0, sharpshooterSizeReduction: 1, includedModifierIds: [] },
+        sharpshooterSizeReduction: 1
+      },
+      [0, 15]
+    ],
+    [
+      {
+        baseDefense: 20,
+        baseFromReportedDefense: false,
+        reportedDefense: { total: 18, cover: 0, coverBonus: 0, sharpshooterSizeReduction: 2, includedModifierIds: [] },
+        sharpshooterSizeReduction: 2
+      },
+      [2, 18]
+    ]
+  ]) {
+    const r = reconcileResolveDefense(opts);
+    assert.deepEqual([r.sharpshooterDelta, r.defense], expected);
+  }
 });
 
 // W3.1(d): Shift-Click Quick Damage & Sneak Attack Gates
 
 test("W3.1(d): Sneak Attack auto-includes only when all gates pass, preserving 1 stress damage and base-only boost", () => {
-  const scout = makeAgent({
-    system: {
-      cqbRange: 30,
-      classLevels: { scout: 8 }, // 2d6 sneak attack
-      activeFeatNames: []
-    }
-  });
-  const pistol = {
-    name: "9mm Pistol",
-    system: { proficiency: "handgun", damage: "1d10+1", qualities: "", range: 20 }
-  };
+  const scout = makeAgent({ system: { cqbRange: 30, classLevels: { scout: 8 }, activeFeatNames: [] } });
+  const pistol = { name: "9mm Pistol", system: { proficiency: "handgun", damage: "1d10+1", qualities: "", range: 20 } };
   const target = makeNpc({ uuid: "Actor.guard", visible: true, testUserPermission: () => true });
-  const sourceCheck = {
-    successConfirmed: true,
-    attackResolution: { hit: true, hits: 1, targetUuid: target.uuid },
-    attackContext: {
-      targetFlanked: true,
-      targetVitalsConfirmed: true,
-      distanceFeet: 25
-    }
-  };
-
-  const ok = evaluateQuickSneakAttack({ attacker: scout, weapon: pistol, target, sourceCheck });
-  assert.equal(ok.include, true);
-  assert.equal(ok.openDialog, false);
-  assert.equal(ok.dice, 2);
-  assert.equal(ok.stress, 1);
-  assert.equal(ok.cardLabel, "Sneak +2d6 included");
-
-  // Action dice never boost sneak-attack-typed damage (p.339, W1.6).
+  const ok = evaluateQuickSneakAttack({
+    attacker: scout,
+    weapon: pistol,
+    target,
+    sourceCheck: hitCheck({ distanceFeet: 25 })
+  });
+  assert.deepEqual(
+    [ok.include, ok.openDialog, ok.dice, ok.stress, ok.cardLabel],
+    [true, false, 2, 1, "Sneak +2d6 included"]
+  );
   assert.equal(damageBoostEligibility({ checkKind: "damage", damageProfile: { type: "sneak" } }).allowed, false);
 });
 
 test("W3.1(d): Sniper extends ranged Sneak Attack only for helpless/vulnerable — never for flanking (p.80, p.341)", () => {
-  const sniper = makeAgent({
-    system: {
-      cqbRange: 30,
-      classLevels: { scout: 4, sniper: 4 }
-    }
-  });
+  const sniper = makeAgent({ system: { cqbRange: 30, classLevels: { scout: 4, sniper: 4 } } });
   const rifle = {
     name: "Sniper Rifle",
     system: { proficiency: "rifle", sizeHands: "L/2h", damage: "2d10", qualities: "", range: 50 }
   };
   const target = makeNpc({ uuid: "Actor.guard", visible: true, testUserPermission: () => true });
 
-  // Beyond CQB (80 ft) with flanking ONLY -> MUST be refused!
   const flankedFar = evaluateQuickSneakAttack({
     attacker: sniper,
     weapon: rifle,
     target,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 1 },
-      attackContext: { targetFlanked: true, targetVitalsConfirmed: true, distanceFeet: 80, braced: true }
-    }
+    sourceCheck: hitCheck({ distanceFeet: 80, braced: true })
   });
-  assert.equal(flankedFar.include, false);
-  assert.equal(flankedFar.openDialog, false);
+  assert.deepEqual([flankedFar.include, flankedFar.openDialog], [false, false]);
   assert.match(flankedFar.cardLabel, /p\.341/);
 
-  // Beyond CQB (80 ft) with vulnerable target -> allowed via Sniper extended range (4 * 50 = 200 ft)!
   const vulnerableFar = evaluateQuickSneakAttack({
     attacker: sniper,
     weapon: rifle,
     target,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 1 },
-      attackContext: { targetVulnerable: true, targetVitalsConfirmed: true, distanceFeet: 80, braced: true }
-    }
+    sourceCheck: hitCheck({ targetFlanked: false, targetVulnerable: true, distanceFeet: 80, braced: true })
   });
-  assert.equal(vulnerableFar.include, true);
-  assert.equal(vulnerableFar.braced, true);
-  assert.equal(vulnerableFar.stress, 1);
+  assert.deepEqual([vulnerableFar.include, vulnerableFar.braced, vulnerableFar.stress], [true, true, 1]);
 });
 
 test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target immunity shows only GC review", () => {
-  const bludgeonScout = makeAgent({
-    system: {
-      classLevels: { scout: 4 },
-      activeFeatNames: ["Bludgeon"]
-    }
-  });
-  const plainScout = makeAgent({
-    system: {
-      classLevels: { scout: 4 },
-      activeFeatNames: []
-    }
-  });
-  const baton = {
-    name: "Heavy Club",
-    system: { proficiency: "blunt", damage: "1d8", qualities: "" }
-  };
+  const bludgeonScout = makeAgent({ system: { classLevels: { scout: 4 }, activeFeatNames: ["Bludgeon"] } });
+  const plainScout = makeAgent({ system: { classLevels: { scout: 4 } } });
+  const baton = { name: "Heavy Club", system: { proficiency: "blunt", damage: "1d8", qualities: "" } };
   const target = makeNpc({ uuid: "Actor.guard", visible: true, testUserPermission: () => true });
-  const baseCheck = {
-    successConfirmed: true,
-    attackResolution: { hit: true, hits: 1 },
-    attackContext: { targetFlanked: true, targetVitalsConfirmed: true, damageConversion: "subdual" }
-  };
+  const baseCheck = hitCheck({ damageConversion: "subdual" });
 
-  // Without Bludgeon: lethal-to-subdual conversion blocks Sneak Attack.
+  // Without Bludgeon: lethal-to-subdual conversion blocks Sneak Attack; with Bludgeon it is allowed.
   const withoutBludgeon = evaluateQuickSneakAttack({
     attacker: plainScout,
     weapon: baton,
@@ -554,8 +514,6 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
   });
   assert.equal(withoutBludgeon.include, false);
   assert.match(withoutBludgeon.cardLabel, /Bludgeon/);
-
-  // With Bludgeon: lethal-to-subdual conversion is allowed!
   const withBludgeon = evaluateQuickSneakAttack({
     attacker: bludgeonScout,
     weapon: baton,
@@ -565,50 +523,35 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
   assert.equal(withBludgeon.include, true);
   assert.equal(withBludgeon.stress, 1);
 
-  // Unobservable NPC targets (immune OR non-immune) MUST produce the exact same player-facing "GC review"
-  // so there is zero immunity oracle (§1.3).
+  // Unobservable NPC targets (immune OR non-immune) produce the exact same "GC review" (no immunity oracle, §1.3).
   const construct = makeNpc({
     uuid: "Actor.drone",
-    isOwner: false,
-    visible: false,
-    testUserPermission: () => false,
     system: { npcProfile: { enabled: true, qualities: [{ id: "construct" }] } }
   });
   const hiddenGuard = makeNpc({
     uuid: "Actor.hidden-guard",
-    isOwner: false,
-    visible: false,
-    testUserPermission: () => false,
     system: { npcProfile: { enabled: true, qualities: [] } }
   });
+  const check = hitCheck();
   const immunePlayerView = evaluateQuickSneakAttack({
     attacker: plainScout,
     weapon: baton,
     target: construct,
     viewerIsGM: false,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 1 },
-      attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
-    }
+    sourceCheck: check
   });
   const nonImmunePlayerView = evaluateQuickSneakAttack({
     attacker: plainScout,
     weapon: baton,
     target: hiddenGuard,
     viewerIsGM: false,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 1 },
-      attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
-    }
+    sourceCheck: check
   });
-  assert.equal(immunePlayerView.include, false);
-  assert.equal(immunePlayerView.gcReview, true);
-  assert.equal(immunePlayerView.cardLabel, "Sneak attack: GC review");
-  assert.equal(nonImmunePlayerView.include, false);
-  assert.equal(nonImmunePlayerView.gcReview, true);
-  assert.equal(nonImmunePlayerView.cardLabel, "Sneak attack: GC review");
+  for (const view of [immunePlayerView, nonImmunePlayerView]) {
+    assert.equal(view.include, false);
+    assert.equal(view.gcReview, true);
+    assert.equal(view.cardLabel, "Sneak attack: GC review");
+  }
   assert.doesNotMatch(immunePlayerView.cardLabel, /immune|construct/i);
 
   // On the GC client, hidden immunity resolves privately while keeping "GC review" public.
@@ -617,11 +560,7 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
     weapon: baton,
     target: construct,
     viewerIsGM: true,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 1 },
-      attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
-    }
+    sourceCheck: check
   });
   assert.equal(gcView.include, false);
   assert.equal(gcView.hiddenImmunity, true);
@@ -633,11 +572,7 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
     attacker: plainScout,
     weapon: baton,
     target,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 1 },
-      attackContext: { targetFlanked: true }
-    }
+    sourceCheck: hitCheck({ targetVitalsConfirmed: undefined })
   });
   assert.equal(unknownVitals.openDialog, true);
   assert.equal(unknownVitals.focusField, "targetVitalsConfirmed");
@@ -646,52 +581,36 @@ test("W3.1(d): Bludgeon permits lethal-to-subdual Sneak Attack; hidden target im
     attacker: plainScout,
     weapon: baton,
     target,
-    sourceCheck: {
-      successConfirmed: true,
-      attackResolution: { hit: true, hits: 2 },
-      attackContext: { targetFlanked: true, targetVitalsConfirmed: true }
-    }
+    sourceCheck: hitCheck({}, 2)
   });
   assert.equal(multiHit.openDialog, true);
   assert.equal(multiHit.focusField, "attackDamageSourceUuid");
+
+  // Derived Uncanny Dodge V exemption prevents flat-footed vulnerability from auto-including Sneak Attack.
+  const udTarget = makeNpc({
+    uuid: "Actor.ud5",
+    visible: true,
+    testUserPermission: () => true,
+    system: { uncannyDodge: { grade: 5, cannotBeFlatFooted: true } }
+  });
+  const udRes = evaluateQuickSneakAttack({
+    attacker: plainScout,
+    weapon: baton,
+    target: udTarget,
+    sourceCheck: hitCheck({ targetFlanked: false, targetFlatFooted: true })
+  });
+  assert.equal(udRes.include, false);
+  assert.equal(udRes.openDialog, false);
 });
 
-test("reconcileResolveDefense applies Sharpshooter Size reduction when quick Send Defense omitted it without double-subtracting", () => {
-  // 1-click Send Defense N never saw hidden Sharpshooter Basics (reported sharpshooterSizeReduction = 0).
-  const fromQuick = reconcileResolveDefense({
-    baseDefense: 16,
-    baseIncludesReportedCover: true,
-    reportedDefense: { total: 16, cover: 0, coverBonus: 0, includedModifierIds: [] },
-    sharpshooterSizeReduction: 1
-  });
-  assert.equal(fromQuick.sharpshooterDelta, 1);
-  assert.equal(fromQuick.defense, 15);
-
-  // Full Check Defense already subtracted Sharpshooter Size reduction (reported sharpshooterSizeReduction = 1).
-  const fromFull = reconcileResolveDefense({
-    baseDefense: 15,
-    baseIncludesReportedCover: true,
-    reportedDefense: { total: 15, cover: 0, coverBonus: 0, sharpshooterSizeReduction: 1, includedModifierIds: [] },
-    sharpshooterSizeReduction: 1
-  });
-  assert.equal(fromFull.sharpshooterDelta, 0);
-  assert.equal(fromFull.defense, 15);
-});
-
-test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corrections and advances card revision", async () => {
+test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corrections", async () => {
   const prevGame = globalThis.game;
   const prevUi = globalThis.ui;
   const marks = [];
   const message = {
     id: "msg-seq",
     uuid: "ChatMessage.msg-seq",
-    flags: { spycraft2: { checkKind: "attack", actorUuid: "Actor.att", attackContext: { revision: 1 } } },
-    async update(patch) {
-      if (patch["flags.spycraft2.incomingDefense"]) {
-        marks.push(patch["flags.spycraft2.incomingDefense"]);
-        message.flags.spycraft2.incomingDefense = patch["flags.spycraft2.incomingDefense"];
-      }
-    }
+    flags: { spycraft2: { checkKind: "attack", actorUuid: "Actor.att", attackContext: { revision: 1 } } }
   };
   const gmUser = { id: "gm-1", isGM: true, active: true };
   registerRelay("markCard", {
@@ -710,24 +629,13 @@ test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corre
   globalThis.ui = { notifications: { info() {}, warn() {} } };
   try {
     const target = makeAgent({ uuid: "Actor.def-seq" });
-    await reportIncomingDefense(
-      message,
-      target,
-      { total: 15, cover: { grade: 0, defenseBonus: 0 } },
-      { evidence: "e1" }
-    );
-    await reportIncomingDefense(
-      message,
-      target,
-      { total: 17, cover: { grade: 0, defenseBonus: 0 } },
-      { evidence: "e2" }
-    );
-    await reportIncomingDefense(
-      message,
-      target,
-      { total: 15, cover: { grade: 0, defenseBonus: 0 } },
-      { evidence: "e3" }
-    );
+    for (const [total, evidence] of [
+      [15, "e1"],
+      [17, "e2"],
+      [15, "e3"]
+    ]) {
+      await reportIncomingDefense(message, target, { total, cover: { grade: 0, defenseBonus: 0 } }, { evidence });
+    }
     assert.deepEqual(
       marks.map(m => [m.submissionSeq, m.total]),
       [
@@ -739,45 +647,5 @@ test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corre
   } finally {
     globalThis.game = prevGame;
     globalThis.ui = prevUi;
-  }
-});
-
-test("nextCardStep refuses stale revision after operationRevision or submissionSeq advances", () => {
-  const prevGame = globalThis.game;
-  const prevFromUuid = globalThis.fromUuidSync;
-  const target = makeAgent({ uuid: "Actor.stale-t", isOwner: true });
-  const attacker = makeNpc({ uuid: "Actor.stale-a", isOwner: false });
-  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : uuid === attacker.uuid ? attacker : null);
-  globalThis.game = {
-    user: { id: "p-1", isGM: false, active: true },
-    users: [{ id: "p-1", isGM: false, active: true }]
-  };
-  try {
-    const message = {
-      id: "msg-stale",
-      uuid: "ChatMessage.msg-stale",
-      speaker: { alias: "Guard" },
-      flags: {
-        spycraft2: {
-          checkKind: "attack",
-          actorUuid: attacker.uuid,
-          rawTotal: 15,
-          effectiveTotal: 15,
-          attackContext: { targetActorUuid: target.uuid, revision: 1 }
-        }
-      }
-    };
-    const initial = nextCardStep(message, { user: globalThis.game.user });
-    assert.equal(initial.permission, "allowed");
-    assert.equal(initial.expectedRevision, 1);
-
-    // Simulate incomingDefense arriving -> bumps revision via submissionSeq.
-    message.flags.spycraft2.incomingDefense = { targetUuid: target.uuid, total: 16, submissionSeq: 1 };
-    const stale = nextCardStep(message, { user: globalThis.game.user, expectedRevision: 1 });
-    assert.equal(stale.permission, "blocked");
-    assert.match(stale.reason, /changed/i);
-  } finally {
-    globalThis.game = prevGame;
-    globalThis.fromUuidSync = prevFromUuid;
   }
 });

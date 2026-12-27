@@ -863,6 +863,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   } else if (Number.isSafeInteger(explicitCoverGrade)) {
     const hasReportedComponents =
       !typedHere &&
+      !skipAttackerReductions &&
       input.cover !== undefined &&
       reportedDef &&
       explicitCoverGrade === reportedDef.cover &&
@@ -973,6 +974,7 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
   }
   let sharpshooterSizeReduction = 0;
   if (
+    input.sharpshooterAlreadyReduced !== true &&
     check.attackContext?.ranged === true &&
     target?.system &&
     attacker?.system?.activeFeatNames?.includes("Sharpshooter Basics") &&
@@ -1111,6 +1113,8 @@ async function resolveAttackOnce(message, options = {}, { stillAsked } = {}) {
       input: {
         targetUuid: target?.uuid ?? "",
         defense: baseDefense,
+        ...(input.baseFromReportedDefense === true ? { baseFromReportedDefense: true } : {}),
+        ...(input.sharpshooterAlreadyReduced === true ? { sharpshooterAlreadyReduced: true } : {}),
         cover: cover?.grade ?? 0,
         ...(cover ? { coverBonus: cover.bonus, coverAlreadyReduced: true } : {}),
         sensoryDefense: sensoryDefenseBonus,
@@ -1331,7 +1335,6 @@ export async function settleAttackResolution(
         ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
         ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
       });
-      if (recordReceipt) await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
       try {
         if (!completingCover) {
           await attacker.confirmCheckOutcome(message, {
@@ -1357,8 +1360,11 @@ export async function settleAttackResolution(
         });
         throw new Refusal(error.message);
       }
-      if (!completingCover && recordReceipt) {
-        await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
+      if (recordReceipt) {
+        await recordReceipt({ stepId: "write-attack-resolution", summary: loc`Attack settled` });
+        if (!completingCover) {
+          await recordReceipt({ stepId: "confirm-outcome", summary: loc`Outcome confirmed` });
+        }
       }
       return true;
     };
@@ -1789,8 +1795,9 @@ export function evaluateQuickSneakAttack({
   const targetFlatFooted = ctx.targetFlatFooted === true || ctx.targetDefense?.flatFooted === true;
   const hasUncannyDodge =
     canReadTarget &&
-    (target.system?.uncannyDodge === true ||
-      (target.system?.activeFeatNames ?? []).some(name => /Uncanny Dodge/i.test(String(name))));
+    (target.system?.uncannyDodge?.cannotBeFlatFooted === true ||
+      Number(target.system?.uncannyDodge?.grade) >= 5 ||
+      target.system?.uncannyDodge === true);
   const targetVulnerable =
     ctx.targetVulnerable === true ||
     ctx.targetDefense?.vulnerable === true ||
@@ -2389,6 +2396,7 @@ rollPipeline.register({
             resolveAttack(message, {
               targetUuid: check.attackResolution.targetUuid,
               defense: check.attackResolution.defense - (Number(check.attackResolution.cover?.bonus) || 0),
+              sharpshooterAlreadyReduced: true,
               cover: Number.isSafeInteger(check.attackResolution.cover?.grade) ? check.attackResolution.cover.grade : 0,
               ...(Number.isSafeInteger(check.attackResolution.cover?.grade) ? { coverAlreadyReduced: true } : {}),
               ...(Number.isSafeInteger(check.attackResolution.cover?.bonus)
@@ -2469,11 +2477,11 @@ rollPipeline.register({
             sideHits,
             viewerIsGM: user?.isGM === true
           });
-          if (evalSneak.openDialog) {
+          if (evalSneak.openDialog || evalSneak.gcReview) {
             return actor.rollDamage(weapon, {
               ...baseOptions,
               quick: false,
-              focusField: evalSneak.focusField
+              ...(evalSneak.focusField ? { focusField: evalSneak.focusField } : {})
             });
           }
           if (evalSneak.hiddenImmunity && user?.isGM) {

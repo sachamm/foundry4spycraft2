@@ -339,16 +339,17 @@ export function pressNewestCard(
     if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
   }
-  if (notify) {
-    const { label, who } = describePress(button);
-    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
-  }
-  showPressed(button);
-  return invokeGuardedCardButton(button, event);
+  return invokeGuardedCardButton(button, event, () => {
+    if (notify) {
+      const { label, who } = describePress(button);
+      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    }
+    showPressed(button);
+  });
 }
 
 /** Invoke the guarded `nextCardStep().run` when a matching structured step exists, else fall back to DOM click. */
-function invokeGuardedCardButton(button, event) {
+function invokeGuardedCardButton(button, event, announcePress = null) {
   const card = button?.closest?.("[data-message-id]");
   const message = card ? cardMessage(card) : null;
   if (message && typeof cardStepHooks.nextCardStep === "function") {
@@ -357,20 +358,22 @@ function invokeGuardedCardButton(button, event) {
       user: globalThis.game?.user,
       expectedRevision: Number.isSafeInteger(expectedRevision) ? expectedRevision : undefined
     });
+    const controlId = button.dataset?.rollKey || button.dataset?.rollControl || "";
     if (step?.permission === "waiting-owner") {
       ui.notifications.info(step.reason);
       return true;
     }
-    if (step?.permission === "blocked" && Number.isSafeInteger(expectedRevision)) {
+    if (step?.permission === "blocked" && (step.operation === "stale" || (controlId && step.controlId === controlId))) {
       ui.notifications.warn(step.reason);
       return true;
     }
-    const controlId = button.dataset?.rollKey || button.dataset?.rollControl || "";
     if (
       step?.permission === "allowed" &&
       typeof step.run === "function" &&
       (!controlId || step.controlId === controlId)
     ) {
+      announcePress?.();
+      if (globalThis.game?.user?.isGM && button.dataset?.gcStep === "true") gcStepsPressed.add(gcStepKey(button));
       const exec = () => step.run(event);
       const result =
         typeof cardStepHooks.runChatAction === "function" ? cardStepHooks.runChatAction(button, exec) : exec();
@@ -378,6 +381,7 @@ function invokeGuardedCardButton(button, event) {
       return true;
     }
   }
+  announcePress?.();
   clickShortcut(button, event);
   return true;
 }
@@ -739,10 +743,11 @@ export function pressNextStep(selector, { event } = {}) {
         (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
     )[0];
   if (damage) {
-    const { label, who } = describePress(damage);
-    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
-    showPressed(damage);
-    return invokeGuardedCardButton(damage, event);
+    return invokeGuardedCardButton(damage, event, () => {
+      const { label, who } = describePress(damage);
+      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+      showPressed(damage);
+    });
   }
   if (pressAnnounced()) return true;
   if (ownTurn && pressActorCard(acting, selector, { quiet: true, event })) return true;
@@ -1087,10 +1092,11 @@ export function pressActorCard(
       const button = [...card.querySelectorAll(selector)].find(pressable);
       if (!button || !keep(card)) continue;
       if (dry) return true;
-      const { label } = describePress(button);
-      ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
-      showPressed(button);
-      return invokeGuardedCardButton(button, event);
+      return invokeGuardedCardButton(button, event, () => {
+        const { label } = describePress(button);
+        ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
+        showPressed(button);
+      });
     }
   }
   if (quiet) return false;
