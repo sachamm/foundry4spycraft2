@@ -13,3 +13,12 @@ All scenes use a 5-foot square grid, 1536 × 1024 backgrounds, and Foundry v14 l
 WebP quality 82 preserves the original pixel dimensions. Total background size: 749,470 bytes. Configure the scene darkness and lights to suit the session; the night map also has a blue night palette in its artwork.
 
 New empty worlds receive these three scenes automatically on the first GM launch. Setup runs once, so deleted samples stay deleted. Existing worlds are left as they are; import samples from the compendium when wanted. Interrupted setup resumes on the next GM launch.
+
+## Operation Glass Wake battlemaps
+
+Two additional original AI-generated 1536 × 1024 WebP (quality 82) battlemaps are provided exclusively for the **Operation Glass Wake** sample adventure and are **not** added to the `Sample Scenes` compendium pack (which remains strictly 3 scenes):
+
+- **Customs House Quay (`glass-wake-customs-quay.webp` / `src/scenes/glass-wake-customs-quay.json`):** rain-slick waterfront customs house with a public west colonnade arcade, planters and benches as low cover, a solid masonry dividing wall with an interior service door for parallel-scene LOS separation, an east bonded manifest office suite, a locked bonded manifest locker room, north street vehicle gate, and south quay water boundary.
+- **Pier Seven Berth (`glass-wake-pier-seven.webp` / `src/scenes/glass-wake-pier-seven.json`):** foggy coastal ferry terminal with north van bays, a curved causeway pursuit lane with staggered jersey barriers and baggage trolleys, a toggleable south double gate, a central security archway and glass-fronted gatehouse booth, a glass-walled VIP Lounge overlooking the concourse with an east exit onto a private cabin-launch timber dock, and southeast ferry berth water bounds.
+
+Both scenes follow the same 64px 5-foot square grid, Foundry v14 `levels`/`walls`/`lights` schema, and `flags.spycraft2.glassWakeSceneTemplate` convention. Prompts and layout notes are recorded in [src/scenes/generation-prompts.json](../../src/scenes/generation-prompts.json).

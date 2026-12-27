@@ -204,9 +204,9 @@ These points cannot be settled with what the project has now:
 Generation records and source claims are maintained with the assets:
 
 - [Compendium icons](assets/icons/README.md)
-- [NPC portraits and tokens](assets/npcs/README.md)
+- [NPC portraits and tokens](assets/npcs/README.md) (including bespoke named NPC artwork such as Operation Glass Wake's Tessa Serrin)
 - [Sample agents](assets/agents/README.md)
-- [Scene backgrounds](assets/scenes/README.md)
+- [Scene backgrounds](assets/scenes/README.md) (including the three Sample Scenes and the two Operation Glass Wake battlemaps)
 - [Interface artwork](assets/ui/functions/README.md)
 - [Retro textures and vectors](docs/retro-assets.md)
 

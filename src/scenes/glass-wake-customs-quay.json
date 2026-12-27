@@ -1,0 +1,2243 @@
+{
+  "_id": "gwScnCustoms0001",
+  "name": "Glass Wake | Customs House Quay",
+  "width": 1536,
+  "height": 1024,
+  "padding": 0,
+  "grid": {
+    "type": 1,
+    "size": 64,
+    "distance": 5,
+    "units": "ft",
+    "alpha": 0.12
+  },
+  "navigation": false,
+  "active": false,
+  "tokenVision": true,
+  "fog": {
+    "mode": 0
+  },
+  "environment": {
+    "darknessLevel": 0.68,
+    "globalLight": {
+      "enabled": true,
+      "bright": false,
+      "alpha": 0.35,
+      "color": "#6e8bb5",
+      "darkness": {
+        "min": 0,
+        "max": 1
+      }
+    }
+  },
+  "levels": [
+    {
+      "_id": "defaultLevel0000",
+      "name": "Ground",
+      "background": {
+        "src": "systems/spycraft2/assets/scenes/glass-wake-customs-quay.webp",
+        "color": "#20252b"
+      },
+      "elevation": {
+        "bottom": 0,
+        "top": null
+      }
+    }
+  ],
+  "initialLevel": "defaultLevel0000",
+  "walls": [
+    {
+      "_id": "gwCqWall00000001",
+      "c": [
+        91,
+        280,
+        128,
+        280
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000002",
+      "c": [
+        128,
+        280,
+        128,
+        314
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000003",
+      "c": [
+        128,
+        314,
+        91,
+        314
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000004",
+      "c": [
+        91,
+        314,
+        91,
+        280
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000005",
+      "c": [
+        91,
+        420,
+        128,
+        420
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000006",
+      "c": [
+        128,
+        420,
+        128,
+        462
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000007",
+      "c": [
+        128,
+        462,
+        91,
+        462
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000008",
+      "c": [
+        91,
+        462,
+        91,
+        420
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000009",
+      "c": [
+        91,
+        562,
+        128,
+        562
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000010",
+      "c": [
+        128,
+        562,
+        128,
+        603
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000011",
+      "c": [
+        128,
+        603,
+        91,
+        603
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000012",
+      "c": [
+        91,
+        603,
+        91,
+        562
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000013",
+      "c": [
+        91,
+        704,
+        128,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000014",
+      "c": [
+        128,
+        704,
+        128,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000015",
+      "c": [
+        128,
+        744,
+        91,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000016",
+      "c": [
+        91,
+        744,
+        91,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000017",
+      "c": [
+        247,
+        297,
+        247,
+        470
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000018",
+      "c": [
+        247,
+        470,
+        247,
+        558
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000019",
+      "c": [
+        247,
+        558,
+        247,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000020",
+      "c": [
+        247,
+        435,
+        380,
+        435
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000021",
+      "c": [
+        247,
+        592,
+        380,
+        592
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000022",
+      "c": [
+        247,
+        297,
+        265,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000023",
+      "c": [
+        265,
+        297,
+        358,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000024",
+      "c": [
+        358,
+        297,
+        395,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000025",
+      "c": [
+        395,
+        297,
+        486,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000026",
+      "c": [
+        486,
+        297,
+        524,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000027",
+      "c": [
+        524,
+        297,
+        616,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000028",
+      "c": [
+        616,
+        297,
+        654,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000029",
+      "c": [
+        654,
+        297,
+        768,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000030",
+      "c": [
+        230,
+        704,
+        265,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000031",
+      "c": [
+        265,
+        704,
+        265,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000032",
+      "c": [
+        265,
+        744,
+        230,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000033",
+      "c": [
+        230,
+        744,
+        230,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000034",
+      "c": [
+        358,
+        704,
+        395,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000035",
+      "c": [
+        395,
+        704,
+        395,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000036",
+      "c": [
+        395,
+        744,
+        358,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000037",
+      "c": [
+        358,
+        744,
+        358,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000038",
+      "c": [
+        486,
+        704,
+        524,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000039",
+      "c": [
+        524,
+        704,
+        524,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000040",
+      "c": [
+        524,
+        744,
+        486,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000041",
+      "c": [
+        486,
+        744,
+        486,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000042",
+      "c": [
+        616,
+        704,
+        654,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000043",
+      "c": [
+        654,
+        704,
+        654,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000044",
+      "c": [
+        654,
+        744,
+        616,
+        744
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000045",
+      "c": [
+        616,
+        744,
+        616,
+        704
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000046",
+      "c": [
+        492,
+        390,
+        650,
+        390
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000047",
+      "c": [
+        650,
+        390,
+        650,
+        438
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000048",
+      "c": [
+        650,
+        438,
+        492,
+        438
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000049",
+      "c": [
+        492,
+        438,
+        492,
+        390
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000050",
+      "c": [
+        534,
+        444,
+        608,
+        444
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000051",
+      "c": [
+        608,
+        444,
+        608,
+        476
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000052",
+      "c": [
+        608,
+        476,
+        534,
+        476
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000053",
+      "c": [
+        534,
+        476,
+        534,
+        444
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000054",
+      "c": [
+        534,
+        552,
+        608,
+        552
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000055",
+      "c": [
+        608,
+        552,
+        608,
+        582
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000056",
+      "c": [
+        608,
+        582,
+        534,
+        582
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000057",
+      "c": [
+        534,
+        582,
+        534,
+        552
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000058",
+      "c": [
+        492,
+        588,
+        650,
+        588
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000059",
+      "c": [
+        650,
+        588,
+        650,
+        636
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000060",
+      "c": [
+        650,
+        636,
+        492,
+        636
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000061",
+      "c": [
+        492,
+        636,
+        492,
+        588
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000062",
+      "c": [
+        726,
+        610,
+        752,
+        610
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000063",
+      "c": [
+        752,
+        610,
+        752,
+        682
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000064",
+      "c": [
+        752,
+        682,
+        726,
+        682
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000065",
+      "c": [
+        726,
+        682,
+        726,
+        610
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000066",
+      "c": [
+        768,
+        297,
+        768,
+        490
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000067",
+      "c": [
+        768,
+        490,
+        768,
+        540
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000068",
+      "c": [
+        768,
+        540,
+        768,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000069",
+      "c": [
+        768,
+        297,
+        972,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000070",
+      "c": [
+        972,
+        297,
+        1020,
+        297
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000071",
+      "c": [
+        1020,
+        297,
+        1288,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000072",
+      "c": [
+        1288,
+        297,
+        1376,
+        297
+      ],
+      "door": 1,
+      "ds": 2,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000073",
+      "c": [
+        1376,
+        297,
+        1438,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000074",
+      "c": [
+        1438,
+        297,
+        1438,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000075",
+      "c": [
+        1438,
+        724,
+        1054,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000076",
+      "c": [
+        1054,
+        724,
+        970,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000077",
+      "c": [
+        970,
+        724,
+        768,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000078",
+      "c": [
+        950,
+        297,
+        950,
+        464
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000079",
+      "c": [
+        768,
+        464,
+        816,
+        464
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000080",
+      "c": [
+        816,
+        464,
+        868,
+        464
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000081",
+      "c": [
+        868,
+        464,
+        950,
+        464
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000082",
+      "c": [
+        950,
+        560,
+        950,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000083",
+      "c": [
+        768,
+        560,
+        816,
+        560
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000084",
+      "c": [
+        816,
+        560,
+        868,
+        560
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000085",
+      "c": [
+        868,
+        560,
+        950,
+        560
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000086",
+      "c": [
+        1074,
+        297,
+        1074,
+        348
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000087",
+      "c": [
+        1074,
+        348,
+        1074,
+        400
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000088",
+      "c": [
+        1074,
+        400,
+        1074,
+        464
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000089",
+      "c": [
+        1074,
+        464,
+        1236,
+        464
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000090",
+      "c": [
+        1074,
+        560,
+        1074,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000091",
+      "c": [
+        1074,
+        560,
+        1126,
+        560
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000092",
+      "c": [
+        1126,
+        560,
+        1178,
+        560
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000093",
+      "c": [
+        1178,
+        560,
+        1236,
+        560
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000094",
+      "c": [
+        1236,
+        297,
+        1236,
+        490
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000095",
+      "c": [
+        1236,
+        490,
+        1236,
+        540
+      ],
+      "door": 1,
+      "ds": 2,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000096",
+      "c": [
+        1236,
+        540,
+        1236,
+        724
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000097",
+      "c": [
+        1104,
+        0,
+        1104,
+        62
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000098",
+      "c": [
+        1104,
+        62,
+        1104,
+        206
+      ],
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000099",
+      "c": [
+        1104,
+        206,
+        1104,
+        297
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "gwCqWall00000100",
+      "c": [
+        0,
+        874,
+        1536,
+        874
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    }
+  ],
+  "lights": [
+    {
+      "_id": "gwCqLght00000001",
+      "x": 230,
+      "y": 198,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 12,
+        "dim": 26,
+        "color": "#ffd9a3",
+        "alpha": 0.22,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000002",
+      "x": 946,
+      "y": 198,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 12,
+        "dim": 26,
+        "color": "#ffd9a3",
+        "alpha": 0.22,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000003",
+      "x": 230,
+      "y": 20,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 22,
+        "color": "#ffd9a3",
+        "alpha": 0.18,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000004",
+      "x": 946,
+      "y": 20,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 22,
+        "color": "#ffd9a3",
+        "alpha": 0.18,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000005",
+      "x": 230,
+      "y": 366,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 8,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.2,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000006",
+      "x": 230,
+      "y": 656,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 8,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.2,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000007",
+      "x": 314,
+      "y": 316,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 8,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.18,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000008",
+      "x": 700,
+      "y": 316,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 8,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.18,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000009",
+      "x": 940,
+      "y": 742,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 22,
+        "color": "#ffe4bc",
+        "alpha": 0.2,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000010",
+      "x": 1246,
+      "y": 742,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 22,
+        "color": "#ffe4bc",
+        "alpha": 0.2,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000011",
+      "x": 860,
+      "y": 378,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.16,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000012",
+      "x": 860,
+      "y": 642,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.16,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000013",
+      "x": 1012,
+      "y": 512,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 12,
+        "dim": 22,
+        "color": "#e8eef8",
+        "alpha": 0.15,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000014",
+      "x": 1155,
+      "y": 378,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.16,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000015",
+      "x": 1155,
+      "y": 642,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 18,
+        "color": "#ffe4bc",
+        "alpha": 0.16,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "gwCqLght00000016",
+      "x": 1338,
+      "y": 512,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 20,
+        "color": "#c7ddff",
+        "alpha": 0.16,
+        "attenuation": 0.5
+      }
+    }
+  ],
+  "tokens": [],
+  "drawings": [],
+  "tiles": [],
+  "notes": [],
+  "sounds": [],
+  "regions": [],
+  "ownership": {
+    "default": 0
+  },
+  "flags": {
+    "spycraft2": {
+      "glassWakeSceneTemplate": "glass-wake-customs-quay"
+    }
+  },
+  "_stats": {
+    "coreVersion": "14.370",
+    "systemId": "spycraft2",
+    "systemVersion": "0.9.0"
+  }
+}
