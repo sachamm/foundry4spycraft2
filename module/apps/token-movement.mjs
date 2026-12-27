@@ -21,6 +21,7 @@ import { halfActionsLeft } from "./gc/combat.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { interceptMovement } from "./movement-interceptors.mjs";
+import { effectiveTerrainStepCost, getCachedPointEnvironment } from "../data/region-tactical.mjs";
 
 export const FREE_MOVEMENT = "spycraftFree";
 export const STANDARD_MOVE_ACTION = "spycraftStandard";
@@ -436,12 +437,47 @@ function qualifiesAsFreeBonusStep(c, state, { routeAction, costFeet, physicalFee
   });
   return check.eligible;
 }
-function measuredFeet(movement) {
+/**
+ * Compute a movement waypoint's effective terrain cost, applying tactical Scene Region terrain multipliers
+ * **once** (never double-multiplying when Foundry v14's native movement cost already includes terrain).
+ */
+export function waypointTerrainCost(token, point, grid = null) {
+  if (!point || point.action === FREE_MOVEMENT) return 0;
+  const nativeCost = Math.max(0, Number(point.cost) || 0);
+  const distance = Number.isFinite(Number(point.distance)) ? Math.max(0, Number(point.distance)) : nativeCost;
+  const scene = globalThis.canvas?.scene;
+  const regions = scene?.regions ? [...scene.regions] : [];
+  if (!token || !regions.length || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    return nativeCost;
+  }
+  const gridSize = Number(grid?.size ?? globalThis.canvas?.grid?.size) || 100;
+  const doc = token.document ?? token;
+  const widthPx = (Number(doc.width) || 1) * gridSize;
+  const heightPx = (Number(doc.height) || 1) * gridSize;
+  const env = getCachedPointEnvironment({
+    scene,
+    regions,
+    pointPx: { x: point.x + widthPx / 2, y: point.y + heightPx / 2 },
+    gridSize,
+    elevation: Number.isFinite(point.elevation) ? point.elevation : Number(doc.elevation) || 0,
+    levelId: point.level ?? doc.level ?? doc.flags?.spycraft2?.level ?? null
+  });
+  return effectiveTerrainStepCost({
+    distance,
+    nativeCost,
+    regionMultiplier: env.terrainMultiplier
+  });
+}
+
+function measuredFeet(movement, token = null) {
   // Scripted effects, position editing and core Undo are not declarations of Standard Move.
   if (!["dragging", "keyboard"].includes(movement.method)) return 0;
   const points = movement.passed?.waypoints ?? [];
   if (!points.length) return movement.passed?.cost ?? 0;
-  return points.reduce((sum, point) => sum + (point.action === FREE_MOVEMENT ? 0 : Math.max(0, point.cost ?? 0)), 0);
+  return points.reduce(
+    (sum, point) => sum + (point.action === FREE_MOVEMENT ? 0 : waypointTerrainCost(token, point)),
+    0
+  );
 }
 function readyAvailable(c, state) {
   const ready = c.own.flags?.spycraft2?.readiedTriggered;
@@ -458,7 +494,7 @@ export function preTokenMovement(token, movement) {
   // A drag another feature handles (a grapple movement on its highlighted squares) never reaches Standard Move.
   if (interceptMovement(token, movement) === false) return false;
   const c = context(token),
-    feet = measuredFeet(movement);
+    feet = measuredFeet(movement, token);
   if (!c || !positive(feet)) return;
   const routeAction = routeActionOf(movement);
   if (routeAction === "free") return;
@@ -702,7 +738,7 @@ export function preTokenMovement(token, movement) {
 /** All-client hook; the elected writer records only the committed section, once. */
 export async function recordTokenMovement(token, movement) {
   const c = context(token),
-    feet = measuredFeet(movement);
+    feet = measuredFeet(movement, token);
   const routeAction = routeActionOf(movement);
   if (
     !c ||
@@ -1022,7 +1058,13 @@ export function movementRulerClass(Base) {
       );
       const totalPlannedCost = path.reduce((sum, pt) => {
         const counted = pt.action !== FREE_MOVEMENT && (pt.stage !== "passed" || state.receipts[pt.movementId] != null);
-        return sum + (counted ? Math.max(0, pt.cost ?? 0) : 0);
+        const ptCost =
+          counted && typeof waypointTerrainCost === "function"
+            ? waypointTerrainCost(this.token.document, pt)
+            : counted
+              ? Math.max(0, pt.cost ?? 0)
+              : 0;
+        return sum + ptCost;
       }, 0);
       let physicalTotal = total;
       for (let i = 0; i < path.length; i++) {
@@ -1031,7 +1073,12 @@ export function movementRulerClass(Base) {
           beforePhysical = physicalTotal;
         const counted =
           point.action !== FREE_MOVEMENT && (point.stage !== "passed" || state.receipts[point.movementId] != null);
-        const stepCost = counted ? Math.max(0, point.cost ?? 0) : 0;
+        const stepCost =
+          counted && typeof waypointTerrainCost === "function"
+            ? waypointTerrainCost(this.token.document, point)
+            : counted
+              ? Math.max(0, point.cost ?? 0)
+              : 0;
         const stepPhysical = counted ? Math.max(0, point.distance ?? point.cost ?? 0) : 0;
         total += stepCost;
         physicalTotal += stepPhysical;

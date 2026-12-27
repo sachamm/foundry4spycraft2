@@ -47,6 +47,7 @@ import { Refusal, refuse } from "./module/error-notices.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
 import { registerMapSettings } from "./module/apps/map.mjs";
+import { registerTacticalRegionBehavior } from "./module/data/region-tactical.mjs";
 import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs";
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
@@ -417,6 +418,7 @@ Hooks.once("init", () => {
   CONFIG.queries[SECRETS_QUERY] = answerSecretsQuery;
   registerGCClientSecrets();
   registerMapSettings();
+  registerTacticalRegionBehavior();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
   installMissionYear();

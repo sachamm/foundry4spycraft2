@@ -881,3 +881,66 @@ test("W1.7 agent-review fixes: two-point drags enumerate intermediate squares, W
     globalThis.canvas = prevCanvas;
   }
 });
+
+test("tactical Scene Region terrain multiplier applies once and never double-multiplies native v14 terrain costs", async t => {
+  const { TACTICAL_REGION_TYPE, clearTacticalEnvironmentCache } = await import("../module/data/region-tactical.mjs");
+  const { waypointTerrainCost } = await import("../module/apps/token-movement.mjs");
+  const { token, own, actor } = setup(t);
+  token.document = { id: "t", x: 0, y: 0, width: 1, height: 1, elevation: 0 };
+  const prevCanvas = globalThis.canvas;
+  try {
+    clearTacticalEnvironmentCache();
+    const mud2x = {
+      id: "mud2",
+      name: "Mud",
+      shapes: [{ type: "rectangle", x: 0, y: 0, width: 400, height: 400 }],
+      behaviors: [{ id: "b1", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 2 } }]
+    };
+    const swamp3x = {
+      id: "swamp3",
+      name: "Deep Swamp",
+      shapes: [{ type: "rectangle", x: 200, y: 0, width: 200, height: 200 }],
+      behaviors: [{ id: "b2", type: TACTICAL_REGION_TYPE, disabled: false, system: { terrainMultiplier: 3 } }]
+    };
+    globalThis.canvas = {
+      ready: true,
+      grid: { size: 100, distance: 5 },
+      scene: { id: "scene-terrain", regions: [mud2x, swamp3x] },
+      tokens: { placeables: [token] }
+    };
+
+    // Case 1: Foundry native cost ALREADY multiplied 2x (distance 10, cost 20) inside 2x region -> stays 20 (NEVER 40).
+    const nativeAlreadyMultiplied = { x: 100, y: 0, elevation: 0, distance: 10, cost: 20, action: "walk" };
+    assert.equal(waypointTerrainCost(token, nativeAlreadyMultiplied), 20);
+
+    // Case 2: Foundry native cost unmultiplied (distance 10, cost 10) inside 2x region -> becomes 20 once.
+    const unmultiplied = { x: 100, y: 0, elevation: 0, distance: 10, cost: 10, action: "walk" };
+    assert.equal(waypointTerrainCost(token, unmultiplied), 20);
+
+    // Case 3: Overlapping 2x and 3x regions -> takes max (3x = 30), applied once.
+    const overlap = { x: 200, y: 0, elevation: 0, distance: 10, cost: 10, action: "walk" };
+    assert.equal(waypointTerrainCost(token, overlap), 30);
+
+    // End-to-end recordTokenMovement: physical 20 ft. through 2x region costs 40 ft. (2 half actions), while
+    // stanceRoundMovement records physical 20 ft.
+    const drag = {
+      id: "reg-terrain-drag",
+      method: "dragging",
+      passed: {
+        cost: 40,
+        distance: 20,
+        waypoints: [
+          { x: 0, y: 0, cost: 0, distance: 0 },
+          { x: 100, y: 0, cost: 40, distance: 20, action: "walk", movementId: "reg-terrain-drag" }
+        ]
+      }
+    };
+    await recordTokenMovement(token, drag);
+    assert.equal(tokenMovementState(token).feet, 40);
+    assert.equal(own.flags.spycraft2.actions.used, 2);
+    assert.equal(actor.system.stanceRoundMovement.feet, 20);
+  } finally {
+    clearTacticalEnvironmentCache();
+    globalThis.canvas = prevCanvas;
+  }
+});

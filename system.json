@@ -50,6 +50,9 @@
     "JournalEntryPage": {
       "mission": {}
     },
+    "RegionBehavior": {
+      "tacticalZone": {}
+    },
     "Actor": {
       "agent": {
         "htmlFields": [

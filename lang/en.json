@@ -16,9 +16,68 @@
   },
   "JournalEntryPage": {
    "mission": "Mission summary"
+  },
+  "RegionBehavior": {
+   "tacticalZone": "Tactical Zone",
+   "spycraft2.tacticalZone": "Tactical Zone"
   }
  },
  "SPYCRAFT": {
+  "Region": {
+   "TacticalZone": {
+    "Label": "Tactical Zone",
+    "FIELDS": {
+     "cover": {
+      "label": "Cover grade",
+      "hint": "Scenery cover provided by this zone (Table 5.10, p.345). Combines with walls by taking the higher grade."
+     },
+     "coverMode": {
+      "label": "Cover mode",
+      "hint": "Whether cover applies to occupants inside the zone, as a barrier crossed by line of fire, or both."
+     },
+     "partialBarrierHugging": {
+      "label": "Fire over adjacent partial cover",
+      "hint": "Optional GC override for firing over adjacent partial-cover barriers (p.345). Never applies to total cover or mutual hugging."
+     },
+     "obscurant": {
+      "label": "Obscurant",
+      "hint": "Weather or smoke obscurant along occupied spaces and line of sight (Table 5.14, p.351)."
+     },
+     "obscurantDensity": {
+      "label": "Obscurant density",
+      "hint": "Light, moderate, or dense/heavy density for fog, smoke, rain, or snow."
+     },
+     "ambientLight": {
+      "label": "Ambient light override",
+      "hint": "Explicit lighting condition for this zone (Table 5.14, pp.350–351)."
+     },
+     "priority": {
+      "label": "Lighting priority",
+      "hint": "Higher priority wins when overlapping light zones disagree; equal priority remains unresolved for GC confirmation."
+     },
+     "terrainMultiplier": {
+      "label": "Terrain movement multiplier",
+      "hint": "Movement cost multiplier (for example 2 for difficult terrain). Overlapping zones take the highest multiplier once."
+     },
+     "underwater": {
+      "label": "Underwater visibility",
+      "hint": "Water clarity or depth visibility penalty when submerged (Table 5.14, p.351)."
+     },
+     "waterSurfaceElevation": {
+      "label": "Water surface elevation (ft.)",
+      "hint": "Optional water surface elevation in feet; underwater visibility applies at or below this height."
+     },
+     "tags": {
+      "label": "Zone tags",
+      "hint": "Optional structured tags (such as terrain type, homeTurf, hazard, or concealed). Concealed tags are hidden from players."
+     },
+     "concealed": {
+      "label": "Concealed (GC only)",
+      "hint": "Hide this tactical zone and its tags from non-GC clients."
+     }
+    }
+   }
+  },
   "CampaignGear": {
    "ModularTrade": "Modular creation trade",
    "CreationRules": "Campaign creation rules",
@@ -2147,6 +2206,7 @@
    "AdvanceTheClockEachCombatRound_07owtjr": "Advance the clock each combat round",
    "AdvancesTheGameClockBy1_04yw8tb": "Advances the game clock by 1 combat round (6 seconds).",
    "AltGOpensTheGCConsole_1mzfhnr": "Alt+G opens the GC Console as a window beside the chat log, instead of in the chat's place in the sidebar.",
+   "AnAttackerDirectlyAgainstAPartial_11btnfc": "An attacker directly against a partial-cover barrier may fire past it (p.345). Never applies to total cover or mutual hugging.",
    "ApplyLoggedTable52Modifiers_1m5g8d4": "Apply logged Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).",
    "ApplyPlayersRequestsWithoutAsking_1mikvyn": "Apply players' requests without asking",
    "AttackWithTheActingCharacterS_16quqpt": "Attack with the acting character's first weapon",
@@ -2161,6 +2221,7 @@
    "EndMyTurn_06t17nj": "End my turn",
    "EndsTheCurrentTurnInThe_0biw384": "Ends the current turn in the active combat.",
    "EndsYourCombatantSTurnAs_167fupr": "Ends your combatant's turn, as End turn on its sheet does. Works only while it is your turn.",
+   "FireOverAdjacentPartialCover_12fihmz": "Fire over adjacent partial cover",
    "FluidInitiative_1d7s9kb": "Fluid initiative",
    "GCBoostOnYourNewestNPC_1s8rmb9": "GC boost on your newest NPC card",
    "GCConsoleAdvanceClock1Round_0xu6bfr": "GC Console: Advance clock 1 round",
