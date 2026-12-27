@@ -6,8 +6,21 @@ import {
   recordTokenMovement,
   movementRulerClass,
   tokenMovementState,
-  FREE_MOVEMENT
+  installTokenMovement,
+  inspectRouteAdjacency,
+  FREE_MOVEMENT,
+  BONUS_STEP_ACTION,
+  PRONE_CRAWL_ACTION,
+  RUN_ACTION,
+  WITHDRAW_ACTION,
+  TOTAL_DEFENSE_ACTION
 } from "../module/apps/token-movement.mjs";
+import {
+  bonusStepPlan,
+  canConvertBonusStepToPaidMove,
+  isThreateningOpponent,
+  occupiedSquareLegality
+} from "../module/rules/combat-movement.mjs";
 
 function apply(object, patch) {
   for (const [key, value] of Object.entries(patch)) {
@@ -47,13 +60,14 @@ const move = (id, cost, extra = {}) => ({
   ...extra
 });
 
-test("arrow steps and drags share Speed, cross into a second action, and reject excess before moving", async t => {
+test("arrow steps start as a free 5-ft. bonus step, convert on a second step, cross into a second action, and reject excess", async t => {
   const { token, own, world } = setup(t, { gm: false });
   for (let i = 0; i < 6; i++) {
     const movement = move(`step${i}`, 5, { method: "keyboard" });
     assert.notEqual(preTokenMovement(token, movement), false);
     await recordTokenMovement(token, movement);
-    assert.equal(own.flags.spycraft2.actions.used, 1);
+    // First eligible 5-ft. step is a free bonus step (0 half actions); second step converts cleanly to 1 half action.
+    assert.equal(own.flags.spycraft2.actions?.used ?? 0, i === 0 ? 0 : 1);
   }
   assert.equal(tokenMovementState(token).feet, 30);
   await recordTokenMovement(token, move("second", 30));
@@ -239,4 +253,165 @@ test("ruler labels retain the native positioning context and respect suppressed 
   assert.deepEqual(context.position, { x: 120, y: 16 });
   assert.equal(context.cssClass, "planned last");
   assert.match(context.sc2MovementLabel, /60 \/ 30 ft/);
+});
+
+test("W1.7 bonus 5-ft. step: multiplying terrain charges an action, intervening action blocks conversion, prone crawls while sprawled/held/pinned are barred", async t => {
+  const { token, own, actor } = setup(t, { gm: false });
+  // Multiplying terrain (5 ft. physical, 10 ft. cost) does NOT qualify for a free 5-ft. step.
+  const rough = move("rough", 10);
+  rough.passed.distance = 5;
+  await recordTokenMovement(token, rough);
+  assert.equal(own.flags.spycraft2.actions.used, 1);
+  assert.equal(tokenMovementState(token).bonusStepUsed, false);
+
+  // Fresh turn: first 5-ft. step is free; an intervening non-move action blocks converting it into a paid move.
+  own.flags.spycraft2 = {};
+  await recordTokenMovement(token, move("free5", 5));
+  assert.equal(tokenMovementState(token).bonusStepUsed, true);
+  assert.equal(own.flags.spycraft2.actions, undefined);
+  // Simulate an intervening attack spending 1 half action.
+  own.flags.spycraft2.actions = { round: 1, used: 1, sources: ["Attack"] };
+  assert.equal(preTokenMovement(token, move("after-attack", 5)), false);
+
+  // Prone character can crawl 5 ft. with the bonus step; sprawled, held and pinned cannot.
+  assert.equal(bonusStepPlan(actor.system, { distanceFeet: 5, statuses: ["prone"] }).eligible, true);
+  assert.equal(bonusStepPlan(actor.system, { distanceFeet: 5, statuses: ["prone"] }).proneCrawl, true);
+  for (const barred of ["sprawled", "held", "pinned"]) {
+    assert.equal(bonusStepPlan(actor.system, { distanceFeet: 5, statuses: [barred] }).eligible, false, barred);
+  }
+  assert.equal(
+    canConvertBonusStepToPaidMove({ bonusStepUsed: true, interveningAction: true, remainingHalfActions: 1 }).allowed,
+    false
+  );
+});
+
+test("W1.7 enemy adjacency, p.326 inactive list, grappler exemption, Bull Rush/Grapple ruling 4, and occupied squares", async t => {
+  const { token, actor } = setup(t, { gm: false });
+  token.x = 0;
+  token.y = 0;
+  token.width = 1;
+  token.height = 1;
+  token.disposition = 1;
+  token.document = token;
+  const guard = {
+    id: "g1",
+    x: 100,
+    y: 0,
+    width: 1,
+    height: 1,
+    disposition: -1,
+    hidden: false,
+    visible: true,
+    actor: { statuses: new Set(), system: {} }
+  };
+  guard.document = guard;
+  const prevCanvas = globalThis.canvas;
+  globalThis.canvas = {
+    ready: true,
+    grid: { size: 100, distance: 5 },
+    tokens: { placeables: [token, guard] }
+  };
+  try {
+    // Starting adjacent to an active enemy blocks Standard Move.
+    const stepAway = {
+      id: "away",
+      method: "dragging",
+      passed: {
+        cost: 15,
+        distance: 15,
+        waypoints: [
+          { x: 0, y: 0, cost: 0 },
+          { x: -100, y: 0, cost: 5, action: "walk" },
+          { x: -300, y: 0, cost: 10, action: "walk" }
+        ]
+      }
+    };
+    assert.equal(preTokenMovement(token, stepAway), false);
+
+    // Decision D ruling 4: Bull Rush / Grapple target is exempt from both adjacency ban and first mandatory stop.
+    assert.equal(isThreateningOpponent({ id: "t", disposition: 1 }, guard, { bullRushTargetId: "g1" }), false);
+    assert.equal(isThreateningOpponent({ id: "t", disposition: 1 }, guard, { grapplerIds: new Set(["g1"]) }), false);
+    for (const cond of ["bound", "flat-footed", "helpless", "hidden", "invisible", "stunned", "unconscious", "dead"]) {
+      guard.actor.statuses = new Set([cond]);
+      assert.equal(isThreateningOpponent({ id: "t", disposition: 1 }, guard), false, cond);
+    }
+    guard.actor.statuses = new Set();
+
+    // Entering adjacency mid-route triggers mandatory stop (p.326).
+    token.x = -200;
+    const passBy = {
+      id: "pass",
+      method: "dragging",
+      passed: {
+        cost: 20,
+        distance: 20,
+        waypoints: [
+          { x: -200, y: 0, cost: 0 },
+          { x: 0, y: 0, cost: 10, action: "walk" },
+          { x: 0, y: 200, cost: 10, action: "walk" }
+        ]
+      }
+    };
+    const adj = inspectRouteAdjacency(token, passBy);
+    assert.equal(adj.passesThreateningAdjacency, true);
+    assert.equal(preTokenMovement(token, passBy), false);
+
+    // Occupied-square rules (p.326).
+    assert.equal(occupiedSquareLegality({ occupantRelation: "ally", endingInSquare: false }).legal, true);
+    assert.equal(occupiedSquareLegality({ occupantRelation: "ally", endingInSquare: true }).legal, false);
+    assert.equal(
+      occupiedSquareLegality({ occupantRelation: "opponent", occupantIncapacitated: true, endingInSquare: false })
+        .legal,
+      true
+    );
+    assert.equal(
+      occupiedSquareLegality({ occupantRelation: "opponent", occupantIncapacitated: false, endingInSquare: false })
+        .legal,
+      false
+    );
+    assert.equal(
+      occupiedSquareLegality({ occupantRelation: "opponent", endingInSquare: true, bullRushOrGrappleTarget: true })
+        .legal,
+      true
+    );
+    assert.ok(actor);
+  } finally {
+    globalThis.canvas = prevCanvas;
+  }
+});
+
+test("W1.7 registers all native v14 movement modes, Run/Total Defense effects, and displays physical vs terrain cost", async t => {
+  const { token, own, actor } = setup(t);
+  actor.system.canRun = true;
+  const prevConfig = globalThis.CONFIG;
+  globalThis.CONFIG = { Token: { movement: { actions: {} } } };
+  try {
+    installTokenMovement();
+    for (const key of [
+      BONUS_STEP_ACTION,
+      PRONE_CRAWL_ACTION,
+      RUN_ACTION,
+      WITHDRAW_ACTION,
+      TOTAL_DEFENSE_ACTION,
+      FREE_MOVEMENT
+    ]) {
+      assert.ok(globalThis.CONFIG.Token.movement.actions[key], `registered ${key}`);
+    }
+  } finally {
+    globalThis.CONFIG = prevConfig;
+  }
+  const tdMove = move("td", 30);
+  tdMove.passed.waypoints[1].action = TOTAL_DEFENSE_ACTION;
+  await recordTokenMovement(token, tdMove);
+  assert.equal(own.flags.spycraft2.actions.used, 2);
+  assert.equal(own.flags.spycraft2.movement.totalDefenseBonus, 4);
+
+  // Ruler displays physical feet vs movement cost separately when terrain multiplies cost.
+  const ruler = new (movementRulerClass(BaseRuler))();
+  ruler.token = { document: token };
+  own.flags.spycraft2 = {};
+  const roughPath = pathFor(20);
+  roughPath[1].distance = 10;
+  ruler._preparePath(roughPath);
+  assert.match(ruler._getWaypointLabelContext(roughPath[1], {}).sc2MovementLabel, /10 ft\. \(20 ft\. cost\)/);
 });

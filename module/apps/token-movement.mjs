@@ -1,8 +1,18 @@
-/** Native v14 movement: each Speed of ordinary movement takes one half action. */
+/** Native v14 movement: tactical Spycraft 2.0 movement modes, free 5-ft. step, enemy adjacency & terrain costs. */
 import { actionBudget, setActionsUsed } from "../rules/action-budget.mjs";
-import { combatMovementRules, combatMovementPlan } from "../rules/combat-movement.mjs";
+import {
+  bonusStepPlan,
+  canConvertBonusStepToPaidMove,
+  combatMovementPlan,
+  combatMovementRules,
+  INCAPACITATED_OCCUPANT_CONDITIONS,
+  isThreateningOpponent,
+  occupiedSquareLegality
+} from "../rules/combat-movement.mjs";
+import { adjacent, tokenBox } from "../rules/map.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { setConditionStatus } from "../rules/condition-status.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { halfActionsLeft } from "./gc/combat.mjs";
@@ -11,9 +21,207 @@ import { countNoun, loc } from "../i18n.mjs";
 import { interceptMovement } from "./movement-interceptors.mjs";
 
 export const FREE_MOVEMENT = "spycraftFree";
+export const STANDARD_MOVE_ACTION = "spycraftStandard";
+export const BONUS_STEP_ACTION = "spycraftBonusStep";
+export const PRONE_CRAWL_ACTION = "spycraftProneCrawl";
+export const RUN_ACTION = "spycraftRun";
+export const WITHDRAW_ACTION = "spycraftWithdraw";
+export const TOTAL_DEFENSE_ACTION = "spycraftTotalDefense";
+
 const EPSILON = 1e-7;
 const positive = value => Number.isFinite(value) && value > 0;
 const moves = feet => Math.ceil(Math.max(0, feet - EPSILON));
+const MOVEMENT_ACTION_MAP = Object.freeze({
+  walk: "standardMove",
+  [STANDARD_MOVE_ACTION]: "standardMove",
+  [BONUS_STEP_ACTION]: "bonusStep",
+  [PRONE_CRAWL_ACTION]: "proneCrawl",
+  [RUN_ACTION]: "run",
+  [WITHDRAW_ACTION]: "withdraw",
+  [TOTAL_DEFENSE_ACTION]: "totalDefense",
+  [FREE_MOVEMENT]: "free"
+});
+
+function routeActionOf(movement) {
+  const points = movement?.passed?.waypoints ?? [];
+  const lastExplicit = [...points].reverse().find(point => point?.action && point.action !== FREE_MOVEMENT);
+  const raw = lastExplicit?.action ?? movement?.action ?? "walk";
+  if (points.length && points.every(point => point.action === FREE_MOVEMENT || !positive(point.cost))) return "free";
+  return MOVEMENT_ACTION_MAP[raw] ?? "standardMove";
+}
+
+function physicalFeetOf(movement) {
+  if (!["dragging", "keyboard"].includes(movement?.method)) return 0;
+  const dist = Number(movement?.passed?.distance);
+  if (Number.isFinite(dist) && dist > 0) return dist;
+  return measuredFeet(movement);
+}
+
+function waypointBox(token, point, grid) {
+  const doc = token?.document ?? token;
+  const x = Number.isFinite(point?.x) ? point.x : (doc?.x ?? 0);
+  const y = Number.isFinite(point?.y) ? point.y : (doc?.y ?? 0);
+  const elevation = Number.isFinite(point?.elevation) ? point.elevation : (doc?.elevation ?? 0);
+  return tokenBox({ x, y, width: doc?.width ?? 1, height: doc?.height ?? 1, elevation }, grid);
+}
+
+function boxesOverlap(a, b) {
+  return (
+    a.x < b.x + b.width - EPSILON &&
+    b.x < a.x + a.width - EPSILON &&
+    a.y < b.y + b.height - EPSILON &&
+    b.y < a.y + a.height - EPSILON &&
+    Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) < 5
+  );
+}
+
+function wallBlocksBetween(boxA, boxB, grid) {
+  const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.move;
+  if (!backend?.testCollision || !(grid?.size > 0) || !(grid?.distance > 0)) return false;
+  const scale = grid.size / grid.distance;
+  const p1 = { x: (boxA.x + boxA.width / 2) * scale, y: (boxA.y + boxA.height / 2) * scale };
+  const p2 = { x: (boxB.x + boxB.width / 2) * scale, y: (boxB.y + boxB.height / 2) * scale };
+  try {
+    return backend.testCollision(p1, p2, { type: "move", mode: "any" }) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Inspect a movement route against the live scene for enemy adjacency (p.326), wall blocking, grappler exemption,
+ * Decision D ruling 4 (Bull Rush / Grapple target exemption), first mandatory stop, and occupied-square legality.
+ * Safe when no canvas is active.
+ */
+export function inspectRouteAdjacency(
+  token,
+  movement,
+  { bullRushTargetId = null, grappleTargetId = null, grapplerIds = null } = {}
+) {
+  const empty = {
+    adjacentThreateningOpponent: false,
+    startingThreatCount: 0,
+    passesThreateningAdjacency: false,
+    withdrawClearsFirstSquare: true,
+    withdrawBetweenOpponents: false,
+    occupiedError: ""
+  };
+  const placeables = globalThis.canvas?.ready ? (globalThis.canvas?.tokens?.placeables ?? []) : [];
+  const grid = {
+    size: Number(globalThis.canvas?.grid?.size) || 100,
+    distance: Number(globalThis.canvas?.grid?.distance ?? globalThis.canvas?.scene?.grid?.distance) || 5
+  };
+  if (!placeables.length || !token) return empty;
+  const moverDoc = token.document ?? token;
+  const moverId = moverDoc.id ?? token.id;
+  const moverInfo = {
+    id: moverId,
+    disposition: moverDoc.disposition ?? 0,
+    actor: token.actor
+  };
+  const isGM = globalThis.game?.user?.isGM === true;
+  const others = placeables.filter(other => {
+    const oDoc = other?.document ?? other;
+    if (!oDoc || (oDoc.id ?? other.id) === moverId) return false;
+    if (!isGM && (oDoc.hidden || other.visible === false)) return false;
+    return true;
+  });
+  if (!others.length) return empty;
+
+  const waypoints = movement?.passed?.waypoints ?? [];
+  const originPoint = waypoints[0] ?? {
+    x: moverDoc.x ?? 0,
+    y: moverDoc.y ?? 0,
+    elevation: moverDoc.elevation ?? 0
+  };
+  const routePoints = waypoints.length > 1 ? waypoints.slice(1) : [];
+  const originBox = waypointBox(token, originPoint, grid);
+
+  const threateningAt = box =>
+    others.filter(other => {
+      const oDoc = other.document ?? other;
+      const oBox = waypointBox(other, oDoc, grid);
+      if (!adjacent(box, oBox)) return false;
+      const wallBlocked = wallBlocksBetween(box, oBox, grid);
+      return isThreateningOpponent(
+        moverInfo,
+        {
+          id: oDoc.id ?? other.id,
+          disposition: oDoc.disposition ?? 0,
+          hidden: oDoc.hidden === true,
+          defeated: other.combatant?.isDefeated === true,
+          statuses: other.actor?.statuses,
+          actor: other.actor
+        },
+        { grapplerIds, bullRushTargetId, grappleTargetId, wallBlocked }
+      );
+    });
+
+  const startingThreats = threateningAt(originBox);
+  const adjacentThreateningOpponent = startingThreats.length > 0;
+  const withdrawBetweenOpponents = startingThreats.length >= 2;
+  let withdrawClearsFirstSquare = true;
+  if (adjacentThreateningOpponent && routePoints.length) {
+    const clearFeet = withdrawBetweenOpponents ? 10 : 5;
+    let covered = 0;
+    let checkPoint = routePoints[0];
+    for (const pt of routePoints) {
+      covered += Math.max(0, pt.cost ?? pt.distance ?? 5);
+      checkPoint = pt;
+      if (covered >= clearFeet - EPSILON) break;
+    }
+    withdrawClearsFirstSquare = threateningAt(waypointBox(token, checkPoint, grid)).length === 0;
+  }
+
+  let passesThreateningAdjacency = false;
+  let occupiedError = "";
+  for (let i = 0; i < routePoints.length; i++) {
+    const pt = routePoints[i];
+    const box = waypointBox(token, pt, grid);
+    const isLast = i === routePoints.length - 1;
+    // Check occupied-square legality (p.326).
+    for (const other of others) {
+      const oDoc = other.document ?? other;
+      const oBox = waypointBox(other, oDoc, grid);
+      if (!boxesOverlap(box, oBox)) continue;
+      const oId = oDoc.id ?? other.id;
+      const relation = (moverInfo.disposition ?? 0) * (oDoc.disposition ?? 0) < 0 ? "opponent" : "ally";
+      const statuses = other.actor?.statuses;
+      const incapacitated =
+        other.combatant?.isDefeated === true ||
+        INCAPACITATED_OCCUPANT_CONDITIONS.some(cond => statuses?.has?.(cond) || statuses?.includes?.(cond));
+      const checkOcc = occupiedSquareLegality({
+        occupantRelation: relation,
+        occupantIncapacitated: incapacitated,
+        endingInSquare: isLast,
+        bullRushOrGrappleTarget: !!oId && (oId === bullRushTargetId || oId === grappleTargetId)
+      });
+      if (!checkOcc.legal) {
+        occupiedError = checkOcc.reason;
+        break;
+      }
+    }
+    if (occupiedError) break;
+    // First mandatory stop: if an intermediate square enters adjacency to a threatening opponent, continuing past it
+    // violates p.326 ("Stop upon entering adjacency with a threatening opponent").
+    if (!isLast && !adjacentThreateningOpponent) {
+      const midThreats = threateningAt(box);
+      if (midThreats.length > 0) {
+        passesThreateningAdjacency = true;
+        break;
+      }
+    }
+  }
+
+  return {
+    adjacentThreateningOpponent,
+    startingThreatCount: startingThreats.length,
+    passesThreateningAdjacency,
+    withdrawClearsFirstSquare,
+    withdrawBetweenOpponents,
+    occupiedError
+  };
+}
 const stanceClock = c => ({
   id: c.combat.id,
   started: true,
@@ -33,12 +241,38 @@ function context(token) {
 }
 export function tokenMovementState(token) {
   const c = context(token);
-  if (!c) return { feet: 0, receipts: {}, speed: combatMovementRules(token?.actor?.system ?? {}).speed };
+  if (!c)
+    return {
+      feet: 0,
+      receipts: {},
+      bonusStepUsed: false,
+      bonusStepActionsSnapshot: 0,
+      actionDiagonals: 0,
+      speed: combatMovementRules(token?.actor?.system ?? {}).speed
+    };
   const saved = c.own.flags?.spycraft2?.movement;
   return {
-    ...(saved?.key === c.key ? saved : { key: c.key, feet: 0, receipts: {} }),
+    ...(saved?.key === c.key
+      ? saved
+      : { key: c.key, feet: 0, receipts: {}, bonusStepUsed: false, bonusStepActionsSnapshot: 0, actionDiagonals: 0 }),
     speed: combatMovementRules(c.actor.system).speed
   };
+}
+
+/** Whether a planned or dragged 5-ft. movement automatically qualifies as a free bonus 5-ft. step. */
+function qualifiesAsFreeBonusStep(c, state, { routeAction, costFeet, physicalFeet }) {
+  if (!c?.onTurn) return false;
+  if (routeAction === "run" || routeAction === "withdraw" || routeAction === "totalDefense") return false;
+  if (routeAction === "bonusStep" || routeAction === "proneCrawl") return true;
+  if (state.feet > EPSILON || state.bonusStepUsed) return false;
+  const check = bonusStepPlan(c.actor.system, {
+    distanceFeet: physicalFeet,
+    costFeet,
+    priorMoveFeet: state.feet,
+    multiplyingTerrain: costFeet > physicalFeet + EPSILON,
+    statuses: c.actor.statuses
+  });
+  return check.eligible;
 }
 function measuredFeet(movement) {
   // Scripted effects, position editing and core Undo are not declarations of Standard Move.
@@ -64,9 +298,12 @@ export function preTokenMovement(token, movement) {
   const c = context(token),
     feet = measuredFeet(movement);
   if (!c || !positive(feet)) return;
+  const routeAction = routeActionOf(movement);
+  if (routeAction === "free") return;
   try {
     const state = tokenMovementState(token),
-      ready = !c.onTurn && readyAvailable(c, state);
+      ready = !c.onTurn && readyAvailable(c, state),
+      physicalFeet = physicalFeetOf(movement);
     if (!globalThis.game?.users?.activeGM && !c.own.isOwner)
       throw new Refusal(loc`No GC is online to record this movement. Reconnect a GC, then move again.`);
     if (!c.onTurn && !ready)
@@ -78,14 +315,76 @@ export function preTokenMovement(token, movement) {
         loc`This character cannot take a movement action. Choose Free / forced for a forced reposition.`
       );
     if (!positive(state.speed)) throw new Refusal(loc`Resolve the character’s current Speed before moving.`);
+
+    const mapCheck = inspectRouteAdjacency(token, movement, {
+      bullRushTargetId: movement?.spycraftBullRushTargetId ?? null,
+      grappleTargetId: movement?.spycraftGrappleTargetId ?? null
+    });
+    if (mapCheck.occupiedError) throw new Refusal(mapCheck.occupiedError);
+
+    const actions = actionBudget(c.own.flags?.spycraft2?.actions, { round: c.combat.round });
+    const useFreeStep = qualifiesAsFreeBonusStep(c, state, {
+      routeAction,
+      costFeet: feet,
+      physicalFeet
+    });
+
+    if (useFreeStep) {
+      combatMovementPlan(c.actor.system, {
+        action: routeAction === "proneCrawl" || c.actor.statuses?.has?.("prone") ? "proneCrawl" : "bonusStep",
+        distanceFeet: physicalFeet,
+        costFeet: feet,
+        multiplyingTerrain: feet > physicalFeet + EPSILON,
+        statuses: c.actor.statuses
+      });
+      movement.showRuler = true;
+      return;
+    }
+
+    // Converting an earlier free 5-ft. bonus step into a paid move requires no intervening non-movement action.
+    let priorPaidFeet = state.feet;
+    if (state.bonusStepUsed) {
+      const intervening = actions.used > (state.bonusStepActionsSnapshot ?? 0);
+      const neededAfterConvert =
+        routeAction === "run" || routeAction === "withdraw" || routeAction === "totalDefense"
+          ? 2
+          : moves((state.feet + feet) / state.speed);
+      const convert = canConvertBonusStepToPaidMove({
+        bonusStepUsed: true,
+        interveningAction: intervening,
+        remainingHalfActions: halfActionsLeft(c.own),
+        neededHalfActions: neededAfterConvert,
+        postureAllowsStandardMove: c.actor.system?.postureMovement?.standardMove !== false
+      });
+      if (!convert.allowed) throw new Refusal(convert.reason);
+      priorPaidFeet = 0;
+    }
+
+    const planAction = ["run", "withdraw", "totalDefense"].includes(routeAction) ? routeAction : "standardMove";
+    const planDistance =
+      planAction === "standardMove"
+        ? Math.min(state.bonusStepUsed ? state.feet + feet : feet, state.speed)
+        : state.bonusStepUsed
+          ? state.feet + feet
+          : feet;
     combatMovementPlan(c.actor.system, {
-      distanceFeet: Math.min(feet, state.speed),
+      action: planAction,
+      distanceFeet: planDistance,
+      costFeet: feet,
+      statuses: c.actor.statuses,
+      adjacentThreateningOpponent: mapCheck.adjacentThreateningOpponent,
+      passesThreateningAdjacency: mapCheck.passesThreateningAdjacency,
+      withdrawClearsFirstSquare: mapCheck.withdrawClearsFirstSquare,
+      withdrawBetweenOpponents: mapCheck.withdrawBetweenOpponents,
       stanceDistanceFeet: movement.passed?.distance ?? feet,
       stanceCombat: stanceClock(c)
     });
     if (ready && state.feet + feet > state.speed + EPSILON)
       throw new Refusal(loc`This movement exceeds the triggered readied action’s remaining Speed allowance.`);
-    const needed = moves((state.feet + feet) / state.speed) - moves(state.feet / state.speed);
+    const needed =
+      planAction === "run" || planAction === "withdraw" || planAction === "totalDefense"
+        ? 2
+        : moves((state.feet + feet) / state.speed) - moves(priorPaidFeet / state.speed);
     if (c.onTurn && needed > halfActionsLeft(c.own))
       throw new Refusal(
         loc`This route needs ${needed} ${countNoun(needed, loc`more half action`, loc`more half actions`)}, but ${halfActionsLeft(c.own)} remain. Shorten the route or ask the GC to review the turn.`
@@ -102,7 +401,15 @@ export function preTokenMovement(token, movement) {
 export async function recordTokenMovement(token, movement) {
   const c = context(token),
     feet = measuredFeet(movement);
-  if (!c || !positive(feet) || !movement.id || primaryWriterFor(c.actor)?.id !== globalThis.game?.user?.id) return null;
+  const routeAction = routeActionOf(movement);
+  if (
+    !c ||
+    routeAction === "free" ||
+    !positive(feet) ||
+    !movement.id ||
+    primaryWriterFor(c.actor)?.id !== globalThis.game?.user?.id
+  )
+    return null;
   const key = c.key;
   return queueResources(
     [c.actor],
@@ -125,10 +432,37 @@ export async function recordTokenMovement(token, movement) {
         );
         return null;
       }
-      const total = state.feet + added;
-      const needed = ready ? 0 : moves(total / state.speed) - moves(state.feet / state.speed);
+      const physicalFeet = physicalFeetOf(movement);
       const actions = actionBudget(c.own.flags?.spycraft2?.actions, { round: c.combat.round });
+      const total = state.feet + added;
+      const useFreeStep = qualifiesAsFreeBonusStep(c, state, {
+        routeAction,
+        costFeet: added,
+        physicalFeet
+      });
+      const planAction = useFreeStep
+        ? routeAction === "proneCrawl" || c.actor.statuses?.has?.("prone")
+          ? "proneCrawl"
+          : "bonusStep"
+        : ["run", "withdraw", "totalDefense"].includes(routeAction)
+          ? routeAction
+          : "standardMove";
+      const priorPaidFeet = state.bonusStepUsed ? 0 : state.feet;
+      const needed =
+        ready || useFreeStep
+          ? 0
+          : planAction === "run" || planAction === "withdraw" || planAction === "totalDefense"
+            ? 2
+            : moves(total / state.speed) - moves(priorPaidFeet / state.speed);
       const paid = Math.min(needed, Math.max(0, halfActionsLeft(c.own)));
+      const actionLabel =
+        planAction === "run"
+          ? loc`Run`
+          : planAction === "withdraw"
+            ? loc`Withdraw`
+            : planAction === "totalDefense"
+              ? loc`Total Defense`
+              : loc`Standard Move`;
       if (c.actor.type === "agent") {
         const round = stanceMovementState(c.actor.system, stanceClock(c));
         const stored = c.actor.flags?.spycraft2?.movementStanceReceipts;
@@ -144,24 +478,35 @@ export async function recordTokenMovement(token, movement) {
             }
           });
       }
-      // One document write keeps the distance receipt and its action marks together.
+      // Apply linked movement-mode effects (Run flat-footed, Total Defense +4 dodge) atomically alongside action cost.
+      const rules = combatMovementRules(c.actor.system);
+      if (planAction === "run" && rules.runFlatFooted && !c.actor.statuses?.has?.("flat-footed")) {
+        try {
+          await setConditionStatus(c.actor, "flat-footed", true, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+        } catch {
+          /* unit stub without status toggle */
+        }
+      }
+      // One document write keeps the distance receipt, diagonal reset per move action, and action marks together.
       await c.own.update({
         "flags.spycraft2.movement": {
           key,
           feet: total,
           receipts: { ...state.receipts, [movement.id]: feet },
-          ...(ready ? { ready: true } : {})
+          bonusStepUsed: useFreeStep,
+          bonusStepActionsSnapshot: useFreeStep ? actions.used : 0,
+          actionDiagonals: 0,
+          ...(ready ? { ready: true } : {}),
+          ...(planAction === "totalDefense" ? { totalDefenseRound: c.combat.round, totalDefenseBonus: 4 } : {})
         },
-        ...(paid
-          ? { "flags.spycraft2.actions": setActionsUsed(actions, actions.used + paid, loc`Standard Move`) }
-          : {}),
+        ...(paid ? { "flags.spycraft2.actions": setActionsUsed(actions, actions.used + paid, actionLabel) } : {}),
         ...(ready ? { "flags.spycraft2.readiedTriggered.used": true } : {})
       });
       if (paid < needed)
         globalThis.ui?.notifications?.warn(
           loc`Movement used more actions than remained. The turn is used up; the GC decides whether the move stands.`
         );
-      return { feet: total, actions: needed, ready };
+      return { feet: total, actions: needed, ready, bonusStep: useFreeStep, action: planAction };
     },
     { background: true }
   );
@@ -213,6 +558,7 @@ export function movementRulerClass(Base) {
       this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
       if (!positive(state.speed)) return;
+      const c = context(this.token.document);
       const represented = new Map();
       for (const point of path)
         if (point.action !== FREE_MOVEMENT && state.receipts[point.movementId] != null)
@@ -221,15 +567,35 @@ export function movementRulerClass(Base) {
         0,
         state.feet - [...represented].reduce((sum, [id, feet]) => sum + Math.min(feet, state.receipts[id]), 0)
       );
+      let physicalTotal = 0;
       for (let i = 0; i < path.length; i++) {
         const point = path[i],
           before = total;
         const counted =
           point.action !== FREE_MOVEMENT && (point.stage !== "passed" || state.receipts[point.movementId] != null);
-        total += counted ? Math.max(0, point.cost ?? 0) : 0;
+        const stepCost = counted ? Math.max(0, point.cost ?? 0) : 0;
+        const stepPhysical = counted ? Math.max(0, point.distance ?? point.cost ?? 0) : 0;
+        total += stepCost;
+        physicalTotal += stepPhysical;
         point.sc2Feet = total;
+        point.sc2PhysicalFeet = physicalTotal;
         point.sc2Speed = state.speed;
         point.sc2Free = point.action === FREE_MOVEMENT;
+        point.sc2BonusStep =
+          !point.sc2Free &&
+          total > 0 &&
+          total <= 5 + EPSILON &&
+          physicalTotal <= 5 + EPSILON &&
+          total <= physicalTotal + EPSILON &&
+          (point.action === BONUS_STEP_ACTION ||
+            point.action === PRONE_CRAWL_ACTION ||
+            (c
+              ? qualifiesAsFreeBonusStep(c, state, {
+                  routeAction: "standardMove",
+                  costFeet: total,
+                  physicalFeet: physicalTotal
+                })
+              : false));
         if (before < state.speed - EPSILON && total > state.speed + EPSILON && point.previous && point.ray) {
           const previous = point.previous,
             ratio = (state.speed - before) / (total - before);
@@ -304,13 +670,24 @@ export function movementRulerClass(Base) {
     _getWaypointLabelContext(point, state) {
       const context = super._getWaypointLabelContext(point, state);
       if (!context) return context;
+      const costText = Math.round((point.sc2Feet ?? 0) * 10) / 10;
+      const physText = Math.round((point.sc2PhysicalFeet ?? point.sc2Feet ?? 0) * 10) / 10;
+      const hasTerrainCost =
+        Number.isFinite(point.sc2PhysicalFeet) &&
+        Number.isFinite(point.sc2Feet) &&
+        Math.abs(point.sc2Feet - point.sc2PhysicalFeet) > 0.1;
+      const feetSummary = hasTerrainCost
+        ? loc`${physText} ft. (${costText} ft. cost) / ${point.sc2Speed} ft.`
+        : loc`${costText} / ${point.sc2Speed} ft.`;
       return {
         ...context,
         sc2MovementLabel: point.sc2Free
           ? loc`Free / forced`
-          : point.sc2Feet == null
-            ? loc`${point.cost ?? 0} ft.`
-            : loc`${Math.round(point.sc2Feet * 10) / 10} / ${point.sc2Speed} ft. · ${moves(point.sc2Feet / point.sc2Speed)} ${countNoun(moves(point.sc2Feet / point.sc2Speed), loc`move action`, loc`move actions`)}`
+          : point.sc2BonusStep
+            ? loc`Bonus 5-ft. step (free)`
+            : point.sc2Feet == null
+              ? loc`${point.cost ?? 0} ft.`
+              : loc`${feetSummary} · ${moves(point.sc2Feet / point.sc2Speed)} ${countNoun(moves(point.sc2Feet / point.sc2Speed), loc`move action`, loc`move actions`)}`
       };
     }
   };
@@ -318,7 +695,55 @@ export function movementRulerClass(Base) {
 export function installTokenMovement() {
   const config = globalThis.CONFIG?.Token;
   if (config?.rulerClass) config.rulerClass = movementRulerClass(config.rulerClass);
-  if (config?.movement?.actions)
+  if (config?.movement?.actions) {
+    config.movement.actions[STANDARD_MOVE_ACTION] = {
+      label: loc`Standard Move`,
+      icon: "fa-solid fa-person-walking",
+      order: 10,
+      measure: true,
+      visualize: true,
+      walls: "move"
+    };
+    config.movement.actions[BONUS_STEP_ACTION] = {
+      label: loc`Bonus 5-ft. step (free)`,
+      icon: "fa-solid fa-shoe-prints",
+      order: 20,
+      measure: true,
+      visualize: true,
+      walls: "move"
+    };
+    config.movement.actions[PRONE_CRAWL_ACTION] = {
+      label: loc`Prone crawl (5-ft. step)`,
+      icon: "fa-solid fa-person-falling",
+      order: 25,
+      measure: true,
+      visualize: true,
+      walls: "move"
+    };
+    config.movement.actions[RUN_ACTION] = {
+      label: loc`Run (full action)`,
+      icon: "fa-solid fa-person-running",
+      order: 30,
+      measure: true,
+      visualize: true,
+      walls: "move"
+    };
+    config.movement.actions[WITHDRAW_ACTION] = {
+      label: loc`Withdraw (full action)`,
+      icon: "fa-solid fa-person-walking-arrow-right",
+      order: 40,
+      measure: true,
+      visualize: true,
+      walls: "move"
+    };
+    config.movement.actions[TOTAL_DEFENSE_ACTION] = {
+      label: loc`Total Defense Move (full action)`,
+      icon: "fa-solid fa-shield-halved",
+      order: 50,
+      measure: true,
+      visualize: true,
+      walls: "move"
+    };
     config.movement.actions[FREE_MOVEMENT] = {
       label: loc`Free / forced (no action)`,
       icon: "fa-solid fa-arrows-up-down-left-right",
@@ -327,6 +752,7 @@ export function installTokenMovement() {
       visualize: true,
       walls: "move"
     };
+  }
   globalThis.Hooks?.on?.("preMoveToken", preTokenMovement);
   globalThis.Hooks?.on?.("moveToken", (token, movement) => {
     recordTokenMovement(token, movement).catch(error => refuse(error.message));
