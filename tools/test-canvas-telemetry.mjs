@@ -1206,6 +1206,30 @@ test("privacy: invisible move-only walls match no wall, closed secret doors matc
     assert.deepEqual(h.visibleTexts(), openDoorTexts, "open secret door matches open door labels");
     assert.deepEqual(h.renderedOps(), openDoorOps, "open secret door matches open door drawing");
     assert.deepEqual(openDoorSnap, baseSnap);
+
+    // Case 4: Sight-only wall (curtain) + separate invisible move-only wall on the same segment must match the sight-only wall alone.
+    h.walls.length = 0;
+    h.walls.push((a, b, opts) => opts?.type === "sight" && Math.min(a.x, b.x) < 500 && Math.max(a.x, b.x) > 500);
+    h.scene.walls = [{ c: [500, 400, 500, 700], move: 0, sight: 20, door: 0, ds: 0 }];
+    h.hooks.callAll("updateWall");
+    const curtainOnlySnap = structuredClone(getTacticalOverlayState().snapshot);
+    const curtainOnlyTexts = h.visibleTexts();
+    const curtainOnlyOps = h.renderedOps();
+    assert.ok(curtainOnlySnap.flankingSquares.length > 0, "sight-only curtain does not block flanking");
+
+    h.walls.push((a, b, opts) => opts?.type === "move" && Math.min(a.x, b.x) < 505 && Math.max(a.x, b.x) > 505);
+    h.scene.walls = [
+      { c: [500, 400, 500, 700], move: 0, sight: 20, door: 0, ds: 0 },
+      { c: [505, 400, 505, 700], move: 20, sight: 0, door: 0, ds: 0 }
+    ];
+    h.hooks.callAll("createWall");
+    assert.deepEqual(
+      getTacticalOverlayState().snapshot,
+      curtainOnlySnap,
+      "invisible move-only wall behind sight-only wall does not leak"
+    );
+    assert.deepEqual(h.visibleTexts(), curtainOnlyTexts);
+    assert.deepEqual(h.renderedOps(), curtainOnlyOps);
   } finally {
     h.restore();
   }
