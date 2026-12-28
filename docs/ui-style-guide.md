@@ -435,9 +435,9 @@ Principle 2 in one pattern: a figure the rules work out and the GC may change (a
 5. Action dice: count (read-only, with a pencil), die type, pips; the one common spend (Boost Defense, disabled with its reason or showing that it is active, from `defenseBoostState()`). "Roll a separate die" (with what it costs now, a Shaken surcharge included), Heal and Refresh sit under "More", with one line saying a result is improved from its chat card. While a roll of the agent's can still take a die, "Jump to last open roll" shows its card in Chat.
 6. A single "Setup: N left" chip if setup is unfinished (opens Edit). The checklist itself is Edit only. In Play the chip scrolls with the upper rail, above the action dice.
 
-**Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn) → attributes → weapons → trained and pinned skills → abilities in play (6.5) → active effects (one chip per running effect, from `activeEffectLines()`; expiry and an End button where the effect has them) → combat tools (disclosures) → reference (closed) → "What the system does for you" (closed). The strip's Attack uses the first equipped weapon, or the only one carried.
+**Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a single primary context line (extra notices fold into a disclosure) → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn, and a More actions disclosure) with active effects → pinned tools → weapons → trained skills → abilities in play (6.5) → attributes → combat tools (disclosures) → reference (closed) → "What the system does for you" (closed). The strip's Attack uses the first equipped weapon, or the only one carried.
 
-**Weapon row** (`templates/actor/parts/weapon-row.hbs`, shared by the agent Play tab and the NPC sheet): name · "Attack +6 · 19–20" (primary) · damage dice (roll) · range increment or Reach · ammo loaded/capacity · state chips (untrained, not readied). Everything needed to attack without opening the item. Threat range, error range and range print as one facts line under the row.
+**Weapon row** (`templates/actor/parts/weapon-row.hbs`, shared by the agent Play tab and the NPC sheet): name · "Attack +6" (on the agent Play tab, primary on the leading readied weapon only, yielding to End turn once the turn's actions are spent, and secondary on all other rows per 6.1) · damage dice (roll) · Aim (when applicable) · ammo loaded/capacity and reload · state chips (untrained, not readied). Everything needed to attack without opening the item. Threat range, error range and range print as one facts line under the row.
 
 **Skill row:** name · total(s) as roll buttons (one per attribute option) · threat range · error range only when wider than 1.
 
@@ -525,7 +525,7 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 
 - The outcome vocabulary switches on `checkKind`: attacks hit/miss and critical hit/miss; everything else success/failure and critical success/failure. No slash forms on a card that knows which applies.
 - Two buttons that do nearly the same thing never share a card; the quick spend and the full boost dialog are one button with a ▾ beside it (`split: true`, `.sc2-split-more`).
-- The closing button is "Finish". A button whose wording depends on the card (the critical button, the spend button) sets its own label and has no `SPYCRAFT.RollControl.*` override.
+- Card closing verbs (`module/apps/chat-controls.mjs`): **I'm done** (quiet toggle for the roller to signal the result can be narrated while still allowing action-die spends; flips to **Not done yet**), **Finish** (closes a card that needs no GC narration), and **Narrate and finish** (GC closing action on a narrated card; leads the row when free once the roller marks **I'm done**). An open damage save card uses **Confirm save**. A button whose wording depends on the card (the critical button, the spend button) sets its own label and has no `SPYCRAFT.RollControl.*` override.
 - The line under a pressed button says "Done. The next step is at the top of this card.", "Not done: {reason}", or nothing after a closed dialog (`module/apps/chat-action-feedback.mjs`).
 - A control that a keyboard shortcut must find carries a `key` (rendered as `data-roll-key`), as GC boost does.
 - Spent controls leave and become a line ("Damage applied: 6 to Mercenary").
@@ -537,7 +537,8 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 
 - Each row shows Initiative Count, half actions left (acting combatant), flat-footed, wound state word, Press/reeling and conditions as text. `trackerRowStates()` in `module/apps/gc/combat.mjs` supplies flat-footed for everyone and the wound state only to someone who may open that sheet; standard NPCs have no wound state.
 - Counts use a real plural: two strings ("1 half action left", "{n} half actions left"), never "(s)".
-- Context menu: Spend half / full action, Give back, **Delay…**, **Ready**, **Readied action triggered**, Fluid initiative event. Delay moves the turn on. (Delay and Ready are not built yet, T2.)
+- Context menu: Spend half / full action, Give back, **Delay 1 Count**, **Delay…**, **Ready an action**, **Readied action triggered**, Fluid initiative event. Delay moves the turn on.
+- Inline tracker controls (`module/apps/gc/combat.mjs`, `module/apps/token-hud.mjs`, `module/apps/condition-palette.mjs`): the acting row provides clickable **Half action** pips (spend/refund), **Delay**, **Ready**, and **Readied action triggered**, plus a **Conditions** button on rows you can edit that opens a searchable condition drawer (staying open with search text and focus across tracker redraws while applying conditions, favorites, Shaken steps or timers).
 - The agent's "Your turn" strip has End turn, which refuses with a reason when it is not that character's turn.
 - Defeated and unconscious combatants are visibly skipped; the GC can still give them a turn.
 - Half actions are marked automatically by posted actions, with undo from the card and a pip to correct by hand. Exceeding the budget warns and does not block.
@@ -588,7 +589,7 @@ Grades and TL at the top, results strip sticky, reference tables behind a disclo
 
 ### 7.9 Compendium browser
 
-Two panes (list, preview). Rows about 36px with name, one-line summary and an Add button; the first row previews by default. Enter adds the focused entry; an option closes the browser after adding. "Qualified only" is on by default only when the browser was opened for a character. Pack tiles have distinct art and the GC-facing packs (NPC templates, sample agents, Glass Wake) sit at the top.
+Two panes (list, preview). Rows about 36px with name, one-line summary and an Add button; the first row previews by default. Enter adds the focused entry; an option closes the browser after adding. For weapons and armor, an **Equip / Ready on add** toggle (remembered per client, off by default) readies weapons or equips armor immediately on add or drag-and-drop. "Qualified only" is on by default only when the browser was opened for a character. Pack tiles have distinct art and the GC-facing packs (NPC templates, sample agents, Glass Wake) sit at the top.
 
 ### 7.10 Settings
 
@@ -681,12 +682,14 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 | End my turn (only while the acting combatant is yours) | Alt+E | All |
 | Open my character sheet                     | Alt+C     | All |
 | Press the primary button on the acting combatant's newest card, else the newest card | Alt+Enter | All |
+| Quick-press the next step on the newest card (Shift-click semantics) | Shift+Enter | All |
 | GC boost on the newest open NPC card (second press confirms) | Alt+B     | GC  |
 | Spend GC action dice (acting NPC chosen)    | Alt+D     | GC  |
 | Ask for a check (from anywhere)             | Alt+K     | GC  |
 | Advance the game clock 1 round (6 seconds)  | Alt+R     | GC  |
 | Mob attack for the acting NPC's group | Alt+M | GC |
-| Attack with the acting NPC's first or second weapon | Alt+1, Alt+2 | GC |
+| Attack with the first or second weapon of the acting character (GC) or your active agent (player) | Alt+1, Alt+2 | All |
+| Peek tactical map overlay (hold, when the overlay setting is enabled) | Alt+T | All |
 
 A new shortcut is added to that file's table, marked `restricted` when it is for the GC, and listed in `docs/gc-tools.md`. Card shortcuts find their button by `.sc2-primary-action` or `data-roll-key`, not by its text.
 
