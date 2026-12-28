@@ -96,7 +96,7 @@ import { recordAutomaticFluidEvent } from "./gc/combat.mjs";
 import { exposeToFire, hazardSaveResolvers } from "./hazards.mjs";
 import { sufferTypedDamage } from "./damage-types.mjs";
 import { rollCriticalInjury } from "./critical-injuries.mjs";
-import { blastCaught, coverBetween, coverCheck } from "./map.mjs";
+import { blastCaught, coverBetween, coverCheck, mapAvailable } from "./map.mjs";
 import { hasDamageSaveBonus, rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
@@ -3226,6 +3226,7 @@ export function standardReduction(kind, hit) {
 export async function applyDamage(message, options = {}) {
   const { check, weapon, attack, rolled, profile, attackKind: kindOfAttack, applied } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
+  if (usesStagedBlast(message, check)) return null;
   if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
     return refuse(loc`Finish the original cover-save review before applying this damage to the protected target.`);
   let input = options;
@@ -4112,10 +4113,31 @@ registerRelay("applyDamageMany", {
  * @param {object} [options]     { targets: [{ uuid, distanceFeet }], kind, type, attackKind, armorPiercing,
  *                               armorPiercingAll } to skip the dialog
  */
+const stagedType = type => !type || ["explosive", "bang", "flash", "flashBang", "gas"].includes(type);
+export function usesStagedBlast(message, check) {
+  return (
+    check.stagedBlast ||
+    (!check.superseded &&
+      /\bBLS\b/i.test(check.weaponQualities ?? "") &&
+      mapAvailable() &&
+      stagedType(damageFacts(message).profile.type) &&
+      !appliedDamageEntries(check).length)
+  );
+}
 export async function applyBlast(message, options = {}) {
   const { check, rolled, profile, attackKind } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
+  if (!check.stagedBlast && !Array.isArray(options.targets) && (check.superseded || closedDamageTarget(check)))
+    return null;
+  if (
+    !Array.isArray(options.targets) &&
+    game.user?.isGM &&
+    ((mapAvailable() && stagedType(profile.type)) || check.stagedBlast)
+  ) {
+    const { stagedBlast } = await import("./staged-blast.mjs");
+    return stagedBlast(message, { rolled, increment, profile, attackKind });
+  }
   let input = options;
   if (!Array.isArray(input.targets)) {
     const caught = blastCaught(rolled, increment),
@@ -4897,7 +4919,19 @@ rollPipeline.register({
   kinds: ["damage"],
   order: 9772,
   chatControls({ message, check }) {
-    if (check.superseded || closedDamageTarget(check)) return null;
+    if (!check.stagedBlast && (check.superseded || closedDamageTarget(check))) return null;
+    if (usesStagedBlast(message, check)) {
+      return game.user?.isGM
+        ? [
+            {
+              label: check.stagedBlast ? loc`Review blast or Undo` : loc`Place Ground Zero`,
+              emphasis: "primary",
+              gcStep: true,
+              run: () => applyBlast(message)
+            }
+          ]
+        : [];
+    }
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
     let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
@@ -5060,7 +5094,11 @@ rollPipeline.register({
         : {}),
       run: () => applyDamage(message)
     });
-    if (/\bBLS\b/.test(check.weaponQualities ?? ""))
+    if (
+      game.user?.isGM &&
+      /\bBLS\b/.test(check.weaponQualities ?? "") &&
+      (!mapAvailable() || !stagedType(damageFacts(message).profile.type))
+    )
       controls.push({
         label: loc`Apply blast to all caught`,
         hint: loc`Apply the blast to everyone caught in it, by distance from the centre`,

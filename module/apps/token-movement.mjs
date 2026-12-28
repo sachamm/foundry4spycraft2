@@ -45,6 +45,10 @@ const MOVEMENT_ACTION_MAP = Object.freeze({
   [FREE_MOVEMENT]: "free"
 });
 
+const lastBlastMoves = new Map();
+export function lastBlastMove(uuid) {
+  return lastBlastMoves.get(uuid);
+}
 function routeActionOf(movement) {
   const points = movement?.passed?.waypoints ?? [];
   const lastExplicit = [...points].reverse().find(point => point?.action && point.action !== FREE_MOVEMENT);
@@ -1440,6 +1444,21 @@ export function installTokenMovement() {
   }
   globalThis.Hooks?.on?.("preMoveToken", preTokenMovement);
   globalThis.Hooks?.on?.("moveToken", (token, movement) => {
+    const combat = globalThis.game?.combat,
+      action = routeActionOf(movement);
+    if (
+      globalThis.game?.user?.isGM &&
+      combat?.started &&
+      !["free", "bonusStep"].includes(action) &&
+      positive(measuredFeet(movement, token))
+    ) {
+      lastBlastMoves.set(token.uuid, {
+        combat: combat.id,
+        round: combat.round,
+        count: combat.combatant?.initiative,
+        action: ["run", "withdraw", "totalDefense"].includes(action) ? "full" : "half"
+      });
+    }
     recordTokenMovement(token, movement).catch(error => refuse(error.message));
   });
 }

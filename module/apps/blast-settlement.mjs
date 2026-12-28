@@ -1,0 +1,402 @@
+import { OperationJournal, createMemoryJournalStore, isLeadGC } from "../services/operation-journal.mjs";
+import { sealGCAdjudicationSecret, readGCAdjudicationSecret } from "./gc/client-secrets.mjs";
+import { queueResources } from "../services/transactions.mjs";
+import { boxOf, wallCheck } from "./map.mjs";
+import { escapeSquares } from "../rules/staged-blast.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { setConditionStatus } from "../rules/condition-status.mjs";
+import { sameValues } from "../rules/equal.mjs";
+import { Refusal } from "../error-notices.mjs";
+import { loc } from "../i18n.mjs";
+import { blastEffects } from "./blast-effects.mjs";
+import { validateStillStandingSaveProof } from "../rules/still-standing.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
+import { derivedMovementReasons } from "../rules/derived-movement.mjs";
+import { automaticFluidCombatant } from "./gc/combat.mjs";
+import { addFluidModifier, fluidModifier } from "../rules/gc/fluid-initiative.mjs";
+import { blastIncrementFeet } from "../rules/combat-actions.mjs";
+import { currentCampaignRules } from "../rules/gc/campaign.mjs";
+import { evasionSaveContext } from "../rules/save-avoidance.mjs";
+import { damageSaveState } from "./gc/npc-damage-save.mjs";
+
+export const rollLocal = async formula => (await new Roll(formula).evaluate()).total;
+const pause = () => new Refusal(loc`The target or escape path changed. Review the frozen blast before continuing.`);
+export function assertWriter() {
+  if (!isLeadGC()) throw new Refusal(loc`The active GC resolves the blast.`);
+}
+
+export async function openBlast(message, frozen = null) {
+  assertWriter();
+  let sealed = message.flags.spycraft2.stagedBlast;
+  let data;
+  if (!sealed) {
+    if (!frozen) throw pause();
+    data = { frozen, plans: {}, journal: null };
+    sealed = await sealGCAdjudicationSecret(foundry.utils.randomID(), data);
+    if ((await readGCAdjudicationSecret(sealed)).status !== "ok") throw pause();
+    await message.setFlag("spycraft2", "stagedBlast", sealed);
+  } else {
+    if (sealed.sealedBy !== game.user.id) throw pause();
+    data = (await readGCAdjudicationSecret(sealed)).payload;
+    if (!data) throw new Refusal(loc`Reopen the blast in the recording GC's browser profile.`);
+  }
+  const persist = async () => {
+    assertWriter();
+    if (!sameValues(message.flags.spycraft2.stagedBlast, sealed)) throw pause();
+    await sealGCAdjudicationSecret(sealed.operationId, data);
+  };
+  const memory = createMemoryJournalStore(data.journal);
+  const journal = new OperationJournal({
+    store: {
+      read: memory.read,
+      async write(next, options) {
+        data.journal = await memory.write(next, options);
+        await persist();
+        return data.journal;
+      }
+    }
+  });
+  return { data, journal, persist, message };
+}
+
+export function assertCurrentBlast(message, g) {
+  const check = message.flags.spycraft2;
+  if (
+    check.superseded ||
+    (check.effectiveTotal ?? message.rolls?.[0]?.total) !== g.rolled ||
+    blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects) !== g.increment ||
+    canvas.scene.uuid !== g.scene ||
+    canvas.grid.size !== g.size ||
+    (canvas.grid.distance ?? 5) !== g.square
+  )
+    throw new Refusal(
+      loc`The original blast result or increment changed during review. Review the card before applying it.`
+    );
+}
+
+export function resolveToken(row) {
+  const token = canvas.tokens.placeables.find(t => t.document.uuid === row.tokenUuid);
+  if (!token?.actor || token.actor.uuid !== row.uuid) throw pause();
+  return token;
+}
+const others = token => canvas.tokens.placeables.filter(t => t !== token).map(boxOf);
+export function exits(geometry, row) {
+  const token = resolveToken(row);
+  if (
+    actorUnableToAct(token.actor) ||
+    derivedMovementReasons(token.actor.system).immobileReasons.length ||
+    token.document.combatant?.isDefeated ||
+    ["bound", "held", "pinned", "immobilized", "stun", "paralyzed"].some(s => token.actor.statuses?.has(s))
+  )
+    return [];
+  const rect = canvas.dimensions.sceneRect,
+    scale = geometry.square / canvas.grid.size;
+  const bounds = { x: rect.x * scale, y: rect.y * scale, width: rect.width * scale, height: rect.height * scale };
+  return escapeSquares(geometry, row, {
+    bounds,
+    occupied: others(token),
+    clear: (a, b) => wallCheck(a, b, "move").blocked === false
+  });
+}
+const location = token => ({ x: token.document.x, y: token.document.y });
+function fluidState(token) {
+  const c = automaticFluidCombatant(token.actor, token.document);
+  return c ? { uuid: c.uuid, round: c.parent.round, value: structuredClone(c.flags?.spycraft2?.fluid ?? null) } : null;
+}
+async function writeFluid(token, expected, value) {
+  const c = automaticFluidCombatant(token.actor, token.document);
+  if (!c || !sameValues(fluidState(token), expected) || c.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
+    throw pause();
+  await c.update(
+    value ? { "flags.spycraft2.fluid": value } : Object.fromEntries([deletionEntry("flags.spycraft2.fluid")])
+  );
+  if (!sameValues(fluidState(token), { ...expected, value })) throw pause();
+}
+function snapshot(token, plan) {
+  const actor = token.actor,
+    values = {};
+  for (const key of Object.keys(plan.patch)) {
+    values[key] = structuredClone(foundry.utils.getProperty(actor, key) ?? null);
+  }
+  return {
+    ...(plan.woundLoss ? { fluid: fluidState(token) } : {}),
+    conditionId: plan.conditionId,
+    uuid: actor.uuid,
+    box: boxOf(token),
+    position: location(token),
+    values,
+    effects: [...(actor.effects ?? [])].map(e => e.toObject())
+  };
+}
+async function move(token, position) {
+  await token.document.update(position, { animate: false });
+  if (!sameValues(location(token), position)) throw new Refusal(loc`The token did not reach the chosen square.`);
+}
+async function restore(token, before, written, undo = false, fluidAfter = null) {
+  const { actor } = token;
+  const verify = () => {
+    if (
+      undo &&
+      Object.entries(written).some(([key, value]) => !sameValues(foundry.utils.getProperty(actor, key) ?? null, value))
+    )
+      throw pause();
+  };
+  if (!sameValues(before.position, location(token))) {
+    const box = before.box;
+    if (
+      others(token).some(
+        b =>
+          b.elevation === box.elevation &&
+          b.x < box.x + box.width &&
+          box.x < b.x + b.width &&
+          b.y < box.y + box.height &&
+          box.y < b.y + b.height
+      )
+    )
+      throw pause();
+    await move(token, before.position);
+  }
+  verify();
+  const remove = [...(actor.effects ?? [])]
+    .filter(
+      e =>
+        !before.effects.some(old => old._id === e.id) && e.flags?.spycraft2?.conditionOperation === before.conditionId
+    )
+    .map(e => e.id);
+  if (remove.length) await actor.deleteEmbeddedDocuments("ActiveEffect", remove);
+  if (fluidAfter && !sameValues(before.fluid, fluidAfter)) await writeFluid(token, fluidAfter, before.fluid.value);
+  verify();
+  const update = {};
+  for (const [path, value] of Object.entries(before.values)) {
+    if (!undo && (!Object.hasOwn(written, path) || !sameValues(foundry.utils.getProperty(actor, path), written[path])))
+      continue;
+    if (path.startsWith("flags.spycraft2.") && value === null)
+      Object.assign(update, Object.fromEntries([deletionEntry(path)]));
+    else update[path] = value;
+  }
+  if (Object.keys(update).length) await actor.update(update);
+}
+
+// Capture mutable health inputs before the first die, including totals used by a later secondary roll.
+function planningState(actor) {
+  const s = actor.system;
+  return structuredClone({
+    vitality: s.vitality?.value,
+    wounds: s.wounds?.value,
+    max: s.wounds?.max,
+    track: s.damageTrack,
+    ledger: s.accumulatedDamage,
+    nonLethal: actor.flags?.spycraft2?.nonLethal,
+    events: actor.flags?.spycraft2?.damageEvents,
+    statuses: [...(actor.statuses ?? [])].sort(),
+    npc: actor.type === "npc" ? damageSaveState(actor) : null,
+    evasion: evasionSaveContext(s),
+    campaign: currentCampaignRules().effects,
+    defenses: [
+      s.dr,
+      s.armorDRByAttack,
+      s.survivalStats?.resistances,
+      s.deathThreshold,
+      s.armor?.resistances,
+      s.qualityEffects?.damageReduction,
+      s.stressThreshold,
+      s.subdualThreshold
+    ],
+    saves: ["ref", "fort", "will"].map(k => s.saves?.[k]?.total ?? null)
+  });
+}
+
+export function staleBlastPlan(saved, row, geometry) {
+  if (!saved) return false;
+  const token = resolveToken(row);
+  return (
+    !sameValues(planningState(token.actor), saved.state) ||
+    !sameValues(snapshot(token, saved.plan), saved.before) ||
+    (saved.trapped && exits(geometry, row).length > 0)
+  );
+}
+
+export async function settleTarget(session, index, destination, confirmTrapped = false, confirmReplan = false) {
+  const { data, journal, persist } = session,
+    geometry = data.frozen,
+    row = geometry.targets[index],
+    id = `target-${index}`;
+  const previous = await journal.get(id);
+  if (!row.damage || (previous && (previous.state !== "declined" || previous.receipts?.length))) return;
+  const token = resolveToken(row),
+    actor = token.actor;
+  return queueResources(
+    [actor],
+    async () => {
+      const check = () => {
+        assertWriter();
+        assertCurrentBlast(session.message, geometry);
+        if (
+          resolveToken(row) !== token ||
+          !sameValues(boxOf(token), row.box) ||
+          canvas.scene.uuid !== geometry.scene ||
+          canvas.grid.size !== geometry.size
+        )
+          throw pause();
+      };
+      check();
+      const saved = data.plans[id];
+      const stale = staleBlastPlan(saved, row, geometry);
+      if (stale && !confirmReplan) throw pause();
+      const moving = geometry.type === "explosive" && !row.cannotMove;
+      const available = moving ? exits(geometry, row) : [];
+      const trapped = moving && !available.length;
+      if (trapped && !confirmTrapped) throw pause();
+      if (
+        moving &&
+        !trapped &&
+        (!saved || stale || saved.plan.move) &&
+        !available.some(d => sameValues(d, destination))
+      )
+        throw pause();
+      if (!saved || trapped || stale) {
+        const state = planningState(actor);
+        // A retry may introduce a new save. Keep each die attached to its original purpose.
+        data.evidence ??= {};
+        const dice = (data.evidence[id] ??= []);
+        const occurrences = new Map();
+        const plan = await blastEffects(
+          actor,
+          trapped ? { ...row, cannotMove: true } : row,
+          geometry,
+          async (formula, purpose) => {
+            const occurrence = occurrences.get(purpose) ?? 0;
+            occurrences.set(purpose, occurrence + 1);
+            const prior = dice.find(d => d.purpose === purpose && d.occurrence === occurrence && d.formula === formula);
+            if (prior) return prior.total;
+            const total = await rollLocal(formula);
+            dice.push({ formula, purpose, occurrence, total });
+            await persist();
+            return total;
+          }
+        );
+        check();
+        if (!sameValues(planningState(actor), state)) throw pause();
+        plan.conditionId = foundry.utils.randomID();
+        data.plans[id] = {
+          plan,
+          state,
+          before: snapshot(token, plan),
+          trapped,
+          priorReflex: saved?.plan.saves[0] ?? null
+        };
+        await persist();
+      }
+      const { plan, before, state } = data.plans[id];
+      const verifiedAfter = () => {
+        const after = snapshot(token, plan);
+        if (!sameValues(after.values, plan.patch)) throw pause();
+        return after;
+      };
+      const guard = () => {
+        check();
+        for (const save of plan.saves)
+          validateStillStandingSaveProof(actor.system, save.stillStandingSave, {
+            checkKind: "save",
+            checkId: save.key
+          });
+        if (staleBlastPlan(data.plans[id], row, geometry)) throw pause();
+        if (moving && !trapped) {
+          const live = exits(geometry, row);
+          if (!live.length || (plan.move && !live.some(d => sameValues(d, destination)))) throw pause();
+        }
+      };
+      guard();
+      const commit = await journal.execute({
+        operationId: id,
+        eventId: id,
+        kind: "blast",
+        captureBefore: () => before,
+        captureAfter: verifiedAfter,
+        work: async ({ recordReceipt }) => {
+          guard();
+          let movedTo = null,
+            fluidAfter = null,
+            written = {};
+          try {
+            if (plan.move) {
+              const scale = geometry.size / geometry.square;
+              movedTo = { x: destination.x * scale, y: destination.y * scale };
+              await move(token, movedTo);
+              assertCurrentBlast(session.message, geometry);
+              const current = snapshot(token, plan);
+              if (
+                resolveToken(row) !== token ||
+                !sameValues(planningState(actor), state) ||
+                !sameValues(current.values, before.values) ||
+                !sameValues(current.effects, before.effects)
+              )
+                throw pause();
+            }
+            if (Object.keys(plan.patch).length) {
+              await actor.update(structuredClone(plan.patch));
+              written = plan.patch;
+            }
+            for (const [status, rounds] of Object.entries(plan.conditions)) {
+              await setConditionStatus(actor, status, true, {
+                duration: rounds ? { value: rounds, units: "rounds" } : null,
+                quiet: true,
+                independentTimed: rounds > 0,
+                operationId: plan.conditionId
+              });
+            }
+            if (before.fluid) {
+              const { round, value } = before.fluid;
+              const state = value?.round === round ? value : { round, modifiers: [], delayed: 0, pressed: false };
+              const added = addFluidModifier(state.modifiers, fluidModifier("woundLoss"));
+              if (added.added) {
+                const next = { ...state, modifiers: added.list };
+                await writeFluid(token, before.fluid, next);
+                fluidAfter = { ...before.fluid, value: next };
+              }
+            }
+            verifiedAfter();
+          } catch (error) {
+            const position = movedTo && sameValues(location(token), movedTo) ? before.position : location(token);
+            await restore(token, { ...before, position }, written, false, fluidAfter);
+            const restored = sameValues(snapshot(token, plan), before);
+            delete data.plans[id];
+            await persist();
+            if (restored)
+              throw new Refusal(
+                loc`The blast changes were rolled back. Reopen the card to retry with the original rolls.`
+              );
+            throw error;
+          }
+          await recordReceipt({ stepId: "settle", data: { ...plan, destination: plan.move ? destination : null } });
+          return { index };
+        }
+      });
+      if (commit.status !== "complete") throw pause();
+      return commit.entry;
+    },
+    { throwBusy: true }
+  );
+}
+
+export async function undoBlast(session, only = null) {
+  const entries = Object.values((await session.journal.readAll()).entries)
+    .filter(e => e.state === "complete" && (only === null || e.result.index === only))
+    .sort((a, b) => b.commitOrder - a.commitOrder);
+  for (const entry of entries) {
+    assertWriter();
+    const index = entry.result.index,
+      token = resolveToken(session.data.frozen.targets[index]),
+      plan = session.data.plans[entry.operationId].plan;
+    const result = await queueResources([token.actor], () =>
+      session.journal.undo(entry.operationId, {
+        readCurrentState: () => snapshot(token, plan),
+        applyRestore: async (_, before) => {
+          await restore(token, before, entry.after.values, true, entry.after.fluid);
+          if (!sameValues(snapshot(token, plan), before)) throw pause();
+        }
+      })
+    );
+    if (result?.status !== "undone") throw pause();
+  }
+}

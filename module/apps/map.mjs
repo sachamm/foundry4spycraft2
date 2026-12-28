@@ -73,7 +73,7 @@ const gridFacts = () => ({
   size: canvas.grid.size,
   distance: canvas.grid.distance ?? canvas.scene.grid?.distance ?? 5
 });
-const boxOf = token =>
+export const boxOf = token =>
   tokenBox(
     {
       x: token.document.x,
@@ -1355,7 +1355,15 @@ export function drawBlast(
   zero,
   total,
   increment,
-  { seconds = 8, originBox = null, shape = "circle", direction = null, openingRing = 0 } = {}
+  {
+    seconds = 8,
+    originBox = null,
+    shape = "circle",
+    direction = null,
+    openingRing = 0,
+    preview = null,
+    markers = []
+  } = {}
 ) {
   try {
     const rings = blastRings(total);
@@ -1404,7 +1412,16 @@ export function drawBlast(
         drawing.drawCircle(centre.x, centre.y, baseRadius + ring * step * pixels);
       }
     }
+    for (const { box, blocked } of markers) {
+      drawing.lineStyle(3, blocked ? 0xe34234 : 0xffcf40, 1);
+      drawing.drawRect(box.x * pixels, box.y * pixels, box.width * pixels, box.height * pixels);
+    }
     canvas.interface.addChild(drawing);
+    if (preview) {
+      preview.drawing?.destroy();
+      preview.drawing = drawing;
+      return true;
+    }
     setTimeout(() => {
       try {
         drawing.destroy();
@@ -1412,7 +1429,7 @@ export function drawBlast(
         /* the scene changed first */
       }
     }, seconds * 1000);
-    canvas.ping?.(centre);
+    if (!globalThis.game?.user?.isGM) canvas.ping?.(centre);
     return true;
   } catch (error) {
     console.warn("Field Agent's Handbook | The blast could not be drawn.", error);
@@ -1429,10 +1446,8 @@ export async function blastOnMap(message, options = {}) {
   if (!zero && !options.originBox) return refuse(loc`Target the one token standing at Ground Zero, then try again.`);
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
   const isGM = globalThis.game?.user?.isGM === true;
-  // On GC runs, keep non-hidden tokens listed (even if the GC currently controls an NPC whose vision does not reach
-  // them), while strictly excluding GM-hidden tokens from the replicated card. On player runs, enforce tokenSeen().
-  const publicCaught =
-    blastCaught(total, increment, { ...options, originToken: zero, includeUnseen: isGM, includeHidden: false }) ?? [];
+  // The GC's vision cannot prove visibility to every recipient of a replicated card.
+  const publicCaught = isGM ? [] : (blastCaught(total, increment, { ...options, originToken: zero }) ?? []);
   let sealed = null;
   if (isGM) {
     // Always seal full exposure uniformly under a unique review ID so re-running Blast never overwrites earlier cards.
@@ -1459,7 +1474,7 @@ export async function blastOnMap(message, options = {}) {
   }
   drawBlast(zero, total, increment, options);
   const esc = globalThis.foundry?.utils?.escapeHTML ?? (v => String(v ?? ""));
-  const zeroHidden = zero?.document?.hidden === true;
+  const zeroHidden = isGM || zero?.document?.hidden === true;
   const originLabel = zero && !zeroHidden ? esc(zero.name) : loc`selected square`;
   const wallNote = row =>
     row.wallStatus === "unknown"
