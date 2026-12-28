@@ -643,6 +643,20 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
       id: "c-order",
       started: true,
       round: 2,
+      turn: 1,
+      turns: [
+        { id: "comb-other", actor: { uuid: "Actor.other" } },
+        { id: "comb-shooter", actor: { uuid: "Actor.shooter" } }
+      ]
+    }),
+    true,
+    "same-round removal of earlier combatant shifting turn index down keeps active benefit intact"
+  );
+  assert.equal(
+    autofireMasteryActive(reorderedBenefit, {
+      id: "c-order",
+      started: true,
+      round: 2,
       turn: 2,
       turns: [
         { id: "comb-other", actor: { uuid: "Actor.other" } },

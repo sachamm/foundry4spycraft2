@@ -61,11 +61,8 @@ export function autofireMasteryActive(benefit, combat) {
   if (!Number.isSafeInteger(grantRound) || !Number.isSafeInteger(currentRound)) return false;
   if (currentRound < grantRound) return false;
   if (currentRound === grantRound) {
-    // Compare against the recorded grant turn (never a dynamically reordered turn index) so same-round
-    // initiative reordering or off-turn attacks do not drop an active benefit mid-round.
-    if (Number.isInteger(benefit.turn) && Number.isInteger(combat.turn)) {
-      return combat.turn >= benefit.turn;
-    }
+    // Once granted in this round, the benefit stays active for the remainder of the granting round
+    // even if earlier combatants are removed or initiative shifts the current turn index.
     return true;
   }
   const expiresRound = Number.isSafeInteger(benefit.expiresRound) ? benefit.expiresRound : grantRound + 1;
