@@ -8,6 +8,7 @@ import { standUpPlan } from "../rules/combat-movement.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatStamp, staleStampReason } from "./turn-guard.mjs";
 import { withUndo } from "./undo.mjs";
+import { actingCombatantFor, triggeredReadied, giveBackAction } from "../rules/action-budget.mjs";
 
 export const postures = ["crouched", "prone", "sprawled"];
 export const canUse = actor => actor?.isOwner === true && ["agent", "npc"].includes(actor.type);
@@ -62,10 +63,19 @@ export async function changePosture(actor, stamp, { id, label, cost }, override 
     )
       throw new Refusal(loc`That posture change is no longer available.`);
     const old = standUpPlan(actor).fromPostures.filter(p => p !== id);
-    for (const p of old) editable(actor, p);
+    const originals = old.map(p => editable(actor, p).toObject());
     const record = (actors, title, work) =>
       withUndo(actors, title, async () => {
-        if (override || !stamp || cost === "free") return work();
+        const transition = async () => {
+          try {
+            return await work();
+          } catch (error) {
+            const missing = originals.filter(data => ![...actor.effects].some(e => e.id === data._id));
+            if (missing.length) await actor.createEmbeddedDocuments("ActiveEffect", missing, { keepId: true });
+            throw error;
+          }
+        };
+        if (override || !stamp || cost === "free") return transition();
         const combat = actor.participatingCombat,
           c = combat?.combatant;
         if (!c?.isOwner || c.id !== stamp.combatantId || combat.id !== stamp.combatId)
@@ -77,7 +87,7 @@ export async function changePosture(actor, stamp, { id, label, cost }, override 
           combat.started && combat.round === stamp.round && combat.turn === stamp.turn && combat.combatant === c;
         try {
           if (!sameTurn() || !canUse(actor)) throw new Refusal(loc`That posture change is no longer available.`);
-          await work();
+          await transition();
         } catch (error) {
           if (sameTurn() && JSON.stringify(c.flags?.spycraft2?.actions) === JSON.stringify(payment.state))
             await c.update({ "flags.spycraft2.actions": before });
@@ -172,23 +182,32 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
   validate();
   if (!stamp || !cost) return post();
   const combat = actor.participatingCombat,
-    c = combat?.combatant;
+    interrupted = combat?.combatant,
+    c = actingCombatantFor(combat),
+    ready = triggeredReadied(c, combat);
   const label = loc`Attack`;
   const stale = () => new Refusal(loc`The attack time changed. Check this turn’s actions.`);
   const sameTurn = () =>
-    combat?.started && combat.round === stamp.round && combat.turn === stamp.turn && combat.combatant === c;
+    combat?.started && combat.round === stamp.round && combat.turn === stamp.turn && combat.combatant === interrupted;
   const reservation = await queueResources(
     [actor],
     async () => {
       validate();
-      if (!sameTurn() || !c?.isOwner || c.id !== stamp.combatantId || stamp.halfActionsLeft < (cost === "full" ? 2 : 1))
+      if (
+        !sameTurn() ||
+        !c?.isOwner ||
+        c !== actingCombatantFor(combat) ||
+        ready !== triggeredReadied(c, combat) ||
+        c.id !== stamp.combatantId ||
+        (ready ? 1 : stamp.halfActionsLeft) < (cost === "full" ? 2 : 1)
+      )
         throw stale();
       const before = snapshot(actor);
       const previous = structuredClone(c.flags?.spycraft2?.actions ?? null);
       const result = await spendTurnAction(c, cost, { label });
       if (!result?.ok) throw stale();
       const field = result.readied ? "readiedTriggered.used" : "actions";
-      const after = JSON.stringify(result.readied ? true : result.state);
+      const after = result.readied ? structuredClone(c.flags.spycraft2.readiedTriggered) : result.state;
       return {
         field,
         after,
@@ -209,14 +228,33 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
         [actor],
         async () => {
           const flags = c.flags?.spycraft2;
-          const current = reservation.field === "actions" ? flags?.actions : flags?.readiedTriggered?.used;
-          if (!sameTurn() || JSON.stringify(current) !== reservation.after) throw stale();
-          await c.update({ ["flags.spycraft2." + reservation.field]: reservation.previous });
+          const current = ready ? flags?.readiedTriggered : flags?.actions;
+          if (!sameTurn()) throw stale();
+          let refund = reservation.previous;
+          if (JSON.stringify(current) !== JSON.stringify(reservation.after)) {
+            const paid = reservation.after;
+            if (
+              ready ||
+              current?.round !== paid.round ||
+              current.used <= paid.used ||
+              !paid.sources.every((source, i) => current.sources?.[i] === source)
+            )
+              throw stale();
+            // Later marks are appended. Remove only the original reservation's pips.
+            refund = current;
+            for (
+              let i = paid.used - 1;
+              i >= (reservation.previous?.round === paid.round ? reservation.previous.used : 0);
+              i--
+            )
+              refund = giveBackAction(refund, i);
+          }
+          await c.update({ ["flags.spycraft2." + reservation.field]: refund });
         },
         { throwBusy: true }
       );
     } else {
-      if (sameTurn()) await clearActionFlatFooted(actor, combat);
+      if (!ready && sameTurn()) await clearActionFlatFooted(actor, combat);
       if (reservation.entry)
         await postUndo(label, [reservation.entry]).catch(error => ui.notifications.warn(error.message));
     }

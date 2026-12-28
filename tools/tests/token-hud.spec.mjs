@@ -47,7 +47,7 @@ for (const theme of ["light", "dark"])
           "shaken-2"
         ].map(id => ({ id, name: id }))
       };
-      window.ChatMessage = { create: () => {} };
+      window.ChatMessage = { create: async () => {} };
       const w = { id: "w", type: "weapon", name: "Test weapon", system: { equipped: true, proficiency: "handgun" } };
       window.actor = {
         isOwner: true,
@@ -62,6 +62,7 @@ for (const theme of ["light", "dark"])
           const effect = { ...rows[0], id: "e", statuses: new Set(rows[0].statuses) };
           this.effects.push(effect);
           this.statuses.add(rows[0].statuses[0]);
+          window.createActiveEffect(effect);
           return [effect];
         }
       };
@@ -75,6 +76,7 @@ for (const theme of ["light", "dark"])
       window.actor.system.skillTotals = { sneak: { name: "Sneak" } };
       window.actor.rollSkill = async (key, ability, options) => {
         window.skill = [key, options.quick];
+        return true;
       };
     });
     await page.addScriptTag({ content: bundle });
@@ -93,6 +95,45 @@ for (const theme of ["light", "dark"])
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("data-sc2-cost", "SPYCRAFT.ActionTime.full");
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("aria-description", /fight/);
     await expect(hud.getByText(/GC Die|Damage Save|Set posture/)).toHaveCount(0);
+    await page.evaluate(() => {
+      const a = window.actor,
+        other = { id: "other", actor: { uuid: "other" } };
+      const c = (window.ready = {
+        id: "c",
+        tokenId: "t",
+        actor: a,
+        isOwner: true,
+        flags: { spycraft2: { actions: { round: 1, used: 2 } } },
+        async update(p) {
+          this.flags.spycraft2.readiedTriggered.used = p["flags.spycraft2.readiedTriggered.used"];
+        }
+      });
+      const fight =
+        (c.parent =
+        a.participatingCombat =
+        window.game.combat =
+          { id: "fight", started: true, round: 1, turn: 0, combatant: other, combatants: [c, other] });
+      fight.combatants.get = id => fight.combatants.find(x => x.id === id);
+      window.game.combats = [fight];
+      window.game.combats.get = () => fight;
+      window.updateCombat(fight);
+    });
+    await expect(hud.getByText("Attack +6")).toHaveAttribute("aria-disabled", "true");
+    for (const action of ["Attack +6", "Skill…", "Finish readied action"]) {
+      await page.evaluate(() => {
+        window.ready.flags.spycraft2.readiedTriggered = { round: 1, turn: 0 };
+        window.updateCombatant(window.ready);
+      });
+      await expect(hud.getByText(/Half actions left 1/)).toBeVisible();
+      await hud.getByText(action, { exact: true }).click();
+      if (action === "Skill…") await hud.getByText("Sneak").click();
+      await expect.poll(() => page.evaluate(() => window.ready.flags.spycraft2.readiedTriggered.used)).toBe(true);
+      expect(await page.evaluate(() => window.ready.flags.spycraft2.actions.used)).toBe(2);
+    }
+    await page.evaluate(() => {
+      window.game.combats = [];
+      window.game.combat = window.actor.participatingCombat = null;
+    });
     await page.evaluate(() => {
       window.actor.type = "npc";
       window.actor.weaponAttack = () => ({ total: 6, trained: true });
@@ -127,7 +168,8 @@ for (const theme of ["light", "dark"])
       };
       window.controlToken();
     });
-    await hud.getByText("This token only").click();
+    await hud.getByText("This token only").press("Enter");
+    await expect(hud.getByText("Applying to 2 selected tokens")).toBeFocused();
     await expect(hud.getByText("Applying to 2 selected tokens")).toBeVisible();
     await expect(hud.getByText("Apply bleeding")).toBeVisible();
     await expect(hud.getByText("Remove bleeding")).toBeVisible();
@@ -165,10 +207,21 @@ for (const theme of ["light", "dark"])
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("bound");
     await expect(page.locator(".sc2-condition-row")).toHaveCount(1);
+    await page.evaluate(() => window.updateActor(window.actor));
+    await expect(search).toBeFocused();
+    await hud.getByText("Edit favorites").click();
+    const favorite = hud.getByLabel("Favorite 1");
+    await favorite.selectOption("bound");
+    await favorite.focus();
+    await page.evaluate(() => window.updateActiveEffect({ parent: window.actor }));
+    await expect(favorite).toHaveValue("bound");
+    await expect(favorite).toBeFocused();
+    await expect(search).toHaveValue("bound");
     await page.keyboard.press("Escape");
     await expect(open).toBeFocused();
     await hud.getByRole("button", { name: "Increase Shaken" }).click();
     await expect(page.locator("#sc2-announcements")).toHaveText("Shaken I of IV");
+    await expect(hud.getByLabel("Increase Shaken")).toBeFocused();
     await open.click();
     await page.getByRole("button", { name: "Apply dazed for a duration" }).click();
     await page.getByText("3 rounds", { exact: true }).click();

@@ -30,6 +30,7 @@ import {
   commitHudAttack
 } from "./hud-operations.mjs";
 import { combatStamp, resolveCombatant, endTurnArmed, giveUpLabel } from "./turn-guard.mjs";
+import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
 import { pressActorCard } from "./keybindings.mjs";
 import { weaponAmmunition } from "./ammunition-use.mjs";
 import { withUndo } from "./undo.mjs";
@@ -41,7 +42,38 @@ const primary = "button.sc2-primary-action[data-roll-control]";
 const signed = n => (n >= 0 ? "+" + n : String(n));
 const costLabel = cost => game.i18n.localize("SPYCRAFT.ActionTime." + cost);
 
+function rememberHud(root) {
+  const old = root.querySelector(".sc2-token-actions");
+  if (!old) return () => {};
+  const focused = root.ownerDocument.activeElement;
+  const key = b => b.dataset.conditionId || b.getAttribute("aria-label") || b.textContent;
+  const focus = old.contains(focused) ? key(focused) : null;
+  const menu = old.querySelector('[data-hud-menu][aria-expanded="true"]')?.dataset.hudMenu;
+  const search = old.querySelector('input[type="search"]')?.value;
+  const values = [...old.querySelectorAll(".sc2-favorites select")].map(s => s.value);
+  const all = old.querySelector('.sc2-scope [aria-pressed="true"]');
+  return box => {
+    if (all) box.querySelector(".sc2-scope button:not([aria-disabled])")?.click();
+    if (menu) box.querySelector('[data-hud-menu="' + menu + '"]:not([aria-disabled])')?.click();
+    const input = box.querySelector('input[type="search"]');
+    if (input && search) {
+      input.value = search;
+      input.dispatchEvent(new root.ownerDocument.defaultView.Event("input"));
+    }
+    if (values.length) {
+      box.querySelector("[data-edit-favorites]")?.click();
+      box.querySelectorAll(".sc2-favorites select").forEach((s, i) => (s.value = values[i]));
+    }
+    if (focus) {
+      const container = focused.closest(".sc2-drawer") ? box.querySelector(".sc2-drawer") : box;
+      [...(container?.querySelectorAll("button,input,select") ?? [])]
+        .find(b => key(b) === focus)
+        ?.focus({ preventScroll: true });
+    }
+  };
+}
 function renderHud(app, root, handlers) {
+  const restore = rememberHud(root);
   root.querySelector(".sc2-token-actions")?.remove();
   const token = app.document,
     actor = token?.actor;
@@ -50,7 +82,17 @@ function renderHud(app, root, handlers) {
   const stamp = combatStamp(actor),
     combat = actor.participatingCombat;
   const acting = resolveCombatant(actor, { token });
-  const off = stamp && (stamp.combatantId !== stamp.actingId || acting?.id !== stamp.actingId);
+  const effective = actingCombatantFor(combat),
+    ready = effective === acting && triggeredReadied(acting, combat);
+  const allowance = ready ? 1 : stamp?.halfActionsLeft;
+  const off = stamp && (stamp.combatantId !== effective?.id || acting?.id !== effective?.id);
+  const checkTurn = () => {
+    if (
+      actingCombatantFor(combat) !== effective ||
+      ready !== (effective === acting && triggeredReadied(acting, combat))
+    )
+      throw new Refusal(loc`The fight changed. Choose again.`);
+  };
   const unavailable = actorUnableToAct(actor)
     ? loc`This character cannot act now.`
     : off
@@ -58,12 +100,11 @@ function renderHud(app, root, handlers) {
       : "";
   const short = cost =>
     unavailable ||
-    (stamp && stamp.halfActionsLeft < (cost === "full" ? 2 : cost === "half" ? 1 : 0)
-      ? loc`Too few half actions remain.`
-      : "");
+    (stamp && allowance < (cost === "full" ? 2 : cost === "half" ? 1 : 0) ? loc`Too few half actions remain.` : "");
   const check = (gc = false) => {
     if (!valid()) throw new Refusal(loc`Reopen the HUD for this token.`);
     guardActor(actor, stamp, gc);
+    checkTurn();
   };
   const refresh = () => {
     if (valid()) renderHud(app, root, handlers);
@@ -71,6 +112,7 @@ function renderHud(app, root, handlers) {
   const validateTurn = () => {
     if (token.actor !== actor || token.object?.destroyed) throw new Refusal(loc`Reopen the HUD for this token.`);
     guardActor(actor, stamp);
+    checkTurn();
   };
   const run = handlers.hudActionsFor(actor, token, refresh, validateTurn, (cost, post) =>
     commitHudAttack(actor, stamp, cost, post, validateTurn)
@@ -111,7 +153,7 @@ function renderHud(app, root, handlers) {
     [
       best?.name,
       ammo && loc`Ammo ${ammo.loaded}/${ammo.capacity}`,
-      stamp && loc`Half actions left ${stamp.halfActionsLeft}`,
+      stamp && loc`Half actions left ${allowance}`,
       posture
     ]
       .filter(Boolean)
@@ -146,6 +188,7 @@ function renderHud(app, root, handlers) {
     weapons.length ? "" : loc`No weapon carried.`
   );
   more.setAttribute("aria-label", loc`Choose a weapon`);
+  more.dataset.hudMenu = "weapons";
   const ranged =
     weapons.find(w => w.system.equipped && cqbRangedWeapon(w.system) && w === best) ??
     weapons.find(w => w.system.equipped && cqbRangedWeapon(w.system));
@@ -168,7 +211,7 @@ function renderHud(app, root, handlers) {
     aimCost
   );
   if (ranged) aim.dataset.itemId = ranged.id;
-  control(
+  const move = control(
     box,
     loc`Move ▾`,
     (_, b) =>
@@ -187,6 +230,7 @@ function renderHud(app, root, handlers) {
       }),
     unavailable
   );
+  move.dataset.hudMenu = "move";
   const skillButton = (parent, key, skill) => {
     const item = control(parent, skill.name, (e, b) => run("rollSkill", e, b), unavailable);
     item.dataset.skill = key;
@@ -195,11 +239,18 @@ function renderHud(app, root, handlers) {
     const skill = actor.system.skillTotals?.[key];
     if (skill) skillButton(box, key, skill);
   }
-  control(
+  const skills = control(
     box,
     loc`Skill…`,
     (_, b) => {
-      if (actor.type === "npc") return rollNpcSkill(actor);
+      if (actor.type === "npc")
+        return rollNpcSkill(actor).then(async result => {
+          if (result && ready && triggeredReadied(acting, combat)) {
+            validateTurn();
+            await acting.update({ "flags.spycraft2.readiedTriggered.used": true });
+          }
+          return result;
+        });
       return drawer(b, p => {
         for (const [key, skill] of Object.entries(actor.system.skillTotals ?? {})) {
           skillButton(p, key, skill);
@@ -208,6 +259,7 @@ function renderHud(app, root, handlers) {
     },
     unavailable
   );
+  if (actor.type !== "npc") skills.dataset.hudMenu = "skills";
   control(
     box,
     loc`Total Defense`,
@@ -240,14 +292,18 @@ function renderHud(app, root, handlers) {
   if (stamp)
     control(
       box,
-      endTurnArmed(combat, acting) ? giveUpLabel(stamp.halfActionsLeft) : loc`End turn`,
+      ready
+        ? loc`Finish readied action`
+        : endTurnArmed(combat, acting)
+          ? giveUpLabel(stamp.halfActionsLeft)
+          : loc`End turn`,
       (e, b) => run("endTurn", e, b),
       off ? loc`Wait for this token’s turn.` : ""
     );
   for (const choice of off ? [] : postureChoices(actor, stamp))
     control(box, choice.label, () => changePosture(actor, stamp, choice), "", choice.cost);
   if (game.user.isGM) {
-    control(
+    const override = control(
       box,
       loc`Set posture (no action)`,
       (_, b) =>
@@ -261,6 +317,7 @@ function renderHud(app, root, handlers) {
       "",
       true
     );
+    override.dataset.hudMenu = "override";
     if (actor.type === "npc") {
       if (npcIsSpecial(actor)) {
         const dice = gcDiceStatus();
@@ -301,6 +358,7 @@ function renderHud(app, root, handlers) {
   }
   mountPalette(box, actor, valid);
   box.showPopover();
+  restore(box);
   place(box, root);
 }
 

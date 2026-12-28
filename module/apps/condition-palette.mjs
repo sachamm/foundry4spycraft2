@@ -128,6 +128,7 @@ export function mountPalette(parent, actor, valid = () => true) {
         () => {
           all = !all;
           render();
+          root.querySelector(".sc2-scope button")?.focus({ preventScroll: true });
         },
         all ? "" : reason
       );
@@ -157,6 +158,7 @@ export function mountPalette(parent, actor, valid = () => true) {
       const label = active ? loc`Apply ${name}` : loc`Remove ${name}`;
       const b = button(container, short ? name : label, (_, b) => apply({ id, active }, b));
       b.setAttribute("aria-label", label);
+      b.dataset.conditionId = id;
       if (short) b.setAttribute("aria-pressed", String(!active));
     }
     function pair(container, id) {
@@ -190,6 +192,7 @@ export function mountPalette(parent, actor, valid = () => true) {
           selects[0].focus();
           place(panel, b);
         });
+        configure.dataset.editFavorites = "";
         const list = node(panel, "div", "", "sc2-condition-list");
         function filter() {
           list.replaceChildren();
@@ -232,6 +235,7 @@ export function mountPalette(parent, actor, valid = () => true) {
       })
     );
     open.setAttribute("aria-expanded", "false");
+    open.dataset.hudMenu = "conditions";
     const grades = scope.map(r => shakenStateFromActor(r.actor).grade);
     const step = (delta, label) => {
       const reason = grades.every(n => n === (delta > 0 ? 4 : 0)) ? loc`Shaken is at its limit.` : "";

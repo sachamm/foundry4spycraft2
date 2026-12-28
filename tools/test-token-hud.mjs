@@ -188,6 +188,34 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
       validate
     );
     assert.equal(combatStamp(a).halfActionsLeft, 2);
+    const { spendTurnAction } = await import("../module/apps/gc/combat.mjs");
+    await commitHudAttack(
+      a,
+      stamp,
+      "half",
+      async () => {
+        await spendTurnAction(c, "half", { label: "Move" });
+        return null;
+      },
+      validate
+    );
+    assert.deepEqual(c.flags.spycraft2.actions, { round: 1, used: 1, sources: ["Move"] });
+    c.flags.spycraft2.actions = null;
+    const createEffect = a.createEmbeddedDocuments.bind(a);
+    await createEffect("ActiveEffect", [{ statuses: ["prone"], name: "Prone", duration: { value: 3 } }]);
+    const original = a.effects[0].toObject();
+    a.createEmbeddedDocuments = async (type, rows) => {
+      if (rows[0].statuses.includes("crouched")) throw Error("injected");
+      return createEffect(type, rows);
+    };
+    await assert.rejects(changePosture(a, stamp, { id: "crouched", cost: "half", label: "Crouch" }), /injected/);
+    assert.deepEqual(
+      a.effects.map(e => e.toObject()),
+      [original]
+    );
+    assert.equal(combatStamp(a).halfActionsLeft, 2);
+    a.createEmbeddedDocuments = createEffect;
+    a.effects = [];
     await commitHudAttack(
       a,
       stamp,
