@@ -1,4 +1,7 @@
+import { stoneColdSavePlan } from "../rules/stone-cold.mjs";
+import { damageSaveDC, failedDamageSaves } from "../rules/vehicles.mjs";
 import {
+  animalStressMultiplier,
   bangOutcome,
   flashOutcome,
   explosiveDamageTaken,
@@ -28,18 +31,44 @@ export async function blastEffects(actor, row, geometry, roll) {
   const standard = actor.type === "npc" && !npcIsSpecial(actor);
   const result = { patch: {}, conditions: {}, saves: [], move: false, events: [], secondary: [] };
   const { patch, conditions, saves } = result;
+  const critical = row.critical?.critical === true;
+  if (actor.type === "vehicle") {
+    const base = system.damageSaveNow ?? system.damageSave;
+    if (!Number.isSafeInteger(base)) throw new Refusal(loc`${actor.name} has no Damage save bonus logged.`);
+    const bonus = base - Math.max(0, geometry.armorPiercing ?? 0),
+      dc = damageSaveDC(row.damage);
+    const die = await roll("1d20", "vehicle"),
+      total = die + bonus;
+    const failed = failedDamageSaves({ total, dc, blast: true, critical });
+    saves.push({ key: "damage", die, bonus, dc, total, failed, critical });
+    if (failed) patch["system.failedSaves"] = (system.failedSaves ?? 0) + failed;
+    if (failed && critical) result.secondary.push({ key: loc`Vehicle Damage result:`, dc: failed });
+    return result;
+  }
   const save = async (purpose, key, dc, bonus = 0, automatic = false) => {
     const standing = stillStandingTakedownPlan(system, {
       saveKey: key,
       resistingTakedown: purpose === "takedown" || purpose === "bang-takedown"
     });
+    const stoneCold = key === "will" ? stoneColdSavePlan(system, key, actor.mentalLeapCombatContext?.()) : null;
+    if (stoneCold) bonus += stoneCold.bonus;
     if (standing) bonus += standing.bonus;
     const die = automatic ? null : await roll("1d20", purpose);
     const base = system.saves?.[key]?.total;
     if (!automatic && !Number.isFinite(base)) throw new Refusal(loc`Review the character's save bonus.`);
     const total = automatic ? null : die + base + bonus;
     const success = !automatic && total >= dc;
-    saves.push({ purpose, key, dc, die, bonus, total, success, ...(standing ? { stillStandingSave: standing } : {}) });
+    saves.push({
+      ...(stoneCold ? { stoneCold } : {}),
+      purpose,
+      key,
+      dc,
+      die,
+      bonus,
+      total,
+      success,
+      ...(standing ? { stillStandingSave: standing } : {})
+    });
     return { success, total };
   };
   let npc = null,
@@ -58,6 +87,7 @@ export async function blastEffects(actor, row, geometry, roll) {
         roll: die,
         bonus: npc.bonus,
         tough: npc.tough,
+        criticalDice: blast && critical ? row.critical.criticalDice : 0,
         blast
       });
       npc.track = outcome.track;
@@ -104,7 +134,8 @@ export async function blastEffects(actor, row, geometry, roll) {
       if (outcome.stunned) conditions.stun = Math.max(conditions.stun ?? 0, outcome.stunned);
       if (outcome.deafened) conditions.deaf = outcome.deafened;
       if (outcome.blinded) conditions.blind = outcome.blinded;
-      if (outcome.stress) await record("stress", await roll(outcome.stress, `stress-${type}`));
+      if (outcome.stress)
+        await record("stress", (await roll(outcome.stress, `stress-${type}`)) * animalStressMultiplier(actor, type));
       if (outcome.takedown && !(await save("bang-takedown", "fort", dc)).success) conditions.sprawled = 0;
       continue;
     }
@@ -123,7 +154,7 @@ export async function blastEffects(actor, row, geometry, roll) {
     );
     const reduced = reducedDamage({
       damage: adjusted.total,
-      dr: drForAttack(system, geometry.attackKind),
+      dr: drForAttack(system, geometry.attackKind, geometry.weaponProficiency),
       armorPiercing: geometry.armorPiercing,
       armorPiercingAll: geometry.armorPiercingAll
     });
@@ -143,7 +174,7 @@ export async function blastEffects(actor, row, geometry, roll) {
           woundsMax: system.wounds.max,
           deathThreshold: system.deathThreshold
         },
-        { damage: net },
+        { damage: net, critical },
         currentInjuryEffects()
       );
       patch["system.vitality.value"] = hit.vitality;

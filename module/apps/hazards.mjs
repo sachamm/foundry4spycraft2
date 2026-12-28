@@ -30,7 +30,12 @@ import {
 } from "../rules/hazards.mjs";
 import { attributeDamagePlan } from "../rules/attribute-damage.mjs";
 import { notTheFaceCharismaResistance } from "../rules/not-the-face.mjs";
-import { DAMAGE_TYPE_LABELS, SURVIVAL_LABELS, typedHitContext } from "../rules/damage-types.mjs";
+import {
+  animalStressMultiplier,
+  DAMAGE_TYPE_LABELS,
+  SURVIVAL_LABELS,
+  typedHitContext
+} from "../rules/damage-types.mjs";
 import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 import { coverFireOutcome } from "../rules/combat-actions.mjs";
 import { CONTAGIONS } from "../rules/tables.mjs";
@@ -233,9 +238,7 @@ export async function sufferLethal(actor, amount, hitContext = {}) {
   return { ...plan, notes: notes.filter(Boolean) };
 }
 
-/** An animal takes twice the stress that bang, fire or flash damage causes (p.445). */
-export const animalStressMultiplier = (actor, cause) =>
-  actor?.type === "npc" && actor.system?.npcType === "animal" && ["bang", "fire", "flash"].includes(cause) ? 2 : 1;
+export { animalStressMultiplier };
 
 /** The one subdual point left by DR (p.332), already past DR and before subdual resistance. */
 export async function sufferBruise(actor, hitContext = {}, originalSource = undefined, eventSource = "") {
