@@ -21,6 +21,7 @@ for (const theme of ["light", "dark"])
     );
     await page.evaluate(() => {
       window.foundry = {
+        utils: { randomID: () => "hudAttackReceipt" },
         applications: {
           api: { ApplicationV2: class {}, HandlebarsApplicationMixin: x => x },
           sheets: { ActorSheetV2: class {} }
@@ -114,6 +115,7 @@ for (const theme of ["light", "dark"])
         flags: { spycraft2: { actions: { round: 1, used: 2 } } },
         async update(p) {
           this.flags.spycraft2.readiedTriggered.used = p["flags.spycraft2.readiedTriggered.used"];
+          this.flags.spycraft2.readiedTriggered.hudAttackId = p["flags.spycraft2.readiedTriggered.hudAttackId"];
         }
       });
       const fight =
@@ -136,6 +138,10 @@ for (const theme of ["light", "dark"])
       await hud.getByText(action, { exact: true }).click();
       if (action === "Skill…") await hud.getByText("Sneak").click();
       await expect.poll(() => page.evaluate(() => window.ready.flags.spycraft2.readiedTriggered.used)).toBe(true);
+      if (action === "Attack +6")
+        expect(await page.evaluate(() => window.ready.flags.spycraft2.readiedTriggered.hudAttackId)).toBe(
+          "hudAttackReceipt"
+        );
       expect(await page.evaluate(() => window.ready.flags.spycraft2.actions.used)).toBe(2);
     }
     await page.evaluate(() => {

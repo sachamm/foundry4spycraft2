@@ -1997,14 +1997,21 @@ export function readiedLapsed(readied, combat, combatant) {
 /** How many times each fight's turn was deliberately moved (Next, Previous, a new round), by fight id. */
 const turnAdvances = new Map();
 function noteTurnAdvance(combat, changed, options) {
-  if (!(options?.direction && ("turn" in (changed ?? {}) || "round" in (changed ?? {})))) return;
-  turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
+  if (!("turn" in (changed ?? {}) || "round" in (changed ?? {}))) return;
+  if (options?.direction) turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
   // A triggered readied action not marked used (an attack, reload or skill check from the sheet marks it) ends once
   // the turn moves on: the table is told, without claiming it went unused, since other actions are not tracked.
-  if (!isLeadGM() || !(options.direction > 0)) return;
+  if (!isLeadGM()) return;
   for (const combatant of combat.combatants ?? []) {
     const fired = combatant.flags?.spycraft2?.readiedTriggered;
-    if (!fired || fired.used || fired.lapsed || (fired.round === combat.round && fired.turn === combat.turn)) continue;
+    if (!fired || fired.lapsed || (fired.round === combat.round && fired.turn === combat.turn)) continue;
+    if (fired.used) {
+      // A later rewind to the same turn must not make an old HUD attack refundable again.
+      if (fired.hudAttackId)
+        combatant.update({ "flags.spycraft2.readiedTriggered.hudAttackId": null }).catch(() => null);
+      continue;
+    }
+    if (!(options?.direction > 0)) continue;
     combatant.update({ "flags.spycraft2.readiedTriggered.lapsed": true }).catch(() => null);
     ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ token: combatant.token, actor: combatant.actor }),
@@ -2064,6 +2071,7 @@ export async function triggerReadied(combatant) {
       turn: combat.turn,
       used: false,
       lapsed: false,
+      hudAttackId: null,
       trigger: readied.trigger ?? ""
     }
   });

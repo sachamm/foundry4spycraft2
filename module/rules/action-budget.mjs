@@ -15,6 +15,18 @@ export function triggeredReadied(combatant, combat = combatant?.parent) {
   );
 }
 
+/** The trigger is a flat record. Foundry can return its fields in a different order after a merge. */
+export function sameReadySpend(live, fired) {
+  return (
+    !!live &&
+    !!fired &&
+    typeof live.hudAttackId === "string" &&
+    live.hudAttackId.length > 0 &&
+    Object.keys(live).length === Object.keys(fired).length &&
+    Object.keys(live).every(key => Object.hasOwn(fired, key) && live[key] === fired[key])
+  );
+}
+
 /** The character currently taking a readied action, or the combatant whose turn resumes afterwards. */
 export function actingCombatantFor(combat) {
   if (!combat?.started) return null;
