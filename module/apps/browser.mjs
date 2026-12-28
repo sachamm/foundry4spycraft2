@@ -696,7 +696,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     filters: { template: "systems/spycraft2/templates/apps/browser-filters.hbs" },
     results: {
       template: "systems/spycraft2/templates/apps/browser-results.hbs",
-      scrollable: [".browser-list"]
+      scrollable: [".browser-list-scroll", ".browser-list"]
     },
     preview: { template: "systems/spycraft2/templates/apps/browser-preview.hbs" }
   };
@@ -1394,7 +1394,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         data.system.acquisitionSource = this.filters.acquisitionSource;
       }
       const wantsEquip = Boolean(this.filters.equipOnAdd) && canEquipForActor(this.actor) && canEquipItemData(data);
-      if (wantsEquip) {
+      // Weapons can be created equipped directly; armor equips atomically with slot conflict clearing below.
+      if (wantsEquip && doc.type === "weapon") {
         data.system = { ...data.system, equipped: true };
       }
       const errorsBefore = new Set((this.actor.system.todo ?? []).filter(t => t.error).map(t => t.text));

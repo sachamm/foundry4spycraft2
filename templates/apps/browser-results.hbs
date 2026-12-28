@@ -1,6 +1,7 @@
 <div class="browser-results">
 {{#if era}}<p class="browser-era hint">{{era}}</p>{{/if}}
 <div class="browser-panes">
+<div class="browser-list-scroll">
 <ul class="browser-list">
   {{#each rows}}
     <li data-uuid="{{uuid}}" draggable="true" class="{{#unless qualified}}unqualified{{/unless}} {{#if owned}}owned{{/if}} {{#if selected}}selected{{/if}} {{#if future}}future{{/if}}">
@@ -20,6 +21,7 @@
     </li>
   {{else}}<li class="muted">{{emptyReason}}</li>{{/each}}
 </ul>
+</div>
 <aside class="browser-preview" data-application-part="preview"></aside>
 </div>
 </div>

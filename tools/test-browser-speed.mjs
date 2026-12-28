@@ -253,7 +253,7 @@ test("Equip / Ready on add is client-remembered, gated by permissions and item t
       created: [],
       updated: [],
       async createEmbeddedDocuments(_type, docs) {
-        const made = docs.map((d, idx) => ({ ...d, id: `new-${idx}` }));
+        const made = docs.map((d, idx) => ({ ...d, id: `new-${this.created.length + idx}` }));
         this.created.push(...made);
         this.items.push(...made);
         return made;
@@ -321,6 +321,17 @@ test("Equip / Ready on add is client-remembered, gated by permissions and item t
       armorBrowser,
       {},
       { closest: () => ({ dataset: { uuid: "Compendium.spycraft2.armor.Item.sealed" } }) }
+    );
+    const createdArmor = ownedActor.created.find(i => i.name === "Sealed Hazmat Suit");
+    assert.equal(createdArmor.system.equipped, true, "new sealed armor is equipped");
+    assert.deepEqual(
+      ownedActor.updated,
+      [
+        { _id: "a-body", "system.equipped": false },
+        { _id: "a-helmet", "system.equipped": false },
+        { _id: createdArmor.id, "system.equipped": true }
+      ],
+      "unequips conflicting armor and equips the new armor in one atomic update"
     );
     assert.equal(
       ownedActor.items.find(i => i.id === "a-body").system.equipped,

@@ -92,14 +92,15 @@ for (const theme of ["theme-light", "theme-dark"]) {
     const metrics = await page.evaluate(() => {
       const app = document.querySelector(".application.browser").getBoundingClientRect();
       const toggleBox = document.querySelector('label:has(input[name="equipOnAdd"])').getBoundingClientRect();
+      const scrollBox = document.querySelector(".browser-list-scroll").getBoundingClientRect();
       const listBox = document.querySelector(".browser-list").getBoundingClientRect();
       const previewBox = document.querySelector(".browser-preview").getBoundingClientRect();
       const rows = [...document.querySelectorAll(".browser-list [data-uuid]")];
       return {
         toggleInside: toggleBox.left >= app.left - 1 && toggleBox.right <= app.right + 1 && toggleBox.height >= 16,
-        listVisible: listBox.width > 200 && listBox.height > 100,
+        listVisible: scrollBox.width > 200 && scrollBox.height > 100 && listBox.height > 0,
         previewVisible: previewBox.width > 200 && previewBox.height > 100,
-        noHorizontalOverlap: listBox.right <= previewBox.left + 1,
+        noHorizontalOverlap: scrollBox.right <= previewBox.left + 1,
         allDraggable: rows.length === 2 && rows.every(r => r.draggable === true)
       };
     });
@@ -110,5 +111,34 @@ for (const theme of ["theme-light", "theme-dark"]) {
       noHorizontalOverlap: true,
       allDraggable: true
     });
+
+    // When a row grows inside the fixed-height scroll container, the single .browser-list ResizeObserver fires.
+    const reflowed = await page.evaluate(async () => {
+      const scroll = document.querySelector(".browser-list-scroll");
+      const list = document.querySelector(".browser-list");
+      const scrollBefore = scroll.getBoundingClientRect().height;
+      const listBefore = list.getBoundingClientRect().height;
+      let calls = 0;
+      const observed = new Promise(resolve => {
+        const ro = new ResizeObserver(() => {
+          calls++;
+          if (calls >= 2) {
+            ro.disconnect();
+            resolve(true);
+          }
+        });
+        ro.observe(list);
+      });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const extra = document.createElement("div");
+      extra.style.height = "60px";
+      extra.textContent = "Expanded row detail";
+      list.querySelector("[data-uuid]").append(extra);
+      const fired = await observed;
+      const scrollAfter = scroll.getBoundingClientRect().height;
+      const listAfter = list.getBoundingClientRect().height;
+      return { fired, scrollUnchanged: Math.abs(scrollAfter - scrollBefore) < 1, listGrew: listAfter > listBefore };
+    });
+    expect(reflowed).toEqual({ fired: true, scrollUnchanged: true, listGrew: true });
   });
 }
