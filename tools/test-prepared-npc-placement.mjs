@@ -14,7 +14,7 @@ import { mission } from "./lib/missions-story-fixture.mjs";
 import { playPanel, preparedAntagonistRows } from "../module/apps/gc/missions/console/play/play-view.mjs";
 import { PLAN_OPS } from "../module/apps/gc/missions/console/prep/plan.mjs";
 import { computeFormationPreview, placeNpcOnScene, validateFormationCommit } from "../module/apps/gc/add-npc.mjs";
-import { PICK_ESCAPED } from "../module/apps/gc/pick-square.mjs";
+import { PICK_CANCELLED, PICK_ESCAPED, pickPoint } from "../module/apps/gc/pick-square.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
 const env = createEnvironment();
@@ -210,12 +210,15 @@ test("prepared antagonist fidelity: preserves UUID, planned count, map, disposit
     scenes: new Map([["m2", { id: "m2" }]])
   });
   assert.equal(rows.length, 2);
+  assert.equal(rows[0].mapId, "m2");
+  assert.equal(rows[0].mapMissing, false);
   assert.deepEqual(rows[0], {
     key: "guard",
     name: "Dock guard",
     uuid: "Compendium.spycraft2.npcs.Actor.guard1",
     count: 4,
     mapId: "m2",
+    mapMissing: false,
     disposition: "neutral",
     hidden: true
   });
@@ -443,4 +446,119 @@ test("noCanvas safety: disables Play controls with reason and refuses direct pla
   assert.equal(result, null);
   assert.equal(harness.calls.createdTokens.length, 0);
   assert.match(harness.calls.refusals[0], /canvas is disabled/);
+});
+
+test("destination-map occupancy, deleted prepared map, and unlinked token identity are preserved", () => {
+  const base = mission();
+  base.antagonists = [
+    { id: "guardB", name: "Guard B", uuid: "Actor.gB" },
+    { id: "guardMissing", name: "Missing Map Guard", uuid: "Actor.gM" },
+    { id: "unlinked1", name: "Thug A", uuid: "Scene.m2.Token.t1.Actor.baseThug", typeKey: "Actor.baseThug" },
+    { id: "unlinked2", name: "Thug B", uuid: "Scene.m2.Token.t2.Actor.baseThug", typeKey: "Actor.baseThug" }
+  ];
+  base.storyScenes.a2.maps = ["m1", "m2"];
+  base.storyScenes.a2.antagonists = [
+    { key: "guardB", place: 2, map: "m2" },
+    { key: "guardMissing", place: 1, map: "mDeleted" },
+    { key: "unlinked1", place: 1, map: "m2" },
+    { key: "unlinked2", place: 1, map: "m2" }
+  ];
+  const scenes = new Map([
+    ["m1", { id: "m1" }],
+    ["m2", { id: "m2" }]
+  ]);
+  // Guard B is on m1 (viewed) but NOT on m2 (its prepared map), and only unlinked1's token is on m2.
+  const placedByMap = {
+    m1: new Set(["Actor.gB", "gB"]),
+    m2: new Set(["Scene.m2.Token.t1.Actor.baseThug", "Actor.baseThug", "baseThug"])
+  };
+  const rows = preparedAntagonistRows(base, base.storyScenes.a2, {
+    placedForMap: id => placedByMap[id] ?? new Set(),
+    scenes
+  });
+  // Guard B remains available for m2; guardMissing keeps its deleted mapId & mapMissing=true; unlinked2 stays!
+  assert.deepEqual(
+    rows.map(r => [r.key, r.mapId, r.mapMissing]),
+    [
+      ["guardB", "m2", false],
+      ["guardMissing", "mDeleted", true],
+      ["unlinked2", "m2", false]
+    ]
+  );
+  // Conversely, when Guard B IS on m2, it is filtered out even if m1 has nothing.
+  placedByMap.m2.add("Actor.gB");
+  const afterPlacedOnB = preparedAntagonistRows(base, base.storyScenes.a2, {
+    placedForMap: id => placedByMap[id] ?? new Set(),
+    scenes
+  });
+  assert.equal(
+    afterPlacedOnB.some(r => r.key === "guardB"),
+    false
+  );
+  // Deleted prepared map disables Play row with an explanatory tooltip rather than redirecting to m1.
+  const panel = playPanel(base, {
+    sceneState: { storySceneId: "a2" },
+    notPlaced: rows,
+    canvasReady: true
+  });
+  const missingRow = panel.notPlacedRows.find(r => r.key === "guardMissing");
+  assert.equal(missingRow.canPlace, false);
+  assert.match(missingRow.placeTooltip, /no longer in the world/);
+});
+
+test("post-import revalidation catches blockers introduced during import and footprint growth", async () => {
+  const npc = makeNpcDoc({ id: "big1", uuid: "Compendium.spycraft2.npcs.Actor.big1", width: 1, height: 1 });
+  const harness = makePlacementHarness({
+    bounds: { x: 0, y: 0, width: 200, height: 100 },
+    packs: new Map([["spycraft2.npcs", { collection: "spycraft2.npcs" }]]),
+    fromUuidMap: new Map([[npc.uuid, npc]]),
+    combat: { id: "c1", combatants: [] }
+  });
+  // During import, a blocker arrives on the second square.
+  const origImport = harness.worldActors.importFromCompendium;
+  harness.worldActors.importFromCompendium = async (pack, id) => {
+    harness.sceneTokens.push({ id: "late-blocker", x: 100, y: 0, width: 1, height: 1 });
+    return origImport(pack, id);
+  };
+  const blockedResult = await placeNpcOnScene({
+    uuid: npc.uuid,
+    copies: 2,
+    atCenter: true,
+    deps: harness.deps
+  });
+  assert.equal(blockedResult, null);
+  assert.equal(harness.calls.createdTokens.length, 0, "no token created when blocker appears during import");
+  assert.match(harness.calls.refusals[0], /Only 1 of 2 legal free squares/);
+
+  // Changed footprint: preview was 1×1, actual token doc is 2×2 which doesn't fit 200×100 bounds.
+  const tallNpc = makeNpcDoc({ id: "tall1", uuid: "Actor.tall1", pack: null, width: 1, height: 1 });
+  tallNpc.getTokenDocument = async () => ({
+    name: "Tall",
+    width: 2,
+    height: 2,
+    actorId: "tall1",
+    toObject: () => ({ name: "Tall", width: 2, height: 2, actorId: "tall1" })
+  });
+  const h2 = makePlacementHarness({
+    bounds: { x: 0, y: 0, width: 200, height: 100 },
+    fromUuidMap: new Map([[tallNpc.uuid, tallNpc]])
+  });
+  const tallResult = await placeNpcOnScene({ uuid: tallNpc.uuid, copies: 1, atCenter: true, deps: h2.deps });
+  assert.equal(tallResult, null);
+  assert.equal(h2.calls.createdTokens.length, 0, "no token created when actual footprint exceeds bounds");
+});
+
+test("Place at center cancels any active interactive picker so later clicks do not double-place", async () => {
+  const root = { listeners: {} };
+  root.addEventListener = (type, fn) => (root.listeners[type] = [...(root.listeners[type] ?? []), fn]);
+  root.removeEventListener = (type, fn) => (root.listeners[type] = (root.listeners[type] ?? []).filter(f => f !== fn));
+  const board = { id: "board" };
+  const waiting = pickPoint({ board, root, toCanvas: p => p });
+
+  const npc = makeNpcDoc({ pack: null, uuid: "Actor.center1" });
+  const harness = makePlacementHarness({ fromUuidMap: new Map([[npc.uuid, npc]]) });
+  const placed = await placeNpcOnScene({ uuid: npc.uuid, copies: 1, atCenter: true, deps: harness.deps });
+  assert.ok(placed);
+  assert.equal(await waiting, PICK_CANCELLED, "active interactive pick cancelled by center placement");
+  assert.equal(root.listeners.pointerdown.length, 0, "no lingering pointerdown listener");
 });

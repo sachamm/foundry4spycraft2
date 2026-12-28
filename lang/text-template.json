@@ -13426,6 +13426,7 @@
    "TheSavedWoundEventNeedsGC_0qkclij": "The saved wound event needs GC review before it can be used again.",
    "TheScarringSaveAndItsEffects_02iced1": "The scarring save and its effects are already resolved",
    "TheSceneChangedWhilePlacingNothing_10wyskn": "The scene changed while placing. Nothing was added.",
+   "TheSceneChangedWhileTheDialog_0egew77": "The scene changed while the dialog was open. Nothing was added.",
    "TheSceneCountWasNotPut_0gkjd5j": "The scene count was not put back: {0}",
    "TheSceneIsNowDramaticGC_1hsg1x3": "The scene is now dramatic: GC dice explode on 1 and maximum, opponents’ Initiative doubles (maximum 50), and up to 3 dice may boost one DC.",
    "TheSceneSequenceCannotSafelyTrack_01t8upt": "The scene sequence cannot safely track another two scenes.",

@@ -100,10 +100,10 @@ export const preparedAntagonistUuid = entry =>
   (entry?.uuid?.includes(".Token.") && entry.typeKey ? entry.typeKey : entry?.uuid) || "";
 
 /**
- * Prepared antagonist rows for a story scene that are not yet placed on the viewed map, preserving source UUID,
- * planned count, prepared map, disposition, and hidden state through Play (W5.3).
+ * Prepared antagonist rows for a story scene that are not yet placed on their destination map, preserving source
+ * UUID, planned count, prepared map, disposition, and hidden state through Play (W5.3).
  */
-export function preparedAntagonistRows(record, scene, { placed = new Set(), scenes = null } = {}) {
+export function preparedAntagonistRows(record, scene, { placed = new Set(), placedForMap = null, scenes = null } = {}) {
   const defaultMapId = (scene?.maps ?? []).find(id => !scenes || scenes.get?.(id)) ?? scene?.maps?.[0] ?? null;
   const rows = [];
   for (const listing of scene?.antagonists ?? []) {
@@ -111,10 +111,17 @@ export function preparedAntagonistRows(record, scene, { placed = new Set(), scen
     if (!entry) continue;
     const uuid = preparedAntagonistUuid(entry);
     if (!uuid) continue;
+    const explicitMap = listing?.map || null;
+    const mapId = explicitMap ?? defaultMapId;
+    const mapMissing = !!(explicitMap && scenes && !scenes.get?.(explicitMap));
+    const targetPlaced = typeof placedForMap === "function" ? placedForMap(mapId) : placed;
+    // Presence checks preserve exact unlinked token identity: bare actor IDs match world-actor rows only.
+    const presenceUuid = entry.uuid || uuid;
+    const isWorldActorRow = String(presenceUuid).startsWith("Actor.");
     if (
-      placed.has(uuid) ||
-      (entry.uuid && placed.has(entry.uuid)) ||
-      (String(uuid).startsWith("Actor.") && placed.has(String(uuid).split(".").pop()))
+      !mapMissing &&
+      targetPlaced &&
+      (targetPlaced.has(presenceUuid) || (isWorldActorRow && targetPlaced.has(String(presenceUuid).split(".").pop())))
     )
       continue;
     if (Number.isSafeInteger(listing?.place) && listing.place <= 0) continue;
@@ -123,13 +130,13 @@ export function preparedAntagonistRows(record, scene, { placed = new Set(), scen
     const disposition = VALID_DISPOSITIONS.has(rawDisposition) ? rawDisposition : "hostile";
     const hidden =
       typeof listing?.hidden === "boolean" ? listing.hidden : typeof entry?.hidden === "boolean" ? entry.hidden : false;
-    const mapId = listing?.map && (!scenes || scenes.get?.(listing.map)) ? listing.map : defaultMapId;
     rows.push({
       key: listing?.key ?? entry.key ?? entry.id ?? "",
       name: entry.name || loc`Antagonist`,
       uuid,
       count,
       mapId: mapId ?? "",
+      mapMissing,
       disposition,
       hidden
     });
@@ -139,14 +146,16 @@ export function preparedAntagonistRows(record, scene, { placed = new Set(), scen
 
 /** Build the Play-panel view model for one prepared antagonist row. */
 function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = null } = {}) {
-  const canPlace = !!row.uuid && (canvasReady || !!row.mapId) && !canvasDisabledReason;
+  const canPlace = !!row.uuid && !row.mapMissing && (canvasReady || !!row.mapId) && !canvasDisabledReason;
   const disabledReason = canvasDisabledReason
     ? canvasDisabledReason
-    : !row.uuid
-      ? loc`Link an NPC first: Edit in Prep's Antagonists`
-      : !canPlace
-        ? loc`View a scene first, then add the NPC to it.`
-        : null;
+    : row.mapMissing
+      ? loc`That prepared map is no longer in the world.`
+      : !row.uuid
+        ? loc`Link an NPC first: Edit in Prep's Antagonists`
+        : !canPlace
+          ? loc`View a scene first, then add the NPC to it.`
+          : null;
   const countText = row.count ? `×${row.count}` : "";
   const label = row.hidden ? loc`${row.name} (hidden)` : row.name;
   return {

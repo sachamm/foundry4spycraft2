@@ -81,7 +81,8 @@ function createGhostPreview(preview) {
   const update = point => {
     const state = preview(point);
     if (!state) return;
-    const key = `${Math.round(state.origin?.x ?? 0)},${Math.round(state.origin?.y ?? 0)}:${state.corners?.length ?? 0}`;
+    const coords = (state.corners ?? []).map(c => `${Math.round(c.x)},${Math.round(c.y)}`).join(";");
+    const key = `${Math.round(state.origin?.x ?? 0)},${Math.round(state.origin?.y ?? 0)}:${state.complete ? 1 : 0}:${coords}`;
     if (key === lastKey) return;
     lastKey = key;
     graphics.clear();

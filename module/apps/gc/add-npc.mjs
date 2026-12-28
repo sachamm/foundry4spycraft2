@@ -14,7 +14,7 @@ import { getMission, missionEpoch, teamActors } from "./state.mjs";
 import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
-import { PICK_CANCELLED, PICK_ESCAPED, pickScenePoint } from "./pick-square.mjs";
+import { PICK_CANCELLED, PICK_ESCAPED, cancelPick, pickScenePoint } from "./pick-square.mjs";
 
 const kindLabel = type =>
   ({ standard: loc`standard`, special: loc`special`, villain: loc`special`, animal: loc`animal` })[type] ?? "";
@@ -421,7 +421,10 @@ export async function placeNpcOnScene({
 
   const snap = point => currentCanvas.grid?.getTopLeftPoint?.(point) ?? point;
   let picked = null;
-  if (!atCenter) {
+  if (atCenter) {
+    // Center placement takes ownership from any earlier interactive square pick.
+    (deps.cancelPick ?? cancelPick)();
+  } else {
     const prompt = loc`Click the spot on the map for ${previewSource.name} (×${count}). Right-drag moves the view; Esc cancels without placing.`;
     picked = await pickPointFn(prompt, {
       preview: point => {
@@ -496,16 +499,46 @@ export async function placeNpcOnScene({
   if (actor?.type !== "npc") return refuseFn(loc`That NPC could not be found.`);
 
   const prototype = await actor.getTokenDocument();
-  const corners = formation.corners;
+  // Revalidate scene, live occupancy, and actual token dimensions after async import/getTokenDocument().
+  const liveScene = currentCanvas?.scene;
+  if (!currentCanvas?.ready || !liveScene || liveScene.id !== sceneId)
+    return refuseFn(loc`The scene changed while placing. Nothing was added.`);
+  const actualWidth = prototype.width ?? previewWidth;
+  const actualHeight = prototype.height ?? previewHeight;
+  const liveOrigin = atCenter
+    ? viewCentreCorner({
+        centre: currentCanvas.stage.pivot,
+        gridSize: currentCanvas.grid.size,
+        width: actualWidth,
+        height: actualHeight,
+        snap
+      })
+    : snap(picked);
+  const liveOthers = [...liveScene.tokens];
+  const liveFormation = computeFormationPreview({
+    point: liveOrigin,
+    count,
+    gridSize: currentCanvas.grid.size,
+    width: actualWidth,
+    height: actualHeight,
+    occupied: liveOthers,
+    bounds: currentCanvas.dimensions?.sceneRect ?? null,
+    blocked: wallBetween(liveOrigin, currentCanvas.grid.size, actualWidth, actualHeight),
+    grid: currentCanvas.grid
+  });
+  const liveCheck = validateFormationCommit({ corners: liveFormation.corners, requested: count, atCenter });
+  if (!liveCheck.ok) return refuseFn(liveCheck.reason);
+
+  const corners = liveFormation.corners;
   const names = numberedNames(
     prototype.name || actor.name,
     corners.length,
-    others.filter(token => token.actorId === actor.id).map(token => token.name)
+    liveOthers.filter(token => token.actorId === actor.id).map(token => token.name)
   );
   // A linked NPC already on the scene would share one health record with the new copy: the copy is its own person.
   const source = prototype.toObject();
-  if (source.actorLink && others.some(token => token.actorId === actor.id)) source.actorLink = false;
-  const tokens = await scene.createEmbeddedDocuments(
+  if (source.actorLink && liveOthers.some(token => token.actorId === actor.id)) source.actorLink = false;
+  const tokens = await liveScene.createEmbeddedDocuments(
     "Token",
     placementData(source, {
       corners,
@@ -641,6 +674,7 @@ export async function addNpcToScene({
 } = {}) {
   if (!game.user.isGM) return null;
   if (canvasDisabled() && !mapId) return refuse(loc`View a scene first, then add the NPC to it.`);
+  const openedSceneId = canvas?.scene?.id ?? null;
   const choices = await npcChoices();
   if (!choices.length) return refuse(loc`There are no NPCs in the world or in the NPC compendiums.`);
   const groups = new Map();
@@ -692,6 +726,9 @@ export async function addNpcToScene({
   });
   if (!input) return null;
   if (!input.uuid) return refuse(loc`No NPC is chosen. Clear the search or pick one from the list.`);
+  // The dialog does not block the map: when placing on the viewed scene, it must still be the scene it opened for.
+  if (!mapId && (!canvas?.ready || !canvas?.scene || canvas.scene.id !== openedSceneId))
+    return refuse(loc`The scene changed while the dialog was open. Nothing was added.`);
   return placeNpcOnScene({
     uuid: input.uuid,
     copies: input.copies,

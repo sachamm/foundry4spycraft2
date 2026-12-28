@@ -122,12 +122,10 @@ function tokensOnMap(record) {
   return { agents, groups: [...groups.values()] };
 }
 
-/** Listed NPCs with an actor and no token on the map being viewed, preserving prepared placement metadata. */
-function notPlaced(record, scene) {
-  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too, and
-  // so does the compendium entry a placed copy came from.
-  const placed = new Set(
-    [...(canvas?.scene?.tokens ?? [])].flatMap(token =>
+/** Placed actor/token/compendium identifiers on a single Foundry scene. */
+function placedOnScene(targetScene) {
+  return new Set(
+    [...(targetScene?.tokens ?? [])].flatMap(token =>
       [
         token.actor?.uuid,
         token.actorId,
@@ -138,7 +136,20 @@ function notPlaced(record, scene) {
       ].filter(Boolean)
     )
   );
-  return preparedAntagonistRows(record, scene, { placed, scenes: game.scenes });
+}
+
+/** Listed NPCs with an actor and no token on their destination map, preserving prepared placement metadata. */
+function notPlaced(record, scene) {
+  const cache = new Map();
+  const placedForMap = mapId => {
+    const key = mapId || "__viewed__";
+    if (cache.has(key)) return cache.get(key);
+    const targetScene = mapId ? game.scenes?.get?.(mapId) : canvas?.scene;
+    const set = placedOnScene(targetScene);
+    cache.set(key, set);
+    return set;
+  };
+  return preparedAntagonistRows(record, scene, { placedForMap, scenes: game.scenes });
 }
 
 /** Read preserved prepared-NPC placement options from a Play-row button's dataset. */
