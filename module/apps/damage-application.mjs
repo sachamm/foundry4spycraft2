@@ -2508,25 +2508,10 @@ rollPipeline.register({
               emphasis: "quiet",
               run: async () => {
                 const { applyUndo } = await import("./undo.mjs");
-                for (const card of [...appliedCards].reverse()) {
+                const ordered = batchUndoRecords(appliedCards, target.uuid, globalThis.game?.messages ?? []);
+                for (const { card, undoMsg } of ordered) {
                   const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
-                  const restoreExactHit = async entry => {
-                    if (entry?.kind !== "burstAutofireApplyHit") return;
-                    const msgId = entry.rollEvidence?.damageMessageId || card.id;
-                    const tgtUuid = entry.rollEvidence?.targetUuid || target.uuid;
-                    const undoMsg = [...(globalThis.game?.messages ?? [])].findLast(
-                      m =>
-                        m.flags?.spycraft2?.undo?.damageCard?.messageId === msgId &&
-                        m.flags?.spycraft2?.undo?.damageCard?.targetUuid === tgtUuid &&
-                        m.flags?.spycraft2?.undo?.done !== true
-                    );
-                    if (!undoMsg) {
-                      throw new Refusal(
-                        loc`The Undo record for hit ${hitIndex} is missing or already undone. Review this target before continuing.`
-                      );
-                    }
-                    return applyUndo(undoMsg);
-                  };
+                  const restoreExactHit = () => applyUndo(undoMsg);
                   const journal = getOperationJournal();
                   const allEntries = Object.values((await journal.readAll())?.entries ?? {});
                   const matchingEntry = allEntries.findLast(
@@ -4500,7 +4485,7 @@ export async function rollDamageBatch(
               disallowSneakAttack: true,
               ...(quick ? { includeSneakAttack: false } : {})
             };
-            if (plan.sneakAttackEligible && hit.hitIndex === 1 && !pending) {
+            if (plan.sneakAttackEligible && hit.hitIndex === 1 && hit.direct) {
               if (!quick) {
                 rollOptions = baseOptions;
               } else {
@@ -4751,6 +4736,28 @@ export async function applyJournaledHitBatch(
     }
   });
   return { status: commit.status, batchOperationId: batchId, results, perHitOperations };
+}
+
+// A stable sort preserves chat insertion order for simultaneous reports. Undo newest first.
+export function batchUndoRecords(cards, targetUuid, messages) {
+  const remaining = new Map(cards.map(card => [card.id, card]));
+  const ordered = [];
+  for (const undoMsg of [...messages].sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)).reverse()) {
+    const undo = undoMsg.flags?.spycraft2?.undo;
+    if (undo?.done || undo?.damageCard?.targetUuid !== targetUuid) continue;
+    const card = remaining.get(undo.damageCard.messageId);
+    if (!card) continue;
+    ordered.push({ card, undoMsg });
+    remaining.delete(card.id);
+    if (!remaining.size) break;
+  }
+  if (remaining.size) {
+    const hitIndex = remaining.values().next().value.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
+    throw new Refusal(
+      loc`The Undo record for hit ${hitIndex} is missing or already undone. Review this target before continuing.`
+    );
+  }
+  return ordered;
 }
 
 async function restoreBatchEntry(restoreHit, entry, before) {

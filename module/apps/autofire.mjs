@@ -140,7 +140,7 @@ export function activeAutofireMasteryBenefits(
         sourceDisp = null;
       }
     }
-    if (!Number.isInteger(sourceDisp) || sourceDisp === 0 || sourceDisp !== resolvedAttackerDisp) continue;
+    if (![1, -1].includes(sourceDisp) || sourceDisp !== resolvedAttackerDisp) continue;
     byTarget.set(a.targetUuid, {
       ...a,
       sourceActorUuid,
@@ -194,6 +194,17 @@ export function autofireMasterySuggestion(
     expiresTurn: benefit.expiresTurn ?? benefit.turn ?? null,
     label: loc`Autofire Mastery: +2 ranged attack from ${benefit.sourceName}`,
     hint: loc`Active for 1 full round against ${benefit.targetName} (p.180).`
+  };
+}
+
+export function autofireMasteryTiming({ round, turn, anchorCombatantId, combatantId }) {
+  return {
+    round,
+    turn,
+    expiresRound: Number(round) + 1,
+    expiresTurn: turn,
+    ...(anchorCombatantId ? { anchorCombatantId } : {}),
+    ...(combatantId ? { sourceCombatantId: combatantId } : {})
   };
 }
 
@@ -298,17 +309,7 @@ rollPipeline.register({
           const targetActor = fromUuidSync(target);
           const name = targetActor ? characterName(targetActor) : loc`the opponent`;
           const combat = actor.participatingCombat ?? game.combat;
-          const turn = Number.isInteger(check.rollCombat.turn)
-            ? check.rollCombat.turn
-            : Number.isInteger(combat?.turn)
-              ? combat.turn
-              : null;
           const sourceDisposition = dispositionOf(actor, combat, actor.uuid);
-          const anchorCombatantId = combat?.combatant?.id ?? "";
-          const sourceCombatantId =
-            combat?.combatant?.actor?.uuid === actor.uuid
-              ? (combat.combatant.id ?? "")
-              : (combat?.turns?.find(t => t?.actor?.uuid === actor.uuid)?.id ?? "");
           return ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor }),
             content: foundry.utils.escapeHTML(
@@ -319,18 +320,13 @@ rollPipeline.register({
                 actorUuid: actor.uuid,
                 autofireMastery: {
                   sourceActorUuid: actor.uuid,
-                  ...(anchorCombatantId ? { anchorCombatantId } : {}),
-                  ...(sourceCombatantId ? { sourceCombatantId } : {}),
+                  ...autofireMasteryTiming(check.rollCombat),
                   sourceName: characterName(actor),
                   ...(sourceDisposition !== null ? { sourceDisposition } : {}),
                   targetUuid: target,
                   targetName: name,
                   combatId: check.rollCombat.id,
                   combatUuid: check.rollCombat.uuid ?? combat?.uuid ?? "",
-                  round: check.rollCombat.round,
-                  turn,
-                  expiresRound: (Number(check.rollCombat.round) || 0) + 1,
-                  expiresTurn: turn,
                   bonus: 2
                 }
               }

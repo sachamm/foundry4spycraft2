@@ -3,6 +3,7 @@
  * Operation Journal per-hit / reverse-order batch Undo, feat exceptions, single ammo charge, and
  * expiring Autofire Mastery team benefit tracking & auto-suggestion (issue #793).
  */
+import { rollCombatSnapshot } from "../module/documents/actor/rolls.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -11,11 +12,17 @@ import {
   perHitBatchEvaluation
 } from "../module/rules/burst-autofire-batch.mjs";
 import { coverInterceptionPlan, coveredAttackOutcome } from "../module/rules/cover-interception.mjs";
-import { applyJournaledHitBatch, rollDamageBatch, undoJournaledHitBatch } from "../module/apps/damage-application.mjs";
+import {
+  batchUndoRecords,
+  applyJournaledHitBatch,
+  rollDamageBatch,
+  undoJournaledHitBatch
+} from "../module/apps/damage-application.mjs";
 import { coverInterceptionSummary } from "../module/apps/cover-interception.mjs";
 import { spendWeaponShots } from "../module/apps/ammunition-use.mjs";
 import {
   activeAutofireMasteryBenefits,
+  autofireMasteryTiming,
   autofireMasteryActive,
   autofireMasterySuggestion
 } from "../module/apps/autofire.mjs";
@@ -668,17 +675,16 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
     true,
     "same-round initiative shift does not drop an active benefit mid-round"
   );
+  const liveCombat = { round: 2, turn: 1, combatant: { id: "comb-turn-holder" } };
+  const attackTime = rollCombatSnapshot({ ...liveCombat, combatantId: "comb-shooter" }, liveCombat, "attack");
+  liveCombat.turn++;
+  liveCombat.combatant = { id: "comb-shooter" };
   const outOfTurnBenefit = {
     sourceActorUuid: "Actor.shooter",
-    anchorCombatantId: "comb-turn-holder",
-    sourceCombatantId: "comb-shooter",
+    ...autofireMasteryTiming(attackTime),
     sourceDisposition: 1,
     targetUuid: "Actor.enemy",
-    combatId: "c-order",
-    round: 2,
-    turn: 1,
-    expiresRound: 3,
-    expiresTurn: 1
+    combatId: "c-order"
   };
   assert.equal(
     autofireMasteryActive(outOfTurnBenefit, {
@@ -749,25 +755,32 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
       }
     }
   };
-  let covSeq = 0;
+  const coverOptions = [];
   const coverAttacker = {
     uuid: "Actor.attacker",
     system: { activeFeatNames: [] },
     flags: { spycraft2: { attackDamageHits: {} } },
-    async rollDamage() {
-      covSeq++;
+    async rollDamage(_weapon, opts) {
+      const covSeq = coverOptions.push(opts);
       return { id: `cov-dmg-${covSeq}`, uuid: `ChatMessage.cov-dmg-${covSeq}` };
     }
   };
+  const previousGame = globalThis.game;
+  globalThis.game = { messages: [] };
   const coverBatch = await rollDamageBatch(coverOnlyMsg, coverAttacker, weapon, {
     journal: new OperationJournal({ store: createMemoryJournalStore() }),
     quick: true
   });
+  globalThis.game = previousGame;
   assert.equal(coverBatch.status, "complete");
   assert.equal(coverBatch.plan.potentialHits, 3);
   assert.equal(coverBatch.plan.directHits, 2);
   assert.equal(coverBatch.plan.interceptedHits, 1);
   assert.equal(coverBatch.rolledCards.length, 3);
+  assert.deepEqual(
+    coverOptions.map(opts => opts.disallowSneakAttack),
+    [undefined, true, true]
+  );
 
   // Burst normal click (!quick) preserves undefined includeSneakAttack on hit 1 so damage dialog opens,
   // while setting includeSneakAttack: false on hits 2..N.
@@ -910,29 +923,31 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
   assert.equal(afterGain.potentialHits, 4, "settled hit count does not inflate after resolution");
 
   // 11) Neutral-to-neutral (disposition 0) combatants do NOT qualify as teammates for Autofire Mastery.
-  const neutralBenefit = {
-    sourceActorUuid: "Actor.neutralA",
-    sourceDisposition: 0,
-    targetUuid: "Actor.enemy",
-    combatId: "c-neutral",
-    round: 1,
-    turn: 0,
-    expiresRound: 2,
-    expiresTurn: 0
-  };
-  assert.equal(
-    activeAutofireMasteryBenefits(
-      [{ flags: { spycraft2: { actorUuid: "Actor.neutralA", autofireMastery: neutralBenefit } } }],
-      {
-        attacker: { uuid: "Actor.neutralB", type: "npc", token: { disposition: 0 } },
-        targetUuid: "Actor.enemy",
-        combat: { id: "c-neutral", started: true, round: 1, turn: 1 },
-        ranged: true
-      }
-    ).length,
-    0,
-    "neutral disposition 0 tokens do not qualify as teammates"
-  );
+  for (const disposition of [0, -2]) {
+    const neutralBenefit = {
+      sourceActorUuid: "Actor.neutralA",
+      sourceDisposition: disposition,
+      targetUuid: "Actor.enemy",
+      combatId: "c-neutral",
+      round: 1,
+      turn: 0,
+      expiresRound: 2,
+      expiresTurn: 0
+    };
+    assert.equal(
+      activeAutofireMasteryBenefits(
+        [{ flags: { spycraft2: { actorUuid: "Actor.neutralA", autofireMastery: neutralBenefit } } }],
+        {
+          attacker: { uuid: "Actor.neutralB", type: "npc", token: { disposition } },
+          targetUuid: "Actor.enemy",
+          combat: { id: "c-neutral", started: true, round: 1, turn: 1 },
+          ranged: true
+        }
+      ).length,
+      0,
+      "neutral and secret tokens do not qualify as teammates"
+    );
+  }
 
   // 12) applyJournaledHitBatch enforces cancellation when applyHit returns null or false (hit 1 and hit 2).
   const cancelApplyHit1 = await applyJournaledHitBatch(
@@ -1109,4 +1124,24 @@ test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", asy
     applied.batchOperationId
   ]);
   assert.deepEqual(targetState, { vitality: 30, wounds: 12 });
+});
+
+test("W3.3: reverse actual application order even when damage report timestamps tie", () => {
+  const cards = [{ id: "one" }, { id: "two" }];
+  const report = (messageId, timestamp, targetUuid = "target", done = false) => ({
+    timestamp,
+    flags: { spycraft2: { undo: { damageCard: { messageId, targetUuid }, done } } }
+  });
+  for (const time of [10, 11]) {
+    const messages = [
+      report("two", 10),
+      report("one", time),
+      report("two", 12, "other"),
+      report("two", 13, "target", true)
+    ];
+    assert.deepEqual(
+      batchUndoRecords(cards, "target", messages).map(r => r.undoMsg),
+      [messages[1], messages[0]]
+    );
+  }
 });

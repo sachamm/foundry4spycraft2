@@ -430,9 +430,7 @@ export const ActorRolls = Base =>
           : null,
         shakenContext,
         baffledSaveBonus: options.baffledSaveBonus ?? 0,
-        rollCombat: recordedCombat
-          ? { id: recordedCombat.id, round: recordedCombat.round, combatantId: recordedCombat.combatantId }
-          : null,
+        rollCombat: rollCombatSnapshot(recordedCombat, rollCombat, options.checkKind),
         sleepSnapshot,
         conditionAbilityAdjustment: options.conditionAbilityAdjustment ?? 0,
         conditionDamagePenalty,
@@ -890,3 +888,19 @@ export const ActorRolls = Base =>
     /*  Character building                            */
     /* -------------------------------------------- */
   };
+
+export function rollCombatSnapshot(recorded, combat, kind) {
+  if (!recorded) return null;
+  const { id, round, combatantId, turn } = recorded;
+  return {
+    id,
+    round,
+    combatantId,
+    ...(kind === "attack"
+      ? {
+          turn,
+          anchorCombatantId: combat.combatant?.id ?? combat.turns?.[turn]?.id ?? ""
+        }
+      : {})
+  };
+}
