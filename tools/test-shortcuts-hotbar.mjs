@@ -1,6 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { SPYCRAFT } from "../module/config.mjs";
 import { escapeHTML } from "./lib/fake-foundry.mjs";
+
+const enStrings = JSON.parse(readFileSync(new URL("../lang/en.json", import.meta.url), "utf8"));
+function foundryLocalize(key) {
+  let node = enStrings;
+  for (const part of key.split(".")) node = node?.[part];
+  return typeof node === "string" ? node : key;
+}
 
 const notices = [];
 const made = [];
@@ -15,21 +24,7 @@ globalThis.ui = {
 };
 globalThis.Hooks = { on() {}, once() {}, off() {}, callAll() {} };
 globalThis.CONFIG = {
-  SPYCRAFT: {
-    skills: {
-      notice: { key: "notice", name: "Notice" },
-      athletics: { key: "athletics", name: "Athletics" }
-    },
-    saves: {
-      fort: "Fortitude",
-      ref: "Reflex",
-      will: "Will"
-    },
-    abilities: {
-      str: "Strength",
-      dex: "Dexterity"
-    }
-  },
+  SPYCRAFT,
   statusEffects: []
 };
 globalThis.ChatMessage = {
@@ -176,7 +171,7 @@ globalThis.game = {
   combats: new Map(),
   combat: null,
   macros: [],
-  i18n: { localize: String, lang: "en" },
+  i18n: { localize: foundryLocalize, lang: "en" },
   settings: { get: () => false },
   keybindings: { register() {}, get: () => [] }
 };
@@ -424,12 +419,13 @@ test("player actingWeapon checks turn state, half actions, readied trigger and w
   assert.equal(attacks[0].hasCommit, false);
 });
 
-test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attributes, Knowledge, damage and combat actions", async () => {
-  const actor = makeActor("v1", "Vector");
+test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attributes, Knowledge, damage and combat actions for agent and NPC", async () => {
+  const actor = makeActor("v1", "Vector", { type: "agent" });
   const pistol = makeWeapon("w1", "Pistol", actor);
   actor.items.set(pistol.id, pistol);
 
   const weaponRow = makeElement({ itemId: pistol.id });
+  const attackBtn = makeElement({ action: "rollAttack", itemId: pistol.id });
   const damageBtn = makeElement({ action: "rollDamage" }, { parent: weaponRow });
   const aimBtn = makeElement({ action: "takeAim" }, { parent: weaponRow });
   const reloadBtn = makeElement({ action: "reloadWeapon" }, { parent: weaponRow });
@@ -440,11 +436,15 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
   const totalDefBtn = makeElement({ action: "takeTotalDefense" }, { text: "Total Defense" });
   const standUpBtn = makeElement({ action: "setMovementCondition", condition: "standUp" }, { text: "Stand up" });
   const dropProneBtn = makeElement({ action: "setMovementCondition", condition: "prone" }, { text: "Drop prone" });
+  const readyBtn = makeElement({ action: "readyAction" }, { text: "Ready" });
+  const delayBtn = makeElement({ action: "delayAction" }, { text: "Delay" });
   const endTurnBtn = makeElement({ action: "endTurn" }, { text: "End turn" });
+  const boostDefBtn = makeElement({ action: "boostDefense" }, { text: "Boost Defense" });
+  const initBtn = makeElement({ action: "rollInitiative" }, { text: "Initiative" });
 
   const bySelector = {
     ".sc2-weapon[data-item-id]": [weaponRow],
-    '[data-action="rollAttack"][data-item-id]': [],
+    '[data-action="rollAttack"][data-item-id]': [attackBtn],
     '[data-action="rollDamage"]': [damageBtn],
     '[data-action="rollSkill"][data-skill], [data-action="rollNpcSkill"][data-skill]': [skillBtn],
     '[data-action="rollSave"][data-save]': [saveBtn],
@@ -455,7 +455,11 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
     '[data-action="takeTotalDefense"]': [totalDefBtn],
     '.tool-actions [data-action="setMovementCondition"][data-condition="standUp"]': [standUpBtn],
     '.tool-actions [data-action="setMovementCondition"][data-condition="prone"]': [dropProneBtn],
-    '[data-action="endTurn"]': [endTurnBtn]
+    '[data-action="readyAction"]': [readyBtn],
+    '[data-action="delayAction"]': [delayBtn],
+    '[data-action="endTurn"]': [endTurnBtn],
+    '[data-action="boostDefense"]': [boostDefBtn],
+    '[data-action="rollInitiative"]': [initBtn]
   };
   const root = { querySelectorAll: sel => bySelector[sel] ?? [] };
   enableHotbarDrag(root, actor);
@@ -483,27 +487,81 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
 
   const payloads = [
     weaponRow.triggerDrag().payload,
+    attackBtn.triggerDrag().payload,
     dmgDrag.payload,
     skillBtn.triggerDrag().payload,
     saveBtn.triggerDrag().payload,
     abilityBtn.triggerDrag().payload,
     knowledgeBtn.triggerDrag().payload,
     aimDrag.payload,
+    reloadDrag.payload,
     totalDefBtn.triggerDrag().payload,
     standUpBtn.triggerDrag().payload,
     dropProneBtn.triggerDrag().payload,
-    endTurnBtn.triggerDrag().payload
+    readyBtn.triggerDrag().payload,
+    delayBtn.triggerDrag().payload,
+    endTurnBtn.triggerDrag().payload,
+    boostDefBtn.triggerDrag().payload,
+    initBtn.triggerDrag().payload
   ];
   payloads.forEach((p, idx) => {
-    assert.equal(onHotbarDrop(null, p, idx + 1), false, `handled drop ${p.type}/${p.action ?? ""}`);
+    assert.equal(onHotbarDrop(null, p, idx + 1), false, `handled agent drop ${p.type}/${p.action ?? ""}`);
   });
   await new Promise(r => setTimeout(r, 0));
   assert.equal(made.length, payloads.length);
-  assert.equal(made[1].name, "Vector: Pistol (Damage)");
-  assert.equal(made[3].name, "Vector: Reflex");
-  assert.equal(made[4].name, "Vector: Dexterity");
-  assert.equal(made[5].name, "Vector: Knowledge");
-  assert.equal(made[7].name, "Vector: Total Defense");
+  assert.equal(made[2].name, "Vector: Pistol (Damage)");
+  assert.equal(made[4].name, "Vector: Reflex");
+  assert.equal(made[5].name, "Vector: Dexterity");
+  assert.equal(made[6].name, "Vector: Knowledge");
+  assert.equal(made[9].name, "Vector: Total Defense");
+
+  // NPC sheet drag & drop: weapons, damage, NPC skill, save, attribute, reload, and NPC damage save.
+  const npc = makeActor("n-drag", "Guard", { type: "npc" });
+  const carbine = makeWeapon("w-npc", "Carbine", npc);
+  npc.items.set(carbine.id, carbine);
+
+  const npcWeaponRow = makeElement({ itemId: carbine.id });
+  const npcDamageBtn = makeElement({ action: "rollDamage" }, { parent: npcWeaponRow });
+  const npcReloadBtn = makeElement({ action: "reloadWeapon" }, { parent: npcWeaponRow });
+  const npcSkillBtn = makeElement({ action: "rollNpcSkill", skill: "notice" }, { text: "Notice +6" });
+  const npcSaveBtn = makeElement({ action: "rollSave", save: "fort" }, { text: "Fortitude +4" });
+  const npcAbilityBtn = makeElement({ action: "rollAbility", ability: "str" }, { text: "Strength +2" });
+  const npcDmgSaveBtn = makeElement({ action: "npcDamageSave" }, { text: "Damage Save" });
+
+  const npcSelectors = {
+    ".sc2-weapon[data-item-id]": [npcWeaponRow],
+    '[data-action="rollDamage"]': [npcDamageBtn],
+    '[data-action="reloadWeapon"]': [npcReloadBtn],
+    '[data-action="rollSkill"][data-skill], [data-action="rollNpcSkill"][data-skill]': [npcSkillBtn],
+    '[data-action="rollSave"][data-save]': [npcSaveBtn],
+    '[data-action="rollAbility"][data-ability]': [npcAbilityBtn],
+    '[data-action="npcDamageSave"]': [npcDmgSaveBtn]
+  };
+  enableHotbarDrag({ querySelectorAll: sel => npcSelectors[sel] ?? [] }, npc);
+
+  globalThis.fromUuidSync = uuid => (uuid === npc.uuid ? npc : uuid === carbine.uuid ? carbine : null);
+  made.length = 0;
+  const npcPayloads = [
+    npcWeaponRow.triggerDrag().payload,
+    npcDamageBtn.triggerDrag().payload,
+    npcReloadBtn.triggerDrag().payload,
+    npcSkillBtn.triggerDrag().payload,
+    npcSaveBtn.triggerDrag().payload,
+    npcAbilityBtn.triggerDrag().payload,
+    npcDmgSaveBtn.triggerDrag().payload
+  ];
+  npcPayloads.forEach((p, idx) => {
+    assert.equal(onHotbarDrop(null, p, idx + 1), false, `handled NPC drop ${p.type}/${p.action ?? ""}`);
+  });
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(made.length, npcPayloads.length);
+  assert.equal(made[0].name, "Guard: Carbine");
+  assert.equal(made[1].name, "Guard: Carbine (Damage)");
+  assert.equal(made[2].name, "Guard: Reload (Carbine)");
+  assert.equal(made[3].name, "Guard: Notice");
+  assert.equal(made[4].name, "Guard: Fortitude");
+  assert.equal(made[5].name, "Guard: Strength");
+  assert.equal(made[6].name, "Guard: Damage save");
 
   // Unknown or invalid drops are rejected cleanly (left to Foundry).
   assert.equal(onHotbarDrop(null, { type: "spycraft2.save", actorUuid: actor.uuid, save: "bogus" }, 1), true);
@@ -1218,5 +1276,85 @@ test("Aim macro through real hudActionsFor preserves GC override, player refusal
     globalThis.foundry = prevFoundry;
     globalThis.ChatMessage = prevChat;
     globalThis.canvas = prevCanvas;
+  }
+});
+
+test("End turn macro through real hudActionsFor and turn guard notifies on first unspent press, ends on second, and is silent when none left", async () => {
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const { clearEndTurnGuard } = await import("../module/apps/turn-guard.mjs");
+  const prevGame = globalThis.game,
+    prevUi = globalThis.ui,
+    prevFoundry = globalThis.foundry,
+    prevChat = globalThis.ChatMessage;
+  installFoundry({
+    user: { id: "pat", isGM: false },
+    settings: { usagePeriodReview: null, campaignRules: {} }
+  });
+  globalThis.foundry.applications.api.HandlebarsApplicationMixin = Base => Base;
+  globalThis.foundry.applications.api.ApplicationV2 = class {};
+  globalThis.foundry.applications.sheets = { ActorSheetV2: class {}, ItemSheetV2: class {} };
+  globalThis.ui = prevUi;
+  const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
+  installHotbar({ hudActionsFor });
+
+  let nextTurnCalls = 0;
+  const combat = {
+    id: "cb-end",
+    uuid: "Combat.cb-end",
+    started: true,
+    round: 1,
+    turn: 0,
+    combatants: makeCollection(),
+    nextTurn: async () => {
+      nextTurnCalls++;
+      return { round: 1, turn: 1 };
+    }
+  };
+  const actor = makeActor("ag-end", "Vector", {
+    type: "agent",
+    isOwner: true,
+    participatingCombat: combat
+  });
+  const cActor = makeCombatant("ca-end", actor, combat, { used: 0 });
+  combat.combatants.set(cActor.id, cActor);
+  combat.combatant = cActor;
+
+  globalThis.game.combat = combat;
+  globalThis.game.combats = makeCollection([combat]);
+  globalThis.game.messages = [];
+  globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
+
+  try {
+    clearEndTurnGuard();
+    // 1. With 2 half actions unspent: first press shows visible giveUpNotice and does not end the turn.
+    notices.length = 0;
+    nextTurnCalls = 0;
+    const first = await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
+    assert.equal(first, null);
+    assert.equal(nextTurnCalls, 0, "first press with unspent actions does not end turn");
+    assert.equal(notices.length, 1, "first press shows exactly one visible notification");
+    assert.equal(notices[0][0], "info");
+    assert.match(notices[0][1], /2 half actions are unspent/i);
+
+    // 2. Second press within the guard window ends the turn without repeating the giveUpNotice.
+    notices.length = 0;
+    await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
+    assert.equal(nextTurnCalls, 1, "second press ends the turn");
+    assert.equal(notices.length, 0, "second press emits no extra giveUpNotice");
+
+    // 3. With 0 half actions unspent: ends immediately with no notice.
+    clearEndTurnGuard();
+    notices.length = 0;
+    nextTurnCalls = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+    await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
+    assert.equal(nextTurnCalls, 1, "zero unspent ends immediately");
+    assert.equal(notices.length, 0, "no notice when nothing is unspent");
+  } finally {
+    clearEndTurnGuard();
+    globalThis.game = prevGame;
+    globalThis.ui = prevUi;
+    globalThis.foundry = prevFoundry;
+    globalThis.ChatMessage = prevChat;
   }
 });

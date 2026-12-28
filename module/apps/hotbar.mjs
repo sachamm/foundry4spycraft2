@@ -13,7 +13,7 @@ import { rollAgentWeaponDamage } from "./damage-application.mjs";
 import { markActionSpent } from "./gc/combat.mjs";
 import { changePosture, commitHudAim, commitHudAttack, guardActor, postureChoices } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
-import { combatStamp, resolveCombatant } from "./turn-guard.mjs";
+import { combatStamp, endTurnArmed, giveUpNotice, resolveCombatant } from "./turn-guard.mjs";
 
 const SKILL_DRAG = "spycraft2.skill";
 const SAVE_DRAG = "spycraft2.save";
@@ -37,8 +37,12 @@ const COMBAT_ACTIONS = {
 };
 
 const skillName = key => globalThis.CONFIG?.SPYCRAFT?.skills?.[key]?.name ?? "";
-const localizeCfg = value => (value ? (globalThis.game?.i18n?.localize?.(value) ?? value) : "");
-const saveLabel = key => localizeCfg(globalThis.CONFIG?.SPYCRAFT?.saves?.[key]);
+const localizeCfg = value =>
+  typeof value === "string" && value ? (globalThis.game?.i18n?.localize?.(value) ?? value) : "";
+const saveLabel = key => {
+  const entry = globalThis.CONFIG?.SPYCRAFT?.saves?.[key];
+  return localizeCfg(typeof entry === "string" ? entry : entry?.label);
+};
 const abilityLabel = key => localizeCfg(globalThis.CONFIG?.SPYCRAFT?.abilities?.[key]);
 
 function ownerName(actorUuid) {
@@ -335,6 +339,13 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     }
   );
   const target = item ? macroTarget({ itemId: item.id }) : macroTarget();
+  if (action === "endTurn") {
+    const wasArmed = endTurnArmed(ctx.combat, combatant, stamp.halfActionsLeft);
+    const result = await run(action, event, target);
+    if (!result && !wasArmed && endTurnArmed(ctx.combat, combatant, stamp.halfActionsLeft))
+      ui.notifications.info(giveUpNotice(stamp.halfActionsLeft));
+    return result;
+  }
   return run(action, event, target);
 }
 
