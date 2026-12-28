@@ -2510,7 +2510,6 @@ rollPipeline.register({
                 const { applyUndo } = await import("./undo.mjs");
                 for (const card of [...appliedCards].reverse()) {
                   const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
-                  const hitOpId = `${batchOpId}:hit:${hitIndex}`;
                   const restoreExactHit = async entry => {
                     if (entry?.kind !== "burstAutofireApplyHit") return;
                     const msgId = entry.rollEvidence?.damageMessageId || card.id;
@@ -2526,17 +2525,25 @@ rollPipeline.register({
                         loc`The Undo record for hit ${hitIndex} is missing or already undone. Review this target before continuing.`
                       );
                     }
-                    await applyUndo(undoMsg);
+                    return applyUndo(undoMsg);
                   };
-                  const journalEntry = await getOperationJournal().get(hitOpId);
-                  if (journalEntry) {
+                  const journal = getOperationJournal();
+                  const allEntries = Object.values((await journal.readAll())?.entries ?? {});
+                  const matchingEntry = allEntries.findLast(
+                    e =>
+                      e?.kind === "burstAutofireApplyHit" &&
+                      e.state !== "undone" &&
+                      e.rollEvidence?.damageMessageId === card.id &&
+                      e.rollEvidence.targetUuid === target.uuid
+                  );
+                  if (matchingEntry) {
                     const undone = await undoJournaledHitBatch(batchOpId, {
-                      singleHitOperationId: hitOpId,
+                      singleHitOperationId: matchingEntry.operationId,
                       restoreHit: restoreExactHit
                     });
                     if (undone?.status !== "undone") return undone;
                   } else {
-                    await restoreExactHit({
+                    await restoreBatchEntry(restoreExactHit, {
                       kind: "burstAutofireApplyHit",
                       rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex }
                     });
@@ -4640,16 +4647,29 @@ export async function applyJournaledHitBatch(
       : "") ||
     (globalThis.foundry?.utils?.randomID?.() ??
       `atk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
-  const baseBatchId =
+  const rootBatchId =
     batchOperationId ?? makeBurstAutofireBatchIds(inferredKey, null, { phase: "apply" }).batchOperationId;
-  // When resuming after an interrupted/needsReview apply batch, use a fresh continuation parent ID
-  // while keeping per-hit operation/event IDs anchored to baseBatchId so already-applied hits deduplicate cleanly.
-  const existingParent = await activeJournal.get(baseBatchId);
   const firstHitIndex = Number.isSafeInteger(hitEntries[0]?.hitIndex) ? hitEntries[0].hitIndex : 1;
-  const batchId =
-    existingParent && ["interrupted", "needsReview"].includes(existingParent.state)
-      ? `${baseBatchId}:resume:${firstHitIndex}`
-      : baseBatchId;
+  // Retry only restored hits. A partial Undo must leave the other event IDs intact.
+  const { entries } = await activeJournal.readAll();
+  const attempts = hitEntries.map((entry, i) => {
+    const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
+    const id = entry?.applyOperationId ?? `${rootBatchId}:hit:${hitIndex}`;
+    let suffix = "";
+    for (let n = 2; entries[id + suffix]?.state === "undone"; n++) suffix = `:attempt:${n}`;
+    return { hitIndex, opId: id + suffix, evtId: (entry?.applyEventId ?? id) + suffix };
+  });
+  const restored = Object.values(entries).filter(
+    e =>
+      e.kind === "burstAutofireApplyHit" &&
+      e.state === "undone" &&
+      (e.parentId === rootBatchId || e.parentId?.startsWith(rootBatchId + ":"))
+  ).length;
+  const baseBatchId = restored ? `${rootBatchId}:attempt:${restored + 1}` : rootBatchId;
+  let batchId = baseBatchId;
+  for (let retry = 1; ["interrupted", "needsReview"].includes(entries[batchId]?.state); retry++) {
+    batchId = `${baseBatchId}:resume:${firstHitIndex}${retry === 1 ? "" : ":" + retry}`;
+  }
   const results = [];
   const perHitOperations = [];
 
@@ -4663,9 +4683,7 @@ export async function applyJournaledHitBatch(
     work: async ({ executeChild, recordReceipt }) => {
       for (let i = 0; i < hitEntries.length; i++) {
         const entry = hitEntries[i];
-        const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
-        const opId = entry?.applyOperationId ?? `${baseBatchId}:hit:${hitIndex}`;
-        const evtId = entry?.applyEventId ?? opId;
+        const { hitIndex, opId, evtId } = attempts[i];
         // p.355: Critical effects apply to hit 1 only.
         const hitCritical = hitIndex === 1 && entry?.critical === true;
         const child = await executeChild({
@@ -4735,6 +4753,13 @@ export async function applyJournaledHitBatch(
   return { status: commit.status, batchOperationId: batchId, results, perHitOperations };
 }
 
+async function restoreBatchEntry(restoreHit, entry, before) {
+  const restored = await restoreHit(entry, before);
+  if (restored === null || restored === false) {
+    throw new Refusal(loc`Undo for hit ${entry.rollEvidence?.hitIndex} was cancelled.`);
+  }
+}
+
 /**
  * Undo either a single journaled hit (`singleHitOperationId`) or the full batch in reverse commit order.
  */
@@ -4755,7 +4780,7 @@ export async function undoJournaledHitBatch(
   return activeJournal.undo(targetOpId, {
     cascade: !singleHitOperationId,
     readCurrentState: typeof readState === "function" ? entry => readState(entry) : null,
-    applyRestore: (entry, before) => restoreHit(entry, before),
+    applyRestore: (entry, before) => restoreBatchEntry(restoreHit, entry, before),
     requireLeadGC,
     force
   });

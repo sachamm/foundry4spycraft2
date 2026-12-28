@@ -1019,6 +1019,40 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
   assert.equal(coveredAfterGain.potentialHits, 4, "settled covered resolution preserves hits without inflating");
 });
 
+test("W3.3: reapply only restored hits and deduplicate each new attempt", async () => {
+  const journal = new OperationJournal({ store: createMemoryJournalStore() });
+  const calls = [];
+  const hits = [1, 2].map(hitIndex => ({ hitIndex, damageMessageId: "re-" + hitIndex }));
+  const apply = () =>
+    applyJournaledHitBatch(hits, {
+      journal,
+      attackKey: "atk-reapply",
+      applyHit: async entry => calls.push(entry.hitIndex)
+    });
+  const undo = (batch, op) =>
+    undoJournaledHitBatch(batch.batchOperationId, {
+      journal,
+      singleHitOperationId: op.operationId,
+      restoreHit: async () => {}
+    });
+  const first = await apply();
+  const cancelled = await undoJournaledHitBatch(first.batchOperationId, {
+    journal,
+    restoreHit: async () => null
+  });
+  assert.equal(cancelled.status, "needsReview");
+  assert.equal((await journal.get(first.perHitOperations[1].operationId)).state, "needsReview");
+  assert.equal((await journal.get(first.perHitOperations[0].operationId)).state, "complete");
+  for (const op of [...first.perHitOperations].reverse()) assert.equal((await undo(first, op)).status, "undone");
+  const second = await apply();
+  assert.equal(second.status, "complete");
+  assert.equal((await apply()).status, "deduplicated");
+  assert.deepEqual(calls, [1, 2, 1, 2]);
+  assert.equal((await undo(second, second.perHitOperations[1])).status, "undone");
+  assert.equal((await apply()).status, "complete");
+  assert.deepEqual(calls, [1, 2, 1, 2, 2]);
+});
+
 test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {
   const store = createMemoryJournalStore();
   const journal = new OperationJournal({ store });
