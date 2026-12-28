@@ -12,11 +12,11 @@
         class="summary play-only"><span
         class="sc2-chip" {{sc2tip tips.threatLevel focus=true}}><b>{{localize "SPYCRAFT.ThreatLevel"}} {{system.effectiveThreatLevel}}</b></span><span
         class="sc2-chip">{{lookup npcTypes system.npcType}}</span><span
-        class="sc2-chip" {{sc2tip tips.defense focus=true}}>{{localize "SPYCRAFT.Defense"}} {{system.defense.total}}</span><span
-        class="sc2-chip" {{sc2tip tips.health focus=true}}>{{healthChip}}</span>{{#each conditionStamps}}<span
-        class="sc2-stamp">{{this}}</span>{{/each}}{{#if isGM}}<label class="npc-gc-only"
+        class="sc2-chip" {{sc2tip tips.defense focus=true}}>{{localize "SPYCRAFT.Defense"}} {{system.defense.total}}</span>{{#if isGM}}<label class="npc-gc-only"
         data-tooltip="{{localize 'SPYCRAFT.Npc.GCOnlyRollsHint'}}"><input type="checkbox" name="flags.spycraft2.gcOnlyRolls" {{checked actor.flags.spycraft2.gcOnlyRolls}} />
-        {{localize "SPYCRAFT.Npc.GCOnlyRolls"}}</label>{{/if}}</div>
+        {{localize "SPYCRAFT.Npc.GCOnlyRolls"}}</label>{{/if}}<span
+        class="sc2-chip" {{sc2tip tips.health focus=true}}>{{healthChip}}</span>{{#each conditionStamps}}<span
+        class="sc2-stamp"{{#if tip}} data-tooltip="{{tip}}" tabindex="0"{{/if}}{{#if ariaLabel}} aria-label="{{ariaLabel}}"{{/if}}>{{#if label}}{{label}}{{else}}{{this}}{{/if}}</span>{{/each}}</div>
       {{#if @root.editMode}}<div class="summary edit-only">
         {{!-- While the mission sets it, the typed number is greyed out and shows the one in force. --}}
         <label{{#if system.usesMissionThreatLevel}} data-tooltip="{{localize 'SPYCRAFT.Npc.FollowingMission' value=system.effectiveThreatLevel}}"{{/if}}>{{localize "SPYCRAFT.ThreatLevel"}} <input name="system.threatLevel" type="number" value="{{#if system.usesMissionThreatLevel}}{{system.effectiveThreatLevel}}{{else}}{{system.threatLevel}}{{/if}}" class="w-2"{{#if system.usesMissionThreatLevel}} disabled{{/if}} /></label>
@@ -74,7 +74,7 @@
     <label>{{localize "SPYCRAFT.NpcDefense.Dodge"}} <input name="system.defenseExtras.dodge" type="number" step="1" value="{{system.defenseExtras.dodge}}" /></label>
   </fieldset>
   {{/if}}
-  {{#if showVulnerableNote}}<p class="hint">{{localize "SPYCRAFT.NpcDefense.Vulnerable" dex=system.defense.dexterity lost=system.defense.dodgeLost}}</p>{{/if}}
+  {{#if editMode}}{{#if showVulnerableNote}}<p class="hint npc-vulnerable-note">{{vulnerableDefenseNote}}</p>{{/if}}{{/if}}
   {{#if editable}}{{#if editMode}}{{#if system.npcBuiltIn.warnings}}<ul class="npc-warnings" role="status">{{#each system.npcBuiltIn.warnings}}<li>{{this}}</li>{{/each}}</ul>{{/if}}{{/if}}{{/if}}
 
   {{!-- Stat-block-first Play layout (W4.3): Weapons -> Health / Damage Save -> Saves & Skills -> Attributes -> Additional actions. --}}
@@ -127,6 +127,7 @@
       <label class="sc2-pair">{{playLabels.subdual}} <input name="flags.spycraft2.nonLethal.subdual" type="number" min="0" step="1" value="{{nonLethal.subdual}}" class="w-2" /></label>
       <button type="button" class="sc2-action" data-action="restAndRecover">{{playLabels.rest}}</button>
       {{#if dying}}<button type="button" data-action="rollDying" class="bad sc2-action">{{playLabels.dying}}</button>{{/if}}
+      {{#if system.promoted}}<span class="npc-promoted-tag"><span class="sc2-chip" data-tooltip="{{localize 'SPYCRAFT.Template.ActorNpcSheet.PromotedToSpecialForThisMission'}}" tabindex="0">{{localize "SPYCRAFT.Npc.Promoted"}}</span><button type="button" class="sc2-action" data-action="endPromotion" aria-label="{{localize 'SPYCRAFT.Template.ActorNpcSheet.End'}} {{localize 'SPYCRAFT.Template.ActorNpcSheet.PromotedToSpecialForThisMission'}}">{{localize "SPYCRAFT.Template.ActorNpcSheet.End"}}</button></span>{{/if}}
     </div>
   </div>{{#unless system.npcProfile.enabled}}{{#if @root.editMode}}<p class="edit-only"><label>{{localize "SPYCRAFT.Template.ActorNpcSheet.VillainRoleSetsTheGCS"}} <select
       name="system.manualRole">{{selectOptions manualRoles selected=system.manualRole}}</select></label></p>{{/if}}{{/unless}}{{/unless}}
@@ -137,7 +138,6 @@
       {{#each saves}}<button type="button" class="sc2-action" data-action="rollSave" data-save="{{key}}" {{sc2tip tip}}>{{label}} {{sc2signed total}}</button>{{/each}}
       <button type="button" class="sc2-action" data-action="rollNpcSkill">{{localize "SPYCRAFT.Template.ActorNpcSheet.SkillCheck"}}</button>
       <button type="button" class="sc2-action" data-action="manageDisposition">{{localize "SPYCRAFT.Template.ActorNpcSheet.Disposition"}} ({{gcPlay.baseDisposition}}{{#each gcPlay.dispositions}}; {{name}}: {{grade}}{{/each}})</button>
-      {{#if system.promoted}} · <b>{{localize "SPYCRAFT.Template.ActorNpcSheet.PromotedToSpecialForThisMission"}}</b> <button type="button" class="sc2-action" data-action="endPromotion">{{localize "SPYCRAFT.Template.ActorNpcSheet.End"}}</button>{{/if}}
     </div>
     {{#if system.npcProfile.enabled}}{{#if npc.skills.length}}<p class="npc-skill-line"><b>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Skills"}}</b> {{#each npc.skills}}<button type="button" class="sc2-action" data-action="rollNpcSkill" data-skill="{{key}}" {{sc2tip tip}}>{{lookup ../npc.skillOptions key}} {{sc2signed resolved.bonus}}</button>{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}{{/if}}
   </div>

@@ -434,6 +434,88 @@ export function conditionStamps(system = {}) {
   });
 }
 
+const VULNERABLE_STAMP_KINDS = new Set(["flat-footed", "vulnerable", "helpless"]);
+
+function stampKind(label) {
+  if (!label) return null;
+  if (label.startsWith("Shaken")) return "shaken";
+  const normalized = label === "Flat-footed" ? "Flat Footed" : label;
+  return CONDITION_KINDS[normalized] ?? CONDITION_KINDS[label] ?? null;
+}
+
+/**
+ * Plain-English summary of Defense bonuses an NPC actually lost while vulnerable.
+ * Returns an empty string when nothing was lost so the sheet shows nothing.
+ */
+export function npcDefenseLossText(system = {}) {
+  if (!system?.defenseConditions?.vulnerable) return "";
+  const dexLost = Math.max(0, Number(system.defenseConditions?.dexterityLost ?? 0));
+  const dodgeLost = Math.max(0, Number(system.defense?.dodgeLost ?? system.defenseConditions?.dodgeLost ?? 0));
+  if (dexLost > 0 && dodgeLost > 0) return loc`Lost +${dexLost} Dexterity and +${dodgeLost} dodge to Defense.`;
+  if (dexLost > 0) return loc`Lost +${dexLost} Dexterity to Defense.`;
+  if (dodgeLost > 0) return loc`Lost +${dodgeLost} dodge to Defense.`;
+  return "";
+}
+
+/**
+ * Header condition stamps for an NPC sheet, carrying any lost-Defense description inside the relevant
+ * vulnerability stamp's tooltip and accessible name instead of on a separate Play-mode line.
+ */
+export function npcConditionStamps(system = {}, statusNames = []) {
+  const byKey = new Map();
+  const addStamp = (rawLabel, tip = "") => {
+    const label = rawLabel === "Flat Footed" ? "Flat-footed" : String(rawLabel ?? "").trim();
+    if (!label) return;
+    const key = label.toLowerCase();
+    if (byKey.has(key)) return;
+    const kind = stampKind(label);
+    const resolvedTip =
+      tip ||
+      withReference(
+        kind
+          ? CONDITION_NOTES[kind]()
+          : ["Fatigued", "Exhausted"].includes(label)
+            ? loc`Fatigue can reduce Strength and Dexterity; their breakdowns show which penalties apply.`
+            : loc`Review its duration and effects at the table; clear the condition when it ends.`,
+        rulePages("conditions", label)
+      );
+    byKey.set(key, { label, kind, tip: resolvedTip });
+  };
+
+  for (const stamp of conditionStamps(system)) addStamp(stamp.label, stamp.tip);
+  for (const name of statusNames) addStamp(name);
+
+  const lossNote = npcDefenseLossText(system);
+  let attachedLoss = false;
+  const result = [...byKey.values()].map(stamp => {
+    if (lossNote && VULNERABLE_STAMP_KINDS.has(stamp.kind)) {
+      attachedLoss = true;
+      return {
+        label: stamp.label,
+        tip: stamp.tip ? `${lossNote} ${stamp.tip}` : lossNote,
+        ariaLabel: `${stamp.label}: ${lossNote}`
+      };
+    }
+    return {
+      label: stamp.label,
+      tip: stamp.tip,
+      ariaLabel: stamp.tip ? `${stamp.label}: ${stamp.tip}` : stamp.label
+    };
+  });
+
+  if (lossNote && !attachedLoss) {
+    const label = loc`Vulnerable`;
+    const baseTip = withReference(CONDITION_NOTES.vulnerable(), rulePages("conditions", "Vulnerable"));
+    result.push({
+      label,
+      tip: `${lossNote} ${baseTip}`,
+      ariaLabel: `${label}: ${lossNote}`
+    });
+  }
+
+  return result;
+}
+
 /**
  * Defense against an attack that catches the character flat-footed: positive Dexterity and dodge bonuses are lost
  * (module/rules/attributes.mjs). Uncanny Dodge keeps Dexterity at grade 1 and everything at grade 5.

@@ -8,38 +8,61 @@ import { npcDamageBadgeText } from "../../module/apps/token-labels.mjs";
 import { npcIsSpecial } from "../../module/rules/gc/npc-state.mjs";
 import { recordOwnSubmittedStrategy } from "../../module/apps/conflict-choice.mjs";
 import { conflictStrips } from "../../module/apps/conflict-strip.mjs";
+import { npcConditionStamps, npcDefenseLossText } from "../../module/sheets/agent-ux.mjs";
 
 const css = systemCss();
 
-function makeNpcContext({ special = false, graded = true, weapons = 3 } = {}) {
-  const weaponRows = Array.from({ length: weapons }, (_, i) => ({
-    item: { id: `w${i}`, name: `Weapon ${i + 1}`, system: { damage: "1d10+1" } },
-    attack: { total: 6 - i },
-    shots: { loaded: 12, capacity: 12, empty: false },
-    facts: "20 ft · 19–20"
-  }));
+function makeNpcContext({
+  special = false,
+  graded = true,
+  promoted = false,
+  npcType = special ? "special" : "standard",
+  actorName = special ? "Special Viper Operative" : "Dock Guard",
+  weapons = 3,
+  flatFooted = true,
+  dexterityLost = flatFooted ? 2 : 0,
+  dodgeLost = 0
+} = {}) {
+  const weaponDefs = [
+    { name: "Backup Derringer", damage: "1d6", facts: "threat 19–20 · error 1 · range 10 ft." },
+    { name: "Suppressed SMG", damage: "1d10+2", facts: "threat 19–20 · error 1 · range 30 ft." },
+    { name: "Tactical Knife", damage: "1d6+2", facts: "threat 19–20 · error 1" }
+  ];
+  const weaponRows = Array.from({ length: weapons }, (_, i) => {
+    const def = weaponDefs[i % weaponDefs.length];
+    return {
+      item: { id: `w${i}`, name: def.name, system: { damage: def.damage } },
+      attack: { total: 4 },
+      facts: def.facts
+    };
+  });
+  const system = {
+    effectiveThreatLevel: 4,
+    npcType,
+    promoted,
+    defense: { total: 12, dexterity: 0, dodgeLost },
+    initiative: { total: 3 },
+    bab: 4,
+    vitality: { value: 42, max: 16 },
+    wounds: { value: 14, max: 15 },
+    npcProfile: { enabled: graded },
+    conditionContext: flatFooted ? { flatFooted: true } : {},
+    defenseConditions: { vulnerable: flatFooted, dexterityLost, dodgeLost },
+    qualityEffects: { notes: [] }
+  };
+  const vulnerableDefenseNote = npcDefenseLossText(system);
   return {
     appId: "npc-test",
     editable: true,
     editMode: false,
     isGM: true,
-    actor: { name: special ? "Viper Specialist" : "Dock Guard", img: "", flags: { spycraft2: {} } },
-    npcTypes: { standard: "Standard", special: "Special" },
-    system: {
-      effectiveThreatLevel: 5,
-      npcType: special ? "special" : "standard",
-      defense: { total: 15, dexterity: 0, dodgeLost: 0 },
-      initiative: { total: 3 },
-      bab: 4,
-      vitality: { value: 38, max: 42 },
-      wounds: { value: 14, max: 14 },
-      npcProfile: { enabled: graded },
-      defenseConditions: { vulnerable: true },
-      qualityEffects: { notes: [] }
-    },
-    showVulnerableNote: false,
-    healthChip: special ? "Vitality 38/42 · Wounds 14/14" : "Damage save +4 · DC 14 (Up)",
-    conditionStamps: [],
+    actor: { name: actorName, img: "", flags: { spycraft2: {} } },
+    npcTypes: { standard: "Standard", special: "Special", animal: "Animal" },
+    system,
+    vulnerableDefenseNote,
+    showVulnerableNote: !!vulnerableDefenseNote,
+    healthChip: special ? "Vitality 42/16 · Wounds 14/15" : "Damage save +4 · DC 14 (Standing)",
+    conditionStamps: npcConditionStamps(system, flatFooted ? ["Flat-footed"] : []),
     weapons: weaponRows,
     abilities: [
       { key: "str", label: "Strength", abbr: "STR", mod: 1, value: 12 },
@@ -50,13 +73,13 @@ function makeNpcContext({ special = false, graded = true, weapons = 3 } = {}) {
       { key: "cha", label: "Charisma", abbr: "CHA", mod: 0, value: 10 }
     ],
     saves: [
-      { key: "fort", label: "Fort", total: 4 },
-      { key: "ref", label: "Ref", total: 5 },
-      { key: "will", label: "Will", total: 3 }
+      { key: "fort", label: "Fortitude", total: 2 },
+      { key: "ref", label: "Reflex", total: 3 },
+      { key: "will", label: "Will", total: 2 }
     ],
     npc: {
       special,
-      animal: false,
+      animal: npcType === "animal",
       result: {
         stats: { resilience: 3 },
         competence: 4,
@@ -64,47 +87,76 @@ function makeNpcContext({ special = false, graded = true, weapons = 3 } = {}) {
         competenceCondition: { state: "normal" }
       },
       skills: [
-        { key: "notice", resolved: { bonus: 7 } },
-        { key: "sneak", resolved: { bonus: 6 } }
+        { key: "notice", resolved: { bonus: 4 } },
+        { key: "sneak", resolved: { bonus: 4 } }
       ],
       skillOptions: { notice: "Notice", sneak: "Sneak" }
     },
     gcPlay: {
       special,
-      baseDisposition: "hostile",
+      baseDisposition: "neutral",
       dispositions: [],
       damage: {
         bonus: 4,
         nextDC: 14,
         tough: 0,
-        stateLabel: "Up",
+        stateLabel: "Standing",
         track: { accumulated: 8, failures: 0, ignored: 0 }
       }
     },
     nonLethal: { stress: 0, subdual: 0 },
     showSpecialVitalsInBlock: true,
-    playLabels: { stress: "Stress", subdual: "Subdual", rest: "Rest", dying: "Dying", reload: "Reload" },
+    playLabels: {
+      stress: "Stress damage",
+      subdual: "Subdual damage",
+      rest: "Rest and recover",
+      dying: "Dying: roll to stabilize",
+      reload: "Reload"
+    },
     tips: {}
   };
 }
 
 for (const branch of [
-  { name: "graded Standard NPC", special: false, graded: true },
-  { name: "ungraded Standard NPC", special: false, graded: false },
-  { name: "graded Special NPC", special: true, graded: true },
-  { name: "ungraded Special NPC", special: true, graded: false }
+  { name: "graded Standard NPC", special: false, graded: true, promoted: false, npcType: "standard" },
+  { name: "ungraded Standard NPC", special: false, graded: false, promoted: false, npcType: "standard" },
+  { name: "graded Special NPC", special: true, graded: true, promoted: false, npcType: "special" },
+  { name: "ungraded Special NPC", special: true, graded: false, promoted: false, npcType: "special" },
+  {
+    name: "promoted NPC",
+    special: true,
+    graded: true,
+    promoted: true,
+    npcType: "standard",
+    actorName: "Promoted Viper Operative"
+  },
+  {
+    name: "partner NPC",
+    special: true,
+    graded: false,
+    promoted: false,
+    npcType: "animal",
+    actorName: "Bracken — Animal Partner"
+  }
 ]) {
-  test(`W4.3 ${branch.name} Play sheet puts Weapons & Health first, hides Edit/max tiles, and fits <= 536px at 480x640`, async ({
+  test(`W4.3 ${branch.name} Play sheet puts Weapons & Health first, hides Edit/max tiles, and fits <= 536px at 480x640 while flat-footed`, async ({
     page
   }) => {
     await page.setViewportSize({ width: 480, height: 640 });
     const html = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", makeNpcContext(branch));
     await page.setContent(
-      `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application play-mode" style="width:480px"><div class="window-content" style="padding:8px">${html}</div></div>`
+      `<style>${css} body { margin: 0; font: 14px/1.4 "Signika", system-ui, sans-serif; }</style><div class="spycraft2 sheet npc application play-mode" style="width:480px"><div class="window-content" style="padding:8px">${html}</div></div>`
     );
-    // Play mode hides Browse/Add weapon builder buttons and Vulnerable note when loss is 0.
+    // Play mode hides Browse/Add weapon builder buttons and keeps the lost-Defense note off its own line.
     await expect(page.locator('[data-action="browse"]')).toHaveCount(0);
     await expect(page.locator('[data-action="createItem"]')).toHaveCount(0);
+    await expect(page.locator(".npc-vulnerable-note")).toHaveCount(0);
+    // Lost-Defense description is keyboard and screen-reader reachable on the Flat-footed stamp.
+    const flatFootedStamp = page.locator(".sheet-header .sc2-stamp", { hasText: "Flat-footed" });
+    await expect(flatFootedStamp).toHaveCount(1);
+    await expect(flatFootedStamp).toHaveAttribute("tabindex", "0");
+    await expect(flatFootedStamp).toHaveAttribute("data-tooltip", /Lost \+2 Dexterity to Defense\./);
+    await expect(flatFootedStamp).toHaveAttribute("aria-label", /Lost \+2 Dexterity to Defense\./);
     // Standalone Vitality max / Wounds max tiles are never rendered in Play.
     await expect(page.getByText("Vitality max", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Wounds max", { exact: true })).toHaveCount(0);
@@ -116,18 +168,27 @@ for (const branch of [
       await expect(page.locator(".npc-damage-save")).toHaveCount(1);
       await expect(page.locator(".npc-special-health")).toHaveCount(0);
     }
+    if (branch.promoted) {
+      await expect(page.locator('[data-action="endPromotion"]')).toHaveCount(1);
+    }
     const metrics = await page.evaluate(() => {
       const sheet = document.querySelector(".spycraft2-sheet.npc");
       const top = sheet.getBoundingClientRect().top;
       const weapons = sheet.querySelector(".npc-weapons-block").getBoundingClientRect();
       const actions = sheet.querySelector(".npc-actions").getBoundingClientRect();
       const abilities = sheet.querySelector(".abilities-row").getBoundingClientRect();
+      const firstSave = sheet.querySelector('.npc-saves-row [data-action="rollSave"]').getBoundingClientRect();
+      const disposition = sheet
+        .querySelector('.npc-saves-row [data-action="manageDisposition"]')
+        .getBoundingClientRect();
       return {
         weaponsBeforeAbilities: weapons.top < abilities.top,
+        dispositionOnSavesRow: Math.abs(disposition.top - firstSave.top) <= 4,
         throughActionsHeight: Math.round(actions.bottom - top)
       };
     });
     expect(metrics.weaponsBeforeAbilities).toBe(true);
+    expect(metrics.dispositionOnSavesRow).toBe(true);
     expect(metrics.throughActionsHeight).toBeLessThanOrEqual(536);
   });
 }
@@ -231,6 +292,17 @@ test("W4.2b Agent Play consolidates multiple context lines and keeps 4 primary t
   );
   await expect(page.locator('[name="system.vitality.value"]')).toHaveCount(1);
   await expect(page.locator('[name="system.wounds.value"]')).toHaveCount(1);
+  await expect(page.locator(".npc-vulnerable-note")).toHaveText("Lost +2 Dexterity to Defense.");
+
+  const editZeroLossHtml = createEnvironment().render("systems/spycraft2/templates/actor/npc-sheet.hbs", {
+    ...makeNpcContext({ special: true, graded: false, dexterityLost: 0, dodgeLost: 0 }),
+    editMode: true,
+    showSpecialVitalsInBlock: false
+  });
+  await page.setContent(
+    `<style>${css} body { margin: 0; }</style><div class="spycraft2 sheet npc application edit-mode" style="width:480px"><div class="window-content" style="padding:8px">${editZeroLossHtml}</div></div>`
+  );
+  await expect(page.locator(".npc-vulnerable-note")).toHaveCount(0);
 
   // Pre-review P2-2 regression: conflict strip as playContextPrimary retains its cue and safety warning.
   const conflictPrimaryHtml = createEnvironment().render("systems/spycraft2/templates/actor/play/dashboard.hbs", {
