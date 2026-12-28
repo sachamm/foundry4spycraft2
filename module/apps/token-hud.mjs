@@ -43,45 +43,46 @@ const primary = "button.sc2-primary-action[data-roll-control]";
 const signed = n => (n >= 0 ? "+" + n : String(n));
 const costLabel = cost => game.i18n.localize("SPYCRAFT.ActionTime." + cost);
 
-function rememberHud(root) {
-  const old = root.querySelector(".sc2-token-actions");
-  if (!old) return () => {};
-  const focused = root.ownerDocument.activeElement;
+// Foundry may have discarded the entire native subtree by renderTokenHUD.
+function rememberHud(old) {
+  const focused = old.ownerDocument.activeElement;
+  if (!old.contains(focused)) return null;
+  const inDrawer = !!focused.closest(".sc2-drawer");
   const key = b =>
     b.dataset.conditionId
       ? [b.dataset.conditionId, b.dataset.conditionAction].join("/")
       : b.getAttribute("aria-label") || b.textContent;
-  const focus = old.contains(focused) ? key(focused) : null;
-  const menu = old.querySelector('[data-hud-menu][aria-expanded="true"]')?.dataset.hudMenu;
+  const focus = key(focused);
+  const menu =
+    old.querySelector(".sc2-drawer:popover-open") &&
+    old.querySelector('[data-hud-menu][aria-expanded="true"]')?.dataset.hudMenu;
   const search = old.querySelector('input[type="search"]')?.value;
   const values = [...old.querySelectorAll(".sc2-favorites select")].map(s => s.value);
-  const all = old.querySelector('.sc2-scope [aria-pressed="true"]');
   return box => {
-    if (all) box.querySelector(".sc2-scope button:not([aria-disabled])")?.click();
     if (menu) box.querySelector('[data-hud-menu="' + menu + '"]:not([aria-disabled])')?.click();
     const input = box.querySelector('input[type="search"]');
     if (input && search) {
       input.value = search;
-      input.dispatchEvent(new root.ownerDocument.defaultView.Event("input"));
+      input.dispatchEvent(new box.ownerDocument.defaultView.Event("input"));
     }
     if (values.length) {
       box.querySelector("[data-edit-favorites]")?.click();
       box.querySelectorAll(".sc2-favorites select").forEach((s, i) => (s.value = values[i]));
     }
     if (focus) {
-      const container = focused.closest(".sc2-drawer") ? box.querySelector(".sc2-drawer") : box;
+      const container = inDrawer ? box.querySelector(".sc2-drawer") : box;
       [...(container?.querySelectorAll("button,input,select") ?? [])]
         .find(b => key(b) === focus)
         ?.focus({ preventScroll: true });
     }
   };
 }
-function renderHud(app, root, handlers) {
-  const restore = rememberHud(root);
+function renderHud(app, root, handlers, current, redraw, palette) {
   root.querySelector(".sc2-token-actions")?.remove();
   const token = app.document,
     actor = token?.actor;
-  const valid = () => app.document === token && token.actor === actor && root.isConnected && !token.object?.destroyed;
+  const valid = () =>
+    current() && app.document === token && token.actor === actor && root.isConnected && !token.object?.destroyed;
   if (!canUse(actor) || game.settings.get("core", "noCanvas") || !valid()) return;
   const stamp = combatStamp(actor),
     combat = actor.participatingCombat;
@@ -111,7 +112,7 @@ function renderHud(app, root, handlers) {
     checkTurn();
   };
   const refresh = () => {
-    if (valid()) renderHud(app, root, handlers);
+    if (valid()) redraw();
   };
   const validateTurn = () => {
     if (token.actor !== actor || token.object?.destroyed) throw new Refusal(loc`Reopen the HUD for this token.`);
@@ -365,24 +366,87 @@ function renderHud(app, root, handlers) {
       }
     }
   }
-  mountPalette(box, actor, valid);
+  mountPalette(box, actor, palette.valid, palette);
   box.showPopover();
-  restore(box);
-  place(box, root);
+  return box;
 }
 
 export function installTokenHud(handlers) {
   registerFavorites();
   let active = null;
-  Hooks.on("renderTokenHUD", (app, root) => {
-    active = { app, root };
-    renderHud(app, root, handlers);
-  });
+  function close() {
+    active?.listeners.abort();
+    active?.box?.remove();
+    active = null;
+  }
+  function render(app, root) {
+    const doc = root.ownerDocument;
+    const token = app.document,
+      actor = token?.actor;
+    const same = active?.app === app && active.token === token && active.actor === actor;
+    const restore =
+      same && (doc.activeElement === doc.body || active.box.contains(doc.activeElement)) ? active.restore : null;
+    // A native redraw may occur between two writes to the same explicit selection.
+    const palette = same
+      ? active.palette
+      : {
+          valid: () =>
+            active?.palette === palette && app.document === token && token.actor === actor && !token.object?.destroyed
+        };
+    close();
+    const session = {
+      app,
+      root,
+      token,
+      actor,
+      palette,
+      listeners: new doc.defaultView.AbortController()
+    };
+    active = session;
+    const box = renderHud(
+      app,
+      root,
+      handlers,
+      () => active === session,
+      () => render(app, root),
+      palette
+    );
+    if (!box) return close();
+    session.box = box;
+    const remember = () => {
+      if (box.contains(doc.activeElement)) session.restore = rememberHud(box);
+    };
+    for (const event of ["focusin", "input", "change"]) box.addEventListener(event, remember);
+    // A detached control also emits blur. Only discard focus for an intentional departure.
+    box.addEventListener("focusout", () =>
+      doc.defaultView.setTimeout(() => {
+        if (box.isConnected && !box.contains(doc.activeElement)) session.restore = null;
+      })
+    );
+    for (const event of ["focusin", "pointerdown"])
+      doc.addEventListener(
+        event,
+        e => {
+          if (!box.contains(e.target)) session.restore = null;
+        },
+        { capture: true, signal: session.listeners.signal }
+      );
+    restore?.(box);
+    remember();
+    place(box, root);
+  }
+  Hooks.on("renderTokenHUD", render);
   Hooks.on("closeTokenHUD", app => {
-    if (active?.app === app) active = null;
+    if (active?.app === app) close();
   });
   Hooks.on("renderCombatTracker", (app, root) => mountOrderPalettes(root, app.viewed ?? game.combat));
-  Hooks.on("controlToken", refreshPalettes);
+  Hooks.on("controlToken", () => {
+    if (active) {
+      active.restore = null;
+      active.palette.selection = null;
+    }
+    refreshPalettes();
+  });
   for (const event of ["renderChatMessageHTML", "deleteChatMessage"]) {
     Hooks.on(event, () => {
       const box = active?.root.querySelector(".sc2-token-actions");
@@ -393,15 +457,24 @@ export function installTokenHud(handlers) {
     });
   }
   Hooks.on("canvasPan", () => {
-    const box = active?.root.querySelector(".sc2-token-actions");
-    if (box?.isConnected) place(box, active.root);
+    const session = active;
+    if (!session?.box?.isConnected || session.pendingPan) return;
+    session.pendingPan = true;
+    session.root.ownerDocument.defaultView.requestAnimationFrame(() => {
+      session.pendingPan = false;
+      if (active !== session || session.app.document !== session.token || !session.box.isConnected) return;
+      place(session.box, session.root);
+      const panel = session.box.querySelector(".sc2-drawer:popover-open");
+      const anchor = session.box.querySelector('[data-hud-menu][aria-expanded="true"]');
+      if (panel && anchor) place(panel, anchor);
+    });
   });
   const refresh = doc => {
     if (!active?.root.isConnected) return;
     const actor = active.app.document?.actor;
     if (["Item", "ActiveEffect"].includes(doc?.documentName) && doc.parent !== actor) return;
     if (doc?.documentName === "Actor" && doc !== actor) return;
-    renderHud(active.app, active.root, handlers);
+    render(active.app, active.root);
   };
   for (const event of [
     "targetToken",
