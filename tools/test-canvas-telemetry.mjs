@@ -6,6 +6,7 @@ import {
   TACTICAL_OVERLAY_SETTING,
   TACTICAL_PEEK_KEYBINDING,
   bindWeaponHover,
+  canViewTokenTelemetry,
   clearTacticalOverlay,
   computeTacticalSnapshot,
   getTacticalOverlayState,
@@ -593,8 +594,90 @@ test("triggers: weapon hover, hold-to-peek key, movement drag destination previe
     // Cancelling the drag clears the overlay.
     ruler.clear();
     assert.equal(getTacticalOverlayState().active, false);
+
+    // Non-controlled token ruler refresh must not hijack or clear a local drag preview.
+    ruler._preparePath([startPt, destPt]);
+    assert.equal(getTacticalOverlayState().snapshot.tokenId, hero.id);
+    const otherRuler = new Ruler();
+    otherRuler.token = guard; // controlled: false
+    otherRuler._preparePath([
+      { x: 600, y: 200, elevation: 10 },
+      { x: 700, y: 200, elevation: 10 }
+    ]);
+    assert.equal(getTacticalOverlayState().snapshot.tokenId, hero.id, "other token ruler does not hijack local drag");
+    otherRuler.clear();
+    assert.equal(getTacticalOverlayState().active, true, "other token clear does not drop local drag");
+    ruler.clear();
+    assert.equal(getTacticalOverlayState().active, false);
   } finally {
     h.restore();
+  }
+});
+
+test("permissions, keyup modifier release, close hooks, mapMeasure toggle, and actorless GC token", () => {
+  const windowListeners = new Map();
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  globalThis.addEventListener = (type, fn) => {
+    if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+    windowListeners.get(type).add(fn);
+  };
+  globalThis.removeEventListener = (type, fn) => windowListeners.get(type)?.delete(fn);
+
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    const pistol = makeWeapon("w1", "Pistol");
+    const hero = makeToken({ id: "h", name: "Hero", col: 2, row: 2, controlled: true, weapons: [pistol] });
+    const observed = makeToken({ id: "o", name: "Ally", col: 3, row: 2, isOwner: false });
+    observed.actor._observer = true;
+    const limited = makeToken({ id: "l", name: "Stranger", col: 4, row: 2, isOwner: false });
+    h.setTokens([hero, observed, limited]);
+
+    // OBSERVER permission allowed; LIMITED/NONE denied for non-GM.
+    assert.equal(canViewTokenTelemetry(observed, { viewerIsGM: false }), true);
+    assert.equal(canViewTokenTelemetry(limited, { viewerIsGM: false }), false);
+
+    // Releasing Alt before T clears peek via keyup handler.
+    setPeekActive(true);
+    assert.equal(getTacticalOverlayState().active, true);
+    for (const fn of windowListeners.get("keyup") ?? []) fn({ code: "AltLeft" });
+    assert.equal(getTacticalOverlayState().active, false);
+
+    // Window blur clears peek.
+    setPeekActive(true);
+    for (const fn of windowListeners.get("blur") ?? []) fn();
+    assert.equal(getTacticalOverlayState().active, false);
+
+    // closeTokenHUD and closeApplicationV2 clear active weapon hover.
+    setWeaponHover(hero.actor, pistol, { token: hero });
+    assert.equal(getTacticalOverlayState().active, true);
+    h.hooks.callAll("closeTokenHUD");
+    assert.equal(getTacticalOverlayState().active, false);
+
+    setWeaponHover(hero.actor, pistol, { token: hero });
+    assert.equal(getTacticalOverlayState().active, true);
+    h.hooks.callAll("closeApplicationV2", { document: hero.actor });
+    assert.equal(getTacticalOverlayState().active, false);
+
+    // Disabling mapMeasure clears active overlay immediately.
+    setPeekActive(true);
+    assert.equal(getTacticalOverlayState().active, true);
+    game.settings.set("spycraft2", "mapMeasure", false);
+    assert.equal(getTacticalOverlayState().active, false);
+    game.settings.set("spycraft2", "mapMeasure", true);
+
+    // GM inspecting a token with no actor does not throw.
+    const propToken = makeToken({ id: "p", name: "Crate", col: 5, row: 2, isOwner: false });
+    propToken.actor = null;
+    h.setTokens([hero, propToken]);
+    const gmSnap = computeTacticalSnapshot({ token: propToken, viewerIsGM: true });
+    assert.ok(gmSnap);
+    assert.equal(gmSnap.profile.cqbRange, 30);
+    assert.equal(gmSnap.profile.reachFeet, 5);
+  } finally {
+    h.restore();
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
   }
 });
 

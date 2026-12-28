@@ -50,10 +50,8 @@ const EPSILON = 1e-6;
 const MELEE_PROFICIENCIES = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);
 const FIREARM_PROFICIENCIES = new Set(["handgun", "rifle", "shotgun", "submachineGun", "tactical", "vehicleWeapon"]);
 
-const INVALIDATION_HOOKS = Object.freeze([
+const IMMEDIATE_INVALIDATION_HOOKS = Object.freeze([
   "sightRefresh",
-  "lightingRefresh",
-  "refreshToken",
   "createToken",
   "updateToken",
   "deleteToken",
@@ -86,6 +84,8 @@ const INVALIDATION_HOOKS = Object.freeze([
   "updateCombat",
   "deleteCombat"
 ]);
+
+const COALESCED_INVALIDATION_HOOKS = Object.freeze(["refreshToken", "lightingRefresh"]);
 
 /** Whether the client-local tactical overlay setting is enabled. */
 export function isTacticalOverlayEnabled() {
@@ -444,7 +444,8 @@ export function computeTacticalSnapshot({
 
     const lineStyle = geometryUnknown ? "dotted" : blocked ? "heavy-dashed" : coverGrade > 0 ? "dashed" : "solid";
 
-    const parts = [loc`${distance} ft.`];
+    const displayDistance = Math.round(distance * 10) / 10;
+    const parts = [loc`${displayDistance} ft.`];
     if (profile.ranged && profile.rangeIncrement > 0) {
       if (beyondMaxRange) parts.push(loc`Beyond max range`);
       else if (rangeIncrementIndex > 1) parts.push(loc`Range ${rangeIncrementIndex}`);
@@ -933,6 +934,7 @@ export function clearWeaponHover() {
 /** Activate or update movement-drag destination preview. Does nothing when the overlay setting is off. */
 export function setDragPreview(token, destination) {
   if (!isTacticalOverlayEnabled()) return null;
+  if (token?.controlled === false) return null;
   if (!token || !destination || !Number.isFinite(destination.x) || !Number.isFinite(destination.y)) {
     clearDragPreview(token);
     return null;
@@ -1000,6 +1002,11 @@ export function bindWeaponHover(root, actor, { token = null } = {}) {
   root.addEventListener("pointerout", leave);
   root.addEventListener("focusin", enter);
   root.addEventListener("focusout", leave);
+  if (root.popover) {
+    root.addEventListener("toggle", event => {
+      if (event?.newState === "closed" && weaponHover?.actor === actor) clearWeaponHover();
+    });
+  }
 }
 
 /** Read-only diagnostic state (used by tests to verify zero-work-when-off, pooling, and teardown). */
@@ -1108,7 +1115,7 @@ export function installCanvasTelemetry() {
     }
   });
 
-  const onInvalidate = () => {
+  const onInvalidateImmediate = () => {
     if (!activeSnapshot && !peekActive && !weaponHover && !dragPreview) return;
     if (!isTacticalOverlayEnabled()) {
       teardownTacticalOverlay();
@@ -1118,7 +1125,17 @@ export function installCanvasTelemetry() {
     recomputeTacticalOverlay({ immediate: true });
   };
 
-  for (const name of INVALIDATION_HOOKS) on(name, onInvalidate);
+  const onInvalidateCoalesced = () => {
+    if (!activeSnapshot && !peekActive && !weaponHover && !dragPreview) return;
+    if (!isTacticalOverlayEnabled()) {
+      teardownTacticalOverlay();
+      return;
+    }
+    recomputeTacticalOverlay({ immediate: false });
+  };
+
+  for (const name of IMMEDIATE_INVALIDATION_HOOKS) on(name, onInvalidateImmediate);
+  for (const name of COALESCED_INVALIDATION_HOOKS) on(name, onInvalidateCoalesced);
 
   on("closeTokenHUD", () => {
     if (weaponHover?.token) clearWeaponHover();
@@ -1131,12 +1148,33 @@ export function installCanvasTelemetry() {
   const onWindowBlur = () => {
     if (peekActive) setPeekActive(false);
   };
+  const onVisibilityChange = () => {
+    if (peekActive && globalThis.document?.hidden) setPeekActive(false);
+  };
+  const MODIFIER_CODES = {
+    Alt: ["AltLeft", "AltRight"],
+    Control: ["ControlLeft", "ControlRight"],
+    Shift: ["ShiftLeft", "ShiftRight"],
+    Meta: ["MetaLeft", "MetaRight"]
+  };
+  const onKeyUp = event => {
+    if (!peekActive || !event?.code) return;
+    const bindings = globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING) ?? DEFAULT_PEEK_KEY;
+    const matchesBoundRelease = bindings.some(
+      b => b.key === event.code || (b.modifiers ?? []).some(mod => MODIFIER_CODES[mod]?.includes(event.code))
+    );
+    if (matchesBoundRelease) setPeekActive(false);
+  };
   globalThis.addEventListener?.("blur", onWindowBlur);
+  globalThis.addEventListener?.("keyup", onKeyUp);
+  globalThis.document?.addEventListener?.("visibilitychange", onVisibilityChange);
 
   installedCleanup = () => {
     teardownTacticalOverlay();
     for (const [name, id] of hooks) globalThis.Hooks?.off?.(name, id);
     globalThis.removeEventListener?.("blur", onWindowBlur);
+    globalThis.removeEventListener?.("keyup", onKeyUp);
+    globalThis.document?.removeEventListener?.("visibilitychange", onVisibilityChange);
     installedCleanup = null;
   };
   return installedCleanup;
