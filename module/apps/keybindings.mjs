@@ -514,7 +514,7 @@ const announcedCard = (within = 60000) =>
   lastAnnounced && Date.now() - lastAnnounced.at < within ? lastAnnounced.id : null;
 
 /** An open dialog this user still has to answer: a next step is not pressed under it, which would open a second copy. */
-function openDialog() {
+export function openDialog(event = null) {
   const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
   if (!DialogV2) return null;
   const open = [...(globalThis.foundry.applications.instances?.values?.() ?? [])].filter(
@@ -525,16 +525,31 @@ function openDialog() {
       !app.element?.classList?.contains("sc2-outcome-dialog") &&
       !app.element?.classList?.contains("closing")
   );
-  // The dialog being worked in, else the one on top.
-  return (
-    open.find(app => app.element?.contains?.(app.element.ownerDocument?.activeElement)) ??
-    open.sort((a, b) => (Number(b.position?.zIndex) || 0) - (Number(a.position?.zIndex) || 0))[0] ??
-    null
-  );
+  if (!open.length) return null;
+  // 1. Dialog directly containing the event target.
+  if (event?.target) {
+    const direct = open.find(app => app.element?.contains?.(event.target));
+    if (direct) return direct;
+  }
+  // 2. Dialog whose owning document actually holds OS/browser focus and whose activeElement is inside it.
+  const focused = open.find(app => {
+    const doc = app.element?.ownerDocument;
+    return doc?.hasFocus?.() === true && app.element?.contains?.(doc.activeElement);
+  });
+  if (focused) return focused;
+  // 3. Topmost by z-index, preferring dialogs in the event's own document.
+  const eventDoc = event?.target?.ownerDocument ?? null;
+  const byZ = list =>
+    [...list].sort((a, b) => (Number(b.position?.zIndex) || 0) - (Number(a.position?.zIndex) || 0))[0];
+  if (eventDoc) {
+    const sameDoc = open.filter(app => app.element?.ownerDocument === eventDoc);
+    if (sameDoc.length) return byZ(sameDoc);
+  }
+  return byZ(open) ?? null;
 }
 
 export function pressNextStep(selector, { event } = {}) {
-  const waiting = openDialog();
+  const waiting = openDialog(event);
   if (waiting) {
     // An Enter aimed at a dialog is its own answer, including while its close animation begins.
     if (event && waiting.element?.contains?.(event.target)) return false;
@@ -610,7 +625,7 @@ export function pressNextStep(selector, { event } = {}) {
   if (!globalThis.game?.user?.isGM && outgoingRequests() === 0) {
     const steps = agentSteps(selector);
     if (steps.length >= 2) {
-      chooseAgentStep(selector, steps).catch(error => ui.notifications.warn(error.message));
+      chooseAgentStep(selector, steps, { event }).catch(error => ui.notifications.warn(error.message));
       return true;
     }
   }
@@ -1035,13 +1050,14 @@ function takeAgentStep(step) {
  * Choose action: which agent's waiting step the key takes. The step is looked up again once chosen, against the
  * cards, the agent and its ownership as they stand then, and nothing else is pressed in its place.
  */
-export async function chooseAgentStep(selector, steps, { find = agentSteps, take = takeAgentStep } = {}) {
+export async function chooseAgentStep(selector, steps, { find = agentSteps, take = takeAgentStep, event = null } = {}) {
   const preferred = pickPreferredAgent(steps.map(step => step.actor));
   const key = await chooseAgentRow({
     title: loc`Choose action`,
     hint: loc`More than one of your agents has a step waiting. Choose which to take.`,
     rows: steps.map(step => ({ key: step.actorUuid, name: step.actor.name, img: step.actor.img, detail: step.label })),
-    preferredKey: preferred?.uuid ?? ""
+    preferredKey: preferred?.uuid ?? "",
+    event
   });
   if (!key) return null;
   const chosen = steps.find(step => step.actorUuid === key);
@@ -1678,7 +1694,7 @@ let chooserOpening = false;
  *          preferredKey?: string, validate?: (key: string) => boolean}} options
  * @returns {Promise<string|null|undefined>} the chosen row's key, or null when nothing was chosen
  */
-async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate = () => true }) {
+async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate = () => true, event = null }) {
   if (activeAgentChooser || chooserOpening) {
     activeAgentChooser?.bringToFront?.();
     const el = activeAgentChooser?.element;
@@ -1686,7 +1702,11 @@ async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate =
     return undefined;
   }
   chooserOpening = true;
-  const priorFocus = globalThis.document?.activeElement;
+  const priorDoc =
+    event?.target?.ownerDocument ??
+    globalThis.foundry?.applications?.detached?.focused?.document ??
+    globalThis.document;
+  const priorFocus = priorDoc?.activeElement ?? null;
   let chosen = null;
   // The row the keyboard starts on. The dialog's own focus pass (dialog-theme.mjs) runs a frame later and would
   // otherwise put the focus on Cancel, where Enter dismisses the chooser.
@@ -1770,7 +1790,8 @@ export async function openAgentChooser({
   actors = [...(globalThis.game?.actors ?? [])],
   combat = globalThis.game?.combat,
   controlledTokens = globalThis.canvas?.tokens?.controlled ?? [],
-  opener = focusOpenedSheet
+  opener = focusOpenedSheet,
+  event = null
 } = {}) {
   const owned = actors.filter(actor => actor?.type === "agent" && actor.isOwner === true);
   if (!owned.length) return null;
@@ -1790,6 +1811,7 @@ export async function openAgentChooser({
     hint: loc`Choose which agent sheet to open.`,
     rows: owned.map(actor => ({ key: keyOf(actor), name: actor.name, img: actor.img })),
     preferredKey: preferred ? keyOf(preferred) : "",
+    event,
     validate: chosen => {
       if (live(chosen)?.isOwner === true) return true;
       globalThis.ui?.notifications?.warn?.(loc`You no longer own that agent.`);
@@ -1804,14 +1826,14 @@ export async function openAgentChooser({
   return null;
 }
 
-function openMySheet() {
+function openMySheet(context = null) {
   const actors = [...(game.actors ?? [])];
   const actor = myCharacter(game.user, actors);
   if (actor?.sheet) return focusOpenedSheet(actor);
   if (!game.user?.isGM) {
     const owned = actors.filter(a => a.type === "agent" && a.isOwner === true);
     if (owned.length >= 2) {
-      openAgentChooser({ actors }).catch(() => null);
+      openAgentChooser({ actors, event: context?.event ?? null }).catch(() => null);
       return true;
     }
   }

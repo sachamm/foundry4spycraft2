@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   attachKeybindingDocument,
   openControlledTokenHud,
+  openDialog,
   registerKeybindings,
   releaseFocusAfterClick
 } from "../module/apps/keybindings.mjs";
@@ -16,7 +17,7 @@ import {
   hideDismissedTooltips,
   installTooltipDocument
 } from "../module/apps/ui-tooltips.mjs";
-import { refreshPalettes } from "../module/apps/condition-palette.mjs";
+import { mountPalette, mountedPaletteCount, refreshPalettes } from "../module/apps/condition-palette.mjs";
 import { syncHudToolbar } from "../module/apps/token-hud.mjs";
 
 function makeFakeWindowDoc(name = "win") {
@@ -481,6 +482,129 @@ test("detached tooltip dismissal hides Foundry's singleton adopted #tooltip elem
     assert.equal(singletonTooltip.style.visibility, "hidden");
   } finally {
     globalThis.game = origGame;
+  }
+});
+
+test("mountedPalettes prunes disconnected roots on mount and clears document roots on pagehide", () => {
+  const { doc, win } = makeFakeWindowDoc("hud-redraws");
+  const origGame = globalThis.game;
+  const origConfig = globalThis.CONFIG;
+  try {
+    globalThis.game = {
+      user: { isGM: false, id: "p1" },
+      settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+      i18n: { localize: id => id }
+    };
+    globalThis.CONFIG = {
+      statusEffects: ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"].map(id => ({ id, name: id }))
+    };
+    const makeEl = tag => {
+      const el = doc.createElement(tag);
+      el.children = [];
+      el.append = (...nodes) => {
+        for (const n of nodes) {
+          n.isConnected = true;
+          n.parentElement = el;
+          el.children.push(n);
+        }
+      };
+      el.replaceChildren = () => {
+        for (const child of el.children) child.isConnected = false;
+        el.children.length = 0;
+      };
+      el.querySelector = () => null;
+      el.querySelectorAll = () => [];
+      el.closest = () => null;
+      el.addEventListener = () => {};
+      el.remove = () => {
+        el.isConnected = false;
+      };
+      return el;
+    };
+    doc.createElement = makeEl;
+    const actor = { isOwner: true, statuses: new Set(), effects: [] };
+    const hosts = [];
+    for (let i = 0; i < 12; i++) {
+      const host = makeEl("div");
+      host.isConnected = true;
+      mountPalette(host, actor);
+      hosts.push(host);
+    }
+    assert.equal(mountedPaletteCount(), 12);
+    // Simulate 10 HUD redraws discarding old subtrees, then mount one new palette without calling refreshPalettes.
+    for (let i = 0; i < 10; i++) {
+      for (const child of hosts[i].children) child.isConnected = false;
+    }
+    const freshHost = makeEl("div");
+    freshHost.isConnected = true;
+    mountPalette(freshHost, actor);
+    assert.equal(mountedPaletteCount(), 3, "only the 3 still-connected palettes should remain tracked");
+
+    win.dispatch("pagehide", {});
+    assert.equal(mountedPaletteCount(), 0, "pagehide must clear remaining palettes for that document");
+  } finally {
+    globalThis.game = origGame;
+    globalThis.CONFIG = origConfig;
+  }
+});
+
+test("openDialog prefers event target, then focused document activeElement, then event document z-index in both directions", () => {
+  const { doc: mainDoc } = makeFakeWindowDoc("main-dlg");
+  const { doc: detDoc } = makeFakeWindowDoc("det-dlg");
+  const origFoundry = globalThis.foundry;
+  try {
+    class FakeDialogV2 {
+      constructor(id, doc, zIndex) {
+        this.id = id;
+        this.rendered = true;
+        this.position = { zIndex };
+        this.targetNode = { ownerDocument: doc };
+        this.element = {
+          ownerDocument: doc,
+          classList: { contains: () => false },
+          contains: node => node === this.targetNode
+        };
+      }
+    }
+    const mainDlg = new FakeDialogV2("main", mainDoc, 100);
+    const detDlg = new FakeDialogV2("detached", detDoc, 200);
+    // Both documents keep their own activeElement inside their respective dialog.
+    mainDoc.activeElement = mainDlg.targetNode;
+    detDoc.activeElement = detDlg.targetNode;
+    let mainFocused = true;
+    let detFocused = false;
+    mainDoc.hasFocus = () => mainFocused;
+    detDoc.hasFocus = () => detFocused;
+
+    // Direction 1: detached registered FIRST, key pressed in main dialog
+    globalThis.foundry = {
+      applications: {
+        api: { DialogV2: FakeDialogV2 },
+        instances: new Map([
+          ["detached", detDlg],
+          ["main", mainDlg]
+        ])
+      }
+    };
+    assert.equal(openDialog({ target: mainDlg.targetNode }), mainDlg);
+    assert.equal(openDialog(), mainDlg, "without event, focused main document dialog wins over detached");
+
+    // Direction 2: main registered FIRST, key pressed in detached dialog
+    mainFocused = false;
+    detFocused = true;
+    globalThis.foundry.applications.instances = new Map([
+      ["main", mainDlg],
+      ["detached", detDlg]
+    ]);
+    assert.equal(openDialog({ target: detDlg.targetNode }), detDlg);
+    assert.equal(openDialog(), detDlg, "without event, focused detached document dialog wins over main");
+
+    // Neither document focused, event originates from mainDoc outside both dialogs -> prefer mainDoc dialog by z-index
+    mainFocused = false;
+    detFocused = false;
+    assert.equal(openDialog({ target: { ownerDocument: mainDoc } }), mainDlg);
+  } finally {
+    globalThis.foundry = origFoundry;
   }
 });
 

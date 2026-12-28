@@ -22,34 +22,40 @@ export function registerFavorites() {
   });
 }
 const mountedPalettes = new Set();
-const palettesByDoc = new WeakMap();
+const paletteCleanupDocs = new WeakSet();
+
+function prunePalettes() {
+  for (const el of mountedPalettes) {
+    if (!el?.isConnected || !el.ownerDocument?.defaultView) mountedPalettes.delete(el);
+  }
+}
+
+export function mountedPaletteCount() {
+  prunePalettes();
+  return mountedPalettes.size;
+}
 
 function trackPaletteRoot(root) {
+  prunePalettes();
   mountedPalettes.add(root);
   const doc = root?.ownerDocument;
   const win = doc?.defaultView;
-  if (!doc || !win?.addEventListener) return;
-  let set = palettesByDoc.get(doc);
-  if (!set) {
-    set = new Set();
-    palettesByDoc.set(doc, set);
-    const cleanup = () => {
-      for (const el of set) mountedPalettes.delete(el);
-      set.clear();
-      palettesByDoc.delete(doc);
-    };
-    win.addEventListener("pagehide", cleanup, { once: true });
-    win.addEventListener("unload", cleanup, { once: true });
-  }
-  set.add(root);
+  if (!doc || !win?.addEventListener || paletteCleanupDocs.has(doc)) return;
+  paletteCleanupDocs.add(doc);
+  const cleanup = () => {
+    for (const el of mountedPalettes) {
+      if (el.ownerDocument === doc || !el.isConnected || !el.ownerDocument?.defaultView) mountedPalettes.delete(el);
+    }
+    paletteCleanupDocs.delete(doc);
+  };
+  win.addEventListener("pagehide", cleanup, { once: true });
+  win.addEventListener("unload", cleanup, { once: true });
 }
 
 export function refreshPalettes() {
+  prunePalettes();
   const roots = new Set(globalThis.document?.querySelectorAll(".sc2-conditions") ?? []);
-  for (const el of mountedPalettes) {
-    if (el?.isConnected && el.ownerDocument?.defaultView) roots.add(el);
-    else mountedPalettes.delete(el);
-  }
+  for (const el of mountedPalettes) roots.add(el);
   for (const el of roots) {
     const win = el.ownerDocument?.defaultView;
     if (!win?.Event) {

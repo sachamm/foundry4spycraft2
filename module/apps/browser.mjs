@@ -535,9 +535,9 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     this.summaries = new Map();
     /** The control that opened the browser, which gets the focus back when it closes. */
     // The page itself (nothing focused) is no opener: closing then finds the step or the button that opened it.
-    const active = globalThis.document?.activeElement ?? null;
-    this.opener =
-      active && active !== globalThis.document?.body && active !== globalThis.document?.documentElement ? active : null;
+    const doc = globalThis.foundry?.applications?.detached?.focused?.document ?? globalThis.document;
+    const active = doc?.activeElement ?? null;
+    this.opener = active && active !== doc?.body && active !== doc?.documentElement ? active : null;
     // A sheet that re-renders after an add replaces that control: its window and a selector for it find the new one.
     const opener = this.opener;
     // A typing field left focused while the browser loads would take the keys meant for its search box and save
@@ -550,7 +550,6 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .map(key => `[data-${key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}="${CSS.escape(opener.dataset[key])}"]`)
       .join("");
     this._openingInput = { text: "", enters: 0, escape: false };
-    const doc = globalThis.document;
     this._openingDocument = doc;
     this._captureOpeningInput = event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
