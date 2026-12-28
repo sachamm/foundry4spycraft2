@@ -578,13 +578,18 @@ test("blastOnMap keeps uniform replicated flags for GC blasts and marks player b
     const { blastOnMap } = await import("../module/apps/map.mjs");
     // GC run WITH hidden and unseen-but-non-hidden tokens:
     // - flags carry blastSealed;
-    // - public HTML keeps non-hidden Ambush (so GC controlling an NPC does not silently drop caught targets);
+    // - the GC's vision cannot establish player visibility;
     // - public HTML excludes GM-hidden Hidden;
     // - uniform GC review prompt always appears without leaking hidden presence.
     await blastOnMap(msg);
     const withHidden = posted.pop();
     assert.ok(withHidden.flags.spycraft2.blastSealed);
-    assert.match(withHidden.content, /Ambush/);
+    assert.doesNotMatch(JSON.stringify(withHidden), /Ambush/);
+    assert.ok(
+      stored[`w1::${withHidden.flags.spycraft2.blastSealed.operationId}::1`].payload.allTargets.some(t =>
+        t.name.includes("Ambush")
+      )
+    );
     assert.doesNotMatch(withHidden.content, /Hidden/);
     assert.match(withHidden.content, /GC review: confirm hidden or unseen occupants/);
     assert.equal(withHidden.flags.spycraft2.blastReview.gcUnseenCheckRequired, true);

@@ -2151,20 +2151,23 @@ export function trackerRowStates(actor, { health = false } = {}) {
 /* -------------------------------------------- */
 
 /** GC dialog: roll a base encounter distance, a deviation, a gas cloud's or a fire's spread, or look up a surface. */
-export async function combatReferenceDialog() {
+export async function combatReferenceDialog(initialTool = "encounter") {
   const input = await ask(
     loc`Look up a combat reference`,
-    `<label>${loc`Look up`} <select name="tool">${options([
-      ["encounter", loc`Base encounter distance`, loc`Roll starting distance by location (Table 5.1).`],
+    `<label>${loc`Look up`} <select name="tool">${options(
       [
-        "deviation",
-        loc`Deviation of a miss`,
-        loc`Roll scatter direction and distance by range increment (Table 5.11).`
+        ["encounter", loc`Base encounter distance`, loc`Roll starting distance by location (Table 5.1).`],
+        [
+          "deviation",
+          loc`Deviation of a miss`,
+          loc`Roll scatter direction and distance by range increment (Table 5.11).`
+        ],
+        ["gas", loc`Gas cloud spread`, loc`Check cloud radius and drift for the wind and rounds elapsed.`],
+        ["fire", loc`Fire spread`, loc`Check end-of-round fire growth and save DC.`],
+        ["surface", loc`Special surface`, loc`Look up movement and footing effects for a surface (Table 5.3).`]
       ],
-      ["gas", loc`Gas cloud spread`, loc`Check cloud radius and drift for the wind and rounds elapsed.`],
-      ["fire", loc`Fire spread`, loc`Check end-of-round fire growth and save DC.`],
-      ["surface", loc`Special surface`, loc`Look up movement and footing effects for a surface (Table 5.3).`]
-    ])}</select></label>
+      initialTool
+    )}</select></label>
     <label data-when="tool=encounter">${loc`Location`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
     <label data-when="tool=deviation">${loc`Range increment to the target`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
     <label data-when="tool=gas">${loc`Rounds since release`} <input type="number" name="rounds" min="0" value="0" /></label>

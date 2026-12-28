@@ -4105,6 +4105,10 @@ export async function applyBlast(message, options = {}) {
   const { check, rolled, profile, attackKind } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
+  if (!Array.isArray(options.targets) && game.user?.isGM && (globalThis.canvas?.ready || check.stagedBlast)) {
+    const { stagedBlast } = await import("./staged-blast.mjs");
+    return stagedBlast(message, { rolled, increment, profile, attackKind });
+  }
   let input = options;
   if (!Array.isArray(input.targets)) {
     const caught = blastCaught(rolled, increment),
@@ -4886,6 +4890,24 @@ rollPipeline.register({
   kinds: ["damage"],
   order: 9772,
   chatControls({ message, check }) {
+    if (
+      check.stagedBlast ||
+      (!check.superseded &&
+        /\bBLS\b/i.test(check.weaponQualities ?? "") &&
+        globalThis.canvas?.ready &&
+        !appliedDamageEntries(check).length)
+    ) {
+      return game.user?.isGM
+        ? [
+            {
+              label: check.stagedBlast ? loc`Review blast or Undo` : loc`Place Ground Zero`,
+              emphasis: "primary",
+              gcStep: true,
+              run: () => applyBlast(message)
+            }
+          ]
+        : [];
+    }
     if (check.superseded || closedDamageTarget(check)) return null;
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
@@ -5049,7 +5071,7 @@ rollPipeline.register({
         : {}),
       run: () => applyDamage(message)
     });
-    if (/\bBLS\b/.test(check.weaponQualities ?? ""))
+    if (game.user?.isGM && /\bBLS\b/.test(check.weaponQualities ?? "") && !globalThis.canvas?.ready)
       controls.push({
         label: loc`Apply blast to all caught`,
         hint: loc`Apply the blast to everyone caught in it, by distance from the centre`,
