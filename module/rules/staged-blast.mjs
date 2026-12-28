@@ -121,9 +121,12 @@ export function escapeSquares(geometry, row, { bounds, occupied, clear }) {
         };
         if (occupied.some(b => overlaps(cell, b))) valid = false;
       }
-      for (let x = Math.min(start.width, square) / 2; x < start.width && valid; x += square)
-        for (let y = Math.min(start.height, square) / 2; y < start.height && valid; y += square)
+      for (let left = 0; left < start.width && valid; left += square)
+        for (let top = 0; top < start.height && valid; top += square) {
+          const x = left + Math.min(square, start.width - left) / 2,
+            y = top + Math.min(square, start.height - top) / 2;
           valid = clear({ x: start.x + x, y: start.y + y }, { x: dest.x + x, y: dest.y + y }) === true;
+        }
       if (valid) choices.push({ x: dest.x, y: dest.y });
     }
   return choices.sort((a, b) => Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y));

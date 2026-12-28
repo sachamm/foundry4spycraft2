@@ -4101,13 +4101,18 @@ registerRelay("applyDamageMany", {
  * @param {object} [options]     { targets: [{ uuid, distanceFeet }], kind, type, attackKind, armorPiercing,
  *                               armorPiercingAll } to skip the dialog
  */
+const stagedType = type => !type || ["explosive", "bang", "flash", "flashBang", "gas"].includes(type);
 export async function applyBlast(message, options = {}) {
   const { check, rolled, profile, attackKind } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
   if (!check.stagedBlast && !Array.isArray(options.targets) && (check.superseded || closedDamageTarget(check)))
     return null;
-  if (!Array.isArray(options.targets) && game.user?.isGM && (mapAvailable() || check.stagedBlast)) {
+  if (
+    !Array.isArray(options.targets) &&
+    game.user?.isGM &&
+    ((mapAvailable() && stagedType(profile.type)) || check.stagedBlast)
+  ) {
     const { stagedBlast } = await import("./staged-blast.mjs");
     return stagedBlast(message, { rolled, increment, profile, attackKind });
   }
@@ -4898,6 +4903,7 @@ rollPipeline.register({
       (!check.superseded &&
         /\bBLS\b/i.test(check.weaponQualities ?? "") &&
         mapAvailable() &&
+        stagedType(damageFacts(message).profile.type) &&
         !appliedDamageEntries(check).length)
     ) {
       return game.user?.isGM
@@ -5073,7 +5079,11 @@ rollPipeline.register({
         : {}),
       run: () => applyDamage(message)
     });
-    if (game.user?.isGM && /\bBLS\b/.test(check.weaponQualities ?? "") && !mapAvailable())
+    if (
+      game.user?.isGM &&
+      /\bBLS\b/.test(check.weaponQualities ?? "") &&
+      (!mapAvailable() || !stagedType(damageFacts(message).profile.type))
+    )
       controls.push({
         label: loc`Apply blast to all caught`,
         hint: loc`Apply the blast to everyone caught in it, by distance from the centre`,

@@ -25,6 +25,7 @@ import {
   resolveToken,
   rollLocal,
   settleTarget,
+  staleBlastPlan,
   undoBlast
 } from "./blast-settlement.mjs";
 import { loc } from "../i18n.mjs";
@@ -424,7 +425,13 @@ export async function stagedBlast(message, facts) {
           r.choices = [];
           return `<p>${esc(r.name)} · ${loc`Target unavailable`}</p>`;
         }
-        return rowFields(g, r, i, resume);
+        const replan = resume && staleBlastPlan(session.data.plans[`target-${i}`], r);
+        return (
+          rowFields(g, r, i, resume) +
+          (replan
+            ? tick(`replan${i}`, loc`Recalculate for ${esc(r.name)} with current health and the original rolls`, false)
+            : "")
+        );
       })
       .join("");
     if (undo.length > 1) undo.push(["all", loc`Undo batch in reverse order`]);
@@ -465,6 +472,8 @@ export async function stagedBlast(message, facts) {
           loc`The original blast result or increment changed during review. Review the card before applying it.`
         );
       const current = measure(g);
+      if (g.type === "explosive" && rows.some(r => Boolean(r.choices.length) !== Boolean(exits(g, r).length)))
+        throw new Refusal(loc`Escape availability changed. Review the blast again before resolving targets.`);
       if (
         !sameValues(
           current,
@@ -514,7 +523,7 @@ export async function stagedBlast(message, facts) {
             selection === undefined
               ? choices[Number(input[`exit${i}`] ?? 0)]
               : preferredExit(row.box, choices, selection);
-          await settleTarget(session, i, destination, !!input[`trapped${i}`]);
+          await settleTarget(session, i, destination, !!input[`trapped${i}`], !!input[`replan${i}`]);
           count++;
         } catch (error) {
           paused++;

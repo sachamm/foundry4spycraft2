@@ -9,6 +9,10 @@ import { sameValues } from "../rules/equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { blastEffects } from "./blast-effects.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
+import { derivedMovementReasons } from "../rules/derived-movement.mjs";
+import { automaticFluidCombatant } from "./gc/combat.mjs";
+import { addFluidModifier, fluidModifier } from "../rules/gc/fluid-initiative.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 
@@ -77,8 +81,9 @@ export function exits(geometry, row) {
   const token = resolveToken(row);
   if (
     actorUnableToAct(token.actor) ||
+    derivedMovementReasons(token.actor.system).immobileReasons.length ||
     token.document.combatant?.isDefeated ||
-    ["held", "pinned", "immobilized", "stun", "paralyzed"].some(s => token.actor.statuses?.has(s))
+    ["bound", "held", "pinned", "immobilized", "stun", "paralyzed"].some(s => token.actor.statuses?.has(s))
   )
     return [];
   const rect = canvas.dimensions.sceneRect,
@@ -91,6 +96,19 @@ export function exits(geometry, row) {
   });
 }
 const location = token => ({ x: token.document.x, y: token.document.y });
+function fluidState(token) {
+  const c = automaticFluidCombatant(token.actor, token.document);
+  return c ? { uuid: c.uuid, round: c.parent.round, value: structuredClone(c.flags?.spycraft2?.fluid ?? null) } : null;
+}
+async function writeFluid(token, expected, value) {
+  const c = automaticFluidCombatant(token.actor, token.document);
+  if (!c || !sameValues(fluidState(token), expected) || c.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
+    throw pause();
+  await c.update(
+    value ? { "flags.spycraft2.fluid": value } : Object.fromEntries([deletionEntry("flags.spycraft2.fluid")])
+  );
+  if (!sameValues(fluidState(token), { ...expected, value })) throw pause();
+}
 function snapshot(token, plan) {
   const actor = token.actor,
     values = {};
@@ -98,6 +116,7 @@ function snapshot(token, plan) {
     values[key] = structuredClone(foundry.utils.getProperty(actor, key) ?? null);
   }
   return {
+    ...(plan.woundLoss ? { fluid: fluidState(token) } : {}),
     conditionId: plan.conditionId,
     uuid: actor.uuid,
     box: boxOf(token),
@@ -110,8 +129,15 @@ async function move(token, position) {
   await token.document.update(position, { animate: false });
   if (!sameValues(location(token), position)) throw new Refusal(loc`The token did not reach the chosen square.`);
 }
-async function restore(token, before, written = null) {
+async function restore(token, before, written, undo = false, fluidAfter = null) {
   const { actor } = token;
+  const verify = () => {
+    if (
+      undo &&
+      Object.entries(written).some(([key, value]) => !sameValues(foundry.utils.getProperty(actor, key) ?? null, value))
+    )
+      throw pause();
+  };
   if (!sameValues(before.position, location(token))) {
     const box = before.box;
     if (
@@ -127,6 +153,7 @@ async function restore(token, before, written = null) {
       throw pause();
     await move(token, before.position);
   }
+  verify();
   const remove = [...(actor.effects ?? [])]
     .filter(
       e =>
@@ -134,15 +161,15 @@ async function restore(token, before, written = null) {
     )
     .map(e => e.id);
   if (remove.length) await actor.deleteEmbeddedDocuments("ActiveEffect", remove);
+  if (fluidAfter && !sameValues(before.fluid, fluidAfter)) await writeFluid(token, fluidAfter, before.fluid.value);
+  verify();
   const update = {};
   for (const [path, value] of Object.entries(before.values)) {
-    if (
-      written &&
-      (!Object.hasOwn(written, path) || !sameValues(foundry.utils.getProperty(actor, path), written[path]))
-    )
+    if (!undo && (!Object.hasOwn(written, path) || !sameValues(foundry.utils.getProperty(actor, path), written[path])))
       continue;
-    const key = path.startsWith("flags.spycraft2.") && value === null ? path.replace(/\.([^.]+)$/, ".-=$1") : path;
-    update[key] = value;
+    if (path.startsWith("flags.spycraft2.") && value === null)
+      Object.assign(update, Object.fromEntries([deletionEntry(path)]));
+    else update[path] = value;
   }
   if (Object.keys(update).length) await actor.update(update);
 }
@@ -163,7 +190,11 @@ function planningState(actor) {
   });
 }
 
-export async function settleTarget(session, index, destination, confirmTrapped = false) {
+export function staleBlastPlan(saved, row) {
+  return !!saved && !sameValues(snapshot(resolveToken(row), saved.plan), saved.before);
+}
+
+export async function settleTarget(session, index, destination, confirmTrapped = false, confirmReplan = false) {
   const { data, journal, persist } = session,
     geometry = data.frozen,
     row = geometry.targets[index],
@@ -188,12 +219,13 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       };
       check();
       const saved = data.plans[id];
-      const moving = geometry.type === "explosive" && !row.cannotMove && (!saved || saved.plan.move);
+      const stale = staleBlastPlan(saved, row);
+      if (stale && !confirmReplan) throw pause();
+      const moving = geometry.type === "explosive" && !row.cannotMove && (!saved || stale || saved.plan.move);
       const available = moving ? exits(geometry, row) : [];
       const trapped = moving && !available.length && confirmTrapped;
       if (moving && !trapped && !available.some(d => sameValues(d, destination))) throw pause();
-      if (saved && !sameValues(snapshot(token, saved.plan), saved.before)) throw pause();
-      if (!saved || trapped) {
+      if (!saved || trapped || stale) {
         const state = planningState(actor);
         // A retry may introduce a new save. Keep each die attached to its original purpose.
         data.evidence ??= {};
@@ -241,6 +273,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         work: async ({ recordReceipt }) => {
           guard();
           let movedTo = null,
+            fluidAfter = null,
             written = {};
           try {
             if (plan.move) {
@@ -267,11 +300,26 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                 operationId: plan.conditionId
               });
             }
+            if (before.fluid) {
+              const { round, value } = before.fluid;
+              const state = value?.round === round ? value : { round, modifiers: [], delayed: 0, pressed: false };
+              const added = addFluidModifier(state.modifiers, fluidModifier("woundLoss"));
+              if (added.added) {
+                const next = { ...state, modifiers: added.list };
+                await writeFluid(token, before.fluid, next);
+                fluidAfter = { ...before.fluid, value: next };
+              }
+            }
           } catch (error) {
             const position = movedTo && sameValues(location(token), movedTo) ? before.position : location(token);
-            await restore(token, { ...before, position }, written);
+            await restore(token, { ...before, position }, written, false, fluidAfter);
+            const restored = sameValues(snapshot(token, plan), before);
             delete data.plans[id];
             await persist();
+            if (restored)
+              throw new Refusal(
+                loc`The blast changes were rolled back. Reopen the card to retry with the original rolls.`
+              );
             throw error;
           }
           await recordReceipt({ stepId: "settle", data: { ...plan, destination: plan.move ? destination : null } });
@@ -298,7 +346,7 @@ export async function undoBlast(session, only = null) {
       session.journal.undo(entry.operationId, {
         readCurrentState: () => snapshot(token, plan),
         applyRestore: async (_, before) => {
-          await restore(token, before);
+          await restore(token, before, entry.after.values, true, entry.after.fluid);
           if (!sameValues(snapshot(token, plan), before)) throw pause();
         }
       })

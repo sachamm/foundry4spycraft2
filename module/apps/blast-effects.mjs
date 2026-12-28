@@ -95,7 +95,7 @@ export async function blastEffects(actor, row, geometry, roll) {
       if (!dc) continue;
       const { total } = await save(type, "fort", dc);
       const outcome = type === "bang" ? bangOutcome(dc, total) : flashOutcome(dc, total);
-      if (outcome.stunned) conditions.stun = outcome.stunned;
+      if (outcome.stunned) conditions.stun = Math.max(conditions.stun ?? 0, outcome.stunned);
       if (outcome.deafened) conditions.deaf = outcome.deafened;
       if (outcome.blinded) conditions.blind = outcome.blinded;
       if (outcome.stress) await record("stress", await roll(outcome.stress, `stress-${type}`));
@@ -143,9 +143,11 @@ export async function blastEffects(actor, row, geometry, roll) {
       patch["system.vitality.value"] = hit.vitality;
       patch["system.wounds.value"] = hit.wounds;
       woundLoss = hit.woundLoss;
+      result.woundLoss = woundLoss;
       if (hit.fatigued) conditions.fatigued = 0;
       if (hit.stateChanged && ["unconscious", "dying"].includes(hit.state)) conditions.unconscious = 0;
-      if (hit.stateChanged && ["dying", "dead"].includes(hit.state)) conditions[hit.state] = 0;
+      if (hit.stateChanged && ["dying", "dead", "destroyed"].includes(hit.state))
+        conditions[hit.state === "destroyed" ? "dead" : hit.state] = 0;
       if (hit.massive && !(await save("injury", "fort", hit.massive.dc)).success) {
         result.secondary.push({ injury: true, dc: hit.massive.dc });
         if (hit.massive.toMinusNine) {

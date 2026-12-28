@@ -515,3 +515,184 @@ test("only a GC can prompt an owner and cancellation leaves the decision pending
   assert.equal(await answerBlastChoice(request, { user: { isGM: true } }), null);
   assert.equal(prompts, 1);
 });
+for (const stage of ["movement", "deletion"])
+  test(`Undo preserves health edited during ${stage} and requires review`, async () => {
+    const { tokens, targets, message } = setup();
+    const session = await openBlast(message, { ...g, targets });
+    await settleTarget(session, 0, exits(g, targets[0])[0]);
+    const { actor, document } = tokens[0];
+    const obj = stage === "movement" ? document : actor,
+      key = stage === "movement" ? "update" : "deleteEmbeddedDocuments",
+      original = obj[key];
+    obj[key] = async function (...args) {
+      await original.apply(this, args);
+      actor.system.vitality.value = 9;
+    };
+    await assert.rejects(undoBlast(session));
+    assert.equal(actor.system.vitality.value, 9);
+    assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "needsReview");
+  });
+test("stale uncommitted plans require confirmation and retain rolled evidence", async () => {
+  const { tokens, targets, message } = setup();
+  const session = await openBlast(message, { ...g, targets });
+  const dest = exits(g, targets[0])[0],
+    backend = CONFIG.Canvas.polygonBackends.move;
+  const Base = Roll;
+  globalThis.Roll = class extends Base {
+    evaluate() {
+      backend.testCollision = () => true;
+      return super.evaluate();
+    }
+  };
+  await assert.rejects(settleTarget(session, 0, dest));
+  backend.testCollision = () => false;
+  tokens[0].actor.system.vitality.value = 27;
+  globalThis.Roll = class {
+    constructor() {
+      assert.fail("reroll");
+    }
+  };
+  const resumed = await openBlast(message);
+  await assert.rejects(settleTarget(resumed, 0, dest));
+  await settleTarget(resumed, 0, dest, false, true);
+  assert.equal(tokens[0].actor.system.vitality.value, 19);
+  await settleTarget(resumed, 0, dest, false, true);
+  assert.equal(tokens[0].actor.system.vitality.value, 19);
+});
+for (const blocked of [true, false])
+  test(`exit availability must be reviewed again when initially blocked is ${blocked}`, async () => {
+    const { stagedBlast } = await import("../module/apps/staged-blast.mjs");
+    const { message } = setup();
+    CONFIG.Canvas.polygonBackends.sight = { testCollision: () => false };
+    let closed = blocked;
+    CONFIG.Canvas.polygonBackends.move.testCollision = (a, b) => closed && a.x !== 550;
+    const replies = [
+      {
+        x: 5,
+        y: 5,
+        elevation: 0,
+        shape: "circle",
+        direction: 0,
+        type: "explosive",
+        attack: 15,
+        range: 1,
+        cut: 0,
+        body: ""
+      },
+      {},
+      { include0: true, route0: "clear", include1: true, route1: "clear" }
+    ];
+    foundry.applications = {
+      api: {
+        DialogV2: {
+          input: async () => {
+            if (replies.length === 1) closed = !closed;
+            return replies.shift();
+          }
+        }
+      }
+    };
+    await assert.rejects(stagedBlast(message, { rolled: 16, increment: 5, profile: {} }), /Escape availability/);
+    assert.ok(!message.flags.spycraft2.stagedBlast);
+  });
+test("Flash blindness and Bang stun keep their own durations in either order", async () => {
+  for (const [flash, bang, blind, stun] of [
+    [4, 15, 3, 1],
+    [15, 4, 1, 6]
+  ]) {
+    const actor = setup().tokens[0].actor;
+    actor.system.saves.fort.total = 0;
+    const plan = await blastEffects(
+      actor,
+      target,
+      { type: "flashBang" },
+      (_, purpose) => ({ flash, bang })[purpose] ?? 1
+    );
+    assert.equal(plan.conditions.blind, blind);
+    assert.equal(plan.conditions.stun, stun);
+  }
+});
+test("a fractional edge cell can block escape", () => {
+  const options = { bounds: { x: 0, y: 0, width: 100, height: 100 }, occupied: [], clear: a => a.x < 30 };
+  const row = { ...target, box: { ...box, width: 7.5 } };
+  assert.ok(escapeSquares(g, row, { ...options, clear: () => true }).length);
+  assert.deepEqual(escapeSquares(g, row, options), []);
+});
+test("unsupported BLS fire retains ordinary application and exits honor derived restrictions", async () => {
+  const { tokens, message, targets } = setup();
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const check = message.flags.spycraft2;
+  Object.assign(check, {
+    checkKind: "damage",
+    weaponQualities: "BLS (5 ft.)",
+    damageProfile: { kind: "lethal", type: "fire" }
+  });
+  const controls = rollPipeline
+    .chatControls({ checkKind: "damage", message, check, user: game.user, actor: tokens[0].actor })
+    .map(c => c.label);
+  assert.ok(controls.includes("Apply blast to all caught"));
+  assert.ok(!controls.includes("Place Ground Zero"));
+  for (const key of ["attributeCollapse", "encumbrance", "conditionContext"]) {
+    const system = tokens[0].actor.system;
+    system[key] = key === "conditionContext" ? { bound: true } : { immobile: true, conditions: [] };
+    assert.deepEqual(exits(g, targets[0]), []);
+    delete system[key];
+  }
+});
+test("wound loss logs one fluid modifier and Undo restores the combatant", async () => {
+  const { tokens, message, targets } = setup();
+  const actor = tokens[0].actor;
+  actor.system.vitality.value = 0;
+  const combat = (game.combat = { started: true, round: 2 });
+  const c = {
+    uuid: "c",
+    actor,
+    parent: combat,
+    isOwner: true,
+    initiative: 10,
+    flags: { spycraft2: {} },
+    async update(p) {
+      if (p["flags.spycraft2.fluid"]) this.flags.spycraft2.fluid = p["flags.spycraft2.fluid"];
+      else delete this.flags.spycraft2.fluid;
+    }
+  };
+  combat.combatants = [c];
+  const session = await openBlast(message, { ...g, targets });
+  await settleTarget(session, 0, exits(g, targets[0])[0]);
+  assert.deepEqual(
+    c.flags.spycraft2.fluid.modifiers.map(m => m.amount),
+    [-2]
+  );
+  await undoBlast(await openBlast(message));
+  assert.equal(c.flags.spycraft2.fluid, undefined);
+  assert.equal(actor.system.wounds.value, 12);
+});
+test("destroyed casualties receive the dead condition", async () => {
+  const actor = setup().tokens[0].actor;
+  actor.system.vitality.value = 0;
+  const plan = await blastEffects(actor, { ...target, cannotMove: true, damage: 40 }, g, formula =>
+    formula === "1d20" ? 60 : 1
+  );
+  assert.equal(plan.patch["system.wounds.value"], -28);
+  assert.equal(plan.conditions.dead, 0);
+});
+test("an ordinary failed write is retryable after verified rollback", async () => {
+  const { tokens, message, targets } = setup();
+  const actor = tokens[0].actor,
+    original = actor.update;
+  const session = await openBlast(message, { ...g, targets }),
+    dest = exits(g, targets[0])[0];
+  actor.update = async () => {
+    throw new Error("write failed");
+  };
+  await assert.rejects(settleTarget(session, 0, dest));
+  assert.equal((await session.journal.get("target-0")).state, "declined");
+  actor.update = original;
+  globalThis.Roll = class {
+    constructor() {
+      assert.fail("reroll");
+    }
+  };
+  await settleTarget(await openBlast(message), 0, dest);
+  assert.equal(actor.system.vitality.value, 22);
+});
