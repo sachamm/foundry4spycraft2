@@ -640,3 +640,7 @@ export function survivalFailure(kind, { standard = false, days = 1, depth = 100 
 /** Whether a weapon deals laser damage: its damage entry says so, or a GC marked its damage type. */
 export const laserWeapon = (weapon = {}) =>
   weapon.damageType === "laser" || /\blaser\b/i.test(String(weapon.damage ?? ""));
+
+/** An animal takes twice the stress that bang, fire or flash damage causes (p.445). */
+export const animalStressMultiplier = (actor, cause) =>
+  actor?.type === "npc" && actor.system?.npcType === "animal" && ["bang", "fire", "flash"].includes(cause) ? 2 : 1;

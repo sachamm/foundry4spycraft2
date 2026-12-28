@@ -4125,7 +4125,7 @@ export function usesStagedBlast(message, check) {
   );
 }
 export async function applyBlast(message, options = {}) {
-  const { check, rolled, profile, attackKind } = damageFacts(message);
+  const { check, rolled, profile, attackKind, weapon, attack } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
   if (!check.stagedBlast && !Array.isArray(options.targets) && (check.superseded || closedDamageTarget(check)))
@@ -4136,7 +4136,18 @@ export async function applyBlast(message, options = {}) {
     ((mapAvailable() && stagedType(profile.type)) || check.stagedBlast)
   ) {
     const { stagedBlast } = await import("./staged-blast.mjs");
-    return stagedBlast(message, { rolled, increment, profile, attackKind });
+    return stagedBlast(message, {
+      rolled,
+      increment,
+      profile,
+      attackKind,
+      weaponProficiency: hitProficiency({ check, weapon, attack }),
+      criticalFor: targetUuid =>
+        criticalDamageDefaults(check.sourceAttack?.criticalSource ?? attack, message.id, {
+          hitIndex: check.sourceAttack?.hitIndex,
+          targetUuid
+        })
+    });
   }
   let input = options;
   if (!Array.isArray(input.targets)) {

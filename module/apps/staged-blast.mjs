@@ -9,7 +9,6 @@ import {
   mapAvailable
 } from "./map.mjs";
 import { sealGCAdjudicationSecret, readGCAdjudicationSecret } from "./gc/client-secrets.mjs";
-import { lastBlastMove } from "./token-movement.mjs";
 import { DEVIATION_DIRECTIONS } from "../rules/condition-movement.mjs";
 import { blastAttack, groundZero, previousMove, freezeBlast, blastTypes } from "../rules/staged-blast.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
@@ -97,7 +96,7 @@ function measure(g) {
       includeHidden: true
     }) ?? []
   )
-    .filter(r => ["agent", "npc"].includes(r.actor?.type))
+    .filter(r => ["agent", "npc"].includes(r.actor?.type) || (g.type === "explosive" && r.actor?.type === "vehicle"))
     .map(r => {
       const token = canvas.tokens.placeables.find(t => t.id === r.id),
         box = boxOf(token);
@@ -108,6 +107,7 @@ function measure(g) {
         name: r.name,
         tokenUuid: r.tokenUuid,
         uuid: r.actor.uuid,
+        vehicle: r.actor.type === "vehicle",
         box,
         ring: r.ring,
         damage: r.tokenUuid === g.smothererUuid ? g.maximum : g.effective ? r.damage : 0,
@@ -116,7 +116,7 @@ function measure(g) {
         grade: cover.grade ?? 0,
         lineOfSight: sight.blocked === false,
         hidden: !!token.document.hidden,
-        moved: previousMove(lastBlastMove(r.tokenUuid), game.combat)
+        moved: previousMove(token.document.combatant?.flags?.spycraft2?.movement?.blastMove, game.combat)
       };
     });
 }
@@ -167,7 +167,7 @@ function previewDialog(draw, items = []) {
     }
   };
 }
-async function place(message, { rolled, increment, profile, attackKind }) {
+async function place(message, { rolled, increment, profile, attackKind, weaponProficiency }) {
   const check = message.flags.spycraft2,
     size = canvas.grid.size,
     square = canvas.grid.distance ?? 5;
@@ -189,6 +189,7 @@ async function place(message, { rolled, increment, profile, attackKind }) {
     rolled,
     increment,
     attackKind,
+    weaponProficiency,
     armorPiercing: profile.armorPiercing ?? 0,
     armorPiercingAll: !!profile.armorPiercingAll,
     size,
@@ -237,7 +238,9 @@ async function place(message, { rolled, increment, profile, attackKind }) {
       tick("breach", loc`Enclosure breached`, false),
       select("body", loc`Smothering character`, [
         ["", loc`None`],
-        ...canvas.tokens.placeables.filter(t => t.actor).map(t => [t.document.uuid, t.name])
+        ...canvas.tokens.placeables
+          .filter(t => ["agent", "npc"].includes(t.actor?.type))
+          .map(t => [t.document.uuid, t.name])
       ]),
       number("con", loc`Smothering Constitution`, 0, 'min="0" max="60"'),
       `<p class="hint">${loc`Shift-click a square or enter coordinates starting at 0. Red marks blocking cover. Gold marks partial or unmeasured cover.`}</p>`
@@ -336,7 +339,7 @@ function rowFields(g, r, i, resume) {
         loc`Escape square`,
         r.choices.map((d, j) => [j, pos(d, g)])
       )
-    : resume && g.type === "explosive" && !r.cannotMove
+    : resume && g.type === "explosive" && !r.vehicle && !r.cannotMove
       ? tick(`trapped${i}`, loc`No exit remains. Recheck the save using the original dice and the cover ruling.`, false)
       : "";
   const title = `<legend>${esc(r.name)} · ${r.ring} · ${r.damage}</legend>`;
@@ -355,7 +358,7 @@ function rowFields(g, r, i, resume) {
       ) +
       `<label>${loc`Cover and save result`}<input name="note${i}" maxlength="2048"></label>` +
       (g.type.startsWith("flash") ? tick(`sight${i}`, loc`Line of sight`, r.lineOfSight) : "") +
-      (g.type === "explosive"
+      (g.type === "explosive" && !r.vehicle
         ? select(
             `grade${i}`,
             loc`Cover`,
@@ -483,9 +486,12 @@ export async function stagedBlast(message, facts) {
         throw new Refusal(loc`The footprint changed. Review it again.`);
       const frozen = freezeBlast(
         g,
-        decisions(g, rows, input).map(({ choices, ...r }) => r)
+        decisions(g, rows, input).map(({ choices, ...r }) => ({ ...r, critical: facts.criticalFor?.(r.uuid) ?? null }))
       );
-      if (g.smothererUuid && !frozen.targets.some(r => r.tokenUuid === g.smothererUuid && r.damage && r.ring === 0))
+      if (
+        g.smothererUuid &&
+        !frozen.targets.some(r => r.tokenUuid === g.smothererUuid && !r.vehicle && r.damage && r.ring === 0)
+      )
         throw new Refusal(loc`Include the smothering character at Ground Zero.`);
       session = await openBlast(message, frozen);
     }
@@ -511,7 +517,7 @@ export async function stagedBlast(message, facts) {
           lineOfSight: row.lineOfSight
         });
         const selection =
-          !row.hidden && !resolveToken(row).document.hidden && affected.length
+          !row.vehicle && !row.hidden && !resolveToken(row).document.hidden && affected.length
             ? await ownerDecision(actor, labels)
             : undefined;
         if (selection === null) {

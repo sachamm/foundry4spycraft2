@@ -1,3 +1,4 @@
+import { occupiedSquareLegality } from "./combat-movement.mjs";
 import { blastRing, occupiedGridDistance } from "./map.mjs";
 import { deviationDie } from "./gc/combat-reference.mjs";
 import { blastExposurePlan } from "./blast-exposure.mjs";
@@ -131,7 +132,17 @@ export function escapeSquares(geometry, row, { bounds, occupied, clear }) {
         dest.y + start.height > bounds.y + bounds.height
       )
         continue;
-      let valid = (i !== 0 || j !== 0) && !occupied.some(b => crosses(start, dest, b));
+      let valid =
+        (i !== 0 || j !== 0) &&
+        !occupied.some(
+          b =>
+            crosses(start, dest, b) &&
+            !occupiedSquareLegality({
+              occupantRelation: b.occupantRelation ?? "opponent",
+              occupantIncapacitated: b.occupantIncapacitated,
+              endingInSquare: crosses(dest, dest, b)
+            }).legal
+        );
       for (let left = 0; left < start.width && valid; left += square)
         for (let top = 0; top < start.height && valid; top += square) {
           const x = left + Math.min(square, start.width - left) / 2,

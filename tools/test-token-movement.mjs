@@ -62,10 +62,17 @@ const move = (id, cost, extra = {}) => ({
 
 test("arrow steps start as a free 5-ft. bonus step, convert on a second step, cross into a second action, and reject excess", async t => {
   const { token, own, world } = setup(t, { gm: false });
+  own.initiative = 11;
   for (let i = 0; i < 6; i++) {
     const movement = move(`step${i}`, 5, { method: "keyboard" });
     assert.notEqual(preTokenMovement(token, movement), false);
     await recordTokenMovement(token, movement);
+    assert.deepEqual(own.flags.spycraft2.movement.blastMove, {
+      combat: "fight",
+      round: 1,
+      count: 11,
+      action: i === 0 ? "none" : "half"
+    });
     // First eligible 5-ft. step is a free bonus step (0 half actions); second step converts cleanly to 1 half action.
     assert.equal(own.flags.spycraft2.actions?.used ?? 0, i === 0 ? 0 : 1);
   }

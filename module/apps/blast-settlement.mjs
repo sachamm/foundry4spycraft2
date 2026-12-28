@@ -1,3 +1,6 @@
+import { INCAPACITATED_OCCUPANT_CONDITIONS } from "../rules/combat-movement.mjs";
+import { stoneColdSavePlan } from "../rules/stone-cold.mjs";
+import { drForAttack } from "../rules/damage-application.mjs";
 import { OperationJournal, createMemoryJournalStore, isLeadGC } from "../services/operation-journal.mjs";
 import { sealGCAdjudicationSecret, readGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -79,10 +82,25 @@ export function resolveToken(row) {
   if (!token?.actor || token.actor.uuid !== row.uuid) throw pause();
   return token;
 }
-const others = token => canvas.tokens.placeables.filter(t => t !== token).map(boxOf);
+const others = token =>
+  canvas.tokens.placeables
+    .filter(t => t !== token)
+    .map(t => {
+      const a = token.document.disposition ?? 0,
+        b = t.document.disposition ?? 0;
+      return {
+        ...boxOf(t),
+        occupantRelation: [-1, 0, 1].includes(a) && [-1, 0, 1].includes(b) && a * b >= 0 ? "ally" : "opponent",
+        occupantIncapacitated:
+          t.document.combatant?.isDefeated === true ||
+          t.combatant?.isDefeated === true ||
+          INCAPACITATED_OCCUPANT_CONDITIONS.some(id => t.actor?.statuses?.has?.(id))
+      };
+    });
 export function exits(geometry, row) {
   const token = resolveToken(row);
   if (
+    token.actor.type === "vehicle" ||
     actorUnableToAct(token.actor) ||
     derivedMovementReasons(token.actor.system).immobileReasons.length ||
     token.document.combatant?.isDefeated ||
@@ -178,9 +196,13 @@ async function restore(token, before, written, undo = false, fluidAfter = null) 
 }
 
 // Capture mutable health inputs before the first die, including totals used by a later secondary roll.
-function planningState(actor) {
+function planningState(actor, geometry) {
   const s = actor.system;
+  if (actor.type === "vehicle") return { failed: s.failedSaves, bonus: s.damageSaveNow ?? s.damageSave };
   return structuredClone({
+    npcType: s.npcType,
+    stoneCold: stoneColdSavePlan(s, "will", actor.mentalLeapCombatContext?.()),
+    reduction: drForAttack(s, geometry?.attackKind, geometry?.weaponProficiency),
     vitality: s.vitality?.value,
     wounds: s.wounds?.value,
     max: s.wounds?.max,
@@ -210,7 +232,7 @@ export function staleBlastPlan(saved, row, geometry) {
   if (!saved) return false;
   const token = resolveToken(row);
   return (
-    !sameValues(planningState(token.actor), saved.state) ||
+    !sameValues(planningState(token.actor, geometry), saved.state) ||
     !sameValues(snapshot(token, saved.plan), saved.before) ||
     (saved.trapped && exits(geometry, row).length > 0)
   );
@@ -243,7 +265,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       const saved = data.plans[id];
       const stale = staleBlastPlan(saved, row, geometry);
       if (stale && !confirmReplan) throw pause();
-      const moving = geometry.type === "explosive" && !row.cannotMove;
+      const moving = actor.type !== "vehicle" && geometry.type === "explosive" && !row.cannotMove;
       const available = moving ? exits(geometry, row) : [];
       const trapped = moving && !available.length;
       if (trapped && !confirmTrapped) throw pause();
@@ -255,7 +277,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       )
         throw pause();
       if (!saved || trapped || stale) {
-        const state = planningState(actor);
+        const state = planningState(actor, geometry);
         // A retry may introduce a new save. Keep each die attached to its original purpose.
         data.evidence ??= {};
         const dice = (data.evidence[id] ??= []);
@@ -276,7 +298,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
           }
         );
         check();
-        if (!sameValues(planningState(actor), state)) throw pause();
+        if (!sameValues(planningState(actor, geometry), state)) throw pause();
         plan.conditionId = foundry.utils.randomID();
         data.plans[id] = {
           plan,
@@ -327,7 +349,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               const current = snapshot(token, plan);
               if (
                 resolveToken(row) !== token ||
-                !sameValues(planningState(actor), state) ||
+                !sameValues(planningState(actor, geometry), state) ||
                 !sameValues(current.values, before.values) ||
                 !sameValues(current.effects, before.effects)
               )
