@@ -72,11 +72,14 @@ export function weaponShotsLeft(item) {
   return state.bottomless ? state.capacity : null;
 }
 
-/** Take shots out of a weapon after an attack. Returns the plan, or null when shots are not counted. */
-export async function spendWeaponShots(item, shots, { mobOperationId = null } = {}) {
+/** Take shots out of a weapon after an attack. Returns the plan, or null when shots are not counted or already charged. */
+export async function spendWeaponShots(item, shots, { mobOperationId = null, declarationId = null } = {}) {
   const state = weaponAmmunition(item);
   if (!state || !shots) return null;
-  if (mobOperationId && item.flags?.spycraft2?.mobAmmoReceipts?.[mobOperationId]) return null;
+  const rawKey = declarationId || mobOperationId;
+  // Injective dot-free encoding: keeps mob operation IDs literal while preventing dots in UUIDs from splitting Foundry paths.
+  const receiptKey = rawKey ? String(rawKey).replace(/~/g, "~t").replace(/\./g, "~d") : null;
+  if (receiptKey && item.flags?.spycraft2?.mobAmmoReceipts?.[receiptKey]) return null;
   let plan;
   try {
     plan = spendShotsPlan(state, shots);
@@ -85,10 +88,10 @@ export async function spendWeaponShots(item, shots, { mobOperationId = null } = 
     return null;
   }
   const update = { "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare };
-  if (mobOperationId) {
+  if (receiptKey) {
     const existing = item.flags?.spycraft2?.mobAmmoReceipts ?? {};
-    const keys = Object.keys(existing).filter(k => k !== mobOperationId);
-    update[`flags.spycraft2.mobAmmoReceipts.${mobOperationId}`] = shots;
+    const keys = Object.keys(existing).filter(k => k !== receiptKey);
+    update[`flags.spycraft2.mobAmmoReceipts.${receiptKey}`] = shots;
     // Use Foundry deletion operators via deletionEntry() so recursive Document#update merges prune old receipts cleanly.
     if (keys.length >= 32) {
       for (const oldKey of keys.slice(0, keys.length - 31)) {
