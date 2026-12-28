@@ -82,6 +82,14 @@ for (const theme of ["light", "dark"])
     await page.addScriptTag({ content: bundle });
     await page.evaluate(() => {
       window.Hud.installTokenHud(window.Hud);
+      window.replaceHud = async (whole = false) => {
+        const old = document.querySelector("#token-hud");
+        const root = whole ? old.cloneNode(false) : old;
+        if (whole) old.replaceWith(root);
+        else old.replaceChildren();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        window.renderTokenHUD(window.app, root);
+      };
       window.renderTokenHUD(window.app, document.querySelector("#token-hud"));
     });
     const hud = page.locator(".sc2-token-actions");
@@ -192,6 +200,16 @@ for (const theme of ["light", "dark"])
     await expect(remove).toBeFocused();
     await page.keyboard.press("Enter");
     await expect.poll(() => page.evaluate(() => window.actor.statuses.has("bleeding"))).toBe(false);
+    await page.evaluate(async () => {
+      document.activeElement.blur();
+      await window.replaceHud(true);
+    });
+    await expect(hud.getByText("Applying to 2 selected tokens")).toBeVisible();
+    await page.evaluate(async () => {
+      window.canvas.tokens.controlled[1].id = "different";
+      await window.replaceHud();
+    });
+    await expect(hud.getByText("This token only")).toBeVisible();
     const expanded = await hud.boundingBox();
     expect(expanded.y + expanded.height).toBeLessThanOrEqual(600);
     await page.evaluate(() => {
@@ -224,6 +242,12 @@ for (const theme of ["light", "dark"])
       await new Promise(resolve => requestAnimationFrame(resolve));
     });
     await expect(search).toBeFocused();
+    await page.evaluate(async () => {
+      await window.replaceHud();
+      window.updateActiveEffect({ parent: window.actor });
+      await window.replaceHud(true);
+    });
+    await expect(search).toBeFocused();
     await expect(search).toHaveValue("bound");
     await expect(page.locator(".sc2-condition-row")).toHaveCount(1);
     await page.evaluate(() => window.updateActor(window.actor));
@@ -233,14 +257,58 @@ for (const theme of ["light", "dark"])
     await favorite.selectOption("bound");
     await favorite.focus();
     await page.evaluate(() => window.updateActiveEffect({ parent: window.actor }));
+    await page.evaluate(() => window.replaceHud(true));
     await expect(favorite).toHaveValue("bound");
     await expect(favorite).toBeFocused();
     await expect(search).toHaveValue("bound");
     await page.keyboard.press("Escape");
     await expect(open).toBeFocused();
-    await hud.getByRole("button", { name: "Increase Shaken" }).click();
+    await hud.getByRole("button", { name: "Increase Shaken" }).press("Enter");
+    await page.evaluate(async () => {
+      await window.replaceHud();
+      window.updateActiveEffect({ parent: window.actor });
+      await window.replaceHud(true);
+      await window.replaceHud();
+    });
     await expect(page.locator("#sc2-announcements")).toHaveText("Shaken I of IV");
     await expect(hud.getByLabel("Increase Shaken")).toBeFocused();
+    await page.evaluate(async () => {
+      const root = document.querySelector("#token-hud");
+      for (const [x, y] of [
+        [20, 40],
+        [32, 60]
+      ]) {
+        window.canvasPan();
+        window.canvasPan();
+        root.style.left = x + "px";
+        root.style.top = y + "px";
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const rect = root.querySelector(".sc2-token-actions").getBoundingClientRect();
+        if (rect.left !== x + 46 || rect.top !== y) throw Error("HUD still anchored to the previous camera position");
+      }
+    });
+    await open.click();
+    await search.fill("bound");
+    await page.evaluate(async () => {
+      const other = document.body.appendChild(document.createElement("input"));
+      other.id = "outside";
+      other.focus();
+      await window.replaceHud();
+    });
+    await expect(page.locator("#outside")).toBeFocused();
+    await expect(search).toHaveCount(0);
+    for (const change of ["close", "token"]) {
+      await open.click();
+      await search.fill("bound");
+      await page.evaluate(async change => {
+        window.canvasPan();
+        if (change === "close") window.closeTokenHUD(window.app);
+        else window.app.document = { actor: window.actor, id: "other" };
+        await window.replaceHud(true);
+      }, change);
+      await expect(search).toHaveCount(0);
+      await expect(hud.locator(":focus")).toHaveCount(0);
+    }
     await open.click();
     await page.getByRole("button", { name: "Apply dazed for a duration" }).click();
     await page.getByText("3 rounds", { exact: true }).click();

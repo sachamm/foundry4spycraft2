@@ -95,7 +95,7 @@ export function drawer(anchor, build) {
 
 const selection = () => (game.settings.get("core", "noCanvas") ? [] : (globalThis.canvas?.tokens?.controlled ?? []));
 const signature = tokens => JSON.stringify(tokens.map(t => [t.document?.uuid ?? t.id, t.actor?.uuid]).sort());
-export function mountPalette(parent, actor, valid = () => true) {
+export function mountPalette(parent, actor, valid = () => true, state = {}) {
   parent.querySelector(":scope > .sc2-conditions")?.remove();
   if (!canUse(actor)) return;
   const root = node(parent, "div", "", "spycraft2 sc2-hud-tools sc2-conditions");
@@ -110,12 +110,13 @@ export function mountPalette(parent, actor, valid = () => true) {
     ids.split(" ").filter(id => CONFIG.statusEffects.some(e => e.id === id))
   ]);
   const ids = choices.flatMap(([, list]) => list);
-  let all = false;
+  let all = !!state.selection;
   function render() {
     root.replaceChildren();
     const tokens = selection(),
       key = signature(tokens);
-    if (tokens.length < 2) all = false;
+    if (tokens.length < 2 || key !== state.selection || !tokens.every(t => canUse(t.actor))) all = false;
+    if (!all) state.selection = null;
     const validate = () => {
       if (!valid() || signature(selection()) !== key) throw new Refusal(loc`Selection changed. Choose again.`);
     };
@@ -127,6 +128,7 @@ export function mountPalette(parent, actor, valid = () => true) {
         all ? loc`Applying to ${tokens.length} selected tokens` : loc`This token only`,
         () => {
           all = !all;
+          state.selection = all ? key : null;
           render();
           root.querySelector(".sc2-scope button")?.focus({ preventScroll: true });
         },
