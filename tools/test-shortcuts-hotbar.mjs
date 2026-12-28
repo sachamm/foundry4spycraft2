@@ -345,6 +345,17 @@ test("player actingWeapon checks turn state, half actions, readied trigger and w
   notices.length = 0;
   assert.equal(actingWeapon(2), true);
   assert.match(notices.at(-1)[1], /has no weapon 3/);
+
+  // Outside combat: rolls without attaching a combat commit callback.
+  attacks.length = 0;
+  agent.participatingCombat = null;
+  game.combat = null;
+  game.combats = makeCollection();
+  assert.equal(actingWeapon(0), true);
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(attacks.length, 1);
+  assert.equal(attacks[0].item, "Knife");
+  assert.equal(attacks[0].hasCommit, false);
 });
 
 test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attributes, Knowledge, damage and combat actions", async () => {
@@ -556,4 +567,34 @@ test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces o
     { actor: "Vector", name: "reloadWeapon", itemId: "w1" },
     { actor: "Vector", name: "endTurn", itemId: null }
   ]);
+
+  // GC is never blocked by player off-turn or half-action refusals on weapon or reload macros.
+  const npcAttacks = [];
+  const gcNpc = makeActor("gn1", "Guard", {
+    type: "npc",
+    isOwner: true,
+    rollAttack: async (item, opts, commit) =>
+      npcAttacks.push({ item: item.name, opts, hasCommit: typeof commit === "function" })
+  });
+  const rifle = makeWeapon("rw1", "Rifle", gcNpc);
+  gcNpc.items.set(rifle.id, rifle);
+  const cGcNpc = makeCombatant("cgn", gcNpc, combat, { used: 2 });
+  combat.combatants.set(cGcNpc.id, cGcNpc);
+  gcNpc.participatingCombat = combat;
+  combat.combatant = cActor; // Not the NPC's turn!
+  game.user = { id: "gc", isGM: true };
+  const prevFromUuid = globalThis.fromUuid;
+  globalThis.fromUuid = async uuid => (uuid === gcNpc.uuid ? gcNpc : uuid === rifle.uuid ? rifle : prevFromUuid(uuid));
+  notices.length = 0;
+  dispatched.length = 0;
+  await rollFromMacro({ itemUuid: rifle.uuid }, {});
+  await rollFromMacro(
+    { kind: "combatAction", actorUuid: gcNpc.uuid, action: "reloadWeapon", itemUuid: rifle.uuid },
+    {}
+  );
+  assert.equal(notices.length, 0);
+  assert.equal(npcAttacks.length, 1);
+  assert.equal(npcAttacks[0].item, "Rifle");
+  assert.equal(npcAttacks[0].hasCommit, false);
+  assert.deepEqual(dispatched, [{ actor: "Guard", name: "reloadWeapon", itemId: "rw1" }]);
 });

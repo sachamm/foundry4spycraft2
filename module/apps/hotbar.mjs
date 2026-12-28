@@ -26,7 +26,6 @@ const COMBAT_ACTIONS = {
   takeTotalDefense: { label: () => loc`Total Defense`, img: "icons/svg/shield.svg" },
   standUp: { label: () => loc`Stand up`, img: "icons/svg/up.svg" },
   dropProne: { label: () => loc`Drop prone`, img: "icons/svg/falling.svg" },
-  crouch: { label: () => loc`Crouch`, img: "icons/svg/downgrade.svg" },
   readyAction: { label: () => loc`Ready action`, img: "icons/svg/clockwork.svg" },
   delayAction: { label: () => loc`Delay`, img: "icons/svg/hourglass.svg" },
   endTurn: { label: () => loc`End turn`, img: "icons/svg/check.svg" },
@@ -224,6 +223,7 @@ function itemStillOwnedByActor(item, actor) {
 let hotbarHandlers = { hudActionsFor: null };
 
 async function runCombatActionMacro(actor, { action, itemUuid }, event) {
+  const isGM = globalThis.game?.user?.isGM === true;
   const ctx = turnContext(actor);
   const { combatant, stamp, offTurn, allowance, validateTurn } = ctx;
   const checkStanding = () => {
@@ -234,7 +234,7 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     return true;
   };
   const checkTurn = () => {
-    if (offTurn) {
+    if (!isGM && offTurn) {
       refuse(loc`Wait for ${actor.name}’s turn.`);
       return false;
     }
@@ -242,7 +242,7 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
   };
 
   if (action === "npcDamageSave") {
-    if (!globalThis.game?.user?.isGM) return refuse(loc`Only the GC can use that action.`);
+    if (!isGM) return refuse(loc`Only the GC can use that action.`);
     const [{ npcIsSpecial }, { askNpcDamageSaveInput, damageSaveState }, { npcDamageSaveWithUndo }] = await Promise.all(
       [import("../rules/gc/npc-state.mjs"), import("./gc/npc-damage-save.mjs"), import("./gc/npc-play.mjs")]
     );
@@ -259,11 +259,14 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     });
   }
 
-  if (action === "standUp" || action === "dropProne" || action === "crouch") {
-    if (!checkStanding() || !checkTurn()) return null;
-    const targetId = action === "standUp" ? "standing" : action === "dropProne" ? "prone" : "crouched";
+  if (action === "standUp" || action === "dropProne") {
+    if (!isGM && (!checkStanding() || !checkTurn())) return null;
+    const targetId = action === "standUp" ? "standing" : "prone";
     const choice = postureChoices(actor, stamp).find(entry => entry.id === targetId);
-    if (!choice) return refuse(loc`That posture change is no longer available.`);
+    if (!choice) {
+      if (isGM) return changePosture(actor, stamp, { id: targetId, label: COMBAT_ACTIONS[action].label() }, true);
+      return refuse(loc`That posture change is no longer available.`);
+    }
     return changePosture(actor, stamp, choice);
   }
 
@@ -276,25 +279,27 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
 
   if (action === "reloadWeapon") {
     if (!item) return refuse(loc`That weapon is no longer on the sheet.`);
-    if (!checkStanding() || !checkTurn()) return null;
-    if (stamp && allowance < 1) return refuse(loc`No half actions left this turn.`);
+    if (!isGM) {
+      if (!checkStanding() || !checkTurn()) return null;
+      if (stamp && allowance < 1) return refuse(loc`No half actions left this turn.`);
+    }
   } else if (action === "takeAim") {
     if (!stamp) return refuse(loc`Enter combat first.`);
     if (!checkStanding() || !checkTurn()) return null;
   } else if (action === "takeTotalDefense") {
     if (!stamp) return refuse(loc`Enter combat first.`);
     if (!checkStanding() || !checkTurn()) return null;
-    if (allowance < 2) return refuse(loc`Total Defense takes a full action, and less is left this turn.`);
+    if (!isGM && allowance < 2) return refuse(loc`Total Defense takes a full action, and less is left this turn.`);
   } else if (action === "readyAction") {
     if (!stamp) return refuse(loc`Enter combat first.`);
     if (!checkStanding() || !checkTurn()) return null;
-    if (allowance < 2) return refuse(loc`Ready takes a full action, and less is left this turn.`);
+    if (!isGM && allowance < 2) return refuse(loc`Ready takes a full action, and less is left this turn.`);
   } else if (action === "delayAction") {
     if (!stamp) return refuse(loc`Enter combat first.`);
     if (!checkStanding() || !checkTurn()) return null;
   } else if (action === "endTurn") {
     if (!stamp) return refuse(loc`Enter combat first.`);
-    if (!checkTurn()) return null;
+    if (offTurn) return refuse(loc`Wait for ${actor.name}’s turn.`);
   }
 
   if (typeof hotbarHandlers.hudActionsFor !== "function") return refuse(loc`That combat action is not ready yet.`);
@@ -368,19 +373,21 @@ export async function rollFromMacro(
       if (!item || !actor || !itemStillOwnedByActor(item, actor)) return gone();
       if (!actor.isOwner) return notOwner();
       if (item.type !== "weapon") return item.sheet?.render(true);
+      const isGM = globalThis.game?.user?.isGM === true;
       const { combatant, stamp, offTurn, allowance, validateTurn } = turnContext(actor);
       if (combatant?.isDefeated || actorUnableToAct(actor)) return refuse(loc`${actor.name} cannot act now.`);
-      if (offTurn) return refuse(loc`Wait for ${actor.name}’s turn.`);
-      if (stamp && allowance < 1) return refuse(loc`No half actions left this turn.`);
+      if (!isGM && offTurn) return refuse(loc`Wait for ${actor.name}’s turn.`);
+      if (!isGM && stamp && allowance < 1) return refuse(loc`No half actions left this turn.`);
       const err = weaponErrorState(item.system);
       if (err?.reason) return refuse(err.reason);
       const attack = actor.weaponAttack?.(item);
       if (attack?.trained === false && attack.trainedOnly?.trainedOnly) return refuse(loc`Training required.`);
+      const commitTurn = !!stamp && !offTurn && allowance >= 1;
       const options = {
         ...(skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true }),
-        ...(stamp ? { turnHalfActionsLeft: allowance } : {})
+        ...(commitTurn ? { turnHalfActionsLeft: allowance } : {})
       };
-      return stamp
+      return commitTurn
         ? await actor.rollAttack(item, options, (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn))
         : await actor.rollAttack(item, options);
     }

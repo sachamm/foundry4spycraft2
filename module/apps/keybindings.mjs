@@ -1417,7 +1417,9 @@ export function actingWeapon(index, event = null) {
   };
   Promise.resolve()
     .then(() =>
-      actor.rollAttack(weapon, options, (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn))
+      stamp
+        ? actor.rollAttack(weapon, options, (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn))
+        : actor.rollAttack(weapon, options)
     )
     .catch(error => (error instanceof Refusal ? refuse(error.message) : ui.notifications.warn(error.message)));
   return true;
