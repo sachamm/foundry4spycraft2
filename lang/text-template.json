@@ -13708,6 +13708,7 @@
    "TheTwoWeaponTradeoffIsActive_0z5xlg6": "The two-weapon tradeoff is active, but its chat notice could not be confirmed. Review Main before declaring another use.",
    "TheTypedSubdualEventWasNot_10keehr": "The typed subdual event was not logged. Review the damage before continuing.",
    "TheUnarmedAttackSWeaponIs_1wy8gqd": "The unarmed attack’s weapon is no longer available.",
+   "TheUndoRecordForHitIs_1ugqytd": "The Undo record for hit {0} is missing or already undone. Review this target before continuing.",
    "TheUnpostedStrikingReactionNeedsOwning_1vmq1zm": "The unposted Striking reaction needs owning-GC review.",
    "TheUnrecordedTargetNameMustMatch_1ustsw2": "The unrecorded target name must match this character.",
    "TheUnresolvedFavoredGearChoicesChanged_0waycbp": "The unresolved Favored Gear choices changed. The GC must review the original session and item history.",

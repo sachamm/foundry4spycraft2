@@ -962,6 +962,61 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
   );
   assert.equal(cancelApplyHit2.status, "interrupted");
   assert.equal(cancelApplyHit2.results.length, 1);
+
+  // 13) Interrupted apply batch resumes cleanly on the SAME journal, and records damageMessageId in rollEvidence.
+  const resumeApplyJournal = new OperationJournal({ store: createMemoryJournalStore() });
+  let cancelApplyOnce = true;
+  const firstApplyRun = await applyJournaledHitBatch(
+    [
+      { hitIndex: 1, damage: 6, damageMessageId: "dmg-1", targetUuid: "Actor.target" },
+      { hitIndex: 2, damage: 7, damageMessageId: "dmg-2", targetUuid: "Actor.target" },
+      { hitIndex: 3, damage: 8, damageMessageId: "dmg-3", targetUuid: "Actor.target" }
+    ],
+    {
+      journal: resumeApplyJournal,
+      attackKey: "atk-resume-apply",
+      applyHit: async entry => {
+        if (entry.hitIndex === 2 && cancelApplyOnce) {
+          cancelApplyOnce = false;
+          return null;
+        }
+        return { applied: entry.damage };
+      }
+    }
+  );
+  assert.equal(firstApplyRun.status, "interrupted");
+  assert.equal(firstApplyRun.results.length, 1);
+
+  const resumedApplyHits = [];
+  const secondApplyRun = await applyJournaledHitBatch(
+    [
+      { hitIndex: 2, damage: 7, damageMessageId: "dmg-2", targetUuid: "Actor.target" },
+      { hitIndex: 3, damage: 8, damageMessageId: "dmg-3", targetUuid: "Actor.target" }
+    ],
+    {
+      journal: resumeApplyJournal,
+      attackKey: "atk-resume-apply",
+      applyHit: async entry => {
+        resumedApplyHits.push(entry.hitIndex);
+        return { applied: entry.damage };
+      }
+    }
+  );
+  assert.equal(secondApplyRun.status, "complete");
+  assert.deepEqual(resumedApplyHits, [2, 3]);
+  const hit2Entry = await resumeApplyJournal.get("atk-resume-apply:fireBatch:apply:hit:2");
+  assert.equal(hit2Entry?.rollEvidence?.damageMessageId, "dmg-2");
+
+  // 14) Settled covered resolution without coverAwaiting preserves settled hit count across feat changes.
+  const settledCovered = makeAttackCheck({
+    total: 30,
+    defense: 14,
+    hits: 4,
+    cover: { grade: 1, label: "Quarter", bonus: 2 },
+    fireAction: { action: "autofire", volleys: 10, shots: 30, error: 2 }
+  });
+  const coveredAfterGain = burstAutofireBatchPlan(settledCovered, { feats: ["Autofire Supremacy"] });
+  assert.equal(coveredAfterGain.potentialHits, 4, "settled covered resolution preserves hits without inflating");
 });
 
 test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {

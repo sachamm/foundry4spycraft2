@@ -166,6 +166,12 @@ export function burstAutofireBatchPlan(
     potentialHits = frozenCoverBasis.potentialHits;
     directHits = frozenCoverBasis.directHits;
     interceptedHits = frozenCoverBasis.interceptedHits;
+  } else if (hasSettledHits && !check.coverAwaiting) {
+    // A settled attack without coverAwaiting had zero intercepted hits; preserve resolution.hits authoritatively
+    // in both directions so later feat changes cannot inflate or reduce earned hits.
+    potentialHits = resolution.hits;
+    directHits = resolution.hits;
+    interceptedHits = 0;
   } else if (grade > 0) {
     basis = coverInterceptionBasis(check, {
       attackUuid: attackUuid || check.coverAwaiting?.basis?.attackUuid || "ChatMessage.attack",
@@ -178,10 +184,6 @@ export function burstAutofireBatchPlan(
     potentialHits = basis.potentialHits;
     directHits = basis.directHits;
     interceptedHits = basis.interceptedHits;
-  } else if (hasSettledHits) {
-    potentialHits = resolution.hits;
-    directHits = resolution.hits;
-    interceptedHits = 0;
   } else {
     const ordinary = attackOutcome({
       total: check.effectiveTotal,

@@ -203,7 +203,15 @@ rollPipeline.register({
   kinds: ["attack"],
   order: 9763,
   dialog({ actor, item, preview, options }) {
-    const ranged = preview?.ranged ?? item?.system?.isRanged ?? false;
+    let resolvedPreview = preview ?? null;
+    if (!resolvedPreview && actor?.weaponAttack && item) {
+      try {
+        resolvedPreview = actor.weaponAttack(item);
+      } catch {
+        resolvedPreview = null;
+      }
+    }
+    const ranged = resolvedPreview?.ranged === true;
     if (!ranged || !actor) return null;
     const combat = actor.participatingCombat ?? globalThis.game?.combat ?? null;
     const targetUuid = options?.targetActorUuid || "";

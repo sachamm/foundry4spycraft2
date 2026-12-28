@@ -2481,6 +2481,8 @@ rollPipeline.register({
                     damage: Number(card.flags.spycraft2.effectiveTotal) || 0,
                     critical:
                       (card.flags.spycraft2.sourceAttack?.hitIndex ?? idx + 1) === 1 && check.criticalSuccess === true,
+                    damageMessageId: card.id,
+                    targetUuid: target.uuid,
                     card
                   })),
                   {
@@ -2491,7 +2493,10 @@ rollPipeline.register({
                 )
             });
           }
-          if (user?.isGM && hitCards.length > 1 && unappliedCards.length < hitCards.length) {
+          const appliedCards = hitCards.filter(m =>
+            appliedDamageEntries(m.flags?.spycraft2 ?? {}).some(e => e.targetUuid === target.uuid)
+          );
+          if (user?.isGM && appliedCards.length > 0 && hitCards.length > 1) {
             const batchOpId = makeBurstAutofireBatchIds(
               check.attackContext?.operationId || message.uuid || message.id,
               null,
@@ -2501,21 +2506,44 @@ rollPipeline.register({
               label: loc`Undo all hits`,
               placement: "card",
               emphasis: "quiet",
-              run: () =>
-                undoJournaledHitBatch(batchOpId, {
-                  restoreHit: async entry => {
+              run: async () => {
+                const { applyUndo } = await import("./undo.mjs");
+                for (const card of [...appliedCards].reverse()) {
+                  const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
+                  const hitOpId = `${batchOpId}:hit:${hitIndex}`;
+                  const restoreExactHit = async entry => {
+                    if (entry?.kind !== "burstAutofireApplyHit") return;
+                    const msgId = entry.rollEvidence?.damageMessageId || card.id;
+                    const tgtUuid = entry.rollEvidence?.targetUuid || target.uuid;
                     const undoMsg = [...(globalThis.game?.messages ?? [])].findLast(
                       m =>
-                        m.flags?.spycraft2?.undo?.damageCard?.targetUuid === target.uuid &&
-                        m.flags?.spycraft2?.undo?.undone !== true &&
-                        entry?.operationId
+                        m.flags?.spycraft2?.undo?.damageCard?.messageId === msgId &&
+                        m.flags?.spycraft2?.undo?.damageCard?.targetUuid === tgtUuid &&
+                        m.flags?.spycraft2?.undo?.done !== true
                     );
-                    if (undoMsg) {
-                      const { applyUndo } = await import("./undo.mjs");
-                      await applyUndo(undoMsg);
+                    if (!undoMsg) {
+                      throw new Refusal(
+                        loc`The Undo record for hit ${hitIndex} is missing or already undone. Review this target before continuing.`
+                      );
                     }
+                    await applyUndo(undoMsg);
+                  };
+                  const journalEntry = await getOperationJournal().get(hitOpId);
+                  if (journalEntry) {
+                    const undone = await undoJournaledHitBatch(batchOpId, {
+                      singleHitOperationId: hitOpId,
+                      restoreHit: restoreExactHit
+                    });
+                    if (undone?.status !== "undone") return undone;
+                  } else {
+                    await restoreExactHit({
+                      kind: "burstAutofireApplyHit",
+                      rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex }
+                    });
                   }
-                })
+                }
+                return { status: "undone" };
+              }
             });
           }
         }
@@ -4612,7 +4640,16 @@ export async function applyJournaledHitBatch(
       : "") ||
     (globalThis.foundry?.utils?.randomID?.() ??
       `atk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
-  const batchId = batchOperationId ?? makeBurstAutofireBatchIds(inferredKey, null, { phase: "apply" }).batchOperationId;
+  const baseBatchId =
+    batchOperationId ?? makeBurstAutofireBatchIds(inferredKey, null, { phase: "apply" }).batchOperationId;
+  // When resuming after an interrupted/needsReview apply batch, use a fresh continuation parent ID
+  // while keeping per-hit operation/event IDs anchored to baseBatchId so already-applied hits deduplicate cleanly.
+  const existingParent = await activeJournal.get(baseBatchId);
+  const firstHitIndex = Number.isSafeInteger(hitEntries[0]?.hitIndex) ? hitEntries[0].hitIndex : 1;
+  const batchId =
+    existingParent && ["interrupted", "needsReview"].includes(existingParent.state)
+      ? `${baseBatchId}:resume:${firstHitIndex}`
+      : baseBatchId;
   const results = [];
   const perHitOperations = [];
 
@@ -4627,7 +4664,7 @@ export async function applyJournaledHitBatch(
       for (let i = 0; i < hitEntries.length; i++) {
         const entry = hitEntries[i];
         const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
-        const opId = entry?.applyOperationId ?? `${batchId}:hit:${hitIndex}`;
+        const opId = entry?.applyOperationId ?? `${baseBatchId}:hit:${hitIndex}`;
         const evtId = entry?.applyEventId ?? opId;
         // p.355: Critical effects apply to hit 1 only.
         const hitCritical = hitIndex === 1 && entry?.critical === true;
@@ -4642,6 +4679,10 @@ export async function applyJournaledHitBatch(
             direct: entry?.direct !== false,
             intercepted: entry?.intercepted === true,
             coverMargin: entry?.coverMargin ?? null,
+            ...(entry?.damageMessageId || entry?.card?.id
+              ? { damageMessageId: entry.damageMessageId ?? entry.card.id }
+              : {}),
+            ...(entry?.targetUuid ? { targetUuid: entry.targetUuid } : {}),
             ...(entry?.operationId ? { sourceRollOperationId: entry.operationId } : {}),
             ...(entry?.eventId ? { sourceRollEventId: entry.eventId } : {})
           },
