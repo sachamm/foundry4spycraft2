@@ -27,6 +27,7 @@ function makeAgent({
     coreClassIds,
     actionDice: { value: dice, die },
     bonusActionDice,
+    worldTime: 0,
     conditionContext: shakenGrade ? { shakenGrade } : {}
   };
   return {
@@ -211,6 +212,75 @@ test("W3.2(a): multi-roll card binding and immediate pre-charge revalidation", (
     multiMsg.flags.spycraft2.rolls[1].eligible = true;
     agent.isOwner = false;
     assert.equal(validateRollBoostEligibility(agent, multiMsg, { rollId: "r2", expectedCost: 2 }).ok, false);
+
+    // Explicit missing rollId never silently falls back to another eligible roll
+    agent.isOwner = true;
+    const missingSelMsg = makeMessage({
+      rollId: "r-removed",
+      rolls: [{ id: "r1", eligible: true, resolved: false }]
+    });
+    assert.equal(rollBindingOf(missingSelMsg, missingSelMsg.flags.spycraft2).eligible, false);
+    const missingQuick = quickBoost(agent, missingSelMsg.flags.spycraft2, missingSelMsg);
+    assert.equal(missingQuick.affordable, false);
+    assert.equal(missingQuick.blocked, true);
+
+    // Selection change between render (r1, surcharge already paid -> cost 1) and click (card now selects r2, cost 2):
+    // validateRollBoostEligibility prices r1 explicitly (not r2) and validates against r1's real quote.
+    const driftMsg = makeMessage({
+      rollId: "r2",
+      rolls: [
+        { id: "r1", eligible: true, resolved: false },
+        { id: "r2", eligible: true, resolved: false }
+      ]
+    });
+    agent.system.actionDice.value = 1;
+    assert.equal(validateRollBoostEligibility(agent, driftMsg, { rollId: "r1", expectedCost: 1 }).ok, true);
+    assert.equal(validateRollBoostEligibility(agent, driftMsg, { rollId: "r2", expectedCost: 2 }).ok, false);
+
+    // Multi-roll card without top-level rollId passes selected rollId ("r1") and askOptions:true to the split dialog,
+    // including when ordinary dice are 0 and an eligible bonus pool funds the boost.
+    const calls = [];
+    const bonusAgent = {
+      ...makeAgent({
+        dice: 0,
+        bonusActionDice: {
+          grant1: {
+            id: "grant1",
+            source: "masterPlan",
+            label: "Master Plan",
+            unrestricted: true,
+            baseDie: 4,
+            baseCount: 2,
+            die: 4,
+            granted: 2,
+            remaining: 2,
+            scene: "sc1",
+            session: "s1",
+            mission: "initial",
+            at: 0,
+            needsReview: false
+          }
+        }
+      }),
+      boostCheck: (...args) => calls.push(args)
+    };
+    const noTopIdMsg = makeMessage({
+      rolls: [
+        { id: "r1", eligible: true, resolved: false },
+        { id: "r2", eligible: true, resolved: false }
+      ]
+    });
+    const splitControls = rollPipeline.chatControls({
+      message: noTopIdMsg,
+      check: noTopIdMsg.flags.spycraft2,
+      actor: bonusAgent,
+      user: globalThis.game.user,
+      checkKind: "skill"
+    });
+    const splitBtn = splitControls.find(c => c.id === "boostControl");
+    assert.ok(splitBtn, "bonus-pool split dialog must remain available when ordinary dice are 0");
+    splitBtn.run();
+    assert.deepEqual(calls[0][1], { rollId: "r1", askOptions: true, requireAffordable: true });
   } finally {
     globalThis.game = prevGame;
   }

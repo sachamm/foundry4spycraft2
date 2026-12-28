@@ -16,6 +16,7 @@ import {
   boostPaymentQuote,
   paidBoostSurcharge,
   generousSurchargeQuote,
+  resolveRollBinding,
   rollBindingId
 } from "../../rules/boost-payments.mjs";
 import {
@@ -262,6 +263,7 @@ export const ActorOutcomes = Base =>
         });
         if (!input) return null;
         delete input.askOptions;
+        if (!input.rollId) input.rollId = targetRollId;
       }
       if (
         game.user?.isGM &&
@@ -287,14 +289,15 @@ export const ActorOutcomes = Base =>
         const reason = blocked();
         if (reason) return refuseStep(reason);
         const check = message.flags.spycraft2;
-        if (Array.isArray(check.rolls) && check.rolls.length) {
-          const bound = check.rolls.find(r => r && String(r.id) === targetRollId);
-          if (!bound || bound.eligible === false || bound.resolved === true)
-            return refuseStep(loc`The selected roll on this card is no longer eligible for an action die.`);
-        } else if (
+        const binding = resolveRollBinding(message, { rollId: input.rollId ?? targetRollId, check });
+        if (!binding.eligible) {
+          return refuseStep(loc`The selected roll on this card is no longer eligible for an action die.`);
+        }
+        if (
+          !Array.isArray(check.rolls) &&
           typeof input.rollId === "string" &&
           input.rollId &&
-          rollBindingId(message, { check }) !== targetRollId
+          rollBindingId(message, { check }) !== binding.rollId
         ) {
           return refuseStep(loc`This roll identity no longer matches the card.`);
         }

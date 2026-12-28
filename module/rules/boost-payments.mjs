@@ -2,13 +2,44 @@ import { shakenActionDieCost } from "./shaken.mjs";
 import { rollFunding, multipartActionDicePlan, paymentIdValid } from "./action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
+/**
+ * Resolve the specific eligible roll binding on a card so multi-roll cards bind spends per roll, not card-wide.
+ * When an explicit roll ID is supplied (via options or `check.rollId`), requires an exact match rather than
+ * silently substituting another roll.
+ */
+export function resolveRollBinding(message, { rollId, check } = {}) {
+  const c = check ?? message?.flags?.spycraft2 ?? {};
+  const messageUuid = message?.uuid ?? message?.id ?? "";
+  const explicitId =
+    typeof rollId === "string" && rollId.trim()
+      ? rollId.trim()
+      : typeof c.rollId === "string" && c.rollId.trim()
+        ? c.rollId.trim()
+        : "";
+  if (Array.isArray(c.rolls) && c.rolls.length) {
+    if (explicitId) {
+      const chosen = c.rolls.find(r => r && String(r.id) === explicitId) ?? null;
+      return {
+        messageUuid,
+        rollId: explicitId,
+        eligible: !!chosen && chosen.eligible !== false && chosen.resolved !== true
+      };
+    }
+    const chosen = c.rolls.find(r => r && r.eligible !== false && r.resolved !== true) ?? c.rolls[0];
+    return {
+      messageUuid,
+      rollId: String(chosen?.id ?? "roll-0"),
+      eligible: !!chosen && chosen.eligible !== false && chosen.resolved !== true
+    };
+  }
+  const resolvedId =
+    explicitId || (Number.isSafeInteger(c.rollIndex) && c.rollIndex >= 0 ? `roll-${c.rollIndex}` : "roll-0");
+  return { messageUuid, rollId: resolvedId, eligible: true };
+}
+
 /** Resolve the specific eligible roll identifier on a card so multi-roll cards bind spends per roll, not card-wide. */
 export function rollBindingId(message, { rollId, check } = {}) {
-  if (typeof rollId === "string" && rollId.trim()) return rollId.trim();
-  const c = check ?? message?.flags?.spycraft2 ?? {};
-  if (typeof c.rollId === "string" && c.rollId.trim()) return c.rollId.trim();
-  if (Number.isSafeInteger(c.rollIndex) && c.rollIndex >= 0) return `roll-${c.rollIndex}`;
-  return "roll-0";
+  return resolveRollBinding(message, { rollId, check }).rollId;
 }
 
 /** Actor receipts, rather than editable counters on the roll, prove this check's previously paid surcharge. */

@@ -345,9 +345,11 @@ export function compactChatCard(message, html) {
     if (guideBox) guideBox.after(strip);
     else content.prepend(strip);
     updateMore(pillEls.length);
-    // In a real browser layout, trim trailing pills until everything fits on a single row.
+    // In a real browser layout, trim trailing pills until neither the strip nor any individual pill overflows.
     if (strip.clientWidth > 0) {
-      while (pillEls.length > 0 && strip.scrollWidth > strip.clientWidth + 1) {
+      const overflows = () =>
+        strip.scrollWidth > strip.clientWidth + 1 || pillEls.some(el => el.scrollWidth > el.clientWidth + 1);
+      while (pillEls.length > 0 && overflows()) {
         pillEls.pop().remove();
         updateMore(pillEls.length);
       }

@@ -37,7 +37,7 @@ import {
   errorDecisionOpen
 } from "../rules/narration.mjs";
 import { shakenActionDieCost, shakenRules } from "../rules/shaken.mjs";
-import { paidBoostSurcharge, rollBindingId } from "../rules/boost-payments.mjs";
+import { paidBoostSurcharge, resolveRollBinding, rollBindingId } from "../rules/boost-payments.mjs";
 import { availableCheckBonusPools, availableThreatBonusPools } from "../rules/bonus-pools.mjs";
 import { applyUndo } from "./undo.mjs";
 import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
@@ -125,25 +125,8 @@ export const openingRound = () => {
  * Bind an action-die expenditure to the specific eligible roll on a card (supporting multi-roll cards where
  * `check.rolls[]` lists individual rolls rather than relying on card identity alone).
  */
-export function rollBindingOf(message, check = message?.flags?.spycraft2 ?? {}) {
-  if (Array.isArray(check?.rolls) && check.rolls.length) {
-    const requestedId = typeof check.rollId === "string" && check.rollId.trim() ? check.rollId.trim() : "";
-    const chosen =
-      (requestedId ? check.rolls.find(r => r && String(r.id) === requestedId) : null) ??
-      check.rolls.find(r => r && r.eligible !== false && r.resolved !== true) ??
-      check.rolls[0];
-    const rollId = String(chosen?.id ?? "roll-0");
-    return {
-      messageUuid: message?.uuid ?? message?.id ?? "",
-      rollId,
-      eligible: !!chosen && chosen.eligible !== false && chosen.resolved !== true
-    };
-  }
-  return {
-    messageUuid: message?.uuid ?? message?.id ?? "",
-    rollId: rollBindingId(message, { check }),
-    eligible: true
-  };
+export function rollBindingOf(message, check = message?.flags?.spycraft2 ?? {}, { rollId } = {}) {
+  return resolveRollBinding(message, { rollId, check });
 }
 
 /**
@@ -152,11 +135,11 @@ export function rollBindingOf(message, check = message?.flags?.spycraft2 ?? {}) 
  * surcharge dice, displays actual rolled dice for doubled-die abilities, and returns a disabled reason when
  * unaffordable or barred (never offering an "override at 0 dice").
  */
-export function quickBoost(actor, check, message = null) {
+export function quickBoost(actor, check, message = null, { rollId } = {}) {
   const system = actor?.system ?? {};
   if (errorDecisionPending(check)) return null;
   const die = system.actionDice?.die ?? 4;
-  const binding = rollBindingOf(message, check);
+  const binding = rollBindingOf(message, check, { rollId });
   if (!binding.eligible) {
     return {
       die,
@@ -294,17 +277,16 @@ export function validateRollBoostEligibility(actor, message, { rollId, expectedC
     const eligibility = damageBoostEligibility(liveCheck);
     if (!eligibility.allowed) return { ok: false, reason: eligibility.reason };
   }
-  const targetRollId = rollId || rollBindingOf(message, liveCheck).rollId;
-  if (Array.isArray(liveCheck.rolls) && liveCheck.rolls.length) {
-    const entry = liveCheck.rolls.find(r => r && String(r.id) === targetRollId);
-    if (!entry || entry.eligible === false || entry.resolved === true) {
-      return { ok: false, reason: loc`The selected roll on this card is no longer eligible for an action die.` };
-    }
-  } else if (rollBindingId(message, { check: liveCheck }) !== targetRollId) {
+  const binding = rollBindingOf(message, liveCheck, { rollId });
+  const targetRollId = binding.rollId;
+  if (!binding.eligible) {
+    return { ok: false, reason: loc`The selected roll on this card is no longer eligible for an action die.` };
+  }
+  if (!Array.isArray(liveCheck.rolls) && rollId && rollBindingId(message, { check: liveCheck }) !== targetRollId) {
     return { ok: false, reason: loc`This roll identity no longer matches the card.` };
   }
-  const live = quickBoost(actor, liveCheck, message);
-  if (!live) {
+  const live = quickBoost(actor, liveCheck, message, { rollId: targetRollId });
+  if (!live || live.rollId !== targetRollId) {
     return { ok: false, reason: loc`This roll cannot be boosted right now.` };
   }
   if (!live.affordable || live.disabled) {
@@ -662,6 +644,7 @@ core("boostControl", 9140, ctx => {
       }
     ];
   const quick = cachedQuickBoost(ctx);
+  const dialogRollId = quick?.rollId ?? rollBindingOf(message, ctx.check).rollId;
   // When Shaken IV or review bars all spending, the disabled 1-click button already explains why.
   if (quick?.blocked) return null;
   // With an affordable one-click spend beside it, the full dialog is that button's "more" half.
@@ -670,7 +653,7 @@ core("boostControl", 9140, ctx => {
       {
         label: "▾",
         hint: loc`More ways to spend action dice on this roll`,
-        run: () => actor.boostCheck(message, { requireAffordable: true }),
+        run: () => actor.boostCheck(message, { rollId: dialogRollId, askOptions: true, requireAffordable: true }),
         placement: "card",
         split: true
       }
@@ -692,7 +675,7 @@ core("boostControl", 9140, ctx => {
     {
       label: quick ? "▾" : loc`Spend action dice…`,
       hint: loc`Spend an eligible bonus action-die pool on this roll`,
-      run: () => actor.boostCheck(message, { requireAffordable: true }),
+      run: () => actor.boostCheck(message, { rollId: dialogRollId, askOptions: true, requireAffordable: true }),
       placement: "card",
       ...(quick ? { split: true } : {})
     }
