@@ -68,7 +68,11 @@ export function playAudioCue(kind, options = {}) {
       }
       ctx = sharedContext;
     }
-    if (ctx.state === "suspended") ctx.resume?.()?.catch?.(() => {});
+    if (ctx.state === "suspended") {
+      ctx.resume?.()?.catch?.(() => {});
+      return false;
+    }
+    if (ctx.state && ctx.state !== "running") return false;
     const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
     const durationMs = Math.max(1, Math.min(MAX_AUDIO_CUE_MS, Number(spec.durationMs) || MAX_AUDIO_CUE_MS));
     const end = now + durationMs / 1000;

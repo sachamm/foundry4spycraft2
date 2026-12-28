@@ -21,16 +21,25 @@ for (const theme of ["light", "dark"]) {
         <style>
           ${systemCss()}
           #combat { width: 300px; padding: 8px; box-sizing: border-box; }
-          .combatant { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 0; }
-          .token-name { flex: 1 1 auto; min-width: 0; }
+          .combat-tracker { list-style: none; margin: 0; padding: 0; }
+          .combatant {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            align-items: center;
+            height: 48px;
+            gap: 6px;
+            padding: 4px 0;
+            box-sizing: border-box;
+          }
+          .token-image { flex: 0 0 36px; width: 36px; height: 36px; }
+          .token-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+          .combatant-controls { display: flex; gap: 4px; }
+          .token-initiative { flex: 0 0 40px; text-align: center; }
         </style>
         <div id="interface" class="theme-${theme}">
           <section id="combat" class="combat-sidebar sidebar-tab theme-${theme}">
-            <ol class="combat-tracker">
-              <li class="combatant" data-combatant-id="c1"><div class="token-name"><strong class="name">Vector</strong></div></li>
-              <li class="combatant" data-combatant-id="c2"><div class="token-name"><strong class="name">Latch</strong></div></li>
-              <li class="combatant" data-combatant-id="c3"><div class="token-name"><strong class="name">Guard</strong></div></li>
-            </ol>
+            <ol class="combat-tracker"></ol>
           </section>
         </div>
       </body>
@@ -151,14 +160,22 @@ for (const theme of ["light", "dark"]) {
         }
       };
 
-      // Simulate a full Foundry CombatTracker DOM replacement redraw.
+      // Simulate a full Foundry v14 CombatTracker DOM replacement redraw with native token, controls, and initiative columns.
       window.redrawTracker = () => {
         const listEl = document.querySelector("#combat .combat-tracker");
-        listEl.innerHTML = `
-          <li class="combatant" data-combatant-id="c1"><div class="token-name"><strong class="name">Vector</strong></div></li>
-          <li class="combatant" data-combatant-id="c2"><div class="token-name"><strong class="name">Latch</strong></div></li>
-          <li class="combatant" data-combatant-id="c3"><div class="token-name"><strong class="name">Guard</strong></div></li>
-        `;
+        const rowHtml = (id, name, init) => `
+          <li class="combatant" data-combatant-id="${id}">
+            <div class="token-image" aria-hidden="true"></div>
+            <div class="token-name">
+              <strong class="name">${name}</strong>
+              <div class="combatant-controls">
+                <button type="button" class="combatant-control" aria-label="Toggle Hidden">H</button>
+                <button type="button" class="combatant-control" aria-label="Toggle Defeated">D</button>
+              </div>
+            </div>
+            <div class="token-initiative"><span class="initiative">${init}</span></div>
+          </li>`;
+        listEl.innerHTML = rowHtml("c1", "Vector", 18) + rowHtml("c2", "Latch", 12) + rowHtml("c3", "Guard", 10);
         window.TrackerParity.decorateCombatTracker(document.querySelector("#combat"), window.game.combat);
       };
     });
@@ -185,16 +202,20 @@ for (const theme of ["light", "dark"]) {
     // Unowned enemy row has no controls.
     await expect(row3.locator(".spycraft2-tracker-controls")).toHaveCount(0);
 
-    // Layout & typography checks in 300px sidebar width.
+    // Layout & typography checks in 300px sidebar width with native non-wrapping row defaults.
     const metrics = await page.evaluate(() => {
       const tracker = document.querySelector("#combat");
-      const bar = document.querySelector('[data-combatant-id="c1"] .spycraft2-tracker-controls');
+      const row = document.querySelector('[data-combatant-id="c1"]');
+      const bar = row.querySelector(".spycraft2-tracker-controls");
+      const init = row.querySelector(".token-initiative");
       const pip = bar.querySelector(".sc2-tracker-pip");
       const btn = bar.querySelector(".sc2-tracker-btn");
       const pipStyle = getComputedStyle(pip);
       const btnStyle = getComputedStyle(btn);
       return {
         overflow: tracker.scrollWidth > tracker.clientWidth + 1,
+        wrapsBelowInit: bar.getBoundingClientRect().top >= init.getBoundingClientRect().bottom - 1,
+        initVisible: init.getBoundingClientRect().right <= tracker.getBoundingClientRect().right + 1,
         pipHeight: pip.getBoundingClientRect().height,
         btnHeight: btn.getBoundingClientRect().height,
         pipFont: parseFloat(pipStyle.fontSize),
@@ -203,6 +224,8 @@ for (const theme of ["light", "dark"]) {
       };
     });
     expect(metrics.overflow).toBe(false);
+    expect(metrics.wrapsBelowInit).toBe(true);
+    expect(metrics.initVisible).toBe(true);
     expect(metrics.pipHeight).toBeGreaterThanOrEqual(28);
     expect(metrics.btnHeight).toBeGreaterThanOrEqual(28);
     expect(metrics.pipFont).toBeGreaterThanOrEqual(13);
@@ -210,6 +233,18 @@ for (const theme of ["light", "dark"]) {
     // Light vs dark surface token must actually switch.
     if (theme === "light") expect(metrics.btnBg).toBe("rgb(251, 249, 243)");
     else expect(metrics.btnBg).toBe("rgb(33, 40, 40)");
+
+    // Clicking pip index 1 with zero spent marks both pip 0 and pip 1 spent; clicking pip 1 again refunds pip 1.
+    const pip1 = row1.locator('.sc2-tracker-pip[data-index="1"]');
+    await pip1.click();
+    await expect(row1.locator('.sc2-tracker-pip[data-index="0"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(row1.locator('.sc2-tracker-pip[data-index="1"]')).toHaveAttribute("aria-pressed", "true");
+    await row1.locator('.sc2-tracker-pip[data-index="1"]').click();
+    await expect(row1.locator('.sc2-tracker-pip[data-index="0"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(row1.locator('.sc2-tracker-pip[data-index="1"]')).toHaveAttribute("aria-pressed", "false");
+    // Refund pip 0 back to zero spent before the focus-survival test below.
+    await row1.locator('.sc2-tracker-pip[data-index="0"]').click();
+    await expect(row1.locator('.sc2-tracker-pip[data-index="0"]')).toHaveAttribute("aria-pressed", "false");
 
     // Focus pip 0 via keyboard, press Enter -> triggers redraw -> focus survives on pip 0!
     const pip0 = row1.locator('.sc2-tracker-pip[data-index="0"]');

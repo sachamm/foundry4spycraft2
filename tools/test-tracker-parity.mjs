@@ -186,6 +186,27 @@ const audioMod = await import("../module/apps/audio-cues.mjs");
 const turnCueMod = await import("../module/apps/turn-cue.mjs");
 const targetMod = await import("../module/apps/target-response.mjs");
 
+test("clicking pip index 1 with zero spent marks both pips spent, and clicking it again refunds pip 1", async () => {
+  installGlobals();
+  const actor = makeActor("a1");
+  const c1 = makeCombatant("c1", actor, { initiative: 18 });
+  const fight = makeCombat([c1]);
+
+  // Click pip index 1 with 0 spent -> marks 2 half actions spent so pip 1 becomes pressed.
+  const spent = await combatMod.toggleTrackerPip(c1, 1, combatStamp(actor, c1));
+  assert.equal(spent.used, 2);
+  let model = combatMod.trackerRowModel(c1, fight);
+  assert.equal(model.pips[0].spent, true);
+  assert.equal(model.pips[1].spent, true);
+
+  // Click pip index 1 again -> refunds pip 1 so pip 1 becomes unpressed and pip 0 stays spent.
+  const refunded = await combatMod.toggleTrackerPip(c1, 1, combatStamp(actor, c1));
+  assert.equal(refunded.used, 1);
+  model = combatMod.trackerRowModel(c1, fight);
+  assert.equal(model.pips[0].spent, true);
+  assert.equal(model.pips[1].spent, false);
+});
+
 test("toggleTrackerPip runs through queueResources, enforces permissions and stale-turn guards", async () => {
   installGlobals();
   const actor = makeActor("a1");
@@ -426,6 +447,30 @@ test("opt-in audio cues are off by default, capped at 120 ms, and respect prefer
       `duration ${call.durationMs}ms <= 120ms`
     );
   }
+
+  // Suspended AudioContext skips scheduling so cues do not pile up on resume.
+  let resumed = 0;
+  class SuspendedAudioContext extends FakeAudioContext {
+    constructor() {
+      super();
+      this.state = "suspended";
+    }
+    resume() {
+      resumed++;
+      return Promise.resolve();
+    }
+  }
+  const callsBeforeSuspended = calls.length;
+  assert.equal(
+    audioMod.playAudioCue("turn", {
+      readSettingFn: () => true,
+      matchMediaFn: () => ({ matches: false }),
+      AudioContext: SuspendedAudioContext
+    }),
+    false
+  );
+  assert.equal(resumed, 1);
+  assert.equal(calls.length, callsBeforeSuspended, "no oscillator scheduled while suspended");
 
   // Reduced motion mutes audio cues even when enabled.
   assert.equal(

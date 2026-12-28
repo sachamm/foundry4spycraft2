@@ -1255,6 +1255,13 @@
 }
 
 /* Native Combat Tracker row controls: clickable half-action pips, Delay, Ready and Trigger readied. */
+#combat .combatant.spycraft2-has-tracker-controls,
+#combat-popout .combatant.spycraft2-has-tracker-controls,
+.combatant.spycraft2-has-tracker-controls {
+  flex-wrap: wrap;
+  height: auto;
+  align-items: center;
+}
 .spycraft2-tracker-controls {
   flex: 1 0 100%;
   display: flex;

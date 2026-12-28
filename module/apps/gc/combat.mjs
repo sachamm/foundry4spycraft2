@@ -1834,13 +1834,16 @@ export function trackerRowModel(combatant, combat = combatant?.parent) {
     pips = Array.from({ length: limit }, (_, index) => {
       const spent = index < record.used;
       const source = sources[index] || "";
+      const toSpend = index + 1 - record.used;
       const tip = pipReason
         ? pipReason
         : spent
           ? source
             ? loc`Half action ${index + 1} spent by ${source}: click to give back`
             : loc`Half action ${index + 1} spent: click to give back`
-          : loc`Half action ${index + 1} available: click to mark spent`;
+          : toSpend > 1
+            ? loc`Half action ${index + 1} available: click to mark ${toSpend} half actions spent`
+            : loc`Half action ${index + 1} available: click to mark spent`;
       return {
         index,
         spent,
@@ -1931,12 +1934,18 @@ export async function toggleTrackerPip(combatant, index, stamp = null) {
       const pipIndex = Number(index);
       if (!Number.isInteger(pipIndex) || pipIndex < 0 || pipIndex >= limit) return null;
       const refunding = pipIndex < record.used;
+      const targetUsed = Math.min(limit, pipIndex + 1);
+      const delta = refunding ? 1 : targetUsed - record.used;
       const next = refunding
         ? giveBackAction(record, pipIndex)
-        : setActionsUsed(record, Math.min(limit, record.used + 1), loc`a click on the pip`);
+        : setActionsUsed(record, targetUsed, loc`a click on the pip`);
       const label = refunding
         ? loc`Give back half action: ${combatantName(live)}`
-        : loc`Spend half action: ${combatantName(live)}`;
+        : delta === 2
+          ? loc`Spend full action: ${combatantName(live)}`
+          : delta > 1
+            ? loc`Spend ${delta} half actions: ${combatantName(live)}`
+            : loc`Spend half action: ${combatantName(live)}`;
       return withUndo([liveActor], label, async () => {
         await live.update({ "flags.spycraft2.actions": next });
         if (refunding) await reconcileActionRefund(live, pipIndex, round);
@@ -2046,8 +2055,10 @@ export function decorateCombatTracker(root, combat = game.combat) {
       }
     }
     row.querySelector(".spycraft2-tracker-controls")?.remove();
+    row.classList.remove("spycraft2-has-tracker-controls");
     const model = trackerRowModel(combatant, combat);
     if (!model.pips.length && !model.delay && !model.ready && !model.triggerReadied) continue;
+    row.classList.add("spycraft2-has-tracker-controls");
     const stamp = combatStamp(combatant.actor, combatant);
     const bar = document.createElement("div");
     bar.className = "spycraft2 spycraft2-tracker-controls";
