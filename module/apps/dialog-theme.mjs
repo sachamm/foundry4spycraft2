@@ -426,9 +426,9 @@ function attachDialogToggleListener(doc) {
 }
 
 export function installDialogThemeHooks() {
-  Hooks.on("renderDialogV2", dialog => {
+  Hooks.on("renderDialogV2", (dialog, ...rest) => {
     if (dialog?.element?.ownerDocument) attachDialogToggleListener(dialog.element.ownerDocument);
-    themeSystemDialog(dialog);
+    return themeSystemDialog(dialog, ...rest);
   });
   // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
   Hooks.on("renderApplicationV2", (app, element, context, options) => {

@@ -55,10 +55,10 @@ export function focusCanvas(doc = globalThis.document) {
   return true;
 }
 
-/** Visible buttons belonging directly to the HUD toolbar (excluding any open submenu drawer). */
+/** Visible, focusable buttons belonging directly to the HUD toolbar (excluding any open submenu drawer). */
 function toolbarButtons(box) {
   return [...(box?.querySelectorAll?.("button") ?? [])].filter(
-    b => !b.hidden && !b.closest(".sc2-drawer") && !b.closest("[hidden]")
+    b => !b.disabled && !b.hidden && !b.closest(".sc2-drawer") && !b.closest("[hidden]")
   );
 }
 

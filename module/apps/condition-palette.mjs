@@ -22,14 +22,42 @@ export function registerFavorites() {
   });
 }
 const mountedPalettes = new Set();
+const palettesByDoc = new WeakMap();
+
+function trackPaletteRoot(root) {
+  mountedPalettes.add(root);
+  const doc = root?.ownerDocument;
+  const win = doc?.defaultView;
+  if (!doc || !win?.addEventListener) return;
+  let set = palettesByDoc.get(doc);
+  if (!set) {
+    set = new Set();
+    palettesByDoc.set(doc, set);
+    const cleanup = () => {
+      for (const el of set) mountedPalettes.delete(el);
+      set.clear();
+      palettesByDoc.delete(doc);
+    };
+    win.addEventListener("pagehide", cleanup, { once: true });
+    win.addEventListener("unload", cleanup, { once: true });
+  }
+  set.add(root);
+}
 
 export function refreshPalettes() {
   const roots = new Set(globalThis.document?.querySelectorAll(".sc2-conditions") ?? []);
   for (const el of mountedPalettes) {
-    if (el?.isConnected) roots.add(el);
+    if (el?.isConnected && el.ownerDocument?.defaultView) roots.add(el);
     else mountedPalettes.delete(el);
   }
-  for (const el of roots) el.dispatchEvent(new el.ownerDocument.defaultView.Event("sc2refresh"));
+  for (const el of roots) {
+    const win = el.ownerDocument?.defaultView;
+    if (!win?.Event) {
+      mountedPalettes.delete(el);
+      continue;
+    }
+    el.dispatchEvent(new win.Event("sc2refresh"));
+  }
   syncCompactDrawers();
 }
 export function node(parent, tag, text = "", className = "") {
@@ -209,7 +237,7 @@ export function mountPalette(
     "",
     compact ? "spycraft2 sc2-hud-tools sc2-conditions sc2-conditions-compact" : "spycraft2 sc2-hud-tools sc2-conditions"
   );
-  mountedPalettes.add(root);
+  trackPaletteRoot(root);
   root.addEventListener("sc2refresh", () => {
     all = false;
     if (!canUse(actor) || !valid()) {

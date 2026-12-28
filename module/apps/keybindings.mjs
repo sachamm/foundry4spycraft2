@@ -2137,7 +2137,12 @@ export function attachKeybindingDocument(doc, handlers = registeredHandlers) {
         event.target?.tagName === "TEXTAREA" ||
         event.target?.isContentEditable ||
         (event.target?.tagName === "INPUT" && TEXT_INPUTS.has(String(event.target.type).toLowerCase()));
-      if (event.repeat || (!choice && !hudButton && !typing) || !(event.altKey || event.ctrlKey || event.metaKey))
+      const detached = doc !== globalThis.document;
+      if (
+        event.repeat ||
+        (!detached && !choice && !hudButton && !typing) ||
+        !(event.altKey || event.ctrlKey || event.metaKey)
+      )
         return;
       const held = new Set(
         [event.altKey && "Alt", event.ctrlKey && "Control", event.shiftKey && "Shift", event.metaKey && "Meta"].filter(
@@ -2148,7 +2153,7 @@ export function attachKeybindingDocument(doc, handlers = registeredHandlers) {
         // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
         const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey && !event.ctrlKey;
         const allowPeekFromHud = hudButton && id === TACTICAL_PEEK_KEYBINDING;
-        if (!choice && !consoleSearch && !allowPeekFromHud && id !== "mySheet") continue;
+        if (!choice && !consoleSearch && !allowPeekFromHud && !(detached && !typing) && id !== "mySheet") continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(

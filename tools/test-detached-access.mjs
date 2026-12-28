@@ -11,6 +11,8 @@ import { announce } from "../module/announcements.mjs";
 import { describe, installFocusReturn, restore } from "../module/apps/focus-return.mjs";
 import { themeColor } from "../module/apps/token-movement.mjs";
 import { dismissStaleTooltips, dismissTooltipOnPress, installTooltipDocument } from "../module/apps/ui-tooltips.mjs";
+import { refreshPalettes } from "../module/apps/condition-palette.mjs";
+import { syncHudToolbar } from "../module/apps/token-hud.mjs";
 
 function makeFakeWindowDoc(name = "win") {
   const listeners = new Map();
@@ -327,4 +329,48 @@ test("focus-return installs once per detached document, releases on close, and d
   } finally {
     globalThis.Hooks = origHooks;
   }
+});
+
+test("refreshPalettes ignores closed detached windows whose defaultView is null", () => {
+  const origDoc = globalThis.document;
+  try {
+    let dispatched = 0;
+    const closedEl = {
+      isConnected: true,
+      ownerDocument: { defaultView: null },
+      dispatchEvent: () => ++dispatched
+    };
+    globalThis.document = {
+      querySelectorAll: () => [closedEl]
+    };
+    assert.doesNotThrow(() => refreshPalettes());
+    assert.equal(dispatched, 0);
+  } finally {
+    globalThis.document = origDoc;
+  }
+});
+
+test("syncHudToolbar skips native disabled buttons when assigning roving tabindex", () => {
+  const makeBtn = (disabled = false) => {
+    const attrs = new Map();
+    return {
+      disabled,
+      hidden: false,
+      closest: () => null,
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: k => attrs.get(k) ?? null
+    };
+  };
+  const b1 = makeBtn(true);
+  const b2 = makeBtn(false);
+  const b3 = makeBtn(false);
+  const box = {
+    ownerDocument: { activeElement: null },
+    querySelectorAll: () => [b1, b2, b3]
+  };
+  const active = syncHudToolbar(box);
+  assert.equal(active, b2);
+  assert.equal(b1.getAttribute("tabindex"), null);
+  assert.equal(b2.getAttribute("tabindex"), "0");
+  assert.equal(b3.getAttribute("tabindex"), "-1");
 });
