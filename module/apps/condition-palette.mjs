@@ -172,8 +172,9 @@ export function closeCompactDrawer(doc = globalThis.document) {
   session?.close();
 }
 
-export function syncCompactDrawers(combat = globalThis.game?.combat) {
+export function syncCompactDrawers(combat = globalThis.game?.combat, changedDoc = null) {
   for (const session of [...allCompactSessions]) {
+    if (changedDoc && !session.isRelevant(changedDoc)) continue;
     const liveCombat = session.combatId ? (globalThis.game?.combats?.get?.(session.combatId) ?? null) : combat;
     session.sync(liveCombat);
   }
@@ -225,6 +226,7 @@ export function mountPalette(
     const rebuildPreservingState = (overrideFocus = null) => {
       if (!panel.isConnected) return;
       const savedFocus = overrideFocus ?? captureDrawerFocus(panel);
+      const scrollTop = panel.scrollTop;
       const query = panel.querySelector('input[type="search"]')?.value ?? "";
       const editingFavs = !!panel.querySelector(".sc2-favorites");
       const favValues = [...panel.querySelectorAll(".sc2-favorites select")].map(s => s.value);
@@ -241,6 +243,7 @@ export function mountPalette(
           if (favValues[i] !== undefined) s.value = favValues[i];
         });
       }
+      panel.scrollTop = scrollTop;
       const liveAnchor = getAnchor();
       if (liveAnchor) place(panel, liveAnchor);
       restoreDrawerFocus(panel, savedFocus);
@@ -446,7 +449,17 @@ export function mountPalette(
       }
       return true;
     };
+    const stateKey = () =>
+      JSON.stringify([
+        actor.isOwner === true,
+        [...(actor.statuses ?? [])].sort(),
+        shakenStateFromActor(actor).grade,
+        game.settings.get("spycraft2", "conditionFavorites") ?? [],
+        signature(selection()),
+        all
+      ]);
     const rebuild = renderDrawerBody(panel, findAnchor, { includeQuickControls: true, isStillValid });
+    let lastStateKey = stateKey();
     const session = {
       panel,
       combatantId,
@@ -455,6 +468,14 @@ export function mountPalette(
       consoleRow,
       containerId,
       close,
+      isRelevant(changedDoc) {
+        const docName = changedDoc?.documentName;
+        if (docName === "Item" || docName === "ActiveEffect") return changedDoc.parent === actor;
+        if (docName === "Actor") return changedDoc === actor;
+        if (docName === "Combatant") return changedDoc.id === combatantId || changedDoc.parent?.id === combatId;
+        if (docName === "Combat") return !combatId || changedDoc.id === combatId;
+        return true;
+      },
       sync(nextCombat, nextValid = null) {
         if (nextValid) currentValid = nextValid;
         const liveCombat =
@@ -484,7 +505,12 @@ export function mountPalette(
         liveAnchor.setAttribute("aria-expanded", "true");
         panel.classList.remove("theme-dark", "theme-light");
         panel.classList.add(resolveThemeClass(liveAnchor));
-        rebuild();
+        place(panel, liveAnchor);
+        const nextKey = stateKey();
+        if (nextKey !== lastStateKey) {
+          lastStateKey = nextKey;
+          rebuild();
+        }
       }
     };
     activeCompactDrawers.set(doc, session);

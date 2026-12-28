@@ -461,6 +461,24 @@ test("triggerReadied always clears readiedTriggering if an intermediate update t
   await combatMod.recordFluidEvent(c2, "delay", { times: 2 });
   assert.equal(notices.info.length, before + 1);
   assert.match(notices.info.at(-1), /delayed to Initiative Count 16/i);
+
+  // A fresh Ready (even if readiedTriggering was previously undefined) still announces "readied:" to the owner.
+  const fresh = makeCombatant("c3", makeActor("a3"), { initiative: 19 });
+  const beforeReady = notices.info.length;
+  const prevUser = game.user;
+  game.user = { id: "player1", isGM: false };
+  try {
+    assert.equal(
+      turnCueMod.announceInitiativeAction(fresh, {
+        flags: { spycraft2: { actions: { round: 2, used: 2 }, readied: { round: 2, trigger: "vault opens" } } }
+      }),
+      true
+    );
+  } finally {
+    game.user = prevUser;
+  }
+  assert.equal(notices.info.length, beforeReady + 1);
+  assert.match(notices.info.at(-1), /readied: vault opens/i);
 });
 
 test("opt-in audio cues are off by default, capped at 120 ms, and respect prefers-reduced-motion", () => {

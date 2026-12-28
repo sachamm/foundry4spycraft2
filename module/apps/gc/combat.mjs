@@ -2408,10 +2408,12 @@ export async function readyCombatant(combatant) {
   const trigger = String(input.trigger ?? "")
     .trim()
     .slice(0, 200);
+  // Clear any stale readiedTriggering flag before writing Ready so announceInitiativeAction still announces the new Ready.
+  if (combatant.flags?.spycraft2?.readiedTriggering)
+    await combatant.update({ "flags.spycraft2.readiedTriggering": false });
   // One write for the full action and the readied mark, so a second press finds the mark already there.
   await combatant.update({
     "flags.spycraft2.actions": now.state,
-    "flags.spycraft2.readiedTriggering": false,
     "flags.spycraft2.readied": { round: combat.round, ...(trigger ? { trigger } : {}) }
   });
   const audience = gcOnly(combatant);

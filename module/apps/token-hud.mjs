@@ -474,7 +474,7 @@ export function installTokenHud(handlers) {
     });
   });
   const refresh = doc => {
-    syncCompactDrawers();
+    syncCompactDrawers(globalThis.game?.combat, doc);
     if (!active?.root.isConnected) return;
     const actor = active.app.document?.actor;
     if (["Item", "ActiveEffect"].includes(doc?.documentName) && doc.parent !== actor) return;

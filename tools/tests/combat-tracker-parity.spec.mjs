@@ -636,6 +636,14 @@ for (const theme of ["light", "dark"]) {
       drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove stunned" })
     ).toBeVisible();
 
+    // 3b) Unrelated redraw while Time… presets are open does NOT wipe the presets or steal focus.
+    await drawer.getByRole("searchbox").fill("bound");
+    await drawer.getByRole("button", { name: "Apply bound for a duration" }).click();
+    await expect(drawer.getByRole("button", { name: "1 round" })).toBeFocused();
+    await page.evaluate(() => window.redrawSix());
+    await expect(drawer.getByRole("button", { name: "1 round" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "1 round" })).toBeFocused();
+
     // 4) Pressing Escape after redraws closes the drawer, sets aria-expanded="false" and focuses the live Conditions button.
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
