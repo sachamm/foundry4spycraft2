@@ -498,8 +498,9 @@ test("mountedPalettes prunes disconnected roots on mount and clears document roo
     globalThis.CONFIG = {
       statusEffects: ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"].map(id => ({ id, name: id }))
     };
+    const origCreate = doc.createElement;
     const makeEl = tag => {
-      const el = doc.createElement(tag);
+      const el = origCreate(tag);
       el.children = [];
       el.append = (...nodes) => {
         for (const n of nodes) {
@@ -522,7 +523,7 @@ test("mountedPalettes prunes disconnected roots on mount and clears document roo
       return el;
     };
     doc.createElement = makeEl;
-    const actor = { isOwner: true, statuses: new Set(), effects: [] };
+    const actor = { isOwner: true, type: "agent", statuses: new Set(), effects: [] };
     const hosts = [];
     for (let i = 0; i < 12; i++) {
       const host = makeEl("div");
