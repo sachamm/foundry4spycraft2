@@ -214,8 +214,9 @@ export async function equipAddedItem(actor, item) {
   if (!actor || !item || !canEquipForActor(actor) || !canEquipItemData(item)) return false;
   const conflictIds = item.type === "armor" ? conflictingEquippedArmorIds(actor, item, { excludeId: item.id }) : [];
   if (conflictIds.length && typeof actor.updateEmbeddedDocuments === "function") {
+    if (!item.system?.equipped && !item.id) return false;
     const updates = conflictIds.map(_id => ({ _id, "system.equipped": false }));
-    if (!item.system?.equipped && item.id) updates.push({ _id: item.id, "system.equipped": true });
+    if (!item.system?.equipped) updates.push({ _id: item.id, "system.equipped": true });
     await actor.updateEmbeddedDocuments("Item", updates);
     return true;
   }
@@ -315,7 +316,7 @@ export async function getCachedPackIndex(pack, fields = []) {
       const endRev = packRevision(pack);
       if (endRev.gen !== startGen || endRev.hookRev !== startHookRev) {
         if (byFields.get(fieldsKey)?.promise === promise) byFields.delete(fieldsKey);
-      } else {
+      } else if (byFields.get(fieldsKey)?.promise === promise) {
         byFields.set(fieldsKey, { revision: endRev, promise: Promise.resolve(list) });
       }
       return list;
@@ -1173,7 +1174,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // One container observer watches the list itself (no per-row ResizeObservers); a click right after a resize is checked.
     const list = html.querySelector(".browser-list");
-    if (list && globalThis.ResizeObserver && list !== this._sc2ObservedList) {
+    if (!list) {
+      this._sc2ListObserver?.disconnect();
+      this._sc2ListObserver = null;
+      this._sc2ObservedList = null;
+    } else if (globalThis.ResizeObserver && list !== this._sc2ObservedList) {
       // The first report is the container being drawn, not a change under the pointer.
       this._sc2ListObserver?.disconnect();
       this._sc2ObservedList = list;

@@ -179,6 +179,46 @@ test("pack index cache does not cache rejected fetches or results invalidated wh
   assert.equal(fresh[0].name, "Fresh pistol");
 });
 
+test("pack index cache ignores an older overlapping fetch that resolves after a newer one", async () => {
+  let resolveFirst;
+  let resolveSecond;
+  let calls = 0;
+  const pack = {
+    collection: "spycraft2.armor",
+    revision: 1,
+    getIndex() {
+      calls++;
+      if (calls === 1) {
+        return new Promise(resolve => {
+          resolveFirst = resolve;
+        });
+      }
+      if (calls === 2) {
+        return new Promise(resolve => {
+          resolveSecond = resolve;
+        });
+      }
+      throw new Error("Unexpected third getIndex call");
+    }
+  };
+
+  const firstPromise = getCachedPackIndex(pack, ["system.caliber"]);
+  // Bump revision so a second fetch starts before the first resolves.
+  pack.revision = 2;
+  const secondPromise = getCachedPackIndex(pack, ["system.caliber"]);
+  // Newer fetch finishes first, then older slow fetch finishes later.
+  resolveSecond([{ uuid: "a2", _id: "a2", name: "Newer vest", system: { caliber: 2 } }]);
+  const second = await secondPromise;
+  assert.equal(second[0].name, "Newer vest");
+
+  resolveFirst([{ uuid: "a1", _id: "a1", name: "Older vest", system: { caliber: 1 } }]);
+  await firstPromise;
+
+  const cached = await getCachedPackIndex(pack, ["system.caliber"]);
+  assert.equal(calls, 2, "retains the newer cached entry without refetching");
+  assert.equal(cached[0].name, "Newer vest", "older slow fetch does not overwrite newer cache entry");
+});
+
 test("browser attaches one container ResizeObserver with zero per-row observations", () => {
   const prevRO = globalThis.ResizeObserver;
   const observed = [];
@@ -224,6 +264,17 @@ test("browser attaches one container ResizeObserver with zero per-row observatio
     browser._onRender({ rows: [] }, { parts: ["preview"] });
     assert.equal(created, 1);
     assert.equal(disconnected, 0);
+
+    // When .browser-list is absent, disconnect and clear both observer references.
+    browser.element = {
+      isConnected: true,
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    browser._onRender({ rows: [] }, { parts: ["results"] });
+    assert.equal(disconnected, 1);
+    assert.equal(browser._sc2ListObserver, null);
+    assert.equal(browser._sc2ObservedList, null);
   } finally {
     globalThis.ResizeObserver = prevRO;
   }
@@ -358,6 +409,13 @@ test("Equip / Ready on add is client-remembered, gated by permissions and item t
       await equipAddedItem(readOnlyActor, { id: "w1", type: "weapon", system: { carried: true, equipped: false } }),
       false
     );
+
+    // Conflicting armor without an item.id returns false before touching existing equipped armor.
+    const updatesBefore = ownedActor.updated.length;
+    const idlessArmor = { type: "armor", name: "Unnamed Vest", system: { equipped: false, carried: true } };
+    assert.equal(await equipAddedItem(ownedActor, idlessArmor), false);
+    assert.equal(ownedActor.updated.length, updatesBefore, "does not unequip existing armor when new armor has no id");
+    assert.equal(createdArmor.system.equipped, true, "existing equipped armor remains equipped");
   } finally {
     await writeEquipOnAdd(false);
     globalThis.fromUuid = prevFromUuid;
