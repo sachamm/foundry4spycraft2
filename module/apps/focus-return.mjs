@@ -33,11 +33,16 @@ const groupOf = element => {
     : null;
 };
 
+const cssEscape = (value, doc = null) => {
+  const esc = doc?.defaultView?.CSS?.escape ?? globalThis.CSS?.escape;
+  return typeof esc === "function" ? esc(String(value)) : String(value).replace(/["\\]/g, "\\$&");
+};
+
 export function describe(element) {
-  // A window, or a chat card (the sidebar's log is not a window of its own).
+  // A window, the Token HUD, or a chat card (the sidebar's log is not a window of its own).
   const card = element.closest?.("[data-message-id]");
-  // The sidebar's own panels (the GC Console, the combat tracker) are told apart by their ids, as windows are.
-  const app = card ?? element.closest?.(".application, .sidebar-tab[id], .combat-sidebar[id], #combat");
+  // The sidebar's own panels (the GC Console, the combat tracker) and Token HUD are told apart by their ids.
+  const app = card ?? element.closest?.(".application, .sidebar-tab[id], .combat-sidebar[id], #combat, #token-hud");
   if (!app?.id && !card) return null;
   const keys = [
     "action",
@@ -65,27 +70,33 @@ export function describe(element) {
     "order",
     // A chat card's step (Check Defense, Roll damage): its card is drawn again once the step is done (NP7-02).
     "rollControl",
-    "rollKey"
+    "rollKey",
+    // Token HUD menus and condition palette controls.
+    "hudMenu",
+    "conditionId",
+    "conditionAction"
   ].filter(key => element.dataset?.[key] !== undefined);
+  const doc = element.ownerDocument ?? globalThis.document;
   const attribute = key => `data-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
-  const exact = keys.map(key => `[${attribute(key)}="${CSS.escape(element.dataset[key])}"]`).join("");
+  const exact = keys.map(key => `[${attribute(key)}="${cssEscape(element.dataset[key], doc)}"]`).join("");
   const name = element.getAttribute?.("name");
   // A button on a row (a weapon, a contact) is told apart from its neighbours by the row it sits in.
   const row = element.dataset?.itemId === undefined ? element.parentElement?.closest?.("[data-item-id]") : null;
-  const within = row ? `[data-item-id="${CSS.escape(row.dataset.itemId)}"] ` : "";
+  const within = row ? `[data-item-id="${cssEscape(row.dataset.itemId, doc)}"] ` : "";
   const loose = element.dataset?.action
-    ? `[data-action="${CSS.escape(element.dataset.action)}"]`
+    ? `[data-action="${cssEscape(element.dataset.action, doc)}"]`
     : element.dataset?.rollControl
-      ? `[data-roll-control="${CSS.escape(element.dataset.rollControl)}"]`
+      ? `[data-roll-control="${cssEscape(element.dataset.rollControl, doc)}"]`
       : "";
   return {
     element,
+    doc,
     // Its place among the same controls: a row deleted from under it leaves the focus on the row now in that place.
     index: loose ? [...app.querySelectorAll(loose)].indexOf(element) : -1,
     appId: card ? "" : app.id,
     messageId: card?.dataset?.messageId ?? "",
     summary: element.tagName === "SUMMARY" ? element.textContent.trim() : "",
-    exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
+    exact: within + (name ? `[name="${cssEscape(name, doc)}"]` : exact),
     loose,
     // The list it sits in, by its classes: a row of another list with the same action is not its neighbour.
     group: groupOf(element)
@@ -117,16 +128,18 @@ function addFor(app, action) {
   return add ? app.querySelector(`[data-action="${CSS.escape(add)}"]:not([disabled])`) : null;
 }
 
-export function restore(record, doc) {
+export function restore(record, doc = record?.doc ?? globalThis.document) {
   if (!record) return;
-  const active = doc.activeElement;
+  const targetDoc = record.doc ?? doc ?? globalThis.document;
+  if (!targetDoc) return;
+  const active = targetDoc.activeElement;
   // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
   const placeholder = active?.classList?.contains("window-content") || (record.appId && active?.id === record.appId);
   const unsafeTurn = movesTurn({ element: active }) && !movesTurn(record);
-  if (active && active !== doc.body && active.isConnected !== false && !placeholder && !unsafeTurn) return;
+  if (active && active !== targetDoc.body && active.isConnected !== false && !placeholder && !unsafeTurn) return;
   // An open dialog owns the keyboard: a redraw behind it never takes the focus (an Enter meant for the dialog would
   // press whatever got it). The dialog gets the focus back instead.
-  const dialog = [...(doc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
+  const dialog = [...(targetDoc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
   if (dialog && !dialog.contains?.(record.element)) {
     // A control of the dialog's own body or footer, never the header's Close: Enter there would shut the dialog.
     const body = dialog.querySelector?.(".window-content, form") ?? dialog;
@@ -135,9 +148,9 @@ export function restore(record, doc) {
     );
     return void first?.focus?.({ preventScroll: true });
   }
-  const app = containerOf(record, doc);
+  const app = containerOf(record, targetDoc);
   if (!app) return;
-  if (record.messageId && app.closest?.("#chat, #chat-log, .chat-log")) {
+  if (record.messageId && targetDoc === globalThis.document && app.closest?.("#chat, #chat-log, .chat-log")) {
     if (globalThis.ui?.sidebar?.expanded === false) globalThis.ui.sidebar.toggleExpanded?.(true);
     globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
   }
@@ -226,91 +239,134 @@ export function restore(record, doc) {
   target.focus({ preventScroll: true });
 }
 
+const focusDocs = new WeakMap();
+let focusHooksInstalled = false;
+let windowsOpened = 0;
+let pressed = null;
+let rollSentAt = 0;
+let followCard = null;
+const openers = new WeakMap();
+
 export function installFocusReturn(doc = globalThis.document) {
   if (!doc?.addEventListener || !globalThis.Hooks?.on) return;
-  doc.addEventListener(
-    "focusin",
-    event => {
-      const element = event.target;
-      if (element && element !== doc.body && !inDialog(element)) {
-        lastOutside = describe(element);
-      }
-    },
-    true
-  );
-  // A redraw that takes the focused control away (a sheet, card or the GC Console drawn again after a press) hands the
-  // focus to its new copy on the same row, else the same action in that window or card, never the page body.
-  // A field a save redraws keeps the focus on its copy, so typing and Tab carry on. Never once another window has
-  // opened meanwhile: keys typed as a browser or dialog opens would land in the old field and overwrite it.
-  let windowsOpened = 0;
+  if (!focusDocs.has(doc)) {
+    const win = doc.defaultView ?? globalThis;
+    const Controller =
+      typeof win?.AbortController === "function" && win.AbortController.prototype?.abort
+        ? win.AbortController
+        : AbortController;
+    const controller = new Controller();
+    focusDocs.set(doc, controller);
+    const cleanup = () => {
+      controller.abort();
+      focusDocs.delete(doc);
+    };
+    if (win?.addEventListener) {
+      win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
+      win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
+    }
+    const opts = { capture: true, signal: controller.signal };
+    const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
+
+    doc.addEventListener(
+      "focusin",
+      event => {
+        const element = event.target;
+        if (element && element !== doc.body && !inDialog(element)) {
+          lastOutside = describe(element);
+        }
+      },
+      opts
+    );
+    doc.addEventListener(
+      "focusout",
+      event => {
+        const element = event.target;
+        if (event.relatedTarget || !element || element === doc.body || inDialog(element)) return;
+        const record = describe(element);
+        if (!record) return;
+        const openedCount = windowsOpened;
+        schedule(() => {
+          if (!element.isConnected && windowsOpened === openedCount) restore(record, doc);
+        }, 0);
+      },
+      opts
+    );
+    const moveOn = () => (pressed = null);
+    doc.addEventListener("pointerdown", moveOn, opts);
+    doc.addEventListener("keydown", moveOn, opts);
+    // Foundry may prevent a pointer press from focusing its button before opening the dialog.
+    doc.addEventListener(
+      "pointerdown",
+      event => {
+        const control = event.target?.closest?.("button, [role='button'], a[data-action]");
+        if (!inDialog(event.target)) {
+          lastOutside = control ? describe(control) : null;
+        }
+      },
+      opts
+    );
+    doc.addEventListener(
+      "click",
+      event => {
+        const control = event.target?.closest?.("button, [role='button'], a[data-action]");
+        if (control && destructive(control)) pressedDestructive = { element: control, at: Date.now() };
+        if (!control || inDialog(control)) return;
+        // A press made for the user by a key or by the GC Console ("Card: next step" clicks the card's button) is not
+        // where the user is: the focus goes back to what they pressed, and the sidebar stays on their tab.
+        if (event.isTrusted === false && control.closest?.("[data-message-id]")) return;
+        const record = describe(control);
+        if (record) {
+          lastOutside = record;
+          pressed = { record, at: Date.now(), windows: windowsOpened };
+        }
+      },
+      opts
+    );
+    const sends = event => {
+      const dialog = event.target?.closest?.(".application.dialog, dialog");
+      if (!dialog?.querySelector?.(".spycraft2-roll-options")) return false;
+      return event.type === "keydown"
+        ? (event.key === "Enter" && !event.target.matches?.("textarea, button:not([data-action='ok'])")) ||
+            // Space on the dialog's own button sends it too.
+            (event.key === " " && !!event.target.matches?.('[data-action="ok"]'))
+        : !!event.target.closest?.('[data-action="ok"]');
+    };
+    const note = event => {
+      followCard = null;
+      rollSentAt = sends(event) ? Date.now() : 0;
+    };
+    doc.addEventListener("pointerdown", note, opts);
+    doc.addEventListener("keydown", note, opts);
+  }
+
+  if (focusHooksInstalled) return;
+  focusHooksInstalled = true;
+
   Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (element?.ownerDocument) installFocusReturn(element.ownerDocument);
     if (options?.isFirstRender) windowsOpened++;
   });
-  doc.addEventListener(
-    "focusout",
-    event => {
-      const element = event.target;
-      if (event.relatedTarget || !element || element === doc.body || inDialog(element)) return;
-      const record = describe(element);
-      if (!record) return;
-      const opened = windowsOpened;
-      setTimeout(() => {
-        if (!element.isConnected && windowsOpened === opened) restore(record, doc);
-      }, 0);
-    },
-    true
-  );
-  // A press whose work redraws its window or card a moment later (a roll, a turn passing) can take the control away
-  // without any focus event: for a few seconds after the press, a redraw that leaves the focus on the page body
-  // hands it to the pressed control's copy, or its window or card.
-  let pressed = null;
-  // Any later click or key is the user moving on (a press of its own sets it again on its click).
-  const moveOn = () => (pressed = null);
-  doc.addEventListener("pointerdown", moveOn, true);
-  doc.addEventListener("keydown", moveOn, true);
-  // Foundry may prevent a pointer press from focusing its button before opening the dialog.
-  doc.addEventListener(
-    "pointerdown",
-    event => {
-      const control = event.target?.closest?.("button, [role='button'], a[data-action]");
-      if (!inDialog(event.target)) {
-        lastOutside = control ? describe(control) : null;
-      }
-    },
-    true
-  );
-  doc.addEventListener(
-    "click",
-    event => {
-      const control = event.target?.closest?.("button, [role='button'], a[data-action]");
-      if (control && destructive(control)) pressedDestructive = { element: control, at: Date.now() };
-      if (!control || inDialog(control)) return;
-      // A press made for the user by a key or by the GC Console ("Card: next step" clicks the card's button) is not
-      // where the user is: the focus goes back to what they pressed, and the sidebar stays on their tab.
-      if (event.isTrusted === false && control.closest?.("[data-message-id]")) return;
-      const record = describe(control);
-      if (record) {
-        lastOutside = record;
-        pressed = { record, at: Date.now(), windows: windowsOpened };
-      }
-    },
-    true
-  );
-  const afterRedraw = () =>
-    setTimeout(() => {
+  const afterRedraw = () => {
+    const targetDoc = pressed?.record?.doc ?? globalThis.document;
+    const schedule = targetDoc?.defaultView?.setTimeout?.bind(targetDoc.defaultView) ?? setTimeout;
+    schedule(() => {
       if (!pressed || Date.now() - pressed.at > 5000 || pressed.windows !== windowsOpened) return;
-      const active = doc.activeElement;
-      if (active && active !== doc.body && active.isConnected !== false) return;
-      restore(pressed.record, doc);
+      const active = targetDoc?.activeElement;
+      if (active && active !== targetDoc.body && active.isConnected !== false) return;
+      restore(pressed.record, targetDoc);
     }, 0);
+  };
   Hooks.on("renderApplicationV2", (app, element, context, options) => {
     if (!options?.isFirstRender) afterRedraw();
   });
-  Hooks.on("renderChatMessageHTML", afterRedraw);
+  Hooks.on("renderChatMessageHTML", (_message, html) => {
+    if (html?.ownerDocument) installFocusReturn(html.ownerDocument);
+    afterRedraw();
+  });
   Hooks.on("updateCombat", afterRedraw);
   // A sheet opened from a control (an item's name on a row, a setup step) hands the focus back to it when it closes.
   const isDialog = app => !!app?.element?.matches?.(".dialog, dialog") || opened.has(app);
-  const openers = new WeakMap();
   Hooks.on("renderApplicationV2", (app, element, context, options) => {
     if (!options?.isFirstRender || isDialog(app) || openers.has(app)) return;
     if (!pressed || Date.now() - pressed.at > 1500 || pressed.record.messageId) return;
@@ -320,13 +376,16 @@ export function installFocusReturn(doc = globalThis.document) {
     const record = openers.get(app);
     if (!record) return;
     openers.delete(app);
-    laterUnlessMoved(doc, () => restore(record, doc), [16, 150]);
+    const targetDoc = record.doc ?? globalThis.document;
+    laterUnlessMoved(targetDoc, () => restore(record, targetDoc), [16, 150]);
   });
-  Hooks.on("renderDialogV2", (app, element, context, options) => {
+  Hooks.on("renderDialogV2", (app, element) => {
+    if (element?.ownerDocument) installFocusReturn(element.ownerDocument);
     // A dialog that opens a while after a turn control was last touched was opened by something else (a card, a
     // player's request): the focus does not go back to the turn control when it closes.
     if (movesTurn(lastOutside)) {
-      const owner = containerOf(lastOutside, doc),
+      const targetDoc = lastOutside.doc ?? globalThis.document;
+      const owner = containerOf(lastOutside, targetDoc),
         safe = owner?.querySelector(".window-content") ?? owner;
       if (safe && !opened.has(app))
         opened.set(app, { ...lastOutside, element: safe, exact: "", loose: "", summary: "" });
@@ -337,51 +396,33 @@ export function installFocusReturn(doc = globalThis.document) {
       app._sc2Opener = lastOutside.element;
     }
   });
-  // A roll dialog that posts a card hands the keyboard to that card's marked step: the next Space or Enter carries the
-  // roll on, and never presses an older card the focus had rested on. The card is often made before the dialog has
-  // closed, so the press that sends the dialog starts the wait; any other click or key is the user moving on.
-  let rollSentAt = 0,
-    followCard = null;
-  const sends = event => {
-    const dialog = event.target?.closest?.(".application.dialog, dialog");
-    if (!dialog?.querySelector?.(".spycraft2-roll-options")) return false;
-    return event.type === "keydown"
-      ? (event.key === "Enter" && !event.target.matches?.("textarea, button:not([data-action='ok'])")) ||
-          // Space on the dialog's own button sends it too.
-          (event.key === " " && !!event.target.matches?.('[data-action="ok"]'))
-      : !!event.target.closest?.('[data-action="ok"]');
-  };
-  const note = event => {
-    followCard = null;
-    rollSentAt = sends(event) ? Date.now() : 0;
-  };
-  doc.addEventListener("pointerdown", note, true);
-  doc.addEventListener("keydown", note, true);
   Hooks.on("createChatMessage", (message, options, userId) => {
     if (userId !== globalThis.game?.user?.id || Date.now() - rollSentAt > 3000) return;
     rollSentAt = 0;
     followCard = message.id;
   });
-  Hooks.on("renderChatMessageHTML", message => {
+  Hooks.on("renderChatMessageHTML", (message, html) => {
     if (!followCard || message.id !== followCard) return;
+    const targetDoc = html?.ownerDocument ?? globalThis.document;
+    const schedule = targetDoc?.defaultView?.setTimeout?.bind(targetDoc.defaultView) ?? setTimeout;
     let looks = 0;
     const look = () => {
       if (followCard !== message.id) return;
       // The dialog is still closing: the card waits for it, for a few seconds at most.
-      if (doc.querySelector(".application.dialog .spycraft2-roll-options") && ++looks < 20)
-        return void setTimeout(look, 150);
+      if (targetDoc?.querySelector?.(".application.dialog .spycraft2-roll-options") && ++looks < 20)
+        return void schedule(look, 150);
       // One look only: a later redraw of the card never moves the focus.
       followCard = null;
-      const card = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(message.id)}"]`)].find(copy =>
-        copy.closest("#chat-log, .chat-log")
+      const card = [...(targetDoc?.querySelectorAll?.(`[data-message-id="${CSS.escape(message.id)}"]`) ?? [])].find(
+        copy => copy.closest("#chat-log, .chat-log")
       );
       const step = card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])");
       // Only a step in view takes the focus: a closed or switched sidebar is left as it is.
-      if (!step || !(step.checkVisibility?.() ?? true) || inDialog(doc.activeElement)) return;
+      if (!step || !(step.checkVisibility?.() ?? true) || inDialog(targetDoc?.activeElement)) return;
       settleChatScroll(step, { block: "nearest", inline: "nearest" });
       step.focus({ preventScroll: true });
     };
-    setTimeout(look, 200);
+    schedule(look, 200);
   });
   Hooks.on("closeDialogV2", app => {
     // A roll that takes its time (dice shown first, a second question) still has its card followed: the wait runs
@@ -389,9 +430,11 @@ export function installFocusReturn(doc = globalThis.document) {
     if (rollSentAt && app?.element?.querySelector?.(".spycraft2-roll-options")) rollSentAt = Date.now();
     const record = opened.get(app);
     opened.delete(app);
+    if (!record) return;
+    const targetDoc = record.doc ?? globalThis.document;
     // After the dialog's own close work and any redraw it set off.
     // A save may redraw again after closing. A later click or key cancels these repairs.
-    laterUnlessMoved(doc, () => restore(record, doc), [16, 150, 400]);
+    laterUnlessMoved(targetDoc, () => restore(record, targetDoc), [16, 150, 400]);
   });
 }
 
@@ -404,8 +447,12 @@ export function installFocusReturn(doc = globalThis.document) {
  */
 export function laterUnlessMoved(doc, repair, delays) {
   if (!doc?.addEventListener || !delays?.length) return;
+  const win = doc.defaultView ?? globalThis;
+  const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
+  const clear = win?.clearTimeout?.bind(win) ?? clearTimeout;
   let moved = false,
     repairing = false;
+  const timers = [];
   const onMove = event => {
     // Dialog teardown can focus the body, a window placeholder or its former turn button automatically.
     // A real click or key still cancels the repair before any of those targets receive focus.
@@ -418,24 +465,34 @@ export function laterUnlessMoved(doc, repair, delays) {
       return;
     if (!repairing) moved = true;
   };
+  const cleanup = () => {
+    moved = true;
+    for (const id of timers) clear(id);
+    timers.length = 0;
+    doc.removeEventListener("focusin", onMove, { capture: true });
+    doc.removeEventListener("pointerdown", onMove, { capture: true });
+    doc.removeEventListener("keydown", onMove, { capture: true });
+    win?.removeEventListener?.("pagehide", cleanup);
+    win?.removeEventListener?.("unload", cleanup);
+  };
   doc.addEventListener("focusin", onMove, { capture: true });
   doc.addEventListener("pointerdown", onMove, { capture: true, once: true });
   doc.addEventListener("keydown", onMove, { capture: true, once: true });
+  win?.addEventListener?.("pagehide", cleanup, { once: true });
+  win?.addEventListener?.("unload", cleanup, { once: true });
   const last = Math.max(...delays);
   for (const delay of delays)
-    setTimeout(() => {
-      if (!moved) {
-        repairing = true;
-        try {
-          repair();
-        } finally {
-          repairing = false;
+    timers.push(
+      schedule(() => {
+        if (!moved) {
+          repairing = true;
+          try {
+            repair();
+          } finally {
+            repairing = false;
+          }
         }
-      }
-      if (delay === last) {
-        doc.removeEventListener("focusin", onMove, { capture: true });
-        doc.removeEventListener("pointerdown", onMove, { capture: true });
-        doc.removeEventListener("keydown", onMove, { capture: true });
-      }
-    }, delay);
+        if (delay === last) cleanup();
+      }, delay)
+    );
 }

@@ -1037,6 +1037,66 @@
   .spycraft2 {
     --sc2-focus-color: Highlight;
   }
+
+  .spycraft2 :is(button, a, input, select, textarea, summary, [role="button"], [role="tab"], [tabindex]):focus-visible,
+  .sc2-modifier-pill:focus-visible,
+  .sc2-pill-more:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 3px;
+  }
+
+  .spycraft2 :is(button, [role="button"])[aria-pressed="true"],
+  .sc2-modifier-pill[aria-pressed="true"],
+  .spycraft2.sc2-hud-tools button.sc2-action[aria-pressed="true"],
+  .spycraft2.application .sc2-icon-button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+    font-weight: 700;
+  }
+
+  .sc2-modifier-pill[data-unknown="true"],
+  .spycraft2 .sc2-untrained {
+    color: LinkText;
+    border: 2px dotted LinkText;
+    font-style: italic;
+  }
+
+  .spycraft2 :is(button, input, select, textarea):disabled,
+  .spycraft2 :is(button, [role="button"])[aria-disabled="true"],
+  .spycraft2.sc2-hud-tools button.sc2-action[aria-disabled="true"] {
+    color: GrayText;
+    border-color: GrayText;
+    border-style: dashed;
+  }
+
+  .spycraft2.sc2-hud-tools[popover] {
+    background: Canvas;
+    color: CanvasText;
+    border: 2px solid ButtonText;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .spycraft2 :is(button, [role="button"])[aria-pressed="true"],
+  .sc2-modifier-pill[aria-pressed="true"],
+  .spycraft2.sc2-hud-tools button.sc2-action[aria-pressed="true"] {
+    border-width: 2px;
+    border-color: var(--sc2-action);
+    font-weight: 700;
+  }
+
+  .sc2-modifier-pill[data-unknown="true"] {
+    border-width: 2px;
+    border-style: dotted;
+    font-style: italic;
+  }
+
+  .spycraft2 :is(button, [role="button"])[aria-disabled="true"],
+  .spycraft2.sc2-hud-tools button.sc2-action[aria-disabled="true"] {
+    border-style: dashed;
+  }
 }
 
 /* A minimised window shows its title bar only. The sheets lay their content out as a grid or flex box, which
@@ -1641,9 +1701,11 @@
   font-weight: 600;
 }
 .sc2-modifier-pill[data-unknown="true"] {
-  border-style: dashed;
+  border-width: 2px;
+  border-style: dotted;
   border-color: var(--sc2-danger);
   color: var(--sc2-danger);
+  font-style: italic;
 }
 .sc2-modifier-pill[data-changed="true"] {
   border-color: var(--sc2-action);
@@ -1657,7 +1719,7 @@
 }
 .sc2-modifier-pill:focus-visible,
 .sc2-pill-more:focus-visible {
-  outline: 2px solid var(--sc2-action);
+  outline: 3px solid var(--sc2-focus-color, var(--sc2-action));
   outline-offset: 2px;
 }
 

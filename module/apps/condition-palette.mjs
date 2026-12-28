@@ -21,9 +21,49 @@ export function registerFavorites() {
     default: defaults
   });
 }
+const mountedPalettes = new Set();
+const paletteCleanupDocs = new WeakSet();
+
+function prunePalettes() {
+  for (const el of mountedPalettes) {
+    if (!el?.isConnected || !el.ownerDocument?.defaultView) mountedPalettes.delete(el);
+  }
+}
+
+export function mountedPaletteCount() {
+  prunePalettes();
+  return mountedPalettes.size;
+}
+
+function trackPaletteRoot(root) {
+  prunePalettes();
+  mountedPalettes.add(root);
+  const doc = root?.ownerDocument;
+  const win = doc?.defaultView;
+  if (!doc || !win?.addEventListener || paletteCleanupDocs.has(doc)) return;
+  paletteCleanupDocs.add(doc);
+  const cleanup = () => {
+    for (const el of mountedPalettes) {
+      if (el.ownerDocument === doc || !el.isConnected || !el.ownerDocument?.defaultView) mountedPalettes.delete(el);
+    }
+    paletteCleanupDocs.delete(doc);
+  };
+  win.addEventListener("pagehide", cleanup, { once: true });
+  win.addEventListener("unload", cleanup, { once: true });
+}
+
 export function refreshPalettes() {
-  for (const el of globalThis.document?.querySelectorAll(".sc2-conditions") ?? [])
-    el.dispatchEvent(new el.ownerDocument.defaultView.Event("sc2refresh"));
+  prunePalettes();
+  const roots = new Set(globalThis.document?.querySelectorAll(".sc2-conditions") ?? []);
+  for (const el of mountedPalettes) roots.add(el);
+  for (const el of roots) {
+    const win = el.ownerDocument?.defaultView;
+    if (!win?.Event) {
+      mountedPalettes.delete(el);
+      continue;
+    }
+    el.dispatchEvent(new win.Event("sc2refresh"));
+  }
   syncCompactDrawers();
 }
 export function node(parent, tag, text = "", className = "") {
@@ -203,10 +243,13 @@ export function mountPalette(
     "",
     compact ? "spycraft2 sc2-hud-tools sc2-conditions sc2-conditions-compact" : "spycraft2 sc2-hud-tools sc2-conditions"
   );
+  trackPaletteRoot(root);
   root.addEventListener("sc2refresh", () => {
     all = false;
-    if (!canUse(actor) || !valid()) root.remove();
-    else render();
+    if (!canUse(actor) || !valid()) {
+      mountedPalettes.delete(root);
+      root.remove();
+    } else render();
   });
   root.addEventListener("dblclick", e => e.stopPropagation());
   const choices = groups().map(([label, ids]) => [
@@ -278,7 +321,8 @@ export function mountPalette(
         label: b.getAttribute("aria-label") || b.textContent
       };
       await applyPalette(scope, op, validate);
-      if (op.delta) announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "));
+      if (op.delta)
+        announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "), { doc: panel.ownerDocument });
       if (!panel.isConnected) return;
       if (!canUse(actor) || !isStillValid()) {
         panel.hidePopover?.();
@@ -650,7 +694,8 @@ export function mountPalette(
       if (!root.isConnected) return;
       const focus = b.getAttribute("aria-label") || b.textContent;
       await applyPalette(scope, op, validate);
-      if (op.delta) announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "));
+      if (op.delta)
+        announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "), { doc: root.ownerDocument });
       if (!root.isConnected) return;
       render();
       const buttons = [...root.querySelectorAll("button")];
@@ -689,6 +734,7 @@ export function mountPalette(
     step(1, loc`Increase Shaken`);
     for (const id of new Set([...current, ...favorites])) pair(root, id);
     const hud = root.closest(".sc2-token-actions");
+    if (hud) hud.dispatchEvent(new root.ownerDocument.defaultView.Event("sc2toolbar"));
     if (hud?.matches(":popover-open")) place(hud, hud.parentElement);
   }
   render();

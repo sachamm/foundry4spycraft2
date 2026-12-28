@@ -689,6 +689,7 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 | Advance the game clock 1 round (6 seconds)  | Alt+R     | GC  |
 | Mob attack for the acting NPC's group | Alt+M | GC |
 | Attack with the first or second weapon of the acting character (GC) or your active agent (player) | Alt+1, Alt+2 | All |
+| Open the Token HUD for your single selected token and focus its toolbar | Alt+H | All |
 | Peek tactical map overlay (hold, when the overlay setting is enabled) | Alt+T | All |
 
 A new shortcut is added to that file's table, marked `restricted` when it is for the GC, and listed in `docs/gc-tools.md`. Card shortcuts find their button by `.sc2-primary-action` or `data-roll-key`, not by its text.

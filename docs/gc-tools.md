@@ -365,6 +365,7 @@ These shortcuts are listed under Configure Controls, where each can be changed o
 | Alt+R     | Advance the game clock 1 round (6 seconds)         | GC  |
 | Alt+M | Mob attack for the acting NPC's group | GC |
 | Alt+1, Alt+2 | Attack with the first or second weapon of the acting character (GC) or your active agent (player) | All |
+| Alt+H | Open the Token HUD for your single selected token and focus its toolbar | All |
 | Alt+T | Hold to peek the on-canvas tactical overlay for the selected token when the overlay setting is enabled | All |
 
 A button clicked with the mouse lets go of the focus, so the shortcuts keep working after a click. Alt+S follows the
