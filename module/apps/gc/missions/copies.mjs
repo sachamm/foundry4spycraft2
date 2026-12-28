@@ -399,7 +399,8 @@ export function adventureImportPlan(lists, world = {}) {
     // A folder the import only updates is already some world mission's: a copy does not share it.
     folderIds = new Set((toCreate.Folder ?? []).map(folder => folder._id)),
     updated = toUpdate.JournalEntry ?? [],
-    stay = [];
+    stay = [],
+    movedIds = new Map();
   for (const entry of updated) {
     if (!recordIn(entry)) {
       stay.push(entry);
@@ -416,8 +417,31 @@ export function adventureImportPlan(lists, world = {}) {
     entry._id = toId;
     (toCreate.JournalEntry ??= []).push(entry);
     moved.push(entry.name);
+    movedIds.set(fromId, toId);
   }
   if (updated.length) toUpdate.JournalEntry = stay;
+  if (movedIds.size) {
+    const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const patterns = [...movedIds.entries()].map(([fromId, toId]) => [
+      new RegExp(`(?<![A-Za-z0-9_.-])JournalEntry\\.${esc(fromId)}(?![A-Za-z0-9_-])`, "g"),
+      `JournalEntry.${toId}`
+    ]);
+    for (const scene of [...(toCreate.Scene ?? []), ...(toUpdate.Scene ?? [])]) {
+      if (movedIds.has(scene.journal)) scene.journal = movedIds.get(scene.journal);
+      for (const note of scene.notes ?? []) {
+        if (movedIds.has(note.entryId)) note.entryId = movedIds.get(note.entryId);
+      }
+    }
+    for (const entry of [...(toCreate.JournalEntry ?? []), ...(toUpdate.JournalEntry ?? [])]) {
+      if (recordIn(entry)) continue;
+      for (const page of entry.pages ?? []) {
+        if (typeof page?.text?.content !== "string") continue;
+        let text = page.text.content;
+        for (const [pattern, replacement] of patterns) text = text.replace(pattern, replacement);
+        page.text.content = text;
+      }
+    }
+  }
   for (const entry of toCreate.JournalEntry ?? []) {
     const record = recordIn(entry);
     if (record) record.keepFolder = Boolean(record.mapsFolderId) && folderIds.has(record.mapsFolderId);
