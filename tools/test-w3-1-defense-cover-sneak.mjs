@@ -12,11 +12,16 @@ import { quickDefensePlan, openDefenseInputPrompt } from "../module/apps/incomin
 import { reportIncomingDefense, targetResponseControls } from "../module/apps/target-response.mjs";
 import { registerRelay } from "../module/apps/gc-relay.mjs";
 import {
+  clearInlineCoverPicks,
   evaluateQuickSneakAttack,
+  getInlineCoverPick,
   pickCombinedCoverStruck,
   reconcileResolveDefense,
-  resolveCoverPlan
+  resolveCoverPlan,
+  setInlineCoverPick
 } from "../module/apps/damage-application.mjs";
+import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { incomingDefensePlan } from "../module/rules/defense.mjs";
 import { MODIFIER_IDS } from "../module/rules/attack-defense-ledger.mjs";
 import { damageBoostEligibility } from "../module/rules/damage-types.mjs";
 
@@ -174,6 +179,7 @@ test("W3.1(a): nextCardStep() is DOM-independent and never bypasses an outstandi
     flags: {
       spycraft2: {
         actorUuid: attacker.uuid,
+        weaponUuid: "Item.wpn-1",
         checkKind: "attack",
         rawTotal: 19,
         effectiveTotal: 19,
@@ -648,4 +654,548 @@ test("reportIncomingDefense increments submissionSeq across 15 -> 17 -> 15 corre
     globalThis.game = prevGame;
     globalThis.ui = prevUi;
   }
+});
+
+// #841: Real inline Cover picker on unresolved attack cards
+
+function setupInlineCoverEnv(t, { attacker, target, user, extraActors = [] } = {}) {
+  const prev = {
+    game: globalThis.game,
+    ui: globalThis.ui,
+    canvas: globalThis.canvas,
+    fromUuidSync: globalThis.fromUuidSync,
+    fromUuid: globalThis.fromUuid
+  };
+  const warnings = [];
+  const allActors = [attacker, target, ...extraActors].filter(Boolean);
+  const byUuid = new Map(allActors.map(a => [a.uuid, a]));
+  const messages = new Map();
+  globalThis.fromUuidSync = uuid => byUuid.get(uuid) ?? null;
+  globalThis.fromUuid = async uuid => byUuid.get(uuid) ?? null;
+  globalThis.canvas = { ready: false, scene: null };
+  globalThis.ui = {
+    notifications: {
+      info() {},
+      warn(msg) {
+        warnings.push(String(msg));
+      },
+      error() {}
+    }
+  };
+  globalThis.game = {
+    user,
+    users: Object.assign([user], { activeGM: user.isGM ? user : null }),
+    actors: Object.assign(allActors, { get: id => allActors.find(a => a.id === id) ?? null }),
+    messages,
+    combats: [],
+    combat: null,
+    settings: { get: () => false }
+  };
+  clearInlineCoverPicks();
+  t.after(() => {
+    clearInlineCoverPicks();
+    globalThis.game = prev.game;
+    globalThis.ui = prev.ui;
+    globalThis.canvas = prev.canvas;
+    globalThis.fromUuidSync = prev.fromUuidSync;
+    globalThis.fromUuid = prev.fromUuid;
+  });
+  return { warnings, messages };
+}
+
+function makeAttackMessage(attacker, target, checkOverrides = {}) {
+  const { attackContext = {}, ...rest } = checkOverrides;
+  const msg = {
+    id: rest.id ?? "atk-1",
+    uuid: rest.uuid ?? "ChatMessage.atk-1",
+    isAuthor: true,
+    visible: true,
+    isContentVisible: true,
+    speaker: { actor: attacker.id, alias: attacker.name },
+    flags: {
+      spycraft2: {
+        actorUuid: attacker.uuid,
+        weaponUuid: "Item.wpn-1",
+        checkKind: "attack",
+        rawTotal: 18,
+        effectiveTotal: 18,
+        operationRevision: 1,
+        attackContext: {
+          operationId: "op-atk-1",
+          targetActorUuid: target?.uuid ?? "",
+          ranged: true,
+          environment: { regionCover: 0 },
+          ...attackContext
+        },
+        ...rest
+      }
+    },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) {
+        const parts = path.split(".");
+        let cursor = msg;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const part = parts[i];
+          if (part.startsWith("-=")) continue;
+          if (!cursor[part] || typeof cursor[part] !== "object") cursor[part] = {};
+          cursor = cursor[part];
+        }
+        const leaf = parts[parts.length - 1];
+        if (leaf.startsWith("-=")) delete cursor[leaf.slice(2)];
+        else cursor[leaf] = value;
+      }
+      return msg;
+    }
+  };
+  return msg;
+}
+
+function getResolveControl(message, attacker, user) {
+  const controls = rollPipeline.chatControls({
+    message,
+    check: message.flags.spycraft2,
+    actor: attacker,
+    user,
+    checkKind: "attack"
+  });
+  return controls.find(c => c.id === "attackResolutionControl" && c.key !== "resolveDialog") ?? null;
+}
+
+test("#841: GC gets inline Cover preset to measured cover; override changes result (cover-only miss & Total cover); player view leaks nothing", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  const playerUser = { id: "p-1", isGM: false, active: true };
+  const attacker = makeAgent({
+    uuid: "Actor.att-841",
+    id: "att-841",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeNpc({
+    uuid: "Actor.tgt-841",
+    id: "tgt-841",
+    isOwner: true,
+    system: { defense: { total: 15, dexterity: 1, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const { messages } = setupInlineCoverEnv(t, { attacker, target, user: gcUser });
+
+  // Measured regionCover = 1 (Quarter, +2 -> Defense 17). Attack total 18 hits Defense 17.
+  const msg = makeAttackMessage(attacker, target, {
+    rawTotal: 18,
+    effectiveTotal: 18,
+    attackContext: { environment: { regionCover: 1 } }
+  });
+  messages.set(msg.id, msg);
+
+  // Player view: NO inlineCover picker, NO measured cover written into flags or control.
+  globalThis.game.user = playerUser;
+  const playerCtrl = getResolveControl(msg, attacker, playerUser);
+  assert.equal(playerCtrl.inlineCover, undefined);
+  assert.equal(msg.flags.spycraft2.inlineCover, undefined);
+  assert.equal(msg.flags.spycraft2.measuredCover, undefined);
+
+  // GC view: inlineCover preset to "1", aria-label "Cover".
+  globalThis.game.user = gcUser;
+  const gcCtrl = getResolveControl(msg, attacker, gcUser);
+  assert.equal(gcCtrl.inlineCover.ariaLabel, "Cover");
+  assert.equal(gcCtrl.inlineCover.value, "1");
+  assert.match(gcCtrl.label, /Resolve vs Defense 15 \+2 cover: hit/);
+
+  // Override to 2 (Half, +4 -> Defense 19): total 18 misses ONLY because of cover -> hitsCover = true!
+  const updated = gcCtrl.inlineCover.onChange("2");
+  assert.match(updated.label, /Resolve vs Defense 15 \+4 cover: hits the cover/);
+  assert.equal(updated.emphasis, "primary");
+  // Message flags stay untouched by picking.
+  assert.equal(msg.flags.spycraft2.inlineCover, undefined);
+
+  // Override to 4 (Total cover): label shows total cover.
+  const totalState = gcCtrl.inlineCover.onChange("4");
+  assert.match(totalState.label, /Resolve vs Defense 15 \+ total cover/);
+
+  // Override back to 0 (None) and resolve -> hits directly at Defense 15 with no cover!
+  const noneState = gcCtrl.inlineCover.onChange("0");
+  assert.match(noneState.label, /Resolve vs Defense 15: hit/);
+  await gcCtrl.run();
+  assert.equal(msg.flags.spycraft2.attackResolution.defense, 15);
+  assert.equal(msg.flags.spycraft2.attackResolution.hit, true);
+  assert.equal(msg.flags.spycraft2.attackResolution.cover, null);
+});
+
+test("#841: unknown measured cover blocks one-click Resolve and Alt+Enter until a grade is picked", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  const attacker = makeAgent({
+    uuid: "Actor.att-unk",
+    id: "att-unk",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeNpc({
+    uuid: "Actor.tgt-unk",
+    id: "tgt-unk",
+    isOwner: true,
+    system: { defense: { total: 14, dexterity: 1, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const { messages } = setupInlineCoverEnv(t, { attacker, target, user: gcUser });
+
+  const msg = makeAttackMessage(attacker, target, {
+    id: "atk-unk",
+    uuid: "ChatMessage.atk-unk",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    attackContext: { geometry: { cover: { status: "unknown" } }, environment: { regionCover: 0 } }
+  });
+  messages.set(msg.id, msg);
+
+  const ctrl = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrl.inlineCover.value, "");
+  assert.ok(ctrl.disabled);
+
+  // Alt+Enter (nextCardStep) is blocked while cover is unknown.
+  const blockedStep = nextCardStep(msg, { user: gcUser });
+  assert.notEqual(blockedStep?.permission, "allowed");
+
+  // GC picks Half cover (2) -> unlocks Resolve and Alt+Enter uses the pick!
+  const unlocked = ctrl.inlineCover.onChange("2");
+  assert.equal(unlocked.disabled, undefined);
+  assert.equal(unlocked.emphasis, "primary");
+  assert.match(unlocked.label, /Resolve vs Defense 14 \+4 cover: hit/);
+
+  const step = nextCardStep(msg, { user: gcUser });
+  assert.equal(step.permission, "allowed");
+  assert.match(step.label, /Resolve vs Defense 14 \+4 cover: hit/);
+  await step.run();
+  assert.equal(msg.flags.spycraft2.attackResolution.defense, 18);
+  assert.equal(msg.flags.spycraft2.attackResolution.cover.grade, 2);
+  assert.equal(msg.flags.spycraft2.attackResolution.hit, true);
+});
+
+test("#841: inline Cover reconciles against reported Defense without double counting", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  const attacker = makeAgent({
+    uuid: "Actor.att-rep",
+    id: "att-rep",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeAgent({
+    uuid: "Actor.tgt-rep",
+    id: "tgt-rep",
+    isOwner: true,
+    system: { defense: { total: 15, dexterity: 2, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const { messages } = setupInlineCoverEnv(t, { attacker, target, user: gcUser });
+
+  // Target reported Defense 19 (base 15 + Half cover +4).
+  const msg1 = makeAttackMessage(attacker, target, {
+    id: "atk-rep-1",
+    uuid: "ChatMessage.atk-rep-1",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    incomingDefense: {
+      targetUuid: target.uuid,
+      total: 19,
+      cover: 2,
+      coverBonus: 4,
+      personalCover: 0,
+      sceneryCover: 2,
+      includedModifierIds: [MODIFIER_IDS.COVER]
+    }
+  });
+  messages.set(msg1.id, msg1);
+  const ctrl1 = getResolveControl(msg1, attacker, gcUser);
+  assert.equal(ctrl1.inlineCover.value, "2");
+  assert.match(ctrl1.label, /Resolve vs checked Defense 19: hit/);
+  await ctrl1.run();
+  assert.equal(msg1.flags.spycraft2.attackResolution.defense, 19);
+
+  // Same reported Defense 19, GC lowers inline Cover from 2 -> 1 (+2) -> Defense 17 (never 21!).
+  const msg2 = makeAttackMessage(attacker, target, {
+    id: "atk-rep-2",
+    uuid: "ChatMessage.atk-rep-2",
+    rawTotal: 18,
+    effectiveTotal: 18,
+    incomingDefense: {
+      targetUuid: target.uuid,
+      total: 19,
+      cover: 2,
+      coverBonus: 4,
+      personalCover: 0,
+      sceneryCover: 2,
+      includedModifierIds: [MODIFIER_IDS.COVER]
+    }
+  });
+  messages.set(msg2.id, msg2);
+  const ctrl2 = getResolveControl(msg2, attacker, gcUser);
+  const lowered = ctrl2.inlineCover.onChange("1");
+  assert.match(lowered.label, /Resolve vs checked Defense 17: hit/);
+  await ctrl2.run();
+  assert.equal(msg2.flags.spycraft2.attackResolution.defense, 17);
+  assert.equal(msg2.flags.spycraft2.attackResolution.cover.grade, 1);
+});
+
+test("#841: picked grade is cover before attacker reductions; Resolve label matches final Defense after reductions", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  // Counter-Terrorist level 7 has Precision Takedown II (-2 partial cover grades, never Total).
+  const attacker = makeAgent({
+    uuid: "Actor.att-ct7",
+    id: "att-ct7",
+    isOwner: true,
+    system: { classLevels: { counterterrorist: 7 } },
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeNpc({
+    uuid: "Actor.tgt-ct7",
+    id: "tgt-ct7",
+    isOwner: true,
+    system: { defense: { total: 14, dexterity: 1, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const { messages } = setupInlineCoverEnv(t, { attacker, target, user: gcUser });
+
+  const msg = makeAttackMessage(attacker, target, {
+    id: "atk-ct7",
+    uuid: "ChatMessage.atk-ct7",
+    rawTotal: 17,
+    effectiveTotal: 17
+  });
+  messages.set(msg.id, msg);
+
+  const ctrl = getResolveControl(msg, attacker, gcUser);
+  // Picking Three-quarters (3) before reductions -> Precision Takedown II reduces 3 -> 1 (+2) -> Defense 16!
+  const reduced = ctrl.inlineCover.onChange("3");
+  assert.match(reduced.label, /Resolve vs Defense 14 \+2 cover: hit/);
+  await ctrl.run();
+  assert.equal(msg.flags.spycraft2.attackResolution.defense, 16);
+  assert.equal(msg.flags.spycraft2.attackResolution.cover.grade, 1);
+  assert.equal(msg.flags.spycraft2.attackResolution.hit, true);
+});
+
+test("#841: explicit GC pick survives redraws (boosts) and drops on target or attack change", t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  const attacker = makeAgent({ uuid: "Actor.att-rd", id: "att-rd", isOwner: true });
+  const target1 = makeNpc({ uuid: "Actor.tgt-rd1", id: "tgt-rd1", isOwner: true });
+  const target2 = makeNpc({ uuid: "Actor.tgt-rd2", id: "tgt-rd2", isOwner: true });
+  setupInlineCoverEnv(t, { attacker, target: target1, extraActors: [target2], user: gcUser });
+
+  const msg = makeAttackMessage(attacker, target1, {
+    id: "atk-rd",
+    uuid: "ChatMessage.atk-rd",
+    rawTotal: 15,
+    effectiveTotal: 15,
+    attackContext: { environment: { regionCover: 1 } }
+  });
+  const ctrl1 = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrl1.inlineCover.value, "1");
+  ctrl1.inlineCover.onChange("3");
+  assert.equal(getInlineCoverPick(msg, msg.flags.spycraft2, target1.uuid), 3);
+
+  // Boost changes effectiveTotal and card redraws -> pick stays "3" (never falls back to measured "1").
+  msg.flags.spycraft2.effectiveTotal = 21;
+  const ctrlAfterBoost = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlAfterBoost.inlineCover.value, "3");
+  assert.match(ctrlAfterBoost.label, /Resolve vs Defense 14 \+6 cover: hit/);
+
+  // Target changes -> pick is dropped and preset returns to measured "1".
+  msg.flags.spycraft2.attackContext.targetActorUuid = target2.uuid;
+  const ctrlNewTarget = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlNewTarget.inlineCover.value, "1");
+
+  // Re-pick "2", then declared attack changes (rawTotal changes) -> pick is dropped.
+  ctrlNewTarget.inlineCover.onChange("2");
+  assert.equal(getInlineCoverPick(msg, msg.flags.spycraft2, target2.uuid), 2);
+  msg.flags.spycraft2.rawTotal = 19;
+  const ctrlNewAttack = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrlNewAttack.inlineCover.value, "1");
+});
+
+test("#841: untouched picker detects cover drift on click and refuses instead of resolving with a different number", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  const attacker = makeAgent({
+    uuid: "Actor.att-drift",
+    id: "att-drift",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeNpc({ uuid: "Actor.tgt-drift", id: "tgt-drift", isOwner: true });
+  const { warnings, messages } = setupInlineCoverEnv(t, { attacker, target, user: gcUser });
+
+  const msg = makeAttackMessage(attacker, target, {
+    id: "atk-drift",
+    uuid: "ChatMessage.atk-drift",
+    rawTotal: 19,
+    effectiveTotal: 19,
+    attackContext: { environment: { regionCover: 1 } }
+  });
+  messages.set(msg.id, msg);
+
+  const ctrl = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrl.inlineCover.value, "1");
+
+  // Cover drifts on the map/region before the GC presses Resolve (without touching the picker).
+  msg.flags.spycraft2.attackContext.environment.regionCover = 3;
+  await ctrl.run();
+  assert.equal(msg.flags.spycraft2.attackResolution, undefined);
+  assert.ok(warnings.some(w => /Cover changed since this card was drawn/i.test(w)));
+});
+
+test("#841: two GCs with different picks: only the first Resolve counts and the second is refused", async t => {
+  const gc1 = { id: "gc-1", isGM: true, active: true };
+  const gc2 = { id: "gc-2", isGM: true, active: true };
+  const attacker = makeAgent({
+    uuid: "Actor.att-2gc",
+    id: "att-2gc",
+    isOwner: true,
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeNpc({
+    uuid: "Actor.tgt-2gc",
+    id: "tgt-2gc",
+    isOwner: true,
+    system: { defense: { total: 14, dexterity: 1, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false } }
+  });
+  const { warnings, messages } = setupInlineCoverEnv(t, { attacker, target, user: gc1 });
+
+  const msg = makeAttackMessage(attacker, target, {
+    id: "atk-2gc",
+    uuid: "ChatMessage.atk-2gc",
+    rawTotal: 22,
+    effectiveTotal: 22
+  });
+  messages.set(msg.id, msg);
+
+  const ctrl1 = getResolveControl(msg, attacker, gc1);
+  const ctrl2 = getResolveControl(msg, attacker, gc2);
+
+  // GC1 picks Quarter (1 -> Defense 16) and resolves first.
+  setInlineCoverPick(msg, 1, { check: msg.flags.spycraft2, targetUuid: target.uuid });
+  await ctrl1.run();
+  assert.equal(msg.flags.spycraft2.attackResolution.defense, 16);
+
+  // GC2 (who had Three-quarters on screen) presses Resolve afterwards -> refused, GC1's result stands!
+  globalThis.game.user = gc2;
+  setInlineCoverPick(msg, 3, { check: msg.flags.spycraft2, targetUuid: target.uuid });
+  await ctrl2.run();
+  assert.equal(msg.flags.spycraft2.attackResolution.defense, 16);
+  assert.ok(warnings.some(w => /already been resolved/i.test(w)));
+});
+
+test("#841: Human Shield (with Safe Attack), Home Turf and partial submersion survive picking a different scenery grade", async t => {
+  const gcUser = { id: "gc-1", isGM: true, active: true };
+  // Counter-Terrorist level 4: Precision Takedown I (-1 partial grade) + Safe Attack (halves human shield Defense).
+  const attacker = makeAgent({
+    uuid: "Actor.att-hs",
+    id: "att-hs",
+    isOwner: true,
+    system: { classLevels: { counterterrorist: 4 } },
+    async confirmCheckOutcome(msg, { succeeded }) {
+      msg.flags.spycraft2.successConfirmed = succeeded;
+      return true;
+    }
+  });
+  const target = makeAgent({
+    uuid: "Actor.tgt-hs",
+    id: "tgt-hs",
+    isOwner: true,
+    system: {
+      defense: { total: 14, dexterity: 2, dodgeBonuses: 0, dodgeLost: 0, vulnerable: false },
+      activeFeatNames: ["Home Turf", "Aquatic Training"]
+    }
+  });
+  const { messages } = setupInlineCoverEnv(t, { attacker, target, user: gcUser });
+
+  // Target reports Defense with personalCover 1 (Human Shield +2), sceneryCover 2, Home Turf (scenery +1 -> 3),
+  // partial submersion (capped at 4 combined -> personal 1 + scenery 3 = 4).
+  const defPlan = incomingDefensePlan(target.system, {
+    cover: {
+      personalCover: 1,
+      sceneryCover: 2,
+      humanShieldDefense: 2,
+      homeTurfCover: true,
+      homeTurfCoverSource: "scenery",
+      partialSubmersionCover: true
+    }
+  });
+  const msg = makeAttackMessage(attacker, target, {
+    id: "atk-hs",
+    uuid: "ChatMessage.atk-hs",
+    rawTotal: 25,
+    effectiveTotal: 25
+  });
+  messages.set(msg.id, msg);
+  registerRelay("markCard", {
+    describe: () => "markCard",
+    run: async ({ value }) => {
+      msg.flags.spycraft2.incomingDefense = value;
+      return true;
+    }
+  });
+  await reportIncomingDefense(msg, target, defPlan);
+
+  assert.equal(msg.flags.spycraft2.incomingDefense.humanShieldDefense, 2);
+  assert.equal(msg.flags.spycraft2.incomingDefense.homeTurfCover, true);
+  assert.equal(msg.flags.spycraft2.incomingDefense.partialSubmersionCover, true);
+
+  // GC lowers scenery cover from 2 -> 1:
+  // Home Turf (+1 -> scenery 2) + partial submersion (+1 -> scenery 3) + personalCover 1 => baseGrade 4 (Total cover)!
+  // Change to scenery 1 with Home Turf only (personal 1 + scenery 1 + Home Turf -> scenery 2 => baseGrade 3):
+  // Let's verify both: first scenery 1 keeps Home Turf + submersion (scenery 1 -> 3, combined 4 -> total cover),
+  // and scenery 0 drops terrain boosts cleanly while keeping Human Shield (personal 1 -> PT I reduces 1 -> 0).
+  const ctrl = getResolveControl(msg, attacker, gcUser);
+  assert.equal(ctrl.inlineCover.value, "2");
+  const withScenery1 = ctrl.inlineCover.onChange("1");
+  assert.match(withScenery1.label, /total cover/);
+
+  // Test partial combined result where Safe Attack + Home Turf + Human Shield all appear in final Defense:
+  // personalCover 1 (Human Shield +2), sceneryCover 1, Home Turf (scenery +1 -> scenery 2), combined baseGrade 3 ->
+  // CT4 Precision Takedown I reduces 3 -> 2 (listedDefenseBonus 4); Safe Attack halves humanShieldDefense 2 -> 1 => defenseBonus 3!
+  const msg2 = makeAttackMessage(attacker, target, {
+    id: "atk-hs-2",
+    uuid: "ChatMessage.atk-hs-2",
+    rawTotal: 25,
+    effectiveTotal: 25
+  });
+  messages.set(msg2.id, msg2);
+  const defPlan2 = incomingDefensePlan(target.system, {
+    cover: {
+      personalCover: 1,
+      sceneryCover: 2,
+      humanShieldDefense: 2,
+      homeTurfCover: true,
+      homeTurfCoverSource: "scenery"
+    }
+  });
+  registerRelay("markCard", {
+    describe: () => "markCard",
+    run: async ({ value }) => {
+      msg2.flags.spycraft2.incomingDefense = value;
+      return true;
+    }
+  });
+  await reportIncomingDefense(msg2, target, defPlan2);
+  const ctrl2 = getResolveControl(msg2, attacker, gcUser);
+  assert.equal(ctrl2.inlineCover.value, "2");
+  const lowered = ctrl2.inlineCover.onChange("1");
+  assert.match(lowered.label, /Resolve vs checked Defense 17: hit/);
+  await ctrl2.run();
+  assert.equal(msg2.flags.spycraft2.attackResolution.defense, 17);
+  assert.equal(msg2.flags.spycraft2.attackResolution.cover.grade, 2);
+  assert.equal(msg2.flags.spycraft2.attackResolution.cover.bonus, 3);
+  assert.equal(msg2.flags.spycraft2.attackResolution.cover.personalCover, 1);
+  assert.equal(msg2.flags.spycraft2.attackResolution.cover.sceneryCover, 2);
 });

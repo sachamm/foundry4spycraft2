@@ -392,6 +392,7 @@ export class RollPipeline {
         if (control.leadsWhenFree === true) entry.leadsWhenFree = true;
         if (control.gcStep === true) entry.gcStep = true;
         if (control.playerFirst === true) entry.playerFirst = true;
+        if (control.inlineCover && typeof control.inlineCover === "object") entry.inlineCover = control.inlineCover;
         controls.push(entry);
       }
     }

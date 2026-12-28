@@ -1,10 +1,15 @@
 /* Chat cards posted by this system: a bar for who and what, a large result, then the next step. */
+.chat-message.sc2-card {
+  gap: 2px;
+  padding: var(--sc2-space-1) 6px;
+}
 .chat-message.sc2-card .message-header {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   column-gap: var(--sc2-space-1);
+  margin: 0;
   padding: 2px 8px;
   color: var(--sc2-on-bar);
   background: var(--sc2-bar);
@@ -64,7 +69,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sc2-space-1) var(--sc2-space-2);
-  padding: 1px 6px;
+  padding: 0 6px;
   background: var(--sc2-surface-raised);
   border: 1px solid var(--sc2-rule);
   border-bottom: 2px solid var(--sc2-bar-edge);
@@ -139,16 +144,21 @@
 }
 .spycraft2.roll-controls.sc2-leading-controls.sc2-has-inline-cover {
   flex-wrap: nowrap;
-  align-items: center;
+  align-items: stretch;
 }
-.spycraft2.roll-controls.sc2-leading-controls.sc2-has-inline-cover button.sc2-primary-action {
+.spycraft2.roll-controls.sc2-leading-controls.sc2-has-inline-cover
+  :is(button.sc2-primary-action, button[data-inline-cover-target="true"]) {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 2px 6px;
+  font-size: var(--sc2-text-s);
+  line-height: 1.15;
 }
 .chat-message.sc2-card .sc2-inline-cover {
   flex: 0 0 auto;
+  max-width: 84px;
   min-height: var(--sc2-control-compact);
-  padding: 2px 4px;
+  padding: 1px 2px;
   font-size: var(--sc2-text-s);
   color: var(--sc2-ink);
   background: var(--sc2-surface-raised);
@@ -163,8 +173,9 @@
   padding-inline: 6px;
   font-size: var(--sc2-text-s);
 }
-.spycraft2.roll-controls.sc2-spend-close-row button[data-roll-control="quickBoostControl"] {
-  flex: 1 1 auto;
+.spycraft2.roll-controls.sc2-spend-close-row
+  :is(button[data-roll-control="quickBoostControl"], button[data-roll-control="generousControl"]) {
+  flex: 1 1 0;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -224,8 +235,8 @@
   align-items: baseline;
   column-gap: var(--sc2-space-2);
   border-left: 3px solid var(--sc2-action);
-  padding: 2px 6px;
-  margin-bottom: 2px;
+  padding: 1px 6px;
+  margin-bottom: 0;
   background: var(--sc2-surface-raised);
   color: var(--sc2-ink);
 }
