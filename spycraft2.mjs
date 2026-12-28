@@ -449,7 +449,7 @@ Hooks.once("init", () => {
       if (app?.element?.classList?.contains?.("spycraft2") || hook === "closeApplicationV2")
         globalThis.game?.tooltip?.deactivate?.();
     });
-  installHotbar();
+  installHotbar({ hudActionsFor });
   registerAutomaticFluidSetting();
   installRoundStateEffects();
   CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass, { canAdvance: nextTurnAllowed });
