@@ -299,61 +299,20 @@ export function weaponTelemetryProfile(actor, weapon = null) {
 
 const PUBLIC_DOWN_STATUSES = Object.freeze(["dead", "unconscious", "dying"]);
 
-function segmentsIntersect(a, b, c, d) {
-  const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  const onSegment = (p, q, r) =>
-    Math.min(p.x, r.x) - EPSILON <= q.x &&
-    q.x <= Math.max(p.x, r.x) + EPSILON &&
-    Math.min(p.y, r.y) - EPSILON <= q.y &&
-    q.y <= Math.max(p.y, r.y) + EPSILON;
-  const d1 = cross(c, d, a);
-  const d2 = cross(c, d, b);
-  const d3 = cross(a, b, c);
-  const d4 = cross(a, b, d);
-  if (
-    ((d1 > EPSILON && d2 < -EPSILON) || (d1 < -EPSILON && d2 > EPSILON)) &&
-    ((d3 > EPSILON && d4 < -EPSILON) || (d3 < -EPSILON && d4 > EPSILON))
-  ) {
-    return true;
-  }
-  if (Math.abs(d1) <= EPSILON && onSegment(c, a, d)) return true;
-  if (Math.abs(d2) <= EPSILON && onSegment(c, b, d)) return true;
-  if (Math.abs(d3) <= EPSILON && onSegment(a, c, b)) return true;
-  if (Math.abs(d4) <= EPSILON && onSegment(a, d, b)) return true;
-  return false;
-}
-
 /**
  * Check whether a move-blocking wall stands between two boxes, respecting viewer knowledge.
- * For non-GC viewers, invisible move-only walls and secret doors never change flanking or flank squares.
+ * For non-GC viewers, a wall must also block sight to count as a known obstacle: invisible move-only walls match
+ * an unobstructed scene, closed secret doors match an ordinary wall with the same sight/move settings, and open
+ * secret doors behave like any other open door.
  */
-function viewerMoveWallCheck(fromBox, toBox, { viewerIsGM, pxPerFoot }) {
+function viewerMoveWallCheck(fromBox, toBox, { viewerIsGM }) {
   const from = boxCentre(fromBox);
   const to = boxCentre(toBox);
   if (viewerIsGM) return wallCheck(from, to, "move");
   const sight = wallCheck(from, to, "sight");
   if (sight.status !== "known") return sight;
   if (!sight.blocked) return { status: "known", blocked: false, reason: "" };
-  const move = wallCheck(from, to, "move");
-  if (move.status !== "known") return move;
-  if (!move.blocked) return { status: "known", blocked: false, reason: "" };
-  const rawWalls = globalThis.canvas?.scene?.walls;
-  const wallList = rawWalls ? [...rawWalls] : [];
-  if (!wallList.length) return { status: "known", blocked: true, reason: "" };
-  const p1 = { x: from.x * pxPerFoot, y: from.y * pxPerFoot };
-  const p2 = { x: to.x * pxPerFoot, y: to.y * pxPerFoot };
-  const secretDoorType = globalThis.CONST?.WALL_DOOR_TYPES?.SECRET ?? 2;
-  const openDoorState = globalThis.CONST?.WALL_DOOR_STATES?.OPEN ?? 1;
-  const hasKnownBlockingWall = wallList.some(w => {
-    const doc = w?.document ?? w;
-    const coords = doc?.c;
-    if (!Array.isArray(coords) || coords.length < 4) return false;
-    if (doc.door === secretDoorType) return false;
-    if (doc.door > 0 && doc.ds === openDoorState) return false;
-    if (doc.move === 0 || doc.sight === 0) return false;
-    return segmentsIntersect(p1, p2, { x: coords[0], y: coords[1] }, { x: coords[2], y: coords[3] });
-  });
-  return { status: "known", blocked: hasKnownBlockingWall, reason: "" };
+  return wallCheck(from, to, "move");
 }
 
 function isTargetDownForViewer(token, { viewerIsGM }) {
@@ -513,8 +472,7 @@ export function computeTacticalSnapshot({
       .map(entry => entry.token);
   }
 
-  const pixelsPerFoot = grid.size / grid.distance;
-  const moveWallCheck = (p, q) => viewerMoveWallCheck(p.box, q.box, { viewerIsGM, pxPerFoot: pixelsPerFoot });
+  const moveWallCheck = (p, q) => viewerMoveWallCheck(p.box, q.box, { viewerIsGM });
   const moveWallBlocked = (p, q) => {
     const res = moveWallCheck(p, q);
     return res.status === "known" ? res.blocked : false;
@@ -609,6 +567,7 @@ export function computeTacticalSnapshot({
   });
 
   // Compute visible flanking squares around nearest visible opponents (strictly from viewer-visible partners).
+  const pixelsPerFoot = grid.size / grid.distance;
   const rect = globalThis.canvas?.dimensions?.sceneRect;
   const sceneBounds = rect
     ? {

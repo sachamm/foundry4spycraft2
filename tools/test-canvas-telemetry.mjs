@@ -1138,7 +1138,7 @@ test("zoom counter-scaling keeps labels readable via canvasPan without recomputi
   }
 });
 
-test("privacy: secret doors and invisible move-only walls do not change player flanking squares", () => {
+test("privacy: invisible move-only walls match no wall, closed secret doors match plain walls, and open secret doors match open doors", () => {
   const h = createHarness({ overlayEnabled: true, isGM: false, tokenVision: true });
   try {
     const knife = makeWeapon("w1", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 });
@@ -1162,28 +1162,50 @@ test("privacy: secret doors and invisible move-only walls do not change player f
     const baseOps = h.renderedOps();
     assert.ok(baseSnap.flankingSquares.length > 0);
 
-    // Case 1: Invisible move-only wall (blocks move, does not block sight) between col 4 and col 5.
+    // Case 1: Invisible move-only wall (blocks move, does not block sight) between col 4 and col 5 -> matches no wall.
     h.walls.push((a, b, opts) => opts?.type === "move" && Math.min(a.x, b.x) < 500 && Math.max(a.x, b.x) > 500);
     h.hooks.callAll("createWall");
     assert.deepEqual(getTacticalOverlayState().snapshot, baseSnap);
     assert.deepEqual(h.visibleTexts(), baseTexts);
     assert.deepEqual(h.renderedOps(), baseOps);
-    // GC sees the move-only wall blocking flanking.
     const gmMoveWall = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: true });
     assert.equal(gmMoveWall.flankingSquares.length, 0);
 
-    // Case 2: Closed secret door (door: 2, ds: 0) between col 4 and col 5 (even when sight+move collide).
+    // Case 2: Plain solid wall (door: 0, sight: 20, move: 20) baseline between col 4 and col 5.
     h.walls.length = 0;
     h.walls.push((a, b) => Math.min(a.x, b.x) < 500 && Math.max(a.x, b.x) > 500);
-    h.scene.walls = [{ c: [500, 400, 500, 700], move: 20, sight: 20, door: 2, ds: 0 }];
+    h.scene.walls = [{ c: [500, 400, 500, 700], move: 20, sight: 20, door: 0, ds: 0 }];
     h.hooks.callAll("createWall");
+    const plainWallSnap = structuredClone(getTacticalOverlayState().snapshot);
+    const plainWallTexts = h.visibleTexts();
+    const plainWallOps = h.renderedOps();
+    assert.equal(plainWallSnap.flankingSquares.length, 0);
+
+    // Closed secret door (door: 2, ds: 0) with the same sight and move settings MUST equal the plain wall exactly.
+    h.scene.walls = [{ c: [500, 400, 500, 700], move: 20, sight: 20, door: 2, ds: 0 }];
+    h.hooks.callAll("updateWall");
     assert.deepEqual(
-      getTacticalOverlayState().snapshot.flankingSquares,
-      baseSnap.flankingSquares,
-      "secret door does not change player flanking squares"
+      getTacticalOverlayState().snapshot,
+      plainWallSnap,
+      "closed secret door matches plain wall snapshot"
     );
-    const gmSecretDoor = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: true });
-    assert.equal(gmSecretDoor.flankingSquares.length, 0, "GC sees secret door blocking flank squares");
+    assert.deepEqual(h.visibleTexts(), plainWallTexts, "closed secret door matches plain wall labels");
+    assert.deepEqual(h.renderedOps(), plainWallOps, "closed secret door matches plain wall drawing");
+
+    // Case 3: Open secret door (door: 2, ds: 1, no collision) matches an open ordinary door (door: 1, ds: 1).
+    h.walls.length = 0;
+    h.scene.walls = [{ c: [500, 400, 500, 700], move: 20, sight: 20, door: 1, ds: 1 }];
+    h.hooks.callAll("updateWall");
+    const openDoorSnap = structuredClone(getTacticalOverlayState().snapshot);
+    const openDoorTexts = h.visibleTexts();
+    const openDoorOps = h.renderedOps();
+
+    h.scene.walls = [{ c: [500, 400, 500, 700], move: 20, sight: 20, door: 2, ds: 1 }];
+    h.hooks.callAll("updateWall");
+    assert.deepEqual(getTacticalOverlayState().snapshot, openDoorSnap, "open secret door matches open door snapshot");
+    assert.deepEqual(h.visibleTexts(), openDoorTexts, "open secret door matches open door labels");
+    assert.deepEqual(h.renderedOps(), openDoorOps, "open secret door matches open door drawing");
+    assert.deepEqual(openDoorSnap, baseSnap);
   } finally {
     h.restore();
   }
