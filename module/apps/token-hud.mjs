@@ -27,7 +27,8 @@ import {
   guardActor,
   postureChoices,
   postures,
-  commitHudAttack
+  commitHudAttack,
+  commitHudAim
 } from "./hud-operations.mjs";
 import { combatStamp, resolveCombatant, endTurnArmed, giveUpLabel } from "./turn-guard.mjs";
 import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
@@ -46,7 +47,10 @@ function rememberHud(root) {
   const old = root.querySelector(".sc2-token-actions");
   if (!old) return () => {};
   const focused = root.ownerDocument.activeElement;
-  const key = b => b.dataset.conditionId || b.getAttribute("aria-label") || b.textContent;
+  const key = b =>
+    b.dataset.conditionId
+      ? [b.dataset.conditionId, b.dataset.conditionAction].join("/")
+      : b.getAttribute("aria-label") || b.textContent;
   const focus = old.contains(focused) ? key(focused) : null;
   const menu = old.querySelector('[data-hud-menu][aria-expanded="true"]')?.dataset.hudMenu;
   const search = old.querySelector('input[type="search"]')?.value;
@@ -114,8 +118,13 @@ function renderHud(app, root, handlers) {
     guardActor(actor, stamp);
     checkTurn();
   };
-  const run = handlers.hudActionsFor(actor, token, refresh, validateTurn, (cost, post) =>
-    commitHudAttack(actor, stamp, cost, post, validateTurn)
+  const run = handlers.hudActionsFor(
+    actor,
+    token,
+    refresh,
+    validateTurn,
+    (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn),
+    aim => commitHudAim(actor, stamp, aim, validateTurn)
   );
   const box = node(root, "div", "", "spycraft2 sc2-hud-tools sc2-token-actions");
   box.popover = "manual";
@@ -203,7 +212,7 @@ function renderHud(app, root, handlers) {
         aimActionCost(actor.weaponAttack(ranged)) !== aimCost
       )
         throw new Refusal(loc`The Aim cost or weapon changed.`);
-      return withUndo([actor], loc`Aim`, () => run("takeAim", e, b));
+      return run("takeAim", e, b);
     },
     ranged
       ? weaponErrorState(ranged.system)?.reason || handlers.aimUnavailable(actor, combat, aimCost)

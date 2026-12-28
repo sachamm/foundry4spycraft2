@@ -757,19 +757,7 @@ export async function spendTurnAction(
   const state = actionsOf(combatant);
   if (kind === "reset") {
     const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state), ...(extraUpdate ?? {}) });
-    const actor = combatant.actor;
-    const refundInfo = {
-      combatId: combatant.parent?.id,
-      round: combatant.parent?.round,
-      combatantUuid: combatant.uuid
-    };
-    const before = actor?.getFlag?.("spycraft2", "aim");
-    const after = aimAfterActionRefund(before, refundInfo);
-    if (after !== before) await actor.setFlag("spycraft2", "aim", after);
-    const beforeBrace = actor?.getFlag?.("spycraft2", "brace");
-    const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
-    if (afterBrace !== beforeBrace) await actor.setFlag("spycraft2", "brace", afterBrace);
-    if (actor?.uuid) reconcileInvalidatedStancesAfterRefund(actor.uuid, refundInfo);
+    await reconcileActionRefund(combatant);
     return result;
   }
   const result = spendAction(state, kind, { extra: extraHalfActions(combatant), label });
@@ -905,7 +893,7 @@ export const costsAction = (kind, handler, label = "") =>
     const name = typeof label === "function" ? label() : label;
     // Only an action that went ahead is warned about: a refused one has said why already.
     const warned =
-      result && spent && label && !this.attackPaid ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
+      result && spent && label && !this.actionPaid ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     const mark = () => {
       this.validateHudTurn?.();
       return markActionSpent(this.actor, spent, {
@@ -914,7 +902,7 @@ export const costsAction = (kind, handler, label = "") =>
         preserveFlatFooted: result?.preserveFlatFooted === true
       });
     };
-    if (result && spent && !this.attackPaid) {
+    if (result && spent && !this.actionPaid) {
       const marked = this.validateHudTurn ? await queueResources([this.actor], mark) : await mark();
       if (marked) this.render?.();
     }
@@ -2495,4 +2483,21 @@ export function unrecordedOpposition(
     found.push(actor);
   }
   return found;
+}
+
+export async function reconcileActionRefund(combatant, index = null, round = combatant.parent?.round) {
+  const actor = combatant.actor;
+  const refundInfo = {
+    combatId: combatant.parent?.id,
+    round,
+    index,
+    combatantUuid: combatant.uuid
+  };
+  const before = actor?.getFlag?.("spycraft2", "aim");
+  const after = aimAfterActionRefund(before, refundInfo);
+  if (after !== before) await actor.setFlag("spycraft2", "aim", after);
+  const beforeBrace = actor?.getFlag?.("spycraft2", "brace");
+  const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
+  if (afterBrace !== beforeBrace) await actor.setFlag("spycraft2", "brace", afterBrace);
+  if (actor?.uuid) reconcileInvalidatedStancesAfterRefund(actor.uuid, refundInfo);
 }

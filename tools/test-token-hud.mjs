@@ -226,6 +226,85 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
       validate
     );
     assert.deepEqual(c.flags.spycraft2.actions, { round: 1, used: 1, sources: ["Move"], reservations: [] });
+    c.uuid = "Combat.fight.Combatant.c";
+    a.flags = { spycraft2: {} };
+    a.getFlag = (_, key) => a.flags.spycraft2[key];
+    a.setFlag = async (_, key, value) => {
+      a.flags.spycraft2[key] = value;
+    };
+    const { reconcileAimBraceOnReload } = await import("../module/apps/called-shot.mjs");
+    a.unsetFlag = async (_, key) => {
+      delete a.flags.spycraft2[key];
+    };
+    for (const key of ["aim", "brace"]) {
+      c.flags.spycraft2.actions = null;
+      await commitHudAttack(
+        a,
+        stamp,
+        "half",
+        async () => {
+          await spendTurnAction(c, "half", { label: key });
+          await a.setFlag("spycraft2", key, {
+            combatId: combat.id,
+            round: 1,
+            actionReceipt: { combatantUuid: c.uuid, firstPip: 1, cost: 1 }
+          });
+          return null;
+        },
+        validate
+      );
+      assert.deepEqual(c.flags.spycraft2.actions.sources, [key]);
+      assert.equal(a.getFlag("spycraft2", key).actionReceipt.firstPip, 0);
+      assert.equal(a.getFlag("spycraft2", key).actionOrigin.firstPip, 0);
+      const reload = await reconcileAimBraceOnReload(a, { combat, actionsUsed: c.flags.spycraft2.actions.used });
+      assert.equal(reload[key + "Valid"], true);
+      assert.ok(a.getFlag("spycraft2", key));
+      delete a.flags.spycraft2[key];
+    }
+    c.flags.spycraft2.actions = null;
+    await a.createEmbeddedDocuments("ActiveEffect", [{ statuses: ["flat-footed"], name: "Flat-footed" }]);
+    const ff = { source: "standUp", combatId: "fight", round: 0, turn: 0 };
+    a.flags.spycraft2.flatFootedSource = ff;
+    a.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const key = path.split("flatFootedSource.")[1];
+        if (key) (a.flags.spycraft2.flatFootedSource ??= {})[key] = value;
+        else a.flags.spycraft2.flatFootedSource = value;
+      }
+    };
+    await commitHudAttack(
+      a,
+      stamp,
+      "half",
+      async () => {
+        a.system.unrelated = 42;
+        return { id: "posted" };
+      },
+      validate
+    );
+    assert.equal(a.statuses.has("flat-footed"), false);
+    assert.equal(a.flags.spycraft2.flatFootedSource, null);
+    const message = {
+      ...notes.at(-1),
+      author: game.user,
+      async update() {
+        this.flags.spycraft2.undo.done = true;
+      }
+    };
+    assert.deepEqual(message.flags.spycraft2.undo.entries[0].unset, []);
+    const prior = globalThis.fromUuid;
+    try {
+      globalThis.fromUuid = async () => a;
+      await applyUndo(message);
+    } finally {
+      globalThis.fromUuid = prior;
+    }
+    assert.equal(a.statuses.has("flat-footed"), true);
+    assert.deepEqual(a.flags.spycraft2.flatFootedSource, ff);
+    assert.equal(a.system.unrelated, 42);
+    assert.equal(combatStamp(a).halfActionsLeft, 2);
+    a.effects = [];
+    delete a.flags.spycraft2.flatFootedSource;
     for (const first of [0, 1])
       for (const success of [-1, 0, 1]) {
         c.flags.spycraft2.actions = null;

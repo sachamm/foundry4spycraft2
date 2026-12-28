@@ -1306,43 +1306,41 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
           const attackerTok = this._sceneToken()?.document ?? this.token ?? null;
           this.validateHudTurn?.();
-          await this.actor.setFlag(
-            "spycraft2",
-            "aim",
-            createAimState({
-              origin: targetToken
-                ? {
-                    x: targetToken.x,
-                    y: targetToken.y,
-                    elevation: Number(targetToken.elevation) || 0,
-                    sceneUuid: targetToken.parent?.uuid ?? ""
-                  }
-                : null,
-              weaponUuid: weapon?.uuid ?? "",
-              weaponId: weapon?.id ?? null,
-              combatUuid: combat.uuid ?? "",
-              combatId: combat.id,
-              round: combat.round,
-              attackerTokenUuid: attackerTok?.uuid ?? "",
-              targetTokenUuid: targetToken?.uuid ?? "",
-              targetUuid: targetUuid || null,
-              targetAt: targetToken
-                ? {
-                    uuid: targetToken.uuid,
-                    x: targetToken.x,
-                    y: targetToken.y,
-                    elevation: Number(targetToken.elevation) || 0
-                  }
-                : null,
-              actionCost: cost,
-              actionReceipt: {
-                combatantUuid: this._roundCombatant()?.uuid ?? "",
-                firstPip: this._roundActionsSpent(),
-                cost: cost === "full" ? 2 : 1,
-                round: combat.round
-              }
-            })
-          );
+          const aim = createAimState({
+            origin: targetToken
+              ? {
+                  x: targetToken.x,
+                  y: targetToken.y,
+                  elevation: Number(targetToken.elevation) || 0,
+                  sceneUuid: targetToken.parent?.uuid ?? ""
+                }
+              : null,
+            weaponUuid: weapon?.uuid ?? "",
+            weaponId: weapon?.id ?? null,
+            combatUuid: combat.uuid ?? "",
+            combatId: combat.id,
+            round: combat.round,
+            attackerTokenUuid: attackerTok?.uuid ?? "",
+            targetTokenUuid: targetToken?.uuid ?? "",
+            targetUuid: targetUuid || null,
+            targetAt: targetToken
+              ? {
+                  uuid: targetToken.uuid,
+                  x: targetToken.x,
+                  y: targetToken.y,
+                  elevation: Number(targetToken.elevation) || 0
+                }
+              : null,
+            actionCost: cost,
+            actionReceipt: {
+              combatantUuid: this._roundCombatant()?.uuid ?? "",
+              firstPip: this._roundActionsSpent(),
+              cost: cost === "full" ? 2 : 1,
+              round: combat.round
+            }
+          });
+          if (this.commitHudAim) await this.commitHudAim(aim);
+          else await this.actor.setFlag("spycraft2", "aim", aim);
           ui.notifications.info(
             targetName
               ? loc`${characterName(this.actor)} aims at ${targetName}. Standard Attacks against this target can use Aim.`
@@ -4983,7 +4981,7 @@ export function npcGradeGives(key, result = {}) {
 
 // Share the sheet actions (including quick-roll preferences, Ready and spend accounting)
 // without opening a sheet or depending on a user's choice of sheet class.
-export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAttack) {
+export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAttack, commitAim) {
   const proto = SpycraftAgentSheet.prototype;
   const context = {
     actor,
@@ -5002,9 +5000,13 @@ export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAtta
     const sheet = name === "rollAttack" && actor.type === "npc" ? SpycraftNpcSheet : SpycraftAgentSheet;
     const invocation = {
       ...context,
+      async commitHudAim(aim) {
+        await commitAim(aim);
+        invocation.actionPaid = true;
+      },
       async commitHudAttack(cost, post) {
         const result = await commitAttack(cost, post);
-        invocation.attackPaid = !!result;
+        invocation.actionPaid = !!result;
         return result;
       }
     };

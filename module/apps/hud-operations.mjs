@@ -7,7 +7,8 @@ import { shakenStateFromActor } from "../rules/shaken.mjs";
 import { standUpPlan } from "../rules/combat-movement.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatStamp, staleStampReason } from "./turn-guard.mjs";
-import { withUndo } from "./undo.mjs";
+import { recordReplacementPatch } from "../rules/record-patch.mjs";
+import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
 import { actingCombatantFor, triggeredReadied, giveBackAction } from "../rules/action-budget.mjs";
 
 export const postures = ["crouched", "prone", "sprawled"];
@@ -179,11 +180,25 @@ export async function applyPalette(scope, { id, active, duration, delta }, valid
   );
 }
 
+async function refundReservation(c, round, id) {
+  const { reconcileActionRefund } = await import("./gc/combat.mjs");
+  let state = c.flags?.spycraft2?.actions;
+  if (state?.round !== round) return;
+  const indices = [];
+  for (let i = state.used - 1; i >= 0; i--) {
+    if (state.reservations?.[i] !== id) continue;
+    indices.push(i);
+    state = giveBackAction(state, i);
+  }
+  if (!indices.length) return;
+  await c.update({ "flags.spycraft2.actions": state });
+  for (const index of indices) await reconcileActionRefund(c, index, round);
+}
+
 // Reserve the final declared cost before posting. The roll pipeline takes its own
 // actor locks, so release ours while it runs. A failed post may only undo our mark.
 export async function commitHudAttack(actor, stamp, cost, post, validate) {
   const { spendTurnAction, clearActionFlatFooted } = await import("./gc/combat.mjs");
-  const { snapshot, undoEntry, postUndo } = await import("./undo.mjs");
   validate();
   if (!stamp || !cost) return post();
   const combat = actor.participatingCombat,
@@ -214,7 +229,8 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
       return {
         id,
         fired: ready ? structuredClone(c.flags.spycraft2.readiedTriggered) : null,
-        entry: undoEntry(actor, before, snapshot(actor))
+        before: before.combatants,
+        after: snapshot(actor).combatants
       };
     },
     { throwBusy: true }
@@ -236,19 +252,84 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
             return c.update({ "flags.spycraft2.readiedTriggered.used": false });
           }
           // Refund only this attack, even when another refund shifted its pips.
-          let state = flags?.actions;
-          if (state?.round !== stamp.round) throw stale();
-          for (let i = state.used - 1; i >= 0; i--) {
-            if (state.reservations?.[i] === reservation.id) state = giveBackAction(state, i);
-          }
-          if (state !== flags.actions) await c.update({ "flags.spycraft2.actions": state });
+          await refundReservation(c, stamp.round, reservation.id);
         },
         { throwBusy: true }
       );
     } else {
+      // Only the clearing step belongs to this note. The posted roll may have changed other resources.
+      const before = snapshot(actor);
       if (!ready && sameTurn()) await clearActionFlatFooted(actor, combat);
-      if (reservation.entry)
-        await postUndo(label, [reservation.entry]).catch(error => ui.notifications.warn(error.message));
+      const entry = undoEntry(
+        actor,
+        { ...before, combatants: reservation.before },
+        { ...snapshot(actor), combatants: reservation.after }
+      );
+      if (entry) await postUndo(label, [entry]).catch(error => ui.notifications.warn(error.message));
     }
   }
+}
+
+/** The target is settled before taking the actor lock. Only this receipt can be rolled back. */
+export async function commitHudAim(actor, stamp, aim, validate) {
+  const { spendTurnAction, clearActionFlatFooted } = await import("./gc/combat.mjs");
+  return queueResources(
+    [actor],
+    async () => {
+      validate();
+      const combat = actor.participatingCombat,
+        c = combat?.combatant,
+        cost = aim.actionCost,
+        need = cost === "full" ? 2 : 1;
+      const stale = () => new Refusal(loc`The turn or Aim cost changed. Choose the target again on the current turn.`);
+      const current = () =>
+        stamp &&
+        canUse(actor) &&
+        c?.isOwner &&
+        combat.started &&
+        actor.participatingCombat === combat &&
+        combat.id === stamp.combatId &&
+        combat.round === stamp.round &&
+        combat.turn === stamp.turn &&
+        combat.combatant === c &&
+        actingCombatantFor(combat) === c &&
+        c.id === stamp.combatantId &&
+        !triggeredReadied(c, combat);
+      if (!current() || stamp.halfActionsLeft < need) throw stale();
+      const before = snapshot(actor),
+        label = loc`Aim`;
+      const read = () => actor.getFlag("spycraft2", "aim");
+      const prior = structuredClone(read());
+      const id = globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID();
+      const next = { ...aim, actionReceipt: { ...aim.actionReceipt, receiptId: id } };
+      const matches = () =>
+        Object.entries(next).every(([key, value]) => JSON.stringify(read()?.[key]) === JSON.stringify(value));
+      const actions = () => c.flags?.spycraft2?.actions;
+      const paid = () =>
+        actions()?.round === stamp.round &&
+        Array.from({ length: need }, (_, i) => aim.actionReceipt.firstPip + i).every(
+          i => actions().reservations?.[i] === id
+        );
+      let recorded;
+      try {
+        const payment = await spendTurnAction(c, cost, { label, reservation: id });
+        if (!payment?.ok || !current() || !paid() || JSON.stringify(read()) !== JSON.stringify(prior)) throw stale();
+        recorded = snapshot(actor).combatants;
+        await actor.setFlag("spycraft2", "aim", structuredClone(next));
+        if (!current() || !paid() || !matches()) throw stale();
+      } catch (error) {
+        try {
+          if (matches()) await actor.update(recordReplacementPatch("flags.spycraft2.aim", prior, read()));
+        } finally {
+          await refundReservation(c, stamp.round, id);
+        }
+        throw error;
+      }
+      await clearActionFlatFooted(actor, combat);
+      // Undo must not acquire any unrelated pips spent while the flag write was in flight.
+      const entry = undoEntry(actor, before, { ...snapshot(actor), combatants: recorded });
+      if (entry) await postUndo(label, [entry]).catch(error => ui.notifications.warn(error.message));
+    },
+    { throwBusy: true }
+  );
 }

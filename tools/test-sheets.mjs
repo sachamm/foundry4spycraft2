@@ -814,3 +814,96 @@ test("Done and the override chip run the review, and Back keeps the sheet in Edi
   // The rail's open-roll link is an action of the same sheet.
   assert.equal(typeof jumpToOpenRoll, "function");
 });
+
+test("HUD Aim reserves its final cost once and only rolls back its own receipt", async t => {
+  const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
+  const { commitHudAim } = await import("../module/apps/hud-operations.mjs");
+  const { spendTurnAction } = await import("../module/apps/gc/combat.mjs");
+  const { combatStamp } = await import("../module/apps/turn-guard.mjs");
+  const previous = {
+    game: globalThis.game,
+    canvas: globalThis.canvas,
+    ui: globalThis.ui,
+    ChatMessage: globalThis.ChatMessage
+  };
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.canvas = null;
+  globalThis.ui = { notifications: { warn() {}, info() {} } };
+  globalThis.ChatMessage = { create: async () => {} };
+  const opponent = { uuid: "Actor.opponent", name: "Opponent", type: "agent", visible: true, system: {} };
+  globalThis.game = {
+    user: { id: "player", isGM: false, targets: new Set() },
+    actors: [opponent],
+    combats: [],
+    settings: { get() {} }
+  };
+  for (const mode of ["half", "full", "advance", "fail", "competing", "newer", "round"]) {
+    const weapon = { id: "w", type: "weapon", system: { equipped: true, proficiency: "rifle" } };
+    const prior = { targetUuid: "Actor.old" },
+      newer = { targetUuid: "Actor.new" };
+    const need = mode === "full" ? 2 : 1;
+    const actor = {
+      uuid: "Actor.aimer",
+      type: "agent",
+      isOwner: true,
+      name: "Aimer",
+      system: {},
+      flags: { spycraft2: { aim: prior } },
+      items: { get: () => weapon, contents: [weapon] },
+      weaponAttack: () => ({ trained: need === 1 }),
+      getFlag: (_, key = "aim") => actor.flags.spycraft2[key],
+      async update(patch) {
+        this.flags.spycraft2.aim = patch["flags.spycraft2.aim"];
+      },
+      async setFlag(_, key, value) {
+        assert.equal(c.flags.spycraft2.actions.used, need);
+        this.flags.spycraft2[key] = value;
+        if (mode === "competing" || mode === "fail") await spendTurnAction(c, "half", { label: "Move" });
+        if (mode === "fail") throw Error("write failed");
+        if (mode === "advance" || mode === "newer") combat.turn++;
+        if (mode === "newer") this.flags.spycraft2.aim = newer;
+        if (mode === "round") {
+          combat.round++;
+          c.flags.spycraft2.actions = { round: 2, used: 1, sources: ["Move"] };
+        }
+      }
+    };
+    const c = {
+      id: "c",
+      actor,
+      isOwner: true,
+      flags: { spycraft2: {} },
+      async update(p) {
+        this.flags.spycraft2.actions = p["flags.spycraft2.actions"];
+      }
+    };
+    const combat =
+      (c.parent =
+      actor.participatingCombat =
+        { id: "fight", started: true, combatant: c, combatants: [c], turn: 0, round: 1 });
+    const stamp = combatStamp(actor, c);
+    const validate = () => assert.deepEqual(combatStamp(actor, c), stamp);
+    const run = hudActionsFor(
+      actor,
+      { combatant: c },
+      () => {},
+      validate,
+      null,
+      aim => commitHudAim(actor, stamp, aim, validate)
+    );
+    const result = run("takeAim", null, { dataset: { itemId: "w" } });
+    if (["half", "full", "competing"].includes(mode)) {
+      await result;
+      assert.equal(actor.getFlag().targetUuid, opponent.uuid);
+      assert.equal(actor.getFlag().actionReceipt.cost, need);
+      assert.deepEqual(
+        c.flags.spycraft2.actions.sources,
+        mode === "competing" ? ["Aim", "Move"] : Array(need).fill("Aim")
+      );
+    } else {
+      await assert.rejects(result, mode === "fail" ? /write failed/ : /turn or Aim/);
+      assert.deepEqual(actor.getFlag(), mode === "newer" ? newer : prior);
+      assert.deepEqual(c.flags.spycraft2.actions.sources, ["fail", "round"].includes(mode) ? ["Move"] : []);
+    }
+  }
+});

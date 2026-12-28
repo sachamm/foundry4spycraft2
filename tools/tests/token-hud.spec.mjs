@@ -173,6 +173,25 @@ for (const theme of ["light", "dark"])
     await expect(hud.getByText("Applying to 2 selected tokens")).toBeVisible();
     await expect(hud.getByText("Apply bleeding")).toBeVisible();
     await expect(hud.getByText("Remove bleeding")).toBeVisible();
+    await page.evaluate(() => {
+      window.actor.statuses.add("bleeding");
+      window.actor.effects.push({
+        id: "bleed",
+        statuses: new Set(["bleeding"]),
+        toObject: () => ({ _id: "bleed", statuses: ["bleeding"] })
+      });
+      window.actor.deleteEmbeddedDocuments = async (_, ids) => {
+        window.actor.effects = window.actor.effects.filter(e => !ids.includes(e.id));
+        if (ids.includes("bleed")) window.actor.statuses.delete("bleeding");
+      };
+      window.updateActor(window.actor);
+    });
+    const remove = hud.getByText("Remove bleeding", { exact: true });
+    await remove.focus();
+    await page.evaluate(() => window.updateActor(window.actor));
+    await expect(remove).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.evaluate(() => window.actor.statuses.has("bleeding"))).toBe(false);
     const expanded = await hud.boundingBox();
     expect(expanded.y + expanded.height).toBeLessThanOrEqual(600);
     await page.evaluate(() => {

@@ -160,6 +160,7 @@ export function mountPalette(parent, actor, valid = () => true) {
       b.setAttribute("aria-label", label);
       b.dataset.conditionId = id;
       if (short) b.setAttribute("aria-pressed", String(!active));
+      else b.dataset.conditionAction = active ? "apply" : "remove";
     }
     function pair(container, id) {
       if (all) {
