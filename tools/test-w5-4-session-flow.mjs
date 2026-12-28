@@ -197,3 +197,65 @@ test("Wrap-up resolves writes, requests, reports, individual settlements and sta
   record.standingPaid = { a: true, b: true };
   assert.equal(next().action, "fileMission");
 });
+
+test("a failed chat delivery stays due until one successful retry for both timer kinds", async t => {
+  const { actors, user } = world();
+  const timer = { userId: "gc", notified: false };
+  const effect = {
+    name: "Light",
+    uuid: "Actor.a.ActiveEffect.t",
+    flags: { spycraft2: { timer } },
+    duration: { expired: true },
+    _source: { duration: { value: 1, units: "minutes" } },
+    isOwner: true,
+    async update() {
+      timer.notified = true;
+    }
+  };
+  actors.push({ effects: [effect] });
+  user.flags.spycraft2.timers = [createTimer({ id: "retry", label: "Tea", count: 1, unit: "round" }, 0)];
+  let fail = true,
+    delivered = 0,
+    notices = 0;
+  t.mock.method(console, "error", () => {});
+  globalThis.ui = { notifications: { info: () => notices++ } };
+  globalThis.ChatMessage = {
+    create: async () => {
+      if (fail) throw Error("offline");
+      delivered++;
+    }
+  };
+  await checkTimers();
+  assert.equal(timer.notified, false);
+  assert.equal(user.flags.spycraft2.timers[0].notified, false);
+  fail = false;
+  await Promise.all([checkTimers(), checkTimers()]);
+  await checkTimers();
+  assert.equal(timer.notified, true);
+  assert.equal(user.flags.spycraft2.timers[0].notified, true);
+  assert.deepEqual([delivered, notices], [2, 2]);
+});
+
+test("declining a scene clock jump reopens the scene with its unsaved note", async t => {
+  const { mission } = await import("./lib/missions-story-fixture.mjs");
+  const { openNextStoryScene } = await import("../module/apps/gc/missions/console/play/dialogs.mjs");
+  const { settings, user, time } = world();
+  const record = mission();
+  settings.get = (ns, key) =>
+    ({ mission: record, usagePeriods: { scene: "p1" }, sceneState: { scene: "p1", storySceneId: "a2" } })[key];
+  user.flags.spycraft2.timers = [createTimer({ id: "due", label: "Tea", count: 1, unit: "minute" }, 0)];
+  foundry.applications = { handlebars: { renderTemplate: async () => "scene" } };
+  t.mock.method(systemDialog, "confirm", async () => false);
+  let opens = 0;
+  const field = { value: "", addEventListener() {} };
+  t.mock.method(systemDialog, "input", async options => {
+    if (++opens === 1) return { note: "Keep this line", clock: 3600, mapChosen: true };
+    assert.match(options.content, /Time did not advance/);
+    options.render(null, { element: { querySelector: selector => (selector === '[name="note"]' ? field : null) } });
+    return null;
+  });
+  await openNextStoryScene();
+  assert.equal(opens, 2);
+  assert.equal(field.value, "Keep this line");
+  assert.equal(time.worldTime, 30);
+});

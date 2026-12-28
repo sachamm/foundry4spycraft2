@@ -234,6 +234,7 @@ export async function openNextStoryScene({
       message = [message, loc`Another GC changed What happened. Yours was: "${kept.value.trim()}"`]
         .filter(Boolean)
         .join(" ");
+    const at = game.time.worldTime;
     const steps = clockSteps();
     const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
       ...plan,
@@ -309,8 +310,10 @@ export async function openNextStoryScene({
       message = loc`The GC no longer has the action dice a dramatic scene costs.`;
       continue;
     }
-    const at = game.time.worldTime;
-    if (choices.clock && !(await confirmClockJump(choices.clock))) return null;
+    if (choices.clock && at === game.time.worldTime && !(await confirmClockJump(choices.clock))) {
+      message = loc`Time did not advance. Review the clock choice or continue without moving it.`;
+      continue;
+    }
     if (choices.clock && at !== game.time.worldTime) {
       message = loc`The clock moved. Review the new time.`;
       continue;
