@@ -187,8 +187,10 @@ for (const theme of ["light", "dark"]) {
     const row2 = page.locator('[data-combatant-id="c2"]');
     const row3 = page.locator('[data-combatant-id="c3"]');
 
-    // Acting owned row has 2 pips + Delay + Ready.
+    // Acting owned row has 2 pips ("Half action") + Delay + Ready.
     await expect(row1.locator(".sc2-tracker-pip")).toHaveCount(2);
+    await expect(row1.locator(".sc2-tracker-pip").nth(0)).toHaveText("Half action");
+    await expect(row1.locator(".sc2-tracker-pip").nth(1)).toHaveText("Half action");
     await expect(row1.getByRole("button", { name: "Delay" })).toBeEnabled();
     await expect(row1.getByRole("button", { name: "Ready" })).toBeEnabled();
 
@@ -212,8 +214,11 @@ for (const theme of ["light", "dark"]) {
       const btn = bar.querySelector(".sc2-tracker-btn");
       const pipStyle = getComputedStyle(pip);
       const btnStyle = getComputedStyle(btn);
+      const buttons = [...bar.querySelectorAll("button")];
+      const clipped = buttons.some(el => el.scrollWidth > el.clientWidth + 1);
       return {
         overflow: tracker.scrollWidth > tracker.clientWidth + 1,
+        clipped,
         wrapsBelowInit: bar.getBoundingClientRect().top >= init.getBoundingClientRect().bottom - 1,
         initVisible: init.getBoundingClientRect().right <= tracker.getBoundingClientRect().right + 1,
         pipHeight: pip.getBoundingClientRect().height,
@@ -224,6 +229,7 @@ for (const theme of ["light", "dark"]) {
       };
     });
     expect(metrics.overflow).toBe(false);
+    expect(metrics.clipped).toBe(false);
     expect(metrics.wrapsBelowInit).toBe(true);
     expect(metrics.initVisible).toBe(true);
     expect(metrics.pipHeight).toBeGreaterThanOrEqual(28);
@@ -233,6 +239,29 @@ for (const theme of ["light", "dark"]) {
     // Light vs dark surface token must actually switch.
     if (theme === "light") expect(metrics.btnBg).toBe("rgb(251, 249, 243)");
     else expect(metrics.btnBg).toBe("rgb(33, 40, 40)");
+
+    // Three-pip row (after a Press) + Delay + Ready must also fit inside 300px without overflow or clipped labels.
+    await page.evaluate(() => {
+      window.game.combat.turns[0].flags.spycraft2.fluid = { round: 1, modifiers: [], delayed: 0, pressed: true };
+      window.redrawTracker();
+    });
+    await expect(row1.locator(".sc2-tracker-pip")).toHaveCount(3);
+    const threePipMetrics = await page.evaluate(() => {
+      const tracker = document.querySelector("#combat");
+      const bar = document.querySelector('[data-combatant-id="c1"] .spycraft2-tracker-controls');
+      const buttons = [...bar.querySelectorAll("button")];
+      return {
+        overflow: tracker.scrollWidth > tracker.clientWidth + 1,
+        clipped: buttons.some(el => el.scrollWidth > el.clientWidth + 1),
+        outOfBounds: buttons.some(el => el.getBoundingClientRect().right > tracker.getBoundingClientRect().right + 1)
+      };
+    });
+    expect(threePipMetrics).toEqual({ overflow: false, clipped: false, outOfBounds: false });
+    await page.evaluate(() => {
+      window.game.combat.turns[0].flags.spycraft2.fluid = { round: 1, modifiers: [], delayed: 0, pressed: false };
+      window.redrawTracker();
+    });
+    await expect(row1.locator(".sc2-tracker-pip")).toHaveCount(2);
 
     // Clicking pip index 1 with zero spent marks both pip 0 and pip 1 spent; clicking pip 1 again refunds pip 1.
     const pip1 = row1.locator('.sc2-tracker-pip[data-index="1"]');

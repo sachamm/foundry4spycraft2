@@ -343,6 +343,14 @@ test("trackerRowModel reports disabled reasons for Delay, Ready, Trigger readied
   assert.equal(m1.ready.disabled, true);
   assert.match(m1.ready.reason, /full action/i);
 
+  // A Pressed combatant gets 3 half-action pips on its turn.
+  c1.flags.spycraft2.fluid = { round: 2, modifiers: [], delayed: 0, pressed: true };
+  const m1Pressed = combatMod.trackerRowModel(c1, fight);
+  assert.equal(m1Pressed.pips.length, 3);
+  assert.equal(m1Pressed.pips[2].spent, false);
+  assert.match(m1Pressed.pips[2].tip, /Half action 3/i);
+  c1.flags.spycraft2.fluid = { round: 2, modifiers: [], delayed: 0, pressed: false };
+
   const m2 = combatMod.trackerRowModel(c2, fight);
   assert.equal(m2.pips.length, 0);
   assert.equal(m2.triggerReadied.disabled, false);

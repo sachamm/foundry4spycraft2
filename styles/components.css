@@ -1276,8 +1276,10 @@
 }
 .spycraft2-tracker-controls .sc2-tracker-pips {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sc2-space-1);
+  max-width: 100%;
 }
 .spycraft2-tracker-controls .sc2-tracker-pip {
   min-height: var(--sc2-control-compact);

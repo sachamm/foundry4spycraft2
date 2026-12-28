@@ -2100,7 +2100,7 @@ export function decorateCombatTracker(root, combat = game.combat) {
         const btn = makeButton({
           className: `sc2-tracker-pip${pip.spent ? " spent" : ""}`,
           action: "trackerTogglePip",
-          text: loc`Half`,
+          text: loc`Half action`,
           tip: pip.tip,
           disabled: pip.disabled,
           reason: pip.reason,
