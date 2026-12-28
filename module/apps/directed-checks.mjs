@@ -113,7 +113,7 @@ export async function startDirectedCheck(input = {}) {
       const pending = pendingDirectedReviews();
       if (!pending.length) throw new Refusal(loc`No interrupted teaching benefit needs review.`);
       if (pending.length === 1) {
-        return reviewDirectedBenefit(pending[0].actor, { ...input, benefitId: pending[0].benefit.id });
+        return reviewDirectedBenefit(pending[0].actor, input);
       }
       const pick = await formDialog({
         title: loc`Review interrupted teaching check`,

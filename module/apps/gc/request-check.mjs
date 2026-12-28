@@ -19,7 +19,13 @@ import { REQUEST_WINDOW_MS, requestOf, requestTakesKey } from "./request-state.m
 import { skipDialog } from "../remembered-choices.mjs";
 import { readGCAdjudicationSecret, sealGCAdjudicationSecret } from "./client-secrets.mjs";
 import { opposedOutcome } from "../../rules/damage-application.mjs";
-import { cooperativeOutcome, helperDC, HELPER_BASE_DC, HELPER_SYNERGY_LIMIT } from "../../rules/cooperative.mjs";
+import {
+  applyCooperativeBonus,
+  helperLimit,
+  helperDC,
+  HELPER_BASE_DC,
+  HELPER_SYNERGY_LIMIT
+} from "../../rules/cooperative.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 
@@ -246,6 +252,7 @@ export function resolveOpposedRequest(first = {}, second = {}, { breakTies = fal
  * helper critical success, and ruin the attempt if any helper suffers a critical failure.
  */
 export function resolveCooperativeRequest({
+  leader = {},
   leaderResult = null,
   helpers = [],
   setDC = false,
@@ -262,8 +269,17 @@ export function resolveCooperativeRequest({
         : Number.isFinite(h.total) && h.total >= dc && !criticalFailure;
     return { ...h, success, critical, criticalFailure };
   });
-  const outcome = cooperativeOutcome(normalized, { priorSynergy, max });
-  const finalResult = Number.isFinite(leaderResult) && !outcome.ruined ? leaderResult + outcome.bonus : null;
+  const adjusted = applyCooperativeBonus(
+    {
+      ...leader,
+      rawTotal: leader.rawTotal ?? leaderResult,
+      cooperative: { ...leader.cooperative, role: "leader", priorSynergy }
+    },
+    normalized,
+    { max }
+  );
+  const { helperResults: _helpers, ...outcome } = adjusted.cooperative.result;
+  const finalResult = Number.isFinite(leaderResult) && !outcome.ruined ? adjusted.effectiveTotal : null;
   return {
     helperDC: dc,
     synergyCap: HELPER_SYNERGY_LIMIT,
@@ -340,7 +356,21 @@ function buildRequestCardText({ method, mode, skillName, checkName, names, leade
  * opposing bonus strictly from the GC client-secret store and caching generated opposition/tie-break rolls so
  * repeated comparisons stay deterministic.
  */
-export async function resolveCheckRequestOutcome(
+const comparisonsInFlight = new Map();
+export async function resolveCheckRequestOutcome(message, options) {
+  const request = requestOf(message);
+  if (request?.method !== "opposed") return resolveOutcome(message, options);
+  const key = JSON.stringify([globalThis.game?.world?.id, request.id, request.revision]);
+  if (!comparisonsInFlight.has(key)) {
+    comparisonsInFlight.set(
+      key,
+      resolveOutcome(message, options).finally(() => comparisonsInFlight.delete(key))
+    );
+  }
+  return comparisonsInFlight.get(key);
+}
+
+async function resolveOutcome(
   message,
   {
     messages = globalThis.game?.messages ?? [],
@@ -363,7 +393,13 @@ export async function resolveCheckRequestOutcome(
     if (!Number.isFinite(leaderCheck?.effectiveTotal)) {
       return { status: "waiting", reason: loc`Waiting for the cooperative leader's roll.` };
     }
-    const requestedHelpers = (request.actorUuids ?? []).filter(u => u !== leaderUuid);
+    const named = globalThis.CONFIG?.SPYCRAFT?.skills?.[request.skill]?.checks?.find(c => c.id === request.checkId);
+    const max =
+      request.helperMax ??
+      (named
+        ? helperLimit(named, { charismaMod: globalThis.fromUuidSync?.(leaderUuid)?.system?.abilities?.cha?.mod }).max
+        : null);
+    const requestedHelpers = (request.actorUuids ?? []).filter(u => u !== leaderUuid).slice(0, max ?? undefined);
     const pendingHelpers = requestedHelpers.filter(
       u => !Number.isFinite(rolls.get(u)?.flags?.spycraft2?.effectiveTotal)
     );
@@ -390,6 +426,8 @@ export async function resolveCheckRequestOutcome(
     const setDC = request.hasSetDC === true || privateDC !== null;
     const priorSynergy = Number(leaderCheck.synergy ?? leaderCheck.cooperative?.priorSynergy ?? 0) || 0;
     const outcome = resolveCooperativeRequest({
+      leader: leaderCheck,
+      max,
       leaderResult: leaderCheck.effectiveTotal,
       helpers,
       setDC,
@@ -556,7 +594,8 @@ function resolveGCRequestedBonus(actor, request) {
           bonus: request.mode === "passive" ? planned.total - synergy : planned.total,
           synergy,
           cap: Number.isFinite(planned.cap) ? planned.cap : null,
-          threat: Number(planned.threat) || 0
+          threat: planned.threat ?? 20,
+          error: planned.error ?? 1
         };
       }
     } catch {
@@ -569,7 +608,8 @@ function resolveGCRequestedBonus(actor, request) {
         bonus: abilityTotal,
         synergy: 0,
         cap: Number.isFinite(skillData.cap) ? skillData.cap : null,
-        threat: Number(skillData.threat) || 0
+        threat: skillData.threat ?? 20,
+        error: skillData.error ?? 1
       };
     }
   }
@@ -581,7 +621,8 @@ function resolveGCRequestedBonus(actor, request) {
     bonus: baseTotal,
     synergy: 0,
     cap: Number.isFinite(skillData.cap) ? skillData.cap : null,
-    threat: Number(skillData.threat) || 0
+    threat: skillData.threat ?? 20,
+    error: skillData.error ?? 1
   };
 }
 
@@ -640,6 +681,12 @@ export async function gcRollRequestedCheck(message, actor, { checkRefusal = null
         cap: resolvedBonus.cap,
         synergy: mode === "passive" ? 0 : resolvedBonus.synergy,
         naturalDie: roll.total,
+        threat: resolvedBonus.threat,
+        error: resolvedBonus.error,
+        successConfirmed: null,
+        threatConfirmed: false,
+        errorConfirmed: false,
+        actionDiceAllowed: mode !== "passive",
         passiveNoBoost: mode === "passive",
         passiveNoSynergy: mode === "passive"
       }
@@ -850,17 +897,13 @@ export async function requestSkillCheck() {
   const focus = skill.focus ? String(input.focus ?? "").trim() : "";
   const team = method === "highest" || method === "lowest";
   const chosen = resolved.recipients.map(r => r.actor);
+  const check = { skill: skill.key, skillName: skill.name, checkId: namedCheck?.id ?? "", mode, focus };
 
   const rollers = team
     ? teamCheckRollers(
         chosen
           .map(actor => {
-            const calc = resolveGCRequestedBonus(actor, {
-              skill: skill.key,
-              skillName: skill.name,
-              checkId: namedCheck?.id ?? "",
-              mode
-            });
+            const calc = resolveGCRequestedBonus(actor, check);
             return calc.refusal ? null : { uuid: actor.uuid, name: characterName(actor), bonus: calc.bonus };
           })
           .filter(Boolean),
@@ -880,6 +923,21 @@ export async function requestSkillCheck() {
     return refuse(loc`Choose a cooperative leader from the selected recipients.`);
   }
   const leaderUuid = method === "cooperative" ? input.leaderUuid || rollers[0].uuid : null;
+  let helperMax = null;
+  if (leaderUuid) {
+    if (namedCheck) {
+      const leader = chosen.find(a => a.uuid === leaderUuid);
+      helperMax = helperLimit(namedCheck, { charismaMod: leader.system?.abilities?.cha?.mod }).max;
+      if (helperMax !== null && rollers.length - 1 > helperMax)
+        return refuse(loc`Choose fewer helpers. Maximum: ${helperMax}.`);
+    }
+    if (mode === "secret") {
+      for (const actor of chosen) {
+        const { refusal } = resolveGCRequestedBonus(actor, check);
+        if (refusal) return refuse(refusal);
+      }
+    }
+  }
   const leaderName = leaderUuid ? (rollers.find(r => r.uuid === leaderUuid)?.name ?? "") : "";
   const requestId = foundry.utils.randomID();
 
@@ -935,7 +993,7 @@ export async function requestSkillCheck() {
           mode,
           gcRollsOnly,
           actorUuids: rollers.map(roller => roller.uuid),
-          ...(leaderUuid ? { leaderUuid } : {}),
+          ...(leaderUuid ? { leaderUuid, helperMax } : {}),
           ...(Number.isFinite(rawDC) ? { hasSetDC: true } : {}),
           ...(method === "opposed"
             ? { breakTies: input.breakTies === true, externalOpposition: Number.isFinite(rawOpp) }

@@ -412,6 +412,7 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
           (scope === "chase" && !isChase) || (scope === "non-chase" && isChase) || (scope === "org" && !usesOrg);
         block.hidden = hide;
         if (block.tagName === "FIELDSET") block.disabled = hide;
+        else for (const field of block.querySelectorAll("input,select,textarea")) field.disabled = hide;
       }
       if (hintEl) {
         const currentSuggested = suggestMapParticipants({ type: kind });

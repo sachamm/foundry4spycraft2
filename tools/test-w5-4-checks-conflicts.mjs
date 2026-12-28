@@ -494,6 +494,7 @@ test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, dup
 
   const firstRoll = await answerCheckRequest(secretReq, a1);
   assert.equal(firstRoll.blind, true);
+  assert.equal(firstRoll.flags.spycraft2.actionDiceAllowed, false);
   assert.deepEqual(firstRoll.whisper, ["gc1"]);
   // Uses named check's wis ability total (7) + d20 (12) = 19, not generic total (4).
   assert.equal(firstRoll.flags.spycraft2.effectiveTotal, 19);
@@ -581,7 +582,10 @@ test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, dup
       return this;
     }
   };
-  const oppCached1 = await resolveCheckRequestOutcome(oppReq, { messages: oppMessages });
+  const [oppCached1, concurrent] = await Promise.all(
+    [1, 2].map(() => resolveCheckRequestOutcome(oppReq, { messages: oppMessages }))
+  );
+  assert.deepEqual(concurrent, oppCached1);
   const oppCached2 = await resolveCheckRequestOutcome(oppReq, { messages: oppMessages });
   assert.equal(oppCached1.second.total, oppCached2.second.total);
   assert.equal(rollCount, 1);
@@ -649,4 +653,87 @@ test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, dup
   assert.equal(tutorSel.preselected?.uuid, synthTutor.uuid);
   assert.equal(tutorSel.reason, "controlled");
   assert.ok(tutorSel.eligible.some(a => a.uuid === synthTutor.uuid));
+});
+test("Secret cooperative cards use paid critical outcomes and respect the leader cap and helper limit", async t => {
+  globalThis.Actor ??= class {};
+  const { SpycraftActor } = await import("../module/documents/actor.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const { requestSkillCheck, gcRollRequestedCheck, resolveCheckRequestOutcome } =
+    await import("../module/apps/gc/request-check.mjs");
+  const player = { id: "p1", active: true };
+  const actors = ["leader", "helper"].map(id =>
+    Object.assign(makeActor(id, { owners: [player] }), {
+      async update(data) {
+        this.system.actionDice.value = data["system.actionDice.value"];
+      }
+    })
+  );
+  const [leader, helper] = actors;
+  helper.syncRollErrorEffect = async () => null;
+  const env = setupWorld({ users: [{ id: "gc1", isGM: true, active: true }, player], actors });
+  for (const actor of actors) {
+    Object.setPrototypeOf(actor, SpycraftActor.prototype);
+    actor.system.actionDice = { value: 4, die: 4 };
+  }
+  leader.system.skillTotals.medicine = { total: 13, cap: 20 };
+  CONFIG.SPYCRAFT.skills.medicine.checks[0].cooperative = { max: 1 };
+  const input = {
+    preset: "party",
+    checkTarget: "medicine:first-aid",
+    mode: "secret",
+    method: "cooperative"
+  };
+  t.mock.method(systemDialog, "input", async () => input);
+  assert.equal(await requestSkillCheck(), false);
+  assert.equal(env.messages.length, 0);
+  helper.system.skillTotals.medicine = { total: 2 };
+  for (const succeeded of [true, false]) {
+    const req = await requestSkillCheck();
+    const lead = await gcRollRequestedCheck(req, leader);
+    const original = Roll;
+    globalThis.Roll = class extends original {
+      async evaluate() {
+        this.total = succeeded ? 20 : 1;
+        return this;
+      }
+    };
+    const card = await gcRollRequestedCheck(req, helper);
+    globalThis.Roll = original;
+    card.uuid = "ChatMessage." + card.id;
+    card.update = async data => {
+      card.flags.spycraft2 = data["flags.spycraft2"];
+    };
+    await helper.confirmCheckOutcome(card, { succeeded });
+    await helper.activateCritical(card, {
+      kind: succeeded ? "success" : "failure",
+      baseCost: 1,
+      effect: "Helper result",
+      effectConfirmed: true,
+      ...(succeeded ? {} : { opponentPaymentConfirmed: true, opponent: true, lineOfSight: true, payer: leader })
+    });
+    req.flags.spycraft2.checkRequest.actorUuids.push("Actor.excess");
+    const result = await resolveCheckRequestOutcome(req, { messages: [lead, card] });
+    assert.equal(result.ruined, !succeeded);
+    assert.equal(result.bonus, succeeded ? 2 : 0);
+    assert.equal(result.finalResult, succeeded ? 20 : null);
+  }
+  const { cultures } = (await import("../module/config.mjs")).SPYCRAFT.skills;
+  CONFIG.SPYCRAFT.skills.cultures = cultures;
+  Object.assign(input, {
+    method: "highest",
+    checkTarget: "cultures:" + cultures.checks[0].id,
+    focus: "Northern America"
+  });
+  for (const actor of actors)
+    actor.system.skillTotals.cultures = {
+      focus: true,
+      ranks: 8,
+      totals: [{ ability: "int", total: actor === leader ? 13 : 12 }],
+      cap: 40,
+      threat: 20
+    };
+  helper.system.focusTotals = { cultures: [input.focus] };
+  const team = await requestSkillCheck();
+  assert.deepEqual(team.flags.spycraft2.checkRequest.actorUuids, [helper.uuid]);
 });
