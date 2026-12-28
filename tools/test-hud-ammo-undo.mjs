@@ -134,13 +134,30 @@ for (const [name, change] of Object.entries({
   }
 }))
   test("HUD Undo preserves ammo after " + name, async () => {
-    const { gun, receipts, notes, attack } = setup();
+    const { gun, c, receipts, notes, attack } = setup();
     await attack();
     await change(gun, receipts);
     const before = structuredClone([gun.system, receipts]);
     await applyUndo(notes[0]);
     assert.deepEqual([gun.system, receipts], before);
+    assert.equal(c.flags.spycraft2.actions.used, 1);
   });
+
+test("a failed payment surfaces after posting and leaves only the action to undo", async () => {
+  const { gun, c, receipts, notes, attack } = setup();
+  gun.update = async () => {
+    throw Error("payment failed");
+  };
+  await assert.rejects(attack(), /payment failed/);
+  assert.equal(c.flags.spycraft2.actions.used, 2);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].flags.spycraft2.undo.entries.length, 1);
+  game.user = { id: "gc", isGM: true };
+  await applyUndo(notes[0]);
+  assert.equal(c.flags.spycraft2.actions.used, 1);
+  assert.equal(gun.system.shotsLoaded, 7);
+  assert.deepEqual(receipts, { prior: 2 });
+});
 
 test("cancelled HUD rolls leave no shot payment or Undo", async () => {
   const { actor, gun, c, receipts, notes, attack } = setup();
