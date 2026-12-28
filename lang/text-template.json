@@ -14036,6 +14036,7 @@
    "TheTurnChangedWhileTheMob_1eyo3h1": "The turn changed while the mob attack was open. Open it again for the current turn.",
    "TheTurnHasMovedToNothing_0ba5ena": "The turn has moved to {0}; nothing was done.",
    "TheTurnMovedOnWhileThis_0n3jswn": "The turn moved on while this was open. Close it and start again on the current turn.",
+   "TheTurnMovedWhileTheAttack_1jrdiy0": "The turn moved while the attack was posting; the new turn was not charged.",
    "TheTurnOrAimCostChanged_0lt7gol": "The turn or Aim cost changed. Choose the target again on the current turn.",
    "TheTurnStateChangedBeforeThis_165y3h3": "The turn state changed before this step ran (expected revision {0}, found {1}).",
    "TheTurnStayedInPlaceSettle_1r33xnh": "The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.",

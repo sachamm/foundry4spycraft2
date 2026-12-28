@@ -75,6 +75,9 @@ function makeWeapon(id, name, parent, overrides = {}) {
 function makeCollection(entries = []) {
   const map = new Map(entries.map(item => [item.id, item]));
   map[Symbol.iterator] = () => map.values();
+  map.filter = fn => [...map.values()].filter(fn);
+  map.find = fn => [...map.values()].find(fn);
+  Object.defineProperty(map, "contents", { get: () => [...map.values()] });
   return map;
 }
 
@@ -801,6 +804,10 @@ test("reload macro works through real hudActionsFor for both agent and NPC", asy
   globalThis.foundry.applications.api.HandlebarsApplicationMixin = Base => Base;
   globalThis.foundry.applications.api.ApplicationV2 = class {};
   globalThis.foundry.applications.sheets = { ActorSheetV2: class {}, ItemSheetV2: class {} };
+  globalThis.ChatMessage = {
+    create: async data => ({ id: "aimcard1", ...data, update: async () => ({}) }),
+    getSpeaker: ({ actor }) => ({ alias: actor?.name })
+  };
   globalThis.ui = prevUi;
   const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
   installHotbar({ hudActionsFor });
@@ -978,4 +985,238 @@ test("damage macro links pending hit (including converted subdual) and respects 
   globalThis.fromUuid = async uuid => (uuid === club.uuid ? club : null);
   await rollFromMacro({ kind: "damage", itemUuid: club.uuid }, { shiftKey: true });
   assert.deepEqual(npcDamageCalls, [{ item: "Club", opts: { quick: true } }]);
+});
+
+test("over-budget weapon macro refuses stale turn before posting and never charges a new turn after posting", async () => {
+  let postCount = 0;
+  const combat = { id: "cb-stale", started: true, round: 1, turn: 0, combatants: makeCollection() };
+  const actor = makeActor("ag-stale", "Vector", {
+    type: "agent",
+    isOwner: true,
+    participatingCombat: combat
+  });
+  const pistol = makeWeapon("wp-stale", "Pistol", actor);
+  actor.items.set(pistol.id, pistol);
+  const cActor = makeCombatant("ca-stale", actor, combat, { used: 2 });
+  cActor.update = async patch => {
+    if (patch["flags.spycraft2.actions"]) cActor.flags.spycraft2.actions = patch["flags.spycraft2.actions"];
+  };
+  combat.combatants.set(cActor.id, cActor);
+  combat.combatant = cActor;
+
+  game.combat = combat;
+  game.combats = makeCollection([combat]);
+  game.user = { id: "pat", isGM: false };
+  globalThis.fromUuid = async uuid => (uuid === pistol.uuid ? pistol : uuid === actor.uuid ? actor : null);
+
+  // Case 1: macro opened at 0 actions in round 1; round advances to round 2 before commit confirms -> refused, no post, no charge.
+  actor.rollAttack = async (_item, _opts, commit) => {
+    combat.round = 2;
+    cActor.flags.spycraft2.actions = { round: 2, used: 0 };
+    return commit("half", async () => {
+      postCount++;
+      return { id: "should-not-post" };
+    });
+  };
+  notices.length = 0;
+  postCount = 0;
+  await rollFromMacro({ itemUuid: pistol.uuid }, {});
+  assert.equal(postCount, 0, "stale-turn attack is refused before posting");
+  assert.equal(cActor.flags.spycraft2.actions.used, 0, "round 2 turn is not charged");
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0][0], "warn");
+
+  // Case 2: turn moves to round 2 while post() is in flight -> post finishes, round 2 is NOT charged, user is told.
+  combat.round = 1;
+  cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+  actor.rollAttack = async (_item, _opts, commit) =>
+    commit("half", async () => {
+      postCount++;
+      combat.round = 2;
+      cActor.flags.spycraft2.actions = { round: 2, used: 0 };
+      return { id: "in-flight-post" };
+    });
+  notices.length = 0;
+  postCount = 0;
+  const posted = await rollFromMacro({ itemUuid: pistol.uuid }, {});
+  assert.equal(postCount, 1);
+  assert.deepEqual(posted, { id: "in-flight-post" });
+  assert.equal(cActor.flags.spycraft2.actions.used, 0, "new round 2 turn is not charged");
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0][0], "warn");
+  assert.match(notices[0][1], /new turn was not charged/i);
+});
+
+test("Aim macro through real hudActionsFor preserves GC override, player refusal, and itemless Aim drag", async () => {
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const prevGame = globalThis.game,
+    prevUi = globalThis.ui,
+    prevFoundry = globalThis.foundry,
+    prevChat = globalThis.ChatMessage,
+    prevCanvas = globalThis.canvas;
+  let dialogAnswer = { targetUuid: "Actor.aim-tgt" };
+  installFoundry({
+    user: { id: "gc", isGM: true },
+    settings: { usagePeriodReview: null, campaignRules: {} },
+    dialog: async () => dialogAnswer
+  });
+  globalThis.foundry.applications.api.HandlebarsApplicationMixin = Base => Base;
+  globalThis.foundry.applications.api.ApplicationV2 = class {};
+  globalThis.foundry.applications.sheets = { ActorSheetV2: class {}, ItemSheetV2: class {} };
+  globalThis.ChatMessage = {
+    create: async data => ({ id: "aimcard1", ...data, update: async () => ({}) }),
+    getSpeaker: ({ actor }) => ({ alias: actor?.name })
+  };
+  globalThis.ui = prevUi;
+  const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
+  installHotbar({ hudActionsFor });
+
+  const combat = {
+    id: "cb-aim",
+    uuid: "Combat.cb-aim",
+    started: true,
+    round: 1,
+    turn: 0,
+    combatants: makeCollection()
+  };
+  let aimFlag = null;
+  const actor = makeActor("ag-aim", "Vector", {
+    type: "agent",
+    isOwner: true,
+    participatingCombat: combat,
+    getFlag: (_scope, key) => (key === "aim" ? aimFlag : null),
+    setFlag: async (_scope, key, value) => {
+      if (key === "aim") aimFlag = value;
+      return value;
+    },
+    update: async () => actor,
+    getActiveTokens: () => [],
+    weaponAttack: item => ({ trained: item?.id !== "w-untrained", ranged: true })
+  });
+  const trainedRifle = makeWeapon("w-trained", "Rifle", actor, {
+    system: { carried: true, equipped: true, range: 50, proficiency: "rifle" }
+  });
+  const untrainedRifle = makeWeapon("w-untrained", "Heavy Rifle", actor, {
+    system: { carried: true, equipped: true, range: 50, proficiency: "rifle" }
+  });
+  actor.items.set(trainedRifle.id, trainedRifle);
+  actor.items.set(untrainedRifle.id, untrainedRifle);
+
+  const target = makeActor("aim-tgt", "Henchman", {
+    type: "npc",
+    isOwner: false,
+    getActiveTokens: () => []
+  });
+  const target2 = makeActor("aim-tgt-2", "Henchman 2", {
+    type: "npc",
+    isOwner: false,
+    getActiveTokens: () => []
+  });
+  const cActor = makeCombatant("ca-aim", actor, combat, { used: 0 });
+  cActor.uuid = "Combat.cb-aim.Combatant.ca-aim";
+  cActor.initiative = 15;
+  cActor.update = async patch => {
+    if (patch["flags.spycraft2.actions"]) cActor.flags.spycraft2.actions = patch["flags.spycraft2.actions"];
+  };
+  const cTarget = makeCombatant("ct-aim", target, combat, { used: 0 });
+  cTarget.initiative = 10;
+  const cTarget2 = makeCombatant("ct-aim-2", target2, combat, { used: 0 });
+  cTarget2.initiative = 8;
+  combat.combatants.set(cActor.id, cActor);
+  combat.combatants.set(cTarget.id, cTarget);
+  combat.combatants.set(cTarget2.id, cTarget2);
+  combat.combatant = cActor;
+
+  globalThis.game.combat = combat;
+  globalThis.game.combats = makeCollection([combat]);
+  globalThis.game.actors = makeCollection([actor, target, target2]);
+  globalThis.canvas = { tokens: { controlled: [], placeables: [] }, scene: null };
+  globalThis.fromUuid = async uuid => {
+    if (uuid === actor.uuid) return actor;
+    if (uuid === trainedRifle.uuid) return trainedRifle;
+    if (uuid === untrainedRifle.uuid) return untrainedRifle;
+    return null;
+  };
+  globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : uuid === target.uuid ? target : null);
+
+  try {
+    // Verify itemless Aim button (outside a weapon row) drags without itemUuid and runs like the sheet's button.
+    const itemlessAimBtn = makeElement({ action: "takeAim" }, { text: "Aim" });
+    enableHotbarDrag({ querySelectorAll: sel => (sel === '[data-action="takeAim"]' ? [itemlessAimBtn] : []) }, actor);
+    const drag = itemlessAimBtn.triggerDrag();
+    assert.equal(drag.payload.action, "takeAim");
+    assert.equal(drag.payload.itemUuid, undefined);
+
+    // 1. GC with enough time left (2 left, half cost, itemless Aim): commitHudAim spends 1, no double-charge, no warn.
+    aimFlag = null;
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 0 };
+    dialogAnswer = { targetUuid: target.uuid };
+    await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "takeAim" }, {});
+    assert.ok(aimFlag, "itemless Aim macro sets Aim flag");
+    assert.equal(
+      cActor.flags.spycraft2.actions.used,
+      1,
+      "enough time left spends exactly 1 half action via commitHudAim"
+    );
+    assert.equal(notices.filter(([k]) => k === "warn").length, 0);
+
+    // 2. GC with half cost at 0 left: sets Aim flag, warns, does not refuse.
+    aimFlag = null;
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+    await rollFromMacro(
+      { kind: "combatAction", actorUuid: actor.uuid, action: "takeAim", itemUuid: trainedRifle.uuid },
+      {}
+    );
+    assert.ok(aimFlag, "GC Aim at 0 left sets Aim flag");
+    assert.equal(cActor.flags.spycraft2.actions.used, 2);
+    const warns0 = notices.filter(([k]) => k === "warn");
+    assert.equal(warns0.length, 1, `GC Aim at 0 left emits overspend warning: ${JSON.stringify(warns0)}`);
+
+    // 3. GC with full cost (untrained rifle) at 1 left: sets Aim flag, warns, marks remaining 1 half action spent.
+    aimFlag = null;
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 1 };
+    await rollFromMacro(
+      { kind: "combatAction", actorUuid: actor.uuid, action: "takeAim", itemUuid: untrainedRifle.uuid },
+      {}
+    );
+    assert.ok(aimFlag, "GC full-action Aim at 1 left sets Aim flag");
+    assert.equal(cActor.flags.spycraft2.actions.used, 2, "GC full-action Aim marks remaining half action spent");
+    assert.equal(notices.filter(([k]) => k === "warn").length, 1, "GC full-action Aim emits overspend warning");
+
+    // 4. GC cancels target dialog: no Aim flag, no spend, no warning.
+    aimFlag = null;
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 0 };
+    dialogAnswer = null;
+    const cancelled = await rollFromMacro(
+      { kind: "combatAction", actorUuid: actor.uuid, action: "takeAim", itemUuid: trainedRifle.uuid },
+      {}
+    );
+    assert.equal(cancelled, null);
+    assert.equal(aimFlag, null);
+    assert.equal(cActor.flags.spycraft2.actions.used, 0);
+    assert.equal(notices.filter(([k]) => k === "warn").length, 0);
+
+    // 5. Player at 0 left: refused, no Aim flag, no spend.
+    globalThis.game.user = { id: "pat", isGM: false };
+    aimFlag = null;
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+    dialogAnswer = { targetUuid: target.uuid };
+    await rollFromMacro(
+      { kind: "combatAction", actorUuid: actor.uuid, action: "takeAim", itemUuid: trainedRifle.uuid },
+      {}
+    );
+    assert.equal(aimFlag, null, "player Aim at 0 left is refused");
+    assert.equal(cActor.flags.spycraft2.actions.used, 2);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.ui = prevUi;
+    globalThis.foundry = prevFoundry;
+    globalThis.ChatMessage = prevChat;
+    globalThis.canvas = prevCanvas;
+  }
 });

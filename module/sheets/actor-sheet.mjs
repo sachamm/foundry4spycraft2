@@ -5008,8 +5008,8 @@ export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAtta
     const invocation = {
       ...context,
       async commitHudAim(aim) {
-        await commitAim(aim);
-        invocation.actionPaid = true;
+        const paid = await commitAim(aim);
+        if (paid !== false) invocation.actionPaid = true;
       },
       async commitHudAttack(cost, post) {
         const result = await commitAttack(cost, post);

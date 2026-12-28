@@ -321,7 +321,18 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     () => {},
     validateTurn,
     (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn),
-    aim => commitHudAim(actor, stamp, aim, validateTurn)
+    async aim => {
+      const need = aim.actionCost === "full" ? 2 : 1;
+      if (!isGM || (stamp && allowance >= need)) {
+        await commitHudAim(actor, stamp, aim, validateTurn);
+        return true;
+      }
+      // GC override when less time remains than Aim costs: validate the turn, set the Aim flag as the sheet does,
+      // and return false so invocation.actionPaid stays false and costsAction runs warnBeforeOverspend + markActionSpent.
+      validateTurn();
+      await actor.setFlag("spycraft2", "aim", aim);
+      return false;
+    }
   );
   const target = item ? macroTarget({ itemId: item.id }) : macroTarget();
   return run(action, event, target);
@@ -396,8 +407,18 @@ export async function rollFromMacro(
         const need = cost === "full" ? 2 : cost === "half" ? 1 : 0;
         if (!need) return post();
         if (allowance >= need) return commitHudAttack(actor, stamp, cost, post, validateTurn);
+        validateTurn();
         const posted = await post();
-        if (posted) await markActionSpent(actor, cost, { label: loc`Attack` });
+        if (posted) {
+          let stillSameTurn = true;
+          try {
+            validateTurn();
+          } catch {
+            stillSameTurn = false;
+          }
+          if (stillSameTurn) await markActionSpent(actor, cost, { label: loc`Attack` });
+          else ui.notifications.warn(loc`The turn moved while the attack was posting; the new turn was not charged.`);
+        }
         return posted;
       };
       return await actor.rollAttack(item, options, commit);
