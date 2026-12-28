@@ -285,7 +285,12 @@ test("a step button opens the guide's mission in Prep, then the step's own place
 
 test("step 2 puts the keyboard in Prep's quick-add field", async ({ page }) => {
   await openGuide(page, [paperMoon()]);
+  const before = await page.evaluate(() => globalThis.__renders);
   await page.locator('.gc-guide-next [data-action="guideStep"]').click();
+  // Wait for runAction (both showView and the post-action redraw) to settle so focus must survive the second render.
+  await expect.poll(() => page.evaluate(n => !globalThis.__app.busy && globalThis.__renders > n, before)).toBe(true);
+  await expect(page.locator('[data-guide-target="quickAdd"]')).toBeFocused();
+  await page.evaluate(() => globalThis.__app.render());
   await expect(page.locator('[data-guide-target="quickAdd"]')).toBeFocused();
   await expect(page.locator(".gc-shell")).toHaveAttribute("data-view", "prep");
   await expect(page.locator(".gc-guide-hint")).toHaveText(
@@ -347,6 +352,9 @@ test("Close takes the guide away, says how to get it back, and Show brings it ba
     await globalThis.__app.runAction(registry.consoleAction("showGuide"), null, null);
   });
   await expect(page.locator("[data-guide-slot] .gc-guide")).toBeVisible();
+  await expect(page.locator(".gc-guide summary")).toBeFocused();
+  await page.evaluate(() => globalThis.__app.render());
+  await expect(page.locator(".gc-guide summary")).toBeFocused();
   await expect(page.locator(".gc-primary")).toHaveCount(0);
 });
 

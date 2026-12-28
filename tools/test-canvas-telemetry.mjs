@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { TACTICAL_REGION_TYPE, clearTacticalEnvironmentCache } from "../module/data/region-tactical.mjs";
 import { movementRulerClass } from "../module/apps/token-movement.mjs";
 import { registerKeybindings } from "../module/apps/keybindings.mjs";
@@ -1452,5 +1453,227 @@ test("registerKeybindings wires Alt+T peek through choice-control shortcuts, plu
     assert.equal(getTacticalOverlayState().active, false, "ambiguous unlinked NPC skips sheet hover overlay");
   } finally {
     h.restore();
+  }
+});
+
+test("#828 item 1: drag preview clears on drop and is not re-armed by post-drop animation or remote client ruler refreshes", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: true });
+  try {
+    const knife = makeWeapon("w1", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 });
+    const hero = makeToken({ id: "h", name: "Hero", col: 2, row: 2, controlled: true, weapons: [knife] });
+    const guard = makeToken({ id: "g", name: "Guard", col: 6, row: 2, disposition: -1, isOwner: false });
+    h.setTokens([hero, guard]);
+
+    class BaseRuler {
+      _preparePath() {}
+      clear() {}
+    }
+    const Ruler = movementRulerClass(BaseRuler);
+    const ruler = new Ruler();
+    ruler.token = hero;
+
+    // 1. Local drag: planned waypoint shows preview.
+    const startPt = { x: 200, y: 200, elevation: 0, stage: "passed", movementId: "m1", cost: 0, action: "walk" };
+    const plannedPt = { x: 500, y: 200, elevation: 0, stage: "planned", movementId: "m1", cost: 15, action: "walk" };
+    ruler._preparePath([startPt, plannedPt]);
+    assert.equal(getTacticalOverlayState().active, true);
+    assert.equal(getTacticalOverlayState().mode, "drag");
+
+    // 2. Drop: moveToken clears preview, then Foundry refreshes the ruler during movement animation (stage: "pending").
+    h.hooks.callAll("moveToken", hero.document, { id: "m1" });
+    assert.equal(getTacticalOverlayState().active, false, "moveToken clears drag preview on drop");
+    const pendingPt = { x: 500, y: 200, elevation: 0, stage: "pending", movementId: "m1", cost: 15, action: "walk" };
+    ruler._preparePath([startPt, pendingPt]);
+    assert.equal(
+      getTacticalOverlayState().active,
+      false,
+      "post-drop pending animation ruler refresh must not re-arm drag preview"
+    );
+
+    // 3. Another client's drag on a token the GM also controls must not show a drag preview.
+    const remoteRuler = new Ruler();
+    remoteRuler.token = hero;
+    remoteRuler.user = { id: "other-player", isGM: false };
+    remoteRuler._preparePath([
+      startPt,
+      { x: 400, y: 200, elevation: 0, stage: "planned", userId: "other-player", cost: 10, action: "walk" }
+    ]);
+    assert.equal(getTacticalOverlayState().active, false, "remote client drag must not arm local drag preview");
+  } finally {
+    h.restore();
+  }
+});
+
+test("#828 item 2: focused non-form .spycraft2 button only dispatches peek, never mySheet", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  const prevUi = globalThis.ui;
+  const notices = [];
+  globalThis.ui = { notifications: { info: msg => notices.push(msg), warn() {}, error() {} } };
+  try {
+    const hudButton = {
+      tagName: "BUTTON",
+      closest: sel => (sel === ".spycraft2" ? {} : null)
+    };
+    let prevented = false;
+    for (const fn of h.docListeners.get("keydown") ?? []) {
+      fn({
+        target: hudButton,
+        code: "KeyC",
+        altKey: true,
+        ctrlKey: false,
+        shiftKey: false,
+        metaKey: false,
+        repeat: false,
+        preventDefault() {
+          prevented = true;
+        },
+        stopPropagation() {}
+      });
+    }
+    assert.equal(prevented, false, "Alt+C (mySheet) must not be intercepted on a non-form .spycraft2 button");
+    assert.equal(notices.length, 0, "mySheet handler must not run from the focused HUD button path");
+  } finally {
+    globalThis.ui = prevUi;
+    h.restore();
+  }
+});
+
+test("#828 item 3: crowded 20-token scene filters partners to subject side, reads walls once, and skips flank squares on hex/gridless", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    const knife = makeWeapon("w1", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 });
+    const hero = makeToken({ id: "h", name: "Hero", col: 4, row: 5, controlled: true, weapons: [knife] });
+    const ally = makeToken({
+      id: "a1",
+      name: "Ally",
+      col: 6,
+      row: 5,
+      disposition: 1,
+      isOwner: false,
+      weapons: [makeWeapon("ak", "Blade", { proficiency: "edged", weaponCategory: "", range: 0 })]
+    });
+    const tokens = [hero, ally];
+    for (let i = 0; i < 18; i++) {
+      tokens.push(
+        makeToken({
+          id: `e${i}`,
+          name: `Enemy ${i}`,
+          col: 5 + (i % 5),
+          row: 5 + Math.floor(i / 5),
+          disposition: -1,
+          isOwner: false,
+          actorType: "npc"
+        })
+      );
+    }
+    h.setTokens(tokens);
+    let wallReads = 0;
+    const wallDocs = [{ c: [500, 100, 500, 200], move: 20, sight: 20, door: 0, ds: 0 }];
+    Object.defineProperty(h.scene, "walls", {
+      get() {
+        wallReads += 1;
+        return wallDocs;
+      },
+      configurable: true
+    });
+    h.walls.push(() => true);
+    const snap = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: false });
+    assert.ok(snap);
+    assert.ok(wallReads <= 1, `scene.walls should be read at most once per snapshot, got ${wallReads}`);
+
+    // Hex and gridless scenes skip square-grid flank squares.
+    h.walls.length = 0;
+    globalThis.CONST.GRID_TYPES = { GRIDLESS: 0, SQUARE: 1, HEXODDR: 2, HEXEVENR: 3 };
+    canvas.grid.type = 2; // HEXODDR
+    const hexSnap = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: false });
+    assert.deepEqual(hexSnap.flankingSquares, [], "hex scenes skip flank squares");
+    canvas.grid.type = 0; // GRIDLESS
+    const gridlessSnap = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: false });
+    assert.deepEqual(gridlessSnap.flankingSquares, [], "gridless scenes skip flank squares");
+  } finally {
+    h.restore();
+  }
+});
+
+test("#828 item 4: occupied flank square detected when attacker and target are at different elevations", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    const knife = makeWeapon("w1", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 });
+    // Hero at elevation 5 (within 5 ft. Reach of guard at elevation 0), occupying the flanking square (4, 5).
+    const hero = makeToken({ id: "h", name: "Hero", col: 4, row: 5, elevation: 5, controlled: true, weapons: [knife] });
+    const guard = makeToken({ id: "g", name: "Guard", col: 5, row: 5, elevation: 0, disposition: -1, isOwner: false });
+    const ally = makeToken({
+      id: "a",
+      name: "Ally",
+      col: 6,
+      row: 5,
+      elevation: 0,
+      disposition: 1,
+      isOwner: false,
+      weapons: [makeWeapon("ak", "Blade", { proficiency: "edged", weaponCategory: "", range: 0 })]
+    });
+    h.setTokens([hero, guard, ally]);
+    setWeaponHover(hero.actor, knife, { token: hero });
+
+    const st = getTacticalOverlayState();
+    assert.equal(st.snapshot.targets[0].flanked, true);
+    const occupiedSq = st.snapshot.flankingSquares.find(sq => sq.box.x === 20 && sq.box.y === 25);
+    assert.ok(occupiedSq, "flanking square exists at (4, 5)");
+    assert.equal(occupiedSq.occupied, true, "flanking square is marked occupied despite 5 ft. elevation difference");
+    assert.equal(
+      h.visibleTexts().some(t => t.text === "Flank"),
+      false,
+      "no duplicate Flank label on occupied square at different elevation"
+    );
+  } finally {
+    h.restore();
+  }
+});
+
+test("#828 item 5 & 6: setting hint explains invisible move-only walls, and body class colour-scheme change redraws open overlay", () => {
+  const observers = [];
+  const prevMO = globalThis.MutationObserver;
+  globalThis.MutationObserver = class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.observed = [];
+      observers.push(this);
+    }
+    observe(target, opts) {
+      this.observed.push({ target, opts });
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+  };
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    // Item 5: setting hint states that player flank squares ignore move-only invisible walls.
+    const setting = h.settingConfigs.get(`spycraft2.${TACTICAL_OVERLAY_SETTING}`);
+    const en = JSON.parse(readFileSync(new URL("../lang/en.json", import.meta.url), "utf8"));
+    const hintKey = String(setting.hint).replace(/^SPYCRAFT\.Text\./, "");
+    const hintText = en.SPYCRAFT?.Text?.[hintKey] ?? String(setting.hint);
+    assert.match(hintText, /invisible|move-only|sight/i);
+
+    // Item 6: toggling body.className (how Foundry v14 switches client uiConfig scheme without firing updateSetting)
+    // redraws an open overlay immediately in the new theme's colors.
+    const pistol = makeWeapon("w1", "Pistol");
+    const hero = makeToken({ id: "h", name: "Hero", col: 2, row: 2, controlled: true, weapons: [pistol] });
+    const guard = makeToken({ id: "g", name: "Guard", col: 5, row: 2, disposition: -1, isOwner: false });
+    h.setTokens([hero, guard]);
+
+    setPeekActive(true);
+    assert.equal(getTacticalOverlayState().active, true);
+    h.resetCounters();
+    // Switch theme class directly on document.body (no updateSetting hook fired).
+    globalThis.document.body.className = "theme-dark";
+    for (const obs of observers) obs.cb([{ type: "attributes", attributeName: "class" }]);
+    assert.ok(
+      h.computedStyleCalls > 0,
+      "colour scheme class mutation refreshed cached theme palette and redrew overlay"
+    );
+  } finally {
+    h.restore();
+    globalThis.MutationObserver = prevMO;
   }
 });

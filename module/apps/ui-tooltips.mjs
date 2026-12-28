@@ -828,8 +828,8 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   if (!manager || manager._sc2Hiding) return false;
   manager._sc2Hiding = true;
   const panel = anchor =>
-    anchor?.ownerDocument?.getElementById?.("tooltip") ??
     manager.tooltip ??
+    anchor?.ownerDocument?.getElementById?.("tooltip") ??
     globalThis.document?.getElementById?.("tooltip");
   const { activate, deactivate } = manager;
   if (typeof activate !== "function" || typeof deactivate !== "function") return false;
@@ -885,6 +885,7 @@ export function installTooltipDocument(doc = globalThis.document) {
   const controller = new Controller();
   tooltipDocs.set(doc, controller);
   const cleanup = () => {
+    if (globalThis.game?.tooltip?.element?.ownerDocument === doc) globalThis.game.tooltip.deactivate?.();
     controller.abort();
     tooltipDocs.delete(doc);
   };

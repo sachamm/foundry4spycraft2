@@ -109,6 +109,7 @@ export function focusSelector(element) {
     data = element.dataset ?? {};
   if (element.id) return `#${CSS.escape(element.id)}`;
   if (data.focusKey) return `[data-focus-key="${CSS.escape(data.focusKey)}"]`;
+  if (data.guideTarget) return `[data-guide-target="${CSS.escape(data.guideTarget)}"]`;
   // An option of a state choice is known by its row and its value.
   const group = element.getAttribute?.("role") === "radio" ? element.closest?.('[role="radiogroup"][data-key]') : null;
   if (group && data.value !== undefined)
@@ -302,6 +303,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** One action at a time across the sidebar tab and its pop-out: both act on the same world. */
   static #busy = false;
   #kept = null;
+  #askedTarget = null;
   #focusNext = null;
   #focusOnlyFrom = null;
   #pressed = null;
@@ -459,8 +461,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** What had the keyboard is kept across a redraw. */
   _preRender(context, options) {
     const root = this.element,
-      active = root?.ownerDocument?.activeElement;
-    this.#kept = root?.contains?.(active) ? { selector: focusSelector(active), element: active } : null;
+      active = root?.ownerDocument?.activeElement,
+      kept = root?.contains?.(active) ? active : null,
+      selector =
+        focusSelector(kept) ?? (kept && kept === this.#askedTarget?.element ? this.#askedTarget.selector : null);
+    this.#kept = kept ? { selector, element: kept } : null;
+    this.#askedTarget = null;
     return super._preRender?.(context, options);
   }
 
@@ -879,12 +885,21 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const idle = !doc.activeElement || doc.activeElement === doc.body || root.contains(doc.activeElement);
     // A redraw while an action's dialog still has the keyboard leaves the move for the action's own redraw.
     if (!(moved && !idle && MissionsConsole.#busy)) this.#last = now;
-    let target = null;
-    if (asked) target = find(asked) ?? (kept || idle ? landing() : null);
+    let target = null,
+      usedSelector = null;
+    if (asked) {
+      target = find(asked);
+      if (target) usedSelector = asked;
+      else if (kept || idle) target = landing();
+    }
     // A field the GC is typing in (Find, a quick-add) keeps the keyboard through a change it did not ask for.
     else if (moved && idle && !(kept?.element?.matches?.("input, textarea, select") && find(kept.selector)))
       target = landing();
-    else if (kept) target = find(kept.selector) ?? landing();
+    else if (kept) {
+      target = find(kept.selector);
+      if (target) usedSelector = kept.selector;
+      else target = landing();
+    }
     // A keyboard press that opened a dialog left the focus on the page: the pressed control gets it back.
     else if (pressed && idle) target = find(pressed) ?? landing();
     // A control inside a folded section cannot take the focus: its section opens first.
@@ -897,6 +912,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     )
       fold.open = true;
     target?.focus?.({ preventScroll: target === panel });
+    this.#askedTarget =
+      target && usedSelector && !focusSelector(target) ? { element: target, selector: usedSelector } : null;
   }
 
   async close(options) {

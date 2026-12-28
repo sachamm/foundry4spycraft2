@@ -2220,7 +2220,7 @@
    "DefaultAccessForAllPlayersOn_1o1dfcn": "Default access for all players on new agents. Observer lets the table view each other's sheets; the owning player still needs Owner.",
    "DefaultPlayerAccessToNewCharacters_0fqrj0e": "Default player access to new characters",
    "DialogsOpenWithTheRemainingDeclaration_01w6mqs": "Dialogs open with the remaining declaration boxes already ticked, so they stand unless someone unticks them. The chat logs every GC agreement.",
-   "DrawsCloseQuartersRangeReachWeapon_0wzxe2z": "Draws close-quarters range, Reach, weapon range, cover, elevation and visible flanking on the map on weapon hover, peek key or movement drag.",
+   "DrawsCloseQuartersRangeReachWeapon_1oxh2uy": "Draws close-quarters range, Reach, weapon range, cover, elevation and flanking on hover, peek or drag. Player flank squares ignore move-only invisible walls.",
    "EnableTheOptionalSeparateLanguageRule_0ib5a2p": "Enable the optional separate-language rule on p.124; the core game uses Cultures focuses.",
    "EndMyTurn_06t17nj": "End my turn",
    "EndsTheCurrentTurnInThe_0biw384": "Ends the current turn in the active combat.",

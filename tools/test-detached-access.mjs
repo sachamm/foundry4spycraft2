@@ -10,7 +10,12 @@ import {
 import { announce } from "../module/announcements.mjs";
 import { describe, installFocusReturn, restore } from "../module/apps/focus-return.mjs";
 import { themeColor } from "../module/apps/token-movement.mjs";
-import { dismissStaleTooltips, dismissTooltipOnPress, installTooltipDocument } from "../module/apps/ui-tooltips.mjs";
+import {
+  dismissStaleTooltips,
+  dismissTooltipOnPress,
+  hideDismissedTooltips,
+  installTooltipDocument
+} from "../module/apps/ui-tooltips.mjs";
 import { refreshPalettes } from "../module/apps/condition-palette.mjs";
 import { syncHudToolbar } from "../module/apps/token-hud.mjs";
 
@@ -347,6 +352,135 @@ test("refreshPalettes ignores closed detached windows whose defaultView is null"
     assert.equal(dispatched, 0);
   } finally {
     globalThis.document = origDoc;
+  }
+});
+
+test("detached keybinding listener skips non-ignored targets so a handler returning false never runs twice", () => {
+  const { doc: detachedDoc, win: detachedWin } = makeFakeWindowDoc("detached-false");
+  const { doc: mainDoc } = makeFakeWindowDoc("main");
+  const origGame = globalThis.game;
+  const origDoc = globalThis.document;
+  let calls = 0;
+  let foundryCalls = 0;
+  try {
+    globalThis.document = mainDoc;
+    globalThis.game = {
+      user: { isGM: true, id: "gm" },
+      keybindings: {
+        register: () => {},
+        get: (_ns, id) => (id === "nextTurn" ? [{ key: "KeyN", modifiers: ["Alt"] }] : [])
+      }
+    };
+    const handler = () => {
+      calls++;
+      return false;
+    };
+    attachKeybindingDocument(detachedDoc, [{ id: "nextTurn", restricted: true, onDown: handler }]);
+    // Simulate Foundry's KeyboardManager#_activateListeners(document) on the detached document:
+    // Foundry runs shortcuts when KeyboardManager#hasFocus is false (body, plain button outside a form).
+    const foundryHasFocus = target =>
+      ["INPUT", "SELECT", "TEXTAREA"].includes(target?.tagName) ||
+      Boolean(target?.isContentEditable) ||
+      (target?.tagName === "BUTTON" && Boolean(target?.closest?.("form")));
+    detachedDoc.addEventListener("keydown", event => {
+      if (foundryHasFocus(event.target)) return;
+      foundryCalls++;
+      handler();
+    });
+
+    const plainButton = {
+      tagName: "BUTTON",
+      ownerDocument: detachedDoc,
+      closest: sel => (sel === ".spycraft2" ? {} : null)
+    };
+    const eventOnPlainButton = {
+      code: "KeyN",
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      target: plainButton,
+      preventDefault() {},
+      stopPropagation() {}
+    };
+    detachedDoc.dispatch("keydown", eventOnPlainButton);
+    assert.equal(calls, 1, "handler returning false on a plain button in a detached window must run once");
+    assert.equal(foundryCalls, 1, "Foundry's detached KeyboardManager listener handles the plain button");
+
+    // On a choice control (e.g. SELECT), Foundry ignores it (hasFocus=true) and our listener runs it once.
+    calls = 0;
+    foundryCalls = 0;
+    const select = {
+      tagName: "SELECT",
+      ownerDocument: detachedDoc,
+      closest: () => null
+    };
+    detachedDoc.dispatch("keydown", {
+      code: "KeyN",
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      target: select,
+      preventDefault() {},
+      stopPropagation() {}
+    });
+    assert.equal(calls, 1, "handler returning false on a choice control in a detached window must run once");
+    assert.equal(foundryCalls, 0, "Foundry's KeyboardManager ignores choice controls");
+
+    detachedWin.dispatch("pagehide", {});
+  } finally {
+    globalThis.game = origGame;
+    globalThis.document = origDoc;
+  }
+});
+
+test("detached tooltip dismissal hides Foundry's singleton adopted #tooltip element and deactivates on close", () => {
+  const { doc: detachedDoc, win: detachedWin } = makeFakeWindowDoc("detached-tip-adopt");
+  const origGame = globalThis.game;
+  try {
+    // Foundry v14 owns one singleton manager.tooltip element and adopts it into element.ownerDocument.body on activate.
+    const singletonTooltip = detachedDoc.createElement("aside");
+    singletonTooltip.id = "tooltip";
+    let deactivated = 0;
+    const manager = {
+      tooltip: singletonTooltip,
+      element: null,
+      activate(anchor) {
+        this.element = anchor;
+        anchor.ownerDocument.body.append(this.tooltip);
+      },
+      deactivate() {
+        deactivated++;
+        this.element = null;
+      }
+    };
+    globalThis.game = { tooltip: manager };
+    hideDismissedTooltips(manager);
+    installTooltipDocument(detachedDoc);
+
+    const anchor = {
+      ownerDocument: detachedDoc,
+      isConnected: true,
+      dataset: { tooltip: "Weapon detail" }
+    };
+    manager.activate(anchor);
+    assert.equal(singletonTooltip.style.visibility, "");
+    assert.equal(detachedDoc.getElementById("tooltip"), singletonTooltip);
+
+    manager.deactivate();
+    assert.equal(singletonTooltip.style.visibility, "hidden");
+
+    // Closing a detached window while its anchor holds the active tooltip deactivates it immediately.
+    manager.activate(anchor);
+    const beforeClose = deactivated;
+    detachedWin.dispatch("pagehide", {});
+    assert.equal(deactivated, beforeClose + 1);
+    assert.equal(singletonTooltip.style.visibility, "hidden");
+  } finally {
+    globalThis.game = origGame;
   }
 });
 
