@@ -191,7 +191,8 @@ export function focusWithinDialog(element) {
   preferred.setAttribute("autofocus", "");
   if (missing)
     for (let fold = missing.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
-  (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+  const raf = element.ownerDocument?.defaultView?.requestAnimationFrame ?? globalThis.requestAnimationFrame;
+  (raf ?? (run => run()))(() => {
     if (!element.isConnected) return;
     const activeDialog = element.ownerDocument.activeElement?.closest("dialog, .sc2-dialog");
     if (activeDialog && activeDialog !== element) return;
@@ -266,7 +267,9 @@ export function enterFromSelect(element) {
     if (event.key !== "Enter" || select?.tagName !== "SELECT" || event.altKey || event.ctrlKey || event.metaKey) return;
     const changesAtPress = changes;
     const answerAtPress = answered;
-    setTimeout(() => {
+    const schedule =
+      element.ownerDocument?.defaultView?.setTimeout?.bind(element.ownerDocument.defaultView) ?? setTimeout;
+    schedule(() => {
       if (element.isConnected === false || answered !== answerAtPress || changes !== changesAtPress) return;
       element.querySelector('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')?.click();
     }, 50);
@@ -370,14 +373,16 @@ export function trustConfirmations(element, { asGC = false } = {}) {
       !box.hasAttribute?.("data-sc2-choice") &&
       !box.hasAttribute?.("data-sc2-required")
   );
+  const doc = element?.ownerDocument ?? globalThis.document;
+  const EventCtor = doc?.defaultView?.Event ?? Event;
   for (const box of boxes) {
     box.checked = true;
     box.classList.add("sc2-trusted");
-    box.dispatchEvent(new Event("change", { bubbles: true }));
+    box.dispatchEvent(new EventCtor("change", { bubbles: true }));
   }
-  if (boxes.length && globalThis.document) {
+  if (boxes.length && doc) {
     const holder = element.querySelector(".spycraft2-roll-options") ?? element.querySelector("form") ?? element;
-    const note = document.createElement("p");
+    const note = doc.createElement("p");
     note.className = "hint sc2-trusted-note";
     note.textContent = asGC
       ? loc`You are the GC: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`
@@ -387,14 +392,27 @@ export function trustConfirmations(element, { asGC = false } = {}) {
   return boxes.length;
 }
 
-export function installDialogThemeHooks() {
-  Hooks.on("renderDialogV2", themeSystemDialog);
-  // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
-  Hooks.on("renderApplicationV2", (app, element, context, options) => {
-    if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
-  });
+const dialogToggleDocs = new WeakMap();
+
+function attachDialogToggleListener(doc) {
+  if (!doc?.addEventListener || dialogToggleDocs.has(doc)) return;
+  const win = doc.defaultView ?? globalThis;
+  const Controller =
+    typeof win?.AbortController === "function" && win.AbortController.prototype?.abort
+      ? win.AbortController
+      : AbortController;
+  const controller = new Controller();
+  dialogToggleDocs.set(doc, controller);
+  const cleanup = () => {
+    controller.abort();
+    dialogToggleDocs.delete(doc);
+  };
+  if (win?.addEventListener) {
+    win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
+    win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
+  }
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
-  globalThis.document?.addEventListener?.(
+  doc.addEventListener(
     "toggle",
     event => {
       const details = event.target;
@@ -403,8 +421,20 @@ export function installDialogThemeHooks() {
       const app = element && globalThis.foundry?.applications?.instances?.get?.(element.id);
       app?.setPosition?.({ height: "auto" });
     },
-    { capture: true }
+    { capture: true, signal: controller.signal }
   );
+}
+
+export function installDialogThemeHooks() {
+  Hooks.on("renderDialogV2", (dialog, ...rest) => {
+    if (dialog?.element?.ownerDocument) attachDialogToggleListener(dialog.element.ownerDocument);
+    return themeSystemDialog(dialog, ...rest);
+  });
+  // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
+  });
+  attachDialogToggleListener(globalThis.document);
 }
 
 /** Register the table-trust setting. Call during `init`. */

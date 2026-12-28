@@ -2,18 +2,41 @@ import { characterName, combatantName } from "./rules/token-numbers.mjs";
 import { loc } from "./i18n.mjs";
 import { appliedDamageEntries, reportText } from "./rules/damage-application.mjs";
 
-const heard = new Set(),
-  queued = [];
-let timer;
+const docStates = new WeakMap();
+const fallbackState = { heard: new Set(), queued: [], timer: null };
 
-/** One region survives sheet and chat redraws; repeated delivery of the same event stays silent. */
-export function announce(text, { key } = {}) {
-  if (!text || (key && heard.has(key))) return "";
-  if (key) {
-    heard.add(key);
-    if (heard.size > 500) heard.delete(heard.values().next().value);
+function stateFor(doc) {
+  if (!doc || typeof doc !== "object") return fallbackState;
+  let state = docStates.get(doc);
+  if (!state) {
+    state = { heard: new Set(), queued: [], timer: null, cleanupRegistered: false };
+    docStates.set(doc, state);
   }
-  const doc = globalThis.document;
+  const win = doc.defaultView;
+  if (!state.cleanupRegistered && win?.addEventListener && doc !== globalThis.document) {
+    state.cleanupRegistered = true;
+    const cleanup = () => {
+      if (state.timer !== null) {
+        (win.clearTimeout ?? clearTimeout)(state.timer);
+        state.timer = null;
+      }
+      state.queued.length = 0;
+      docStates.delete(doc);
+    };
+    win.addEventListener("pagehide", cleanup, { once: true });
+    win.addEventListener("unload", cleanup, { once: true });
+  }
+  return state;
+}
+
+/** One region per owning document survives sheet and chat redraws; repeated delivery of the same event stays silent. */
+export function announce(text, { key, doc = globalThis.document } = {}) {
+  const state = stateFor(doc);
+  if (!text || (key && state.heard.has(key))) return "";
+  if (key) {
+    state.heard.add(key);
+    if (state.heard.size > 500) state.heard.delete(state.heard.values().next().value);
+  }
   if (!doc?.body?.append) return text;
   let live = doc.getElementById("sc2-announcements");
   if (!live) {
@@ -25,10 +48,14 @@ export function announce(text, { key } = {}) {
     live.setAttribute("aria-atomic", "true");
     doc.body.append(live);
   }
-  if (!queued.includes(text)) queued.push(text);
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    live.textContent = queued.splice(0).join(" ");
+  if (!state.queued.includes(text)) state.queued.push(text);
+  const win = doc.defaultView;
+  const clear = win?.clearTimeout?.bind(win) ?? clearTimeout;
+  const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
+  if (state.timer !== null) clear(state.timer);
+  state.timer = schedule(() => {
+    state.timer = null;
+    if (live.isConnected !== false) live.textContent = state.queued.splice(0).join(" ");
   }, 30);
   return text;
 }

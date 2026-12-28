@@ -353,6 +353,7 @@ These shortcuts are listed under Configure Controls, where each can be changed o
 | Alt+R     | Advance the game clock 1 round (6 seconds)         | GC  |
 | Alt+M | Mob attack for the acting NPC's group | GC |
 | Alt+1, Alt+2 | Attack with the acting NPC's first or second weapon | GC |
+| Alt+H | Open the Token HUD for your single selected token and focus its toolbar | All |
 
 A button clicked with the mouse lets go of the focus, so the shortcuts keep working after a click. Alt+S follows the
 turn: the sheet it opened last closes when it opens the next one.
