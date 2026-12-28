@@ -2792,6 +2792,33 @@ export async function confirmDamageBeforeResolve({ targetName = "", threat = fal
 
 export { confirmGiveUpThreat };
 
+/**
+ * Roll weapon damage for an agent from either the sheet's Damage button or a hotbar damage macro:
+ * links a pending hit (including cover and converted damage options), asks before giving up an open
+ * threat or rolling ahead of an unresolved attack, and announces which hit is answered.
+ */
+export async function rollAgentWeaponDamage(actor, item, event = null) {
+  if (!actor || !item) return null;
+  let hit,
+    unresolved = null;
+  try {
+    hit = waitingHitDamage(actor, item);
+    if (!hit) unresolved = unresolvedAttackFor(actor, item);
+  } catch {
+    hit = null;
+  }
+  if (hit?.openThreat && !(await confirmGiveUpThreat())) return null;
+  if (unresolved && !(await confirmDamageBeforeResolve(unresolved))) return null;
+  if (hit?.targetName)
+    ui.notifications.info(
+      hit.cover
+        ? loc`Damage for the shot the cover took, protecting ${hit.targetName}. The GC reviews the cover next.`
+        : loc`Damage for the hit on ${hit.targetName}.`
+    );
+  const { targetName: _named, openThreat: _threat, cover: _cover, ...link } = hit ?? {};
+  return actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...link });
+}
+
 /** How many damage cards answer an attack card. */
 export function damageCardsFor(message, messages = globalThis.game?.messages ?? []) {
   let count = 0;

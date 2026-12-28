@@ -9,7 +9,8 @@ import { loc } from "../i18n.mjs";
 import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { warnBeforeOverspend } from "./gc/combat.mjs";
+import { rollAgentWeaponDamage } from "./damage-application.mjs";
+import { markActionSpent } from "./gc/combat.mjs";
 import { changePosture, commitHudAim, commitHudAttack, guardActor, postureChoices } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
 import { combatStamp, resolveCombatant } from "./turn-guard.mjs";
@@ -220,6 +221,17 @@ function itemStillOwnedByActor(item, actor) {
   return item.parent === actor;
 }
 
+function macroTarget(dataset = {}) {
+  const target = {
+    dataset,
+    closest(selector) {
+      if (selector === "[data-item-id]") return dataset.itemId ? target : null;
+      return null;
+    }
+  };
+  return target;
+}
+
 let hotbarHandlers = { hudActionsFor: null };
 
 async function runCombatActionMacro(actor, { action, itemUuid }, event) {
@@ -311,7 +323,7 @@ async function runCombatActionMacro(actor, { action, itemUuid }, event) {
     (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn),
     aim => commitHudAim(actor, stamp, aim, validateTurn)
   );
-  const target = item ? { dataset: { itemId: item.id } } : { dataset: {} };
+  const target = item ? macroTarget({ itemId: item.id }) : macroTarget();
   return run(action, event, target);
 }
 
@@ -333,7 +345,8 @@ export async function rollFromMacro(
       if (!item || !actor || !itemStillOwnedByActor(item, actor)) return gone();
       if (!actor.isOwner) return notOwner();
       if (item.type !== "weapon") return refuse(loc`That item is no longer a weapon.`);
-      return await actor.rollDamage(item, skipDialog(event) ? { quick: true } : {});
+      if (actor.type === "npc") return await actor.rollDamage(item, skipDialog(event) ? { quick: true } : {});
+      return await rollAgentWeaponDamage(actor, item, event);
     }
     if (kind === "save") {
       const actor = await resolveMacroTarget(actorUuid);
@@ -375,26 +388,34 @@ export async function rollFromMacro(
       if (item.type !== "weapon") return item.sheet?.render(true);
       const { combatant, stamp, offTurn, allowance, validateTurn } = turnContext(actor);
       if (combatant?.isDefeated || actorUnableToAct(actor)) return refuse(loc`${actor.name} cannot act now.`);
-      const commitTurn = !!stamp && !offTurn && allowance >= 1;
-      if (stamp && !offTurn && allowance < 1) warnBeforeOverspend(actor, 1);
-      const options = {
-        ...(skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true }),
-        ...(commitTurn ? { turnHalfActionsLeft: allowance } : {})
+      const options = skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true };
+      if (!stamp || offTurn) return await actor.rollAttack(item, options);
+      // Existing weapon macros keep working when the declared cost exceeds what is left on the turn:
+      // when enough remains, use the guarded commit; otherwise let the attack go through and mark/warn via markActionSpent.
+      const commit = async (cost, post) => {
+        const need = cost === "full" ? 2 : cost === "half" ? 1 : 0;
+        if (!need) return post();
+        if (allowance >= need) return commitHudAttack(actor, stamp, cost, post, validateTurn);
+        const posted = await post();
+        if (posted) await markActionSpent(actor, cost, { label: loc`Attack` });
+        return posted;
       };
-      return commitTurn
-        ? await actor.rollAttack(item, options, (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn))
-        : await actor.rollAttack(item, options);
+      return await actor.rollAttack(item, options, commit);
     }
     const actor = await resolveMacroTarget(actorUuid);
     if (!actor || !skill) return gone();
     if (!actor.isOwner) return notOwner();
+    const npcHasSkill = Array.isArray(actor.system?.npcProfile?.skills)
+      ? actor.system.npcProfile.skills.some(entry => entry?.key === skill)
+      : false;
     if (
       globalThis.CONFIG?.SPYCRAFT?.skills &&
       !Object.hasOwn(globalThis.CONFIG.SPYCRAFT.skills, skill) &&
-      !actor.system?.skillTotals?.[skill]
+      !actor.system?.skillTotals?.[skill] &&
+      !npcHasSkill
     )
       return refuse(loc`That skill is no longer available.`);
-    if (actor.type === "npc" && typeof actor.rollSkill !== "function") {
+    if (actor.type === "npc") {
       const { rollNpcSkill } = await import("./gc/npc-play.mjs");
       return await rollNpcSkill(actor, { key: skill, ability: ability || "", modifier: 0 });
     }

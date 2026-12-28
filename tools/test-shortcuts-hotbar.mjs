@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 
 const notices = [];
 const made = [];
@@ -30,6 +31,23 @@ globalThis.CONFIG = {
     }
   },
   statusEffects: []
+};
+globalThis.ChatMessage = {
+  create: async data => data,
+  getSpeaker: ({ actor }) => ({ alias: actor?.name })
+};
+globalThis.foundry = {
+  utils: {
+    escapeHTML,
+    randomID: () => "rid1234567890"
+  },
+  applications: {
+    api: {
+      DialogV2: {
+        confirm: async () => true
+      }
+    }
+  }
 };
 globalThis.Macro = {
   create: async data => {
@@ -341,6 +359,51 @@ test("player actingWeapon checks turn state, half actions, readied trigger and w
   assert.equal(attacks[0].options.turnHalfActionsLeft, 1);
   assert.equal(attacks[0].hasCommit, true);
 
+  // Linked tokens: when Token A is controlled and Token B is acting, Alt+1 switches control to Token B for
+  // measurement/roll and restores Token A afterwards.
+  let controlledDuringRoll = null;
+  const tokA = {
+    id: "tokA",
+    actor: agent,
+    control({ releaseOthers } = {}) {
+      canvas.tokens.controlled = releaseOthers ? [tokA] : [...canvas.tokens.controlled, tokA];
+    }
+  };
+  const tokB = {
+    id: "tokB",
+    actor: agent,
+    control({ releaseOthers } = {}) {
+      canvas.tokens.controlled = releaseOthers ? [tokB] : [...canvas.tokens.controlled, tokB];
+    }
+  };
+  canvas.tokens = {
+    controlled: [tokA],
+    releaseAll() {
+      canvas.tokens.controlled = [];
+    },
+    get(id) {
+      return id === "tokA" ? tokA : id === "tokB" ? tokB : null;
+    }
+  };
+  cAgent.token = { id: "tokB", actor: agent, object: tokB };
+  cAgent.flags.spycraft2.readiedTriggered = null;
+  cAgent.flags.spycraft2.actions.used = 0;
+  const origRollAttack = agent.rollAttack;
+  agent.rollAttack = async (...args) => {
+    controlledDuringRoll = canvas.tokens.controlled.map(t => t.id);
+    return origRollAttack(...args);
+  };
+  assert.equal(actingWeapon(0), true);
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(controlledDuringRoll, ["tokB"], "measurement origin uses acting Token B");
+  assert.deepEqual(
+    canvas.tokens.controlled.map(t => t.id),
+    ["tokA"],
+    "previous controlled Token A is restored after the attack"
+  );
+  agent.rollAttack = origRollAttack;
+  canvas.tokens = { controlled: [] };
+
   // Missing weapon slot (index 2): refused cleanly.
   notices.length = 0;
   assert.equal(actingWeapon(2), true);
@@ -450,12 +513,16 @@ test("enableHotbarDrag and onHotbarDrop support weapons, skills, saves, attribut
 
 test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces ownership, stale source and turn state", async () => {
   const calls = [];
+  let attackResult = { id: "atk1" };
   const actor = makeActor("v1", "Vector", {
     rollSave: async (...args) => calls.push(["save", ...args]),
     rollAbility: async (...args) => calls.push(["ability", ...args]),
     rollKnowledge: async (...args) => calls.push(["knowledge", ...args]),
     rollDamage: async (item, opts) => calls.push(["damage", item.name, opts]),
-    rollAttack: async (item, opts, commit) => calls.push(["attack", item.name, opts, typeof commit === "function"])
+    rollAttack: async (item, opts, commit) => {
+      calls.push(["attack", item.name, opts, typeof commit === "function"]);
+      return attackResult;
+    }
   });
   const pistol = makeWeapon("w1", "Pistol", actor);
   actor.items.set(pistol.id, pistol);
@@ -537,18 +604,117 @@ test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces o
     ["Wait for Vector’s turn."]
   );
 
-  // Own turn with 0 half actions left: player weapon macro warns and lets the attack through without commit.
+  // Own turn with 0 half actions left: existing weapon macros keep working; warn only when the attack goes through.
   notices.length = 0;
   calls.length = 0;
   combat.combatant = cActor;
   cActor.flags.spycraft2.actions.used = 2;
+  cActor.update = async patch => {
+    if (patch["flags.spycraft2.actions"]) cActor.flags.spycraft2.actions = patch["flags.spycraft2.actions"];
+    if (Object.hasOwn(patch, "flags.spycraft2.readiedTriggered.used") && cActor.flags.spycraft2.readiedTriggered)
+      cActor.flags.spycraft2.readiedTriggered.used = patch["flags.spycraft2.readiedTriggered.used"];
+  };
+  const origActorRollAttack = actor.rollAttack;
+  let declaredCost = "half";
+  actor.rollAttack = async (item, opts, commit) => {
+    calls.push(["attack", item.name, opts, typeof commit === "function"]);
+    const post = async () => attackResult;
+    return typeof commit === "function" ? commit(declaredCost, post) : post();
+  };
+
+  attackResult = null;
   await rollFromMacro({ itemUuid: pistol.uuid }, {});
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "attack");
-  assert.equal(calls[0][3], false, "zero-action weapon macro does not charge via commit");
+  assert.equal(notices.length, 0, "cancelled zero-action weapon macro emits no overspend warning");
+
+  attackResult = { id: "atk2" };
+  await rollFromMacro({ itemUuid: pistol.uuid }, {});
+  assert.equal(calls.length, 2);
   assert.equal(notices.length, 1);
   assert.equal(notices[0][0], "warn");
-  assert.match(notices[0][1], /no half actions left/i);
+  assert.match(notices[0][1], /had 0 half actions left/i);
+
+  // Test weapon macro at 2, 1, and 0 half actions with half and full costs, triggered Ready and cancelled attack,
+  // for both player and GC.
+  for (const isGM of [false, true]) {
+    game.user = { id: isGM ? "gc" : "pat", isGM };
+    // 2 half actions left: half spends 1, full spends 2 via guarded commitHudAttack (no overspend warning).
+    for (const [cost, expectedUsed] of [
+      ["half", 1],
+      ["full", 2]
+    ]) {
+      notices.length = 0;
+      cActor.flags.spycraft2.actions = { round: 1, used: 0 };
+      cActor.flags.spycraft2.readiedTriggered = null;
+      declaredCost = cost;
+      attackResult = { id: `ok-${isGM}-${cost}` };
+      await rollFromMacro({ itemUuid: pistol.uuid }, {});
+      assert.equal(cActor.flags.spycraft2.actions.used, expectedUsed, `isGM=${isGM} 2 left + ${cost}`);
+      assert.equal(notices.filter(([k]) => k === "warn").length, 0, `no overspend warning for 2 left + ${cost}`);
+    }
+    // 1 half action left + half: spends 1 via guarded commitHudAttack (no warning).
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 1 };
+    declaredCost = "half";
+    attackResult = { id: `one-half-${isGM}` };
+    await rollFromMacro({ itemUuid: pistol.uuid }, {});
+    assert.equal(cActor.flags.spycraft2.actions.used, 2, `isGM=${isGM} 1 left + half`);
+    assert.equal(notices.filter(([k]) => k === "warn").length, 0);
+
+    // 1 half action left + full: goes ahead, marks remaining half action spent, warns AFTER attack.
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 1 };
+    declaredCost = "full";
+    attackResult = { id: `one-full-${isGM}` };
+    await rollFromMacro({ itemUuid: pistol.uuid }, {});
+    assert.equal(
+      cActor.flags.spycraft2.actions.used,
+      2,
+      `isGM=${isGM} 1 left + full marks remaining half action spent`
+    );
+    assert.equal(notices.filter(([k]) => k === "warn").length, 1, `isGM=${isGM} 1 left + full emits overspend warning`);
+
+    // 1 half action left + full cancelled: nothing spent, no warning.
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 1 };
+    declaredCost = "full";
+    attackResult = null;
+    await rollFromMacro({ itemUuid: pistol.uuid }, {});
+    assert.equal(cActor.flags.spycraft2.actions.used, 1, `isGM=${isGM} cancelled full keeps 1 left`);
+    assert.equal(notices.filter(([k]) => k === "warn").length, 0);
+
+    // 0 half actions left + full: goes ahead, warns after attack.
+    notices.length = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+    declaredCost = "full";
+    attackResult = { id: `zero-full-${isGM}` };
+    await rollFromMacro({ itemUuid: pistol.uuid }, {});
+    assert.equal(notices.filter(([k]) => k === "warn").length, 1, `isGM=${isGM} 0 left + full warns`);
+
+    // Triggered Ready: half consumes ready via commitHudAttack, full consumes ready via markActionSpent, cancelled leaves unused.
+    for (const [cost, result, expectedUsed] of [
+      ["half", { id: "r-half" }, true],
+      ["full", { id: "r-full" }, true],
+      ["full", null, false]
+    ]) {
+      notices.length = 0;
+      cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+      cActor.flags.spycraft2.readiedTriggered = { round: 1, turn: 0, used: false, lapsed: false };
+      declaredCost = cost;
+      attackResult = result;
+      await rollFromMacro({ itemUuid: pistol.uuid }, {});
+      assert.equal(
+        cActor.flags.spycraft2.readiedTriggered.used,
+        expectedUsed,
+        `isGM=${isGM} ready + ${cost} (${result ? "posted" : "cancelled"})`
+      );
+      assert.equal(notices.filter(([k]) => k === "warn").length, 0);
+    }
+  }
+  cActor.flags.spycraft2.readiedTriggered = null;
+  game.user = { id: "pat", isGM: false };
+  actor.rollAttack = origActorRollAttack;
+  attackResult = { id: "atk3" };
 
   // Own turn with 1 half action left: Total Defense and Ready refused (need full action), weapon attack charged.
   notices.length = 0;
@@ -620,4 +786,196 @@ test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces o
   assert.equal(npcAttacks[0].item, "Rifle");
   assert.equal(npcAttacks[0].hasCommit, false);
   assert.deepEqual(dispatched, [{ actor: "Guard", name: "reloadWeapon", itemId: "rw1" }]);
+});
+
+test("reload macro works through real hudActionsFor for both agent and NPC", async () => {
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const prevGame = globalThis.game,
+    prevUi = globalThis.ui,
+    prevFoundry = globalThis.foundry,
+    prevChat = globalThis.ChatMessage;
+  installFoundry({
+    user: { id: "gc", isGM: true },
+    settings: { usagePeriodReview: null, campaignRules: {} }
+  });
+  globalThis.foundry.applications.api.HandlebarsApplicationMixin = Base => Base;
+  globalThis.foundry.applications.api.ApplicationV2 = class {};
+  globalThis.foundry.applications.sheets = { ActorSheetV2: class {}, ItemSheetV2: class {} };
+  globalThis.ui = prevUi;
+  const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
+  installHotbar({ hudActionsFor });
+
+  const updates = [];
+  const makeReloadableWeapon = (id, name, parent) => {
+    const w = makeWeapon(id, name, parent, {
+      isOwner: true,
+      system: {
+        carried: true,
+        equipped: true,
+        category: "handgun",
+        ammo: "12M3",
+        shotsLoaded: 4,
+        shotsSpare: 24
+      },
+      update: async patch => {
+        updates.push({ id, actor: parent.name, patch });
+        if (Object.hasOwn(patch, "system.shotsLoaded")) w.system.shotsLoaded = patch["system.shotsLoaded"];
+        if (Object.hasOwn(patch, "system.shotsSpare")) w.system.shotsSpare = patch["system.shotsSpare"];
+        return w;
+      }
+    });
+    return w;
+  };
+
+  const agent = makeActor("ag-r", "Vector", { type: "agent", isOwner: true });
+  const aGun = makeReloadableWeapon("aw1", "9mm", agent);
+  agent.items.set(aGun.id, aGun);
+
+  const npc = makeActor("np-r", "Guard", { type: "npc", isOwner: true });
+  const nGun = makeReloadableWeapon("nw1", "Carbine", npc);
+  npc.items.set(nGun.id, nGun);
+
+  globalThis.game.combat = null;
+  globalThis.game.combats = makeCollection();
+  globalThis.fromUuid = async uuid => {
+    if (uuid === agent.uuid) return agent;
+    if (uuid === aGun.uuid) return aGun;
+    if (uuid === npc.uuid) return npc;
+    if (uuid === nGun.uuid) return nGun;
+    return null;
+  };
+
+  try {
+    await rollFromMacro(
+      { kind: "combatAction", actorUuid: agent.uuid, action: "reloadWeapon", itemUuid: aGun.uuid },
+      {}
+    );
+    await rollFromMacro({ kind: "combatAction", actorUuid: npc.uuid, action: "reloadWeapon", itemUuid: nGun.uuid }, {});
+    assert.equal(aGun.system.shotsLoaded, 12, "agent weapon reloaded through real hudActionsFor");
+    assert.equal(nGun.system.shotsLoaded, 12, "NPC weapon reloaded through real hudActionsFor");
+    assert.equal(updates.length, 2);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.ui = prevUi;
+    globalThis.foundry = prevFoundry;
+    globalThis.ChatMessage = prevChat;
+  }
+});
+
+test("NPC skill macro dispatches to rollNpcSkill even when NPC has inherited rollSkill", async () => {
+  let agentRollSkillCalled = false;
+  const npcRollChecks = [];
+  const npc = makeActor("np-sk", "Guard", {
+    type: "npc",
+    isOwner: true,
+    system: {
+      conditionContext: {},
+      abilities: { wis: { mod: 1 } },
+      npcProfile: { enabled: true, skills: [{ key: "notice", grade: "III" }] },
+      npcBuild: {
+        skills: [{ key: "notice", resolved: { bonus: 6, threat: 20, error: 1, ability: "wis", breakdown: [] } }]
+      }
+    },
+    rollSkill: async () => {
+      agentRollSkillCalled = true;
+    },
+    rollCheck: async (formula, data, meta) => {
+      npcRollChecks.push({ formula, data, meta });
+      return { id: "npc-skill-msg" };
+    }
+  });
+  globalThis.fromUuid = async uuid => (uuid === npc.uuid ? npc : null);
+  game.user = { id: "gc", isGM: true };
+  notices.length = 0;
+
+  const res = await rollFromMacro({ actorUuid: npc.uuid, skill: "notice" }, {});
+  assert.equal(agentRollSkillCalled, false, "NPC macro must not call inherited agent rollSkill");
+  assert.ok(res, "rollNpcSkill executed and returned a roll message");
+  assert.equal(npcRollChecks.length, 1);
+  assert.match(npcRollChecks[0].meta.flavor, /Notice/);
+});
+
+test("damage macro links pending hit (including converted subdual) and respects cancelled threat confirmation", async () => {
+  const damageCalls = [];
+  const target = makeActor("tgt1", "Henchman", { type: "npc", isOwner: false });
+  const combat = {
+    id: "cb-dmg",
+    uuid: "Combat.cb-dmg",
+    started: true,
+    round: 1,
+    turn: 0,
+    combatants: makeCollection()
+  };
+  const agent = makeActor("ag-dmg", "Vector", {
+    type: "agent",
+    isOwner: true,
+    participatingCombat: combat,
+    rollDamage: async (item, opts) => {
+      damageCalls.push({ item: item.name, opts });
+      return { id: "dmg-msg" };
+    }
+  });
+  const baton = makeWeapon("bat1", "Baton", agent);
+  agent.items.set(baton.id, baton);
+  const cAgent = makeCombatant("ca-dmg", agent, combat, { used: 1 });
+  combat.combatants.set(cAgent.id, cAgent);
+  combat.combatant = cAgent;
+
+  const pendingHitMsg = {
+    id: "atk-msg-1",
+    uuid: "ChatMessage.atk-msg-1",
+    flags: {
+      spycraft2: {
+        checkKind: "attack",
+        actorUuid: agent.uuid,
+        weaponUuid: baton.uuid,
+        countContext: { combatUuid: combat.uuid },
+        successConfirmed: true,
+        attackContext: { ranged: false, convertedSubdual: true },
+        attackResolution: { hit: true, hits: 1, targetUuid: target.uuid, targetName: "Henchman" }
+      }
+    }
+  };
+  game.combat = combat;
+  game.combats = makeCollection([combat]);
+  game.messages = [pendingHitMsg];
+  game.user = { id: "pat", isGM: false };
+  globalThis.fromUuid = async uuid => (uuid === baton.uuid ? baton : uuid === agent.uuid ? agent : null);
+  globalThis.fromUuidSync = uuid =>
+    uuid === target.uuid ? target : uuid === pendingHitMsg.uuid ? pendingHitMsg : null;
+
+  // Pending hit links sourceAttack and targetActorUuid so rollDamage applies the hit's converted subdual context.
+  notices.length = 0;
+  await rollFromMacro({ kind: "damage", itemUuid: baton.uuid }, { shiftKey: true });
+  assert.equal(damageCalls.length, 1);
+  assert.equal(damageCalls[0].opts.sourceAttack?.uuid, pendingHitMsg.uuid);
+  assert.equal(damageCalls[0].opts.targetActorUuid, target.uuid);
+  assert.equal(damageCalls[0].opts.quick, true);
+  assert.match(notices.at(-1)[1], /Damage for the hit on Henchman/);
+
+  // Open threat confirmation cancelled: returns null and does not call rollDamage.
+  pendingHitMsg.flags.spycraft2.threatConfirmed = true;
+  const origConfirm = globalThis.foundry?.applications?.api?.DialogV2?.confirm;
+  globalThis.foundry.applications.api.DialogV2.confirm = async () => false;
+  try {
+    damageCalls.length = 0;
+    const cancelled = await rollFromMacro({ kind: "damage", itemUuid: baton.uuid }, {});
+    assert.equal(cancelled, null);
+    assert.equal(damageCalls.length, 0, "cancelled open-threat confirmation skips damage roll");
+  } finally {
+    globalThis.foundry.applications.api.DialogV2.confirm = origConfirm;
+  }
+
+  // NPC damage macro keeps direct actor.rollDamage behavior.
+  const npcDamageCalls = [];
+  const npc = makeActor("npc-dmg", "Guard", {
+    type: "npc",
+    isOwner: true,
+    rollDamage: async (item, opts) => npcDamageCalls.push({ item: item.name, opts })
+  });
+  const club = makeWeapon("cl1", "Club", npc);
+  npc.items.set(club.id, club);
+  globalThis.fromUuid = async uuid => (uuid === club.uuid ? club : null);
+  await rollFromMacro({ kind: "damage", itemUuid: club.uuid }, { shiftKey: true });
+  assert.deepEqual(npcDamageCalls, [{ item: "Club", opts: { quick: true } }]);
 });

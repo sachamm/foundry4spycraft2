@@ -1332,7 +1332,7 @@ export function resolveWeaponShortcutTarget({
 
 /** Attack with one weapon of the resolved character, by its place on the sheet (0 for the first). */
 export function actingWeapon(index, event = null) {
-  const { actor, combatant, reason } = resolveWeaponShortcutTarget();
+  const { actor, combatant, token, reason } = resolveWeaponShortcutTarget();
   if (!actor) {
     if (!reason) return false;
     ui.notifications.info(reason);
@@ -1411,16 +1411,30 @@ export function actingWeapon(index, event = null) {
     )
       throw new Refusal(loc`The fight changed. Choose again.`);
   };
-  const options = {
-    ...(skipDialog(event) ? quickAttackOptions(actor, weapon) : { askContext: true }),
-    ...(stamp ? { turnHalfActionsLeft: allowance } : {})
-  };
+  const resolvedToken =
+    token?.object ?? combatant?.token?.object ?? (typeof token?.control === "function" ? token : null);
   Promise.resolve()
-    .then(() =>
-      stamp
-        ? actor.rollAttack(weapon, options, (cost, post) => commitHudAttack(actor, stamp, cost, post, validateTurn))
-        : actor.rollAttack(weapon, options)
-    )
+    .then(async () => {
+      const selected = [...(globalThis.canvas?.tokens?.controlled ?? [])].map(entry => entry.id);
+      const switched = !!resolvedToken && !(selected.length === 1 && selected[0] === resolvedToken.id);
+      if (switched) resolvedToken.control?.({ releaseOthers: true });
+      try {
+        const options = {
+          ...(skipDialog(event) ? quickAttackOptions(actor, weapon) : { askContext: true }),
+          ...(stamp ? { turnHalfActionsLeft: allowance } : {})
+        };
+        return stamp
+          ? await actor.rollAttack(weapon, options, (cost, post) =>
+              commitHudAttack(actor, stamp, cost, post, validateTurn)
+            )
+          : await actor.rollAttack(weapon, options);
+      } finally {
+        if (switched) {
+          globalThis.canvas?.tokens?.releaseAll?.();
+          for (const id of selected) globalThis.canvas?.tokens?.get?.(id)?.control?.({ releaseOthers: false });
+        }
+      }
+    })
     .catch(error => (error instanceof Refusal ? refuse(error.message) : ui.notifications.warn(error.message)));
   return true;
 }
