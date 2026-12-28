@@ -203,15 +203,12 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
       )
         throw stale();
       const before = snapshot(actor);
-      const previous = structuredClone(c.flags?.spycraft2?.actions ?? null);
-      const result = await spendTurnAction(c, cost, { label });
+      const id = ready ? null : (globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID());
+      const result = await spendTurnAction(c, cost, { label, reservation: id });
       if (!result?.ok) throw stale();
-      const field = result.readied ? "readiedTriggered.used" : "actions";
-      const after = result.readied ? structuredClone(c.flags.spycraft2.readiedTriggered) : result.state;
       return {
-        field,
-        after,
-        previous: result.readied ? false : previous,
+        id,
+        fired: ready ? structuredClone(c.flags.spycraft2.readiedTriggered) : null,
         entry: undoEntry(actor, before, snapshot(actor))
       };
     },
@@ -228,28 +225,18 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
         [actor],
         async () => {
           const flags = c.flags?.spycraft2;
-          const current = ready ? flags?.readiedTriggered : flags?.actions;
           if (!sameTurn()) throw stale();
-          let refund = reservation.previous;
-          if (JSON.stringify(current) !== JSON.stringify(reservation.after)) {
-            const paid = reservation.after;
-            if (
-              ready ||
-              current?.round !== paid.round ||
-              current.used <= paid.used ||
-              !paid.sources.every((source, i) => current.sources?.[i] === source)
-            )
-              throw stale();
-            // Later marks are appended. Remove only the original reservation's pips.
-            refund = current;
-            for (
-              let i = paid.used - 1;
-              i >= (reservation.previous?.round === paid.round ? reservation.previous.used : 0);
-              i--
-            )
-              refund = giveBackAction(refund, i);
+          if (ready) {
+            if (JSON.stringify(flags?.readiedTriggered) !== JSON.stringify(reservation.fired)) throw stale();
+            return c.update({ "flags.spycraft2.readiedTriggered.used": false });
           }
-          await c.update({ ["flags.spycraft2." + reservation.field]: refund });
+          // Refund only this attack, even when another refund shifted its pips.
+          let state = flags?.actions;
+          if (state?.round !== stamp.round) throw stale();
+          for (let i = state.used - 1; i >= 0; i--) {
+            if (state.reservations?.[i] === reservation.id) state = giveBackAction(state, i);
+          }
+          if (state !== flags.actions) await c.update({ "flags.spycraft2.actions": state });
         },
         { throwBusy: true }
       );

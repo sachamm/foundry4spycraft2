@@ -745,7 +745,7 @@ export const halfActionsLeft = combatant =>
 export async function spendTurnAction(
   combatant,
   kind,
-  { quiet = false, label = loc`the GC Console`, extraUpdate = null } = {}
+  { quiet = false, label = loc`the GC Console`, extraUpdate = null, reservation = null } = {}
 ) {
   if (!combatant) return null;
   if (triggeredReadied(combatant)) {
@@ -787,6 +787,10 @@ export async function spendTurnAction(
     else if (extraUpdate) await combatant.update(extraUpdate);
     return null;
   }
+  if (reservation)
+    result.state.reservations = Array.from({ length: result.state.used }, (_, i) =>
+      i < state.used ? (state.reservations?.[i] ?? null) : reservation
+    );
   await combatant.update({ "flags.spycraft2.actions": result.state, ...(extraUpdate ?? {}) });
   return result;
 }

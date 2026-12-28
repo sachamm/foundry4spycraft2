@@ -160,7 +160,9 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
       isOwner: true,
       flags: { spycraft2: {} },
       async update(p) {
-        this.flags.spycraft2.actions = p["flags.spycraft2.actions"];
+        if ("flags.spycraft2.readiedTriggered.used" in p)
+          this.flags.spycraft2.readiedTriggered.used = p["flags.spycraft2.readiedTriggered.used"];
+        else this.flags.spycraft2.actions = p["flags.spycraft2.actions"];
       }
     };
   const collection = item => ({
@@ -199,8 +201,59 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
       },
       validate
     );
-    assert.deepEqual(c.flags.spycraft2.actions, { round: 1, used: 1, sources: ["Move"] });
+    assert.deepEqual(c.flags.spycraft2.actions, { round: 1, used: 1, sources: ["Move"], reservations: [] });
+    for (const first of [0, 1])
+      for (const success of [-1, 0, 1]) {
+        c.flags.spycraft2.actions = null;
+        const posts = [];
+        for (let i = 0; i < 2; i++) {
+          const started = Promise.withResolvers(),
+            done = Promise.withResolvers(),
+            turn = combatStamp(a);
+          const result = commitHudAttack(
+            a,
+            turn,
+            "half",
+            () => {
+              started.resolve();
+              return done.promise;
+            },
+            () => guardActor(a, turn)
+          );
+          await started.promise;
+          posts.push({ done, result });
+        }
+        const ids = c.flags.spycraft2.actions.reservations;
+        assert.notEqual(ids[0], ids[1]);
+        for (const i of [first, 1 - first]) {
+          posts[i].done.resolve(i === success ? { id: "posted" } : null);
+          await posts[i].result;
+        }
+        assert.deepEqual(c.flags.spycraft2.actions.reservations, success < 0 ? [] : [ids[success]]);
+        assert.equal(c.flags.spycraft2.actions.used, success < 0 ? 0 : 1);
+      }
     c.flags.spycraft2.actions = null;
+    const other = { id: "other", actor: { uuid: "Actor.other" } };
+    combat.combatant = other;
+    c.flags.spycraft2.readiedTriggered = { round: 1, turn: 0, used: false };
+    const readied = combatStamp(a);
+    await assert.rejects(
+      commitHudAttack(
+        a,
+        readied,
+        "half",
+        async () => {
+          assert.equal(c.flags.spycraft2.readiedTriggered.used, true);
+          throw Error("post failed");
+        },
+        () => guardActor(a, readied)
+      ),
+      /post failed/
+    );
+    assert.equal(c.flags.spycraft2.readiedTriggered.used, false);
+    assert.equal(c.flags.spycraft2.actions, null);
+    delete c.flags.spycraft2.readiedTriggered;
+    combat.combatant = c;
     const createEffect = a.createEmbeddedDocuments.bind(a);
     await createEffect("ActiveEffect", [{ statuses: ["prone"], name: "Prone", duration: { value: 3 } }]);
     const original = a.effects[0].toObject();
