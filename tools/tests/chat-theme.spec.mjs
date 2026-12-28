@@ -176,6 +176,60 @@ test("a card's primary action takes a full row and its secondary actions share a
   expect(c.x + c.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
 });
 
+test("Foundry v14 chat, notifications, popout and HUD meet contrast targets under prefers-contrast: more and forced-colors: active", async ({
+  page
+}) => {
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ contrast: "more", forcedColors: "none" });
+    await page.setContent(
+      `<style>${foundryV14Base}${css}</style><body class="theme-${theme}">` +
+        `<div id="interface" class="themed theme-${theme}">` +
+        `<section id="chat" class="chat-sidebar"><ol class="chat-log themed theme-light">${messages}</ol></section>` +
+        `<div id="chat-notifications"><ol class="chat-log themed theme-light">${messages.replaceAll('data-testid="', 'data-testid="notif-')}</ol></div>` +
+        `<div id="token-hud"><div class="spycraft2" data-testid="hud" style="background:var(--sc2-surface);color:var(--sc2-ink);border:1px solid var(--sc2-rule-strong)">HUD</div></div>` +
+        `</div>` +
+        `<div class="application chat-popout"><ol class="chat-log themed theme-light">${messages.replaceAll('data-testid="', 'data-testid="pop-')}</ol></div>` +
+        `</body>`
+    );
+    const expectedMuted = theme === "dark" ? "#d5dcd7" : "#343d3a";
+    const expectedRuleStrong = theme === "dark" ? "#c8d2cf" : "#3b372e";
+    for (const id of ["card", "notif-card", "pop-card", "hud"]) {
+      expect(await token(page, id, "--sc2-ink-muted"), `${theme} high-contrast ${id} muted`).toBe(expectedMuted);
+      expect(await token(page, id, "--sc2-rule-strong"), `${theme} high-contrast ${id} rule-strong`).toBe(
+        expectedRuleStrong
+      );
+      const style = await page.getByTestId(id).evaluate(el => {
+        const cs = getComputedStyle(el);
+        const probe = document.createElement("span");
+        probe.style.color = "var(--sc2-ink-muted)";
+        el.append(probe);
+        const muted = getComputedStyle(probe).color;
+        probe.remove();
+        return { color: cs.color, muted, bg: cs.backgroundColor, border: cs.borderTopColor };
+      });
+      expect(contrast(style.color, style.bg), `${theme} high-contrast ${id} text`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(style.muted, style.bg), `${theme} high-contrast ${id} muted`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(style.border, style.bg), `${theme} high-contrast ${id} border`).toBeGreaterThanOrEqual(3);
+    }
+
+    await page.emulateMedia({ contrast: "no-preference", forcedColors: "active" });
+    for (const id of ["card", "notif-card", "pop-card", "hud"]) {
+      const fc = await page.getByTestId(id).evaluate(el => {
+        const cs = getComputedStyle(el);
+        return {
+          adjust: cs.forcedColorAdjust,
+          color: cs.color,
+          bg: cs.backgroundColor,
+          border: cs.borderTopColor
+        };
+      });
+      expect(fc.adjust, `${theme} forced-colors ${id} adjust`).toBe("auto");
+      expect(fc.color, `${theme} forced-colors ${id} fg vs bg`).not.toBe(fc.bg);
+      expect(fc.border, `${theme} forced-colors ${id} border`).not.toBe("rgba(0, 0, 0, 0)");
+    }
+  }
+});
+
 test("chat search switches between the log and results without exposing collapsed filters", async ({ page }) => {
   await page.setContent(`<style>#chat .chat-scroll { display:flex; }${css}</style>
  <div id="chat"><div class="sc2-chat-filters" hidden>Filters</div>
