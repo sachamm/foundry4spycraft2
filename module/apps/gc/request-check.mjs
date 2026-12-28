@@ -1,9 +1,11 @@
 import { optionsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /**
- * Ask players for a skill check from the GC side (B-125). The GC picks the agents and the skill; the chat card that
- * follows carries a roll button for each agent, shown to whoever owns that agent, which opens the agent's ordinary
- * skill roll. The DC stays with the GC: the card asks for the roll and the GC reads the totals.
+ * Ask players for a skill check from the GC side (B-125, W5.4a).
+ * Supports recipient presets (Party, Selected tokens, Targeted tokens, Individual) with actor deduplication,
+ * owner validation and disconnected notices; check methods (Each, Team highest/lowest, Opposed, Cooperative);
+ * GC-rolled secret & passive checks (passive takes no boost or synergy, p.89); searchable skill/check picker
+ * with recents and rule-based DCs only; and wire-safe GC `scope: "client"` storage for private DCs/opposition.
  */
 import { redrawDrawnCard } from "../../chat-redraw.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -15,9 +17,175 @@ import { announce } from "../../announcements.mjs";
 import { noteAnnouncedCard, shortcutLabel } from "../keybindings.mjs";
 import { REQUEST_WINDOW_MS, requestOf, requestTakesKey } from "./request-state.mjs";
 import { skipDialog } from "../remembered-choices.mjs";
+import { readGCAdjudicationSecret, sealGCAdjudicationSecret } from "./client-secrets.mjs";
+import { opposedOutcome } from "../../rules/damage-application.mjs";
+import { cooperativeOutcome, helperDC, HELPER_BASE_DC, HELPER_SYNERGY_LIMIT } from "../../rules/cooperative.mjs";
+
+export const CHECK_PRESETS = Object.freeze(["party", "selected", "targeted", "individual"]);
+export const CHECK_METHODS = Object.freeze(["each", "highest", "lowest", "opposed", "cooperative"]);
+export const CHECK_MODES = Object.freeze(["active", "secret", "passive"]);
+
+/**
+ * Printed Spycraft 2.0 fixed base DCs for specific named checks only — never a generic TL-to-DC formula.
+ * Situational checks return null so the GC sets the DC from the scene.
+ */
+const RULE_BASED_DCS = Object.freeze({
+  "medicine:first-aid": { dc: 15, note: "First Aid base DC 15 (p.141)" },
+  "medicine:stabilize": { dc: 15, note: "Stabilize base DC 15 (p.142)" },
+  "medicine:surgery": { dc: 20, note: "Surgery base DC 20 (p.142)" }
+});
+
+const RECENT_LIMIT = 8;
+let memoryRecents = [];
 
 const skills = () =>
   Object.values(globalThis.CONFIG?.SPYCRAFT?.skills ?? {}).sort((a, b) => a.name.localeCompare(b.name));
+
+/** Return a rule-based DC suggestion only where a printed rule defines one; null otherwise. */
+export function suggestedRuleDC(skillKey, checkId = "", { method = "each" } = {}) {
+  if (method === "cooperative") {
+    return { dc: HELPER_BASE_DC, note: loc`Cooperative helper base DC ${HELPER_BASE_DC} (p.91)` };
+  }
+  const key = `${String(skillKey ?? "")}:${String(checkId ?? "")}`;
+  const entry = RULE_BASED_DCS[key];
+  return entry ? { ...entry } : null;
+}
+
+/** Read this GC's recent asked checks (client-scoped setting with in-memory fallback). */
+export function recentAskedChecks() {
+  try {
+    const stored = globalThis.game?.settings?.get?.("spycraft2", "gcRecentChecks");
+    if (Array.isArray(stored)) return stored.filter(entry => entry?.skillKey).slice(0, RECENT_LIMIT);
+  } catch {
+    // Setting not registered in lightweight unit tests.
+  }
+  return [...memoryRecents];
+}
+
+/** Record a skill/check choice at the front of this GC's recents list. */
+export async function rememberAskedCheck(skillKey, checkId = "") {
+  const entry = { skillKey: String(skillKey ?? ""), checkId: String(checkId ?? "") };
+  if (!entry.skillKey) return [];
+  const next = [
+    entry,
+    ...recentAskedChecks().filter(item => item.skillKey !== entry.skillKey || (item.checkId ?? "") !== entry.checkId)
+  ].slice(0, RECENT_LIMIT);
+  memoryRecents = next;
+  try {
+    if (globalThis.game?.settings?.set) await globalThis.game.settings.set("spycraft2", "gcRecentChecks", next);
+  } catch {
+    // Ignore when setting is unavailable in unit tests.
+  }
+  return next;
+}
+
+/** Build flat searchable picker rows for all skills and their named checks, with recents flagged. */
+export function checkPickerEntries({ recents = recentAskedChecks(), query = "" } = {}) {
+  const q = String(query ?? "")
+    .trim()
+    .toLowerCase();
+  const recentSet = new Set(recents.map(r => `${r.skillKey}:${r.checkId ?? ""}`));
+  const all = [];
+  for (const skill of skills()) {
+    const general = {
+      value: `${skill.key}:`,
+      skillKey: skill.key,
+      checkId: "",
+      skillName: skill.name,
+      checkName: "",
+      label: skill.name,
+      mode: "active",
+      recent: recentSet.has(`${skill.key}:`)
+    };
+    all.push(general);
+    for (const check of skill.checks ?? []) {
+      const mode = /passive/i.test(check.mode ?? "")
+        ? "passive"
+        : /secret/i.test(check.mode ?? "")
+          ? "secret"
+          : "active";
+      all.push({
+        value: `${skill.key}:${check.id}`,
+        skillKey: skill.key,
+        checkId: check.id,
+        skillName: skill.name,
+        checkName: check.name,
+        label: `${skill.name} / ${check.name}`,
+        mode,
+        recent: recentSet.has(`${skill.key}:${check.id}`)
+      });
+    }
+  }
+  if (!q) return all;
+  return all.filter(
+    entry =>
+      entry.label.toLowerCase().includes(q) ||
+      entry.skillName.toLowerCase().includes(q) ||
+      entry.checkName.toLowerCase().includes(q)
+  );
+}
+
+/**
+ * Resolve recipient actors for a preset, deduplicating repeated tokens/actors, validating player ownership,
+ * and identifying recipients whose owning players are disconnected.
+ */
+export function resolveCheckRecipients({
+  preset = "party",
+  party = null,
+  selectedTokens = null,
+  targetedTokens = null,
+  individualActors = null,
+  users = null
+} = {}) {
+  const allUsers = [...(users ?? globalThis.game?.users ?? [])];
+  const rawActors = (() => {
+    if (preset === "selected") {
+      const tokens = selectedTokens ?? globalThis.canvas?.tokens?.controlled ?? [];
+      return [...tokens].map(t => t?.actor).filter(Boolean);
+    }
+    if (preset === "targeted") {
+      const tokens = targetedTokens ?? [...(globalThis.game?.user?.targets ?? [])];
+      return [...tokens].map(t => t?.actor).filter(Boolean);
+    }
+    if (preset === "individual") {
+      return [...(individualActors ?? teamActors())].filter(Boolean);
+    }
+    return [...(party ?? teamActors())].filter(Boolean);
+  })();
+
+  const seen = new Set();
+  const recipients = [];
+  const disconnected = [];
+  const unowned = [];
+
+  for (const actor of rawActors) {
+    const key = actor?.uuid ?? actor?.id;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const playerOwners = allUsers.filter(
+      user => !user?.isGM && (actor.testUserPermission?.(user, "OWNER") === true || actor.ownership?.[user.id] === 3)
+    );
+    const connectedOwners = playerOwners.filter(user => user.active === true);
+    const disconnectedOwners = playerOwners.filter(user => user.active !== true);
+    const hasPlayerOwner = playerOwners.length > 0 || actor.hasPlayerOwner === true;
+    const isDisconnected = playerOwners.length > 0 && connectedOwners.length === 0;
+    const name = characterName(actor);
+    if (isDisconnected) disconnected.push(name);
+    if (!hasPlayerOwner) unowned.push(name);
+    recipients.push({
+      uuid: actor.uuid ?? key,
+      id: actor.id ?? key,
+      actor,
+      name,
+      hasPlayerOwner,
+      owners: playerOwners.map(u => u.name ?? u.id),
+      connectedOwners: connectedOwners.map(u => u.name ?? u.id),
+      disconnectedOwners: disconnectedOwners.map(u => u.name ?? u.id),
+      disconnected: isDisconnected
+    });
+  }
+  return { preset, recipients, disconnected, unowned };
+}
 
 /** The card's text: who is asked for which check, with the GC's note if any. */
 export function requestText({ skillName, names, note = "" }) {
@@ -51,98 +219,434 @@ export function teamRequestText({ skillName, names, mode, note = "" }) {
   return note ? `${line} ${note}` : line;
 }
 
+/**
+ * Resolve an opposed check request (p.91): equal results stand as a tie unless a clear winner is needed
+ * (`breakTies: true`), in which case the higher bonus wins, and if bonuses also tie a d20 roll-off decides.
+ */
+export function resolveOpposedRequest(first = {}, second = {}, { breakTies = false, rollOff = null } = {}) {
+  const base = opposedOutcome(first, second, { breakTies });
+  if (base !== "tie" || !breakTies) return { outcome: base, method: base === "tie" ? "tie" : "total-or-bonus" };
+  if (first.total === second.total && first.bonus === second.bonus && rollOff) {
+    const a = Number(rollOff.first),
+      b = Number(rollOff.second);
+    if (Number.isFinite(a) && Number.isFinite(b) && a !== b) {
+      return { outcome: a > b ? "first" : "second", method: "d20-roll-off", rollOff: { first: a, second: b } };
+    }
+  }
+  return { outcome: "tie", method: "needs-roll-off" };
+}
+
+/**
+ * Resolve a cooperative check request (p.91): compute helper DC, cap helper synergy at +5, add uncapped +1 per
+ * helper critical success, and ruin the attempt if any helper suffers a critical failure.
+ */
+export function resolveCooperativeRequest({
+  leaderResult = null,
+  helpers = [],
+  setDC = false,
+  priorSynergy = 0,
+  max = null
+} = {}) {
+  const dc = helperDC({ setDC, leaderResult });
+  const normalized = (helpers ?? []).map(h => {
+    const criticalFailure = h.criticalFailure === true;
+    const critical = h.critical === true && !criticalFailure;
+    const success =
+      typeof h.success === "boolean"
+        ? h.success && !criticalFailure
+        : Number.isFinite(h.total) && h.total >= dc && !criticalFailure;
+    return { ...h, success, critical, criticalFailure };
+  });
+  const outcome = cooperativeOutcome(normalized, { priorSynergy, max });
+  const finalResult = Number.isFinite(leaderResult) && !outcome.ruined ? leaderResult + outcome.bonus : null;
+  return {
+    helperDC: dc,
+    synergyCap: HELPER_SYNERGY_LIMIT,
+    ...outcome,
+    finalResult
+  };
+}
+
+/**
+ * Passive check math (p.89): rolled secretly by the GC; takes no action-die boost and no synergy bonus.
+ */
+export function passiveCheckPlan({ bonus = 0, modifier = 0, die = null, boost = 0, synergy = 0 } = {}) {
+  const baseBonus = Number(bonus) || 0,
+    misc = Number(modifier) || 0,
+    natural = Number.isFinite(die) ? Number(die) : null;
+  return {
+    mode: "passive",
+    rollMode: "blindroll",
+    boostAllowed: false,
+    synergyAllowed: false,
+    strippedBoost: Number(boost) || 0,
+    strippedSynergy: Number(synergy) || 0,
+    effectiveBonus: baseBonus + misc,
+    total: natural === null ? null : natural + baseBonus + misc
+  };
+}
+
+/** Seal a check request's private DC / opposing values exclusively in this GC's `scope: "client"` store. */
+export async function sealCheckRequestSecret(requestId, payload, { revision = 1 } = {}) {
+  return sealGCAdjudicationSecret(`checkRequest:${String(requestId)}`, payload, { revision });
+}
+
+/** Read a check request's private DC / opposing values for an authorized GC (locally or via GC-to-GC query). */
+export async function readCheckRequestSecret(request) {
+  if (!request?.secretRef) return { status: "unavailable", holderId: "", reason: "none" };
+  return readGCAdjudicationSecret(request.secretRef);
+}
+
 /** The roll buttons this user may press on a request card: one per requested agent they own. */
 export function requestButtons(request, actorFor) {
+  if (request?.gcRollsOnly) return [];
   return (request?.actorUuids ?? [])
     .map(uuid => actorFor(uuid))
     .filter(actor => actor?.isOwner && actor.type === "agent")
     .map(actor => ({ actor, label: loc`Roll ${request.skillName}: ${characterName(actor)}` }));
 }
 
+function buildRequestCardText({ method, mode, skillName, checkName, names, leaderName, note, disconnected }) {
+  const label = checkName ? `${skillName} (${checkName})` : skillName;
+  let line;
+  if (method === "highest" || method === "lowest") {
+    line = teamRequestText({ skillName: label, names, mode: method, note });
+  } else if (method === "cooperative") {
+    const helpers = names.filter(n => n !== leaderName);
+    const base = helpers.length
+      ? loc`Cooperative ${label} check (p.91): ${leaderName || names[0]} leads; ${helpers.join(", ")} help.`
+      : loc`Cooperative ${label} check (p.91): ${leaderName || names[0]} leads.`;
+    line = note ? `${base} ${note}` : base;
+  } else if (method === "opposed") {
+    const base = loc`Opposed ${label} check (p.91) for ${names.join(", ")}.`;
+    line = note ? `${base} ${note}` : base;
+  } else {
+    line = requestText({ skillName: label, names, note });
+  }
+  const suffix = [];
+  if (mode === "passive") suffix.push(loc`GC rolls passively in secret (no boost or synergy, p.89).`);
+  else if (mode === "secret") suffix.push(loc`GC rolls secretly.`);
+  if (disconnected?.length) suffix.push(loc`Disconnected: ${disconnected.join(", ")}.`);
+  return suffix.length ? `${line} ${suffix.join(" ")}` : line;
+}
+
+/** Roll a secret or passive check for one actor on the GC's side without revealing private DCs or totals to players. */
+export async function gcRollRequestedCheck(message, actor) {
+  if (!globalThis.game?.user?.isGM) return refuse(loc`Only the GC rolls secret or passive checks.`);
+  const request = requestOf(message);
+  if (!request || !actor) return refuse(loc`That check request is no longer available.`);
+  const mode = request.mode === "passive" ? "passive" : "secret";
+  const bonus = Number(actor.system?.skillTotals?.[request.skill]?.total) || 0;
+  const roll = await new Roll("1d20").evaluate();
+  const plan =
+    mode === "passive"
+      ? passiveCheckPlan({ bonus, die: roll.total })
+      : { mode: "secret", rollMode: "blindroll", effectiveBonus: bonus, total: roll.total + bonus };
+  const secret = request.secretRef ? await readCheckRequestSecret(request) : { status: "unavailable" };
+  const dc = secret.status === "ok" && Number.isFinite(secret.payload?.dc) ? secret.payload.dc : null;
+  const gmIds = [...(globalThis.game?.users ?? [])].filter(u => u.isGM).map(u => u.id);
+  // Wire privacy: never write the private DC into the whispered ChatMessage; compare locally for the GC only.
+  const posted = await ChatMessage.create({
+    whisper: gmIds,
+    blind: true,
+    speaker: ChatMessage.getSpeaker?.({ actor }) ?? { alias: characterName(actor) },
+    rolls: [roll],
+    content: `<p class="spycraft2">${esc(
+      loc`${characterName(actor)} — ${mode === "passive" ? loc`passive` : loc`secret`} ${request.skillName}: ${plan.total} (d20 ${roll.total} + ${plan.effectiveBonus}).`
+    )}</p>`,
+    flags: {
+      spycraft2: {
+        checkRequestId: request.id,
+        actorUuid: actor.uuid,
+        checkKind: "skill",
+        skillKey: request.skill,
+        checkId: request.checkId ?? "",
+        mode,
+        rollMode: "blindroll",
+        rawTotal: plan.total,
+        effectiveTotal: plan.total,
+        naturalDie: roll.total,
+        passiveNoBoost: mode === "passive",
+        passiveNoSynergy: mode === "passive"
+      }
+    }
+  });
+  if (dc !== null) {
+    globalThis.ui?.notifications?.info?.(
+      plan.total >= dc
+        ? loc`${characterName(actor)} met private DC ${dc} (${plan.total}).`
+        : loc`${characterName(actor)} missed private DC ${dc} (${plan.total}).`
+    );
+  }
+  return posted;
+}
+
 export async function requestSkillCheck() {
   if (!game.user?.isGM) return refuse(loc`Only the GC asks for checks.`);
-  const agents = teamActors();
-  if (!agents.length) return refuse(loc`There is no agent to ask. Add the team on the mission screen first.`);
+  const party = teamActors();
+  const selected = resolveCheckRecipients({ preset: "selected" }).recipients;
+  const targeted = resolveCheckRecipients({ preset: "targeted" }).recipients;
+  const allCandidates = resolveCheckRecipients({
+    preset: "individual",
+    individualActors: [
+      ...party,
+      ...selected.map(r => r.actor),
+      ...targeted.map(r => r.actor),
+      ...[...(game.actors ?? [])].filter(a => a.type === "agent")
+    ]
+  });
+  if (!allCandidates.recipients.length)
+    return refuse(loc`There is no agent to ask. Add the team on the mission screen first.`);
+
+  const entries = checkPickerEntries();
+  const recentEntries = entries.filter(e => e.recent);
+  const allOptionsHtml = [
+    ...(recentEntries.length
+      ? [
+          `<optgroup label="${esc(loc`Recent`)}">${recentEntries
+            .map(e => `<option value="${esc(e.value)}" data-mode="${esc(e.mode)}">${esc(e.label)}</option>`)
+            .join("")}</optgroup>`
+        ]
+      : []),
+    `<optgroup label="${esc(loc`All skills and checks`)}">${entries
+      .map(e => `<option value="${esc(e.value)}" data-mode="${esc(e.mode)}">${esc(e.label)}</option>`)
+      .join("")}</optgroup>`
+  ].join("");
+
+  const presetDefault = selected.length ? "selected" : party.length ? "party" : "individual";
   const input = await systemDialog.input({
     window: { title: loc`Ask for a skill check` },
     rejectClose: false,
     ok: { label: loc`Ask` },
     content: optionsMarkup({
       fields: [
-        raw(`<fieldset><legend>`),
-        raw(loc`Agents`),
-        raw(`</legend>`),
+        {
+          select: "preset",
+          label: loc`Recipients`,
+          selected: presetDefault,
+          options: [
+            ["party", loc`Party (${party.length})`],
+            ["selected", loc`Selected tokens (${selected.length})`],
+            ["targeted", loc`Targeted tokens (${targeted.length})`],
+            ["individual", loc`Individual agents`]
+          ]
+        },
+        raw(`<fieldset data-sc2-individual><legend>${esc(loc`Agents`)}</legend>`),
         raw(
-          agents
+          allCandidates.recipients
             .map(
-              actor =>
-                `<label><input type="checkbox" name="agent-${esc(actor.id)}" checked /> ${esc(characterName(actor))}</label>`
+              r =>
+                `<label><input type="checkbox" name="agent-${esc(r.id)}"${party.some(a => a.id === r.id) ? " checked" : ""} /> ${esc(r.name)}${r.disconnected ? ` (${esc(loc`offline`)})` : !r.hasPlayerOwner ? ` (${esc(loc`GC only`)})` : ""}</label>`
             )
             .join("")
         ),
         raw(`</fieldset>`),
+        raw(
+          `<label>${esc(loc`Filter skill or check`)} <input type="search" name="skillFilter" placeholder="${esc(loc`Type to filter…`)}" /></label>`
+        ),
         {
-          select: "skill",
-          label: loc`Skill`,
-          optionsHtml: raw(
-            skills()
-              .map(skill => `<option value="${esc(skill.key)}">${esc(skill.name)}</option>`)
-              .join("")
-          )
+          select: "checkTarget",
+          label: loc`Skill or check`,
+          optionsHtml: raw(allOptionsHtml)
         },
         {
           select: "mode",
-          label: loc`Who rolls`,
+          label: loc`Check visibility`,
           options: [
-            ["each", loc`Each agent ticked`, loc`Every ticked agent rolls individually.`],
-            ["highest", loc`Team check (highest)`, loc`One success serves all; the highest bonus rolls.`],
-            ["lowest", loc`Team check (lowest)`, loc`Every member must succeed; the lowest bonus rolls.`]
+            ["active", loc`Active (players roll)`],
+            ["secret", loc`Secret (GC rolls privately)`],
+            ["passive", loc`Passive (GC rolls, no boost or synergy, p.89)`]
           ]
         },
+        {
+          select: "method",
+          label: loc`Who rolls`,
+          options: [
+            ["each", loc`Each agent`, loc`Every chosen agent rolls individually.`],
+            ["highest", loc`Team check (highest)`, loc`One success serves all; the highest bonus rolls.`],
+            ["lowest", loc`Team check (lowest)`, loc`Every member must succeed; the lowest bonus rolls.`],
+            ["opposed", loc`Opposed check`, loc`Compare results against an opposing roll (p.91).`],
+            ["cooperative", loc`Cooperative check`, loc`One leader with helpers (p.91).`]
+          ]
+        },
+        {
+          select: "leaderUuid",
+          label: loc`Cooperative leader`,
+          options: allCandidates.recipients.map(r => [r.uuid, r.name])
+        },
+        {
+          check: "breakTies",
+          label: loc`Opposed tie needs a clear winner (higher bonus, then d20)`
+        },
+        {
+          number: "privateDC",
+          label: loc`Private DC (kept in this browser only, optional)`,
+          step: 1
+        },
+        {
+          number: "opposingBonus",
+          label: loc`Private opposing bonus (optional)`,
+          step: 1
+        },
+        raw(`<p class="hint" data-sc2-rule-dc></p>`),
         { text: "note", label: loc`Note for the players (optional)`, maxlength: 200 },
         raw(`<p class="hint">`),
         raw(
-          loc`Each agent's owner gets a button on the card that opens the usual roll. Keep the DC to yourself and read the totals.`
+          loc`Private DCs and opposing bonuses stay in your browser only and are never written to the chat card or world.`
         ),
         raw(`</p>`)
       ]
-    })
+    }),
+    render: (event, app) => {
+      const root = app?.element ?? event?.target;
+      const filterInput = root?.querySelector?.('input[name="skillFilter"]');
+      const targetSelect = root?.querySelector?.('select[name="checkTarget"]');
+      const modeSelect = root?.querySelector?.('select[name="mode"]');
+      const methodSelect = root?.querySelector?.('select[name="method"]');
+      const presetSelect = root?.querySelector?.('select[name="preset"]');
+      const dcHint = root?.querySelector?.("[data-sc2-rule-dc]");
+      const individualBox = root?.querySelector?.("[data-sc2-individual]");
+      const leaderRow = root?.querySelector?.('select[name="leaderUuid"]')?.closest?.("label");
+      const tieRow = root?.querySelector?.('input[name="breakTies"]')?.closest?.("label");
+      const opposingRow = root?.querySelector?.('input[name="opposingBonus"]')?.closest?.("label");
+
+      const syncVisibility = () => {
+        if (individualBox && presetSelect) individualBox.hidden = presetSelect.value !== "individual";
+        const method = methodSelect?.value ?? "each";
+        if (leaderRow) leaderRow.hidden = method !== "cooperative";
+        if (tieRow) tieRow.hidden = method !== "opposed";
+        if (opposingRow) opposingRow.hidden = method !== "opposed";
+        const [sk, ck] = String(targetSelect?.value ?? "").split(":");
+        const suggestion = suggestedRuleDC(sk, ck, { method });
+        if (dcHint) dcHint.textContent = suggestion ? suggestion.note : "";
+      };
+      const syncMode = () => {
+        const opt = targetSelect?.selectedOptions?.[0];
+        if (opt?.dataset?.mode && modeSelect) modeSelect.value = opt.dataset.mode;
+        syncVisibility();
+      };
+      filterInput?.addEventListener?.("input", () => {
+        const filtered = checkPickerEntries({ query: filterInput.value });
+        if (!targetSelect) return;
+        const doc = targetSelect.ownerDocument ?? document;
+        targetSelect.replaceChildren(
+          ...filtered.map(e => {
+            const option = doc.createElement("option");
+            option.value = e.value;
+            option.dataset.mode = e.mode;
+            option.textContent = e.label;
+            return option;
+          })
+        );
+        syncMode();
+      });
+      targetSelect?.addEventListener?.("change", syncMode);
+      methodSelect?.addEventListener?.("change", syncVisibility);
+      presetSelect?.addEventListener?.("change", syncVisibility);
+      syncMode();
+    }
   });
   if (!input) return null;
-  const chosen = agents.filter(actor => input[`agent-${actor.id}`]);
-  if (!chosen.length) return refuse(loc`Tick at least one agent.`);
-  const skill = globalThis.CONFIG?.SPYCRAFT?.skills?.[input.skill];
+
+  const preset = CHECK_PRESETS.includes(input.preset) ? input.preset : "party";
+  const resolved =
+    preset === "individual"
+      ? resolveCheckRecipients({
+          preset: "individual",
+          individualActors: allCandidates.recipients.filter(r => input[`agent-${r.id}`]).map(r => r.actor)
+        })
+      : resolveCheckRecipients({ preset, party });
+  if (!resolved.recipients.length) return refuse(loc`Choose at least one recipient for this check.`);
+
+  const [skillKey, checkId = ""] = String(input.checkTarget ?? input.skill ?? "").split(":");
+  const skill = globalThis.CONFIG?.SPYCRAFT?.skills?.[skillKey];
   if (!skill) return refuse(loc`Choose a skill from the list.`);
-  const note = String(input.note ?? "").trim(),
-    team = ["highest", "lowest"].includes(input.mode),
-    // A team check is one roll, by the member the rule names; a tie leaves the choice to the team.
-    rollers = team
-      ? teamCheckRollers(
-          chosen.map(actor => ({
-            uuid: actor.uuid,
-            name: actor.name,
-            bonus: Number(actor.system.skillTotals?.[skill.key]?.total)
-          })),
-          input.mode
-        )
-      : chosen.map(actor => ({ uuid: actor.uuid, name: actor.name }));
-  if (!rollers.length) return refuse(loc`None of the agents ticked has a bonus to read for that skill.`);
+  const namedCheck = checkId ? (skill.checks ?? []).find(c => c.id === checkId) : null;
+  const method = CHECK_METHODS.includes(input.method ?? input.mode) ? (input.method ?? input.mode) : "each";
+  const mode = CHECK_MODES.includes(input.mode) ? input.mode : "active";
+  const note = String(input.note ?? "").trim();
+  const team = method === "highest" || method === "lowest";
+  const chosen = resolved.recipients.map(r => r.actor);
+
+  const rollers = team
+    ? teamCheckRollers(
+        chosen.map(actor => ({
+          uuid: actor.uuid,
+          name: characterName(actor),
+          bonus: Number(actor.system?.skillTotals?.[skill.key]?.total)
+        })),
+        method
+      )
+    : chosen.map(actor => ({ uuid: actor.uuid, name: characterName(actor) }));
+  if (!rollers.length) return refuse(loc`None of the chosen agents has a bonus to read for that skill.`);
+
+  const leaderUuid =
+    method === "cooperative"
+      ? rollers.some(r => r.uuid === input.leaderUuid)
+        ? input.leaderUuid
+        : rollers[0].uuid
+      : null;
+  const leaderName = leaderUuid ? (rollers.find(r => r.uuid === leaderUuid)?.name ?? "") : "";
+  const requestId = foundry.utils.randomID();
+
+  // Wire-safe private DC / opposing bonus storage: strictly in GC `scope: "client"` store, NEVER in world/chat.
+  const rawDC =
+    input.privateDC === "" || input.privateDC === null || input.privateDC === undefined
+      ? null
+      : Number(input.privateDC);
+  const rawOpp =
+    input.opposingBonus === "" || input.opposingBonus === null || input.opposingBonus === undefined
+      ? null
+      : Number(input.opposingBonus);
+  let secretRef = null;
+  if (Number.isFinite(rawDC) || Number.isFinite(rawOpp)) {
+    secretRef = await sealCheckRequestSecret(
+      requestId,
+      {
+        dc: Number.isFinite(rawDC) ? rawDC : null,
+        opposingBonus: Number.isFinite(rawOpp) ? rawOpp : null,
+        skillKey: skill.key,
+        checkId: namedCheck?.id ?? "",
+        method,
+        mode
+      },
+      { revision: 1 }
+    );
+  }
+
+  await rememberAskedCheck(skill.key, namedCheck?.id ?? "");
   const names = rollers.map(roller => roller.name);
+  const gcRollsOnly = mode === "secret" || mode === "passive";
   return ChatMessage.create({
     content: `<p>${esc(
-      team
-        ? teamRequestText({ skillName: skill.name, names, mode: input.mode, note })
-        : requestText({ skillName: skill.name, names, note })
+      buildRequestCardText({
+        method,
+        mode,
+        skillName: skill.name,
+        checkName: namedCheck?.name ?? "",
+        names,
+        leaderName,
+        note,
+        disconnected: resolved.disconnected
+      })
     )}</p>`,
     flags: {
       spycraft2: {
         checkRequest: {
-          // The request's own id: each answering roll names it, and the card reads who has rolled from those rolls.
-          id: foundry.utils.randomID(),
+          id: requestId,
+          revision: 1,
           skill: skill.key,
           skillName: skill.name,
+          ...(namedCheck ? { checkId: namedCheck.id, checkName: namedCheck.name } : {}),
+          method,
+          mode,
+          gcRollsOnly,
           actorUuids: rollers.map(roller => roller.uuid),
-          ...(team ? { team: input.mode } : {})
+          ...(leaderUuid ? { leaderUuid } : {}),
+          ...(method === "opposed" ? { breakTies: input.breakTies === true } : {}),
+          ...(team ? { team: method } : {}),
+          ...(resolved.disconnected.length ? { disconnected: resolved.disconnected } : {}),
+          ...(secretRef ? { secretRef } : {})
         }
       }
     }
@@ -170,8 +674,6 @@ export function requestRolls(message, messages = globalThis.game?.messages ?? []
     const check = other?.flags?.spycraft2;
     if (check?.checkRequestId !== request.id || !asked.has(check.actorUuid)) continue;
     if (!rolled.has(check.actorUuid)) rolled.set(check.actorUuid, other);
-    // A team check has one roll. Should two tied members post at the same moment, the first card in the log is the
-    // team's on every client, and the other says under its result that it does not count (supersededTeamRoll).
     if (request.team) break;
   }
   return rolled;
@@ -234,7 +736,10 @@ const answering = new Map();
 /** Open the requested roll for one agent. Shift (or the player's swapped setting) rolls it straight away. */
 export async function answerCheckRequest(message, actor, event = null) {
   const request = requestOf(message);
-  // Why this agent cannot answer now, or null. Read from the cards as they stand each time it is asked.
+  if (request?.gcRollsOnly) {
+    if (!globalThis.game?.user?.isGM) return refuse(loc`The GC rolls this secret or passive check.`);
+    return gcRollRequestedCheck(message, actor);
+  }
   const refusal = () => {
     const row = request ? requestStatus(message).find(entry => entry.uuid === actor?.uuid) : null;
     if (!row || actor?.type !== "agent" || actor.isOwner !== true)
@@ -245,10 +750,8 @@ export async function answerCheckRequest(message, actor, event = null) {
   };
   const closed = refusal();
   if (closed) return refuse(closed);
-  // One answer at a time: for each agent, and for a team check for the whole team, since it has a single roll.
   const key = `${request.id ?? message.id}:${request.team ? "team" : actor.uuid}`;
   if (answering.has(key)) {
-    // The open dialog comes forward. With none to show (the roll is on its way to the chat), a line says so.
     if (!raiseOpenDialog(answering.get(key)))
       ui.notifications.info(
         request.team
@@ -259,7 +762,7 @@ export async function answerCheckRequest(message, actor, event = null) {
   }
   const options = {
     ...(skipDialog(event) ? { quick: true } : {}),
-    // Asked again once the dialog is answered: a tied teammate may have made the team's one roll meanwhile.
+    ...(request.checkId ? { initialCheck: request.checkId } : {}),
     ...(request.id ? { checkRequestId: request.id, checkRequestRefusal: refusal } : {})
   };
   answering.set(key, options.quick ? "" : rollDialogKey("skill", actor, request.skill, options));
@@ -283,8 +786,7 @@ export function waitingCheckRequests(
     waiting = [];
   for (const message of [...all].reverse()) {
     const request = requestOf(message);
-    // A card from before requests carried an id cannot tell when it has been rolled: it stays a chat button only.
-    if (!request?.id || !(request.actorUuids ?? []).includes(actor.uuid)) continue;
+    if (!request?.id || request.gcRollsOnly || !(request.actorUuids ?? []).includes(actor.uuid)) continue;
     if ((Number(message.timestamp) || now) < now - REQUEST_WINDOW_MS) break;
     if (message.visible === false) continue;
     const row = requestStatus(message, { messages: all, actorFor: uuid => (uuid === actor.uuid ? actor : null) }).find(
@@ -293,7 +795,6 @@ export function waitingCheckRequests(
     if (!row?.open) continue;
     waiting.push({
       messageId: message.id,
-      // When the hour is up and this stops being a standing step: a sheet left idle redraws then (requestLineExpiry).
       expiresAt: (Number(message.timestamp) || now) + REQUEST_WINDOW_MS,
       skillName: request.skillName,
       label: loc`Roll ${request.skillName}`,
@@ -315,7 +816,7 @@ export function requestLineExpiry(waiting = [], now = Date.now()) {
 /** The notice an owning player gets when a request arrives, or null when none of the agents asked is theirs. */
 export function requestNotice(message, { user = globalThis.game?.user, actorFor, key = "" } = {}) {
   const request = requestOf(message);
-  if (!request || !user || user.isGM) return null;
+  if (!request || !user || user.isGM || request.gcRollsOnly) return null;
   const mine = requestButtons(request, actorFor ?? (uuid => globalThis.fromUuidSync?.(uuid)));
   if (!mine.length) return null;
   const who = mine.map(({ actor }) => characterName(actor)).join(", ");
@@ -346,14 +847,33 @@ export function renderCheckRequest(message, html) {
       holder.append(line);
       continue;
     }
-    if (!open || actor?.isOwner !== true || actor.type !== "agent") continue;
+    if (!open) continue;
+    if (request.gcRollsOnly) {
+      if (!gm || !actor) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sc2-action";
+      button.textContent =
+        request.mode === "passive"
+          ? loc`Roll passive ${request.skillName}: ${characterName(actor)}`
+          : loc`Roll secret ${request.skillName}: ${characterName(actor)}`;
+      button.addEventListener("click", async event => {
+        event.preventDefault();
+        try {
+          await gcRollRequestedCheck(message, actor);
+        } catch (error) {
+          refuse(error.message);
+        }
+      });
+      holder.append(button);
+      continue;
+    }
+    if (actor?.isOwner !== true || actor.type !== "agent") continue;
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = loc`Roll ${request.skillName}: ${characterName(actor)}`;
     button.dataset.checkRequestId = request.id ?? "";
     button.dataset.actorUuid = uuid;
-    // A player's own button is the card's next step, which the shortcut presses; the GC's key never rolls for an
-    // agent, so the GC's copy is an ordinary button.
     if (!gm && requestTakesKey(message)) {
       button.dataset.rollControl = "answerCheckRequest";
       button.className = lead ? "sc2-primary-action" : "sc2-action";
@@ -361,8 +881,6 @@ export function renderCheckRequest(message, html) {
     } else if (!gm) button.className = "sc2-action";
     button.addEventListener("click", async event => {
       event.preventDefault();
-      // The button stays live while its roll is open: a second press brings that dialog back to the front, and
-      // answerCheckRequest lets only one answer through.
       try {
         await answerCheckRequest(message, actor, event);
       } catch (error) {
@@ -370,6 +888,25 @@ export function renderCheckRequest(message, html) {
       }
     });
     holder.append(button);
+  }
+  if (gm && request.secretRef) {
+    const inspect = document.createElement("button");
+    inspect.type = "button";
+    inspect.className = "sc2-quiet-action";
+    inspect.textContent = loc`Show private DC`;
+    inspect.addEventListener("click", async event => {
+      event.preventDefault();
+      const res = await readCheckRequestSecret(request);
+      if (res.status !== "ok") {
+        ui.notifications?.warn?.(loc`The private DC is held by another GC who is offline. Enter it by hand.`);
+        return;
+      }
+      const parts = [];
+      if (Number.isFinite(res.payload?.dc)) parts.push(loc`DC ${res.payload.dc}`);
+      if (Number.isFinite(res.payload?.opposingBonus)) parts.push(loc`Opposing bonus ${res.payload.opposingBonus}`);
+      ui.notifications?.info?.(parts.join(" · ") || loc`No private values stored.`);
+    });
+    holder.append(inspect);
   }
   if (holder.childElementCount) content.append(holder);
 }
@@ -385,12 +922,10 @@ export function renderSupersededTeamRoll(message, html) {
   const line = document.createElement("p");
   line.className = "spycraft2 chat-note sc2-request-extra";
   line.dataset.spycraft2TeamExtra = "";
-  // Named as the request card names who rolled.
   let roller;
   try {
     roller = globalThis.fromUuidSync?.(first.flags?.spycraft2?.actorUuid) ?? null;
   } catch {
-    // An agent that is gone is named as its card names it.
     roller = null;
   }
   const who = roller ? characterName(roller) : (first.speaker?.alias ?? "");
@@ -415,7 +950,6 @@ function redrawSheets(request) {
 export function installCheckRequests() {
   Hooks.on("renderChatMessageHTML", renderCheckRequest);
   Hooks.on("renderChatMessageHTML", renderSupersededTeamRoll);
-  // A request that arrives is said aloud to the players it asks, and its card is the one the shortcut presses.
   Hooks.on("createChatMessage", message => {
     const request = requestOf(message);
     if (!request) return;
@@ -426,7 +960,6 @@ export function installCheckRequests() {
       announce(text);
     }
   });
-  // A roll that answers a request, or one taken back, changes what the request card and the Play tab show.
   const follow = message => {
     const request = requestOf(message);
     if (request) return redrawSheets(request);
@@ -435,7 +968,6 @@ export function installCheckRequests() {
     const card = [...(globalThis.game?.messages ?? [])].find(other => requestOf(other)?.id === id);
     if (!card) return;
     redrawDrawnCard(card);
-    // A team check's other rolls say which of them stands, and that changes when one arrives or is taken back.
     if (requestOf(card).team)
       for (const other of globalThis.game?.messages ?? [])
         if (other !== message && other?.flags?.spycraft2?.checkRequestId === id) redrawDrawnCard(other);

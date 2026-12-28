@@ -122,6 +122,8 @@ export function registerGCSettings() {
   game.settings.register(SYSTEM, "organizations", hidden({}, refreshOrganizations));
   // Which console sections this GC has opened or closed, kept in the browser rather than the world.
   game.settings.register(SYSTEM, "gcConsoleSections", { scope: "client", config: false, type: Object, default: {} });
+  // Recent checks asked by this GC, kept in the browser for the Ask-for-a-Check picker.
+  game.settings.register(SYSTEM, "gcRecentChecks", { scope: "client", config: false, type: Array, default: [] });
   // The console view (Prep, Play or Wrap-up) this GC chose, with the state it was chosen in.
   game.settings.register(SYSTEM, "gcConsoleView", { scope: "client", config: false, type: Object, default: {} });
   game.settings.register(SYSTEM, "gcConsoleWindow", {

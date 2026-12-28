@@ -312,8 +312,9 @@ async function prepare(shell) {
     conflicts: (today.conflicts ?? []).map(row => ({
       id: row.id,
       canAdvance: !!row.canAdvance,
-      line: `${row.name} (${row.type})`,
-      advanceLabel: loc`Next step: ${row.name}`,
+      line: row.rowSummary || `${row.name} (${row.type})`,
+      nextLabel: row.nextVerb || labels().nextStep,
+      advanceLabel: row.nextVerb ? `${row.nextVerb}: ${row.name}` : loc`Next step: ${row.name}`,
       manageLabel: loc`Manage ${row.name}`
     })),
     conflictsNote: running ? String(running) : loc`none`,

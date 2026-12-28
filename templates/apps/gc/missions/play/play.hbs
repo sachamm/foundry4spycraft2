@@ -75,7 +75,8 @@
 <details class="gc-section" data-section="conflicts"{{#if open.conflicts}} open{{/if}}>
   <summary><span class="gc-section-title">{{t.conflicts}}</span><span class="gc-note">{{conflictsNote}}</span></summary>
   {{#if conflicts.length}}<ul class="gc-rows">{{#each conflicts}}<li class="gc-row"><span class="gc-row-text">{{line}}</span>{{#if canAdvance}}
-    <button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}" aria-label="{{advanceLabel}}">{{@root.t.nextStep}}</button>{{/if}}
+    <button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}"
+      aria-label="{{advanceLabel}}">{{nextLabel}}</button>{{/if}}
     <button type="button" class="sc2-action" data-action="manageConflict" data-id="{{id}}" aria-label="{{manageLabel}}">{{@root.t.manage}}</button></li>{{/each}}</ul>{{else}}
   <ul class="gc-ghost-list" aria-hidden="true">
     <li class="gc-ghost-row"><span class="gc-ghost-name">Chase · Rooftop pursuit</span><span class="gc-ghost-detail">Round 1 · Active</span></li>

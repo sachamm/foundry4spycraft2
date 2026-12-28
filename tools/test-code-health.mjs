@@ -45,6 +45,7 @@ const SETTINGS = {
   gcActionDice: "spycraft2.mjs",
   gcConsolePosition: "module/apps/gc/state.mjs",
   gcConsoleSections: "module/apps/gc/state.mjs",
+  gcRecentChecks: "module/apps/gc/state.mjs",
   gcConsoleView: "module/apps/gc/state.mjs",
   gcConsoleWindow: "module/apps/gc/state.mjs",
   gcFirstCombatSeen: "module/apps/gc/state.mjs",
