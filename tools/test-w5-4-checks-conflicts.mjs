@@ -418,6 +418,14 @@ test("W5.4c: Conflicts suggest map participants, hide secret picks in Play rows,
   assert.equal(crashResume.stage, "pendingCrash");
   assert.equal(crashResume.nextVerb, "Resolve crash");
   assert.ok(crashResume.alerts.includes("Crash pending"));
+
+  // Public pick receipts keep picksCount and Reveal Strategies accurate even when local secrets are absent.
+  const sealedResume = conflictResumeState(c0, { c1: c0 }, "c1", {
+    predatorStrategySubmitted: true,
+    preyStrategySubmitted: true
+  });
+  assert.equal(sealedResume.picksCount, 2);
+  assert.equal(sealedResume.nextVerb, "Reveal Strategies");
 });
 
 test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, duplicate guard, actor filtering & synthetic tutors", async () => {
@@ -578,10 +586,51 @@ test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, dup
   assert.equal(oppCached1.second.total, oppCached2.second.total);
   assert.equal(rollCount, 1);
 
-  // Cooperative waits for pending helpers before settling, and passive+cooperative is refused.
+  // Cooperative waits for pending helpers, honors fixed DC & prior synergy, and refuses passive+cooperative.
   const waitingCoop = await resolveCheckRequestOutcome(coopReq, { messages: [coopReq, coopMessages[1]] });
   assert.equal(waitingCoop.status, "waiting");
   assert.deepEqual(waitingCoop.pendingHelpers, [aNoSkill.uuid]);
+  const fixedCoopReq = {
+    ...coopReq,
+    flags: { spycraft2: { checkRequest: { ...coopReq.flags.spycraft2.checkRequest, hasSetDC: true } } }
+  };
+  const fixedCoop = await resolveCheckRequestOutcome(fixedCoopReq, {
+    messages: [
+      fixedCoopReq,
+      { flags: { spycraft2: { checkRequestId: "req-coop", actorUuid: a1.uuid, effectiveTotal: 35, synergy: 3 } } },
+      { flags: { spycraft2: { checkRequestId: "req-coop", actorUuid: aNoSkill.uuid, effectiveTotal: 20 } } }
+    ]
+  });
+  assert.equal(fixedCoop.helperDC, 15);
+  assert.equal(fixedCoop.synergyGain, 0);
+  assert.equal(fixedCoop.finalResult, 35);
+
+  // External opposition with offline holder suspends instead of comparing 2 agents against each other.
+  const offlineOppReq = {
+    id: "req-off",
+    author: gm1,
+    flags: {
+      spycraft2: {
+        checkRequest: {
+          id: "req-off",
+          method: "opposed",
+          externalOpposition: true,
+          actorUuids: [a1.uuid, aNoSkill.uuid],
+          secretRef: { operationId: "checkRequest:req-off", revision: 1, sealedBy: "offline-gc" }
+        }
+      }
+    }
+  };
+  const offlineOpp = await resolveCheckRequestOutcome(offlineOppReq, {
+    messages: [
+      offlineOppReq,
+      { flags: { spycraft2: { checkRequestId: "req-off", actorUuid: a1.uuid, effectiveTotal: 19 } } },
+      { flags: { spycraft2: { checkRequestId: "req-off", actorUuid: aNoSkill.uuid, effectiveTotal: 15 } } }
+    ]
+  });
+  assert.equal(offlineOpp.status, "waiting");
+  assert.equal(offlineOpp.needsOpposingTotal, true);
+
   const passiveCoop = await resolveCheckRequestOutcome({
     id: "req-pc",
     author: gm1,

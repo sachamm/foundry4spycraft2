@@ -33,6 +33,7 @@ import {
 import {
   requireGC,
   getConflicts,
+  publicConflicts,
   saveConflict,
   saveConflicts,
   getOrganizations,
@@ -212,11 +213,11 @@ export function suggestMapParticipants({
  * Exact stage, private-pick receipt count (zero secret values), active alerts, next legal verb, and expected
  * revision for a conflict — used by the Play row and post-reconnect resume.
  */
-export function conflictResumeState(conflict, allConflicts = {}, id = "") {
+export function conflictResumeState(conflict, allConflicts = {}, id = "", pub = null) {
   const revision = Number(conflict?.revision) || 0;
-  const picksCount = ["predator", "prey"].filter(
-    side => !!(conflict?.sealed?.[side] || conflict?.[side]?.strategy)
-  ).length;
+  const predatorDone = !!(conflict?.sealed?.predator || conflict?.predator?.strategy || pub?.predatorStrategySubmitted);
+  const preyDone = !!(conflict?.sealed?.prey || conflict?.prey?.strategy || pub?.preyStrategySubmitted);
+  const picksCount = (predatorDone ? 1 : 0) + (preyDone ? 1 : 0);
   const alerts = [];
   const group = conflict?.chain?.group;
   const owingChain = Object.keys(allConflicts).find(
@@ -274,14 +275,18 @@ export function conflictResumeState(conflict, allConflicts = {}, id = "") {
     };
   }
   if (conflict?.step === "strategies") {
-    const predatorDone = !!(conflict.sealed?.predator || conflict.predator?.strategy);
     return {
       revision,
       stage: "strategies",
       stageLabel: loc`Strategies (${picksCount}/2 chosen)`,
       picksCount,
       alerts,
-      nextVerb: predatorDone ? loc`Choose Prey Strategy` : loc`Choose Predator Strategy`,
+      nextVerb:
+        predatorDone && preyDone
+          ? loc`Reveal Strategies`
+          : predatorDone
+            ? loc`Choose Prey Strategy`
+            : loc`Choose Predator Strategy`,
       canAdvance: true
     };
   }
@@ -320,8 +325,9 @@ export function conflictResumeState(conflict, allConflicts = {}, id = "") {
 
 export function conflictRows() {
   const all = getConflicts();
+  const shared = publicConflicts();
   return Object.entries(all).map(([id, conflict]) => {
-    const resume = conflictResumeState(conflict, all, id);
+    const resume = conflictResumeState(conflict, all, id, shared[id]);
     const base = conflictSummary(conflict);
     const extraAlerts = resume.alerts.filter(alert => alert !== resume.stageLabel);
     const alertSuffix = extraAlerts.length ? ` · ${extraAlerts.join(" · ")}` : "";
@@ -393,8 +399,10 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
       const usesOrg = ["infiltration", "manhunt", "seduction"].includes(kind);
       for (const block of root?.querySelectorAll?.("[data-conflict-scope]") ?? []) {
         const scope = block.dataset.conflictScope;
-        block.hidden =
+        const hide =
           (scope === "chase" && !isChase) || (scope === "non-chase" && isChase) || (scope === "org" && !usesOrg);
+        block.hidden = hide;
+        if (block.tagName === "FIELDSET") block.disabled = hide;
       }
       if (hintEl) {
         const currentSuggested = suggestMapParticipants({ type: kind });
@@ -791,8 +799,11 @@ export async function advanceConflict(id) {
       await syncConflictSecrets(id).catch(() => false);
       const current = getConflicts()[id],
         other = side === "predator" ? "prey" : "predator",
-        apart = record => JSON.stringify({ ...record, [other]: { ...record[other], strategy: null } });
-      const onlyOtherPick = !!current && !!current[other] && apart(current) === apart(conflict);
+        apart = ({ revision: _rev, ...rest }) =>
+          JSON.stringify({ ...rest, [other]: { ...rest[other], strategy: null } });
+      const revDelta = (Number(current?.revision) || 0) - (Number(conflict.revision) || 0);
+      const onlyOtherPick =
+        !!current && !!current[other] && (revDelta === 0 || revDelta === 1) && apart(current) === apart(conflict);
       return lockStrategy(id, onlyOtherPick ? current : conflict, side, input);
     }
     if (conflict.step === "check") {
@@ -1216,7 +1227,7 @@ async function commitOnce(id, { expect, record }) {
       ? !!conflict && JSON.stringify(conflict) === expect.snapshot
       : stillAt(conflict, expect);
   if (!current) return { conflict: conflict ?? null, ran: false };
-  const next = { ...record, revision: (Number(conflict?.revision) || 0) + 1 };
+  const next = record ? { ...record, revision: (Number(conflict?.revision) || 0) + 1 } : record;
   await saveConflict(id, next);
   return { conflict: next, ran: true };
 }

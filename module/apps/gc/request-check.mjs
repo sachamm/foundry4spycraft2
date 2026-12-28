@@ -11,7 +11,7 @@ import { redrawDrawnCard } from "../../chat-redraw.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { raiseOpenDialog, rollDialogKey, systemDialog } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { teamActors } from "./state.mjs";
 import { announce } from "../../announcements.mjs";
 import { noteAnnouncedCard, shortcutLabel } from "../keybindings.mjs";
@@ -21,6 +21,7 @@ import { readGCAdjudicationSecret, sealGCAdjudicationSecret } from "./client-sec
 import { opposedOutcome } from "../../rules/damage-application.mjs";
 import { cooperativeOutcome, helperDC, HELPER_BASE_DC, HELPER_SYNERGY_LIMIT } from "../../rules/cooperative.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
+import { resolveSkillResult } from "../../rules/checks.mjs";
 
 export const CHECK_PRESETS = Object.freeze(["party", "selected", "targeted", "individual"]);
 export const CHECK_METHODS = Object.freeze(["each", "highest", "lowest", "opposed", "cooperative"]);
@@ -230,7 +231,7 @@ export function teamRequestText({ skillName, names, mode, note = "" }) {
 export function resolveOpposedRequest(first = {}, second = {}, { breakTies = false, rollOff = null } = {}) {
   const base = opposedOutcome(first, second, { breakTies });
   if (base !== "tie" || !breakTies) return { outcome: base, method: base === "tie" ? "tie" : "total-or-bonus" };
-  if (first.total === second.total && first.bonus === second.bonus && rollOff) {
+  if (first.total === second.total && rollOff) {
     const a = Number(rollOff.first),
       b = Number(rollOff.second);
     if (Number.isFinite(a) && Number.isFinite(b) && a !== b) {
@@ -370,7 +371,7 @@ export async function resolveCheckRequestOutcome(
       return {
         status: "waiting",
         pendingHelpers,
-        reason: loc`Waiting for ${pendingHelpers.length} helper(s) to roll.`
+        reason: loc`Waiting for ${pendingHelpers.length} ${countNoun(pendingHelpers.length, loc`helper`, loc`helpers`)} to roll.`
       };
     }
     const helpers = [];
@@ -384,11 +385,26 @@ export async function resolveCheckRequestOutcome(
         criticalFailure: c.criticalFailure === true
       });
     }
+    const secret = request.secretRef ? await readCheckRequestSecret(request) : { status: "unavailable" };
+    const privateDC = secret.status === "ok" && Number.isFinite(secret.payload?.dc) ? secret.payload.dc : null;
+    const setDC = request.hasSetDC === true || privateDC !== null;
+    const priorSynergy = Number(leaderCheck.synergy ?? leaderCheck.cooperative?.priorSynergy ?? 0) || 0;
     const outcome = resolveCooperativeRequest({
       leaderResult: leaderCheck.effectiveTotal,
-      helpers
+      helpers,
+      setDC,
+      priorSynergy
     });
-    return { status: "resolved", method: "cooperative", leaderUuid, ...outcome };
+    return {
+      status: "resolved",
+      method: "cooperative",
+      leaderUuid,
+      setDC,
+      ...(privateDC !== null
+        ? { privateDC, metDC: outcome.finalResult !== null && outcome.finalResult >= privateDC }
+        : {}),
+      ...outcome
+    };
   }
   if (request.method === "opposed") {
     const entries = (request.actorUuids ?? [])
@@ -407,14 +423,31 @@ export async function resolveCheckRequestOutcome(
     const storedBonus =
       secret.status === "ok" && Number.isFinite(secret.payload?.opposingBonus) ? secret.payload.opposingBonus : null;
     const oppBonus = Number.isFinite(opposingBonus) ? opposingBonus : storedBonus;
+    if (request.externalOpposition === true && !Number.isFinite(opposingTotal) && !Number.isFinite(oppBonus)) {
+      return {
+        status: "waiting",
+        needsOpposingTotal: true,
+        reason: loc`The private opposing bonus is held by an offline GC. Enter the opposing total to compare.`
+      };
+    }
     const cacheId = `checkRequestOutcome:${request.id}`;
-    const cachedRes = await readGCAdjudicationSecret({
+    const cacheLookup = request.outcomeCacheRef ?? {
       operationId: cacheId,
       revision: Number(request.revision) || 1,
-      sealedBy: globalThis.game?.user?.id ?? ""
-    });
+      sealedBy: request.secretRef?.sealedBy || globalThis.game?.user?.id || ""
+    };
+    const cachedRes = await readGCAdjudicationSecret(cacheLookup);
     const cached = cachedRes.status === "ok" && cachedRes.payload ? { ...cachedRes.payload } : {};
     let cacheDirty = false;
+    const saveCache = async () => {
+      if (!cacheDirty || !globalThis.game?.user?.isGM) return;
+      const ref = await sealGCAdjudicationSecret(cacheId, cached, { revision: Number(request.revision) || 1 }).catch(
+        () => null
+      );
+      if (ref && typeof message?.update === "function") {
+        await message.update({ "flags.spycraft2.checkRequest.outcomeCacheRef": ref }).catch(() => null);
+      }
+    };
 
     const resolvePair = async (first, second, pairKey) => {
       const pairRollOff = rollOff ?? cached.rollOffs?.[pairKey] ?? null;
@@ -442,7 +475,8 @@ export async function resolveCheckRequestOutcome(
       };
     };
 
-    const hasExternalOpposition = Number.isFinite(opposingTotal) || Number.isFinite(oppBonus);
+    const hasExternalOpposition =
+      request.externalOpposition === true || Number.isFinite(opposingTotal) || Number.isFinite(oppBonus);
     if (hasExternalOpposition) {
       let second;
       if (Number.isFinite(opposingTotal)) {
@@ -457,9 +491,7 @@ export async function resolveCheckRequestOutcome(
       }
       const comparisons = [];
       for (const entry of entries) comparisons.push(await resolvePair(entry, second, entry.uuid));
-      if (cacheDirty && globalThis.game?.user?.isGM) {
-        await sealGCAdjudicationSecret(cacheId, cached, { revision: Number(request.revision) || 1 }).catch(() => null);
-      }
+      await saveCache();
       const lead = comparisons[0];
       return {
         status: "resolved",
@@ -484,9 +516,7 @@ export async function resolveCheckRequestOutcome(
       return { status: "waiting", reason: loc`Waiting for both participants to roll.` };
     }
     const pair = await resolvePair(entries[0], entries[1], `${entries[0].uuid}:${entries[1].uuid}`);
-    if (cacheDirty && globalThis.game?.user?.isGM) {
-      await sealGCAdjudicationSecret(cacheId, cached, { revision: Number(request.revision) || 1 }).catch(() => null);
-    }
+    await saveCache();
     return {
       status: "resolved",
       method: "opposed",
@@ -502,8 +532,8 @@ export async function resolveCheckRequestOutcome(
 }
 
 /**
- * Compute an actor's effective bonus for a GC-rolled secret or passive check, honoring named-check calculations
- * and eligibility rules and refusing actors without a finite bonus for the skill.
+ * Compute an actor's effective bonus and cap/threat metadata for a GC-rolled secret or passive check, honoring
+ * named-check eligibility (`blocked` / `blockedReason`) and refusing actors without a finite bonus.
  */
 function resolveGCRequestedBonus(actor, request) {
   const skillData = actor?.system?.skillTotals?.[request.skill];
@@ -513,12 +543,17 @@ function resolveGCRequestedBonus(actor, request) {
   if (checkDef) {
     try {
       const planned = resolveSkillCheck(actor.system, request.skill, checkDef, { secret: true });
+      if (planned?.blocked) {
+        return { refusal: planned.blockedReason || loc`${characterName(actor)} cannot make this check right now.` };
+      }
       if (planned?.refusal) return { refusal: planned.refusal };
       if (planned && Number.isFinite(planned.total)) {
         const synergy = Number(planned.synergy) || 0;
         return {
           bonus: request.mode === "passive" ? planned.total - synergy : planned.total,
-          synergy
+          synergy,
+          cap: Number.isFinite(planned.cap) ? planned.cap : null,
+          threat: Number(planned.threat) || 0
         };
       }
     } catch {
@@ -526,13 +561,25 @@ function resolveGCRequestedBonus(actor, request) {
     }
     const checkAbility = checkDef.attributes?.[0];
     const abilityTotal = checkAbility ? Number(skillData.byAbility?.[checkAbility]) : NaN;
-    if (Number.isFinite(abilityTotal)) return { bonus: abilityTotal, synergy: 0 };
+    if (Number.isFinite(abilityTotal)) {
+      return {
+        bonus: abilityTotal,
+        synergy: 0,
+        cap: Number.isFinite(skillData.cap) ? skillData.cap : null,
+        threat: Number(skillData.threat) || 0
+      };
+    }
   }
   const baseTotal = Number(skillData.total);
   if (!Number.isFinite(baseTotal)) {
     return { refusal: loc`${characterName(actor)} has no total for ${request.skillName}.` };
   }
-  return { bonus: baseTotal, synergy: 0 };
+  return {
+    bonus: baseTotal,
+    synergy: 0,
+    cap: Number.isFinite(skillData.cap) ? skillData.cap : null,
+    threat: Number(skillData.threat) || 0
+  };
 }
 
 /** Roll a secret or passive check for one actor on the GC's side without revealing private DCs or totals to players. */
@@ -557,6 +604,11 @@ export async function gcRollRequestedCheck(message, actor, { checkRefusal = null
           effectiveBonus: resolvedBonus.bonus,
           total: roll.total + resolvedBonus.bonus
         };
+  const capped = resolveSkillResult(plan.total, roll.total, {
+    cap: resolvedBonus.cap,
+    threat: resolvedBonus.threat
+  });
+  const effectiveTotal = capped.total;
   const secret = request.secretRef ? await readCheckRequestSecret(request) : { status: "unavailable" };
   const dc = secret.status === "ok" && Number.isFinite(secret.payload?.dc) ? secret.payload.dc : null;
   const gmIds = [...(globalThis.game?.users ?? [])].filter(u => u.isGM).map(u => u.id);
@@ -567,7 +619,7 @@ export async function gcRollRequestedCheck(message, actor, { checkRefusal = null
     speaker: ChatMessage.getSpeaker?.({ actor }) ?? { alias: characterName(actor) },
     rolls: [roll],
     content: `<p class="spycraft2">${esc(
-      loc`${characterName(actor)} — ${mode === "passive" ? loc`passive` : loc`secret`} ${request.skillName}: ${plan.total} (d20 ${roll.total} + ${plan.effectiveBonus}).`
+      loc`${characterName(actor)} — ${mode === "passive" ? loc`passive` : loc`secret`} ${request.skillName}: ${effectiveTotal} (d20 ${roll.total} + ${plan.effectiveBonus}).`
     )}</p>`,
     flags: {
       spycraft2: {
@@ -579,7 +631,10 @@ export async function gcRollRequestedCheck(message, actor, { checkRefusal = null
         mode,
         rollMode: "blindroll",
         rawTotal: plan.total,
-        effectiveTotal: plan.total,
+        effectiveTotal,
+        capped: capped.limited,
+        cap: resolvedBonus.cap,
+        synergy: mode === "passive" ? 0 : resolvedBonus.synergy,
         naturalDie: roll.total,
         passiveNoBoost: mode === "passive",
         passiveNoSynergy: mode === "passive"
@@ -588,9 +643,9 @@ export async function gcRollRequestedCheck(message, actor, { checkRefusal = null
   });
   if (dc !== null) {
     globalThis.ui?.notifications?.info?.(
-      plan.total >= dc
-        ? loc`${characterName(actor)} met private DC ${dc} (${plan.total}).`
-        : loc`${characterName(actor)} missed private DC ${dc} (${plan.total}).`
+      effectiveTotal >= dc
+        ? loc`${characterName(actor)} met private DC ${dc} (${effectiveTotal}).`
+        : loc`${characterName(actor)} missed private DC ${dc} (${effectiveTotal}).`
     );
   }
   return posted;
@@ -872,7 +927,10 @@ export async function requestSkillCheck() {
           gcRollsOnly,
           actorUuids: rollers.map(roller => roller.uuid),
           ...(leaderUuid ? { leaderUuid } : {}),
-          ...(method === "opposed" ? { breakTies: input.breakTies === true } : {}),
+          ...(Number.isFinite(rawDC) ? { hasSetDC: true } : {}),
+          ...(method === "opposed"
+            ? { breakTies: input.breakTies === true, externalOpposition: Number.isFinite(rawOpp) }
+            : {}),
           ...(team ? { team: method } : {}),
           ...(resolved.disconnected.length ? { disconnected: resolved.disconnected } : {}),
           ...(secretRef ? { secretRef } : {})
@@ -1159,19 +1217,31 @@ export function renderCheckRequest(message, html) {
           return;
         }
         if (res.method === "cooperative") {
+          const dcNote = Number.isFinite(res.privateDC)
+            ? res.metDC
+              ? loc` Met private DC ${res.privateDC}.`
+              : loc` Missed private DC ${res.privateDC}.`
+            : "";
           ui.notifications?.info?.(
             res.ruined
               ? loc`Cooperative check ruined by a helper's critical failure (p.91).`
-              : loc`Cooperative result: helper DC ${res.helperDC}, synergy +${res.synergy}, crit bonus +${res.unnamed}, total ${res.finalResult}.`
+              : loc`Cooperative result: helper DC ${res.helperDC}, synergy +${res.synergy}, crit bonus +${res.unnamed}, total ${res.finalResult}.${dcNote}`
           );
         } else if (res.method === "opposed") {
-          ui.notifications?.info?.(
-            res.outcome === "tie"
-              ? loc`Opposed check tied (${res.first.total} vs ${res.second.total}).`
-              : res.outcome === "first"
-                ? loc`Opposed check won (${res.first.total} vs ${res.second.total}).`
-                : loc`Opposed check lost (${res.first.total} vs ${res.second.total}).`
-          );
+          const nameOf = uuid => {
+            const actor = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+            return actor ? characterName(actor) : loc`Agent`;
+          };
+          const lines = (res.comparisons ?? [res]).map(entry => {
+            const left = nameOf(entry.first?.uuid);
+            const right = entry.second?.uuid ? nameOf(entry.second.uuid) : loc`opposition`;
+            return entry.outcome === "tie"
+              ? loc`${left} (${entry.first.total}) tied ${right} (${entry.second.total})`
+              : entry.outcome === "first"
+                ? loc`${left} (${entry.first.total}) beat ${right} (${entry.second.total})`
+                : loc`${left} (${entry.first.total}) lost to ${right} (${entry.second.total})`;
+          });
+          ui.notifications?.info?.(lines.join("; "));
         }
       } catch (error) {
         refuse(error.message);
