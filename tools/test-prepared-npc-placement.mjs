@@ -208,6 +208,23 @@ test("prepared antagonist fidelity: preserves UUID, planned count, map, disposit
   assert.equal(savedListing.disposition, "neutral");
   assert.equal(savedListing.hidden, true);
   assert.equal(savedListing.map, "m2");
+  // Removal Undo payload preserves disposition, hidden, and map so Undo restores the full listing.
+  const removed = PLAN_OPS.listInStoryScene.apply(
+    { record },
+    { id: "a2", list: "antagonists", key: "guard", listed: false }
+  );
+  assert.equal(removed.result.disposition, "neutral");
+  assert.equal(removed.result.hidden, true);
+  assert.equal(removed.result.map, "m2");
+  const restored = PLAN_OPS.listInStoryScene.apply(
+    { record: { ...record, ...removed.record } },
+    { id: "a2", list: "antagonists", key: "guard", listed: true, undo: true, ...removed.result }
+  );
+  const restoredListing = restored.record.storyScenes.a2.antagonists.find(row => row.key === "guard");
+  assert.equal(restoredListing.place, 4);
+  assert.equal(restoredListing.disposition, "neutral");
+  assert.equal(restoredListing.hidden, true);
+  assert.equal(restoredListing.map, "m2");
 
   const rows = preparedAntagonistRows(record, record.storyScenes.a2, {
     placed: new Set(),

@@ -340,7 +340,17 @@ function listInStoryScene(
   return {
     record: { storyScenes: { ...record.storyScenes, [id]: next } },
     result: {
-      ...(taken ? { place: taken.place, mayTurnUp: !!taken.mayTurnUp } : spot >= 0 ? { at: spot } : {}),
+      ...(taken
+        ? {
+            place: taken.place,
+            mayTurnUp: !!taken.mayTurnUp,
+            ...(taken.disposition ? { disposition: taken.disposition } : {}),
+            ...(taken.hidden !== undefined ? { hidden: !!taken.hidden } : {}),
+            ...(taken.map ? { map: taken.map } : {})
+          }
+        : spot >= 0
+          ? { at: spot }
+          : {}),
       ...(scene.played ? { state: scene.played?.rows?.[entry] ?? null, after: next.played?.rows?.[entry] ?? null } : {})
     }
   };
