@@ -212,6 +212,7 @@ export function primaryAction({
   anyStarted = false,
   newSessionDay = false,
   reportPosted = false,
+  outstanding = null,
   standingUnpaid = false
 } = {}) {
   if (fight?.started) return { action: "nextTurn" };
@@ -232,6 +233,7 @@ export function primaryAction({
   }
   if (view === "wrapup") {
     if (setting === "none") return null;
+    if (outstanding) return outstanding[0] ?? (setting === "ended" ? { action: "fileMission" } : null);
     if (setting === "active") return { action: "endMission" };
     if (!reportPosted) return { action: "postXPReport" };
     if (standingUnpaid) return { action: "awardStanding" };

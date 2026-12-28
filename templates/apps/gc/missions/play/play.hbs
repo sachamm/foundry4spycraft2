@@ -6,8 +6,9 @@
 <section class="gc-play-panel" aria-label="{{t.panel}}"{{#if readOnly}} data-read-only="true"{{/if}}>
   <p class="gc-play-line gc-play-title"><b class="gc-play-text" data-tooltip="{{title}}">{{title}}</b>{{#if hasNotes}}
     <button type="button" class="sc2-action" data-action="storySceneNotes">{{t.notes}}</button>{{/if}}</p>
+  {{#if handoff}}<p class="gc-note">{{handoff.viewing}}</p>{{/if}}
   {{#if mapOffer}}<p class="gc-play-line gc-play-map" data-find-block role="status"><span class="gc-play-text" data-tooltip="{{mapOffer.text}}">{{mapOffer.text}}</span>
-    <button type="button" class="sc2-action" data-action="goToMapStoryScene" data-id="{{mapOffer.storySceneId}}">{{t.goThere}}</button>
+    <button type="button" class="sc2-action" data-action="goToMapStoryScene" data-id="{{mapOffer.storySceneId}}" data-map-id="{{mapOffer.mapId}}">{{t.goThere}}</button>
     <button type="button" class="sc2-action" data-action="dismissMapOffer">{{t.notNow}}</button></p>{{else}}
   <p class="gc-play-line gc-play-map" data-find-block><span class="gc-play-text" data-tooltip="{{storyMap.text}}">{{storyMap.text}}{{#if storyMap.note}}
     <span class="gc-note">{{storyMap.note}}</span>{{/if}}</span>{{#unless storyMap.none}}{{#unless storyMap.viewing}}
@@ -74,13 +75,17 @@
   <button type="button" data-action="resumeMission">{{t.resume}}</button>
   <button type="button" data-action="beginSession">{{t.beginSession}}</button></p>
 {{else}}
+{{#if retryMap}}<button type="button" class="gc-primary" data-action="retrySceneMap">{{retryMap}}</button>{{else}}
+{{#if handoff}}<p class="gc-note">{{handoff.preview}}</p>{{/if}}
 <p class="controls gc-play-main">{{#if beginSessionMain}}
   <button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button>{{/if}}
   <button type="button"{{#if nextPrimary}} class="gc-primary"{{/if}} data-action="nextStoryScene" data-tooltip="{{next.tooltip}}"
+    data-signature="{{handoff.signature}}"
     data-run="{{next.run}}" data-from="{{next.from}}" data-from-play="{{next.fromPlay}}" data-to="{{next.to}}"
     aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button>
   <button type="button" data-action="chooseNextStoryScene" data-tooltip="{{t.chooseHint}}">{{t.chooseNext}}</button>{{#unless beginSessionMain}}
   <button type="button" data-action="beginSession">{{t.beginSession}}</button>{{/unless}}</p>
+{{/if}}
 {{/if}}
 {{/if}}
 {{#unless inFight}}{{#if none}}

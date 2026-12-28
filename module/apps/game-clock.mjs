@@ -121,13 +121,21 @@ function formatClock(calendar, c) {
 }
 
 /** Move the clock on (or back, with a negative amount). GC only. */
-export async function advanceClock(seconds) {
+let moving = false;
+export async function advanceClock(seconds, expected = now()) {
   if (!game.user.isGM) return refuse(loc`Only the GC moves the game clock.`);
   const amount = Math.trunc(Number(seconds) || 0);
   if (!amount) return null;
   if (now() + amount < 0) return refuse(loc`The clock cannot go back past its start.`);
-  await game.time.advance(amount);
-  return now();
+  if (moving || Number(expected) !== now()) return null;
+  moving = true;
+  try {
+    if (!(await confirmClockJump(amount)) || Number(expected) !== now()) return null;
+    await game.time.advance(amount);
+    return now();
+  } finally {
+    moving = false;
+  }
 }
 
 const unitOptions = chosen =>
@@ -138,6 +146,7 @@ const unitOptions = chosen =>
 /** Ask the GC how far to move the clock. */
 export async function advanceClockDialog() {
   if (!game.user.isGM) return refuse(loc`Only the GC moves the game clock.`);
+  const expected = now();
   const input = await systemDialog.input({
     window: { title: loc`Move the clock` },
     rejectClose: false,
@@ -163,7 +172,7 @@ export async function advanceClockDialog() {
   } catch (error) {
     return refuseOrThrow(error);
   }
-  return advanceClock(input.back === true ? -seconds : seconds);
+  return advanceClock(input.back === true ? -seconds : seconds, expected);
 }
 
 /** Days before a month in a year of the world calendar. */
@@ -191,7 +200,7 @@ export async function setClockDateDialog() {
     )
     .join("");
   const input = await systemDialog.input({
-    window: { title: loc`Set the date and time` },
+    window: { title: loc`Relabel the current date and time` },
     rejectClose: false,
     ok: { label: loc`Set` },
     content: optionsMarkup({
@@ -336,7 +345,7 @@ export function myTimers() {
 /** Timers other users have chosen to show everyone. */
 export function sharedTimers() {
   const rows = [];
-  for (const user of game.users ?? [])
+  for (const user of game.users?.contents ?? Array.from(game.users ?? []))
     if (user.id !== game.user.id)
       for (const timer of timersOf(user))
         if (timer.shared) rows.push(personalTimerRow(timer, { own: false, owner: user.name }));
@@ -352,7 +361,7 @@ export function sharedTimers() {
 let writing = Promise.resolve();
 function changeTimers(change) {
   const run = async () => {
-    const next = change(timersOf());
+    const next = await change(timersOf());
     if (next) await game.user.setFlag("spycraft2", "timers", next);
     return next;
   };
@@ -467,18 +476,21 @@ export async function addTimerDialog(preset = {}) {
   return input ? addTimer(input) : null;
 }
 
-function announce({ label, shared, length }) {
+async function announce(key, { label, shared, length }) {
+  if (noticeSent(key)) return;
+  const message = await ChatMessage.create({
+    speaker: { alias: loc`Game clock` },
+    ...(shared ? {} : { whisper: [game.user.id] }),
+    content: `<div class="spycraft2 chat-note sc2-timer-ended"><p><b>${loc`Timer ended: ${esc(label)}`}</b></p><p>${length ? loc`Set by ${esc(game.user.name)} for ${esc(length)}. It is now ${esc(clockLabel())}.` : loc`Set by ${esc(game.user.name)}. It is now ${esc(clockLabel())}.`}</p></div>`
+  });
+  if (!message) throw new Refusal(loc`Timer message was cancelled. The clock will retry it.`);
+  noticeSent(key, true);
   ui.notifications.info(loc`Timer ended: ${label}`, { permanent: true });
   try {
     foundry.audio.AudioHelper.play({ src: "sounds/notify.wav", volume: 0.8, autoplay: true, loop: false }, false);
   } catch {
     /* no sound is not a reason to lose the notice */
   }
-  return ChatMessage.create({
-    speaker: { alias: loc`Game clock` },
-    ...(shared ? {} : { whisper: [game.user.id] }),
-    content: `<div class="spycraft2 chat-note sc2-timer-ended"><p><b>${loc`Timer ended: ${esc(label)}`}</b></p><p>${length ? loc`Set by ${esc(game.user.name)} for ${esc(length)}. It is now ${esc(clockLabel())}.` : loc`Set by ${esc(game.user.name)}. It is now ${esc(clockLabel())}.`}</p></div>`
-  });
 }
 
 const announcing = new Set();
@@ -489,7 +501,7 @@ async function announceEffectTimer(effect) {
   announcing.add(effect.uuid);
   try {
     const source = effect._source.duration ?? {};
-    await announce({
+    await announce(`timer:${effect.uuid}:${JSON.stringify(effect._source.start)}:${source.value}:${source.units}`, {
       label: effect.actor ? loc`${effect.name} (${effect.actor.name})` : effect.name,
       shared: flag.shared === true,
       length: Number.isFinite(source.value)
@@ -505,22 +517,29 @@ async function announceEffectTimer(effect) {
 }
 
 /** Tell the current user about each of his timers that has ended, including any that ended while he was away. */
-export function checkTimers() {
+export async function checkTimers() {
+  const effects = [];
   for (const actor of clockActors())
     for (const effect of actor.effects ?? [])
-      if (timerFlag(effect) && effect.duration?.expired === true) announceEffectTimer(effect);
-  return changeTimers(list => {
-    const due = dueTimers(list, now());
-    if (!due.length) return null;
-    for (const timer of due)
-      announce({ label: timer.label, shared: timer.shared, length: durationLabel(timer.end - timer.start) }).catch(
-        error => console.error(error)
-      );
-    return markNotified(
-      list,
-      due.map(t => t.id)
-    );
+      if (timerFlag(effect) && effect.duration?.expired === true) effects.push(announceEffectTimer(effect));
+  const personal = changeTimers(async list => {
+    const delivered = [];
+    for (const timer of dueTimers(list, now())) {
+      try {
+        await announce(`personal:${timer.id}:${timer.end}`, {
+          label: timer.label,
+          shared: timer.shared,
+          length: durationLabel(timer.end - timer.start)
+        });
+        delivered.push(timer.id);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    return delivered.length ? markNotified(list, delivered) : null;
   });
+  const [result] = await Promise.all([personal, ...effects]);
+  return result;
 }
 
 /* -------------------------------------------- */
@@ -547,7 +566,116 @@ export function timedConditionRows() {
   return rows.sort((a, b) => a.order - b.order);
 }
 
+/** Only events already visible in this user's clock or personal onset notices. */
+export function clockEvents() {
+  const events = [...myTimers(), ...sharedTimers()]
+    .filter(row => !row.expired)
+    .map(row => ({ label: row.label, order: row.order }));
+  for (const actor of clockActors()) {
+    if (!actor.isOwner) continue;
+    for (const effect of actor.effects ?? []) {
+      const duration = effect.duration;
+      if (!isTimedCondition(effect) || duration?.expired || !Number.isFinite(duration?.secondsRemaining)) continue;
+      const keep = conditionExpiry(effect, actor) === "keep";
+      const label = loc`${actor.name}: ${effect.name}`;
+      events.push({
+        label: keep
+          ? loc`${label} (stays until wounds recover)`
+          : duration.expiry === "turnStart"
+            ? loc`${label} (at the originating Count)`
+            : label,
+        order: duration.secondsRemaining
+      });
+    }
+    for (const hazard of Object.values(actor.system?.hazards?.contagions ?? {}))
+      if (Number.isFinite(hazard?.dueAt) && hazard.dueAt > now())
+        events.push({ label: loc`${actor.name}: ${hazard.label ?? loc`save`}`, order: hazard.dueAt - now() });
+  }
+  return events.filter(row => row.order >= 0).sort((a, b) => a.order - b.order);
+}
+
+function conditionExpiry(effect, actor) {
+  return expiredConditionAction({
+    statuses: [...(effect.statuses ?? [])],
+    wounds: actor.system?.wounds?.value ?? null,
+    special: Number(actor.system?.wounds?.max) > 0
+  });
+}
+
+export function nearestDue(events = clockEvents()) {
+  const next = events[0];
+  return next ? loc`Next: ${next.label} in ${durationLabel(next.order)}` : "";
+}
+
+export async function confirmClockJump(seconds) {
+  if (seconds < 60) return true;
+  const due = clockEvents().filter(row => row.order <= seconds);
+  if (!due.length) return true;
+  return systemDialog.confirm({
+    window: { title: loc`Advance by ${durationLabel(seconds)}?` },
+    content: `<p>${loc`Due during this move`}</p><ul>${due.map(row => `<li>${esc(nearestDue([row]))}</li>`).join("")}</ul>`,
+    yes: { label: loc`Advance time` },
+    defaultYes: false,
+    rejectClose: false
+  });
+}
+
 const lifting = new Set();
+const sendingExpiry = new Set();
+// Keep the minimum needed after deletion. Resolve ownership afresh on every retry.
+const pendingExpiry = new Map();
+function expiryQueue() {
+  const scope = `spycraft2.expiry.${game.world?.id}.${game.user.id}`;
+  if (!pendingExpiry.has(scope)) {
+    let entries;
+    try {
+      entries = new Map(JSON.parse(globalThis.sessionStorage?.getItem(scope) ?? "[]"));
+    } catch {
+      entries = new Map();
+    }
+    pendingExpiry.set(scope, entries);
+  }
+  const entries = pendingExpiry.get(scope);
+  const save = () => {
+    try {
+      globalThis.sessionStorage?.setItem(scope, JSON.stringify([...entries]));
+    } catch {
+      // In-memory retries still work when storage is restricted.
+    }
+  };
+  return { entries, save };
+}
+
+async function deliverExpiry(key, actor = null) {
+  if (sendingExpiry.has(key) || !game.users?.activeGM?.isSelf) return;
+  const { entries, save } = expiryQueue();
+  const pending = entries.get(key);
+  if (!pending) return;
+  sendingExpiry.add(key);
+  try {
+    if (!noticeSent(key)) {
+      actor ??= globalThis.fromUuidSync?.(pending.actorUuid, { strict: false });
+      const whisper = [...game.users]
+        .filter(user => user.isGM || (pending.owners.includes(user.id) && actor?.testUserPermission?.(user, "OWNER")))
+        .map(user => user.id);
+      if (!whisper.length) return;
+      const message = await ChatMessage.create({
+        whisper,
+        speaker: actor ? ChatMessage.getSpeaker({ actor }) : { alias: loc`Game clock` },
+        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(pending.actorName)}: ${esc(pending.name)} has run its time and ends.`}</p></div>`
+      });
+      if (!message) return;
+      noticeSent(key, true);
+    }
+    entries.delete(key);
+    save();
+  } catch (error) {
+    console.error(loc`Could not post the condition notice. The clock will retry it.`, error);
+  } finally {
+    sendingExpiry.delete(key);
+  }
+}
+
 /**
  * Foundry has marked a timed condition expired: lift it and say so. Only the active GC's client does the work.
  * An unconscious character at 0 wounds or fewer keeps the condition, now without a time limit.
@@ -558,23 +686,27 @@ export async function liftExpiredCondition(effect) {
   if (!actor) return;
   lifting.add(effect.uuid);
   try {
-    const action = expiredConditionAction({
-      statuses: [...(effect.statuses ?? [])],
-      wounds: actor.system?.wounds?.value ?? null,
-      special: Number(actor.system?.wounds?.max) > 0
-    });
+    const action = conditionExpiry(effect, actor);
     if (action === "keep")
       await effect.update({
         duration: { value: null, expiry: null, expired: false },
         ...Object.fromEntries([deletionEntry("flags.spycraft2.timed")])
       });
     else {
-      const name = effect.name;
+      const key = `condition:${effect.uuid}:${JSON.stringify(effect._source?.start)}`;
+      const { entries, save } = expiryQueue();
+      if (entries.has(key)) return await deliverExpiry(key, actor);
+      if (noticeSent(key)) return;
+      const pending = {
+        actorUuid: actor.uuid,
+        actorName: characterName(actor),
+        name: effect.name,
+        owners: [...game.users].filter(user => actor.testUserPermission?.(user, "OWNER")).map(user => user.id)
+      };
       await effect.delete();
-      await ChatMessage.create({
-        speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(characterName(actor))}: ${esc(name)} has run its time and ends.`}</p></div>`
-      });
+      entries.set(key, pending);
+      save();
+      await deliverExpiry(key, actor);
     }
   } catch (error) {
     console.error(loc`Field Agent's Handbook | Could not end a timed condition`, error);
@@ -586,16 +718,32 @@ export async function liftExpiredCondition(effect) {
 /** Lift any timed condition Foundry expired while no hook was listening (a reload, a GC who joined later). */
 export function sweepTimedConditions() {
   if (game.users?.activeGM?.isSelf !== true) return;
+  const work = Array.from(expiryQueue().entries.keys(), key => deliverExpiry(key));
   for (const actor of clockActors())
     for (const effect of actor.effects ?? [])
-      if (isTimedCondition(effect) && effect.duration?.expired === true) liftExpiredCondition(effect);
+      if (isTimedCondition(effect) && effect.duration?.expired === true) work.push(liftExpiredCondition(effect));
+  return Promise.all(work);
 }
 
 /* -------------------------------------------- */
 /*  Onset times the clock has reached            */
 /* -------------------------------------------- */
 
-const announcedOnsets = new Set();
+const seenNotices = new Set();
+function noticeSent(key, save = false) {
+  const scope = `spycraft2.clock.${game.world?.id}.${game.user.id}`;
+  const id = `${scope}:${key}`;
+  if (seenNotices.has(id)) return true;
+  if (save) seenNotices.add(id);
+  try {
+    const saved = JSON.parse(globalThis.sessionStorage?.getItem(scope) ?? "[]");
+    if (saved.includes(key)) return true;
+    if (save) globalThis.sessionStorage?.setItem(scope, JSON.stringify([...saved.slice(-199), key]));
+  } catch {
+    // Restricted storage still permits deduplication until this tab reloads.
+  }
+  return false;
+}
 /** Tell a character's owner, once, when a contagion's next save has come due. */
 export function announceDueHazards() {
   for (const actor of clockActors()) {
@@ -603,8 +751,7 @@ export function announceDueHazards() {
     for (const entry of Object.values(actor.system?.hazards?.contagions ?? {})) {
       if (!Number.isFinite(entry?.dueAt) || entry.dueAt > now()) continue;
       const key = `${actor.uuid}:${entry.id}:${entry.dueAt}`;
-      if (announcedOnsets.has(key)) continue;
-      announcedOnsets.add(key);
+      if (noticeSent(key, true)) continue;
       ui.notifications.info(loc`${characterName(actor)}: a save against ${entry.label ?? loc`a contagion`} is due.`);
     }
   }
@@ -651,7 +798,7 @@ function clockClass() {
         resizable: true
       },
       actions: {
-        step: (event, target) => advanceClock(Number(target.dataset.seconds)),
+        step: (event, target) => advanceClock(Number(target.dataset.seconds), target.dataset.at),
         advance: () => advanceClockDialog(),
         setDate: () => setClockDateDialog(),
         newTimer: () => addTimerDialog(),
@@ -695,7 +842,7 @@ function clockClass() {
         ? `<p class="sc2-clock-steps">${clockSteps()
             .map(
               step =>
-                `<button type="button" data-action="step" data-seconds="${step.seconds}">${esc(step.label)}</button>`
+                `<button type="button" data-action="step" data-at="${now()}" data-seconds="${step.seconds}">${esc(step.label)}</button>`
             )
             .join(
               ""
@@ -715,7 +862,7 @@ function clockClass() {
         clockVisible()
           ? `<p class="sc2-clock-now">${esc(clockLabel())}</p>`
           : `<p class="muted">${loc`The GC keeps the time.`}</p>`
-      }${combat ? `<p class="muted">${loc`Combat round ${combat.round}. Each round is ${ROUND_SECONDS} seconds.`}</p>` : ""}${gc}<h3>${loc`My timers`}</h3><ul class="sc2-timers">${
+      }<p class="muted">${esc(nearestDue())}</p>${combat ? `<p class="muted">${loc`Combat round ${combat.round}. Each round is ${ROUND_SECONDS} seconds.`}</p>` : ""}${gc}<h3>${loc`My timers`}</h3><ul class="sc2-timers">${
         own.map(timerRow).join("") || `<li class="muted">${loc`None running.`}</li>`
       }</ul>${newTimer}${
         shared.length

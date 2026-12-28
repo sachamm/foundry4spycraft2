@@ -186,6 +186,17 @@ export function effectDuration(count, unit = "round") {
   return Number.isSafeInteger(value) ? { value, units } : { value: seconds, units: "seconds" };
 }
 
+export function presetDuration(key) {
+  const preset = {
+    round: [1, "round"],
+    three: [3, "round"],
+    minute: [1, "minute"],
+    ten: [10, "minute"],
+    hour: [1, "hour"]
+  };
+  return Object.hasOwn(preset, key) ? effectDuration(...preset[key]) : null;
+}
+
 /** The effect duration of { count, unit } ("round", "minute", …), or null when the length is not known. */
 export function conditionDuration(time) {
   try {

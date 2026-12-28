@@ -12,7 +12,7 @@ import { refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { consoleAction, consoleFact } from "../registry.mjs";
 import { roveTabStops } from "../keys.mjs";
-import { clockSteps } from "../../../../game-clock.mjs";
+import { clockSteps, confirmClockJump } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
@@ -27,7 +27,7 @@ import {
   scenePeriodBlock,
   scenePeriodNow
 } from "../../plans/next-story-scene-ops.mjs";
-import { roman } from "./play-view.mjs";
+import { roman, sceneHandoff } from "./play-view.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
 const HOUR = 3600;
@@ -62,6 +62,7 @@ function planWorld() {
 }
 
 const labels = () => ({
+  players: loc`Map for all players`,
   ending: loc`Ending:`,
   countHint: loc`Untick for a brief transition the table did not play out`,
   countedIn: loc`Counted in it`,
@@ -102,8 +103,22 @@ function wire(root, plan) {
     unticked.hidden = !unavailable && !(choice.dramatic.planned && !dramatic.checked);
     unticked.textContent = unavailable ?? choice.dramatic.unticked ?? "";
     const map = one(".gc-next-map");
-    map.hidden = !choice.map;
-    if (choice.map) map.querySelector("span").textContent = loc`Activate its map for players: ${choice.map.name}`;
+    if (chosen) {
+      const select = map.querySelector("select");
+      const links = choice.links ?? [];
+      const available = links.filter(link => link.name);
+      select.replaceChildren(
+        new Option(loc`Choose where players go`, ""),
+        new Option(loc`Keep the current map`, "stay"),
+        ...available.map(link => new Option(link.label, link.id))
+      );
+      select.value = choice.preferred ?? "";
+      one(".gc-map-warning").textContent = !available.length
+        ? loc`No linked map is available. Choose to keep the current map to continue.`
+        : available.length < links.length
+          ? loc`A linked map is missing. Choose another map or stay here.`
+          : "";
+    }
     one(".gc-next-clock").hidden = !choice.clock;
     const ok = root.querySelector('.form-footer button[data-action="ok"]');
     if (ok) ok.textContent = id ? loc`Go to ${choice.short}` : loc`Go to the extra story scene`;
@@ -124,17 +139,21 @@ function wire(root, plan) {
   refresh({ chosen: true });
 }
 
-/**
- * The map the GC chose the story scene from (the map menu on its second map, say) is the one offered for it, while
- * that map is still linked to it; otherwise the plan's own first map stands.
- */
-function withChosenMap(plan, record, storySceneId, mapId) {
-  if (!mapId || !storySceneId || !(record?.storyScenes?.[storySceneId]?.maps ?? []).includes(mapId)) return plan;
-  const name = game.scenes?.get(mapId)?.name;
-  if (!name || !plan.choices) return plan;
+function withChosenMap(plan, record, storySceneId, mapId, review) {
+  if (!plan.choices) return plan;
+  const scenes = [...(game.scenes ?? [])];
   return {
     ...plan,
-    choices: plan.choices.map(choice => (choice.id === storySceneId ? { ...choice, map: { id: mapId, name } } : choice))
+    choices: plan.choices.map(choice => {
+      const { links, clear } = sceneHandoff(record.storyScenes[choice.id], scenes);
+      const requested = choice.id === storySceneId && mapId;
+      const preferred = requested
+        ? links.find(link => link.id === requested && link.name)?.id
+        : clear
+          ? links[0].id
+          : null;
+      return { ...choice, links, preferred: review ? null : preferred };
+    })
   };
 }
 
@@ -153,7 +172,10 @@ function readChoices(form, plan) {
     ...(plan.ending ? { note: String(data.get("note") ?? "") } : {}),
     dramatic: data.has("dramatic"),
     paidDramatic: data.has("dramatic") && !choice.dramatic.planned,
-    activateMap: choice.map && data.has("activateMap") ? choice.map.id : null,
+    mapChosen:
+      data.get("activateMap") === "stay" ||
+      choice.links?.some(link => link.name && link.id === data.get("activateMap")),
+    activateMap: choice.links?.find(link => link.name && link.id === data.get("activateMap"))?.id ?? null,
     clock: choice.clock && data.has("clock") ? Number(data.get("clockStep")) || 0 : 0
   };
 }
@@ -176,7 +198,7 @@ export async function openNextStoryScene({
   for (;;) {
     const record = getMission(),
       world = planWorld(),
-      plan = withChosenMap(nextStoryScenePlan(record, world), record, storySceneId, mapId);
+      plan = withChosenMap(nextStoryScenePlan(record, world), record, storySceneId, mapId, !!message);
     // A refusal that ends the dialog still shows any What happened text typed in it, so none is lost.
     const unsaved = kept?.value?.trim() && kept.value.trim() !== kept.was ? kept.value.trim() : null;
     const stop = reason => refuse(unsaved ? loc`${reason} What happened was not saved: "${unsaved}"` : reason);
@@ -212,6 +234,7 @@ export async function openNextStoryScene({
       message = [message, loc`Another GC changed What happened. Yours was: "${kept.value.trim()}"`]
         .filter(Boolean)
         .join(" ");
+    const at = game.time.worldTime;
     const steps = clockSteps();
     const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
       ...plan,
@@ -278,9 +301,21 @@ export async function openNextStoryScene({
     }
     if (!choices || choices === "cancel") return null;
     if (choices.note !== undefined) kept = { play: endingPlay, was: plan.ending?.happened ?? "", value: choices.note };
+    if (!choices.mapChosen) {
+      message = loc`Choose a map or keep the current map.`;
+      continue;
+    }
     // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
     if (choices.paidDramatic && gcDiceNow() < dramaticCost()) {
       message = loc`The GC no longer has the action dice a dramatic scene costs.`;
+      continue;
+    }
+    if (choices.clock && at === game.time.worldTime && !(await confirmClockJump(choices.clock))) {
+      message = loc`Time did not advance. Review the clock choice or continue without moving it.`;
+      continue;
+    }
+    if (choices.clock && at !== game.time.worldTime) {
+      message = loc`The clock moved. Review the new time.`;
       continue;
     }
     const result = await beginNext(plan, digest, choices);
@@ -334,6 +369,12 @@ export async function quickNextStoryScene({ expect = null } = {}) {
     plan = nextStoryScenePlan(record, world);
   if (plan.refuse) return refuse(plan.refuse);
   const first = plan.choices[0] ?? null;
+  const handoff = sceneHandoff(record.storyScenes?.[first?.id], [...(game.scenes ?? [])]);
+  if (!handoff.clear || !expect?.signature || expect.signature !== handoff.signature)
+    return openNextStoryScene({
+      storySceneId: first?.id ?? null,
+      message: loc`Review where players will go before starting the scene.`
+    });
   // `expect`: the run and story scene the click was made on; moved on since, the dialog shows what stands now.
   const endingPlay = plan.ending ? (record.storyScenes?.[plan.ending.id]?.played?.play ?? "") : "";
   if (
@@ -354,6 +395,8 @@ export async function quickNextStoryScene({ expect = null } = {}) {
     clock: 0
   };
   const result = await beginNext(plan, nextStorySceneDigest(record, world.sceneState), choices);
+  if (!result.ok && result.status !== "changed")
+    return refuse(result.message ?? loc`Review the unfinished scene change.`);
   if (result.ok) {
     ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
     return result;

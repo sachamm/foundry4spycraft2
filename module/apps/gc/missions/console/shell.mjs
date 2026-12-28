@@ -28,7 +28,7 @@ import {
   setUpGCDice
 } from "../../../../services/gc-dice.mjs";
 import { characterName } from "../../../../rules/token-numbers.mjs";
-import { advanceClock, clockParts, openGameClock, setClockDateDialog } from "../../../game-clock.mjs";
+import { advanceClock, nearestDue, clockParts, openGameClock, setClockDateDialog } from "../../../game-clock.mjs";
 import { wireNpcDrop } from "../../add-npc.mjs";
 import { wireHotbarTools } from "../../hotbar-drag.mjs";
 import { spendGCDice } from "../../spend.mjs";
@@ -278,7 +278,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         }
       },
       async shellClockStep(event, target) {
-        const result = await advanceClock(Number(target.dataset.seconds));
+        const result = await advanceClock(Number(target.dataset.seconds), target.dataset.at);
         await this.render();
         return result;
       },
@@ -396,6 +396,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         },
         agents,
         clock,
+        at: Math.floor(game.time?.worldTime ?? 0),
+        due: nearestDue(),
         clockSteps: [
           { label: "R>", seconds: 6, tip: loc`Advance 1 round (6 seconds; Alt+R)`, keys: "Alt+R" },
           { label: "M>", seconds: 60, tip: loc`Advance 1 minute`, keys: "" },
