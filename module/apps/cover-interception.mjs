@@ -37,6 +37,12 @@ const ruledOn = ({ coverRequest, ...check }) => ({
 /** The GC's one-press ruling on a shot only its cover stopped: no contact record, damage roll or save. */
 export const COVER_STOPS = Symbol("coverStops");
 
+/** Concise summary of pre-computed potential, direct, and cover-intercepted hits before damage batching. */
+export function coverInterceptionSummary(basis) {
+  if (!basis || !Number.isSafeInteger(basis.potentialHits) || basis.potentialHits < 1) return "";
+  return loc`${basis.potentialHits} potential (${basis.directHits} direct, ${basis.interceptedHits} intercepted by cover; critical on first hit only, p.355).`;
+}
+
 export function interceptedBasis(message, attacker, resolution) {
   const check = checkOf(message);
   // Resolved with no cover (grade None): nothing stands in the way, so no cover can be struck.

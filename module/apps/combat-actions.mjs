@@ -19,6 +19,7 @@ import {
   burstHits,
   coverFireDC,
   coverFireOutcome,
+  fireActionPlan,
   grappleBenefitChanges,
   grappleBenefitEligibility,
   grappleBenefitText,
@@ -27,6 +28,12 @@ import {
   grappleSizeBonus,
   strafeHits
 } from "../rules/combat-actions.mjs";
+export {
+  burstAutofireBatchPlan,
+  makeBurstAutofireBatchIds,
+  perHitBatchEvaluation
+} from "../rules/burst-autofire-batch.mjs";
+export { fireActionPlan, autofireHits, burstHits };
 import { parseAmmunitionCode } from "../rules/ammunition.mjs";
 import { markActionSpent } from "./gc/combat.mjs";
 import { standUpPlan } from "../rules/combat-movement.mjs";

@@ -765,7 +765,8 @@ export const ActorAttackRolls = Base =>
       if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
       if (message && shotsFired)
         await actorWorkflow("spendWeaponShots", item, shotsFired, {
-          mobOperationId: options.mobOperationId ?? null
+          mobOperationId: options.mobOperationId ?? null,
+          declarationId: options.declarationId ?? options.mobOperationId ?? message.id ?? null
         });
       return message;
     }

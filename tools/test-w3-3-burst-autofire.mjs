@@ -1,0 +1,505 @@
+/**
+ * Focused W3.3 unit tests: Burst & Autofire per-hit damage batching, cover interception pre-computation,
+ * Operation Journal per-hit / reverse-order batch Undo, feat exceptions, single ammo charge, and
+ * expiring Autofire Mastery team benefit tracking & auto-suggestion (issue #793).
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  burstAutofireBatchPlan,
+  makeBurstAutofireBatchIds,
+  perHitBatchEvaluation
+} from "../module/rules/burst-autofire-batch.mjs";
+import { coverInterceptionPlan, coveredAttackOutcome } from "../module/rules/cover-interception.mjs";
+import { applyJournaledHitBatch, rollDamageBatch, undoJournaledHitBatch } from "../module/apps/damage-application.mjs";
+import { coverInterceptionSummary } from "../module/apps/cover-interception.mjs";
+import { spendWeaponShots } from "../module/apps/ammunition-use.mjs";
+import {
+  activeAutofireMasteryBenefits,
+  autofireMasteryActive,
+  autofireMasterySuggestion
+} from "../module/apps/autofire.mjs";
+import { OperationJournal, createMemoryJournalStore } from "../module/services/operation-journal.mjs";
+
+const makeAttackCheck = ({
+  total = 24,
+  fireAction = { action: "autofire", volleys: 4, shots: 12, error: 2 },
+  fireMode = "auto",
+  attackAction = "autofire",
+  defense = 14,
+  cover = null,
+  criticalSuccess = false,
+  error = 3,
+  recoilPenalty = -2,
+  operationId = "op-atk-1"
+} = {}) => ({
+  checkKind: "attack",
+  actorUuid: "Actor.attacker",
+  weaponUuid: "Actor.attacker.Item.rifle",
+  effectiveTotal: total,
+  rawTotal: total,
+  naturalDie: 19,
+  error,
+  threat: 19,
+  successConfirmed: true,
+  criticalSuccess,
+  attackContext: {
+    operationId,
+    ranged: true,
+    fireAction,
+    fireMode,
+    attackAction,
+    recoilPenalty,
+    targetActorUuid: "Actor.target"
+  },
+  attackResolution: {
+    hit: true,
+    hits: 3,
+    total,
+    defense: defense + (cover?.bonus ?? 0),
+    targetUuid: "Actor.target",
+    cover
+  }
+});
+
+test("W3.3: Burst vs Autofire base rules, Sneak Attack eligibility, recoil/error validation, and no Defense re-prompt", () => {
+  const autoCheck = makeAttackCheck({
+    total: 26,
+    defense: 14,
+    fireAction: { action: "autofire", volleys: 5, shots: 15, error: 2 },
+    error: 3,
+    recoilPenalty: -2
+  });
+  const autoPlan = burstAutofireBatchPlan(autoCheck, { shotsRemaining: 20 });
+  assert.equal(autoPlan.isAutofire, true);
+  assert.equal(autoPlan.sneakAttackEligible, false, "Autofire is never Sneak Attack eligible");
+  assert.equal(autoPlan.potentialHits, 4, "1 + floor((26-14)/4) = 4 hits without re-prompting Defense");
+  assert.equal(autoPlan.directHits, 4);
+  assert.equal(autoPlan.interceptedHits, 0);
+  assert.equal(autoPlan.shotsCharged, 15);
+  assert.equal(autoPlan.recoilPenalty, -2);
+  assert.equal(autoPlan.errorValid, true);
+  assert.equal(autoPlan.rollLabel, "Roll damage for 4 hits");
+
+  // Base Autofire refuses < 6 shots or > 10 volleys.
+  assert.throws(
+    () =>
+      burstAutofireBatchPlan(makeAttackCheck({ fireAction: { action: "autofire", volleys: 1, shots: 3, error: 2 } }), {
+        shotsRemaining: 5
+      }),
+    /6 or more shots/
+  );
+  assert.throws(
+    () =>
+      burstAutofireBatchPlan(
+        makeAttackCheck({ fireAction: { action: "autofire", volleys: 11, shots: 33, error: 2 } }),
+        { shotsRemaining: 40 }
+      ),
+    /1 to 10 volleys/
+  );
+
+  // Burst remains Sneak Attack eligible and computes 1 / 2 (+5) / 3 (+10) hits.
+  const burstCheck = makeAttackCheck({
+    total: 24,
+    defense: 14,
+    fireAction: { action: "burst", shots: 3, error: 1 },
+    fireMode: "burst",
+    attackAction: "standard",
+    error: 2,
+    criticalSuccess: true
+  });
+  const burstPlan = burstAutofireBatchPlan(burstCheck, { shotsRemaining: 10 });
+  assert.equal(burstPlan.isBurst, true);
+  assert.equal(burstPlan.sneakAttackEligible, true, "Burst remains Sneak Attack eligible");
+  assert.equal(burstPlan.potentialHits, 3);
+  assert.equal(burstPlan.criticalHitIndex, 1, "critical applies to first hit only (p.355)");
+  assert.deepEqual(
+    burstPlan.hits.map(h => h.critical),
+    [true, false, false]
+  );
+});
+
+test("W3.3: Preserves Rock and Roll, Autofire Supremacy, Flamethrower Basics, and Steel Rain exceptions", () => {
+  // Rock and Roll: 2 shots/volley and > 10 volleys allowed.
+  const rrPlan = burstAutofireBatchPlan(
+    makeAttackCheck({
+      total: 40,
+      defense: 12,
+      fireAction: { action: "autofire", volleys: 12, shots: 24, error: 2 }
+    }),
+    { feats: ["Rock and Roll"], shotsRemaining: 24 }
+  );
+  assert.equal(rrPlan.shotsCharged, 24);
+  assert.equal(rrPlan.potentialHits, 8, "1 + floor(28/4) = 8");
+
+  // Autofire Supremacy: 1 extra hit per 3 over Defense instead of 4.
+  const supPlan = burstAutofireBatchPlan(
+    makeAttackCheck({
+      total: 27,
+      defense: 15,
+      fireAction: { action: "autofire", volleys: 10, shots: 30, error: 2 }
+    }),
+    { feats: ["Autofire Supremacy"], shotsRemaining: 30 }
+  );
+  assert.equal(supPlan.potentialHits, 5, "1 + floor(12/3) = 5 hits with Autofire Supremacy");
+
+  // Flamethrower Basics: half shots rounded up, shots left count double.
+  const flamePlan = burstAutofireBatchPlan(
+    makeAttackCheck({
+      total: 22,
+      defense: 14,
+      fireAction: { action: "autofire", volleys: 3, shots: 5, error: 2 }
+    }),
+    {
+      feats: ["Flamethrower Basics"],
+      weapon: { system: { weaponCategory: "flamethrower" } },
+      shotsRemaining: 5
+    }
+  );
+  assert.equal(flamePlan.shotsCharged, 5);
+  assert.equal(flamePlan.potentialHits, 3);
+
+  // Steel Rain: hurled weapon without BLS allows Burst.
+  const rainPlan = burstAutofireBatchPlan(
+    makeAttackCheck({
+      total: 20,
+      defense: 14,
+      fireAction: { action: "burst", shots: 3, error: 1 },
+      fireMode: "burst",
+      attackAction: "standard"
+    }),
+    {
+      feats: ["Steel Rain"],
+      weapon: { system: { proficiency: "hurled", qualities: "" } },
+      shotsRemaining: 3
+    }
+  );
+  assert.equal(rainPlan.potentialHits, 2);
+  assert.equal(rainPlan.shotsCharged, 3);
+});
+
+test("W3.3: Pre-computes potential, direct, and intercepted hits preserving coverInterceptionBasis & coverInterceptionPlan", () => {
+  const check = makeAttackCheck({
+    total: 23,
+    defense: 12,
+    cover: { grade: 2, label: "Half", bonus: 4 },
+    fireAction: { action: "burst", shots: 3, error: 1 },
+    fireMode: "burst",
+    attackAction: "standard",
+    criticalSuccess: true
+  });
+  const plan = burstAutofireBatchPlan(check, {
+    attackUuid: "ChatMessage.atk-cover",
+    targetUuid: "Actor.target",
+    baseDefense: 12,
+    coverGrade: 2,
+    coverBonus: 4
+  });
+  // Uncovered (12): margin 11 -> 3 potential hits. Covered (16): margin 7 -> 2 direct hits, 1 intercepted.
+  assert.equal(plan.potentialHits, 3);
+  assert.equal(plan.directHits, 2);
+  assert.equal(plan.interceptedHits, 1);
+  assert.ok(plan.basis, "coverInterceptionBasis is preserved");
+  assert.deepEqual(
+    plan.hits.map(h => [h.hitIndex, h.direct, h.intercepted, h.coverMargin]),
+    [
+      [1, true, false, 7],
+      [2, true, false, 7],
+      [3, false, true, 11]
+    ]
+  );
+  assert.match(coverInterceptionSummary(plan.basis), /3 potential \(2 direct, 1 intercepted/);
+
+  // Frozen original damage rows validate cleanly against coverInterceptionPlan & coveredAttackOutcome.
+  const record = coverInterceptionPlan(
+    plan.basis,
+    [
+      { damageUuid: "ChatMessage.d1", originalDamage: 12, result: "direct", remainingDamage: 12, note: "" },
+      { damageUuid: "ChatMessage.d2", originalDamage: 9, result: "direct", remainingDamage: 9, note: "" },
+      {
+        damageUuid: "ChatMessage.d3",
+        originalDamage: 11,
+        result: "penetrated",
+        remainingDamage: 4,
+        note: "Cover failed save"
+      }
+    ],
+    { id: "cover-1", confirmed: true }
+  );
+  const outcome = coveredAttackOutcome(record);
+  assert.equal(outcome.hits, 3);
+  assert.deepEqual(
+    outcome.damage.map(d => [d.amount, d.direct]),
+    [
+      [12, true],
+      [9, true],
+      [4, false]
+    ]
+  );
+});
+
+test("W3.3: Per-hit DR, massive damage, standard NPC Damage save DC, boost limit, and critical on hit 1 only", () => {
+  // Special character: DR 4 applied independently to each hit; hit 1 critical -> wounds; hits 2-3 -> vitality.
+  // Summed damage would be 30+ (massive), but each individual hit is < 25 except hit 2 (30 - 4 = 26 -> massive DC 13).
+  const special = perHitBatchEvaluation(
+    [
+      { hitIndex: 1, damage: 10, critical: true, coverMargin: 8 },
+      { hitIndex: 2, damage: 30, critical: true, coverMargin: 8 },
+      { hitIndex: 3, damage: 3, critical: true, coverMargin: 8 }
+    ],
+    { isSpecial: true, vitality: 40, wounds: 12, woundsMax: 12, dr: 4, critical: true, criticalDice: 2 }
+  );
+  assert.equal(special.perHit[0].critical, true);
+  assert.equal(special.perHit[0].net, 6);
+  assert.equal(special.perHit[0].woundLoss, 6, "hit 1 critical goes straight to wounds");
+  assert.equal(special.perHit[0].vitalityLoss, 0);
+  assert.equal(special.perHit[0].massive, null);
+  assert.equal(special.perHit[0].boostLimit, 1);
+
+  assert.equal(special.perHit[1].critical, false, "hit 2 is NOT critical (p.355)");
+  assert.equal(special.perHit[1].net, 26);
+  assert.equal(special.perHit[1].vitalityLoss, 26);
+  assert.equal(special.perHit[1].woundLoss, 0);
+  assert.equal(special.perHit[1].massive?.dc, 13, "hit 2 net 26 triggers massive damage DC 13 independently");
+
+  assert.equal(special.perHit[2].stopped, true, "hit 3 (3 vs DR 4) stopped independently");
+  assert.equal(special.perHit[2].bruise, 1);
+
+  // Standard NPC: per-hit DR and accumulating Damage save DC (10 + floor(accumulated/2)); criticalDice on hit 1 only.
+  const std = perHitBatchEvaluation(
+    [
+      { hitIndex: 1, damage: 12, critical: true },
+      { hitIndex: 2, damage: 10, critical: true }
+    ],
+    { isSpecial: false, accumulatedDamage: 0, dr: 2, critical: true, criticalDice: 2 }
+  );
+  assert.equal(std.perHit[0].net, 10);
+  assert.equal(std.perHit[0].damageSaveDC, 15, "10 + floor(10/2) = 15");
+  assert.equal(std.perHit[0].criticalDice, 2);
+  assert.equal(std.perHit[1].net, 8);
+  assert.equal(std.perHit[1].damageSaveDC, 19, "10 + floor(18/2) = 19");
+  assert.equal(std.perHit[1].criticalDice, 0, "hit 2 has no extra critical failed saves");
+});
+
+test("W3.3: rollDamageBatch rolls N independent hits keyed by distinct per-hit eventIds in OperationJournal", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const rolledCalls = [];
+  const attacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: {} } },
+    async rollDamage(weapon, opts) {
+      rolledCalls.push({ weapon, opts });
+      return { id: `dmg-${rolledCalls.length}`, uuid: `ChatMessage.dmg-${rolledCalls.length}` };
+    }
+  };
+  const weapon = { id: "rifle", uuid: "Actor.attacker.Item.rifle", system: { damage: "2d6", qualities: "" } };
+  const attackMessage = {
+    id: "atk-batch-1",
+    uuid: "ChatMessage.atk-batch-1",
+    flags: {
+      spycraft2: makeAttackCheck({
+        total: 24,
+        defense: 14,
+        fireAction: { action: "autofire", volleys: 3, shots: 9, error: 2 },
+        criticalSuccess: true,
+        operationId: "op-batch-test"
+      })
+    }
+  };
+
+  const res = await rollDamageBatch(attackMessage, attacker, weapon, { journal, quick: true });
+  assert.equal(res.status, "complete");
+  assert.equal(res.rolledCards.length, 3, "3 independent damage rolls created");
+  assert.equal(res.perHitOperations.length, 3);
+  const eventIds = new Set(res.perHitOperations.map(op => op.eventId));
+  assert.equal(eventIds.size, 3, "every hit has a distinct per-hit eventId");
+  assert.deepEqual(
+    res.perHitOperations.map(op => op.critical),
+    [true, false, false],
+    "critical on hit 1 only"
+  );
+  assert.ok(
+    rolledCalls.every(call => call.opts.includeSneakAttack === false),
+    "Autofire never includes Sneak Attack"
+  );
+  // Every hit entry is persisted in OperationJournal and findable by its distinct eventId.
+  for (const op of res.perHitOperations) {
+    const found = await journal.findByEventId(op.eventId);
+    assert.equal(found?.operationId, op.operationId);
+    assert.equal(found?.parentId, res.batchOperationId);
+    assert.equal(found?.state, "complete");
+  }
+});
+
+test("W3.3: Single ammo charge per committed declaration (idempotent declarationId receipt)", async () => {
+  const item = {
+    type: "weapon",
+    name: "Assault Rifle",
+    parent: { id: "actor-1" },
+    system: { ammo: "30M3", shotsLoaded: 30, shotsSpare: 60 },
+    flags: { spycraft2: {} },
+    async update(patch) {
+      if ("system.shotsLoaded" in patch) this.system.shotsLoaded = patch["system.shotsLoaded"];
+      if ("system.shotsSpare" in patch) this.system.shotsSpare = patch["system.shotsSpare"];
+      for (const [k, v] of Object.entries(patch)) {
+        if (k.startsWith("flags.spycraft2.mobAmmoReceipts.")) {
+          this.flags.spycraft2.mobAmmoReceipts ??= {};
+          this.flags.spycraft2.mobAmmoReceipts[k.slice("flags.spycraft2.mobAmmoReceipts.".length)] = v;
+        }
+      }
+    }
+  };
+  const first = await spendWeaponShots(item, 9, { declarationId: "decl-auto-1" });
+  assert.equal(first?.shotsLoaded, 21);
+  assert.equal(item.system.shotsLoaded, 21);
+  // Retrying the same committed declaration does NOT deduct shots a second time.
+  const duplicate = await spendWeaponShots(item, 9, { declarationId: "decl-auto-1" });
+  assert.equal(duplicate, null);
+  assert.equal(item.system.shotsLoaded, 21);
+});
+
+test("W3.3: Autofire Mastery expiring 1-full-round team benefit tracking and teammate auto-suggestion", () => {
+  const combat = { id: "combat-1", started: true, round: 2, turn: 1 };
+  const messages = [
+    {
+      flags: {
+        spycraft2: {
+          actorUuid: "Actor.shooter",
+          autofireMastery: {
+            sourceActorUuid: "Actor.shooter",
+            sourceName: "Agent Vance",
+            sourceDisposition: 1,
+            targetUuid: "Actor.enemy",
+            targetName: "Guard 1",
+            combatId: "combat-1",
+            round: 2,
+            turn: 1,
+            expiresRound: 3,
+            expiresTurn: 1,
+            bonus: 2
+          }
+        }
+      }
+    }
+  ];
+
+  // Active later in round 2 and at round 3 turn 0 (before shooter's turn 1).
+  assert.equal(
+    autofireMasteryActive(messages[0].flags.spycraft2.autofireMastery, { ...combat, round: 2, turn: 3 }),
+    true
+  );
+  assert.equal(
+    autofireMasteryActive(messages[0].flags.spycraft2.autofireMastery, { ...combat, round: 3, turn: 0 }),
+    true
+  );
+  // Expires when shooter's turn arrives in round 3 (turn 1) or later rounds.
+  assert.equal(
+    autofireMasteryActive(messages[0].flags.spycraft2.autofireMastery, { ...combat, round: 3, turn: 1 }),
+    false
+  );
+  assert.equal(
+    autofireMasteryActive(messages[0].flags.spycraft2.autofireMastery, { ...combat, round: 4, turn: 0 }),
+    false
+  );
+
+  // Teammate gets +2 suggestion on ranged attack against marked enemy; shooter itself does not; melee does not.
+  const teammate = { uuid: "Actor.teammate", type: "agent" };
+  const shooter = { uuid: "Actor.shooter", type: "agent" };
+  const enemy = { uuid: "Actor.otherEnemy", type: "npc", token: { disposition: -1 } };
+
+  const suggestion = autofireMasterySuggestion(messages, {
+    attacker: teammate,
+    targetUuid: "Actor.enemy",
+    combat: { ...combat, round: 3, turn: 0 },
+    ranged: true
+  });
+  assert.equal(suggestion?.eligible, true);
+  assert.equal(suggestion?.bonus, 2);
+  assert.match(suggestion?.label ?? "", /Agent Vance/);
+
+  assert.equal(
+    autofireMasterySuggestion(messages, { attacker: shooter, targetUuid: "Actor.enemy", combat, ranged: true }),
+    null,
+    "shooter cannot claim own teammate bonus"
+  );
+  assert.equal(
+    autofireMasterySuggestion(messages, { attacker: teammate, targetUuid: "Actor.enemy", combat, ranged: false }),
+    null,
+    "melee attacks do not receive ranged Autofire Mastery bonus"
+  );
+  assert.equal(
+    autofireMasterySuggestion(messages, { attacker: enemy, targetUuid: "Actor.enemy", combat, ranged: true }),
+    null,
+    "hostile faction is not a teammate"
+  );
+  assert.equal(
+    activeAutofireMasteryBenefits(messages, {
+      attackerUuid: "Actor.teammate",
+      targetUuid: "Actor.enemy",
+      combat: { ...combat, round: 3, turn: 1 },
+      ranged: true
+    }).length,
+    0,
+    "expired benefit is not suggested"
+  );
+});
+
+test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  let targetState = { vitality: 30, wounds: 12 };
+
+  const hits = [
+    { hitIndex: 1, damage: 6, critical: true },
+    { hitIndex: 2, damage: 8, critical: false },
+    { hitIndex: 3, damage: 5, critical: false }
+  ];
+  const applied = await applyJournaledHitBatch(hits, {
+    journal,
+    attackKey: "atk-undo-1",
+    readState: () => ({ ...targetState }),
+    applyHit: async entry => {
+      if (entry.critical) targetState = { ...targetState, wounds: targetState.wounds - entry.damage };
+      else targetState = { ...targetState, vitality: targetState.vitality - entry.damage };
+      return { ...targetState };
+    }
+  });
+  assert.equal(applied.status, "complete");
+  assert.deepEqual(targetState, { vitality: 17, wounds: 6 });
+
+  // 1) Single-hit Undo of hit 3 restores only hit 3 cleanly.
+  const hit3Id = makeBurstAutofireBatchIds("atk-undo-1", 3, { phase: "apply" }).operationId;
+  const singleOrder = [];
+  const singleUndo = await undoJournaledHitBatch(applied.batchOperationId, {
+    journal,
+    singleHitOperationId: hit3Id,
+    readState: () => ({ ...targetState }),
+    restoreHit: async (entry, before) => {
+      singleOrder.push(entry.operationId);
+      targetState = { ...before };
+    }
+  });
+  assert.equal(singleUndo.status, "undone");
+  assert.deepEqual(singleOrder, [hit3Id]);
+  assert.deepEqual(targetState, { vitality: 22, wounds: 6 });
+
+  // 2) Reverse-order batch Undo undoes remaining hits in exact reverse commit order (hit 2 -> hit 1 -> batch).
+  const batchOrder = [];
+  const batchUndo = await undoJournaledHitBatch(applied.batchOperationId, {
+    journal,
+    readState: () => ({ ...targetState }),
+    restoreHit: async (entry, before) => {
+      batchOrder.push(entry.operationId);
+      if (before) targetState = { ...before };
+    }
+  });
+  assert.equal(batchUndo.status, "undone");
+  assert.deepEqual(batchOrder, [
+    makeBurstAutofireBatchIds("atk-undo-1", 2, { phase: "apply" }).operationId,
+    makeBurstAutofireBatchIds("atk-undo-1", 1, { phase: "apply" }).operationId,
+    applied.batchOperationId
+  ]);
+  assert.deepEqual(targetState, { vitality: 30, wounds: 12 });
+});

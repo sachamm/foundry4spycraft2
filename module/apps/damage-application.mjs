@@ -64,11 +64,17 @@ import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
 import {
   COVER_STOPS,
+  coverInterceptionSummary,
   interceptedBasis,
   prepareCoverAttack,
   confirmPreparedCover,
   reviewCoverSaves
 } from "./cover-interception.mjs";
+import {
+  burstAutofireBatchPlan,
+  makeBurstAutofireBatchIds,
+  perHitBatchEvaluation
+} from "../rules/burst-autofire-batch.mjs";
 import {
   coveredAttackOutcome,
   validateCoverAttack,
@@ -2193,17 +2199,25 @@ rollPipeline.register({
       const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
       if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits) {
         const threatOpen = threatStillOpen(check, actor, rolled);
+        const remaining = pending.basis.potentialHits - rolled;
+        const batchHint = coverInterceptionSummary(pending.basis);
         controls.push({
-          label:
-            pending.basis.potentialHits > 1
-              ? loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`
-              : loc`Roll original damage`,
+          label: remaining > 1 ? loc`Roll damage for ${remaining} hits` : loc`Roll original damage`,
+          ...(batchHint ? { hint: batchHint } : {}),
           // The card's damage step, as the key and a declined lead find it.
           key: "rollDamage",
           placement: "card",
           ...(threatOpen ? {} : { emphasis: "primary" }),
-          run: async () => {
+          run: async event => {
             if (threatOpen && !(await confirmGiveUpThreat())) return null;
+            if (remaining > 1) {
+              return rollDamageBatch(message, actor, weapon, {
+                count: remaining,
+                quick: true,
+                event,
+                viewerIsGM: user?.isGM === true
+              });
+            }
             return actor.rollDamage(weapon, {
               sourceAttack: {
                 uuid: message.uuid,
@@ -2444,17 +2458,30 @@ rollPipeline.register({
       // A Kick, a trick, Brush or a halved final attack names this step. Its rule reaches the roll through the link
       // to this card, as it does for a roll from the sheet.
       const rule = rollPipeline.hitDamage({ checkKind: "attack", message, check, actor });
+      const totalHits = Math.max(1, resolution.hits || 1);
+      const remaining = totalHits - rolled;
       controls.push({
-        label:
-          resolution.hits > 1
-            ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})`
-            : rule?.label || loc`Roll damage`,
-        ...(rule?.hint && !(resolution.hits > 1) ? { hint: rule.hint } : {}),
+        label: remaining > 1 ? loc`Roll damage for ${remaining} hits` : rule?.label || loc`Roll damage`,
+        ...(remaining > 1
+          ? {
+              hint: loc`Rolls ${remaining} independent damage hits with per-hit DR and saves; critical applies to the first hit only (p.355).`
+            }
+          : rule?.hint
+            ? { hint: rule.hint }
+            : {}),
         placement: "card",
         key: "rollDamage",
-        ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
+        ...(rolled < totalHits && !threatOpen ? { emphasis: "primary" } : {}),
         run: async event => {
           if (threatOpen && !(await confirmGiveUpThreat())) return null;
+          if (remaining > 1) {
+            return rollDamageBatch(message, actor, weapon, {
+              count: remaining,
+              quick: event ? skipDialog(event) : true,
+              event,
+              viewerIsGM: user?.isGM === true
+            });
+          }
           const quick = event ? skipDialog(event) : false;
           const baseOptions = {
             // Vehicles are not character targets of a damage roll; they are picked again when the damage is applied.
@@ -4271,6 +4298,293 @@ export async function applyDamageToEach(message, targets) {
   await postBatchSummary(message, done, missed, { outcomes });
   return done;
 }
+
+/**
+ * Roll N independent Burst or Autofire damage hits in one batch without re-prompting Defense (W3.3, pp.354–355).
+ *
+ * Pre-computes potential, direct, and cover-intercepted hits before rolling, preserves `coverInterceptionBasis`,
+ * enforces critical on the first hit only and no Sneak Attack on Autofire, and keys every hit by a distinct
+ * per-hit `eventId` in `OperationJournal`.
+ */
+export async function rollDamageBatch(
+  message,
+  attacker,
+  weapon,
+  { count = null, quick = true, journal = null, batchOperationId = null, viewerIsGM = false } = {}
+) {
+  const check = message?.flags?.spycraft2;
+  if (!check || check.checkKind !== "attack" || !attacker || !weapon) return null;
+  const pending = check.coverAwaiting ?? null;
+  const resolution = check.attackResolution ?? null;
+  const rolled = damageHitCount(attacker, message) ?? damageCardsFor(message);
+  const feats =
+    resolution?.gcDefenseBoost?.feats ?? check.npcDefenseReroll?.feats ?? attacker.system?.activeFeatNames ?? [];
+  const targetUuid = pending?.basis?.targetUuid ?? resolution?.targetUuid ?? check.attackContext?.targetActorUuid ?? "";
+  const baseDefense = pending?.basis
+    ? pending.basis.baseDefense
+    : Number.isSafeInteger(resolution?.defense)
+      ? Math.max(0, resolution.defense - (resolution?.cover?.bonus ?? 0))
+      : null;
+  const coverGrade = pending?.basis ? pending.basis.grade : (resolution?.cover?.grade ?? 0);
+  const coverBonus = pending?.basis
+    ? (pending.basis.coverBonus ?? pending.basis.grade * 2)
+    : (resolution?.cover?.bonus ?? null);
+  const plan = burstAutofireBatchPlan(check, {
+    attackUuid: message.uuid ?? message.id ?? "ChatMessage.attack",
+    targetUuid,
+    baseDefense,
+    coverGrade,
+    coverBonus,
+    feats,
+    weapon,
+    shotsRemaining: null,
+    alreadyRolled: rolled
+  });
+  const toRoll = Math.min(plan.remainingHits, count === null ? plan.remainingHits : Math.max(0, Math.trunc(count)));
+  if (toRoll < 1)
+    return { batchOperationId: batchOperationId ?? plan.batchOperationId, plan, rolledCards: [], perHitOperations: [] };
+
+  const target = targetUuid ? (globalThis.fromUuidSync?.(targetUuid) ?? null) : null;
+  const activeJournal = journal ?? getOperationJournal();
+  const batchId = batchOperationId ?? plan.batchOperationId;
+  const rolledCards = [];
+  const perHitOperations = [];
+  const slice = plan.hits.slice(rolled, rolled + toRoll);
+
+  const commit = await activeJournal.execute({
+    operationId: batchId,
+    eventId: `${batchId}:start:${rolled + 1}`,
+    parentId: check.attackContext?.operationId ?? null,
+    kind: "burstAutofireBatch",
+    rollEvidence: {
+      attackUuid: message.uuid ?? message.id ?? "",
+      potentialHits: plan.potentialHits,
+      directHits: plan.directHits,
+      interceptedHits: plan.interceptedHits,
+      criticalHitIndex: plan.criticalHitIndex,
+      basis: plan.basis
+    },
+    requireLeadGC: false,
+    work: async ({ executeChild, recordReceipt }) => {
+      for (const hit of slice) {
+        const hitRes = await executeChild({
+          operationId: hit.operationId,
+          eventId: hit.eventId,
+          kind: "burstAutofireHit",
+          rollEvidence: {
+            hitIndex: hit.hitIndex,
+            direct: hit.direct,
+            intercepted: hit.intercepted,
+            critical: hit.critical,
+            coverMargin: hit.coverMargin,
+            boostLimit: hit.boostLimit
+          },
+          requireLeadGC: false,
+          work: async ({ recordReceipt: recordHitReceipt }) => {
+            const baseOptions = {
+              ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
+              sourceAttack: {
+                uuid: message.uuid,
+                targetUuid,
+                ranged: check.attackContext?.ranged === true,
+                hitIndex: hit.hitIndex,
+                batchOperationId: batchId,
+                hitEventId: hit.eventId
+              },
+              quick: Boolean(quick),
+              includeSneakAttack: false
+            };
+            // Autofire never includes Sneak Attack; Burst may evaluate Sneak Attack on hit 1 only.
+            let rollOptions = baseOptions;
+            if (plan.sneakAttackEligible && hit.hitIndex === 1 && quick && !pending) {
+              const attackBonusHits = eligibleAttackDamageHits(attacker, weapon);
+              const sideHits = eligibleSideStanceHits(attacker, weapon);
+              const evalSneak = evaluateQuickSneakAttack({
+                attacker,
+                weapon,
+                target,
+                sourceCheck: check,
+                attackBonusHits,
+                sideHits,
+                viewerIsGM
+              });
+              if (evalSneak.include) {
+                rollOptions = {
+                  ...baseOptions,
+                  includeSneakAttack: true,
+                  ...(evalSneak.cardLabel ? { sneakAttackSummary: evalSneak.cardLabel } : {}),
+                  successfulStandardAttack: true,
+                  targetCharacter: true,
+                  targetFlanked: evalSneak.targetFlanked,
+                  targetHelpless: evalSneak.targetHelpless,
+                  targetVulnerable: evalSneak.targetVulnerable,
+                  targetVitalsConfirmed: true,
+                  ...(evalSneak.braced === true ? { braced: true } : {}),
+                  damageConversion: evalSneak.damageConversion,
+                  damageType: evalSneak.damageType,
+                  ...(evalSneak.distanceFeet !== null ? { distanceFeet: evalSneak.distanceFeet } : {}),
+                  ...(evalSneak.noQuarterDice ? { noQuarterDice: evalSneak.noQuarterDice } : {})
+                };
+              }
+            }
+            const card = await attacker.rollDamage(weapon, rollOptions);
+            await recordHitReceipt({
+              stepId: `roll-hit-${hit.hitIndex}`,
+              summary: loc`Rolled hit ${hit.hitIndex} of ${plan.potentialHits}`,
+              data: {
+                hitIndex: hit.hitIndex,
+                damageUuid: card?.uuid ?? card?.id ?? null,
+                direct: hit.direct,
+                intercepted: hit.intercepted,
+                critical: hit.critical
+              }
+            });
+            return { hitIndex: hit.hitIndex, cardUuid: card?.uuid ?? card?.id ?? null, card };
+          }
+        });
+        if (hitRes.status === "complete" || hitRes.status === "deduplicated") {
+          if (hitRes.result?.card) rolledCards.push(hitRes.result.card);
+          perHitOperations.push({
+            hitIndex: hit.hitIndex,
+            operationId: hit.operationId,
+            eventId: hit.eventId,
+            direct: hit.direct,
+            intercepted: hit.intercepted,
+            critical: hit.critical,
+            coverMargin: hit.coverMargin,
+            cardUuid: hitRes.result?.cardUuid ?? null
+          });
+        } else {
+          break;
+        }
+      }
+      await recordReceipt({
+        stepId: "batch-rolled",
+        summary: loc`Rolled ${rolledCards.length} independent hits`,
+        data: { count: rolledCards.length }
+      });
+      return { count: rolledCards.length };
+    }
+  });
+  return {
+    status: commit.status,
+    batchOperationId: batchId,
+    plan,
+    rolledCards,
+    perHitOperations
+  };
+}
+
+/**
+ * Apply a batch of per-hit Burst/Autofire damage results through `OperationJournal`, keying each hit
+ * by its distinct per-hit `eventId` under one parent batch operation for per-hit or reverse-order Undo.
+ */
+export async function applyJournaledHitBatch(
+  hitEntries = [],
+  {
+    journal = null,
+    attackKey = "attack",
+    batchOperationId = null,
+    parentId = null,
+    applyHit,
+    readState = null,
+    requireLeadGC = false
+  } = {}
+) {
+  if (typeof applyHit !== "function") throw new Refusal(loc`A per-hit apply handler is required.`);
+  const activeJournal = journal ?? getOperationJournal();
+  const batchId = batchOperationId ?? makeBurstAutofireBatchIds(attackKey, null, { phase: "apply" }).batchOperationId;
+  const results = [];
+  const perHitOperations = [];
+
+  const commit = await activeJournal.execute({
+    operationId: batchId,
+    eventId: batchId,
+    parentId,
+    kind: "burstAutofireApplyBatch",
+    rollEvidence: { hitCount: hitEntries.length },
+    requireLeadGC,
+    work: async ({ executeChild, recordReceipt }) => {
+      for (let i = 0; i < hitEntries.length; i++) {
+        const entry = hitEntries[i];
+        const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
+        const ids = makeBurstAutofireBatchIds(attackKey, hitIndex, { phase: "apply" });
+        const opId = entry?.operationId ?? ids.operationId;
+        const evtId = entry?.eventId ?? ids.eventId;
+        // p.355: Critical effects apply to hit 1 only.
+        const hitCritical = hitIndex === 1 && entry?.critical === true;
+        const child = await executeChild({
+          operationId: opId,
+          eventId: evtId,
+          kind: "burstAutofireApplyHit",
+          rollEvidence: {
+            hitIndex,
+            damage: entry?.damage ?? 0,
+            critical: hitCritical,
+            direct: entry?.direct !== false,
+            intercepted: entry?.intercepted === true,
+            coverMargin: entry?.coverMargin ?? null
+          },
+          requireLeadGC,
+          captureBefore: typeof readState === "function" ? () => readState() : null,
+          captureAfter: typeof readState === "function" ? () => readState() : null,
+          work: async ({ recordReceipt: recordHitReceipt }) => {
+            const out = await applyHit({
+              ...entry,
+              hitIndex,
+              critical: hitCritical,
+              operationId: opId,
+              eventId: evtId
+            });
+            await recordHitReceipt({
+              stepId: `apply-hit-${hitIndex}`,
+              summary: loc`Applied hit ${hitIndex}`,
+              data: { hitIndex, critical: hitCritical }
+            });
+            return out;
+          }
+        });
+        perHitOperations.push({ hitIndex, operationId: opId, eventId: evtId, status: child.status });
+        results.push(child);
+        if (child.status !== "complete" && child.status !== "deduplicated") break;
+      }
+      await recordReceipt({
+        stepId: "batch-applied",
+        summary: loc`Applied ${results.length} hits`
+      });
+      return { applied: results.length };
+    }
+  });
+  return { status: commit.status, batchOperationId: batchId, results, perHitOperations };
+}
+
+/**
+ * Undo either a single journaled hit (`singleHitOperationId`) or the full batch in reverse commit order.
+ */
+export async function undoJournaledHitBatch(
+  batchOperationId,
+  {
+    journal = null,
+    singleHitOperationId = null,
+    readState = null,
+    restoreHit,
+    requireLeadGC = false,
+    force = false
+  } = {}
+) {
+  if (typeof restoreHit !== "function") throw new Refusal(loc`A restore handler is required for batch Undo.`);
+  const activeJournal = journal ?? getOperationJournal();
+  const targetOpId = singleHitOperationId ?? batchOperationId;
+  return activeJournal.undo(targetOpId, {
+    cascade: !singleHitOperationId,
+    readCurrentState: typeof readState === "function" ? entry => readState(entry) : null,
+    applyRestore: (entry, before) => restoreHit(entry, before),
+    requireLeadGC,
+    force
+  });
+}
+
+export { burstAutofireBatchPlan, perHitBatchEvaluation };
 
 /**
  * What cover did to a damage card's shot, when its attack struck cover first: null when no cover was in the way,
