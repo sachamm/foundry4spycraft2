@@ -94,6 +94,10 @@
   border: 0;
   box-shadow: none;
 }
+.chat-message.sc2-card .dice-tooltip {
+  flex: 1 1 100%;
+  order: 3;
+}
 /* What the cover let through, beside the rolled total it replaces. */
 .chat-message.sc2-card .dice-total .sc2-after-cover {
   font-size: var(--sc2-text-l);

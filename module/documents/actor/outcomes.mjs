@@ -293,11 +293,12 @@ export const ActorOutcomes = Base =>
         if (!binding.eligible) {
           return refuseStep(loc`The selected roll on this card is no longer eligible for an action die.`);
         }
+        const resolvedRollId = binding.rollId;
         if (
           !Array.isArray(check.rolls) &&
           typeof input.rollId === "string" &&
           input.rollId &&
-          rollBindingId(message, { check }) !== binding.rollId
+          rollBindingId(message, { check }) !== resolvedRollId
         ) {
           return refuseStep(loc`This roll identity no longer matches the card.`);
         }
@@ -321,10 +322,10 @@ export const ActorOutcomes = Base =>
             })
           : actionDieBoostPlan(this.system, check, { ...input, count: Number(input.count ?? 1) });
         if (plan.blocked) return refuseStep(plan.reason);
-        input = { ...input, ...surchargeFundingInput(input), rollId: targetRollId };
+        input = { ...input, ...surchargeFundingInput(input), rollId: resolvedRollId };
         const boostQuote =
           currentShaken.extraDice || input.surchargeAllocations !== undefined
-            ? boostPaymentQuote(this, message, { ...input, count: plan.count, rollId: targetRollId })
+            ? boostPaymentQuote(this, message, { ...input, count: plan.count, rollId: resolvedRollId })
             : null;
         const requiredOrdinary = boostQuote
           ? boostQuote.payments.filter(p => !p.bonusPoolId).reduce((sum, p) => sum + p.count, 0)
@@ -339,7 +340,7 @@ export const ActorOutcomes = Base =>
         const roll = await new Roll(plan.formula).evaluate();
         if (shakenRules(this.actionDiceFundingSystem).grade !== currentShaken.grade)
           throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
-        if (!resolveRollBinding(message, { rollId: targetRollId, check: message.flags?.spycraft2 }).eligible)
+        if (!resolveRollBinding(message, { rollId: resolvedRollId, check: message.flags?.spycraft2 }).eligible)
           throw new Refusal(loc`The selected roll on this card is no longer eligible for an action die.`);
         if (rollEvidence(message.flags?.spycraft2) !== expected)
           throw new Refusal(loc`The result changed during the action-die roll. Review it before retrying.`);
@@ -360,6 +361,21 @@ export const ActorOutcomes = Base =>
               actionDicePoolFingerprint(fresh.pool) !== actionDicePoolFingerprint(plan.pool)))
         )
           throw new Error(fresh.reason || loc`The action-die source changed before payment. Review the current grant.`);
+        if (requireAffordable) {
+          const postQuote = boostQuote
+            ? boostPaymentQuote(this, message, { ...input, count: fresh.count, rollId: resolvedRollId })
+            : null;
+          const postOrdinary = postQuote
+            ? postQuote.payments.filter(p => !p.bonusPoolId).reduce((sum, p) => sum + p.count, 0)
+            : fresh.bonusPoolId
+              ? 0
+              : fresh.count;
+          if (postOrdinary > (this.system.actionDice?.value ?? 0)) {
+            throw new Refusal(
+              loc`Not enough action dice remain (${this.system.actionDice?.value ?? 0} left, need ${postOrdinary}). Use a logged GC correction if dice were missed.`
+            );
+          }
+        }
         if (boostQuote)
           return actorWorkflow("applyPaidCheckBoost", this, message, {
             check,
@@ -396,7 +412,7 @@ export const ActorOutcomes = Base =>
               payments: [payment],
               allocations: [{ bonusPoolId: payment.bonusPoolId, count: payment.count, scope: "boost" }]
             },
-            { purpose: "Check boost", plan, faces: roll.dice.map(d => d.total), details: { rollId: targetRollId } }
+            { purpose: "Check boost", plan, faces: roll.dice.map(d => d.total), details: { rollId: resolvedRollId } }
           ),
           paymentReceiptId = row.id;
         const next = {

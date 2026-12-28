@@ -12,13 +12,7 @@ import { visibleModifierPills } from "./chat-breakdown.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
 const MAX_MODIFIER_PILLS = 3;
-const SPEND_CLOSE_IDS = new Set([
-  "quickBoostControl",
-  "boostControl",
-  "finishControl",
-  "reopenControl",
-  "finishedUndoControl"
-]);
+const SPEND_CLOSE_IDS = new Set(["quickBoostControl", "boostControl", "finishControl"]);
 
 /**
  * The name to show on a card: the actor's code name when it has one, otherwise the name without the role or
@@ -288,6 +282,7 @@ export function compactChatCard(message, html) {
     const buttons = [...row.children].filter(el => el.tagName === "BUTTON");
     if (
       buttons.length >= 2 &&
+      buttons.length === row.children.length &&
       buttons.every(btn => SPEND_CLOSE_IDS.has(btn.dataset?.rollControl)) &&
       buttons.some(btn => btn.dataset?.rollControl === "finishControl")
     ) {
@@ -345,14 +340,20 @@ export function compactChatCard(message, html) {
     if (guideBox) guideBox.after(strip);
     else content.prepend(strip);
     updateMore(pillEls.length);
-    // In a real browser layout, trim trailing pills until neither the strip nor any individual pill overflows.
-    if (strip.clientWidth > 0) {
+    // In a real browser layout, trim trailing pills until neither the strip nor any individual pill overflows,
+    // keeping at least one visible pill so a lone long modifier never collapses to 0 pills + "+1 more".
+    const trimOverflow = () => {
+      if (!(strip.clientWidth > 0)) return false;
       const overflows = () =>
         strip.scrollWidth > strip.clientWidth + 1 || pillEls.some(el => el.scrollWidth > el.clientWidth + 1);
-      while (pillEls.length > 0 && overflows()) {
+      while (pillEls.length > 1 && overflows()) {
         pillEls.pop().remove();
         updateMore(pillEls.length);
       }
+      return true;
+    };
+    if (!trimOverflow()) {
+      doc.defaultView?.requestAnimationFrame?.(() => trimOverflow());
     }
     more.addEventListener?.("click", () => {
       details.open = true;

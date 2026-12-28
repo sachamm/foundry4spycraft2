@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import test from "node:test";
+import { ActorOutcomes } from "../module/documents/actor/outcomes.mjs";
+import { Refusal } from "../module/error-notices.mjs";
 import assert from "node:assert/strict";
 
 await import("../module/rolls/index.mjs");
@@ -330,6 +332,36 @@ test("W3.2(a): Shaken surcharge applies identically to threat/error/critical-inj
     });
     assert.equal(injuryQuote.cost, 3);
     assert.equal(injuryQuote.surcharge, 1);
+
+    // Discounted laser critical hit under Shaken II with 1 die (hit.wounds base 1 - 1 laser + 1 Shaken II = 1) stays enabled
+    const laserThreat = makeMessage({
+      checkKind: "attack",
+      threatConfirmed: true,
+      attackContext: { laser: true, damageType: "laser" }
+    });
+    const s2OneDie = makeAgent({ dice: 1, shakenGrade: 2 });
+    const laserCrit = rollPipeline
+      .chatControls({
+        message: laserThreat,
+        check: laserThreat.flags.spycraft2,
+        actor: s2OneDie,
+        user: gc,
+        checkKind: "attack"
+      })
+      .find(c => c.id === "criticalControl");
+    assert.equal(laserCrit.disabled, undefined, "laser critical hit discounted to 0+1 must stay enabled with 1 die");
+
+    // boostControl when quickBoost() returns null (errorDecisionPending for GM) still enforces Shaken IV / 0-dice
+    const errMsg = makeMessage({ checkKind: "skill", naturalDie: 1, error: 1 });
+    const s4Boost = rollPipeline
+      .chatControls({ message: errMsg, check: errMsg.flags.spycraft2, actor: s4, user: gc, checkKind: "skill" })
+      .find(c => c.id === "boostControl");
+    assert.match(s4Boost?.disabled ?? "", /Shaken IV/);
+    const zeroAgent = makeAgent({ dice: 0 });
+    const zeroBoost = rollPipeline
+      .chatControls({ message: errMsg, check: errMsg.flags.spycraft2, actor: zeroAgent, user: gc, checkKind: "skill" })
+      .find(c => c.id === "boostControl");
+    assert.match(zeroBoost?.disabled ?? "", /No action dice left/);
   } finally {
     globalThis.game = prevGame;
   }
@@ -366,15 +398,28 @@ test("W3.2(b): three distinct closing verbs and discoverable Undo after Finish",
     assert.equal(gcStep.label, "Narrate and finish");
     assert.equal(gcStep.stage, "finish");
 
-    // 4. Undo stays discoverable on the card after Finish
+    // 4. Undo stays discoverable on the card after Finish using real production note shapes (damageCard.messageId,
+    // cardBoost.messageId, cardMarks) and skips notes already marked `done: true` so older active notes stay reachable.
     const finishedMsg = makeMessage({ checkKind: "damage", resolved: true });
-    const undoNote = {
-      id: "u-note",
+    const activeDamageUndo = {
+      id: "u-active",
       isAuthor: true,
-      flags: { spycraft2: { undo: { damageCardId: "m1", undone: false } } }
+      flags: { spycraft2: { undo: { damageCard: { messageId: "m1", targetUuid: "Actor.t" }, done: false } } }
     };
-    globalThis.game = { user: gc, combat: null, actors: [], messages: [finishedMsg, undoNote] };
-    assert.equal(linkedUndoNote(finishedMsg, gc), undoNote);
+    const completedUndo = {
+      id: "u-done",
+      isAuthor: true,
+      flags: { spycraft2: { undo: { cardMarks: [{ messageId: "m1", key: "resolved" }], done: true } } }
+    };
+    globalThis.game = { user: gc, combat: null, actors: [], messages: [finishedMsg, activeDamageUndo, completedUndo] };
+    assert.equal(linkedUndoNote(finishedMsg, gc), activeDamageUndo);
+    const boostUndo = {
+      id: "u-boost",
+      isAuthor: true,
+      flags: { spycraft2: { undo: { cardBoost: { messageId: "m1" }, done: false } } }
+    };
+    globalThis.game = { user: gc, combat: null, actors: [], messages: [finishedMsg, activeDamageUndo, boostUndo] };
+    assert.equal(linkedUndoNote(finishedMsg, gc), boostUndo);
     const undoCtrl = rollPipeline
       .chatControls({ message: finishedMsg, check: finishedMsg.flags.spycraft2, actor: agent, user: gc })
       .find(c => c.id === "finishedUndoControl");
@@ -439,6 +484,47 @@ test("W3.2(c): visibleModifierPills is strictly mayExplain()-gated and strips pr
       ["Point blank +1", "Range −2"]
     );
   } finally {
+    globalThis.fromUuidSync = prevFromUuid;
+  }
+});
+
+test("W3.2(a): post-evaluate affordability recheck blocks payment if dice deplete during async roll evaluation", async () => {
+  const prevGame = globalThis.game,
+    prevRoll = globalThis.Roll,
+    prevUi = globalThis.ui,
+    prevFromUuid = globalThis.fromUuidSync;
+  const Base = ActorOutcomes(class {});
+  const actor = new Base();
+  Object.assign(actor, makeAgent({ dice: 1, die: 4 }));
+  actor.update = async () => {
+    throw new Error("must not write actor update when dice depleted during evaluation");
+  };
+  const msg = makeMessage({ checkKind: "skill", rawTotal: 14 });
+  globalThis.game = { user: { id: "u1", isGM: false }, combat: null, actors: [], messages: [] };
+  globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : null);
+  globalThis.ui = { notifications: { warn() {}, error() {}, info() {} } };
+  globalThis.Roll = class {
+    constructor(formula) {
+      this.formula = formula;
+    }
+    async evaluate() {
+      // Simulate concurrent spend depleting ordinary action dice while the roll evaluates.
+      actor.system.actionDice.value = 0;
+      this.dice = [{ total: 3 }];
+      return this;
+    }
+  };
+  try {
+    await assert.rejects(
+      async () => {
+        await actor.boostCheck(msg, { count: 1, bonusPoolId: "", rollId: "roll-0", requireAffordable: true });
+      },
+      err => err instanceof Refusal && /Not enough action dice remain/.test(err.message)
+    );
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.Roll = prevRoll;
+    globalThis.ui = prevUi;
     globalThis.fromUuidSync = prevFromUuid;
   }
 });

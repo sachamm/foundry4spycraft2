@@ -42,7 +42,8 @@ import { availableCheckBonusPools, availableThreatBonusPools } from "../rules/bo
 import { applyUndo } from "./undo.mjs";
 import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
 import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
-import { criticalFundingReason } from "../rules/critical-effects.mjs";
+import { criticalFundingReason, criticalHitChoices } from "../rules/critical-effects.mjs";
+import { criticalPlan } from "../rules/criticals.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
@@ -223,7 +224,7 @@ export function quickBoost(actor, check, message = null, { rollId } = {}) {
       input
     };
   }
-  const available = Number(system.actionDice?.value ?? 0);
+  const available = Number(funding.actionDice?.value ?? system.actionDice?.value ?? 0);
   const affordable = Number.isFinite(available) && available >= costQuote.cost;
   const label =
     costQuote.surcharge > 0
@@ -540,8 +541,30 @@ core("criticalControl", 9130, ctx => {
     } else if (ownThreatShaken.quote.surcharge > 0) {
       const available = Number(fundingSystem?.actionDice?.value ?? 0);
       const hasBonus = availableThreatBonusPools(fundingSystem, message, actor.usagePeriods).some(p => p.available > 0);
-      if (available < ownThreatShaken.quote.cost && !hasBonus) {
-        funding = loc`Need ${ownThreatShaken.quote.cost} action dice (${ownThreatShaken.rules.label} +${ownThreatShaken.quote.surcharge}), only ${available} left. Use a logged GC correction if dice were missed.`;
+      if (!hasBonus) {
+        const candidates = [
+          { baseCost: 1, preset: "" },
+          ...criticalHitChoices(check, { targetOnly: true }).map(choice => ({
+            baseCost: choice.baseCost ?? choice.cost,
+            preset: choice.id
+          }))
+        ];
+        let minCost = ownThreatShaken.quote.cost;
+        for (const effect of candidates) {
+          const plan = criticalPlan(fundingSystem, check, {
+            ...effect,
+            effect: "Critical effect",
+            effectConfirmed: true,
+            beforeDamage: true,
+            available: Number.MAX_SAFE_INTEGER
+          });
+          if (plan.blocked) continue;
+          const priced = shakenActionDieCost(fundingSystem, { baseCost: plan.cost });
+          if (!priced.blocked && priced.cost < minCost) minCost = priced.cost;
+        }
+        if (available < minCost) {
+          funding = loc`Need ${minCost} action dice (${ownThreatShaken.rules.label} +${ownThreatShaken.quote.surcharge}), only ${available} left. Use a logged GC correction if dice were missed.`;
+        }
       }
     }
   }
@@ -619,7 +642,11 @@ core("quickBoostControl", 9139, ctx => {
       expectedCost: quick.cost
     });
     if (!checkNow.ok) return refuse(checkNow.reason);
-    return actor.boostCheck(message, { ...quick.input, rollId: quick.rollId, requireAffordable: true });
+    return actor.boostCheck(message, {
+      ...checkNow.quote.input,
+      rollId: checkNow.quote.rollId,
+      requireAffordable: true
+    });
   });
 });
 
@@ -644,7 +671,8 @@ core("boostControl", 9140, ctx => {
       }
     ];
   const quick = cachedQuickBoost(ctx);
-  const dialogRollId = quick?.rollId ?? rollBindingOf(message, ctx.check).rollId;
+  const binding = quick ? { rollId: quick.rollId, eligible: !quick.blocked } : rollBindingOf(message, ctx.check);
+  const dialogRollId = binding.rollId;
   // When Shaken IV or review bars all spending, the disabled 1-click button already explains why.
   if (quick?.blocked) return null;
   // With an affordable one-click spend beside it, the full dialog is that button's "more" half.
@@ -660,24 +688,70 @@ core("boostControl", 9140, ctx => {
     ];
   // When ordinary dice cannot cover the boost, never offer an "override at 0 dice": only expose the dialog split
   // if the agent holds an eligible bonus action-die pool that could still fund the boost.
+  const funding = actor.actionDiceFundingSystem ?? actor.system ?? {};
   let hasBonusPool = false;
   try {
-    hasBonusPool = availableCheckBonusPools(
-      actor.actionDiceFundingSystem ?? actor.system,
-      message,
-      actor.usagePeriods
-    ).some(pool => pool.available > 0);
+    hasBonusPool = availableCheckBonusPools(funding, message, actor.usagePeriods).some(pool => pool.available > 0);
   } catch {
     /* default false */
   }
-  if (quick && !hasBonusPool) return null;
+  if (quick) {
+    if (!hasBonusPool) return null;
+    return [
+      {
+        label: "▾",
+        hint: loc`Spend an eligible bonus action-die pool on this roll`,
+        run: () => actor.boostCheck(message, { rollId: dialogRollId, askOptions: true, requireAffordable: true }),
+        placement: "card",
+        split: true
+      }
+    ];
+  }
+  // When quickBoost() returned null (e.g. errorDecisionPending for the GC), still enforce roll binding, Shaken IV,
+  // and ordinary/bonus affordability instead of exposing an enabled spend button at 0 dice or under Shaken IV.
+  if (!binding.eligible) {
+    return [
+      {
+        label: loc`Spend action dice…`,
+        placement: "card",
+        disabled: loc`No eligible roll on this card can take an action die.`,
+        run: () => null
+      }
+    ];
+  }
+  let surchargePaid;
+  try {
+    surchargePaid = paidBoostSurcharge(actor, message, { rollId: dialogRollId });
+  } catch (error) {
+    return [
+      {
+        label: loc`Spend action dice…`,
+        placement: "card",
+        disabled: error?.message || loc`Review this roll’s saved boost-payment evidence.`,
+        run: () => null
+      }
+    ];
+  }
+  const quote = shakenActionDieCost(funding, { baseCost: 1, surchargePaid });
+  if (quote.blocked) {
+    return [{ label: loc`Spend action dice…`, placement: "card", disabled: quote.reason, run: () => null }];
+  }
+  const available = Number(funding.actionDice?.value ?? actor.system?.actionDice?.value ?? 0);
+  if (available < quote.cost && !hasBonusPool) {
+    const shaken = shakenRules(funding);
+    const reason =
+      available < 1
+        ? loc`No action dice left. Use a logged GC correction if dice were missed.`
+        : quote.surcharge > 0
+          ? loc`Need ${quote.cost} action dice (${shaken.label} +${quote.surcharge}), only ${available} left. Use a logged GC correction if dice were missed.`
+          : loc`Need ${quote.cost} action dice, only ${available} left. Use a logged GC correction if dice were missed.`;
+    return [{ label: loc`Spend action dice…`, placement: "card", disabled: reason, run: () => null }];
+  }
   return [
     {
-      label: quick ? "▾" : loc`Spend action dice…`,
-      hint: loc`Spend an eligible bonus action-die pool on this roll`,
-      run: () => actor.boostCheck(message, { rollId: dialogRollId, askOptions: true, requireAffordable: true }),
+      label: loc`Spend action dice…`,
       placement: "card",
-      ...(quick ? { split: true } : {})
+      run: () => actor.boostCheck(message, { rollId: dialogRollId, askOptions: true, requireAffordable: true })
     }
   ];
 });
@@ -942,11 +1016,12 @@ export function linkedUndoNote(message, user = globalThis.game?.user) {
   for (let i = list.length - 1; i >= 0; i--) {
     const entry = list[i];
     const undo = entry?.flags?.spycraft2?.undo;
-    if (!undo || undo.undone) continue;
+    if (!undo || undo.done) continue;
     if (!(user.isGM || entry.isAuthor)) continue;
     const matches =
+      undo.damageCard?.messageId === id ||
+      undo.cardBoost?.messageId === id ||
       undo.messageId === id ||
-      undo.damageCardId === id ||
       (Array.isArray(undo.cardMarks) && undo.cardMarks.some(mark => mark?.messageId === id));
     if (matches) return entry;
   }

@@ -332,7 +332,7 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
           <span class="flavor-text">Attack: Tactical 9mm pistol<br><small>Point blank: +1</small></span>
         </header>
         <div class="message-content">
-          <div class="dice-roll"><div class="dice-result"><div class="dice-formula">1d20 + 7</div><h4 class="dice-total">21</h4></div></div>
+          <div class="dice-roll"><div class="dice-result"><div class="dice-formula">1d20 + 7</div><div class="dice-tooltip" style="display:none">14 + 7</div><h4 class="dice-total">21</h4></div></div>
         </div>
         <div class="spycraft2 roll-controls">
           <select class="sc2-inline-cover" aria-label="Cover"><option>Half (+4)</option></select>
