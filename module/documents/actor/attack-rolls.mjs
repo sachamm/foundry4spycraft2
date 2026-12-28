@@ -343,6 +343,10 @@ export const ActorAttackRolls = Base =>
         if (typeof options.reachAdjacent !== "boolean")
           throw new Refusal(loc`Choose whether the Reach target is adjacent before this attack.`);
       }
+      if (options.fireAction === "strafe") {
+        options = await actorWorkflow("prepareStrafe", this, item, options);
+        if (!options) return null;
+      }
       const completedTarget = await actorWorkflow("completeCharacterTarget", this, item.system, options, {
         prompt: !options.freeFinalAttack
       });
@@ -651,6 +655,13 @@ export const ActorAttackRolls = Base =>
           cleanAndPolished: cleanAndPolishedApplies(this.system, w),
           gearUuid: item.uuid,
           attackContext: {
+            ...(options.suppressionId ? { suppressionId: options.suppressionId } : {}),
+            ...(options.strafeChain
+              ? {
+                  strafeChain: options.strafeChain,
+                  strafeStep: this.system.activeFeatNames?.includes("Autofire Supremacy") ? 1 : 2
+                }
+              : {}),
             campaignAttackPolicy: atk.campaignAttackPolicy,
             ...(/\blaser\b/i.test(w.damage ?? "") ? { damageType: "laser" } : {}),
             ...(options.underwater === true ? { underwater: true } : {}),

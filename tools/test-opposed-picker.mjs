@@ -133,6 +133,49 @@ function setupScene(pieces, { gm = false, tokenVision = true, combat = null, tar
   };
 }
 
+test("mapped Trip and Grapple bind reciprocal participants and refuse stale posture or gear", async () => {
+  const { maneuverFacts, maneuverPair, verifyManeuver } = await import("../module/apps/maneuver.mjs");
+  const a = makePiece("hero", 0, { disposition: 1 }),
+    b = makePiece("target", 1, { size: "Large" });
+  setupScene([a, b]);
+  const trip = maneuverFacts(a.actor, { tripAttackOpponentUuid: b.actor.uuid }, { id: "trip" });
+  assert.equal(trip.patch.tripAttackAdjacent, true);
+  assert.equal(trip.patch.tripAttackSizeDifference, -1);
+  const grapple = maneuverFacts(a.actor, { grappleOpponentUuid: b.actor.uuid }, { id: "grapple" });
+  assert.equal(grapple.patch.grappleSizeDifference, -1);
+  const response = maneuverFacts(b.actor, { tripOpponentUuid: a.actor.uuid }, { id: "resist-trip" });
+  const card = proof => ({
+    uuid: proof.checkId,
+    flags: {
+      spycraft2: { actorUuid: proof.own.actorUuid, checkId: proof.checkId, maneuver: proof, effectiveTotal: 15 }
+    }
+  });
+  assert.equal(maneuverPair(card(trip.proof), card(response.proof)).rolls.length, 2);
+  assert.throws(() => maneuverPair(card(grapple.proof), card(response.proof)));
+  const { compareOpposed } = await import("../module/apps/opposed-checks.mjs");
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const old = systemDialog.input;
+  try {
+    for (const index of [0, 1]) {
+      game.messages = [card(trip.proof), card(response.proof)];
+      systemDialog.input = async () => {
+        game.messages[index].flags.spycraft2.effectiveTotal++;
+        return { otherUuid: game.messages[1].uuid };
+      };
+      await assert.rejects(compareOpposed(game.messages[0]), /totals changed/);
+    }
+  } finally {
+    systemDialog.input = old;
+  }
+  b.actor.items.push({ type: "weapon", system: { equipped: true, useHands: 2 } });
+  assert.throws(() => verifyManeuver(grapple.proof));
+  b.actor.items.pop();
+  a.actor.statuses.add("prone");
+  assert.throws(() => verifyManeuver(trip.proof));
+  a.actor.statuses.clear();
+  b.document.x = 400;
+  assert.throws(() => verifyManeuver(grapple.proof));
+});
 function makeCombat(pieces, { id = "c1", round = 1, started = true } = {}) {
   const turns = pieces.map(p => ({
     actor: p.actor,

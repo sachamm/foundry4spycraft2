@@ -1,3 +1,4 @@
+import { resolveStrafe } from "./fire-squares.mjs";
 import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
@@ -11,7 +12,6 @@ import {
   COVER_FIRE,
   FIRE_ACTIONS,
   GRAPPLE_BENEFITS,
-  SUPPRESSIVE_FIRE,
   steelRainWeapon,
   autofireHits,
   blastIncrementFeet,
@@ -116,8 +116,7 @@ export function fireActionContent(preview, item, actor = null) {
             ]
           : []),
         ["coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`],
-        ["suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`],
-        ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`]
+        ["suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`]
       ]
     },
     // Only a Full Auto weapon can fire volleys or strafe: a single-shot weapon is never asked for a count.
@@ -161,8 +160,7 @@ function steelRainContent() {
         ["", loc`One attack, as declared above`],
         ["burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`],
         ["coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`],
-        ["suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`],
-        ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`]
+        ["suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`]
       ]
     },
     { number: "shotsRemaining", label: loc`Hurled weapons of this kind on you`, min: 0, step: 1 },
@@ -256,7 +254,7 @@ export function coverFireTargetIssue(actor, item, target, input = {}, { requireF
     return loc`Choose an opponent who is still able to act.`;
   const ownToken = own?.token ?? actor.token ?? actor.getActiveTokens?.()?.[0]?.document;
   const targetToken = other?.token ?? target?.token ?? target?.getActiveTokens?.()?.[0]?.document;
-  if (target?.uuid === actor.uuid || ownToken?.disposition * targetToken?.disposition > 0)
+  if (target?.uuid === actor.uuid || ownToken?.disposition * targetToken?.disposition >= 0)
     return loc`Cover Fire targets an opponent. Choose someone on the other side.`;
   let measured = null;
   try {
@@ -350,6 +348,12 @@ export async function coverFire(actor, item, input = {}) {
   });
   if (!chosen) return null;
   const target = chosen.targetActorUuid ? await fromUuid(chosen.targetActorUuid) : null;
+  if (
+    chosen.targetActorUuid &&
+    !observedAttackTargetChoices(actor).some(row => row.uuid === target?.uuid) &&
+    fighting.size
+  )
+    return refuse(loc`Choose an opponent you can still see.`);
   const issue = coverFireTargetIssue(actor, item, target, chosen, { requireFacts: true });
   if (issue) return refuse(issue);
   const message = await post(
@@ -673,18 +677,7 @@ globalThis.Hooks?.on?.("ready", () => {
   if (isLeadGM()) for (const save of game.messages ?? []) syncCoverFireRequest(save).catch(() => null);
 });
 
-/** Suppressive Fire: no attack check now; final attacks follow as opponents cross the square. */
-export async function suppressiveFire(actor, item, input = {}) {
-  const shots = weaponHasUnlimitedAmmunition(item) ? null : whole(input.shotsRemaining);
-  if (shots !== null && shots < SUPPRESSIVE_FIRE.shots) return refuse(loc`Suppressive Fire takes 5 shots.`);
-  await post(actor, [
-    loc`Suppressive Fire with ${esc(item.name)}: 5 shots into an empty square in range. For a round, a foe crossing it draws a final attack at –4 (1 more shot each, no Aim).`,
-    loc`A foe crossing the square also takes –4 to attacks and skill checks until the start of the attacker's next Initiative Count (p.361).`,
-    loc`Roll each final attack from the ranged attack dialog with the fire action "Final attack from Suppressive Fire".`
-  ]);
-  await spendWeaponShots(item, SUPPRESSIVE_FIRE.shots);
-  return { fireAction: "suppressiveFire" };
-}
+export { suppressiveFire } from "./suppressive-fire.mjs";
 
 /* -------------------------------------------- */
 /*  Counting hits                                */
@@ -700,6 +693,7 @@ export async function countFireActionHits(message) {
     feats = fromUuidSync(check.actorUuid)?.system?.activeFeatNames ?? [],
     supreme = feats.includes("Autofire Supremacy");
   if (action.action === "strafe") {
+    if (check.attackContext.strafeChain) return resolveStrafe(message);
     const input = await systemDialog.input({
       window: { title: loc`Strafe: targets in order` },
       rejectClose: false,
@@ -761,6 +755,7 @@ rollPipeline.register({
     if (
       action &&
       ["burst", "twoShotBurst", "autofire", "strafe"].includes(action.action) &&
+      check.strafeResult?.hits?.length !== 0 &&
       !check.superseded &&
       // Cover has its own saved per-shot review; counting again would invent a second target result.
       !check.coverAwaiting &&
@@ -1196,8 +1191,20 @@ export async function settleGrapple(actor, options = {}) {
       input,
       recentResults().filter(row => row.check)
     );
-  let outcome, openingContext;
+  let outcome, openingContext, pair;
   try {
+    if (input.cardUuid && input.opponentCardUuid) {
+      const first = globalThis.fromUuidSync?.(input.cardUuid),
+        second = globalThis.fromUuidSync?.(input.opponentCardUuid);
+      pair = (await import("./maneuver.mjs")).maneuverPair(first, second);
+      if (
+        pair &&
+        (pair.action !== "grapple" ||
+          first.flags.spycraft2.actorUuid !== actor.uuid ||
+          second.flags.spycraft2.actorUuid !== input.opponentUuid)
+      )
+        throw new Refusal(loc`Choose the two Grapple checks for these participants.`);
+    }
     if (input.opening) {
       const opponent = input.opponentUuid ? await fromUuid(input.opponentUuid) : null;
       if (
@@ -1282,7 +1289,14 @@ export async function settleGrapple(actor, options = {}) {
         () => grappleConditions(actor, input, outcome)
       ))
     ],
-    entered
+    pair
+      ? {
+          ...entered,
+          actorUuid: actor.uuid,
+          checkKind: "grappleSettle",
+          maneuverGroup: { ...pair, outcome: outcome.winner }
+        }
+      : entered
   );
   const taken = await grappleBenefitsChosen(actor, input, outcome);
   if (taken?.lines?.length)

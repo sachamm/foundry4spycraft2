@@ -1,0 +1,348 @@
+import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
+import { actorToken } from "./map.mjs";
+import { tokenSeen } from "./sight.mjs";
+import { strafeHits } from "../rules/combat-actions.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
+import { optionsMarkup } from "./dialog-kit.mjs";
+
+export function validChain(origin, cells) {
+  return (
+    cells.length > 0 &&
+    cells.every(({ i, j }, k) => {
+      if (!Number.isInteger(i) || !Number.isInteger(j)) return false;
+      const dx = j - origin.j,
+        dy = i - origin.i;
+      if (!dx && !dy) return false;
+      const prev = cells[k - 1];
+      if (prev && Math.max(Math.abs(prev.i - i), Math.abs(prev.j - j)) !== 1) return false;
+      return !cells.slice(0, k).some(p => {
+        const x = p.j - origin.j,
+          y = p.i - origin.i;
+        return x * dy === y * dx && x * dx + y * dy > 0;
+      });
+    })
+  );
+}
+
+export function overlaps(token, rect, size) {
+  return (
+    token.x < rect.x + size &&
+    token.y < rect.y + size &&
+    token.x + token.width * size > rect.x &&
+    token.y + token.height * size > rect.y
+  );
+}
+
+export function squareFacts(token, offset, maximum) {
+  const { grid, dimensions } = canvas;
+  const corner = grid.getTopLeftPoint(offset),
+    center = grid.getCenterPoint(offset);
+  const distance = grid.measurePath([token.center, center]).distance;
+  if (
+    !Number.isFinite(distance) ||
+    !(distance <= maximum) ||
+    !dimensions.sceneRect.contains(center.x, center.y) ||
+    globalThis.CONFIG?.Canvas?.polygonBackends?.sight?.testCollision(token.center, center, {
+      type: "sight",
+      mode: "any"
+    }) !== false
+  )
+    throw new Refusal(loc`Choose a square in range with a clear line of fire.`);
+  return { corner, center, distance };
+}
+
+// Capture the gesture before Foundry can start moving a token. Keyboard users can
+// place each square with Space and commit with Enter.
+let cancelPicker;
+export async function pickSquares(token, count) {
+  cancelPicker?.();
+  if (!token || !Number.isSafeInteger(count) || count < 1 || canvas.grid.type !== 1 || canvas.grid.distance !== 5)
+    throw new Refusal(loc`Choose a shooter on a map with 5 ft. squares and enter the square count.`);
+  const { grid, stage } = canvas,
+    view = canvas.app.canvas ?? canvas.app.view;
+  const origin = grid.getOffset(token.center);
+  const ink = stage.addChild(new globalThis.PIXI.Graphics());
+  const cells = [];
+  let cursor = { ...origin },
+    dragging = false;
+  ui.notifications.info(
+    loc`Drag across ${count} ${countNoun(count, loc`square`, loc`squares`)}, or use arrow keys and Space. Enter confirms. Escape cancels.`
+  );
+  return new Promise(resolve => {
+    const abort = new AbortController();
+    const finish = result => {
+      cancelPicker = null;
+      abort.abort();
+      Hooks.off("canvasTearDown", hook);
+      ink.destroy();
+      resolve(result);
+    };
+    cancelPicker = () => finish(null);
+    const hook = Hooks.on("canvasTearDown", cancelPicker);
+    function paint() {
+      ink.clear();
+      for (const c of [...cells, cursor]) {
+        const p = grid.getTopLeftPoint(c);
+        ink
+          .lineStyle(3, 0xffffff)
+          .beginFill(0x007788, c === cursor ? 0.15 : 0.45)
+          .drawRect(p.x, p.y, grid.size, grid.size)
+          .endFill();
+      }
+    }
+    function append() {
+      const last = cells.at(-1);
+      if (last?.i === cursor.i && last.j === cursor.j) return;
+      cells.push({ ...cursor });
+    }
+    function accept() {
+      if (cells.length === count && validChain(origin, cells)) return finish(cells);
+      cells.length = 0;
+      paint();
+      ui.notifications.warn(loc`Choose ${count} adjacent squares without gaps, repeats or squares behind each other.`);
+    }
+    function pointer(e) {
+      if (e.type === "pointermove" && !dragging) return;
+      if (e.type === "pointermove" && dragging && e.buttons === 0) return finish(null);
+      if (e.type === "pointerdown" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === "pointerdown") {
+        dragging = true;
+        view.setPointerCapture(e.pointerId);
+        cells.length = 0;
+      }
+      if (!dragging) return;
+      const r = view.getBoundingClientRect();
+      cursor = grid.getOffset(
+        stage.toLocal({
+          x: ((e.clientX - r.left) * canvas.app.screen.width) / r.width,
+          y: ((e.clientY - r.top) * canvas.app.screen.height) / r.height
+        })
+      );
+      append();
+      paint();
+      if (e.type === "pointerup") {
+        dragging = false;
+        accept();
+      }
+    }
+    function key(e) {
+      if (!["Escape", "Enter", " ", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace"].includes(e.key))
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") return finish(null);
+      if (e.key === "Enter") return accept();
+      if (e.key === " ") append();
+      if (e.key === "Backspace") cells.pop();
+      cursor.i += Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+      cursor.j += Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+      paint();
+    }
+    const opts = { capture: true, signal: abort.signal };
+    for (const name of ["pointerdown", "pointermove", "pointerup"]) view.addEventListener(name, pointer, opts);
+    view.addEventListener(
+      "lostpointercapture",
+      () => {
+        if (dragging) finish(null);
+      },
+      opts
+    );
+    view.addEventListener("pointercancel", () => finish(null), opts);
+    window.addEventListener("keydown", key, opts);
+    window.addEventListener("blur", () => finish(null), opts);
+    paint();
+  });
+}
+
+export async function prepareStrafe(actor, item, options) {
+  const token = actorToken(actor);
+  if (!token) return options;
+  const preview = actor.weaponAttack(item, options);
+  if (preview.fireAction?.blocked) throw new Refusal(preview.fireAction.reason);
+  const cells = await pickSquares(token, preview.fireAction?.squares);
+  if (!cells) return null;
+  const inspect = () =>
+    cells.map(offset => {
+      const { corner, distance } = squareFacts(token, offset, preview.maximumRange);
+      const targets = canvas.tokens.placeables
+        .filter(
+          t =>
+            t.actor &&
+            t !== token &&
+            !t.document.hidden &&
+            t.document.disposition !== -2 &&
+            t.document.level === token.document.level &&
+            t.document.elevation === token.document.elevation &&
+            tokenSeen(t) &&
+            overlaps(t.document, corner, canvas.grid.size)
+        )
+        .map(t => t.document.uuid);
+      return { offset, distance, targets };
+    });
+  const chain = inspect();
+  return {
+    ...options,
+    aimed: false,
+    targetActorUuid: "",
+    characterTarget: null,
+    distanceFeet: Math.max(...chain.map(c => c.distance)),
+    strafeChain: chain,
+    validateAttackContext: async () => {
+      await options.validateAttackContext?.();
+      if (
+        actorToken(actor) !== token ||
+        !validChain(canvas.grid.getOffset(token.center), cells) ||
+        JSON.stringify(inspect()) !== JSON.stringify(chain)
+      )
+        throw new Refusal(loc`The firing path changed. Choose the squares again.`);
+    }
+  };
+}
+
+export function strafeRows(chain, total, step, operationId, defense) {
+  let hitIndex = 0;
+  return chain.flatMap(({ offset, targets }, squareIndex) =>
+    targets.map(targetTokenUuid => {
+      const defenses = Array(squareIndex + 1).fill(defense(targetTokenUuid));
+      const { hit } = strafeHits(total, defenses, { step })[squareIndex];
+      return { operationId, squareIndex, offset, targetTokenUuid, hitIndex: hit ? ++hitIndex : null };
+    })
+  );
+}
+
+const resolving = new Set();
+export async function resolveStrafe(message) {
+  const check = message.flags.spycraft2,
+    actor = fromUuidSync(check.actorUuid),
+    weapon = fromUuidSync(check.weaponUuid);
+  if (
+    !actor?.isOwner ||
+    weapon?.parent?.uuid !== actor.uuid ||
+    check.superseded ||
+    resolving.has(message.uuid) ||
+    message.isContentVisible === false ||
+    message.visible === false ||
+    check.criticalFailure
+  )
+    return;
+  resolving.add(message.uuid);
+  try {
+    const target = id => {
+      const token = fromUuidSync(id);
+      if (!token?.object || !tokenSeen(token.object) || !Number.isFinite(token.actor?.system.defense?.total))
+        throw new Refusal(loc`A target is unavailable. Ask the GC to review the attack.`);
+      return token;
+    };
+    let result = check.strafeResult;
+    if (!result) {
+      const snapshot = () => {
+        const fresh = message.flags.spycraft2;
+        return JSON.stringify([
+          fresh.effectiveTotal,
+          fresh.attackContext.strafeStep,
+          fresh.attackContext.strafeChain,
+          fresh.attackContext.strafeChain.flatMap(square =>
+            square.targets.map(id => {
+              const t = target(id);
+              return [id, t.actor.uuid, t.actor.system.defense.total];
+            })
+          )
+        ]);
+      };
+      const initial = snapshot();
+      const validate = () => {
+        if (message.flags.spycraft2.superseded || message.flags.spycraft2.strafeResult || snapshot() !== initial)
+          throw new Refusal(loc`The attack or a target changed. Review the Strafe again.`);
+      };
+      const hits = strafeRows(
+        check.attackContext.strafeChain,
+        check.effectiveTotal,
+        check.attackContext.strafeStep,
+        message.uuid,
+        id => target(id).actor.system.defense.total
+      ).filter(row => row.hitIndex);
+      if (check.successConfirmed !== hits.length > 0 && typeof actor.confirmCheckOutcome === "function")
+        await actor.confirmCheckOutcome(message, { succeeded: hits.length > 0 });
+      validate();
+      if (!hits.length) {
+        if (message.flags.spycraft2.successConfirmed !== false) return;
+        await message.update({
+          "flags.spycraft2.strafeResult": { total: check.effectiveTotal, hits: [], criticalHit: null }
+        });
+        ui.notifications.info(loc`The Strafe missed every target.`);
+        return;
+      }
+      if (message.flags.spycraft2.successConfirmed !== true) return;
+      if (
+        message.flags.spycraft2.threatConfirmed &&
+        !message.flags.spycraft2.criticalSuccess &&
+        !message.flags.spycraft2.criticalDeclined
+      ) {
+        ui.notifications.info(loc`Decide the critical hit before rolling Strafe damage.`);
+        return;
+      }
+      const critical = message.flags.spycraft2.criticalSuccess === true;
+      const choice = await systemDialog.input({
+        window: { title: loc`Strafe damage` },
+        rejectClose: false,
+        content: optionsMarkup({
+          intro: loc`Roll damage for ${hits.length} ${countNoun(hits.length, loc`hit`, loc`hits`)}. Each hit uses the weapon's standard damage.`,
+          fields: critical
+            ? [
+                {
+                  select: "hit",
+                  label: loc`Critical hit`,
+                  options: hits.map(h => [
+                    String(h.hitIndex),
+                    loc`Square ${h.squareIndex + 1} — ${target(h.targetTokenUuid).name}`
+                  ])
+                }
+              ]
+            : []
+        })
+      });
+      if (!choice) return;
+      const criticalHit = critical ? Number(choice.hit) : null;
+      if (critical && !hits.some(h => h.hitIndex === criticalHit)) return;
+      if (
+        message.flags.spycraft2.strafeResult ||
+        message.flags.spycraft2.superseded ||
+        critical !== (message.flags.spycraft2.criticalSuccess === true)
+      )
+        return;
+      validate();
+      result = {
+        total: message.flags.spycraft2.effectiveTotal,
+        hits: hits.map(h => ({ ...h, targetUuid: target(h.targetTokenUuid).actor.uuid })),
+        criticalHit
+      };
+      await message.update({ "flags.spycraft2.strafeResult": result });
+    }
+    for (const hit of result.hits) {
+      if (
+        [...game.messages].some(m => {
+          const s = m.flags?.spycraft2?.sourceAttack;
+          return s?.uuid === message.uuid && s.hitIndex === hit.hitIndex;
+        })
+      )
+        continue;
+      const targetUuid = target(hit.targetTokenUuid).actor.uuid;
+      if (targetUuid !== hit.targetUuid)
+        throw new Refusal(loc`The Strafe target changed. Ask the GC to review the attack.`);
+      if (
+        !(await actor.rollDamage(weapon, {
+          targetActorUuid: targetUuid,
+          disallowSneakAttack: true,
+          includeSneakAttack: false,
+          sourceAttack: { ...hit, uuid: message.uuid, targetUuid, ranged: true }
+        }))
+      )
+        break;
+    }
+  } finally {
+    resolving.delete(message.uuid);
+  }
+}
