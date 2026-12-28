@@ -123,8 +123,8 @@ export function activeAutofireMasteryBenefits(
       resolvedAttackerDisp = null;
     }
   }
-  // Fail closed: require affirmative teammate affiliation before suggesting or awarding the bonus.
-  if (!Number.isInteger(resolvedAttackerDisp)) return [];
+  // Fail closed: require affirmative non-neutral team affiliation (Friendly 1 or Hostile -1; Neutral 0 is not a team).
+  if (!Number.isInteger(resolvedAttackerDisp) || resolvedAttackerDisp === 0) return [];
   const byTarget = new Map();
   for (const m of [...(messages ?? [])]) {
     const a = m.flags?.spycraft2?.autofireMastery;
@@ -140,7 +140,7 @@ export function activeAutofireMasteryBenefits(
         sourceDisp = null;
       }
     }
-    if (!Number.isInteger(sourceDisp) || sourceDisp !== resolvedAttackerDisp) continue;
+    if (!Number.isInteger(sourceDisp) || sourceDisp === 0 || sourceDisp !== resolvedAttackerDisp) continue;
     byTarget.set(a.targetUuid, {
       ...a,
       sourceActorUuid,

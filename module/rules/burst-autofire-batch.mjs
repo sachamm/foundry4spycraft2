@@ -67,10 +67,23 @@ export function burstAutofireBatchPlan(
   const action = declared?.action ?? "";
   const isBurst = BURST_ACTIONS.has(action);
   const isAutofire = action === "autofire";
+  const resolution = check.attackResolution ?? null;
+  const frozenCoverBasis =
+    baseDefense === null && coverGrade === null && coverBonus === null ? (check.coverAwaiting?.basis ?? null) : null;
+  const hasSettledHits =
+    baseDefense === null &&
+    coverGrade === null &&
+    coverBonus === null &&
+    resolution?.hit === true &&
+    Number.isSafeInteger(resolution.hits) &&
+    resolution.hits >= 1;
+  const isAlreadySettled = Boolean(frozenCoverBasis || hasSettledHits);
 
-  // Reuse fireActionPlan() to validate base rules and all feat/weapon exceptions when fireAction is present.
+  // Reuse fireActionPlan() to validate base rules and all feat/weapon exceptions for unsettled/explicit plans.
+  // For already-settled attacks (frozen cover basis or settled resolution.hits), preserve the committed declaration
+  // so later feat changes cannot retroactively block rolling earned hits.
   let validatedFire = declared;
-  if (action && BATCHABLE_FIRE_ACTIONS.has(action)) {
+  if (!isAlreadySettled && action && BATCHABLE_FIRE_ACTIONS.has(action)) {
     const weaponSystem = weapon?.system ?? weapon ?? null;
     const isSteelRain = weaponSystem ? steelRainWeapon({ activeFeatNames: feats }, weaponSystem) : false;
     const isFlamethrower = weaponSystem?.weaponCategory === "flamethrower";
@@ -115,9 +128,6 @@ export function burstAutofireBatchPlan(
   const errorValid = recordedError >= expectedMinError || feats.includes("Autofire Mastery");
 
   // Resolve Defense without re-prompting: prefer explicit overrides, else frozen cover basis, else settled attackResolution.
-  const resolution = check.attackResolution ?? null;
-  const frozenCoverBasis =
-    baseDefense === null && coverGrade === null && coverBonus === null ? (check.coverAwaiting?.basis ?? null) : null;
   const grade = Number.isSafeInteger(coverGrade)
     ? coverGrade
     : Number.isSafeInteger(frozenCoverBasis?.grade)
@@ -144,7 +154,7 @@ export function burstAutofireBatchPlan(
   }
 
   // Pre-compute potential, direct, and intercepted hits BEFORE damage batching.
-  // Preserve already-frozen cover basis or settled hit count as authoritative so later feat changes cannot drop earned hits.
+  // Preserve already-frozen cover basis or settled hit count authoritatively in BOTH directions.
   let basis = null;
   let potentialHits;
   let directHits;
@@ -168,6 +178,10 @@ export function burstAutofireBatchPlan(
     potentialHits = basis.potentialHits;
     directHits = basis.directHits;
     interceptedHits = basis.interceptedHits;
+  } else if (hasSettledHits) {
+    potentialHits = resolution.hits;
+    directHits = resolution.hits;
+    interceptedHits = 0;
   } else {
     const ordinary = attackOutcome({
       total: check.effectiveTotal,
@@ -175,16 +189,8 @@ export function burstAutofireBatchPlan(
       fireAction: validatedFire,
       feats
     });
-    const settledHits =
-      baseDefense === null &&
-      coverGrade === null &&
-      resolution?.hit === true &&
-      Number.isSafeInteger(resolution.hits) &&
-      resolution.hits >= 1
-        ? resolution.hits
-        : ordinary.hits;
-    potentialHits = Math.max(ordinary.hits, settledHits);
-    directHits = potentialHits;
+    potentialHits = ordinary.hits;
+    directHits = ordinary.hits;
     interceptedHits = 0;
   }
 

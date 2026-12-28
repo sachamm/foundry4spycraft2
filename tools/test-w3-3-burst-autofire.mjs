@@ -801,7 +801,13 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
   });
   assert.equal(burstRes.status, "complete");
   assert.equal(burstSeenOpts[0].includeSneakAttack, undefined, "Burst hit 1 preserves damage dialog");
-  assert.equal(burstSeenOpts[1].includeSneakAttack, false, "Burst hit 2 does not re-include Sneak Attack");
+  assert.equal(burstSeenOpts[0].disallowSneakAttack, undefined, "Burst hit 1 allows Sneak Attack");
+  assert.equal(burstSeenOpts[1].disallowSneakAttack, true, "Burst hit 2 disallows Sneak Attack");
+  assert.equal(
+    burstSeenOpts[1].includeSneakAttack,
+    undefined,
+    "Burst hit 2 preserves non-Sneak-Attack damage choices on normal click"
+  );
 
   // rollDamageBatch preserves settled Autofire Supremacy hit count (5) even when live feats list is empty.
   const supMsg = {
@@ -882,6 +888,80 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
     [2, 3],
     "resuming on the same journal after partial cancellation rolls hits 2 and 3 cleanly"
   );
+
+  // 10) Settled attacks stay rollable when Rock and Roll is lost, and settled hit counts never inflate
+  //     when Autofire Supremacy is gained after resolution.
+  const settledRR = makeAttackCheck({
+    total: 40,
+    defense: 12,
+    hits: 8,
+    fireAction: { action: "autofire", volleys: 12, shots: 24, error: 2 }
+  });
+  const rrAfterLoss = burstAutofireBatchPlan(settledRR, { feats: [] });
+  assert.equal(rrAfterLoss.potentialHits, 8, "already-settled 12-volley Rock and Roll attack remains rollable");
+
+  const settledFour = makeAttackCheck({
+    total: 27,
+    defense: 15,
+    hits: 4,
+    fireAction: { action: "autofire", volleys: 10, shots: 30, error: 2 }
+  });
+  const afterGain = burstAutofireBatchPlan(settledFour, { feats: ["Autofire Supremacy"] });
+  assert.equal(afterGain.potentialHits, 4, "settled hit count does not inflate after resolution");
+
+  // 11) Neutral-to-neutral (disposition 0) combatants do NOT qualify as teammates for Autofire Mastery.
+  const neutralBenefit = {
+    sourceActorUuid: "Actor.neutralA",
+    sourceDisposition: 0,
+    targetUuid: "Actor.enemy",
+    combatId: "c-neutral",
+    round: 1,
+    turn: 0,
+    expiresRound: 2,
+    expiresTurn: 0
+  };
+  assert.equal(
+    activeAutofireMasteryBenefits(
+      [{ flags: { spycraft2: { actorUuid: "Actor.neutralA", autofireMastery: neutralBenefit } } }],
+      {
+        attacker: { uuid: "Actor.neutralB", type: "npc", token: { disposition: 0 } },
+        targetUuid: "Actor.enemy",
+        combat: { id: "c-neutral", started: true, round: 1, turn: 1 },
+        ranged: true
+      }
+    ).length,
+    0,
+    "neutral disposition 0 tokens do not qualify as teammates"
+  );
+
+  // 12) applyJournaledHitBatch enforces cancellation when applyHit returns null or false (hit 1 and hit 2).
+  const cancelApplyHit1 = await applyJournaledHitBatch(
+    [
+      { hitIndex: 1, damage: 6 },
+      { hitIndex: 2, damage: 5 }
+    ],
+    {
+      journal: new OperationJournal({ store: createMemoryJournalStore() }),
+      attackKey: "atk-cancel-apply-1",
+      applyHit: async () => null
+    }
+  );
+  assert.equal(cancelApplyHit1.status, "declined");
+  assert.equal(cancelApplyHit1.results.length, 0);
+
+  const cancelApplyHit2 = await applyJournaledHitBatch(
+    [
+      { hitIndex: 1, damage: 6 },
+      { hitIndex: 2, damage: 5 }
+    ],
+    {
+      journal: new OperationJournal({ store: createMemoryJournalStore() }),
+      attackKey: "atk-cancel-apply-2",
+      applyHit: async entry => (entry.hitIndex === 2 ? false : { ok: true })
+    }
+  );
+  assert.equal(cancelApplyHit2.status, "interrupted");
+  assert.equal(cancelApplyHit2.results.length, 1);
 });
 
 test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {

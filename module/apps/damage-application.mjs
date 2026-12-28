@@ -2449,16 +2449,84 @@ rollPipeline.register({
       !check.damageGivenUp
     ) {
       const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
-      // Once every hit has its damage card, rolling damage is no longer the card's next step.
+      // Once every hit has its damage card, rolling damage is no longer the card's next step;
+      // for multi-hit attacks, offer batch application (and reverse-order batch Undo for GC) directly on the card.
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
-      if (rolled >= Math.max(1, resolution.hits || 1)) return controls.length ? controls : null;
+      const totalHits = Math.max(1, resolution.hits || 1);
+      if (rolled >= totalHits) {
+        if (totalHits > 1 && target && (target.isOwner || user?.isGM)) {
+          const hitCards = [...(globalThis.game?.messages ?? [])]
+            .filter(
+              m =>
+                m.flags?.spycraft2?.checkKind === "damage" &&
+                m.flags?.spycraft2?.sourceAttack?.uuid === message.uuid &&
+                !m.flags?.spycraft2?.superseded
+            )
+            .sort(
+              (a, b) => (a.flags.spycraft2.sourceAttack.hitIndex ?? 0) - (b.flags.spycraft2.sourceAttack.hitIndex ?? 0)
+            );
+          const unappliedCards = hitCards.filter(
+            m => !appliedDamageEntries(m.flags?.spycraft2 ?? {}).some(e => e.targetUuid === target.uuid)
+          );
+          if (unappliedCards.length > 1) {
+            const batchAttackKey = check.attackContext?.operationId || message.uuid || message.id;
+            controls.push({
+              label: loc`Apply all ${unappliedCards.length} hits to ${tokenName(target)}`,
+              placement: "card",
+              emphasis: "primary",
+              run: () =>
+                applyJournaledHitBatch(
+                  unappliedCards.map((card, idx) => ({
+                    hitIndex: card.flags.spycraft2.sourceAttack?.hitIndex ?? idx + 1,
+                    damage: Number(card.flags.spycraft2.effectiveTotal) || 0,
+                    critical:
+                      (card.flags.spycraft2.sourceAttack?.hitIndex ?? idx + 1) === 1 && check.criticalSuccess === true,
+                    card
+                  })),
+                  {
+                    attackKey: batchAttackKey,
+                    parentId: check.attackContext?.operationId ?? null,
+                    applyHit: entry => applyDamage(entry.card, quickApplyInput(entry.card, target.uuid))
+                  }
+                )
+            });
+          }
+          if (user?.isGM && hitCards.length > 1 && unappliedCards.length < hitCards.length) {
+            const batchOpId = makeBurstAutofireBatchIds(
+              check.attackContext?.operationId || message.uuid || message.id,
+              null,
+              { phase: "apply" }
+            ).batchOperationId;
+            controls.push({
+              label: loc`Undo all hits`,
+              placement: "card",
+              emphasis: "quiet",
+              run: () =>
+                undoJournaledHitBatch(batchOpId, {
+                  restoreHit: async entry => {
+                    const undoMsg = [...(globalThis.game?.messages ?? [])].findLast(
+                      m =>
+                        m.flags?.spycraft2?.undo?.damageCard?.targetUuid === target.uuid &&
+                        m.flags?.spycraft2?.undo?.undone !== true &&
+                        entry?.operationId
+                    );
+                    if (undoMsg) {
+                      const { applyUndo } = await import("./undo.mjs");
+                      await applyUndo(undoMsg);
+                    }
+                  }
+                })
+            });
+          }
+        }
+        return controls.length ? controls : null;
+      }
       // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
       // the critical up.
       const threatOpen = threatStillOpen(check, actor, rolled);
       // A Kick, a trick, Brush or a halved final attack names this step. Its rule reaches the roll through the link
       // to this card, as it does for a roll from the sheet.
       const rule = rollPipeline.hitDamage({ checkKind: "attack", message, check, actor });
-      const totalHits = Math.max(1, resolution.hits || 1);
       const remaining = totalHits - rolled;
       controls.push({
         label: remaining > 1 ? loc`Roll damage for ${remaining} hits` : rule?.label || loc`Roll damage`,
@@ -4390,8 +4458,13 @@ export async function rollDamageBatch(
               },
               quick: Boolean(quick)
             };
-            // Autofire never includes Sneak Attack; Burst preserves the damage dialog / quick-sneak fallback on hit 1 only.
-            let rollOptions = { ...baseOptions, includeSneakAttack: false };
+            // Autofire and hits 2..N disallow Sneak Attack without suppressing non-Sneak-Attack damage choices
+            // (e.g., Style Over Caliber) on normal clicks (!quick).
+            let rollOptions = {
+              ...baseOptions,
+              disallowSneakAttack: true,
+              ...(quick ? { includeSneakAttack: false } : {})
+            };
             if (plan.sneakAttackEligible && hit.hitIndex === 1 && !pending) {
               if (!quick) {
                 rollOptions = baseOptions;
@@ -4583,6 +4656,9 @@ export async function applyJournaledHitBatch(
               operationId: opId,
               eventId: evtId
             });
+            if (out === null || out === false) {
+              throw new Refusal(loc`Hit ${hitIndex} damage application was cancelled.`);
+            }
             await recordHitReceipt({
               stepId: `apply-hit-${hitIndex}`,
               summary: loc`Applied hit ${hitIndex}`,

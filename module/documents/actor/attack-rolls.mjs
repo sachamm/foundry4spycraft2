@@ -920,15 +920,17 @@ export const ActorAttackRolls = Base =>
         if (!input) return null;
         options = { ...options, ...input };
       }
+      const hasNonSneakDamageOptions =
+        sideHits.length ||
+        attackBonusHits.length ||
+        characterReminders(this, { kind: "damage" }).length ||
+        (inClosedStance(this.system) && unarmedWeapon(item.system)) ||
+        this.system.activeFeatNames?.some(n => ["Horde Supremacy", "Tac-Squad Supremacy"].includes(n)) ||
+        styleOverCaliberEligible(this.system, item.system);
       if (
         options.includeSneakAttack === undefined &&
-        (hasSneakAttackSource(this.system, item.system) ||
-          sideHits.length ||
-          attackBonusHits.length ||
-          characterReminders(this, { kind: "damage" }).length ||
-          (inClosedStance(this.system) && unarmedWeapon(item.system)) ||
-          this.system.activeFeatNames?.some(n => ["Horde Supremacy", "Tac-Squad Supremacy"].includes(n)) ||
-          styleOverCaliberEligible(this.system, item.system))
+        ((options.disallowSneakAttack !== true && hasSneakAttackSource(this.system, item.system)) ||
+          hasNonSneakDamageOptions)
       ) {
         const trickSneakHit = automaticAttackBonus?.proof.sneakDice ? automaticAttackBonus : null;
         const input = await actorPrompt("attack-rolls.rollDamage3", this, {
@@ -944,8 +946,10 @@ export const ActorAttackRolls = Base =>
         options = {
           ...options,
           ...rollPipeline.read({ dialog: "damage", actor: this, item }, input),
-          includeSneakAttack: !!input.includeSneakAttack
+          includeSneakAttack: options.disallowSneakAttack === true ? false : !!input.includeSneakAttack
         };
+      } else if (options.disallowSneakAttack === true && options.includeSneakAttack === undefined) {
+        options = { ...options, includeSneakAttack: false };
       }
       // The attack card already recorded how far away the target was; the damage roll reuses that distance.
       if (options.distanceFeet === undefined || options.distanceFeet === null || options.distanceFeet === "") {
