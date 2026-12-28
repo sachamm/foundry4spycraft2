@@ -239,15 +239,15 @@ test("an automatic origin Resource with no check total offers only delivery and 
 test("an open check offers boosting and resolution, in one row under the card", () => {
   actor = makeActor();
   assert.deepEqual(labels(message({})), [
-    "card:Spend action dice…",
+    "card:Spend 1 action die (+1d4)",
     "card:Generous teammate die",
     "card:Compare with an opposing check",
-    "card:Done with this roll"
+    "card:I'm done"
   ]);
   assert.deepEqual(labels(message({ generousBoost: { id: "g" } })), [
-    "card:Spend action dice…",
+    "card:Spend 1 action die (+1d4)",
     "card:Compare with an opposing check",
-    "card:Done with this roll"
+    "card:I'm done"
   ]);
   assert.deepEqual(labels(message({ actionDiceAllowed: false })), [
     "card:Compare with an opposing check",
@@ -290,11 +290,11 @@ test("confirmation, critical activation and a required bonus die appear in their
   assert.deepEqual(got, [
     "card:Spend required class bonus die",
     "card:Ask GC to activate critical success",
-    "card:Spend action dice…",
+    "card:Spend 1 action die (+1d4)",
     "card:Generous teammate die",
     "card:Compare with an opposing check",
     "card:Confirm result",
-    "card:Done with this roll"
+    "card:I'm done"
   ]);
   // Once the critical is activated, or the required die is spent, those buttons go.
   const after = labels(
@@ -414,16 +414,16 @@ test("the chat hook lays buttons out by placement and runs them once per click",
   assert.equal(row.className, "spycraft2 roll-controls");
   assert.deepEqual(
     row.children.map(b => b.textContent),
-    ["Spend action dice…", "Generous teammate die", "Compare with an opposing check", "Done with this roll"]
+    ["Spend 1 action die (+1d4)", "Generous teammate die", "Compare with an opposing check", "I'm done"]
   );
   assert.deepEqual(
     row.children.map(b => b.dataset.rollControl),
-    ["boostControl", "generousControl", "opposedCheckControl", "finishControl"]
+    ["quickBoostControl", "generousControl", "opposedCheckControl", "finishControl"]
   );
   const finish = row.children[3];
   // Its accessible name starts with the visible label, then says what the button does.
-  assert.match(finish.attributes?.["aria-label"] ?? "", /^Done with this roll: Tell the GC/);
-  assert.equal(finish.textContent, "Done with this roll");
+  assert.match(finish.attributes?.["aria-label"] ?? "", /^I'm done: Tell the GC/);
+  assert.equal(finish.textContent, "I'm done");
   await finish.listeners.click();
   assert.deepEqual(actor.calls, [["markCheckHappy", msg, true]]);
   assert.equal(finish.disabled, false);
@@ -454,9 +454,9 @@ test("one-click boost, Generous and NPC cards: only buttons that can work are sh
     .chatControls({ message: message({}), check: message({}).flags.spycraft2, actor, user: game.user })
     .find(c => c.id === "quickBoostControl")
     .run();
-  // A press on the card asks before it takes the pool below 0 (`reviewPool`).
+  // A press on the card revalidates and requires affordability (never overriding at 0 dice).
   assert.deepEqual(actor.calls[0].slice(2), [
-    { count: 1, bonusPoolId: "", openingRound: false, calculating: false, reviewPool: true }
+    { count: 1, bonusPoolId: "", openingRound: false, calculating: false, rollId: "roll-0", requireAffordable: true }
   ]);
   // A Counterterrorist's die doubles in the opening round: the button names both dice it will roll.
   const savedCombat = game.combat;
@@ -471,19 +471,19 @@ test("one-click boost, Generous and NPC cards: only buttons that can work are sh
   });
   assert.equal(labels(message({ checkKind: "save" }))[0], "card:Spend 1 action die (+2d4)");
   game.combat = savedCombat;
-  // No action dice left: only the dialog, which explains why.
+  // No action dice left: 1-click button stays visible disabled with reason (never an override at 0 dice).
   actor = makeActor();
-  assert.equal(
-    labels(message({})).some(l => l.startsWith("card:Spend 1 action die")),
-    false
-  );
+  const emptyQuick = rollPipeline
+    .chatControls({ message: message({}), check: message({}).flags.spycraft2, actor, user: game.user })
+    .find(c => c.id === "quickBoostControl");
+  assert.match(emptyQuick?.disabled ?? "", /No action dice left/);
   // No Pointman in the party: no Generous.
   game.actors = [];
   assert.equal(labels(message({})).includes("card:Generous teammate die"), false);
   game.actors = [pointman];
   // An NPC has no action dice of its own.
   actor = makeActor({ type: "npc" });
-  assert.deepEqual(labels(message({})), ["card:Compare with an opposing check", "card:Done with this roll"]);
+  assert.deepEqual(labels(message({})), ["card:Compare with an opposing check", "card:I'm done"]);
 });
 
 test("the GC spends the session pool from an NPC's card; the NPC's own threat is not offered to agents' wallets", () => {
@@ -534,7 +534,7 @@ test("the GC spends the session pool from an NPC's card; the NPC's own threat is
 test("an attack waiting to be resolved does not offer to close its outcome", () => {
   actor = makeActor();
   const attack = { checkKind: "attack" };
-  const done = "card:Done with this roll";
+  const done = "card:I'm done";
   assert.equal(labels(message(attack)).includes(done), false);
   assert.equal(
     labels(message({ ...attack, attackResolution: { hit: true }, successConfirmed: true })).includes(done),
@@ -588,7 +588,7 @@ test("button text is translated by contributor id and falls back to the contribu
       .map(c => [c.labelKey?.split(".").at(-1) ?? c.id, c.label])
   );
   // A button whose text depends on the check (which critical, which dice) is written with loc in the source instead.
-  const varies = new Set(["criticalControl", "boostControl", "gcNpcDiceControl"]);
+  const varies = new Set(["criticalControl", "quickBoostControl", "boostControl", "gcNpcDiceControl"]);
   for (const [id, label] of Object.entries(shown)) if (!varies.has(id)) assert.equal(strings[id], label, id);
 });
 
@@ -609,9 +609,9 @@ test("a check posted in another language has its notes written again for the vie
 });
 
 test("a damage card stops offering boosts once its damage is applied", () => {
-  actor = makeActor();
+  actor = makeActor({ system: { classLevels: {}, activeFeatNames: [], actionDice: { value: 2, die: 4 } } });
   const before = labels(message({ checkKind: "damage" }));
-  assert.ok(before.some(label => label.includes("Spend action dice…")));
+  assert.ok(before.some(label => label.includes("Spend 1 action die")));
   const after = labels(message({ checkKind: "damage", damageApplied: [{ targetUuid: "Actor.t" }] }));
   assert.equal(
     after.some(label => /Boost|Spend 1 action die|Generous/.test(label)),
@@ -1080,7 +1080,7 @@ test("damage frozen for a cover save offers no stale boost, reroll or confirmati
 });
 
 test("a miss settled against a hidden Defense ends the player's boosting, with the reason shown", () => {
-  actor = makeActor();
+  actor = makeActor({ system: { classLevels: {}, activeFeatNames: [], actionDice: { value: 2, die: 4 } } });
   const resolution = { hit: false, defenseHidden: true, targetUuid: "Actor.npc", defense: 18 };
   const msg = message({ checkKind: "attack", attackResolution: resolution });
   const controls = rollPipeline.chatControls({
@@ -1095,7 +1095,7 @@ test("a miss settled against a hidden Defense ends the player's boosting, with t
   assert.match(spend[0].disabled, /hidden Defense/);
   // The GC can still boost and correct the card; a visible Defense keeps the player's boost too.
   const gc = labels(msg, { isGM: true });
-  assert.ok(gc.includes("card:Spend action dice…"));
+  assert.ok(gc.some(label => label.includes("Spend 1 action die")));
   const seen = message({ checkKind: "attack", attackResolution: { ...resolution, defenseHidden: false } });
   const open = rollPipeline.chatControls({
     message: seen,
@@ -1104,7 +1104,7 @@ test("a miss settled against a hidden Defense ends the player's boosting, with t
     user: game.user,
     checkKind: "attack"
   });
-  assert.ok(open.some(c => c.label === "Spend action dice…" && !c.disabled));
+  assert.ok(open.some(c => c.label.includes("Spend 1 action die") && !c.disabled));
 });
 
 test("canceling a request does not reopen an optional shortcut step", async () => {
@@ -1142,12 +1142,12 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   const gc = { isGM: true },
     done = patch => message({ ...patch, happy: happyMark(message(patch).flags.spycraft2) });
   // The roller: a done mark that can be taken back, never a close.
-  assert.equal(labels(message({})).at(-1), "card:Done with this roll");
+  assert.equal(labels(message({})).at(-1), "card:I'm done");
   assert.equal(labels(done({})).at(-1), "card:Not done yet");
   // A boost or reroll after the mark takes it away by itself.
   const changed = done({});
   changed.flags.spycraft2.effectiveTotal = 19;
-  assert.equal(labels(changed).at(-1), "card:Done with this roll");
+  assert.equal(labels(changed).at(-1), "card:I'm done");
   // What the GC decides from the result does not: on a secret roll the mark must not show that anything happened.
   for (const decision of [
     { successConfirmed: true },
@@ -1161,7 +1161,7 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
     assert.equal(labels(decided).at(-1), "card:Not done yet", JSON.stringify(decision));
   }
   // The GC narrates; once the roller is done, narrating leads the row.
-  assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
+  assert.equal(labels(message({}), gc).at(-1), "card:Narrate and finish");
   const ready = done({});
   const { cardStepControls } = await import("../module/apps/chat-controls.mjs");
   const step = msg =>
@@ -1170,7 +1170,7 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
       msg.flags.spycraft2
     );
   const narrate = step(ready).find(c => c.id === "finishControl");
-  assert.equal(narrate.label, "Narrate");
+  assert.equal(narrate.label, "Narrate and finish");
   assert.equal(narrate.emphasis, "primary");
   // One primary step per row: while another step leads (rolling a hit's damage), Narrate waits its turn.
   const row = cardStepControls([
@@ -1283,7 +1283,7 @@ test("a boost waiting on the error decision is shown to its roller and the GC, a
     renderCheckControls(message({ secretBoostRequests: requests }, { blind: true }), secretRow);
     assert.deepEqual(
       secretRow.children[0].children.map(b => b.textContent),
-      ["Spend action dice…", "Done with this roll"]
+      ["Spend action dice…", "I'm done"]
     );
     // Someone else's waiting spend is not theirs to see.
     game.user = { id: "other", isGM: false };
@@ -1324,7 +1324,7 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
   assert.match(html.content.children[0].textContent, /Secret check/);
   assert.deepEqual(
     html.children[0].children.map(b => b.textContent),
-    ["Spend action dice…", "Done with this roll"]
+    ["Spend action dice…", "I'm done"]
   );
   // The spend is offered whatever the hidden result: an open error decision is met on the GC's side, not shown here.
   const waiting = new Element("li");
@@ -1339,7 +1339,7 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
     return li.children[0]?.children.map(b => b.textContent);
   };
   const before = rowFor({});
-  assert.deepEqual(before, ["Spend action dice…", "Done with this roll"]);
+  assert.deepEqual(before, ["Spend action dice…", "I'm done"]);
   for (const patch of [
     { attackResolution: { hit: true, hits: 1 } },
     { attackResolution: { hit: false } },

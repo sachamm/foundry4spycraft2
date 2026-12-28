@@ -11,7 +11,8 @@ export { recheckBoostedAttack } from "./damage-application.mjs";
 /** Caller owns the actor/result transaction. Only plan.rolls dice contribute; surcharge dice are payment only. */
 export async function applyPaidCheckBoost(actor, message, { check, expected, input, plan, roll, quote }) {
   assertDamageNotStarted(actor, message);
-  const fresh = boostPaymentQuote(actor, message, { ...input, count: plan.count });
+  const rollId = quote.rollId ?? input.rollId ?? "roll-0";
+  const fresh = boostPaymentQuote(actor, message, { ...input, count: plan.count, rollId });
   if (
     boostPaymentSignature(fresh) !== boostPaymentSignature(quote) ||
     rollEvidence(message.flags?.spycraft2) !== expected
@@ -30,6 +31,7 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
       plan,
       details: {
         benefit: "checkBoost",
+        rollId,
         boostCount: plan.count,
         surcharge: quote.surcharge,
         conditionGrade: quote.grade,

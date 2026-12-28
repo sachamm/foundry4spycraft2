@@ -28,16 +28,63 @@ export function breakdownTipRows(check) {
  * Whether this viewer is shown the parts. An agent's are open to the table, as its formula is. An NPC's stay with
  * whoever may open that NPC: an open NPC roll tells the players the result, not what the NPC is made of (7.2).
  */
-function mayExplain(message, check, user) {
+export function mayExplain(message, check, user = globalThis.game?.user) {
   if (message.isContentVisible === false || (message.blind && !user?.isGM)) return false;
   if (user?.isGM || message.isAuthor) return true;
   let actor;
   try {
-    actor = check.actorUuid ? globalThis.fromUuidSync?.(check.actorUuid) : null;
+    actor = check?.actorUuid ? globalThis.fromUuidSync?.(check.actorUuid) : null;
   } catch {
     actor = null;
   }
   return !!actor && (actor.isOwner === true || actor.type === "agent");
+}
+
+const signedValue = value => {
+  if (!Number.isFinite(value) || value === 0) return "";
+  return value > 0 ? `+${value}` : `−${Math.abs(value)}`;
+};
+
+/**
+ * Viewer-safe provenance modifier pills for compact chat cards (W3.2(c)).
+ * Strictly `mayExplain()`-gated so hidden NPC bonuses and GC-private modifiers never render for non-GC players.
+ */
+export function visibleModifierPills(message, check, user = globalThis.game?.user) {
+  if (!check || !mayExplain(message, check, user)) return [];
+  const raw =
+    Array.isArray(check.modifiers) && check.modifiers.length
+      ? check.modifiers
+      : Array.isArray(check.attackContext?.modifiers) && check.attackContext.modifiers.length
+        ? check.attackContext.modifiers
+        : [];
+  if (!raw.length) return [];
+  const isGM = user?.isGM === true;
+  const pills = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    if (entry.included === false || entry.droppedDuplicate === true) continue;
+    if (!isGM && (entry.hidden === true || entry.private === true || entry.gcOnly === true || entry.recipient === "gc"))
+      continue;
+    const label = String(entry.label ?? "").trim();
+    if (!label) continue;
+    const numeric =
+      entry.value != null && entry.value !== "" && Number.isFinite(Number(entry.value)) ? Number(entry.value) : null;
+    const valueText = numeric !== null ? signedValue(numeric) : "";
+    const text = valueText ? `${label} ${valueText}` : label;
+    const source = String(entry.source ?? entry.sourceKind ?? "").trim();
+    const reason = String(entry.reason ?? "").trim();
+    const extra = [source, reason].filter(Boolean).join(" · ");
+    pills.push({
+      id: String(entry.id ?? label),
+      label,
+      value: numeric,
+      valueText,
+      source,
+      text,
+      tooltip: extra ? `${text} · ${extra}` : ""
+    });
+  }
+  return pills;
 }
 
 /** Put the breakdown on a rendered roll card (the `renderChatMessageHTML` hook). */
