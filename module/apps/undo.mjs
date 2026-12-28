@@ -12,6 +12,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { readSetting } from "../settings.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { setDamageUndo } from "../documents/actor/damage-applications.mjs";
+import { shakenStatusGrade } from "../rules/shaken.mjs";
 import { undoHook } from "../documents/undo-hook.mjs";
 import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 import { FOR_USERS, serving } from "../writers.mjs";
@@ -148,11 +149,38 @@ const combatantNow = (combatant, key) =>
       ? (combatant.initiative ?? null)
       : (combatant.flags?.spycraft2?.[key] ?? null);
 
+// A palette step can change a grade in place. Keep the effect identity, timer and unrelated flags intact.
+function shakenSource(data) {
+  if (
+    data?.statuses?.length !== 1 ||
+    shakenStatusGrade(data.statuses[0]) === null ||
+    data.origin ||
+    data.disabled ||
+    data.changes?.length ||
+    data.flags?.spycraft2?.shakenApplication
+  )
+    return null;
+  return {
+    status: data.statuses[0],
+    name: data.name,
+    img: data.img,
+    grade: data.flags?.spycraft2?.shakenGrade ?? null,
+    operation: data.flags?.spycraft2?.conditionOperation ?? null,
+    duration: data.duration ?? null
+  };
+}
+
 /** The undo record for one character, or null when the step left it as it was. */
 export function undoEntry(actor, before, after) {
   const { restore, unset, expect, whole } = differences(before.data, after.data);
   const created = [...after.effects.keys()].filter(id => !before.effects.has(id)),
     removed = [...before.effects].filter(([id]) => !after.effects.has(id)).map(([, data]) => data);
+  const shaken = [];
+  for (const [id, data] of after.effects) {
+    const left = shakenSource(data),
+      was = shakenSource(before.effects.get(id));
+    if (left && (created.includes(id) || (was && was.status !== left.status))) shaken.push({ id, was, left });
+  }
   const combatants = before.combatants
     .filter(was => {
       const now = after.combatants.find(entry => entry.id === was.id && entry.combat === was.combat);
@@ -178,6 +206,7 @@ export function undoEntry(actor, before, after) {
     !unset.length &&
     !created.length &&
     !removed.length &&
+    !shaken.length &&
     !combatants.length &&
     !kept
   )
@@ -192,6 +221,7 @@ export function undoEntry(actor, before, after) {
     whole,
     created,
     removed,
+    ...(shaken.length ? { shaken } : {}),
     combatants,
     // Someone else wrote over part of the step while it ran, and Undo says that part stays (see keepOutside).
     ...(kept ? { kept } : {})
@@ -1015,6 +1045,17 @@ async function undoRecord(message, record, { asked = null } = {}) {
       ui.notifications.warn(loc`${entry.name} can no longer be changed from here.`);
       return null;
     }
+    for (const { id, left, was } of entry.shaken ?? []) {
+      const effect = actor.effects.get(id);
+      if (
+        !left ||
+        (was && shakenStatusGrade(was.status) === null) ||
+        !effect ||
+        effect.isSuppressed ||
+        !same(shakenSource(effect.toObject()), left)
+      )
+        throw new Refusal(loc`The Shaken source has changed since this step. Review its current grade.`);
+    }
     targets.push([entry, actor]);
   }
   const moved = targets.filter(([entry, actor]) => movedSince(entry, actor.toObject?.() ?? actor).length);
@@ -1063,6 +1104,17 @@ async function undoRecord(message, record, { asked = null } = {}) {
       Object.assign(update, dice);
     }
     if (Object.keys(update).length) await actor.update(update);
+    for (const { id, was } of entry.shaken ?? []) {
+      if (was)
+        await actor.effects.get(id).update({
+          statuses: [was.status],
+          name: was.name,
+          img: was.img,
+          ...(was.grade === null
+            ? Object.fromEntries([deletionEntry("flags.spycraft2.shakenGrade")])
+            : { "flags.spycraft2.shakenGrade": was.grade })
+        });
+    }
     const made = (entry.created ?? []).filter(id => actor.effects?.get?.(id));
     if (made.length) await actor.deleteEmbeddedDocuments("ActiveEffect", made);
     const gone = (entry.removed ?? []).filter(data => !actor.effects?.get?.(data._id));

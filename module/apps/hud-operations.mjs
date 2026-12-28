@@ -158,10 +158,15 @@ export async function applyPalette(scope, { id, active, duration, delta }, valid
         if (delta) return planStep(actor, delta);
         if (active && duration && actor.statuses.has(id))
           throw new Refusal(loc`Remove the existing condition before applying a timer.`);
-        if (!active && actor.statuses.has(id)) {
-          editable(actor, id);
-          if (actor.system.mentalLeapState?.[id])
+        if (!active) {
+          // Aggregate flags also include ordinary statuses. Only the underlying causes prevent removal.
+          const leap = actor.system.mentalLeapState;
+          if (
+            (id === "exhausted" && leap?.rows?.some(row => row.phase === "exhausted")) ||
+            (id === "unconscious" && leap?.unconsciousCauses?.length)
+          )
             throw new Refusal(loc`Review Mental Leap before clearing this condition.`);
+          if (actor.statuses.has(id)) editable(actor, id);
         }
         return () => setConditionStatus(actor, id, active, { label, duration: presetDuration(duration) });
       });

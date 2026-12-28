@@ -11,13 +11,26 @@ import {
 import { aimActionCost } from "../module/rules/combat-actions.mjs";
 import { combatStamp } from "../module/apps/turn-guard.mjs";
 
+import { applyUndo } from "../module/apps/undo.mjs";
+import { mentalLeapRecord, mentalLeapState } from "../module/rules/mental-leap.mjs";
+
 const notes = [];
 globalThis.game = { user: { id: "gc", isGM: true }, i18n: { localize: id => id }, combats: [] };
 globalThis.ChatMessage = { create: async note => notes.push(note) };
 globalThis.CONFIG = {
-  statusEffects: ["bleeding", "prone", "sprawled", "crouched", "shaken-1", "shaken-2", "shaken-3", "shaken-4"].map(
-    id => ({ id, name: id })
-  )
+  statusEffects: [
+    "fatigued",
+    "exhausted",
+    "unconscious",
+    "bleeding",
+    "prone",
+    "sprawled",
+    "crouched",
+    "shaken-1",
+    "shaken-2",
+    "shaken-3",
+    "shaken-4"
+  ].map(id => ({ id, name: id, img: id + ".svg" }))
 };
 function actor(uuid) {
   return {
@@ -36,11 +49,22 @@ function actor(uuid) {
         id: uuid + this.effects.length,
         statuses: new Set(data.statuses),
         toObject() {
-          return { ...data, _id: this.id, statuses: [...this.statuses] };
+          return structuredClone({
+            ...data,
+            name: this.name,
+            img: this.img,
+            flags: this.flags,
+            duration: this.duration,
+            _id: this.id,
+            statuses: [...this.statuses]
+          });
         },
         async update(patch) {
           this.statuses = new Set(patch.statuses);
-          this.flags.spycraft2.shakenGrade = patch["flags.spycraft2.shakenGrade"];
+          this.name = patch.name;
+          this.img = patch.img;
+          if ("flags.spycraft2.-=shakenGrade" in patch) delete this.flags.spycraft2.shakenGrade;
+          else this.flags.spycraft2.shakenGrade = patch["flags.spycraft2.shakenGrade"];
         }
       };
       this.effects.push(effect);
@@ -296,5 +320,87 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
     assert.equal(c.flags.spycraft2.actions.used, 2);
   } finally {
     game.combats = [];
+  }
+});
+
+test("chat Undo restores both Shaken step directions on the same timed source and refuses later edits", async t => {
+  const a = actor("Actor.step"),
+    scope = scopeFor(a, [], false);
+  a.effects.get = id => a.effects.find(e => e.id === id);
+  const prior = globalThis.fromUuid;
+  t.after(() => {
+    globalThis.fromUuid = prior;
+  });
+  globalThis.fromUuid = async uuid => (uuid === a.uuid ? a : null);
+  const message = () => ({
+    ...notes.at(-1),
+    author: game.user,
+    async update(patch) {
+      this.flags.spycraft2.undo.done = patch["flags.spycraft2.undo.done"];
+    }
+  });
+  await applyPalette(scope, { delta: 1 });
+  const creation = message(),
+    source = a.effects[0];
+  source.duration = { value: 3, units: "rounds" };
+  const first = source.toObject();
+  await applyPalette(scope, { delta: 1 });
+  assert.equal(gradeLabel(a), "Shaken II of IV");
+  await assert.rejects(applyUndo(creation), /changed/);
+  const up = message();
+  await applyUndo(up);
+  assert.equal(up.flags.spycraft2.undo.done, true);
+  assert.deepEqual(source.toObject(), first);
+  assert.equal(gradeLabel(a), "Shaken I of IV");
+  const item = { id: "grant", origin: "Actor.step.Item.i", statuses: new Set(["shaken-1"]) };
+  a.effects.push(item);
+  await applyPalette(scope, { delta: 1 });
+  const second = source.toObject();
+  await applyPalette(scope, { delta: -1 });
+  await applyUndo(message());
+  assert.deepEqual(source.toObject(), second);
+  assert.equal(a.effects[1], item);
+  await applyPalette(scope, { delta: -1 });
+  const stale = message();
+  await applyPalette(scope, { delta: 1 });
+  await assert.rejects(applyUndo(stale), /changed/);
+  assert.deepEqual(source.toObject(), second);
+  assert.ok(!stale.flags.spycraft2.undo.done);
+  source.statuses = new Set(["shaken"]);
+  const legacy = source.toObject();
+  await applyPalette(scope, { delta: -1 });
+  await applyUndo(message());
+  assert.deepEqual(source.toObject(), legacy);
+});
+test("ordinary fatigue, exhaustion and unconsciousness clear while active Mental Leap causes stay protected", async () => {
+  const base = {
+    classLevels: { schemer: 9 },
+    worldTime: 0,
+    actionDice: { max: 5, value: 0 },
+    usagePeriods: { session: "s" },
+    mentalLeaps: []
+  };
+  const leaps = ["int", "wis"].map(ability => mentalLeapRecord(base, { id: ability, ability }));
+  for (const id of ["fatigued", "exhausted", "unconscious"]) {
+    const a = actor("Actor." + id),
+      scope = scopeFor(a, [], false);
+    await applyPalette(scope, { id, active: true });
+    a.system.mentalLeapState = mentalLeapState({ ...base, conditionContext: { [id]: true } });
+    assert.equal(a.system.mentalLeapState[id], true);
+    await applyPalette(scope, { id, active: false });
+    assert.ok(!a.statuses.has(id));
+    if (id === "fatigued") continue;
+    for (const mixed of [false, true]) {
+      if (mixed) await applyPalette(scope, { id, active: true });
+      a.system.mentalLeapState = mentalLeapState({
+        ...base,
+        mentalLeaps: leaps,
+        worldTime: 61,
+        conditionContext: { [id]: mixed }
+      });
+      assert.equal(a.system.mentalLeapState[id], true);
+      await assert.rejects(applyPalette(scope, { id, active: false }), /Mental Leap/);
+      assert.equal(a.statuses.has(id), mixed);
+    }
   }
 });

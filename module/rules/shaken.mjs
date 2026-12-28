@@ -8,6 +8,7 @@ const statusGrade = id => {
     .match(/^shaken(?:[-_]?([1-4]|iv|iii|ii|i))?$/);
   return match ? (match[1] ? (ROMAN[match[1]] ?? Number(match[1])) : 1) : null;
 };
+export { statusGrade as shakenStatusGrade };
 const explicitGrade = id => String(id).toLowerCase() !== "shaken" && statusGrade(id) !== null;
 function state(totalGrade, sources = [], warnings = [], sourceKind = "context") {
   const valid = Number.isSafeInteger(totalGrade) && totalGrade >= 0 && !warnings.length,
