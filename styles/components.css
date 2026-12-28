@@ -1591,3 +1591,105 @@
   outline: 2px solid var(--sc2-action);
   outline-offset: 2px;
 }
+
+/* Native HUD and combat rows share the same controls, even in the top layer. */
+.spycraft2.sc2-hud-tools {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: max(13px, 0.875rem);
+  line-height: 1.35;
+  text-shadow: none;
+  color: var(--sc2-ink);
+  background: var(--sc2-surface);
+  pointer-events: auto;
+}
+.spycraft2.sc2-hud-tools[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 9px;
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: 6px;
+  box-sizing: border-box;
+  width: min(310px, 100vw - 8px);
+  max-height: calc(100vh - 8px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.spycraft2.sc2-hud-tools[popover]:not(:popover-open) {
+  display: none;
+}
+.spycraft2.sc2-hud-tools.sc2-drawer {
+  width: min(700px, 100vw - 8px);
+}
+.spycraft2.sc2-hud-tools :is(button.sc2-action, input, select) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 28px;
+  min-height: 28px;
+  height: auto;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: max(13px, 0.875rem);
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--sc2-ink);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule-strong);
+  text-shadow: none;
+  box-shadow: none;
+}
+.spycraft2.sc2-hud-tools button[hidden] {
+  display: none;
+}
+.spycraft2.sc2-hud-tools button.sc2-action:is(:hover, [aria-pressed="true"]) {
+  background: var(--sc2-action-tint);
+  border-color: var(--sc2-action);
+  text-decoration: underline;
+}
+.spycraft2.sc2-hud-tools button.sc2-action[aria-disabled="true"] {
+  color: var(--sc2-ink-muted);
+  border-style: dashed;
+  cursor: help;
+}
+.sc2-token-actions button[data-sc2-cost]::after {
+  content: attr(data-sc2-cost);
+  margin-inline-start: 5px;
+}
+.sc2-hud-line,
+.sc2-scope,
+.sc2-presets,
+.sc2-favorites {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.sc2-condition-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.sc2-condition-row,
+.sc2-presets,
+.sc2-favorites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 2px;
+}
+.sc2-condition-row button.sc2-action:first-child {
+  flex-grow: 1;
+}
+.sc2-conditions {
+  padding: 4px;
+}
+#token-hud:has(.sc2-token-actions) [data-palette="effects"] {
+  display: none;
+}

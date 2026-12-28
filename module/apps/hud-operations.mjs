@@ -1,0 +1,142 @@
+import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
+import { queueResources } from "../services/transactions.mjs";
+import { setConditionStatus } from "../rules/condition-status.mjs";
+import { presetDuration } from "../rules/timers.mjs";
+import { shakenStateFromActor } from "../rules/shaken.mjs";
+import { standUpPlan } from "../rules/combat-movement.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { combatStamp, staleStampReason } from "./turn-guard.mjs";
+import { withUndo } from "./undo.mjs";
+
+export const postures = ["crouched", "prone", "sprawled"];
+export const canUse = actor => actor?.isOwner === true && ["agent", "npc"].includes(actor.type);
+export function guardActor(actor, stamp, gc = false) {
+  if (!canUse(actor) || (gc && !game.user.isGM)) throw new Refusal(loc`You no longer have permission for this action.`);
+  const stale = staleStampReason(stamp);
+  if (stale || JSON.stringify(stamp) !== JSON.stringify(combatStamp(actor)))
+    throw new Refusal(stale || loc`The fight changed. Choose again.`);
+}
+
+export function postureChoices(actor, stamp) {
+  if (!canUse(actor) || actorUnableToAct(actor) || (stamp && stamp.actingId !== stamp.combatantId)) return [];
+  const plan = standUpPlan(actor),
+    choices = [];
+  if (!stamp || stamp.halfActionsLeft > 0) {
+    if (!plan.fromPostures.includes("crouched")) choices.push({ id: "crouched", label: loc`Crouch`, cost: "half" });
+    if (!plan.fromPostures.includes("prone")) choices.push({ id: "prone", label: loc`Drop prone`, cost: "half" });
+  }
+  if (plan.canStandUp && (!stamp || stamp.halfActionsLeft > 0 || plan.actionCost === "free"))
+    choices.push({ id: "standing", label: loc`Stand up`, cost: plan.actionCost });
+  return choices;
+}
+
+// A bare actor status can be edited. Never rewrite item grants, compound effects or a rule's source ledger.
+function editable(actor, id) {
+  const sources = [...(actor.appliedEffects ?? actor.effects ?? [])].filter(
+    e => !e.disabled && !e.isSuppressed && e.statuses?.has(id)
+  );
+  const [effect] = sources;
+  if (
+    sources.length !== 1 ||
+    ![...(actor.effects ?? [])].includes(effect) ||
+    effect.origin ||
+    effect.statuses.size !== 1 ||
+    effect.changes?.length ||
+    effect.flags?.spycraft2?.shakenApplication
+  )
+    throw new Refusal(loc`Review the originating effects before changing this condition.`);
+  return effect;
+}
+const status = id => CONFIG.statusEffects.find(e => e.id === id);
+export const conditionName = id => game.i18n.localize(status(id)?.name ?? id);
+
+export async function changePosture(actor, stamp, { id, label, cost }, override = false) {
+  const { standUp } = await import("./combat-actions.mjs");
+  const { markActionSpent } = await import("./gc/combat.mjs");
+  return queueResources([actor], async () => {
+    guardActor(actor, stamp, override);
+    if (
+      ![...postures, "standing"].includes(id) ||
+      (!override && !postureChoices(actor, stamp).some(p => p.id === id && p.cost === cost))
+    )
+      throw new Refusal(loc`That posture change is no longer available.`);
+    const old = standUpPlan(actor).fromPostures.filter(p => p !== id);
+    for (const p of old) editable(actor, p);
+    if (!override && id === "standing") return standUp(actor, { locked: true });
+    return withUndo([actor], label, async () => {
+      for (const p of old) await setConditionStatus(actor, p, false, { label: conditionName(p) });
+      if (id !== "standing") await setConditionStatus(actor, id, true, { label: conditionName(id) });
+      if (!override && stamp) await markActionSpent(actor, cost, { label });
+    });
+  });
+}
+
+export function scopeFor(actor, controlled, all) {
+  const tokens = all ? controlled : [];
+  const actors = all ? tokens.map(t => t.actor) : [actor];
+  if (!actors.length || !actors.every(canUse)) throw new Refusal(loc`Choose only tokens you own.`);
+  return [...new Map(actors.map(a => [a.uuid, a])).values()].map(a => ({ actor: a, stamp: combatStamp(a) }));
+}
+
+export function gradeLabel(actor) {
+  const state = shakenStateFromActor(actor);
+  return state.needsReview ? state.label : loc`Shaken ${["0", "I", "II", "III", "IV"][state.grade]} of IV`;
+}
+
+function planStep(actor, delta) {
+  const { needsReview, grade, sources, totalGrade } = shakenStateFromActor(actor);
+  if (needsReview || totalGrade > 4) throw new Refusal(loc`Review the Shaken sources first.`);
+  if (grade + delta < 0 || grade + delta > 4) return null;
+  const own = [...(actor.effects ?? [])].find(
+    e =>
+      sources.some(s => s.id === e.id) &&
+      !e.origin &&
+      !e.flags?.spycraft2?.shakenApplication &&
+      !e.disabled &&
+      !e.isSuppressed &&
+      e.statuses?.size === 1 &&
+      !e.changes?.length
+  );
+  if (!own) {
+    if (delta < 0) throw new Refusal(loc`Review the source that grants Shaken.`);
+    return () =>
+      setConditionStatus(actor, "shaken-1", true, { label: conditionName("shaken-1"), independentSource: true });
+  }
+  const next = sources.find(s => s.id === own.id).grade + delta;
+  if (!next) return () => actor.deleteEmbeddedDocuments("ActiveEffect", [own.id]);
+  const id = "shaken-" + next;
+  return () =>
+    own.update({ statuses: [id], name: conditionName(id), img: status(id).img, "flags.spycraft2.shakenGrade": next });
+}
+
+export async function applyPalette(scope, { id, active, duration, delta }, validate = () => {}) {
+  if (
+    delta !== 1 &&
+    delta !== -1 &&
+    (!status(id) || postures.includes(id) || id.startsWith("shaken-") || typeof active !== "boolean")
+  )
+    throw new Refusal(loc`Choose a condition from the list.`);
+  const label = delta ? loc`Shaken` : conditionName(id);
+  return queueResources(
+    scope.map(row => row.actor),
+    async () => {
+      validate();
+      const plans = scope.map(({ actor, stamp }) => {
+        guardActor(actor, stamp);
+        if (delta) return planStep(actor, delta);
+        if (!active && actor.statuses.has(id)) {
+          editable(actor, id);
+          if (actor.system.mentalLeapState?.[id])
+            throw new Refusal(loc`Review Mental Leap before clearing this condition.`);
+        }
+        return () => setConditionStatus(actor, id, active, { label, duration: presetDuration(duration) });
+      });
+      for (const [i, { actor, stamp }] of scope.entries()) {
+        validate();
+        guardActor(actor, stamp);
+        if (plans[i]) await withUndo([actor], label, plans[i]);
+      }
+    }
+  );
+}

@@ -122,7 +122,7 @@ import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
 import { drainedActiveEffectClass } from "./module/rules/drained-effects.mjs";
-import { SpycraftAgentSheet, SpycraftNpcSheet } from "./module/sheets/actor-sheet.mjs";
+import { SpycraftAgentSheet, SpycraftNpcSheet, hudActionsFor, aimUnavailable } from "./module/sheets/actor-sheet.mjs";
 import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
 import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
 import * as vehiclePlay from "./module/apps/vehicle-play.mjs";
@@ -166,6 +166,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
+import { installTokenHud } from "./module/apps/token-hud.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -438,6 +439,7 @@ Hooks.once("init", () => {
   installCharacterOwnership();
   installTokenLinks();
   installConditionTimeLimit();
+  installTokenHud({ hudActionsFor, aimUnavailable });
   installTurnCue();
   installPendingCardCue({ primaryStep: primaryCardStep });
   installCoverLabelRefresh();

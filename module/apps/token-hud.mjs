@@ -1,0 +1,331 @@
+import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
+import { sortedWeapons } from "../rules/item-order.mjs";
+import { weaponErrorState } from "../rules/weapon-use.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { aimActionCost } from "../rules/combat-actions.mjs";
+import { standUpPlan } from "../rules/combat-movement.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
+import { queueResources } from "../services/transactions.mjs";
+import { gcDiceStatus } from "../services/gc-dice.mjs";
+
+import {
+  button,
+  drawer,
+  node,
+  place,
+  mountPalette,
+  mountOrderPalettes,
+  refreshPalettes,
+  registerFavorites
+} from "./condition-palette.mjs";
+import { canUse, changePosture, conditionName, guardActor, postureChoices, postures } from "./hud-operations.mjs";
+import { combatStamp, resolveCombatant, endTurnArmed, giveUpLabel } from "./turn-guard.mjs";
+import { pressActorCard } from "./keybindings.mjs";
+import { weaponAmmunition } from "./ammunition-use.mjs";
+import { withUndo } from "./undo.mjs";
+import { askNpcDamageSaveInput, damageSaveState } from "./gc/npc-damage-save.mjs";
+import { npcDamageSaveWithUndo, rollNpcSkill } from "./gc/npc-play.mjs";
+import { spendGCDice } from "./gc/spend.mjs";
+
+const primary = "button.sc2-primary-action[data-roll-control]";
+const signed = n => (n >= 0 ? "+" + n : String(n));
+const costLabel = cost => game.i18n.localize("SPYCRAFT.ActionTime." + cost);
+
+function renderHud(app, root, handlers) {
+  root.querySelector(".sc2-token-actions")?.remove();
+  const token = app.document,
+    actor = token?.actor;
+  const valid = () => app.document === token && token.actor === actor && root.isConnected && !token.object?.destroyed;
+  if (!canUse(actor) || game.settings.get("core", "noCanvas") || !valid()) return;
+  const stamp = combatStamp(actor),
+    combat = actor.participatingCombat;
+  const acting = resolveCombatant(actor, { token });
+  const off = stamp && (stamp.combatantId !== stamp.actingId || acting?.id !== stamp.actingId);
+  const unavailable = actorUnableToAct(actor)
+    ? loc`This character cannot act now.`
+    : off
+      ? loc`Wait for this token’s turn.`
+      : "";
+  const short = cost =>
+    unavailable ||
+    (stamp && stamp.halfActionsLeft < (cost === "full" ? 2 : cost === "half" ? 1 : 0)
+      ? loc`Too few half actions remain.`
+      : "");
+  const check = (gc = false) => {
+    if (!valid()) throw new Refusal(loc`Reopen the HUD for this token.`);
+    guardActor(actor, stamp, gc);
+  };
+  const refresh = () => {
+    if (valid()) renderHud(app, root, handlers);
+  };
+  const run = handlers.hudActionsFor(actor, token, refresh, () => {
+    if (token.actor !== actor || token.object?.destroyed) throw new Refusal(loc`Reopen the HUD for this token.`);
+    guardActor(actor, stamp);
+  });
+  const box = node(root, "div", "", "spycraft2 sc2-hud-tools sc2-token-actions");
+  box.popover = "manual";
+  box.addEventListener("click", e => e.stopPropagation());
+  box.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      app.close();
+    }
+  });
+  function control(parent, label, work, reason = "", cost = "", gc = false) {
+    const b = button(
+      parent,
+      label,
+      async (e, b) => {
+        check(gc);
+        if (cost && short(cost)) throw new Refusal(short(cost));
+        await work(e, b);
+      },
+      reason || (cost && short(cost))
+    );
+    if (cost) b.dataset.sc2Cost = costLabel(cost);
+    return b;
+  }
+  const weapons = sortedWeapons(actor.items).filter(w => w.system.carried !== false);
+  const best =
+    weapons.find(w => w.system.equipped && actor.weaponAttack(w)?.trained !== false) ??
+    weapons.find(w => w.system.equipped) ??
+    weapons[0];
+  const ammo = best && weaponAmmunition(best);
+  const posture = standUpPlan(actor).fromPostures.map(conditionName).join(", ") || loc`Standing`;
+  node(
+    box,
+    "div",
+    [
+      best?.name,
+      ammo && loc`Ammo ${ammo.loaded}/${ammo.capacity}`,
+      stamp && loc`Half actions left ${stamp.halfActionsLeft}`,
+      posture
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    "sc2-hud-line"
+  );
+  function weaponButton(parent, w, main = false) {
+    const attack = w && actor.weaponAttack(w);
+    const cost = aimActionCost(attack ?? {});
+    const reason = !w
+      ? loc`No weapon carried.`
+      : weaponErrorState(w.system)?.reason ||
+        (attack?.trained === false && attack.trainedOnly?.trainedOnly ? loc`Training required.` : "");
+    const label = main ? loc`Attack` : w.name;
+    const b = control(
+      parent,
+      attack ? label + " " + signed(attack.total) : label,
+      (e, b) => {
+        if (actor.items.get(w.id) !== w || aimActionCost(actor.weaponAttack(w)) !== cost)
+          throw new Refusal(loc`The weapon changed. Choose again.`);
+        return run("rollAttack", e, b);
+      },
+      reason,
+      cost
+    );
+    if (w) b.dataset.itemId = w.id;
+  }
+  weaponButton(box, best, true);
+  const more = control(
+    box,
+    "▾",
+    (_, b) => drawer(b, p => weapons.forEach(w => weaponButton(p, w))),
+    weapons.length ? "" : loc`No weapon carried.`
+  );
+  more.setAttribute("aria-label", loc`Choose a weapon`);
+  const ranged =
+    weapons.find(w => w.system.equipped && cqbRangedWeapon(w.system) && w === best) ??
+    weapons.find(w => w.system.equipped && cqbRangedWeapon(w.system));
+  const aimCost = ranged ? aimActionCost(actor.weaponAttack(ranged)) : "";
+  const aim = control(
+    box,
+    loc`Aim`,
+    (e, b) => {
+      if (
+        actor.items.get(ranged.id) !== ranged ||
+        !ranged.system.equipped ||
+        aimActionCost(actor.weaponAttack(ranged)) !== aimCost
+      )
+        throw new Refusal(loc`The Aim cost or weapon changed.`);
+      return withUndo([actor], loc`Aim`, () => run("takeAim", e, b));
+    },
+    ranged
+      ? weaponErrorState(ranged.system)?.reason || handlers.aimUnavailable(actor, combat, aimCost)
+      : loc`Equip a ranged weapon first.`,
+    aimCost
+  );
+  if (ranged) aim.dataset.itemId = ranged.id;
+  control(
+    box,
+    loc`Move ▾`,
+    (_, b) =>
+      drawer(b, p => {
+        for (const [id, mode] of Object.entries(CONFIG.Token.movement.actions)) {
+          if (!id.startsWith("spycraft") || id === "spycraftFree") continue;
+          const choice = control(p, game.i18n.localize(mode.label), () =>
+            queueResources([actor], async () => {
+              check();
+              await token.update({ movementAction: id });
+              p.hidePopover();
+            })
+          );
+          choice.setAttribute("aria-pressed", String(token.movementAction === id));
+        }
+      }),
+    unavailable
+  );
+  const skillButton = (parent, key, skill) => {
+    const item = control(parent, skill.name, (e, b) => run("rollSkill", e, b), unavailable);
+    item.dataset.skill = key;
+  };
+  for (const key of actor.getFlag?.("spycraft2", "playSkills") ?? []) {
+    const skill = actor.system.skillTotals?.[key];
+    if (skill) skillButton(box, key, skill);
+  }
+  control(
+    box,
+    loc`Skill…`,
+    (_, b) => {
+      if (actor.type === "npc") return rollNpcSkill(actor);
+      return drawer(b, p => {
+        for (const [key, skill] of Object.entries(actor.system.skillTotals ?? {})) {
+          skillButton(p, key, skill);
+        }
+      });
+    },
+    unavailable
+  );
+  control(
+    box,
+    loc`Total Defense`,
+    (e, b) =>
+      actor.type === "npc"
+        ? queueResources([actor], async () => {
+            check();
+            await token.update({ movementAction: "spycraftTotalDefense" });
+            ui.notifications.info(loc`Drag the token to commit Total Defense movement.`);
+          })
+        : withUndo([actor], loc`Total Defense`, () => run("takeTotalDefense", e, b)),
+    !stamp ? loc`Enter combat first.` : "",
+    "full"
+  );
+  const speaker = acting ?? { actor, tokenId: token.id };
+  control(
+    box,
+    loc`Next step`,
+    e => pressActorCard(speaker, primary, { event: e }),
+    pressActorCard(speaker, primary, { dry: true, quiet: true }) ? "" : loc`No pending card for this token.`
+  );
+  if (stamp)
+    control(
+      box,
+      endTurnArmed(combat, acting) ? giveUpLabel(stamp.halfActionsLeft) : loc`End turn`,
+      (e, b) => run("endTurn", e, b),
+      off ? loc`Wait for this token’s turn.` : ""
+    );
+  for (const choice of off ? [] : postureChoices(actor, stamp))
+    control(box, choice.label, () => changePosture(actor, stamp, choice), "", choice.cost);
+  if (game.user.isGM) {
+    control(
+      box,
+      loc`Set posture (no action)`,
+      (_, b) =>
+        drawer(b, p => {
+          for (const id of ["standing", ...postures]) {
+            const label = id === "standing" ? loc`Standing` : conditionName(id);
+            control(p, label, () => changePosture(actor, stamp, { id, label }, true), "", "", true);
+          }
+        }),
+      "",
+      "",
+      true
+    );
+    if (actor.type === "npc") {
+      if (npcIsSpecial(actor)) {
+        const dice = gcDiceStatus();
+        control(
+          box,
+          loc`Spend GC Die`,
+          () =>
+            spendGCDice({ preferActor: actor }, () => {
+              check(true);
+              if (!npcIsSpecial(actor)) throw new Refusal(loc`Choose a Special NPC.`);
+            }),
+          dice.current && dice.value > 0 ? "" : loc`No GC dice available.`,
+          "",
+          true
+        );
+      } else {
+        const state = damageSaveState(actor);
+        control(
+          box,
+          loc`Damage Save (DC ${state.nextDC})`,
+          async () => {
+            if (npcIsSpecial(actor)) throw new Refusal(loc`Choose a Standard NPC.`);
+            const input = await askNpcDamageSaveInput(actor);
+            if (input)
+              return queueResources([actor], () => {
+                check(true);
+                if (npcIsSpecial(actor) || damageSaveState(actor).nextDC !== state.nextDC)
+                  throw new Refusal(loc`The damage track changed. Review the save.`);
+                return npcDamageSaveWithUndo(actor, input);
+              });
+          },
+          state.track.state === "active" ? "" : loc`The damage track is inactive.`,
+          "",
+          true
+        );
+      }
+    }
+  }
+  mountPalette(box, actor, valid);
+  box.showPopover();
+  place(box, root);
+}
+
+export function installTokenHud(handlers) {
+  registerFavorites();
+  let active = null;
+  Hooks.on("renderTokenHUD", (app, root) => {
+    active = { app, root };
+    renderHud(app, root, handlers);
+  });
+  Hooks.on("closeTokenHUD", app => {
+    if (active?.app === app) active = null;
+  });
+  Hooks.on("renderCombatTracker", (app, root) => mountOrderPalettes(root, app.viewed ?? game.combat));
+  Hooks.on("controlToken", refreshPalettes);
+  Hooks.on("canvasPan", () => {
+    const box = active?.root.querySelector(".sc2-token-actions");
+    if (box?.isConnected) place(box, active.root);
+  });
+  const refresh = doc => {
+    if (!active?.root.isConnected) return;
+    const actor = active.app.document?.actor;
+    if (["Item", "ActiveEffect"].includes(doc?.documentName) && doc.parent !== actor) return;
+    if (doc?.documentName === "Actor" && doc !== actor) return;
+    renderHud(active.app, active.root, handlers);
+  };
+  for (const event of [
+    "targetToken",
+    "updateCombat",
+    "updateCombatant",
+    "createCombatant",
+    "deleteCombatant",
+    "deleteCombat",
+    "createChatMessage",
+    "updateChatMessage",
+    "deleteChatMessage",
+    "updateActor",
+    "createItem",
+    "deleteItem",
+    "updateItem",
+    "createActiveEffect",
+    "deleteActiveEffect",
+    "updateActiveEffect"
+  ])
+    Hooks.on(event, refresh);
+}

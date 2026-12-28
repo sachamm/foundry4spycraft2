@@ -157,7 +157,7 @@ export async function reviewAttackTurn(actor, options = {}) {
 
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
-    async rollAttack(item, options = {}) {
+    async rollAttack(item, options = {}, validateTurn = null) {
       if (actorUnableToAct(this))
         return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
       if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
@@ -568,7 +568,7 @@ export const ActorAttackRolls = Base =>
                 (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
               )
                 throw new Error(eligible.reason || preview.reason || loc`The current attack no longer qualifies.`);
-              return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true });
+              return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true }, validateTurn);
             },
             {
               workflow: "millionDollarSkill",
@@ -610,6 +610,7 @@ export const ActorAttackRolls = Base =>
       }
       options = await reviewAttackTurn(this, options);
       if (!options) return null;
+      validateTurn?.();
       actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
       const message = await this.rollCheck(
         "1d20 + @total",

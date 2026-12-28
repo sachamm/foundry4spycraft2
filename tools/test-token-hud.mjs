@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  applyPalette,
+  scopeFor,
+  gradeLabel,
+  postureChoices,
+  guardActor,
+  changePosture
+} from "../module/apps/hud-operations.mjs";
+import { aimActionCost } from "../module/rules/combat-actions.mjs";
+import { combatStamp } from "../module/apps/turn-guard.mjs";
+
+const notes = [];
+globalThis.game = { user: { id: "gc", isGM: true }, i18n: { localize: id => id }, combats: [] };
+globalThis.ChatMessage = { create: note => notes.push(note) };
+globalThis.CONFIG = {
+  statusEffects: ["bleeding", "prone", "sprawled", "crouched", "shaken-1", "shaken-2", "shaken-3", "shaken-4"].map(
+    id => ({ id, name: id })
+  )
+};
+function actor(uuid) {
+  return {
+    uuid,
+    type: "agent",
+    isOwner: true,
+    system: {},
+    items: [],
+    effects: [],
+    get statuses() {
+      return new Set(this.effects.flatMap(e => [...e.statuses]));
+    },
+    async createEmbeddedDocuments(_, [data]) {
+      const effect = {
+        ...data,
+        id: uuid + this.effects.length,
+        statuses: new Set(data.statuses),
+        toObject() {
+          return { ...data, _id: this.id, statuses: [...this.statuses] };
+        },
+        async update(patch) {
+          this.statuses = new Set(patch.statuses);
+          this.flags.spycraft2.shakenGrade = patch["flags.spycraft2.shakenGrade"];
+        }
+      };
+      this.effects.push(effect);
+      return [effect];
+    },
+    async deleteEmbeddedDocuments(_, ids) {
+      this.effects = this.effects.filter(e => !ids.includes(e.id));
+    }
+  };
+}
+test("linked tokens share one timed write and private Undo, synthetic actors keep separate records", async () => {
+  const a = actor("Actor.a"),
+    b = actor("Scene.s.Token.b.Actor.a"),
+    c = actor("Scene.s.Token.c.Actor.a");
+  const controlled = [a, a, b, c].map(actor => ({ actor }));
+  assert.equal(scopeFor(a, controlled, false).length, 1);
+  const scope = scopeFor(a, controlled, true);
+  assert.equal(scope.length, 3);
+  await applyPalette(scope, { id: "bleeding", active: true, duration: "three" });
+  assert.deepEqual(
+    notes.map(n => n.flags.spycraft2.undo.entries[0].uuid),
+    [a.uuid, b.uuid, c.uuid]
+  );
+  assert.ok(notes.every(n => n.whisper.join() === "gc"));
+  for (const row of scope) assert.equal(row.actor.effects[0].duration.value, 3);
+  b.isOwner = false;
+  await assert.rejects(applyPalette(scope, { id: "bleeding", active: false }), /permission/);
+  assert.ok(a.statuses.has("bleeding"));
+  assert.throws(() => scopeFor(a, controlled, true), /own/);
+});
+test("item provenance survives removal and Shaken steps", async () => {
+  const a = actor("Actor.a"),
+    scope = scopeFor(a, [], false);
+  const item = { id: "grant", origin: "Actor.a.Item.i", statuses: new Set(["bleeding", "shaken-1"]) };
+  a.effects.push(item);
+  await assert.rejects(applyPalette(scope, { id: "bleeding", active: false }), /originating/);
+  await applyPalette(scope, { delta: 1 });
+  assert.equal(gradeLabel(a), "Shaken II of IV");
+  await applyPalette(scope, { delta: 1 });
+  assert.equal(gradeLabel(a), "Shaken III of IV");
+  await applyPalette(scope, { delta: -1 });
+  await applyPalette(scope, { delta: -1 });
+  await assert.rejects(applyPalette(scope, { delta: -1 }), /source/);
+  assert.deepEqual(a.effects, [item]);
+});
+test("GC actions, permissions and stale turns are rechecked after queueing", async () => {
+  const a = actor("Actor.a"),
+    c = { id: "c", actor: a };
+  const collection = item => ({
+    get: id => (id === item.id ? item : null),
+    *[Symbol.iterator]() {
+      yield item;
+    }
+  });
+  const combat = (c.parent = {
+    id: "fight",
+    started: true,
+    combatant: c,
+    combatants: collection(c),
+    round: 1,
+    turn: 0
+  });
+  game.combats = collection(combat);
+  const stamp = combatStamp(a);
+  game.user.isGM = false;
+  assert.throws(() => guardActor(a, stamp, true), /permission/);
+  await assert.rejects(changePosture(a, stamp, { id: "sprawled" }, true), /permission/);
+  const pending = applyPalette([{ actor: a, stamp }], { id: "bleeding", active: true });
+  combat.turn++;
+  await assert.rejects(pending, /turn moved/);
+  assert.equal(a.effects.length, 0);
+  game.combats = [];
+  game.user.isGM = true;
+});
+test("trained Aim and Rolling Basics use live costs, including a free Stand up with no time left", () => {
+  assert.equal(aimActionCost({ trained: false }), "full");
+  assert.equal(aimActionCost({ trained: true }), "half");
+  const a = actor("Actor.a");
+  assert.deepEqual(
+    postureChoices(a, null).map(x => x.id),
+    ["crouched", "prone"]
+  );
+  a.effects.push({ statuses: new Set(["sprawled"]) });
+  const stamp = { actingId: "c", combatantId: "c", halfActionsLeft: 0 };
+  assert.deepEqual(postureChoices(a, stamp), []);
+  a.system.activeFeatNames = ["Rolling Basics"];
+  assert.equal(postureChoices(a, stamp)[0].cost, "free");
+  assert.deepEqual(postureChoices(a, { ...stamp, actingId: "other" }), []);
+});

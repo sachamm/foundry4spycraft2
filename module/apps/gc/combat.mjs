@@ -902,16 +902,18 @@ export const costsAction = (kind, handler, label = "") =>
     const name = typeof label === "function" ? label() : label;
     // Only an action that went ahead is warned about: a refused one has said why already.
     const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
-    if (
-      result &&
-      spent &&
-      (await markActionSpent(this.actor, spent, {
+    const mark = () => {
+      this.validateHudTurn?.();
+      return markActionSpent(this.actor, spent, {
         label: name,
         warned,
         preserveFlatFooted: result?.preserveFlatFooted === true
-      }))
-    )
-      this.render?.();
+      });
+    };
+    if (result && spent) {
+      const marked = this.validateHudTurn ? await queueResources([this.actor], mark) : await mark();
+      if (marked) this.render?.();
+    }
     // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
     // The copy on the same row, as focus-return finds it: never the first control of that kind on another row.
     const doc = target?.ownerDocument;
