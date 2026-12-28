@@ -6,7 +6,11 @@
 import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
-import { END_TURN_GUARD_MS, giveUpNotice, pressEndTurn } from "./turn-guard.mjs";
+import { weaponErrorState } from "../rules/weapon-use.mjs";
+import { Refusal, refuse } from "../error-notices.mjs";
+import { combatStamp, END_TURN_GUARD_MS, giveUpNotice, pressEndTurn, resolveCombatant } from "./turn-guard.mjs";
+import { canUse, commitHudAttack, guardActor } from "./hud-operations.mjs";
+import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
 
 let cardStepHooks = { nextCardStep: null, validateTurnTransition: null, runChatAction: null };
 
@@ -1226,39 +1230,212 @@ const changeTurn = step => {
   return true;
 };
 let shortcutSheet = null;
-/** Attack with one weapon of the acting combatant, by its place on the sheet (0 for the first). */
-function actingWeapon(index) {
-  const combatant = actingCombatantFor(game.combat),
-    actor = combatant?.actor;
+/**
+ * Resolve which character Alt+1/Alt+2 attacks for:
+ * - GC: the acting combatant of the active fight.
+ * - Player: acting owned agent, then controlled owned token, then assigned agent (or sole owned agent).
+ * Returns a plain-English `reason` and `actor: null` whenever the choice is missing or ambiguous.
+ */
+export function resolveWeaponShortcutTarget({
+  user = globalThis.game?.user,
+  combat = globalThis.game?.combat ?? null,
+  combats = [...(globalThis.game?.combats ?? [])],
+  controlledTokens = globalThis.canvas?.tokens?.controlled ?? [],
+  actors = [...(globalThis.game?.actors ?? [])]
+} = {}) {
+  if (user?.isGM) {
+    const combatant = actingCombatantFor(combat);
+    const actor = combatant?.actor ?? null;
+    if (!actor)
+      return {
+        actor: null,
+        combatant: null,
+        token: null,
+        reason: combat?.started ? "" : loc`No fight is running: attack from the character's sheet.`
+      };
+    return { actor, combatant, token: combatant.token ?? null, reason: "" };
+  }
+  // 1. Acting owned agent in a running combat (active combat first).
+  const fights = [...new Set([combat, ...combats].filter(fight => fight?.started))];
+  const actingOwned = fight => {
+    const c = actingCombatantFor(fight);
+    return c?.isOwner === true && c.actor?.type === "agent" && c.actor.isOwner === true ? c : null;
+  };
+  const activeActing = combat?.started ? actingOwned(combat) : null;
+  if (activeActing)
+    return { actor: activeActing.actor, combatant: activeActing, token: activeActing.token ?? null, reason: "" };
+  const otherActing = fights.map(actingOwned).filter(Boolean);
+  const uniqueActing = [...new Map(otherActing.map(c => [c.actor.uuid ?? c.actor.id, c])).values()];
+  if (uniqueActing.length === 1) {
+    const c = uniqueActing[0];
+    return { actor: c.actor, combatant: c, token: c.token ?? null, reason: "" };
+  }
+  if (uniqueActing.length > 1)
+    return {
+      actor: null,
+      combatant: null,
+      token: null,
+      reason: loc`More than one of your agents is acting right now. Select one token or attack from its sheet.`
+    };
+
+  // 2. Controlled owned token on the scene.
+  const ownedTokens = [...(controlledTokens ?? [])].filter(token => canUse(token?.actor));
+  if (ownedTokens.length === 1) {
+    const token = ownedTokens[0];
+    const tokenDoc = token.document ?? token;
+    const actor = token.actor;
+    const combatant = resolveCombatant(actor, { token: tokenDoc, active: combat, combats });
+    return { actor, combatant, token: tokenDoc, reason: "" };
+  }
+  if (ownedTokens.length > 1)
+    return {
+      actor: null,
+      combatant: null,
+      token: null,
+      reason: loc`More than one owned token is selected. Select one token and press again.`
+    };
+
+  // 3. Assigned agent (or sole owned agent when unassigned).
+  if (user?.character) {
+    if (canUse(user.character)) {
+      const actor = user.character;
+      const combatant = resolveCombatant(actor, { active: combat, combats });
+      return { actor, combatant, token: null, reason: "" };
+    }
+    return {
+      actor: null,
+      combatant: null,
+      token: null,
+      reason: loc`You do not own your assigned character. Select a token you own or update User Configuration.`
+    };
+  }
+  const ownedAgents = [...(actors ?? [])].filter(actor => actor?.type === "agent" && actor.isOwner === true);
+  if (ownedAgents.length === 1) {
+    const actor = ownedAgents[0];
+    const combatant = resolveCombatant(actor, { active: combat, combats });
+    return { actor, combatant, token: null, reason: "" };
+  }
+  if (ownedAgents.length > 1)
+    return {
+      actor: null,
+      combatant: null,
+      token: null,
+      reason: loc`You own more than one agent and none is assigned or selected. Select one token or assign a character in User Configuration.`
+    };
+  return {
+    actor: null,
+    combatant: null,
+    token: null,
+    reason: loc`No character is assigned to you. Select a token you own or choose one in User Configuration.`
+  };
+}
+
+/** Attack with one weapon of the resolved character, by its place on the sheet (0 for the first). */
+export function actingWeapon(index, event = null) {
+  const { actor, combatant, token, reason } = resolveWeaponShortcutTarget();
   if (!actor) {
-    // The key says why it does nothing, as the other turn keys do.
-    if (!game.user?.isGM || game.combat?.started) return false;
-    ui.notifications.info(loc`No fight is running: attack from the character's sheet.`);
+    if (!reason) return false;
+    ui.notifications.info(reason);
     return true;
   }
-  // These are the Console's weapon buttons, including an agent the GC is acting for.
-  if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorUnableToAct(actor)) {
-    ui.notifications.info(
-      !combatant.isDefeated && actorUnableToAct(actor)
-        ? loc`${combatantName(combatant)} cannot act now: pass the turn.`
-        : loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`
-    );
+  if (game.user?.isGM) {
+    // These are the Console's weapon buttons, including an agent the GC is acting for.
+    if (!["agent", "npc"].includes(actor.type) || combatant?.isDefeated || actorUnableToAct(actor)) {
+      ui.notifications.info(
+        !combatant?.isDefeated && actorUnableToAct(actor)
+          ? loc`${combatantName(combatant)} cannot act now: pass the turn.`
+          : loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`
+      );
+      return true;
+    }
+    // The same order as the console's buttons, which list the sheet's weapons as the sheet does.
+    const weapon = sortedWeapons(actor.items)[index];
+    if (!weapon) {
+      ui.notifications.info(loc`${combatantName(combatant)} has no weapon ${index + 1} on its sheet.`);
+      return true;
+    }
+    // The Console's Attack is off with no half action left; the key says so rather than opening the attack.
+    if (!triggeredReadied(combatant) && halfActionsLeft(combatant) < 1) {
+      ui.notifications.info(loc`No half actions left this turn.`);
+      return true;
+    }
+    import("./gc/console-turn.mjs")
+      .then(module => module.attackWith(actor, weapon.id, event, combatant))
+      .catch(error => ui.notifications.warn(error.message));
     return true;
   }
-  // The same order as the console's buttons, which list the sheet's weapons as the sheet does.
-  const weapon = sortedWeapons(actor.items)[index];
-  if (!weapon) {
-    ui.notifications.info(loc`${combatantName(combatant)} has no weapon ${index + 1} on its sheet.`);
+
+  // Player path: reuse turn-guard and HUD attack commit guards.
+  if (!canUse(actor)) {
+    ui.notifications.info(loc`You do not own that character.`);
     return true;
   }
-  // The Console's Attack is off with no half action left; the key says so rather than opening the attack.
-  if (!triggeredReadied(combatant) && halfActionsLeft(combatant) < 1) {
+  if (combatant?.isDefeated || actorUnableToAct(actor)) {
+    ui.notifications.info(loc`${actor.name} cannot act now.`);
+    return true;
+  }
+  const stamp = combatStamp(actor, combatant);
+  const fight = combatant?.parent ?? actor.participatingCombat ?? null;
+  const effective = actingCombatantFor(fight);
+  const ready = !!combatant && effective === combatant && triggeredReadied(combatant, fight);
+  if (stamp && (!effective || stamp.combatantId !== effective.id || combatant?.id !== effective.id)) {
+    ui.notifications.info(loc`Wait for ${actor.name}’s turn.`);
+    return true;
+  }
+  const allowance = ready ? 1 : stamp?.halfActionsLeft;
+  if (stamp && allowance < 1) {
     ui.notifications.info(loc`No half actions left this turn.`);
     return true;
   }
-  import("./gc/console-turn.mjs")
-    .then(module => module.attackWith(actor, weapon.id, null, combatant))
-    .catch(error => ui.notifications.warn(error.message));
+  const weapon = sortedWeapons(actor.items)[index];
+  if (!weapon) {
+    ui.notifications.info(loc`${actor.name} has no weapon ${index + 1} on its sheet.`);
+    return true;
+  }
+  const errorState = weaponErrorState(weapon.system);
+  if (errorState?.reason) {
+    ui.notifications.info(errorState.reason);
+    return true;
+  }
+  const attack = actor.weaponAttack?.(weapon);
+  if (attack?.trained === false && attack.trainedOnly?.trainedOnly) {
+    ui.notifications.info(loc`Training required.`);
+    return true;
+  }
+  const validateTurn = () => {
+    guardActor(actor, stamp);
+    if (
+      stamp &&
+      (actingCombatantFor(fight) !== effective ||
+        ready !== (effective === combatant && triggeredReadied(combatant, fight)))
+    )
+      throw new Refusal(loc`The fight changed. Choose again.`);
+  };
+  const resolvedToken =
+    token?.object ?? combatant?.token?.object ?? (typeof token?.control === "function" ? token : null);
+  Promise.resolve()
+    .then(async () => {
+      const selected = [...(globalThis.canvas?.tokens?.controlled ?? [])].map(entry => entry.id);
+      const switched = !!resolvedToken && !(selected.length === 1 && selected[0] === resolvedToken.id);
+      if (switched) resolvedToken.control?.({ releaseOthers: true });
+      try {
+        const options = {
+          ...(skipDialog(event) ? quickAttackOptions(actor, weapon) : { askContext: true }),
+          ...(stamp ? { turnHalfActionsLeft: allowance } : {})
+        };
+        return stamp
+          ? await actor.rollAttack(weapon, options, (cost, post) =>
+              commitHudAttack(actor, stamp, cost, post, validateTurn)
+            )
+          : await actor.rollAttack(weapon, options);
+      } finally {
+        if (switched) {
+          globalThis.canvas?.tokens?.releaseAll?.();
+          for (const id of selected) globalThis.canvas?.tokens?.get?.(id)?.control?.({ releaseOthers: false });
+        }
+      }
+    })
+    .catch(error => (error instanceof Refusal ? refuse(error.message) : ui.notifications.warn(error.message)));
   return true;
 }
 
@@ -1737,13 +1914,11 @@ const bindings = ({ openConsole }) => [
   ],
   ...[1, 2].map(number => [
     `actingWeapon${number}`,
-    number === 1
-      ? locKey`Attack with the acting character's first weapon`
-      : locKey`Attack with the acting character's second weapon`,
-    locKey`Opens the attack for that weapon of the combatant whose turn it is, as its button in the GC Console does.`,
+    number === 1 ? locKey`Attack with the first weapon` : locKey`Attack with the second weapon`,
+    locKey`Attacks with the first or second weapon of the acting character (for the GC) or your active agent (for a player).`,
     [{ key: `Digit${number}`, modifiers: ["Alt"] }],
-    true,
-    () => actingWeapon(number - 1)
+    false,
+    context => actingWeapon(number - 1, context?.event ?? null)
   ]),
   [
     "mobAttack",
