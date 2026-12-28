@@ -1,6 +1,6 @@
 # Game Control tools
 
-Open the **GC Console** with Alt+G (it opens as a window beside the chat log), from the sidebar tab after Combat, marked with a spy icon (GC only), or run `game.spycraft2.gc.open()`. Every function is also available under `game.spycraft2.gc` for macros, and any console button that needs no row or combatant (Spend dice, Post XP report and the like) can be dragged to the hotbar, where it becomes a macro that runs `game.spycraft2.gc.run("…")`. A mission's row in the Campaign view can be dragged there too: it makes a macro that opens that mission in Prep. Page references are printed page numbers.
+Open the **GC Console** with Alt+G (it opens as a window beside the chat log), from the sidebar tab after Combat, marked with a spy icon (GC only), or run `game.spycraft2.gc.open()`. Every function is also available under `game.spycraft2.gc` for macros, and any console button that needs no row or combatant (Spend dice, Post XP report and the like) can be dragged to the hotbar, where it becomes a macro that runs `game.spycraft2.gc.run("…")`. A mission's row in the Campaign view can be dragged there too: it makes a macro that opens that mission in Prep. From a character sheet, weapons, weapon damage buttons, skills, saves, attributes, Knowledge and combat actions (Aim, Total Defense, Stand up, Drop prone, Ready action, Delay, End turn, Reload, Boost Defense, Initiative, Damage save) can also be dragged to the hotbar as macros; holding Shift when running one flips the quick-roll setting, just like on the sheet. Page references are printed page numbers.
 
 New to the console? Start with [gc-quickstart.md](gc-quickstart.md).
 
@@ -42,6 +42,14 @@ World settings that change the flow:
   Boxes that only said the GC agreed are gone whatever this says; the rules trust the table.
 - _Record fluid initiative from damage_ (on): losing wounds to an applied damage roll records the fluid initiative
   event without a trip to the console.
+
+Client settings that change the flow:
+
+- _Show on-canvas tactical overlay_ (off): draws close-quarters range, Reach, weapon range increments and maximum
+  range, cover, elevation and visible flanking squares on weapon hover, while holding the peek key (`Alt+T`), or during
+  a movement drag.
+- _Equip / Ready on add_ in the compendium browser (off; remembered per client for weapons and armor): readies weapons
+  or equips armor immediately when added or dragged to a character sheet.
 
 A player's request to change something they do not own (damage to an NPC, treating a teammate) arrives as a card in the GC's chat with **Allow** and **Decline**, so play is not stopped by a pop-up. The card says when it runs out (the _Time to answer a player's request_ setting, 110 seconds by default), and ends by saying whether the change was applied or failed. A request open when the GC's client reloads is marked lost, and the player asks again.
 
@@ -231,7 +239,7 @@ The panel at the top of Play is the story scene being played:
 - **Add what happened here**, for something the plan did not have: pick Objective, NPC or Complication and type `3 Saved the defector` or `Kray 300`. Enter adds the row, lists it in this story scene and marks it done, faced or overcome.
 - During the **Intel Phase** the panel shows the Briefing and handouts with Show to players, and reminds you that mission gear is picked now.
 
-The persistent top pane sits above the four views in every state, holding **GC dice** (stepper, Spend, Award die), the **Game clock** (Date/Time, `R>`/`M>`/`H>`/`D>`, Timers), and the four quick table actions (**Ask for a check**, **Directed check**, **Add NPC to map** — also accepting dropped NPC actors — and **Record exposure infraction**). Below the story scene panel in Play: **Next story scene** with **Choose…**, then Combat, GC action dice, Dramatic Conflicts, and Reference.
+The persistent top pane sits above the four views in every state, holding **GC dice** (stepper, Spend, Award die), the **Game clock** (Date/Time, `R>`/`M>`/`H>`/`D>`, Timers), and the four quick table actions (**Ask for a check**, **Directed check**, **Add NPC to map** — also accepting dropped NPC actors — and **Record exposure infraction**). During active combat it compacts to a single 36px bar with the GC dice stepper (or **Set up GC dice** when uninitialized), compact clock (`time` + `R>`), and a **Table tools ▾** menu. Below the story scene panel in Play: **Next story scene** with **Choose…**, then Combat, GC action dice, Dramatic Conflicts, and Reference.
 
 **Next story scene** (Alt+Shift+N) acts at once with its usual choices: what the panel shows as counted, the next planned story scene (or a new extra one, "Extra story scene 1", when none is left), dramatic as planned, its map activated, the clock unmoved. One Undo note in chat takes it back. **Choose…** beside it, the map menu's Go to … here… and Play's map offer open the dialog instead:
 
@@ -298,7 +306,10 @@ A story scene is **dramatic** either because the plan scripted it so and you ran
   its turn next, then the order carries on.
 - The tracker's right-click menu has **Spend half action**, **Spend full action**, **Give back this turn's
   actions** (the console's own names for them), **Delay 1 Count**, **Delay…**, **Ready an action**, **Readied action triggered** and **Fluid initiative
-  event…**. Delay asks for the Count to move to and lists who is still to act; Ready asks for the trigger, which shows on the
+  event…**. On the acting combatant's row, inline controls also expose clickable **Half action** pips (spend or refund),
+  **Delay**, **Ready**, and **Readied action triggered**; rows you can edit also carry a **Conditions** button that
+  opens a searchable condition drawer (staying open across redraws while you apply conditions, favorites, Shaken steps
+  or timers). Delay asks for the Count to move to and lists who is still to act; Ready asks for the trigger, which shows on the
   combatant's row, and ends the turn unless unticked. A readied combatant is marked on its row until the action goes
   off or its next turn comes; while it is, the console shows **Readied action triggered: (name)** under the order,
   whoever's turn it is. Delay is
@@ -347,13 +358,15 @@ These shortcuts are listed under Configure Controls, where each can be changed o
 | Alt+E     | End my turn: ends the turn while the acting combatant is yours (a GC ends the current turn) | All |
 | Alt+C     | Open the sheet of the character you play (the one chosen in User Configuration, else the only agent you own) | All |
 | Alt+Enter | Press the main button on the acting combatant's newest card during a fight (when they have none, a second press within 3 s takes your own newest card), else on the newest card | All |
+| Shift+Enter | Quick-press the next step on the newest card (Shift-click semantics, e.g. quick damage on a confirmed hit) | All |
 | Alt+B     | GC boost on the card under the pointer, else your newest NPC card; press twice (the first press marks the card) | GC  |
 | Alt+D     | Spend GC action dice, with the acting NPC chosen   | GC  |
 | Alt+K     | Ask for a check (from anywhere)                    | GC  |
 | Alt+R     | Advance the game clock 1 round (6 seconds)         | GC  |
 | Alt+M | Mob attack for the acting NPC's group | GC |
-| Alt+1, Alt+2 | Attack with the acting NPC's first or second weapon | GC |
+| Alt+1, Alt+2 | Attack with the first or second weapon of the acting character (GC) or your active agent (player) | All |
 | Alt+H | Open the Token HUD for your single selected token and focus its toolbar | All |
+| Alt+T | Hold to peek the on-canvas tactical overlay for the selected token when the overlay setting is enabled | All |
 
 A button clicked with the mouse lets go of the focus, so the shortcuts keep working after a click. Alt+S follows the
 turn: the sheet it opened last closes when it opens the next one.
