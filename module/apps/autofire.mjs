@@ -35,6 +35,8 @@ function resolvedGrantTurn(benefit, combat) {
     if (benefit.anchorCombatantId) {
       const byAnchor = combat.turns.findIndex(t => t?.id === benefit.anchorCombatantId);
       if (byAnchor >= 0) return byAnchor;
+      // A removed turn holder leaves the recorded initiative slot as the expiration point.
+      return Number.isInteger(benefit.expiresTurn) ? benefit.expiresTurn : benefit.turn;
     }
     if (benefit.sourceCombatantId) {
       const byId = combat.turns.findIndex(t => t?.id === benefit.sourceCombatantId);

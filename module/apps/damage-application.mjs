@@ -2074,6 +2074,108 @@ rollPipeline.register({
           : {}
 });
 
+export function batchDamageHits(message, check, messages) {
+  const delivered =
+    check.coverInterception?.state === "complete"
+      ? new Map(
+          coveredAttackOutcome(check.coverInterception.record, { defense: check.attackResolution.defense }).damage.map(
+            row => [row.damageUuid, row]
+          )
+        )
+      : null;
+  const hitCards = [...messages]
+    .filter(
+      m =>
+        m.flags?.spycraft2?.checkKind === "damage" &&
+        m.flags?.spycraft2?.sourceAttack?.uuid === message.uuid &&
+        !m.flags?.spycraft2?.superseded &&
+        (!delivered || delivered.has(m.uuid))
+    )
+    .sort((a, b) => (a.flags.spycraft2.sourceAttack.hitIndex ?? 0) - (b.flags.spycraft2.sourceAttack.hitIndex ?? 0));
+  return hitCards.map((card, idx) => {
+    const row = delivered?.get(card.uuid);
+    const hitIndex = row?.index ?? card.flags.spycraft2.sourceAttack?.hitIndex ?? idx + 1;
+    return {
+      card,
+      hitIndex,
+      damage: row?.amount ?? (Number(card.flags.spycraft2.effectiveTotal) || 0),
+      critical: hitIndex === 1 && row?.direct !== false && check.criticalSuccess === true,
+      ...(row ? { direct: row.direct, intercepted: !row.direct } : {}),
+      damageMessageId: card.id
+    };
+  });
+}
+function batchDamageControls(message, check, target, user) {
+  if (!(check.attackResolution?.hits > 1 && target && (target.isOwner || user?.isGM))) return [];
+  const controls = [];
+  const hitCards = batchDamageHits(message, check, globalThis.game?.messages ?? []);
+  const unappliedCards = hitCards.filter(
+    ({ card }) => !appliedDamageEntries(card.flags?.spycraft2 ?? {}).some(e => e.targetUuid === target.uuid)
+  );
+  if (unappliedCards.length > 1) {
+    const batchAttackKey = check.attackContext?.operationId || message.uuid || message.id;
+    controls.push({
+      label: loc`Apply all ${unappliedCards.length} hits to ${tokenName(target)}`,
+      placement: "card",
+      emphasis: "primary",
+      run: () =>
+        applyJournaledHitBatch(
+          unappliedCards.map(hit => ({ ...hit, targetUuid: target.uuid })),
+          {
+            target,
+            attackKey: batchAttackKey,
+            parentId: check.attackContext?.operationId ?? null,
+            applyHit: entry => applyDamage(entry.card, quickApplyInput(entry.card, target.uuid))
+          }
+        )
+    });
+  }
+  const appliedCards = hitCards
+    .map(hit => hit.card)
+    .filter(m => appliedDamageEntries(m.flags?.spycraft2 ?? {}).some(e => e.targetUuid === target.uuid));
+  if (user?.isGM && appliedCards.length > 0 && hitCards.length > 1) {
+    const batchOpId = makeBurstAutofireBatchIds(check.attackContext?.operationId || message.uuid || message.id, null, {
+      phase: "apply"
+    }).batchOperationId;
+    controls.push({
+      label: loc`Undo all hits`,
+      placement: "card",
+      emphasis: "quiet",
+      run: async () => {
+        const { applyUndo } = await import("./undo.mjs");
+        const ordered = batchUndoRecords(appliedCards, target.uuid, globalThis.game?.messages ?? []);
+        for (const { card, undoMsg } of ordered) {
+          const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
+          const restoreExactHit = () => applyUndo(undoMsg);
+          const journal = getOperationJournal();
+          const allEntries = Object.values((await journal.readAll())?.entries ?? {});
+          const matchingEntry = allEntries.findLast(
+            e =>
+              e?.kind === "burstAutofireApplyHit" &&
+              e.state !== "undone" &&
+              e.rollEvidence?.damageMessageId === card.id &&
+              e.rollEvidence.targetUuid === target.uuid
+          );
+          if (matchingEntry) {
+            const undone = await undoJournaledHitBatch(batchOpId, {
+              singleHitOperationId: matchingEntry.operationId,
+              restoreHit: restoreExactHit
+            });
+            if (undone?.status !== "undone") return undone;
+          } else {
+            await restoreBatchEntry(restoreExactHit, {
+              kind: "burstAutofireApplyHit",
+              rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex }
+            });
+          }
+        }
+        return { status: "undone" };
+      }
+    });
+  }
+  return controls;
+}
+
 rollPipeline.register({
   id: "attackResolutionControl",
   kinds: ["attack"],
@@ -2170,6 +2272,10 @@ rollPipeline.register({
     if (check.coverAwaiting) {
       const pending = check.coverAwaiting,
         complete = check.coverInterception?.state === "complete";
+      if (complete && check.attackResolution?.hit && check.successConfirmed === true && !check.damageGivenUp) {
+        const target = fromUuidSync(pending.basis.targetUuid);
+        return batchDamageControls(message, check, target, user);
+      }
       const counted = damageHitCount(actor, message),
         rolled = counted ?? 0;
       if (user?.isGM && !complete) {
@@ -2210,7 +2316,7 @@ rollPipeline.register({
           ...(threatOpen ? {} : { emphasis: "primary" }),
           run: async event => {
             if (threatOpen && !(await confirmGiveUpThreat())) return null;
-            if (remaining > 1) {
+            if (pending.basis.potentialHits > 1) {
               return rollDamageBatch(message, actor, weapon, {
                 count: remaining,
                 event,
@@ -2453,92 +2559,7 @@ rollPipeline.register({
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
       const totalHits = Math.max(1, resolution.hits || 1);
       if (rolled >= totalHits) {
-        if (totalHits > 1 && target && (target.isOwner || user?.isGM)) {
-          const hitCards = [...(globalThis.game?.messages ?? [])]
-            .filter(
-              m =>
-                m.flags?.spycraft2?.checkKind === "damage" &&
-                m.flags?.spycraft2?.sourceAttack?.uuid === message.uuid &&
-                !m.flags?.spycraft2?.superseded
-            )
-            .sort(
-              (a, b) => (a.flags.spycraft2.sourceAttack.hitIndex ?? 0) - (b.flags.spycraft2.sourceAttack.hitIndex ?? 0)
-            );
-          const unappliedCards = hitCards.filter(
-            m => !appliedDamageEntries(m.flags?.spycraft2 ?? {}).some(e => e.targetUuid === target.uuid)
-          );
-          if (unappliedCards.length > 1) {
-            const batchAttackKey = check.attackContext?.operationId || message.uuid || message.id;
-            controls.push({
-              label: loc`Apply all ${unappliedCards.length} hits to ${tokenName(target)}`,
-              placement: "card",
-              emphasis: "primary",
-              run: () =>
-                applyJournaledHitBatch(
-                  unappliedCards.map((card, idx) => ({
-                    hitIndex: card.flags.spycraft2.sourceAttack?.hitIndex ?? idx + 1,
-                    damage: Number(card.flags.spycraft2.effectiveTotal) || 0,
-                    critical:
-                      (card.flags.spycraft2.sourceAttack?.hitIndex ?? idx + 1) === 1 && check.criticalSuccess === true,
-                    damageMessageId: card.id,
-                    targetUuid: target.uuid,
-                    card
-                  })),
-                  {
-                    target,
-                    attackKey: batchAttackKey,
-                    parentId: check.attackContext?.operationId ?? null,
-                    applyHit: entry => applyDamage(entry.card, quickApplyInput(entry.card, target.uuid))
-                  }
-                )
-            });
-          }
-          const appliedCards = hitCards.filter(m =>
-            appliedDamageEntries(m.flags?.spycraft2 ?? {}).some(e => e.targetUuid === target.uuid)
-          );
-          if (user?.isGM && appliedCards.length > 0 && hitCards.length > 1) {
-            const batchOpId = makeBurstAutofireBatchIds(
-              check.attackContext?.operationId || message.uuid || message.id,
-              null,
-              { phase: "apply" }
-            ).batchOperationId;
-            controls.push({
-              label: loc`Undo all hits`,
-              placement: "card",
-              emphasis: "quiet",
-              run: async () => {
-                const { applyUndo } = await import("./undo.mjs");
-                const ordered = batchUndoRecords(appliedCards, target.uuid, globalThis.game?.messages ?? []);
-                for (const { card, undoMsg } of ordered) {
-                  const hitIndex = card.flags.spycraft2.sourceAttack?.hitIndex ?? 1;
-                  const restoreExactHit = () => applyUndo(undoMsg);
-                  const journal = getOperationJournal();
-                  const allEntries = Object.values((await journal.readAll())?.entries ?? {});
-                  const matchingEntry = allEntries.findLast(
-                    e =>
-                      e?.kind === "burstAutofireApplyHit" &&
-                      e.state !== "undone" &&
-                      e.rollEvidence?.damageMessageId === card.id &&
-                      e.rollEvidence.targetUuid === target.uuid
-                  );
-                  if (matchingEntry) {
-                    const undone = await undoJournaledHitBatch(batchOpId, {
-                      singleHitOperationId: matchingEntry.operationId,
-                      restoreHit: restoreExactHit
-                    });
-                    if (undone?.status !== "undone") return undone;
-                  } else {
-                    await restoreBatchEntry(restoreExactHit, {
-                      kind: "burstAutofireApplyHit",
-                      rollEvidence: { damageMessageId: card.id, targetUuid: target.uuid, hitIndex }
-                    });
-                  }
-                }
-                return { status: "undone" };
-              }
-            });
-          }
-        }
+        controls.push(...batchDamageControls(message, check, target, user));
         return controls.length ? controls : null;
       }
       // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
@@ -2562,7 +2583,7 @@ rollPipeline.register({
         ...(rolled < totalHits && !threatOpen ? { emphasis: "primary" } : {}),
         run: async event => {
           if (threatOpen && !(await confirmGiveUpThreat())) return null;
-          if (remaining > 1) {
+          if (totalHits > 1) {
             return rollDamageBatch(message, actor, weapon, {
               count: remaining,
               event,

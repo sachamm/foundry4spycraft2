@@ -14,6 +14,7 @@ import {
 } from "../module/rules/burst-autofire-batch.mjs";
 import { coverInterceptionPlan, coveredAttackOutcome } from "../module/rules/cover-interception.mjs";
 import {
+  batchDamageHits,
   batchUndoRecords,
   applyJournaledHitBatch,
   rollDamageBatch,
@@ -693,6 +694,17 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
       started: true,
       round: 3,
       turn: 1,
+      turns: [{ id: "other" }, { id: "next" }, { id: "comb-shooter" }]
+    }),
+    false,
+    "a removed anchor expires at its recorded turn, not the later shooter turn"
+  );
+  assert.equal(
+    autofireMasteryActive(outOfTurnBenefit, {
+      id: "c-order",
+      started: true,
+      round: 3,
+      turn: 1,
       turns: [
         { id: "comb-other", actor: { uuid: "Actor.other" } },
         { id: "comb-turn-holder", actor: { uuid: "Actor.holder" } },
@@ -912,6 +924,36 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
     [2, 3],
     "resuming on the same journal after partial cancellation rolls hits 2 and 3 cleanly"
   );
+
+  // A cancellation at the very last hit still resumes through the original batch.
+  for (const msg of [resumeMsg, coverOnlyMsg]) {
+    const journal = new OperationJournal({ store: createMemoryJournalStore() });
+    const posted = [];
+    let cancelled = false;
+    const actor = {
+      ...resumeAttacker,
+      flags: { spycraft2: { attackDamageHits: { [msg.id]: { legacyUsed: 0, slots: posted } } } },
+      async rollDamage(_weapon, opts) {
+        const index = opts.sourceAttack.hitIndex;
+        if (index === 3 && !cancelled) {
+          cancelled = true;
+          return null;
+        }
+        if (index === 3) assert.equal(opts.disallowSneakAttack, true);
+        posted.push({ claimId: "claim-" + index, index, state: "posted" });
+        return { id: "card-" + index, uuid: "ChatMessage.card-" + index };
+      }
+    };
+    const partial = await rollDamageBatch(msg, actor, weapon, { journal, quick: false });
+    assert.equal(partial.status, "interrupted");
+    const last = await rollDamageBatch(msg, actor, weapon, { journal, quick: false, count: 1 });
+    assert.equal(last.status, "complete");
+    assert.deepEqual(
+      last.perHitOperations.map(op => op.hitIndex),
+      [3]
+    );
+    assert.equal((await journal.get(last.perHitOperations[0].operationId)).state, "complete");
+  }
 
   // 10) Settled attacks stay rollable when Rock and Roll is lost, and settled hit counts never inflate
   //     when Autofire Supremacy is gained after resolution.
@@ -1195,4 +1237,43 @@ test("W3.3: individual Undo receipts reopen only restored hits without relying o
   assert.equal((await apply(hits.slice(1))).status, "complete");
   assert.equal((await apply(hits.slice(1))).status, "deduplicated");
   assert.deepEqual(calls, [1, 2, 3, 2, 3]);
+});
+
+test("W3.3: settled cover skips a held middle hit and delivers the penetrated third hit", () => {
+  const message = { uuid: "ChatMessage.cover" };
+  const check = makeAttackCheck({
+    total: 22,
+    defense: 12,
+    cover: { grade: 3, bonus: 6 },
+    fireAction: { action: "burst", shots: 3, error: 1 },
+    fireMode: "burst",
+    attackAction: "standard"
+  });
+  const { basis } = burstAutofireBatchPlan(check, { attackUuid: message.uuid, targetUuid: "Actor.target" });
+  assert.equal(basis.directHits, 1);
+  const cards = [1, 2, 3].map(hitIndex => ({
+    id: "d" + hitIndex,
+    uuid: "ChatMessage.d" + hitIndex,
+    flags: { spycraft2: { checkKind: "damage", effectiveTotal: 12, sourceAttack: { uuid: message.uuid, hitIndex } } }
+  }));
+  const record = coverInterceptionPlan(
+    basis,
+    cards.map((card, i) => ({
+      damageUuid: card.uuid,
+      originalDamage: 12,
+      result: ["direct", "held", "penetrated"][i],
+      remainingDamage: [12, 0, 4][i],
+      note: "Reviewed"
+    })),
+    { id: "review", confirmed: true }
+  );
+  check.attackResolution = { hits: 2, defense: 12 };
+  check.coverInterception = { state: "complete", record };
+  assert.deepEqual(
+    batchDamageHits(message, check, cards).map(h => [h.damageMessageId, h.hitIndex, h.damage, h.intercepted]),
+    [
+      ["d1", 1, 12, false],
+      ["d3", 3, 4, true]
+    ]
+  );
 });
