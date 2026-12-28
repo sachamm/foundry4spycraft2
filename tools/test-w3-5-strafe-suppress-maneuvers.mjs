@@ -321,6 +321,23 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   assert.equal(f.crossers.length, 1);
   assert.equal(f.crossers[0].entries.length, 2);
   assert.equal(enemy.effects.length, 1);
+  actor.items = new Map([[w.id, w]]);
+  actor.system = { resourceUses: {} };
+  let used = 1;
+  actor.useLimitedAbility = async (key, perform) => {
+    assert.equal(key, "finalAttackRound");
+    if (used) throw new Error("shared cap");
+    actor.system.resourceUses[key] = { epoch: "round", used: ++used };
+    try {
+      return await perform({ epoch: "round", used: 0 });
+    } catch (error) {
+      used--;
+      throw error;
+    }
+  };
+  await assert.rejects(suppressiveAttack(card, target.uuid), /shared cap/);
+  assert.equal(f.crossers[0].used, false);
+  used = 0;
   actor.rollAttack = async () => {
     throw new Error("failed before posting");
   };
@@ -332,13 +349,18 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
     assert.equal(opts.aimed, false);
     opts.validateAttackContext();
     w.system.shotsLoaded--;
-    return { uuid: "attack" };
+    assert.ok(opts.freeFinalAttack);
+    await opts.validateFinalAttack();
+    const posted = { uuid: "attack", flags: { spycraft2: { actorUuid: actor.uuid, finalAttack: opts.finalAttack } } };
+    game.messages.push(posted);
+    return posted;
   };
   w.system.loadedAmmoId = "other";
   await assert.rejects(suppressiveAttack(game.messages[0], target.uuid));
   w.system.loadedAmmoId = "";
   await suppressiveAttack(game.messages[0], target.uuid);
   await assert.rejects(suppressiveAttack(game.messages[0], target.uuid));
+  assert.equal(used, 1);
   assert.equal(w.system.shotsLoaded, 4);
   w.system.shotsLoaded = 0;
   await cleanupFire();
@@ -443,13 +465,40 @@ test("Strafe rechecks Defense and total after confirmation, and persists a compl
     };
     await assert.rejects(resolveStrafe(message), /changed/);
     assert.equal(check.strafeResult, undefined);
-    assert.equal(check.successConfirmed, true);
+    systemDialog.input = async () => ({ cover: "0" });
     defense.total = 30;
     await resolveStrafe(message);
     assert.equal(check.successConfirmed, false);
     defense.total = 1;
     await resolveStrafe(message);
     assert.deepEqual(check.strafeResult.hits, []);
+    const reset = () => {
+      delete check.strafeResult;
+      check.successConfirmed = false;
+    };
+    reset();
+    check.weaponProficiency = "rifle";
+    docs.T.actor.system.weaponSpecialist = { proficiencies: ["rifle"], abilities: ["Foibles"] };
+    defense.total = 17;
+    await resolveStrafe(message);
+    assert.deepEqual(check.strafeResult.hits, []);
+    reset();
+    defense.total = 16;
+    systemDialog.input = async () => ({ cover: "1" });
+    await resolveStrafe(message);
+    assert.deepEqual(check.strafeResult.hits, []);
+    reset();
+    defense.total = 10;
+    systemDialog.input = async () => ({ cover: "0" });
+    check.attackContext.strafeChain = [25, 35].map((distance, i) => ({
+      distance,
+      offset: cell(1, i + 1),
+      targets: ["T"]
+    }));
+    const distances = [];
+    a.rollDamage = async (_, opts) => distances.push(opts.distanceFeet);
+    await resolveStrafe(message);
+    assert.deepEqual(distances, [25, 35]);
   } finally {
     systemDialog.input = previous;
   }

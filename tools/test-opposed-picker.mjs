@@ -150,6 +150,11 @@ test("mapped Trip and Grapple bind reciprocal participants and refuse stale post
       spycraft2: { actorUuid: proof.own.actorUuid, checkId: proof.checkId, maneuver: proof, effectiveTotal: 15 }
     }
   });
+  const escape = maneuverFacts(b.actor, { grappleOpponentUuid: a.actor.uuid }, { id: "restraint-escape" });
+  assert.deepEqual(escape.patch, {});
+  assert.equal(maneuverPair(card(grapple.proof), card(escape.proof)).action, "grapple");
+  assert.equal(maneuverPair(card(escape.proof), card(grapple.proof)).action, "grapple");
+  assert.throws(() => maneuverPair(card(escape.proof), card(response.proof)));
   assert.equal(maneuverPair(card(trip.proof), card(response.proof)).rolls.length, 2);
   assert.throws(() => maneuverPair(card(grapple.proof), card(response.proof)));
   const { compareOpposed } = await import("../module/apps/opposed-checks.mjs");
