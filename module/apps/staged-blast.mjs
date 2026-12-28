@@ -170,6 +170,10 @@ async function place(message, { rolled, increment, profile, attackKind }) {
   const check = message.flags.spycraft2,
     size = canvas.grid.size,
     square = canvas.grid.distance ?? 5;
+  const rect = canvas.dimensions.sceneRect;
+  const span = Math.ceil(increment / square);
+  if (!Number.isSafeInteger(span) || span < 1 || span > Math.ceil(Math.max(rect.width, rect.height) / size))
+    throw new Refusal(loc`Check the blast increment and scene scale before placing Ground Zero.`);
   const attackCard = check.sourceAttack?.uuid ? fromUuidSync(check.sourceAttack.uuid) : null;
   const attackFlags = attackCard?.flags?.spycraft2;
   const context = attackFlags?.attackContext;
@@ -274,8 +278,7 @@ async function place(message, { rolled, increment, profile, attackKind }) {
     );
   }
   g.effective = blastExposurePlan(rolled, [{ uuid: "origin", distanceFeet: 0 }], increment, g).effectiveDamage;
-  const span = Math.ceil(increment / square),
-    offsets = [];
+  const offsets = [];
   for (let y = 0; y < span; y++) for (let x = 0; x < span; x++) offsets.push({ offsetX: x, offsetY: y });
   const labels = offsets.map(o => pair(o.offsetX, o.offsetY));
   const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
@@ -398,7 +401,21 @@ export async function stagedBlast(message, facts) {
           if (entry?.state === "complete") undo.push([String(i), loc`Undo ${r.name}`]);
           const plan = session.data.plans[`target-${i}`]?.plan;
           const summary = plan?.saves.map(s => `${s.key} ${s.total ?? "—"} / ${s.dc}`).join(", ") ?? "";
-          return `<p>${esc(r.name)} · ${esc(entry?.state ?? loc`Excluded`)} · ${esc(summary)} ${plan?.secondary.length ? loc`Review secondary saves or injuries.` : ""}</p>`;
+          const pending = entry?.state === "complete" && plan?.secondary.length && !session.data.reviewed?.[i];
+          const followup = pending
+            ? plan.secondary
+                .map(
+                  s => esc(s.injury ? loc`Critical injury` : (s.outcome ?? s.failureOutcome ?? s.key)) + " " + esc(s.dc)
+                )
+                .join(", ")
+            : "";
+          if (pending) {
+            undo.push(
+              [`sheet-${i}`, loc`Open ${r.name} to resolve the pending effect`],
+              [`review-${i}`, loc`Confirm ${r.name}'s effect was resolved on the sheet`]
+            );
+          }
+          return `<p>${esc(r.name)} · ${esc(pending ? loc`Pending effect` : (entry?.state ?? loc`Excluded`))} · ${esc(summary)} ${followup}</p>`;
         }
         try {
           r.choices = g.type === "explosive" ? exits(g, r) : [];
@@ -429,6 +446,16 @@ export async function stagedBlast(message, facts) {
       }
     );
     if (!input) return;
+    if (typeof input.undo === "string" && input.undo.includes("-")) {
+      const [action, index] = input.undo.split("-");
+      const actor = resolveToken(rows[index]).actor;
+      if (action === "sheet") return actor.sheet.render(true);
+      if (action === "review") {
+        session.data.reviewed ??= {};
+        session.data.reviewed[index] = { by: game.user.id, at: Date.now() };
+        return session.persist();
+      }
+    }
     if (input.undo) return undoBlast(session, input.undo === "all" ? null : Number(input.undo));
     assertCurrentBlast(message, g);
     if (!resume) {

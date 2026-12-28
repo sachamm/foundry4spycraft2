@@ -110,7 +110,7 @@ async function move(token, position) {
   await token.document.update(position, { animate: false });
   if (!sameValues(location(token), position)) throw new Refusal(loc`The token did not reach the chosen square.`);
 }
-async function restore(token, before) {
+async function restore(token, before, written = null) {
   const { actor } = token;
   if (!sameValues(before.position, location(token))) {
     const box = before.box;
@@ -136,6 +136,11 @@ async function restore(token, before) {
   if (remove.length) await actor.deleteEmbeddedDocuments("ActiveEffect", remove);
   const update = {};
   for (const [path, value] of Object.entries(before.values)) {
+    if (
+      written &&
+      (!Object.hasOwn(written, path) || !sameValues(foundry.utils.getProperty(actor, path), written[path]))
+    )
+      continue;
     const key = path.startsWith("flags.spycraft2.") && value === null ? path.replace(/\.([^.]+)$/, ".-=$1") : path;
     update[key] = value;
   }
@@ -190,19 +195,22 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       if (saved && !sameValues(snapshot(token, saved.plan), saved.before)) throw pause();
       if (!saved || trapped) {
         const state = planningState(actor);
-        // If the last exit disappeared, the GC can confirm immobility. Retain the rolled dice,
-        // omitting the original Reflex die only when the new ruling forces automatic failure.
-        const replay = [...(saved?.dice ?? [])];
-        if (saved && trapped && row.grade < 2) replay.shift();
-        const dice = [];
+        // A retry may introduce a new save. Keep each die attached to its original purpose.
+        data.evidence ??= {};
+        const dice = (data.evidence[id] ??= []);
+        const occurrences = new Map();
         const plan = await blastEffects(
           actor,
           trapped ? { ...row, cannotMove: true } : row,
           geometry,
-          async formula => {
-            const index = replay.findIndex(d => d.formula === formula);
-            const total = index < 0 ? await rollLocal(formula) : replay.splice(index, 1)[0].total;
-            dice.push({ formula, total });
+          async (formula, purpose) => {
+            const occurrence = occurrences.get(purpose) ?? 0;
+            occurrences.set(purpose, occurrence + 1);
+            const prior = dice.find(d => d.purpose === purpose && d.occurrence === occurrence && d.formula === formula);
+            if (prior) return prior.total;
+            const total = await rollLocal(formula);
+            dice.push({ formula, purpose, occurrence, total });
+            await persist();
             return total;
           }
         );
@@ -212,7 +220,6 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         data.plans[id] = {
           plan,
           before: snapshot(token, plan),
-          dice,
           trapped,
           priorReflex: saved?.plan.saves[0] ?? null
         };
@@ -233,12 +240,26 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         captureAfter: () => snapshot(token, plan),
         work: async ({ recordReceipt }) => {
           guard();
+          let movedTo = null,
+            written = {};
           try {
             if (plan.move) {
               const scale = geometry.size / geometry.square;
-              await move(token, { x: destination.x * scale, y: destination.y * scale });
+              movedTo = { x: destination.x * scale, y: destination.y * scale };
+              await move(token, movedTo);
+              assertCurrentBlast(session.message, geometry);
+              const current = snapshot(token, plan);
+              if (
+                resolveToken(row) !== token ||
+                !sameValues(current.values, before.values) ||
+                !sameValues(current.effects, before.effects)
+              )
+                throw pause();
             }
-            if (Object.keys(plan.patch).length) await actor.update(plan.patch);
+            if (Object.keys(plan.patch).length) {
+              await actor.update(plan.patch);
+              written = plan.patch;
+            }
             for (const [status, rounds] of Object.entries(plan.conditions)) {
               await setConditionStatus(actor, status, true, {
                 duration: rounds ? { value: rounds, units: "rounds" } : null,
@@ -247,7 +268,10 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               });
             }
           } catch (error) {
-            await restore(token, before);
+            const position = movedTo && sameValues(location(token), movedTo) ? before.position : location(token);
+            await restore(token, { ...before, position }, written);
+            delete data.plans[id];
+            await persist();
             throw error;
           }
           await recordReceipt({ stepId: "settle", data: { ...plan, destination: plan.move ? destination : null } });

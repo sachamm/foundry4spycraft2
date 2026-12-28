@@ -27,13 +27,13 @@ export async function blastEffects(actor, row, geometry, roll) {
   const standard = actor.type === "npc" && !npcIsSpecial(actor);
   const result = { patch: {}, conditions: {}, saves: [], move: false, events: [], secondary: [] };
   const { patch, conditions, saves } = result;
-  const save = async (key, dc, bonus = 0, automatic = false) => {
-    const die = automatic ? null : await roll("1d20");
+  const save = async (purpose, key, dc, bonus = 0, automatic = false) => {
+    const die = automatic ? null : await roll("1d20", purpose);
     const base = system.saves?.[key]?.total;
     if (!automatic && !Number.isFinite(base)) throw new Refusal(loc`Review the character's save bonus.`);
     const total = automatic ? null : die + base + bonus;
     const success = !automatic && total >= dc;
-    saves.push({ key, dc, die, bonus, total, success });
+    saves.push({ purpose, key, dc, die, bonus, total, success });
     return { success, total };
   };
   let npc = null,
@@ -45,7 +45,7 @@ export async function blastEffects(actor, row, geometry, roll) {
       if (npc.track.state !== "active") return;
       damage = damageAfterAdjustments(actor, { damage, kind });
       if (!damage) return;
-      const die = await roll("1d20");
+      const die = await roll("1d20", `damage-${kind}`);
       const outcome = resolveDamageSave(npc.track, {
         kind,
         damage,
@@ -65,7 +65,7 @@ export async function blastEffects(actor, row, geometry, roll) {
       const hit = nonLethalHitPlan(system, patch[key] ?? nonLethalTotals(actor), { kind, damage });
       if (hit.net) patch[key] = hit.totals;
       if (hit.saveRequired) {
-        const outcome = await save(hit.saveKey, hit.dc);
+        const outcome = await save(`threshold-${kind}`, hit.saveKey, hit.dc);
         if (!outcome.success) result.secondary.push({ key: hit.saveKey, dc: hit.dc, outcome: hit.failureOutcome });
       }
       return;
@@ -93,18 +93,18 @@ export async function blastEffects(actor, row, geometry, roll) {
     if (type === "bang" || type === "flash") {
       const dc = resistance.net;
       if (!dc) continue;
-      const { total } = await save("fort", dc);
+      const { total } = await save(type, "fort", dc);
       const outcome = type === "bang" ? bangOutcome(dc, total) : flashOutcome(dc, total);
       if (outcome.stunned) conditions.stun = outcome.stunned;
       if (outcome.deafened) conditions.deaf = outcome.deafened;
       if (outcome.blinded) conditions.blind = outcome.blinded;
-      if (outcome.stress) await record("stress", await roll(outcome.stress));
-      if (outcome.takedown && !(await save("fort", dc)).success) conditions.sprawled = 0;
+      if (outcome.stress) await record("stress", await roll(outcome.stress, `stress-${type}`));
+      if (outcome.takedown && !(await save("bang-takedown", "fort", dc)).success) conditions.sprawled = 0;
       continue;
     }
     if (type !== "explosive") throw new Refusal(loc`Choose the damage type for this blast.`);
     const plan = explosiveSavePlan(damage, { moved: row.moved, cannotMove: row.cannotMove, halfCover: row.grade >= 2 });
-    const ref = await save("ref", damage, plan.bonus + row.grade, plan.reflexFails);
+    const ref = await save("escape", "ref", damage, plan.bonus + row.grade, plan.reflexFails);
     result.move = ref.success && !row.cannotMove;
     if (ref.success && ignoresSuccessfulHalfSave(actor, currentCampaignRules().effects)) continue;
     const evasionContext = evasionSaveContext(system, {
@@ -146,7 +146,7 @@ export async function blastEffects(actor, row, geometry, roll) {
       if (hit.fatigued) conditions.fatigued = 0;
       if (hit.stateChanged && ["unconscious", "dying"].includes(hit.state)) conditions.unconscious = 0;
       if (hit.stateChanged && ["dying", "dead"].includes(hit.state)) conditions[hit.state] = 0;
-      if (hit.massive && !(await save("fort", hit.massive.dc)).success) {
+      if (hit.massive && !(await save("injury", "fort", hit.massive.dc)).success) {
         result.secondary.push({ injury: true, dc: hit.massive.dc });
         if (hit.massive.toMinusNine) {
           patch["system.wounds.value"] = Math.min(-9, hit.wounds);
@@ -156,10 +156,10 @@ export async function blastEffects(actor, row, geometry, roll) {
       }
     }
     const stress = typedStress(type, net);
-    await record("stress", stress.points + (await roll(stress.formula)));
-    if (adjusted.total > 20 && !(await save("fort", adjusted.total + (woundLoss ? 10 : 0))).success)
+    await record("stress", stress.points + (await roll(stress.formula, "explosive-stress")));
+    if (adjusted.total > 20 && !(await save("takedown", "fort", adjusted.total + (woundLoss ? 10 : 0))).success)
       conditions.sprawled = 0;
-    const fort = await save("fort", damage, plan.bonus);
+    const fort = await save("stun", "fort", damage, plan.bonus);
     const rounds = explosiveStunRounds(damage, fort.total);
     if (rounds) conditions.stun = rounds;
   }

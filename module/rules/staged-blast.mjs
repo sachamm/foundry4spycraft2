@@ -62,6 +62,8 @@ export function freezeBlast(geometry, rows) {
     const damage = !row.included || row.route === "blocked" ? 0 : key === smothererUuid ? maximum : result.damage;
     return { ...row, damage };
   });
+  if (!targets.some(row => row.damage > 0))
+    throw new Refusal(loc`Include a target reached by the blast before resolving it.`);
   return structuredClone({ ...geometry, targets });
 }
 
@@ -94,7 +96,7 @@ const overlaps = (a, b) =>
 export function escapeSquares(geometry, row, { bounds, occupied, clear }) {
   const { originBox, increment, square, diagonal } = geometry,
     start = row.box,
-    steps = Math.ceil(increment / square);
+    steps = Math.min(Math.ceil(increment / square), Math.ceil(Math.max(bounds.width, bounds.height) / square));
   const choices = [];
   for (let i = -steps; i <= steps; i++)
     for (let j = -steps; j <= steps; j++) {

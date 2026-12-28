@@ -404,3 +404,114 @@ test("closed damage cannot start placement and disabled measurement retains manu
   game.settings.get = () => false;
   assert.ok(controls().includes("Apply blast to all caught"));
 });
+test("movement-time edits survive rollback and a retry uses saved dice", async () => {
+  const { targets, message, tokens, updates } = setup();
+  const session = await openBlast(message, { ...g, targets });
+  const t = tokens[0],
+    dest = exits(g, targets[0])[0];
+  const original = t.document.update;
+  t.document.update = async function (p) {
+    await original.call(this, p);
+    t.actor.system.vitality.value = 27;
+  };
+  await assert.rejects(settleTarget(session, 0, dest));
+  assert.equal(t.actor.system.vitality.value, 27);
+  assert.deepEqual(boxOf(t), targets[0].box);
+  assert.deepEqual(updates, []);
+  t.document.update = original;
+  globalThis.Roll = class {
+    constructor() {
+      assert.fail("rerolled");
+    }
+  };
+  await settleTarget(await openBlast(message), 0, dest);
+  assert.equal(t.actor.system.vitality.value, 19);
+});
+test("trapped recalculation crossing 20 damage preserves the stun die separately from takedown", async () => {
+  const { targets, message, tokens } = setup();
+  const t = tokens[0];
+  targets[0].damage = 22;
+  t.actor.system.saves.ref.total = 10;
+  t.actor.system.saves.fort.total = 20;
+  const session = await openBlast(message, { ...g, targets });
+  const dest = exits(g, targets[0])[0];
+  const dice = [16, 2, 9, 11];
+  globalThis.Roll = class {
+    constructor() {
+      this.total = dice.shift();
+    }
+    evaluate() {
+      CONFIG.Canvas.polygonBackends.move.testCollision = () => true;
+      return this;
+    }
+  };
+  await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+  await settleTarget(session, 0, null, true);
+  const saves = session.data.plans["target-0"].plan.saves;
+  assert.equal(saves.find(s => s.purpose === "takedown").die, 11);
+  assert.equal(saves.find(s => s.purpose === "stun").die, 9);
+});
+test("empty exposure cannot consume a card and special NPC consequences are actionable", async () => {
+  const { stagedBlast } = await import("../module/apps/staged-blast.mjs");
+  const { targets, message, tokens } = setup();
+  CONFIG.Canvas.polygonBackends.sight = { testCollision: () => false };
+  const replies = [
+    {
+      x: 5,
+      y: 5,
+      elevation: 0,
+      shape: "circle",
+      direction: 0,
+      type: "explosive",
+      attack: 15,
+      range: 1,
+      cut: 0,
+      body: ""
+    },
+    {},
+    {}
+  ];
+  foundry.applications = { api: { DialogV2: { input: async () => replies.shift() } } };
+  await assert.rejects(stagedBlast(message, { rolled: 16, increment: 5, profile: {} }), /Include a target/);
+  assert.ok(!message.flags.spycraft2.stagedBlast);
+  const actor = tokens[0].actor;
+  actor.type = "npc";
+  actor.system.npcType = "special";
+  actor.system.stressThreshold = 3;
+  actor.system.saves.will = { total: -20 };
+  const session = await openBlast(message, { ...g, targets });
+  await settleTarget(session, 0, exits(g, targets[0])[0]);
+  let opened = false;
+  actor.sheet = {
+    render: () => {
+      opened = true;
+    }
+  };
+  foundry.applications.api.DialogV2.input = async ({ content }) => {
+    assert.match(content, /Shaken I/);
+    assert.match(content, /Pending effect/);
+    return { undo: "sheet-0" };
+  };
+  await stagedBlast(message, {});
+  assert.equal(opened, true);
+});
+test("only a GC can prompt an owner and cancellation leaves the decision pending", async () => {
+  const { answerBlastChoice } = await import("../module/apps/blast-choice.mjs");
+  setup();
+  globalThis.fromUuidSync = () => ({ isOwner: true, name: "Owner" });
+  let prompts = 0;
+  foundry.applications = {
+    api: {
+      DialogV2: {
+        input: async () => {
+          prompts++;
+          return "cancel";
+        }
+      }
+    }
+  };
+  const request = { actorUuid: "actor", choices: ["N", "S"] };
+  assert.equal(await answerBlastChoice(request, { user: { isGM: false } }), null);
+  assert.equal(await answerBlastChoice(request, { user: { isGM: true } }), null);
+  assert.equal(prompts, 1);
+});
