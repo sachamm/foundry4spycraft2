@@ -861,7 +861,7 @@ test("critical dice add automatic failures only to the explosive Damage save", a
   assert.equal(plan.conditions.dead, 0);
 });
 
-async function stagedCard(vehicle = false) {
+async function stagedCard({ vehicle = false, hidden = false, combat = null } = {}) {
   const { applyBlast } = await import("../module/apps/damage-application.mjs");
   const { message, tokens } = setup(vehicle ? 1 : 2);
   CONFIG.statusEffects.push({ id: "fatigued", name: "Fatigued" });
@@ -869,10 +869,18 @@ async function stagedCard(vehicle = false) {
   if (vehicle) {
     actor.type = "vehicle";
     Object.assign(actor.system, { damageSaveNow: 0, damageSave: 10, failedSaves: 1 });
-    tokens[0].document.hidden = true;
+    tokens[0].document.hidden = hidden;
+    actor.hasPlayerOwner = true;
+    actor.testUserPermission = () => true;
+    game.users = [{ active: true, query: async () => null }];
   } else {
     actor.system.weaponSpecialist = { abilities: ["Foibles"], proficiencies: ["hurled"] };
     actor.system.wounds = { value: 24, max: 24 };
+    if (combat) {
+      game.combat = combat;
+      const blastMove = { combat: "fight", round: 1, count: 11, action: "half" };
+      tokens[1].document.combatant = JSON.parse(JSON.stringify({ flags: { spycraft2: { movement: { blastMove } } } }));
+    }
   }
   Object.assign(message.flags.spycraft2, {
     weaponQualities: "BLS (5 ft.)",
@@ -902,13 +910,27 @@ test("placement freezes hurled Foibles DR and limits critical wounds to the rece
   await undoBlast(session);
   assert.equal(actor.system.wounds.value, 24);
 });
-test("hidden vehicles receive a private blast Damage save with AP and reversible critical failures", async () => {
-  const { actor, session, message } = await stagedCard(true);
-  const plan = session.data.plans["target-0"].plan;
-  assert.equal(plan.saves[0].total, 16);
-  assert.equal(actor.system.failedSaves, 3);
-  assert.equal(plan.secondary.length, 1);
-  assert.ok(!JSON.stringify(message.flags.spycraft2.stagedBlast).includes(actor.uuid));
-  await undoBlast(session);
-  assert.equal(actor.system.failedSaves, 1);
+test("placement reads persisted movement only on the following Count of the same combat", async () => {
+  for (const [id, initiative, expected] of [
+    ["fight", 10, "half"],
+    ["fight", 9, "none"],
+    ["other", 10, "none"]
+  ]) {
+    const { session } = await stagedCard({
+      combat: { id, started: true, round: 1, combatant: { initiative }, combatants: [] }
+    });
+    assert.equal(session.data.frozen.targets[1].moved, expected);
+    assert.equal(session.data.plans["target-1"].plan.saves[0].bonus, expected === "half" ? 4 : 0);
+  }
 });
+for (const hidden of [true, false])
+  test(`owned vehicle saves privately without an escape prompt (hidden ${hidden})`, async () => {
+    const { actor, session, message } = await stagedCard({ vehicle: true, hidden });
+    const plan = session.data.plans["target-0"].plan;
+    assert.equal(plan.saves[0].total, 16);
+    assert.equal(actor.system.failedSaves, 3);
+    assert.equal(plan.secondary.length, 1);
+    assert.ok(!JSON.stringify(message.flags.spycraft2.stagedBlast).includes(actor.uuid));
+    await undoBlast(session);
+    assert.equal(actor.system.failedSaves, 1);
+  });
