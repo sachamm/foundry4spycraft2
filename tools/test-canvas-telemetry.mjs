@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TACTICAL_REGION_TYPE, clearTacticalEnvironmentCache } from "../module/data/region-tactical.mjs";
 import { movementRulerClass } from "../module/apps/token-movement.mjs";
+import { registerKeybindings } from "../module/apps/keybindings.mjs";
 import {
   TACTICAL_OVERLAY_SETTING,
   TACTICAL_PEEK_KEYBINDING,
@@ -12,11 +13,13 @@ import {
   getTacticalOverlayState,
   installCanvasTelemetry,
   isTacticalOverlayEnabled,
+  overlayLabelScale,
   setDragPreview,
   setPeekActive,
   setWeaponHover,
   teardownTacticalOverlay,
-  warmOverlayPalette
+  warmOverlayPalette,
+  weaponTelemetryProfile
 } from "../module/apps/canvas-telemetry.mjs";
 
 function makeFakePixi() {
@@ -115,6 +118,14 @@ function makeFakePixi() {
       this.anchor = {
         x: 0,
         y: 0,
+        set(x, y) {
+          this.x = x;
+          this.y = y;
+        }
+      };
+      this.scale = {
+        x: 1,
+        y: 1,
         set(x, y) {
           this.x = x;
           this.y = y;
@@ -297,6 +308,7 @@ function createHarness({ isGM = false, overlayEnabled = false, tokenVision = tru
     tokenVision,
     grid: { distance: 5, diagonals: 4 },
     regions: [],
+    walls: [],
     tokens: []
   };
 
@@ -387,6 +399,7 @@ function createHarness({ isGM = false, overlayEnabled = false, tokenVision = tru
     visibility: { tokenVision },
     grid: { size: 100, distance: 5, diagonals: 4 },
     dimensions: { sceneRect: { x: 0, y: 0, width: 2000, height: 2000 } },
+    stage: { scale: { x: 1, y: 1 } },
     controls: controlsLayer,
     tokens: {
       placeables: [],
@@ -1034,6 +1047,352 @@ test("privacy: hidden NPC flanking immunity produces identical labels and geomet
 
     clearTacticalOverlay();
   } finally {
+    h.restore();
+  }
+});
+
+test("zoom counter-scaling keeps labels readable via canvasPan without recomputing snapshot and avoids label overlaps", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    assert.equal(overlayLabelScale(1), 1);
+    assert.ok(Math.abs(overlayLabelScale(0.64) - 1 / 0.64) < 1e-6);
+    assert.equal(overlayLabelScale(0.1), 3.0, "clamped at max scale");
+    assert.equal(overlayLabelScale(4.0), 0.5, "clamped at min scale");
+
+    const knife = makeWeapon("w1", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 });
+    const hero = makeToken({ id: "h", name: "Hero", col: 2, row: 5, controlled: true, weapons: [knife] });
+    const guard = makeToken({ id: "g", name: "Guard", col: 4, row: 5, disposition: -1, isOwner: false });
+    const ally = makeToken({
+      id: "a",
+      name: "Ally",
+      col: 5,
+      row: 5,
+      disposition: 1,
+      isOwner: false,
+      weapons: [makeWeapon("ak", "Blade", { proficiency: "edged", weaponCategory: "", range: 0 })]
+    });
+    h.setTokens([hero, guard, ally]);
+
+    // At 0.64 zoom, "10 ft." target midpoint and unoccupied "Flank" square both sit in col 3, row 5.
+    canvas.stage.scale.x = 0.64;
+    canvas.stage.scale.y = 0.64;
+    setDragPreview(hero, { x: 200, y: 500, elevation: 0 });
+    const st = getTacticalOverlayState();
+    assert.equal(st.active, true);
+    const visibleLabels = st.container.children.filter(c => c !== st.graphics && c.visible);
+    assert.ok(visibleLabels.length >= 3);
+    for (const lbl of visibleLabels) {
+      assert.ok(Math.abs(lbl.scale.x - 1 / 0.64) < 1e-4, "label counter-scaled to 1 / 0.64");
+    }
+    const targetLbl = visibleLabels.find(l => l.text.includes("10 ft."));
+    const flankLbl = visibleLabels.find(l => l.text === "Flank");
+    assert.ok(targetLbl && flankLbl);
+    assert.ok(
+      Math.abs(targetLbl.position.y - flankLbl.position.y) >= 20 * (1 / 0.64),
+      "Flank and 10 ft. labels are nudged apart so they do not overlap at low zoom"
+    );
+
+    // Zooming via canvasPan rescales labels WITHOUT recomputing the snapshot (zero collision checks).
+    const snapshotBefore = st.snapshot;
+    h.resetCounters();
+    canvas.stage.scale.x = 0.5;
+    canvas.stage.scale.y = 0.5;
+    h.hooks.callAll("canvasPan");
+    assert.equal(h.collisionCalls, 0, "canvasPan zoom does not recompute snapshot");
+    assert.equal(getTacticalOverlayState().snapshot, snapshotBefore);
+    for (const lbl of visibleLabels) {
+      assert.equal(lbl.scale.x, 2.0, "label rescaled to 2.0 on zoom to 0.5");
+    }
+
+    // Dragging into the flanking square itself omits the redundant "Flank" label since target line says "Flanking".
+    setDragPreview(hero, { x: 300, y: 500, elevation: 0 });
+    const occupiedLabels = getTacticalOverlayState().container.children.filter(c => c !== st.graphics && c.visible);
+    assert.ok(occupiedLabels.some(l => l.text.includes("Flanking")));
+    assert.equal(
+      occupiedLabels.some(l => l.text === "Flank"),
+      false,
+      "occupied flanking square merges into target Flanking label"
+    );
+  } finally {
+    h.restore();
+  }
+});
+
+test("privacy: secret doors and invisible move-only walls do not change player flanking squares", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false, tokenVision: true });
+  try {
+    const knife = makeWeapon("w1", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 });
+    const hero = makeToken({ id: "h", name: "Hero", col: 3, row: 5, controlled: true, weapons: [knife] });
+    const guard = makeToken({ id: "g", name: "Guard", col: 5, row: 5, disposition: -1, isOwner: false });
+    const ally = makeToken({
+      id: "a",
+      name: "Ally",
+      col: 6,
+      row: 5,
+      disposition: 1,
+      isOwner: false,
+      weapons: [makeWeapon("ak", "Blade", { proficiency: "edged", weaponCategory: "", range: 0 })]
+    });
+    h.setTokens([hero, guard, ally]);
+    setWeaponHover(hero.actor, knife, { token: hero });
+
+    // Baseline: no walls.
+    const baseSnap = structuredClone(getTacticalOverlayState().snapshot);
+    const baseTexts = h.visibleTexts();
+    const baseOps = h.renderedOps();
+    assert.ok(baseSnap.flankingSquares.length > 0);
+
+    // Case 1: Invisible move-only wall (blocks move, does not block sight) between col 4 and col 5.
+    h.walls.push((a, b, opts) => opts?.type === "move" && Math.min(a.x, b.x) < 500 && Math.max(a.x, b.x) > 500);
+    h.hooks.callAll("createWall");
+    assert.deepEqual(getTacticalOverlayState().snapshot, baseSnap);
+    assert.deepEqual(h.visibleTexts(), baseTexts);
+    assert.deepEqual(h.renderedOps(), baseOps);
+    // GC sees the move-only wall blocking flanking.
+    const gmMoveWall = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: true });
+    assert.equal(gmMoveWall.flankingSquares.length, 0);
+
+    // Case 2: Closed secret door (door: 2, ds: 0) between col 4 and col 5 (even when sight+move collide).
+    h.walls.length = 0;
+    h.walls.push((a, b) => Math.min(a.x, b.x) < 500 && Math.max(a.x, b.x) > 500);
+    h.scene.walls = [{ c: [500, 400, 500, 700], move: 20, sight: 20, door: 2, ds: 0 }];
+    h.hooks.callAll("createWall");
+    assert.deepEqual(
+      getTacticalOverlayState().snapshot.flankingSquares,
+      baseSnap.flankingSquares,
+      "secret door does not change player flanking squares"
+    );
+    const gmSecretDoor = computeTacticalSnapshot({ token: hero, weapon: knife, viewerIsGM: true });
+    assert.equal(gmSecretDoor.flankingSquares.length, 0, "GC sees secret door blocking flank squares");
+  } finally {
+    h.restore();
+  }
+});
+
+test("privacy: auto-target filter does not leak private downed state before tracker defeat or visible status", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    const pistol = makeWeapon("w1", "Pistol");
+    const hero = makeToken({ id: "h", name: "Hero", col: 2, row: 2, controlled: true, weapons: [pistol] });
+    const guard = makeToken({
+      id: "g",
+      name: "Guard",
+      col: 5,
+      row: 2,
+      disposition: -1,
+      isOwner: false,
+      actorType: "npc"
+    });
+    h.setTokens([hero, guard]);
+
+    // Healthy baseline.
+    const healthy = computeTacticalSnapshot({ token: hero, weapon: pistol, viewerIsGM: false });
+    assert.equal(healthy.targets.length, 1);
+
+    // Privately downed (conditionContext.dying = true, wounds = 0, but NOT defeated in tracker and NO public status).
+    guard.actor.system.conditionContext = { dying: true };
+    guard.actor.system.wounds = { value: 0, max: 10 };
+    const privateDown = computeTacticalSnapshot({ token: hero, weapon: pistol, viewerIsGM: false });
+    assert.deepEqual(privateDown, healthy, "private downed state does not drop target for player");
+
+    // Once publicly defeated in combat tracker, player auto-target excludes it.
+    guard.document.combatant = { isDefeated: true };
+    const defeated = computeTacticalSnapshot({ token: hero, weapon: pistol, viewerIsGM: false });
+    assert.equal(defeated.targets.length, 0);
+
+    // Visible status icon ("dead") also excludes it.
+    guard.document.combatant = { isDefeated: false };
+    guard.actor.statuses.add("dead");
+    const visibleDead = computeTacticalSnapshot({ token: hero, weapon: pistol, viewerIsGM: false });
+    assert.equal(visibleDead.targets.length, 0);
+  } finally {
+    h.restore();
+  }
+});
+
+test("ranged flanking squares are non-adjacent within cqbRange, and Grenade Basics keeps weapon identity", () => {
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  try {
+    const handgun = makeWeapon("w1", "Handgun", {
+      proficiency: "handgun",
+      weaponCategory: "handgun",
+      range: 25,
+      maxRangeIncrements: 10
+    });
+    const hero = makeToken({
+      id: "h",
+      name: "Agent",
+      col: 2,
+      row: 5,
+      controlled: true,
+      cqbRange: 30,
+      weapons: [handgun]
+    });
+    const guard = makeToken({ id: "g", name: "Guard", col: 6, row: 5, disposition: -1, isOwner: false });
+    const ally = makeToken({
+      id: "a",
+      name: "Ally",
+      col: 7,
+      row: 5,
+      disposition: 1,
+      isOwner: false,
+      weapons: [makeWeapon("ak", "Knife", { proficiency: "edged", weaponCategory: "", range: 0 })]
+    });
+    h.setTokens([hero, guard, ally]);
+
+    const snap = computeTacticalSnapshot({ token: hero, weapon: handgun, viewerIsGM: false });
+    // Adjacent square (col 5, row 5 => x: 25, y: 25) MUST NOT be highlighted for a handgun!
+    assert.equal(
+      snap.flankingSquares.some(sq => sq.box.x === 25 && sq.box.y === 25),
+      false,
+      "adjacent square is not a ranged flanking square"
+    );
+    // Non-adjacent square (col 4, row 5 => x: 20, y: 25, 10 ft. from guard) IS highlighted.
+    const rangedFlank = snap.flankingSquares.find(sq => sq.box.x === 20 && sq.box.y === 25);
+    assert.ok(rangedFlank, "non-adjacent opposite square within cqbRange is highlighted");
+    // Moving into that highlighted square reports flanked: true!
+    const movedSnap = computeTacticalSnapshot({
+      token: hero,
+      weapon: handgun,
+      destination: { x: 400, y: 500, elevation: 0 },
+      viewerIsGM: false
+    });
+    assert.equal(movedSnap.targets[0].flanked, true, "moving into highlighted ranged flank square reports Flanking");
+
+    // Codex P2 #2: Grenade Basics (+5 ft. range increment) preserves weapon name/rule identity.
+    const grenade = makeWeapon("g1", "Frag Grenade", {
+      proficiency: "hurled",
+      weaponCategory: "hurled",
+      range: 10,
+      maxRangeIncrements: 5
+    });
+    const grenadier = makeToken({
+      id: "gr",
+      name: "Demo",
+      col: 1,
+      row: 1,
+      activeFeatNames: ["Grenade Basics"],
+      weapons: [grenade]
+    });
+    const profile = weaponTelemetryProfile(grenadier.actor, grenade);
+    assert.equal(profile.rangeIncrement, 15, "Grenade Basics adds +5 ft. to grenade range increment");
+  } finally {
+    h.restore();
+  }
+});
+
+test("registerKeybindings wires Alt+T peek through choice-control shortcuts, plus HUD actor refresh, cover 1/4 & 3/4, null elevation, multi-token drag, and ambiguous NPC hover", () => {
+  const docListeners = new Map();
+  const h = createHarness({ overlayEnabled: true, isGM: false });
+  const prevDocAdd = globalThis.document.addEventListener;
+  globalThis.document.addEventListener = (type, fn) => {
+    if (!docListeners.has(type)) docListeners.set(type, []);
+    docListeners.get(type).push(fn);
+  };
+  try {
+    const pistol = makeWeapon("w1", "Pistol");
+    const rifle = makeWeapon("w2", "Rifle", { proficiency: "rifle", weaponCategory: "rifle", range: 50 });
+    const hero = makeToken({
+      id: "h",
+      name: "Hero",
+      col: 2,
+      row: 2,
+      elevation: 15,
+      controlled: true,
+      weapons: [pistol]
+    });
+    const hero2 = makeToken({ id: "h2", name: "Hero 2", col: 2, row: 4, controlled: false, weapons: [rifle] });
+    const guard = makeToken({ id: "g", name: "Guard", col: 6, row: 2, elevation: 15, disposition: -1, isOwner: false });
+    h.setTokens([hero, hero2, guard]);
+    game.user.targets = new Set([guard]);
+
+    // 1. registerKeybindings wires tacticalOverlayPeek so Alt+T works while a button inside .spycraft2 has focus!
+    registerKeybindings({ openConsole() {} });
+    const keydownHandlers = docListeners.get("keydown") ?? [];
+    const hudButton = {
+      tagName: "BUTTON",
+      closest: sel => (sel === ".spycraft2" ? {} : null)
+    };
+    let prevented = false;
+    for (const fn of keydownHandlers) {
+      fn({
+        target: hudButton,
+        code: "KeyT",
+        altKey: true,
+        ctrlKey: false,
+        shiftKey: false,
+        metaKey: false,
+        repeat: false,
+        preventDefault() {
+          prevented = true;
+        },
+        stopPropagation() {}
+      });
+    }
+    assert.equal(prevented, true, "Alt+T handled while HUD button holds focus");
+    assert.equal(getTacticalOverlayState().active, true, "peek activates while button holds focus");
+    setPeekActive(false);
+
+    // 2. HUD root reused for a second actor/token updates hover target to the new actor.
+    const rootListeners = new Map();
+    const sharedRoot = {
+      dataset: {},
+      popover: "manual",
+      addEventListener(type, fn) {
+        rootListeners.set(type, fn);
+      }
+    };
+    bindWeaponHover(sharedRoot, hero.actor, { token: hero });
+    bindWeaponHover(sharedRoot, hero2.actor, { token: hero2 });
+    const rifleBtn = { dataset: { itemId: rifle.id }, closest: () => rifleBtn };
+    rootListeners.get("pointerover")({ target: rifleBtn });
+    assert.equal(getTacticalOverlayState().snapshot.tokenId, hero2.id, "reused root tracks updated actor/token");
+    rootListeners.get("toggle")({ newState: "closed" });
+    assert.equal(getTacticalOverlayState().active, false, "popover toggle closed clears weapon hover");
+
+    // 3. Container re-attachment if detached without destruction, and uiConfig theme switch.
+    setPeekActive(true);
+    const cont = getTacticalOverlayState().container;
+    h.controlsLayer.removeChild(cont);
+    assert.equal(cont.parent, null);
+    globalThis.document.documentElement.className = "theme-light";
+    h.hooks.callAll("updateSetting", { key: "core.uiConfig" });
+    assert.equal(cont.parent, h.controlsLayer, "detached container re-attached on theme refresh");
+    setPeekActive(false);
+
+    // 4. 1/4 cover (+2 Defense) and 3/4 cover (+6 Defense) labels.
+    h.walls.push((_a, b) => b.y < 230 && b.x < 630);
+    setWeaponHover(hero.actor, pistol, { token: hero });
+    assert.match(getTacticalOverlayState().snapshot.targets[0].label, /1\/4 cover \(\+2 Defense\)/);
+    h.walls.length = 0;
+    h.walls.push((_a, b) => !(b.y > 230 && b.x > 630));
+    h.hooks.callAll("updateWall");
+    assert.match(getTacticalOverlayState().snapshot.targets[0].label, /3\/4 cover \(\+6 Defense\)/);
+    h.walls.length = 0;
+    clearTacticalOverlay();
+
+    // 5. setDragPreview with elevation: null preserves token's elevation (15), not 0.
+    setDragPreview(hero, { x: 300, y: 200, elevation: null });
+    assert.equal(getTacticalOverlayState().snapshot.originBox.elevation, 15);
+    assert.equal(getTacticalOverlayState().snapshot.targets[0].elevationDelta, 0);
+
+    // 6. Multi-token drag skips/clears drag preview.
+    hero2.controlled = true;
+    setDragPreview(hero, { x: 400, y: 200, elevation: 15 });
+    assert.equal(getTacticalOverlayState().active, false, "multi-token drag clears preview");
+    hero2.controlled = false;
+
+    // 7. Ambiguous base NPC actor with 2 unlinked tokens (neither controlled) skips sheet hover overlay.
+    const npcA = makeToken({ id: "na", name: "Thug 1", col: 8, row: 2, controlled: false, actorType: "npc" });
+    const npcB = makeToken({ id: "nb", name: "Thug 2", col: 9, row: 2, controlled: false, actorType: "npc" });
+    npcB.actor = npcA.actor;
+    npcA.actor.getActiveTokens = () => [npcA, npcB];
+    npcA.actor.items.set(pistol.id, pistol);
+    h.setTokens([hero, guard, npcA, npcB]);
+    setWeaponHover(npcA.actor, pistol);
+    assert.equal(getTacticalOverlayState().active, false, "ambiguous unlinked NPC skips sheet hover overlay");
+  } finally {
+    globalThis.document.addEventListener = prevDocAdd;
     h.restore();
   }
 });

@@ -11,6 +11,7 @@ import { Refusal, refuse } from "../error-notices.mjs";
 import { combatStamp, END_TURN_GUARD_MS, giveUpNotice, pressEndTurn, resolveCombatant } from "./turn-guard.mjs";
 import { canUse, commitHudAttack, guardActor } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
+import { TACTICAL_PEEK_DEFAULT_KEY, TACTICAL_PEEK_KEYBINDING, tacticalPeekHandlers } from "./canvas-telemetry.mjs";
 
 let cardStepHooks = { nextCardStep: null, validateTurnTransition: null, runChatAction: null };
 
@@ -1959,14 +1960,33 @@ const bindings = ({ openConsole }) => [
     [{ key: "KeyB", modifiers: ["Alt"] }],
     true,
     gcBoostShortcut
-  ]
+  ],
+  (() => {
+    const { onDown, onUp } = tacticalPeekHandlers();
+    return [
+      TACTICAL_PEEK_KEYBINDING,
+      locKey`Peek tactical map overlay`,
+      locKey`Hold to show the on-canvas tactical overlay for the selected token when the overlay setting is enabled.`,
+      [...TACTICAL_PEEK_DEFAULT_KEY],
+      false,
+      onDown,
+      onUp
+    ];
+  })()
 ];
 
 export function registerKeybindings(actions) {
   installShortcutFocusRelease();
   const handlers = [];
-  for (const [id, name, hint, editable, restricted, onDown] of bindings(actions)) {
-    game.keybindings.register("spycraft2", id, { name, hint, editable, restricted, onDown });
+  for (const [id, name, hint, editable, restricted, onDown, onUp] of bindings(actions)) {
+    game.keybindings.register("spycraft2", id, {
+      name,
+      hint,
+      editable,
+      restricted,
+      onDown,
+      ...(onUp ? { onUp } : {})
+    });
     handlers.push({ id, restricted, onDown });
   }
   installChoiceControlShortcuts(handlers);
@@ -1974,10 +1994,10 @@ export function registerKeybindings(actions) {
 
 /** Inputs Foundry leaves to typing; a checkbox, radio button, slider or select is not one of them for this system. */
 const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "tel", "url", "date", "time"]);
-// A button inside a form counts as a form field to Foundry too, so sheet buttons (a step tile, End turn) are included.
+// A button inside a form or system surface counts as a form field to Foundry too, so sheet/HUD buttons are included.
 const choiceControl = node =>
   node?.tagName === "SELECT" ||
-  (node?.tagName === "BUTTON" && !!node.closest?.("form")) ||
+  (node?.tagName === "BUTTON" && (!!node.closest?.("form") || !!node.closest?.(".spycraft2"))) ||
   (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
 
 /**

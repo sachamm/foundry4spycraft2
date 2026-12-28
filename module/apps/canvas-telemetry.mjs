@@ -30,6 +30,7 @@ import {
   coverCheckTokens,
   diagonalRule,
   mapAvailable,
+  resolveExplicitToken,
   tokenLevelId,
   tokenParticipant,
   visibleTargetedTokens,
@@ -40,18 +41,20 @@ import { themeColor } from "./token-movement.mjs";
 
 export const TACTICAL_OVERLAY_SETTING = "tacticalOverlay";
 export const TACTICAL_PEEK_KEYBINDING = "tacticalOverlayPeek";
+export const TACTICAL_PEEK_DEFAULT_KEY = Object.freeze([{ key: "KeyT", modifiers: ["Alt"] }]);
 
-const DEFAULT_PEEK_KEY = [{ key: "KeyT", modifiers: ["Alt"] }];
 const MAX_AUTO_TARGETS = 12;
 const MAX_FLANK_TARGETS = 6;
 const MAX_RING_LABELS = 5;
+const LABEL_FONT_SIZE = 13;
+const MIN_LABEL_SCALE = 0.5;
+const MAX_LABEL_SCALE = 3.0;
 const EPSILON = 1e-6;
 
 const MELEE_PROFICIENCIES = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);
 const FIREARM_PROFICIENCIES = new Set(["handgun", "rifle", "shotgun", "submachineGun", "tactical", "vehicleWeapon"]);
 
 const IMMEDIATE_INVALIDATION_HOOKS = Object.freeze([
-  "sightRefresh",
   "createToken",
   "updateToken",
   "deleteToken",
@@ -85,7 +88,7 @@ const IMMEDIATE_INVALIDATION_HOOKS = Object.freeze([
   "deleteCombat"
 ]);
 
-const COALESCED_INVALIDATION_HOOKS = Object.freeze(["refreshToken", "lightingRefresh"]);
+const COALESCED_INVALIDATION_HOOKS = Object.freeze(["sightRefresh", "refreshToken", "lightingRefresh"]);
 
 /** Whether the client-local tactical overlay setting is enabled. */
 export function isTacticalOverlayEnabled() {
@@ -250,15 +253,21 @@ export function weaponTelemetryProfile(actor, weapon = null) {
     }
     if (!(rangeIncrement > 0) || !(maximumRange > 0)) {
       try {
-        const firearm = FIREARM_PROFICIENCIES.has(activeWeapon.system.proficiency ?? "");
+        const weaponSource = {
+          ...activeWeapon.system,
+          id: activeWeapon.id ?? activeWeapon._id ?? "",
+          name: activeWeapon.name ?? "",
+          ...(activeWeapon.ruleName ? { ruleName: activeWeapon.ruleName } : {})
+        };
+        const firearm = FIREARM_PROFICIENCIES.has(weaponSource.proficiency ?? "");
         const loadPenalty = Number(sys.encumbrance?.throwRange) || 0;
-        const effects = weaponRangeEffects(sys, activeWeapon.system, { firearm, loadPenalty });
+        const effects = weaponRangeEffects(sys, weaponSource, { firearm, loadPenalty });
         const effectiveIncrement =
-          sys.encumbrance?.immobile && ["hurled", "exoticHurled"].includes(activeWeapon.system.proficiency)
+          sys.encumbrance?.immobile && ["hurled", "exoticHurled"].includes(weaponSource.proficiency)
             ? 0
             : effects.increment;
         if (effectiveIncrement > 0) {
-          const ctx = rangedAttackContext(sys, activeWeapon.system, {
+          const ctx = rangedAttackContext(sys, weaponSource, {
             distanceFeet: 1,
             rangeIncrement: effectiveIncrement
           });
@@ -288,6 +297,71 @@ export function weaponTelemetryProfile(actor, weapon = null) {
   };
 }
 
+const PUBLIC_DOWN_STATUSES = Object.freeze(["dead", "unconscious", "dying"]);
+
+function segmentsIntersect(a, b, c, d) {
+  const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const onSegment = (p, q, r) =>
+    Math.min(p.x, r.x) - EPSILON <= q.x &&
+    q.x <= Math.max(p.x, r.x) + EPSILON &&
+    Math.min(p.y, r.y) - EPSILON <= q.y &&
+    q.y <= Math.max(p.y, r.y) + EPSILON;
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (
+    ((d1 > EPSILON && d2 < -EPSILON) || (d1 < -EPSILON && d2 > EPSILON)) &&
+    ((d3 > EPSILON && d4 < -EPSILON) || (d3 < -EPSILON && d4 > EPSILON))
+  ) {
+    return true;
+  }
+  if (Math.abs(d1) <= EPSILON && onSegment(c, a, d)) return true;
+  if (Math.abs(d2) <= EPSILON && onSegment(c, b, d)) return true;
+  if (Math.abs(d3) <= EPSILON && onSegment(a, c, b)) return true;
+  if (Math.abs(d4) <= EPSILON && onSegment(a, d, b)) return true;
+  return false;
+}
+
+/**
+ * Check whether a move-blocking wall stands between two boxes, respecting viewer knowledge.
+ * For non-GC viewers, invisible move-only walls and secret doors never change flanking or flank squares.
+ */
+function viewerMoveWallCheck(fromBox, toBox, { viewerIsGM, pxPerFoot }) {
+  const from = boxCentre(fromBox);
+  const to = boxCentre(toBox);
+  if (viewerIsGM) return wallCheck(from, to, "move");
+  const sight = wallCheck(from, to, "sight");
+  if (sight.status !== "known") return sight;
+  if (!sight.blocked) return { status: "known", blocked: false, reason: "" };
+  const move = wallCheck(from, to, "move");
+  if (move.status !== "known") return move;
+  if (!move.blocked) return { status: "known", blocked: false, reason: "" };
+  const rawWalls = globalThis.canvas?.scene?.walls;
+  const wallList = rawWalls ? [...rawWalls] : [];
+  if (!wallList.length) return { status: "known", blocked: true, reason: "" };
+  const p1 = { x: from.x * pxPerFoot, y: from.y * pxPerFoot };
+  const p2 = { x: to.x * pxPerFoot, y: to.y * pxPerFoot };
+  const secretDoorType = globalThis.CONST?.WALL_DOOR_TYPES?.SECRET ?? 2;
+  const openDoorState = globalThis.CONST?.WALL_DOOR_STATES?.OPEN ?? 1;
+  const hasKnownBlockingWall = wallList.some(w => {
+    const doc = w?.document ?? w;
+    const coords = doc?.c;
+    if (!Array.isArray(coords) || coords.length < 4) return false;
+    if (doc.door === secretDoorType) return false;
+    if (doc.door > 0 && doc.ds === openDoorState) return false;
+    if (doc.move === 0 || doc.sight === 0) return false;
+    return segmentsIntersect(p1, p2, { x: coords[0], y: coords[1] }, { x: coords[2], y: coords[3] });
+  });
+  return { status: "known", blocked: hasKnownBlockingWall, reason: "" };
+}
+
+function isTargetDownForViewer(token, { viewerIsGM }) {
+  if (token.document?.combatant?.isDefeated === true || token.combatant?.isDefeated === true) return true;
+  if (viewerIsGM) return actorOutOfFight(token.actor);
+  const statuses = token.actor?.statuses;
+  return PUBLIC_DOWN_STATUSES.some(id => statuses?.has?.(id) || statuses?.includes?.(id));
+}
 const COVER_SHORT_LABEL = {
   quarter: () => loc`1/4 cover (+2 Defense)`,
   half: () => loc`1/2 cover (+4 Defense)`,
@@ -296,32 +370,78 @@ const COVER_SHORT_LABEL = {
   unknown: () => loc`Geometry unknown`
 };
 
-function candidateFlankBoxes(targetBox, originBox, square, sceneBounds) {
+function inSceneBounds(x, y, w, h, sceneBounds) {
+  if (!sceneBounds) return true;
+  return (
+    x >= sceneBounds.minX - EPSILON &&
+    y >= sceneBounds.minY - EPSILON &&
+    x + w <= sceneBounds.maxX + EPSILON &&
+    y + h <= sceneBounds.maxY + EPSILON
+  );
+}
+
+function overlapsBox2D(x, y, w, h, other) {
+  return (
+    x < other.x + other.width - EPSILON &&
+    other.x < x + w - EPSILON &&
+    y < other.y + other.height - EPSILON &&
+    other.y < y + h - EPSILON
+  );
+}
+
+function candidateFlankBoxes({ targetBox, originBox, partners, melee, reachFeet, cqbRange, square, sceneBounds }) {
   const w = originBox.width || square;
   const h = originBox.height || square;
-  const minX = targetBox.x - w;
-  const maxX = targetBox.x + targetBox.width;
-  const minY = targetBox.y - h;
-  const maxY = targetBox.y + targetBox.height;
+  const elevation = targetBox.elevation ?? 0;
+  const seen = new Set();
   const boxes = [];
-  for (let x = minX; x <= maxX + EPSILON; x += square) {
-    for (let y = minY; y <= maxY + EPSILON; y += square) {
-      const overlapsTarget =
-        x < targetBox.x + targetBox.width - EPSILON &&
-        targetBox.x < x + w - EPSILON &&
-        y < targetBox.y + targetBox.height - EPSILON &&
-        targetBox.y < y + h - EPSILON;
-      if (overlapsTarget) continue;
-      if (sceneBounds) {
-        if (
-          x < sceneBounds.minX - EPSILON ||
-          y < sceneBounds.minY - EPSILON ||
-          x + w > sceneBounds.maxX + EPSILON ||
-          y + h > sceneBounds.maxY + EPSILON
-        )
-          continue;
+  const push = (x, y) => {
+    const sx = Math.round(x / square) * square;
+    const sy = Math.round(y / square) * square;
+    const key = `${sx}:${sy}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (overlapsBox2D(sx, sy, w, h, targetBox)) return;
+    if (!inSceneBounds(sx, sy, w, h, sceneBounds)) return;
+    boxes.push({ x: sx, y: sy, width: w, height: h, elevation });
+  };
+
+  if (melee) {
+    const reach = Math.min(20, Math.max(square, Number(reachFeet) || square));
+    const minX = targetBox.x - w - (reach - square);
+    const maxX = targetBox.x + targetBox.width + (reach - square);
+    const minY = targetBox.y - h - (reach - square);
+    const maxY = targetBox.y + targetBox.height + (reach - square);
+    for (let x = minX; x <= maxX + EPSILON; x += square) {
+      for (let y = minY; y <= maxY + EPSILON; y += square) {
+        push(x, y);
       }
-      boxes.push({ x, y, width: w, height: h, elevation: targetBox.elevation ?? 0 });
+    }
+    return boxes;
+  }
+
+  // Ranged flanking (p.341): non-adjacent squares on the opposite side of target from each visible partner, within cqbRange.
+  const maxFeet = Math.min(60, Math.max(square * 2, Number(cqbRange) || 30));
+  const tCentre = boxCentre(targetBox);
+  const maxSteps = Math.ceil(maxFeet / square);
+  for (const partner of partners) {
+    if (!partner?.box) continue;
+    const pCentre = boxCentre(partner.box);
+    const dx = tCentre.x - pCentre.x;
+    const dy = tCentre.y - pCentre.y;
+    const len = Math.hypot(dx, dy);
+    if (len < EPSILON) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    for (let step = 2; step <= maxSteps + 1; step++) {
+      const cx = tCentre.x + ux * step * square - w / 2;
+      const cy = tCentre.y + uy * step * square - h / 2;
+      push(cx, cy);
+      // Include immediate orthogonal neighbors to cover off-axis grid quantization.
+      push(cx + square, cy);
+      push(cx - square, cy);
+      push(cx, cy + square);
+      push(cx, cy - square);
     }
   }
   return boxes;
@@ -384,7 +504,7 @@ export function computeTacticalSnapshot({
         if (t.document?.hidden === true) return false;
         const side = t.document?.disposition ?? 0;
         if (![-1, 1].includes(ownSide) || ![-1, 1].includes(side) || ownSide * side >= 0) return false;
-        if (actorOutOfFight(t.actor) || t.document?.combatant?.isDefeated === true) return false;
+        if (isTargetDownForViewer(t, { viewerIsGM })) return false;
         return true;
       })
       .map(t => ({ token: t, dist: distanceFeet(originBox, boxOf(t), { square, diagonal: diag }) }))
@@ -393,7 +513,8 @@ export function computeTacticalSnapshot({
       .map(entry => entry.token);
   }
 
-  const moveWallCheck = (p, q) => wallCheck(boxCentre(p.box), boxCentre(q.box), "move");
+  const pixelsPerFoot = grid.size / grid.distance;
+  const moveWallCheck = (p, q) => viewerMoveWallCheck(p.box, q.box, { viewerIsGM, pxPerFoot: pixelsPerFoot });
   const moveWallBlocked = (p, q) => {
     const res = moveWallCheck(p, q);
     return res.status === "known" ? res.blocked : false;
@@ -453,7 +574,10 @@ export function computeTacticalSnapshot({
       parts.push(loc`Beyond Reach`);
     }
     if (geometryUnknown) parts.push(COVER_SHORT_LABEL.unknown());
-    else if (coverGrade > 0) parts.push(COVER_SHORT_LABEL[coverId]());
+    else if (coverGrade > 0) {
+      const coverLabel = COVER_SHORT_LABEL[coverId]?.();
+      if (coverLabel) parts.push(coverLabel);
+    }
     if (elevationDelta !== 0) parts.push(loc`Elevation ${signedFeet(elevationDelta)} ft.`);
     if (levelMismatch) parts.push(loc`Other level`);
     if (flankPlan.flanked) parts.push(loc`Flanking`);
@@ -485,7 +609,6 @@ export function computeTacticalSnapshot({
   });
 
   // Compute visible flanking squares around nearest visible opponents (strictly from viewer-visible partners).
-  const pixelsPerFoot = grid.size / grid.distance;
   const rect = globalThis.canvas?.dimensions?.sceneRect;
   const sceneBounds = rect
     ? {
@@ -503,7 +626,16 @@ export function computeTacticalSnapshot({
     if (!targetPart) continue;
     const partners = otherParts.filter(p => p.id !== targetPart.id);
     if (!partners.length) continue;
-    const candidates = candidateFlankBoxes(targetPart.box, originBox, square, sceneBounds);
+    const candidates = candidateFlankBoxes({
+      targetBox: targetPart.box,
+      originBox,
+      partners,
+      melee,
+      reachFeet: profile.reachFeet,
+      cqbRange: profile.cqbRange,
+      square,
+      sceneBounds
+    });
     for (const candidateBox of candidates) {
       const candidatePart = { ...subjectPart, box: candidateBox };
       const wallToTarget = moveWallCheck(candidatePart, targetPart);
@@ -512,7 +644,7 @@ export function computeTacticalSnapshot({
         attacker: candidatePart,
         target: targetPart,
         partners,
-        melee: true,
+        melee,
         attackerReachFeet: profile.reachFeet,
         attackerCqbFeet: profile.cqbRange,
         attackerLevel: subjectPart.careerLevel,
@@ -555,16 +687,29 @@ let container = null;
 let graphics = null;
 let labelPool = [];
 let visibleLabelCount = 0;
+let placedLabelSpecs = [];
+let lastAppliedLabelScale = 1;
+
+/** Counter-scale PIXI labels by 1 / stage.scale.x (clamped) so text stays readable when zoomed out. */
+export function overlayLabelScale(stageScale = globalThis.canvas?.stage?.scale?.x) {
+  const s = Number(stageScale);
+  if (!Number.isFinite(s) || s <= 0) return 1;
+  return Math.min(MAX_LABEL_SCALE, Math.max(MIN_LABEL_SCALE, 1 / s));
+}
 
 function hostLayer() {
-  return globalThis.canvas?.controls ?? globalThis.canvas?.interface ?? globalThis.canvas?.stage ?? null;
+  return globalThis.canvas?.interface ?? globalThis.canvas?.controls ?? globalThis.canvas?.stage ?? null;
 }
 
 function ensureDisplayObjects() {
-  if (container && !container.destroyed && graphics && !graphics.destroyed) return true;
-  const PIXI = globalThis.PIXI;
   const host = hostLayer();
-  if (!PIXI?.Container || !PIXI?.Graphics || !host?.addChild) return false;
+  if (!host?.addChild) return false;
+  if (container && !container.destroyed && graphics && !graphics.destroyed) {
+    if (container.parent !== host) host.addChild(container);
+    return true;
+  }
+  const PIXI = globalThis.PIXI;
+  if (!PIXI?.Container || !PIXI?.Graphics) return false;
   container = new PIXI.Container();
   container.name = "sc2-tactical-overlay";
   container.eventMode = "none";
@@ -575,10 +720,11 @@ function ensureDisplayObjects() {
   host.addChild(container);
   labelPool = [];
   visibleLabelCount = 0;
+  placedLabelSpecs = [];
   return true;
 }
 
-function placePooledLabel(text, x, y, palette) {
+function placePooledLabel(text, anchorX, anchorY, palette, { dirX = 0, dirY = 0, offset = 0, priority = 1 } = {}) {
   const PIXI = globalThis.PIXI;
   if (!PIXI?.Text || !container) return null;
   let label = labelPool[visibleLabelCount];
@@ -588,13 +734,20 @@ function placePooledLabel(text, x, y, palette) {
     const style = PIXI.TextStyle
       ? new PIXI.TextStyle({
           fontFamily: "Signika, sans-serif",
-          fontSize: 13,
+          fontSize: LABEL_FONT_SIZE,
           fontWeight: "600",
           fill,
           stroke,
           strokeThickness: 3
         })
-      : { fontFamily: "Signika, sans-serif", fontSize: 13, fontWeight: "600", fill, stroke, strokeThickness: 3 };
+      : {
+          fontFamily: "Signika, sans-serif",
+          fontSize: LABEL_FONT_SIZE,
+          fontWeight: "600",
+          fill,
+          stroke,
+          strokeThickness: 3
+        };
     label = new PIXI.Text(text, style);
     label.eventMode = "none";
     label.anchor?.set?.(0.5, 0.5);
@@ -607,10 +760,55 @@ function placePooledLabel(text, x, y, palette) {
       if (label.style.stroke !== stroke) label.style.stroke = stroke;
     }
   }
-  label.position?.set?.(x, y);
   label.visible = true;
   visibleLabelCount += 1;
+  placedLabelSpecs.push({ label, text, anchorX, anchorY, dirX, dirY, offset, priority });
   return label;
+}
+
+function rectsOverlap(a, b, pad) {
+  return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + pad && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + pad;
+}
+
+/**
+ * Counter-scale all visible pooled labels for the current canvas zoom and nudge any overlapping labels apart.
+ * Runs without recomputing the tactical snapshot.
+ */
+function layoutOverlayLabels(scale = overlayLabelScale()) {
+  lastAppliedLabelScale = scale;
+  if (!placedLabelSpecs.length) return;
+  const ordered = [...placedLabelSpecs].sort((a, b) => a.priority - b.priority);
+  const placed = [];
+  const pad = 4 * scale;
+  for (const spec of ordered) {
+    const label = spec.label;
+    if (!label || label.destroyed) continue;
+    if (typeof label.scale?.set === "function") label.scale.set(scale, scale);
+    else if (label.scale) {
+      label.scale.x = scale;
+      label.scale.y = scale;
+    }
+    const w = Math.max(36, spec.text.length * 7.5 + 14) * scale;
+    const h = (LABEL_FONT_SIZE + 8) * scale;
+    const baseX = spec.anchorX + spec.dirX * spec.offset * scale;
+    const baseY = spec.anchorY + spec.dirY * spec.offset * scale;
+    const step = h + pad;
+    let x = baseX;
+    let y = baseY;
+    const candidate = { x, y, w, h };
+    if (placed.some(rect => rectsOverlap(candidate, rect, pad))) {
+      const offsets = [step, -step, 2 * step, -2 * step, 3 * step, -3 * step, 4 * step, -4 * step];
+      for (const dy of offsets) {
+        const testRect = { x: baseX, y: baseY + dy, w, h };
+        if (!placed.some(rect => rectsOverlap(testRect, rect, pad))) {
+          y = baseY + dy;
+          break;
+        }
+      }
+    }
+    label.position?.set?.(x, y);
+    placed.push({ x, y, w, h });
+  }
 }
 
 function hideUnusedLabels() {
@@ -623,7 +821,7 @@ function drawDashedCircle(g, cx, cy, radius, dashPx, gapPx) {
   if (!(radius > 0)) return;
   const circumference = 2 * Math.PI * radius;
   const step = Math.max(4, dashPx + gapPx);
-  const segments = Math.max(8, Math.round(circumference / step));
+  const segments = Math.min(180, Math.max(8, Math.round(circumference / step)));
   const arcStep = (2 * Math.PI) / segments;
   const dashArc = arcStep * (dashPx / step);
   for (let i = 0; i < segments; i++) {
@@ -702,6 +900,7 @@ function renderSnapshot(snapshot) {
 
   graphics.clear();
   visibleLabelCount = 0;
+  placedLabelSpecs = [];
   container.visible = true;
 
   // Drag destination footprint outline (non-color cue: double cornered box).
@@ -720,18 +919,21 @@ function renderSnapshot(snapshot) {
   const reachRadius = baseRadius + snapshot.profile.reachFeet * pxPerFoot;
   graphics.lineStyle(2, palette.good, 0.85);
   graphics.drawCircle(ox, oy, reachRadius);
-  placePooledLabel(loc`Reach ${snapshot.profile.reachFeet} ft.`, ox, oy - reachRadius - 10, palette);
+  placePooledLabel(loc`Reach ${snapshot.profile.reachFeet} ft.`, ox, oy - reachRadius, palette, {
+    dirY: -1,
+    offset: 12,
+    priority: 1
+  });
 
   // Close-quarters range ring (dashed) using the actor's own system.cqbRange.
   const cqbRadius = baseRadius + snapshot.profile.cqbRange * pxPerFoot;
   graphics.lineStyle(2, palette.action, 0.85);
   drawDashedCircle(graphics, ox, oy, cqbRadius, 12, 8);
-  placePooledLabel(
-    loc`CQB ${snapshot.profile.cqbRange} ft.`,
-    ox + cqbRadius * 0.71,
-    oy - cqbRadius * 0.71 - 10,
-    palette
-  );
+  placePooledLabel(loc`CQB ${snapshot.profile.cqbRange} ft.`, ox + cqbRadius * 0.71, oy - cqbRadius * 0.71, palette, {
+    dirY: -1,
+    offset: 12,
+    priority: 1
+  });
 
   // Weapon range increments and maximum range (when ranged).
   if (snapshot.profile.ranged && snapshot.profile.rangeIncrement > 0) {
@@ -745,24 +947,26 @@ function renderSnapshot(snapshot) {
       const r = baseRadius + feet * pxPerFoot;
       graphics.lineStyle(1.5, palette.warn, 0.75);
       drawDashedCircle(graphics, ox, oy, r, 16, 10);
-      placePooledLabel(loc`Range ${i} (${feet} ft.)`, ox, oy + r + 12, palette);
+      placePooledLabel(loc`Range ${i} (${feet} ft.)`, ox, oy + r, palette, { dirY: 1, offset: 12, priority: 1 });
     }
     if (maxR > 0) {
       const maxRadius = baseRadius + maxR * pxPerFoot;
       graphics.lineStyle(2, palette.danger, 0.8);
       drawDashedCircle(graphics, ox, oy, maxRadius, 6, 8);
-      placePooledLabel(loc`Max ${maxR} ft.`, ox, oy + maxRadius + 12, palette);
+      placePooledLabel(loc`Max ${maxR} ft.`, ox, oy + maxRadius, palette, { dirY: 1, offset: 12, priority: 1 });
     }
   }
 
-  // Visible flanking squares.
+  // Visible flanking squares (omit duplicate "Flank" label on an occupied square when the target line already labels "Flanking").
+  const flankedTargetIds = new Set(snapshot.targets.filter(t => t.flanked).map(t => t.tokenId));
   for (const sq of snapshot.flankingSquares) {
     const sx = sq.box.x * pxPerFoot;
     const sy = sq.box.y * pxPerFoot;
     const sw = sq.box.width * pxPerFoot;
     const sh = sq.box.height * pxPerFoot;
     drawFlankingSquare(graphics, sx, sy, sw, sh, palette.good, sq.occupied);
-    placePooledLabel(loc`Flank`, sx + sw / 2, sy + sh / 2, palette);
+    if (sq.occupied && flankedTargetIds.has(sq.targetId)) continue;
+    placePooledLabel(loc`Flank`, sx + sw / 2, sy + sh / 2, palette, { priority: 2 });
   }
 
   // Target sight/cover/elevation/flanking lines.
@@ -780,15 +984,17 @@ function renderSnapshot(snapshot) {
     drawStyledLine(graphics, ox, oy, tx, ty, target.lineStyle);
     const mx = (ox + tx) / 2;
     const my = (oy + ty) / 2;
-    placePooledLabel(target.label, mx, my - 12, palette);
+    placePooledLabel(target.label, mx, my, palette, { dirY: -1, offset: 14, priority: 0 });
   }
 
   hideUnusedLabels();
+  layoutOverlayLabels(overlayLabelScale());
 }
 
 function hideDisplay() {
   if (graphics && !graphics.destroyed) graphics.clear();
   visibleLabelCount = 0;
+  placedLabelSpecs = [];
   hideUnusedLabels();
   if (container && !container.destroyed) container.visible = false;
 }
@@ -836,7 +1042,13 @@ function resolveActiveRequest() {
   }
   if (weaponHover?.actor) {
     const weapon = weaponHover.weaponId ? (weaponHover.actor.items?.get?.(weaponHover.weaponId) ?? null) : null;
-    const token = weaponHover.token && !weaponHover.token.destroyed ? weaponHover.token : actorToken(weaponHover.actor);
+    let token = null;
+    if (weaponHover.token && !weaponHover.token.destroyed) {
+      token = weaponHover.token;
+    } else {
+      const resolved = resolveExplicitToken(weaponHover.actor, { preferControlled: true });
+      token = resolved.status === "known" ? resolved.token : null;
+    }
     if (!token || (weaponHover.weaponId && !weapon)) {
       weaponHover = null;
     } else {
@@ -911,6 +1123,8 @@ export function teardownTacticalOverlay() {
   graphics = null;
   labelPool = [];
   visibleLabelCount = 0;
+  placedLabelSpecs = [];
+  lastAppliedLabelScale = 1;
 }
 
 /** Activate or clear weapon-hover telemetry. Does nothing when the overlay setting is off. */
@@ -935,6 +1149,11 @@ export function clearWeaponHover() {
 export function setDragPreview(token, destination) {
   if (!isTacticalOverlayEnabled()) return null;
   if (token?.controlled === false) return null;
+  const controlled = globalThis.canvas?.tokens?.controlled;
+  if (Array.isArray(controlled) && controlled.length > 1) {
+    clearDragPreview();
+    return null;
+  }
   if (!token || !destination || !Number.isFinite(destination.x) || !Number.isFinite(destination.y)) {
     clearDragPreview(token);
     return null;
@@ -944,11 +1163,14 @@ export function setDragPreview(token, destination) {
     destination: {
       x: Number(destination.x),
       y: Number(destination.y),
-      elevation: Number.isFinite(Number(destination.elevation)) ? Number(destination.elevation) : undefined,
+      elevation:
+        destination.elevation != null && Number.isFinite(Number(destination.elevation))
+          ? Number(destination.elevation)
+          : undefined,
       level: destination.level
     }
   };
-  return recomputeTacticalOverlay({ immediate: true });
+  return recomputeTacticalOverlay({ immediate: false });
 }
 
 /** Clear movement-drag destination preview. */
@@ -971,9 +1193,13 @@ export function setPeekActive(active) {
   return recomputeTacticalOverlay({ immediate: true });
 }
 
+const boundHoverTargets = new WeakMap();
+
 /** Bind weapon hover/focus delegation on a rendered sheet or HUD root. Zero work when overlay is off. */
 export function bindWeaponHover(root, actor, { token = null } = {}) {
-  if (!root?.addEventListener || !actor || root.dataset?.sc2TelemetryHoverBound === "true") return;
+  if (!root?.addEventListener || !actor) return;
+  boundHoverTargets.set(root, { actor, token });
+  if (root.dataset?.sc2TelemetryHoverBound === "true") return;
   if (root.dataset) root.dataset.sc2TelemetryHoverBound = "true";
   const findWeaponElement = target =>
     target?.closest?.(
@@ -981,17 +1207,21 @@ export function bindWeaponHover(root, actor, { token = null } = {}) {
     ) ?? null;
   const enter = event => {
     if (!isTacticalOverlayEnabled()) return;
+    const current = boundHoverTargets.get(root);
+    if (!current?.actor) return;
     const el = findWeaponElement(event.target);
     if (!el) return;
     const itemId = el.dataset?.itemId;
     if (!itemId) return;
-    const item = actor.items?.get?.(itemId);
+    const item = current.actor.items?.get?.(itemId);
     if (item?.type !== "weapon") return;
-    if (weaponHover?.actor === actor && weaponHover.weaponId === itemId) return;
-    setWeaponHover(actor, item, { token });
+    if (weaponHover?.actor === current.actor && weaponHover.weaponId === itemId && weaponHover.token === current.token)
+      return;
+    setWeaponHover(current.actor, item, { token: current.token });
   };
   const leave = event => {
-    if (!weaponHover || weaponHover.actor !== actor) return;
+    const current = boundHoverTargets.get(root);
+    if (!weaponHover || !current?.actor || weaponHover.actor !== current.actor) return;
     const from = findWeaponElement(event.target);
     if (!from) return;
     const next = findWeaponElement(event.relatedTarget);
@@ -1004,7 +1234,8 @@ export function bindWeaponHover(root, actor, { token = null } = {}) {
   root.addEventListener("focusout", leave);
   if (root.popover) {
     root.addEventListener("toggle", event => {
-      if (event?.newState === "closed" && weaponHover?.actor === actor) clearWeaponHover();
+      const current = boundHoverTargets.get(root);
+      if (event?.newState === "closed" && current?.actor && weaponHover?.actor === current.actor) clearWeaponHover();
     });
   }
 }
@@ -1024,13 +1255,30 @@ export function getTacticalOverlayState() {
   };
 }
 
+/** Keybinding handlers shared with `module/apps/keybindings.mjs`. */
+export function tacticalPeekHandlers() {
+  return {
+    onDown: context => {
+      if (!isTacticalOverlayEnabled()) return false;
+      if (context?.isRepeat || context?.event?.repeat) return true;
+      setPeekActive(true);
+      return true;
+    },
+    onUp: () => {
+      if (!peekActive) return false;
+      setPeekActive(false);
+      return true;
+    }
+  };
+}
+
 /* -------------------------------------------- */
 /*  System Registration & Lifecycle Hooks       */
 /* -------------------------------------------- */
 
 let installedCleanup = null;
 
-/** Register the client setting, rebindable peek keybinding, and lifecycle/invalidation hooks. */
+/** Register the client setting, rebindable peek keybinding (if not yet registered), and lifecycle/invalidation hooks. */
 export function installCanvasTelemetry() {
   if (installedCleanup) return installedCleanup;
 
@@ -1047,23 +1295,18 @@ export function installCanvasTelemetry() {
     }
   });
 
-  globalThis.game?.keybindings?.register?.("spycraft2", TACTICAL_PEEK_KEYBINDING, {
-    name: locKey`Peek tactical map overlay`,
-    hint: locKey`Hold to show the on-canvas tactical overlay for the selected token when the overlay setting is enabled.`,
-    editable: DEFAULT_PEEK_KEY,
-    restricted: false,
-    onDown: context => {
-      if (!isTacticalOverlayEnabled()) return false;
-      if (context?.isRepeat || context?.event?.repeat) return true;
-      setPeekActive(true);
-      return true;
-    },
-    onUp: () => {
-      if (!peekActive) return false;
-      setPeekActive(false);
-      return true;
-    }
-  });
+  const existingPeek = globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING);
+  if (!existingPeek?.length) {
+    const { onDown, onUp } = tacticalPeekHandlers();
+    globalThis.game?.keybindings?.register?.("spycraft2", TACTICAL_PEEK_KEYBINDING, {
+      name: locKey`Peek tactical map overlay`,
+      hint: locKey`Hold to show the on-canvas tactical overlay for the selected token when the overlay setting is enabled.`,
+      editable: [...TACTICAL_PEEK_DEFAULT_KEY],
+      restricted: false,
+      onDown,
+      onUp
+    });
+  }
 
   const hooks = [];
   const on = (name, fn) => {
@@ -1086,10 +1329,26 @@ export function installCanvasTelemetry() {
     clearTacticalOverlay();
   });
 
+  on("canvasPan", () => {
+    if (!activeSnapshot || !container || container.destroyed || !container.visible) return;
+    const nextScale = overlayLabelScale();
+    if (Math.abs(nextScale - lastAppliedLabelScale) < 1e-3) return;
+    layoutOverlayLabels(nextScale);
+  });
+
   on("updateSetting", setting => {
     if (setting?.key === `spycraft2.${TACTICAL_OVERLAY_SETTING}`) {
       if (!isTacticalOverlayEnabled()) teardownTacticalOverlay();
       else warmOverlayPalette();
+      return;
+    }
+    if (setting?.key === "core.uiConfig") {
+      cachedPalette = null;
+      cachedPaletteKey = null;
+      if (isTacticalOverlayEnabled()) {
+        warmOverlayPalette();
+        if (activeSnapshot) renderSnapshot(activeSnapshot);
+      }
       return;
     }
     if (setting?.key === "spycraft2.mapMeasure") {
@@ -1159,7 +1418,8 @@ export function installCanvasTelemetry() {
   };
   const onKeyUp = event => {
     if (!peekActive || !event?.code) return;
-    const bindings = globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING) ?? DEFAULT_PEEK_KEY;
+    const bindings =
+      globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING) ?? TACTICAL_PEEK_DEFAULT_KEY;
     const matchesBoundRelease = bindings.some(
       b => b.key === event.code || (b.modifiers ?? []).some(mod => MODIFIER_CODES[mod]?.includes(event.code))
     );

@@ -1208,7 +1208,10 @@ export function movementRulerClass(Base) {
     static WAYPOINT_LABEL_TEMPLATE = "systems/spycraft2/templates/hud/movement-label.hbs";
     _preparePath(path) {
       super._preparePath(path);
-      if (this.token?.controlled === true) {
+      const controlledCount = globalThis.canvas?.tokens?.controlled?.length;
+      const singleControlled =
+        this.token?.controlled === true && (controlledCount === undefined || controlledCount === 1);
+      if (singleControlled) {
         const dest = Array.isArray(path) && path.length >= 2 ? path.at(-1) : null;
         if (dest && dest.stage !== "passed" && Number.isFinite(dest.x) && Number.isFinite(dest.y)) {
           globalThis.Hooks?.callAll?.("spycraft2.movementPreview", this.token, {
@@ -1220,6 +1223,8 @@ export function movementRulerClass(Base) {
         } else {
           globalThis.Hooks?.callAll?.("spycraft2.movementPreviewEnd", this.token);
         }
+      } else if (this.token?.controlled === true && controlledCount > 1) {
+        globalThis.Hooks?.callAll?.("spycraft2.movementPreviewEnd", this.token);
       }
       this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
