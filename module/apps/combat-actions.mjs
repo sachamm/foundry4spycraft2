@@ -1336,16 +1336,17 @@ const POSTURE_LABELS = () => ({
  * Shared Stand Up operation from crouched, prone or sprawled for both agents and NPCs (pp.353, 356, 360).
  * Costs 1 half action and applies flat-footed unless Rolling Basics makes it free and safe (p.187), with Undo.
  */
-export async function standUp(actor) {
+export async function standUp(actor, { locked = false, record = withUndo } = {}) {
   const plan = standUpPlan(actor);
   if (!plan.canStandUp) return null;
   const labels = POSTURE_LABELS();
   const name = esc(characterName(actor));
   const combat = actor?.participatingCombat;
   let cancelled = false;
-  await withUndo([actor], loc`Stand up: ${characterName(actor)}`, async () => {
+  await record([actor], loc`Stand up: ${characterName(actor)}`, async () => {
     for (const condition of plan.fromPostures) {
-      if (typeof actor.setReviewedCondition === "function" && actor.type === "agent") {
+      // The HUD already holds the actor lock. Do not re-enter the sheet's resource queue.
+      if (!locked && typeof actor.setReviewedCondition === "function" && actor.type === "agent") {
         const res = await actor.setReviewedCondition(condition, { confirmed: true, active: false });
         if (res === null) {
           cancelled = true;
@@ -1369,7 +1370,7 @@ export async function standUp(actor) {
         }
       });
     }
-    if (plan.actionCost === "half") {
+    if (plan.actionCost === "half" && !locked) {
       await markActionSpent(actor, "half", { label: loc`Stand up` });
     }
   });

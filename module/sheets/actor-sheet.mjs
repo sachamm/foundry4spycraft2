@@ -661,7 +661,7 @@ function aimTarget(actor) {
 }
 
 /** Why Aim cannot be taken now; it costs time on the character's own turn. */
-function aimUnavailable(actor, combat, cost = "half") {
+export function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
   // Aim is a half action; with none left a player cannot take it (the GC may still record one).
@@ -1305,43 +1305,42 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const targetUuid = targetActor?.uuid;
           const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
           const attackerTok = this._sceneToken()?.document ?? this.token ?? null;
-          await this.actor.setFlag(
-            "spycraft2",
-            "aim",
-            createAimState({
-              origin: targetToken
-                ? {
-                    x: targetToken.x,
-                    y: targetToken.y,
-                    elevation: Number(targetToken.elevation) || 0,
-                    sceneUuid: targetToken.parent?.uuid ?? ""
-                  }
-                : null,
-              weaponUuid: weapon?.uuid ?? "",
-              weaponId: weapon?.id ?? null,
-              combatUuid: combat.uuid ?? "",
-              combatId: combat.id,
-              round: combat.round,
-              attackerTokenUuid: attackerTok?.uuid ?? "",
-              targetTokenUuid: targetToken?.uuid ?? "",
-              targetUuid: targetUuid || null,
-              targetAt: targetToken
-                ? {
-                    uuid: targetToken.uuid,
-                    x: targetToken.x,
-                    y: targetToken.y,
-                    elevation: Number(targetToken.elevation) || 0
-                  }
-                : null,
-              actionCost: cost,
-              actionReceipt: {
-                combatantUuid: this._roundCombatant()?.uuid ?? "",
-                firstPip: this._roundActionsSpent(),
-                cost: cost === "full" ? 2 : 1,
-                round: combat.round
-              }
-            })
-          );
+          this.validateHudTurn?.();
+          const aim = createAimState({
+            origin: targetToken
+              ? {
+                  x: targetToken.x,
+                  y: targetToken.y,
+                  elevation: Number(targetToken.elevation) || 0,
+                  sceneUuid: targetToken.parent?.uuid ?? ""
+                }
+              : null,
+            weaponUuid: weapon?.uuid ?? "",
+            weaponId: weapon?.id ?? null,
+            combatUuid: combat.uuid ?? "",
+            combatId: combat.id,
+            round: combat.round,
+            attackerTokenUuid: attackerTok?.uuid ?? "",
+            targetTokenUuid: targetToken?.uuid ?? "",
+            targetUuid: targetUuid || null,
+            targetAt: targetToken
+              ? {
+                  uuid: targetToken.uuid,
+                  x: targetToken.x,
+                  y: targetToken.y,
+                  elevation: Number(targetToken.elevation) || 0
+                }
+              : null,
+            actionCost: cost,
+            actionReceipt: {
+              combatantUuid: this._roundCombatant()?.uuid ?? "",
+              firstPip: this._roundActionsSpent(),
+              cost: cost === "full" ? 2 : 1,
+              round: combat.round
+            }
+          });
+          if (this.commitHudAim) await this.commitHudAim(aim);
+          else await this.actor.setFlag("spycraft2", "aim", aim);
           ui.notifications.info(
             targetName
               ? loc`${characterName(this.actor)} aims at ${targetName}. Standard Attacks against this target can use Aim.`
@@ -3915,10 +3914,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       : !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
         ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
         : {};
-    const rolled = await this.actor.rollAttack(item, {
-      ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
-      ...turn
-    });
+    const rolled = await this.actor.rollAttack(
+      item,
+      {
+        ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
+        ...turn
+      },
+      this.commitHudAttack
+    );
     // The action-cost wrapper consumes a triggered Ready instead of spending this turn a second time.
     return rolled;
   }
@@ -4947,9 +4950,11 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   }
   static async #onRollAttack(event, target) {
     const item = this._item(target);
-    if (!quickAttack(event, this.actor)) return this.actor.rollAttack(item, { askContext: true });
+    if (!quickAttack(event, this.actor)) return this.actor.rollAttack(item, { askContext: true }, this.commitHudAttack);
     // A quick NPC attack on a targeted token goes straight on to hit or miss.
-    return resolveQuickAttack(await this.actor.rollAttack(item, quickAttackOptions(this.actor, item)));
+    return resolveQuickAttack(
+      await this.actor.rollAttack(item, quickAttackOptions(this.actor, item), this.commitHudAttack)
+    );
   }
   static #onRollDamage(event, target) {
     return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});
@@ -4972,4 +4977,39 @@ export function npcGradeGives(key, result = {}) {
       : sign(result.health);
   if (key === "competence") return sign(result.competence);
   return sign(result.stats?.[key]);
+}
+
+// Share the sheet actions (including quick-roll preferences, Ready and spend accounting)
+// without opening a sheet or depending on a user's choice of sheet class.
+export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAttack, commitAim) {
+  const proto = SpycraftAgentSheet.prototype;
+  const context = {
+    actor,
+    token,
+    render: refresh,
+    validateHudTurn,
+    rendered: true,
+    _item: proto._item,
+    _roundCombatant: proto._roundCombatant,
+    _roundActionLimit: proto._roundActionLimit,
+    _roundActionsSpent: proto._roundActionsSpent,
+    _sceneToken: proto._sceneToken,
+    _prepareAimCost: proto._prepareAimCost
+  };
+  return (name, e, b) => {
+    const sheet = name === "rollAttack" && actor.type === "npc" ? SpycraftNpcSheet : SpycraftAgentSheet;
+    const invocation = {
+      ...context,
+      async commitHudAim(aim) {
+        await commitAim(aim);
+        invocation.actionPaid = true;
+      },
+      async commitHudAttack(cost, post) {
+        const result = await commitAttack(cost, post);
+        invocation.actionPaid = !!result;
+        return result;
+      }
+    };
+    return sheet.DEFAULT_OPTIONS.actions[name].call(invocation, e, b);
+  };
 }

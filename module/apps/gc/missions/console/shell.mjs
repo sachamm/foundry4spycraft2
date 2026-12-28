@@ -17,6 +17,7 @@
  * Lists and state choices get their keys from keys.mjs.
  */
 import { loc } from "../../../../i18n.mjs";
+import { mountOrderPalettes } from "../../../condition-palette.mjs";
 import { refuse } from "../../../../error-notices.mjs";
 import { readSetting } from "../../../../settings.mjs";
 import {
@@ -469,6 +470,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (!this.isPopout && globalThis.game?.spycraft2?.gc && !game.spycraft2.gc.console)
       game.spycraft2.gc.console = this;
     const root = this.element;
+    mountOrderPalettes(root);
     // A tooltip left up from before the redraw would sit over whatever is drawn in its place.
     globalThis.game?.tooltip?.deactivate?.();
     this.#wireKeys(root);

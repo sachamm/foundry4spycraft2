@@ -148,7 +148,7 @@ export function spendCostLine(values, context) {
  * Spend GC action dice on one of the listed uses. `input` may pre-fill the dialog:
  * {id, actor, dice, checkKind, eventCost, triggered, free, qualityId, public}
  */
-export async function spendGCDice(input = {}) {
+export async function spendGCDice(input = {}, validate = () => {}) {
   requireGC();
   if (input.id === "terminalSituation" && input.payerId) return spendTerminalPlayerDie(input);
   const status = gcDiceStatus();
@@ -241,6 +241,7 @@ export async function spendGCDice(input = {}) {
       actor: picked.actorId ? await fromUuid(picked.actorId) : null
     };
   }
+  validate();
   const spend = GC_SPENDS.find(entry => entry.id === input.id);
   if (!spend) return refuse(loc`Choose a use for the action dice.`);
   if (input.id === "terminalSituation" && input.payerId) return spendTerminalPlayerDie(input);

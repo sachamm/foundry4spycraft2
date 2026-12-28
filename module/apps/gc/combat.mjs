@@ -745,7 +745,7 @@ export const halfActionsLeft = combatant =>
 export async function spendTurnAction(
   combatant,
   kind,
-  { quiet = false, label = loc`the GC Console`, extraUpdate = null } = {}
+  { quiet = false, label = loc`the GC Console`, extraUpdate = null, reservation = null } = {}
 ) {
   if (!combatant) return null;
   if (triggeredReadied(combatant)) {
@@ -757,19 +757,7 @@ export async function spendTurnAction(
   const state = actionsOf(combatant);
   if (kind === "reset") {
     const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state), ...(extraUpdate ?? {}) });
-    const actor = combatant.actor;
-    const refundInfo = {
-      combatId: combatant.parent?.id,
-      round: combatant.parent?.round,
-      combatantUuid: combatant.uuid
-    };
-    const before = actor?.getFlag?.("spycraft2", "aim");
-    const after = aimAfterActionRefund(before, refundInfo);
-    if (after !== before) await actor.setFlag("spycraft2", "aim", after);
-    const beforeBrace = actor?.getFlag?.("spycraft2", "brace");
-    const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
-    if (afterBrace !== beforeBrace) await actor.setFlag("spycraft2", "brace", afterBrace);
-    if (actor?.uuid) reconcileInvalidatedStancesAfterRefund(actor.uuid, refundInfo);
+    await reconcileActionRefund(combatant);
     return result;
   }
   const result = spendAction(state, kind, { extra: extraHalfActions(combatant), label });
@@ -787,6 +775,10 @@ export async function spendTurnAction(
     else if (extraUpdate) await combatant.update(extraUpdate);
     return null;
   }
+  if (reservation)
+    result.state.reservations = Array.from({ length: result.state.used }, (_, i) =>
+      i < state.used ? (state.reservations?.[i] ?? null) : reservation
+    );
   await combatant.update({ "flags.spycraft2.actions": result.state, ...(extraUpdate ?? {}) });
   return result;
 }
@@ -828,31 +820,7 @@ export async function markActionSpent(
   { label = "", warned = false, preserveFlatFooted = false, extraUpdate = null } = {}
 ) {
   const combat = actor?.participatingCombat;
-  const clearFlatFootedAfterAction = async () => {
-    if (preserveFlatFooted || !actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
-    // Stand Up imposes flat-footed for the rest of the round (p.360); another half action on the same turn must not clear it.
-    const ffSource = actor.flags?.spycraft2?.flatFootedSource;
-    if (
-      ffSource?.source === "standUp" &&
-      ffSource.combatId === (combat?.id ?? null) &&
-      ffSource.round === (combat?.round ?? null) &&
-      ffSource.turn === (combat?.turn ?? null)
-    )
-      return;
-    if (
-      !flatFootedEndsOnTurn(
-        { round: combat?.round, surprise: combat?.flags?.spycraft2?.surprise ?? null },
-        { playerSide: actor.hasPlayerOwner === true }
-      )
-    )
-      return;
-    try {
-      await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
-      if (ffSource?.source === "standUp") await actor.update?.({ "flags.spycraft2.flatFootedSource": null });
-    } catch {
-      /* flat-footed clearing stays non-fatal if another write raced */
-    }
-  };
+  const clearFlatFootedAfterAction = () => clearActionFlatFooted(actor, combat, preserveFlatFooted);
   const ready = combat?.started
     ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
     : null;
@@ -864,15 +832,12 @@ export async function markActionSpent(
   if (!combatant || combatant.actor?.uuid !== actor.uuid || !combatant.isOwner) return null;
   const result = spendAction(actionsOf(combatant), kind, { extra: extraHalfActions(combatant), label });
   if (!result.ok) {
-    // The action stands, as the GC ruled by taking it; the turn is recorded as used up (the same as a Spend). When
-    // the sheet already said so before the action, it is not said twice.
     if (!warned)
       ui.notifications.warn(
         game.user?.isGM
           ? loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more, and the turn is now used up.`
           : loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more. The GC decides whether it stands.`
       );
-    // The turn is recorded as used up, so anything further this turn warns as well.
     if (result.left > 0)
       await combatant.update({
         "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), actionsOf(combatant).used + result.left, label),
@@ -885,6 +850,32 @@ export async function markActionSpent(
   await combatant.update({ "flags.spycraft2.actions": result.state, ...(extraUpdate ?? {}) });
   await clearFlatFootedAfterAction();
   return result;
+}
+
+export async function clearActionFlatFooted(actor, combat, preserveFlatFooted = false) {
+  if (preserveFlatFooted || !actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
+  // Stand Up imposes flat-footed for the rest of the round (p.360); another half action on the same turn must not clear it.
+  const ffSource = actor.flags?.spycraft2?.flatFootedSource;
+  if (
+    ffSource?.source === "standUp" &&
+    ffSource.combatId === (combat?.id ?? null) &&
+    ffSource.round === (combat?.round ?? null) &&
+    ffSource.turn === (combat?.turn ?? null)
+  )
+    return;
+  if (
+    !flatFootedEndsOnTurn(
+      { round: combat?.round, surprise: combat?.flags?.spycraft2?.surprise ?? null },
+      { playerSide: actor.hasPlayerOwner === true }
+    )
+  )
+    return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+    if (ffSource?.source === "standUp") await actor.update?.({ "flags.spycraft2.flatFootedSource": null });
+  } catch {
+    /* flat-footed clearing stays non-fatal if another write raced */
+  }
 }
 
 /**
@@ -901,17 +892,20 @@ export const costsAction = (kind, handler, label = "") =>
     const spent = typeof kind === "function" ? kind(result) : kind;
     const name = typeof label === "function" ? label() : label;
     // Only an action that went ahead is warned about: a refused one has said why already.
-    const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
-    if (
-      result &&
-      spent &&
-      (await markActionSpent(this.actor, spent, {
+    const warned =
+      result && spent && label && !this.actionPaid ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
+    const mark = () => {
+      this.validateHudTurn?.();
+      return markActionSpent(this.actor, spent, {
         label: name,
         warned,
         preserveFlatFooted: result?.preserveFlatFooted === true
-      }))
-    )
-      this.render?.();
+      });
+    };
+    if (result && spent && !this.actionPaid) {
+      const marked = this.validateHudTurn ? await queueResources([this.actor], mark) : await mark();
+      if (marked) this.render?.();
+    }
     // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
     // The copy on the same row, as focus-return finds it: never the first control of that kind on another row.
     const doc = target?.ownerDocument;
@@ -2489,4 +2483,21 @@ export function unrecordedOpposition(
     found.push(actor);
   }
   return found;
+}
+
+export async function reconcileActionRefund(combatant, index = null, round = combatant.parent?.round) {
+  const actor = combatant.actor;
+  const refundInfo = {
+    combatId: combatant.parent?.id,
+    round,
+    index,
+    combatantUuid: combatant.uuid
+  };
+  const before = actor?.getFlag?.("spycraft2", "aim");
+  const after = aimAfterActionRefund(before, refundInfo);
+  if (after !== before) await actor.setFlag("spycraft2", "aim", after);
+  const beforeBrace = actor?.getFlag?.("spycraft2", "brace");
+  const afterBrace = braceAfterActionRefund(beforeBrace, refundInfo);
+  if (afterBrace !== beforeBrace) await actor.setFlag("spycraft2", "brace", afterBrace);
+  if (actor?.uuid) reconcileInvalidatedStancesAfterRefund(actor.uuid, refundInfo);
 }

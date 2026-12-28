@@ -30,6 +30,7 @@ const SETTINGS = {
   characterDefaultOwnership: "module/apps/character-ownership.mjs",
   clock: "module/apps/game-clock.mjs",
   clockVisibleToPlayers: "module/apps/game-clock.mjs",
+  conditionFavorites: "module/apps/condition-palette.mjs",
   conflicts: "module/apps/gc/state.mjs",
   conflictSecrets: "module/apps/gc/state.mjs",
   countAmmunition: "spycraft2.mjs",

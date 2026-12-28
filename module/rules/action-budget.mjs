@@ -54,7 +54,12 @@ export function pipSources(state, count = state?.used ?? 0) {
 /** The record after its count is set by hand: marks kept keep their source, new ones carry `label`. */
 export function setActionsUsed(state, used, label = "") {
   const kept = pipSources(state, Math.min(used, state?.used ?? 0));
-  return { ...state, used, sources: [...kept, ...Array(Math.max(0, used - kept.length)).fill(String(label ?? ""))] };
+  return {
+    ...state,
+    ...(state.reservations && { reservations: state.reservations.slice(0, used) }),
+    used,
+    sources: [...kept, ...Array(Math.max(0, used - kept.length)).fill(String(label ?? ""))]
+  };
 }
 
 /** The record after the half action marked at `index` is given back: the other marks keep their sources. */
@@ -63,8 +68,9 @@ export function giveBackAction(state, index) {
     sources = pipSources(state);
   if (index >= 0 && index < sources.length) sources.splice(index, 1);
   else sources.pop();
-  return { ...state, used, sources: sources.slice(0, used) };
+  const reservations = state.reservations?.filter((_, i) => i !== (index >= 0 && index <= used ? index : used));
+  return { ...state, ...(reservations && { reservations }), used, sources: sources.slice(0, used) };
 }
 
 /** Give back everything spent this turn. */
-export const resetActions = state => ({ ...state, used: 0, sources: [] });
+export const resetActions = state => setActionsUsed(state, 0);
