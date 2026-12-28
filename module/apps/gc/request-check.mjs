@@ -542,7 +542,10 @@ function resolveGCRequestedBonus(actor, request) {
   const checkDef = request.checkId ? (skillDef?.checks ?? []).find(c => c.id === request.checkId) : null;
   if (checkDef) {
     try {
-      const planned = resolveSkillCheck(actor.system, request.skill, checkDef, { secret: true });
+      const planned = resolveSkillCheck(actor.system, request.skill, checkDef, {
+        secret: true,
+        ...(request.focus ? { focus: request.focus } : {})
+      });
       if (planned?.blocked) {
         return { refusal: planned.blockedReason || loc`${characterName(actor)} cannot make this check right now.` };
       }
@@ -628,6 +631,7 @@ export async function gcRollRequestedCheck(message, actor, { checkRefusal = null
         checkKind: "skill",
         skillKey: request.skill,
         checkId: request.checkId ?? "",
+        ...(request.focus ? { focus: request.focus } : {}),
         mode,
         rollMode: "blindroll",
         rawTotal: plan.total,
@@ -719,6 +723,7 @@ export async function requestSkillCheck() {
           label: loc`Skill or check`,
           optionsHtml: raw(allOptionsHtml)
         },
+        { text: "focus", label: loc`Focus (when required)`, maxlength: 100 },
         {
           select: "mode",
           label: loc`Check visibility`,
@@ -777,6 +782,7 @@ export async function requestSkillCheck() {
       const dcHint = root?.querySelector?.("[data-sc2-rule-dc]");
       const individualBox = root?.querySelector?.("[data-sc2-individual]");
       const leaderRow = root?.querySelector?.('select[name="leaderUuid"]')?.closest?.("label");
+      const focusRow = root?.querySelector?.('input[name="focus"]')?.closest?.("label");
       const tieRow = root?.querySelector?.('input[name="breakTies"]')?.closest?.("label");
       const opposingRow = root?.querySelector?.('input[name="opposingBonus"]')?.closest?.("label");
 
@@ -787,6 +793,7 @@ export async function requestSkillCheck() {
         if (tieRow) tieRow.hidden = method !== "opposed";
         if (opposingRow) opposingRow.hidden = method !== "opposed";
         const [sk, ck] = String(targetSelect?.value ?? "").split(":");
+        if (focusRow) focusRow.hidden = !globalThis.CONFIG?.SPYCRAFT?.skills?.[sk]?.focus;
         const suggestion = suggestedRuleDC(sk, ck, { method });
         if (dcHint) dcHint.textContent = suggestion ? suggestion.note : "";
       };
@@ -840,6 +847,7 @@ export async function requestSkillCheck() {
     return refuse(loc`Passive checks cannot be cooperative (no synergy, p.89).`);
   }
   const note = String(input.note ?? "").trim();
+  const focus = skill.focus ? String(input.focus ?? "").trim() : "";
   const team = method === "highest" || method === "lowest";
   const chosen = resolved.recipients.map(r => r.actor);
 
@@ -922,6 +930,7 @@ export async function requestSkillCheck() {
           skill: skill.key,
           skillName: skill.name,
           ...(namedCheck ? { checkId: namedCheck.id, checkName: namedCheck.name } : {}),
+          ...(focus ? { focus } : {}),
           method,
           mode,
           gcRollsOnly,
@@ -1057,6 +1066,7 @@ export async function answerCheckRequest(message, actor, event = null) {
   const options = {
     ...(skipDialog(event) ? { quick: true } : {}),
     ...(request.checkId ? { initialCheck: request.checkId } : {}),
+    ...(request.focus ? { focus: request.focus } : {}),
     ...(request.id ? { checkRequestId: request.id, checkRequestRefusal: refusal } : {})
   };
   answering.set(key, options.quick ? "" : rollDialogKey("skill", actor, request.skill, options));

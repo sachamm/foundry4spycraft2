@@ -79,18 +79,26 @@ const chaseSource = uuid => {
   const actor = uuid ? fromUuidSync(uuid) : null;
   return actor ? { actor, kind: actor.type === "vehicle" ? "vehicle" : "foot", system: actor.system } : null;
 };
-const chaseActorOptions = () => [
+const mergedActors = (types, extra = []) => {
+  const seen = new Set();
+  const list = [];
+  for (const actor of [...(extra ?? []), ...(globalThis.game?.actors ?? [])]) {
+    if (!actor?.uuid || !types.includes(actor.type) || seen.has(actor.uuid)) continue;
+    seen.add(actor.uuid);
+    list.push(actor);
+  }
+  return list;
+};
+const chaseActorOptions = (extra = []) => [
   ["", loc`Enter ratings manually`],
-  ...[...game.actors]
-    .filter(a => ["vehicle", "agent", "npc"].includes(a.type))
+  ...mergedActors(["vehicle", "agent", "npc"], extra)
     .sort((a, b) => (a.type === "vehicle" ? 0 : 1) - (b.type === "vehicle" ? 0 : 1) || a.name.localeCompare(b.name))
     .map(a => [a.uuid, a.type === "vehicle" ? characterName(a) : loc`${characterName(a)} (on foot)`])
 ];
 /** A character to link to a side of any conflict, so its player chooses that side's Strategy on their own screen. */
-const participantOptions = () => [
+const participantOptions = (extra = []) => [
   ["", loc`Not linked`],
-  ...[...game.actors]
-    .filter(a => ["agent", "npc"].includes(a.type))
+  ...mergedActors(["agent", "npc"], extra)
     .sort((a, b) => (a.type === "agent" ? 0 : 1) - (b.type === "agent" ? 0 : 1) || a.name.localeCompare(b.name))
     .map(a => [a.uuid, characterName(a)])
 ];
@@ -205,6 +213,7 @@ export function suggestMapParticipants({
     predatorName: predator ? characterName(predator) : "",
     preyName: prey ? characterName(prey) : "",
     suggested: !!(predator || prey),
+    actors: [predator, prey, ...onScene].filter(Boolean),
     mapActors: onScene.map(a => ({ uuid: a.uuid, name: characterName(a), type: a.type }))
   };
 }
@@ -426,12 +435,12 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
     <div data-conflict-scope="org">${organizationPickers()}</div>
     <fieldset data-conflict-scope="non-chase"><legend>${loc`Linked characters`}</legend>
       <p class="hint">${loc`Optional. A linked agent's player chooses that side's Strategy in private.`}</p>
-      <label>${loc`Predator character`} <select name="predatorCharacter">${options(participantOptions(), "")}</select></label>
-      <label>${loc`Prey character`} <select name="preyCharacter">${options(participantOptions(), "")}</select></label>
+      <label>${loc`Predator character`} <select name="predatorCharacter">${options(participantOptions(charSuggested.actors), "")}</select></label>
+      <label>${loc`Prey character`} <select name="preyCharacter">${options(participantOptions(charSuggested.actors), "")}</select></label>
     </fieldset>
     <fieldset data-conflict-scope="chase"><legend>${loc`Chase setup`}</legend>
-      <label>${loc`Predator vehicle or character`} <select name="predatorActor">${options(chaseActorOptions(), "")}</select></label>
-      <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(), "")}</select></label>
+      <label>${loc`Predator vehicle or character`} <select name="predatorActor">${options(chaseActorOptions(chaseSuggested.actors), "")}</select></label>
+      <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(chaseSuggested.actors), "")}</select></label>
       <label>${loc`Maneuvering Room`} <select name="room">${options(roomRows(), "close")}</select></label>
       ${chainRows().length ? `<label>${loc`Chained behind`} <select name="chainBehind">${options([["", loc`Not chained`], ...chainRows()], "")}</select></label>` : ""}
     </fieldset>`,
