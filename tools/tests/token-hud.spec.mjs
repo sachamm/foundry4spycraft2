@@ -139,6 +139,94 @@ for (const theme of ["light", "dark"])
       expect(await page.evaluate(() => window.ready.flags.spycraft2.actions.used)).toBe(2);
     }
     await page.evaluate(() => {
+      window.CONFIG.Token = {
+        movement: { actions: { spycraftStandard: { label: "Standard Move" }, spycraftRun: { label: "Run" } } }
+      };
+      const fight = window.game.combat;
+      fight.combatant = window.ready;
+      window.ready.flags.spycraft2.actions.used = 1;
+      window.app.document.update = async patch => Object.assign(window.app.document, patch);
+      window.game.spycraft2 = {
+        resourceLocks: {
+          async run(_, work) {
+            window.createItem({ documentName: "Item", parent: window.actor });
+            if (window.advance) fight.turn++;
+            if (window.rebind) {
+              window.app.document = { ...window.app.document, id: "other" };
+              window.renderTokenHUD(window.app, document.querySelector("#token-hud"));
+            }
+            return work();
+          }
+        }
+      };
+      window.updateCombat(fight);
+    });
+    const move = hud.getByRole("button", { name: /^Move/ });
+    await move.click();
+    await hud.getByText("Standard Move").press("Enter");
+    await expect.poll(() => page.evaluate(() => window.app.document.movementAction)).toBe("spycraftStandard");
+    await expect(hud.getByText("Standard Move")).toHaveCount(0);
+    await move.click();
+    await hud.getByText("Run", { exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.app.document.movementAction)).toBe("spycraftRun");
+    await page.evaluate(() => {
+      window.advance = true;
+    });
+    await move.click();
+    await hud.getByText("Standard Move").click();
+    await expect.poll(() => page.evaluate(() => window.warning)).toMatch(/turn moved/);
+    expect(await page.evaluate(() => window.app.document.movementAction)).toBe("spycraftRun");
+    await page.evaluate(() => {
+      window.advance = false;
+      window.rebind = true;
+      window.updateCombat(window.game.combat);
+    });
+    await move.click();
+    await hud.getByText("Standard Move").click();
+    await expect.poll(() => page.evaluate(() => window.warning)).toMatch(/Reopen/);
+    expect(await page.evaluate(() => window.app.document.movementAction)).toBe("spycraftRun");
+    await page.evaluate(() => {
+      window.app.document.id = "t";
+      delete window.game.spycraft2;
+      window.game.combat.turn = 0;
+      window.updateCombat(window.game.combat);
+    });
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.evaluate(() => {
+      window.renderTokenHUD(window.app, document.querySelector("#token-hud"));
+      window.savedAttack = window.actor.rollAttack;
+      window.actor.rollAttack = () =>
+        new Promise(resolve => {
+          const dialog = document.createElement("div");
+          dialog.className = "application dialog spycraft2 sc2-dialog";
+          dialog.style.cssText = "position:fixed;left:516px;top:633px;width:263px;height:40px";
+          const cancel = document.createElement("button");
+          cancel.textContent = "Cancel";
+          cancel.style.cssText = "width:100%;height:100%";
+          cancel.onclick = () => {
+            dialog.remove();
+            resolve(null);
+          };
+          dialog.append(cancel);
+          document.body.append(dialog);
+          cancel.focus();
+        });
+    });
+    const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+    for (const drawer of [false, true]) {
+      if (drawer) await hud.getByLabel("Choose a weapon").click();
+      await hud.getByText(drawer ? "Test weapon +6" : "Attack +6", { exact: true }).click();
+      await expect(cancel).toBeFocused();
+      await expect(hud).toBeHidden();
+      if (drawer) await page.evaluate(() => window.replaceHud(true));
+      await expect(hud).toBeHidden();
+      await cancel.click();
+      await expect(hud).toBeVisible();
+      expect(await page.evaluate(() => window.ready.flags.spycraft2.actions.used)).toBe(1);
+    }
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.evaluate(() => {
+      window.actor.rollAttack = window.savedAttack;
       window.game.combats = [];
       window.game.combat = window.actor.participatingCombat = null;
     });

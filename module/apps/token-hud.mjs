@@ -106,8 +106,9 @@ function renderHud(app, root, handlers, current, redraw, palette) {
   const short = cost =>
     unavailable ||
     (stamp && allowance < (cost === "full" ? 2 : cost === "half" ? 1 : 0) ? loc`Too few half actions remain.` : "");
+  // Resource lock items can redraw the HUD between activation and payment. Recheck the binding and turn.
   const check = (gc = false) => {
-    if (!valid()) throw new Refusal(loc`Reopen the HUD for this token.`);
+    if (!palette.valid()) throw new Refusal(loc`Reopen the HUD for this token.`);
     guardActor(actor, stamp, gc);
     checkTurn();
   };
@@ -141,6 +142,7 @@ function renderHud(app, root, handlers, current, redraw, palette) {
       parent,
       label,
       async (e, b) => {
+        if (!valid()) throw new Refusal(loc`Reopen the HUD for this token.`);
         check(gc);
         if (cost && short(cost)) throw new Refusal(short(cost));
         await work(e, b);
@@ -228,13 +230,14 @@ function renderHud(app, root, handlers, current, redraw, palette) {
       drawer(b, p => {
         for (const [id, mode] of Object.entries(CONFIG.Token.movement.actions)) {
           if (!id.startsWith("spycraft") || id === "spycraftFree") continue;
-          const choice = control(p, game.i18n.localize(mode.label), () =>
-            queueResources([actor], async () => {
+          const choice = control(p, game.i18n.localize(mode.label), () => {
+            p.hidePopover();
+            b.focus({ preventScroll: true });
+            return queueResources([actor], async () => {
               check();
               await token.update({ movementAction: id });
-              p.hidePopover();
-            })
-          );
+            });
+          });
           choice.setAttribute("aria-pressed", String(token.movementAction === id));
         }
       }),
