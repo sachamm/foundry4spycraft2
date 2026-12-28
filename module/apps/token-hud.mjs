@@ -20,7 +20,15 @@ import {
   refreshPalettes,
   registerFavorites
 } from "./condition-palette.mjs";
-import { canUse, changePosture, conditionName, guardActor, postureChoices, postures } from "./hud-operations.mjs";
+import {
+  canUse,
+  changePosture,
+  conditionName,
+  guardActor,
+  postureChoices,
+  postures,
+  commitHudAttack
+} from "./hud-operations.mjs";
 import { combatStamp, resolveCombatant, endTurnArmed, giveUpLabel } from "./turn-guard.mjs";
 import { pressActorCard } from "./keybindings.mjs";
 import { weaponAmmunition } from "./ammunition-use.mjs";
@@ -60,10 +68,13 @@ function renderHud(app, root, handlers) {
   const refresh = () => {
     if (valid()) renderHud(app, root, handlers);
   };
-  const run = handlers.hudActionsFor(actor, token, refresh, () => {
+  const validateTurn = () => {
     if (token.actor !== actor || token.object?.destroyed) throw new Refusal(loc`Reopen the HUD for this token.`);
     guardActor(actor, stamp);
-  });
+  };
+  const run = handlers.hudActionsFor(actor, token, refresh, validateTurn, (cost, post) =>
+    commitHudAttack(actor, stamp, cost, post, validateTurn)
+  );
   const box = node(root, "div", "", "spycraft2 sc2-hud-tools sc2-token-actions");
   box.popover = "manual";
   box.addEventListener("click", e => e.stopPropagation());
@@ -109,7 +120,7 @@ function renderHud(app, root, handlers) {
   );
   function weaponButton(parent, w, main = false) {
     const attack = w && actor.weaponAttack(w);
-    const cost = aimActionCost(attack ?? {});
+    const cost = "half";
     const reason = !w
       ? loc`No weapon carried.`
       : weaponErrorState(w.system)?.reason ||
@@ -119,8 +130,7 @@ function renderHud(app, root, handlers) {
       parent,
       attack ? label + " " + signed(attack.total) : label,
       (e, b) => {
-        if (actor.items.get(w.id) !== w || aimActionCost(actor.weaponAttack(w)) !== cost)
-          throw new Refusal(loc`The weapon changed. Choose again.`);
+        if (actor.items.get(w.id) !== w) throw new Refusal(loc`The weapon changed. Choose again.`);
         return run("rollAttack", e, b);
       },
       reason,

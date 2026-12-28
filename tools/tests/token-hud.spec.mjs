@@ -66,6 +66,16 @@ for (const theme of ["light", "dark"])
         }
       };
       window.app = { document: { actor: window.actor, id: "t" } };
+      window.actor.items.get = id => (id === w.id ? w : null);
+      window.actor.rollAttack = async (weapon, options, commit) =>
+        commit("half", async () => {
+          window.attack = [window.actor.type, weapon.id, options.askContext];
+          return { id: "attack" };
+        });
+      window.actor.system.skillTotals = { sneak: { name: "Sneak" } };
+      window.actor.rollSkill = async (key, ability, options) => {
+        window.skill = [key, options.quick];
+      };
     });
     await page.addScriptTag({ content: bundle });
     await page.evaluate(() => {
@@ -74,6 +84,12 @@ for (const theme of ["light", "dark"])
     });
     const hud = page.locator(".sc2-token-actions");
     await expect(hud.getByText("Attack +6")).toBeVisible();
+    await hud.getByText("Attack +6").click();
+    await expect.poll(() => page.evaluate(() => window.attack)).toEqual(["agent", "w", true]);
+    await hud.getByText("Skill…").click();
+    await hud.getByText("Sneak").click({ modifiers: ["Shift"] });
+    await expect.poll(() => page.evaluate(() => window.skill)).toEqual(["sneak", true]);
+    await page.keyboard.press("Escape");
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("data-sc2-cost", "SPYCRAFT.ActionTime.full");
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("aria-description", /fight/);
     await expect(hud.getByText(/GC Die|Damage Save|Set posture/)).toHaveCount(0);
@@ -85,6 +101,8 @@ for (const theme of ["light", "dark"])
     });
     await expect(hud.getByText("Aim", { exact: true })).toHaveAttribute("data-sc2-cost", "SPYCRAFT.ActionTime.half");
     await expect(hud.getByText(/Damage Save \(DC 10\)/)).toBeVisible();
+    await hud.getByText("Attack +6").click();
+    await expect.poll(() => page.evaluate(() => window.attack)).toEqual(["npc", "w", true]);
     await expect(hud.getByText("Spend GC Die")).toHaveCount(0);
     await page.evaluate(() => {
       window.game.user.isGM = false;

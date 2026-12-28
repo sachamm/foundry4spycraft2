@@ -828,31 +828,7 @@ export async function markActionSpent(
   { label = "", warned = false, preserveFlatFooted = false, extraUpdate = null } = {}
 ) {
   const combat = actor?.participatingCombat;
-  const clearFlatFootedAfterAction = async () => {
-    if (preserveFlatFooted || !actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
-    // Stand Up imposes flat-footed for the rest of the round (p.360); another half action on the same turn must not clear it.
-    const ffSource = actor.flags?.spycraft2?.flatFootedSource;
-    if (
-      ffSource?.source === "standUp" &&
-      ffSource.combatId === (combat?.id ?? null) &&
-      ffSource.round === (combat?.round ?? null) &&
-      ffSource.turn === (combat?.turn ?? null)
-    )
-      return;
-    if (
-      !flatFootedEndsOnTurn(
-        { round: combat?.round, surprise: combat?.flags?.spycraft2?.surprise ?? null },
-        { playerSide: actor.hasPlayerOwner === true }
-      )
-    )
-      return;
-    try {
-      await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
-      if (ffSource?.source === "standUp") await actor.update?.({ "flags.spycraft2.flatFootedSource": null });
-    } catch {
-      /* flat-footed clearing stays non-fatal if another write raced */
-    }
-  };
+  const clearFlatFootedAfterAction = () => clearActionFlatFooted(actor, combat, preserveFlatFooted);
   const ready = combat?.started
     ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
     : null;
@@ -864,15 +840,12 @@ export async function markActionSpent(
   if (!combatant || combatant.actor?.uuid !== actor.uuid || !combatant.isOwner) return null;
   const result = spendAction(actionsOf(combatant), kind, { extra: extraHalfActions(combatant), label });
   if (!result.ok) {
-    // The action stands, as the GC ruled by taking it; the turn is recorded as used up (the same as a Spend). When
-    // the sheet already said so before the action, it is not said twice.
     if (!warned)
       ui.notifications.warn(
         game.user?.isGM
           ? loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more, and the turn is now used up.`
           : loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more. The GC decides whether it stands.`
       );
-    // The turn is recorded as used up, so anything further this turn warns as well.
     if (result.left > 0)
       await combatant.update({
         "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), actionsOf(combatant).used + result.left, label),
@@ -885,6 +858,32 @@ export async function markActionSpent(
   await combatant.update({ "flags.spycraft2.actions": result.state, ...(extraUpdate ?? {}) });
   await clearFlatFootedAfterAction();
   return result;
+}
+
+export async function clearActionFlatFooted(actor, combat, preserveFlatFooted = false) {
+  if (preserveFlatFooted || !actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
+  // Stand Up imposes flat-footed for the rest of the round (p.360); another half action on the same turn must not clear it.
+  const ffSource = actor.flags?.spycraft2?.flatFootedSource;
+  if (
+    ffSource?.source === "standUp" &&
+    ffSource.combatId === (combat?.id ?? null) &&
+    ffSource.round === (combat?.round ?? null) &&
+    ffSource.turn === (combat?.turn ?? null)
+  )
+    return;
+  if (
+    !flatFootedEndsOnTurn(
+      { round: combat?.round, surprise: combat?.flags?.spycraft2?.surprise ?? null },
+      { playerSide: actor.hasPlayerOwner === true }
+    )
+  )
+    return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+    if (ffSource?.source === "standUp") await actor.update?.({ "flags.spycraft2.flatFootedSource": null });
+  } catch {
+    /* flat-footed clearing stays non-fatal if another write raced */
+  }
 }
 
 /**
@@ -901,7 +900,8 @@ export const costsAction = (kind, handler, label = "") =>
     const spent = typeof kind === "function" ? kind(result) : kind;
     const name = typeof label === "function" ? label() : label;
     // Only an action that went ahead is warned about: a refused one has said why already.
-    const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
+    const warned =
+      result && spent && label && !this.attackPaid ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     const mark = () => {
       this.validateHudTurn?.();
       return markActionSpent(this.actor, spent, {
@@ -910,7 +910,7 @@ export const costsAction = (kind, handler, label = "") =>
         preserveFlatFooted: result?.preserveFlatFooted === true
       });
     };
-    if (result && spent) {
+    if (result && spent && !this.attackPaid) {
       const marked = this.validateHudTurn ? await queueResources([this.actor], mark) : await mark();
       if (marked) this.render?.();
     }

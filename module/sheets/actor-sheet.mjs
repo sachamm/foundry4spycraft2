@@ -3922,7 +3922,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
         ...turn
       },
-      this.validateHudTurn
+      this.commitHudAttack
     );
     // The action-cost wrapper consumes a triggered Ready instead of spending this turn a second time.
     return rolled;
@@ -4952,10 +4952,10 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   }
   static async #onRollAttack(event, target) {
     const item = this._item(target);
-    if (!quickAttack(event, this.actor)) return this.actor.rollAttack(item, { askContext: true }, this.validateHudTurn);
+    if (!quickAttack(event, this.actor)) return this.actor.rollAttack(item, { askContext: true }, this.commitHudAttack);
     // A quick NPC attack on a targeted token goes straight on to hit or miss.
     return resolveQuickAttack(
-      await this.actor.rollAttack(item, quickAttackOptions(this.actor, item), this.validateHudTurn)
+      await this.actor.rollAttack(item, quickAttackOptions(this.actor, item), this.commitHudAttack)
     );
   }
   static #onRollDamage(event, target) {
@@ -4983,7 +4983,7 @@ export function npcGradeGives(key, result = {}) {
 
 // Share the sheet actions (including quick-roll preferences, Ready and spend accounting)
 // without opening a sheet or depending on a user's choice of sheet class.
-export function hudActionsFor(actor, token, refresh, validateHudTurn) {
+export function hudActionsFor(actor, token, refresh, validateHudTurn, commitAttack) {
   const proto = SpycraftAgentSheet.prototype;
   const context = {
     actor,
@@ -5000,6 +5000,14 @@ export function hudActionsFor(actor, token, refresh, validateHudTurn) {
   };
   return (name, e, b) => {
     const sheet = name === "rollAttack" && actor.type === "npc" ? SpycraftNpcSheet : SpycraftAgentSheet;
-    return sheet.DEFAULT_OPTIONS.actions[name].call(context, e, b);
+    const invocation = {
+      ...context,
+      async commitHudAttack(cost, post) {
+        const result = await commitAttack(cost, post);
+        invocation.attackPaid = !!result;
+        return result;
+      }
+    };
+    return sheet.DEFAULT_OPTIONS.actions[name].call(invocation, e, b);
   };
 }

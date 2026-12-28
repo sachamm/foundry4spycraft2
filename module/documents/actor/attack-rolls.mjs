@@ -157,7 +157,7 @@ export async function reviewAttackTurn(actor, options = {}) {
 
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
-    async rollAttack(item, options = {}, validateTurn = null) {
+    async rollAttack(item, options = {}, commit = (_cost, post) => post()) {
       if (actorUnableToAct(this))
         return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
       if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
@@ -312,13 +312,15 @@ export const ActorAttackRolls = Base =>
         if (useHalf) {
           const left = actorWorkflow("weaponShotsLeft", item),
             fire = { ...options, halfAction: true, ...(left !== null ? { shotsRemaining: left } : {}) };
-          return this.useLimitedAbility(
-            halfUse,
-            async () => {
-              const result = await actorWorkflow("coverFire", this, item, fire);
-              return result ? { ...result, halfAction: true } : null;
-            },
-            { workflow: "featFreeAction" }
+          return commit("half", () =>
+            this.useLimitedAbility(
+              halfUse,
+              async () => {
+                const result = await actorWorkflow("coverFire", this, item, fire);
+                return result ? { ...result, halfAction: true } : null;
+              },
+              { workflow: "featFreeAction" }
+            )
           );
         }
         if (Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
@@ -328,9 +330,11 @@ export const ActorAttackRolls = Base =>
         }
         const left = actorWorkflow("weaponShotsLeft", item),
           fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
-        return options.fireAction === "coverFire"
-          ? actorWorkflow("coverFire", this, item, fire)
-          : actorWorkflow("suppressiveFire", this, item, fire);
+        return commit("full", () =>
+          options.fireAction === "coverFire"
+            ? actorWorkflow("coverFire", this, item, fire)
+            : actorWorkflow("suppressiveFire", this, item, fire)
+        );
       }
       if (
         options.disarm?.role !== "defender" &&
@@ -555,25 +559,27 @@ export const ActorAttackRolls = Base =>
         if (plan.blocked) return refuse(plan.reason);
         if (options.oneInAMillion) return refuse(loc`Choose one attack roll-choice/declaration ability.`);
         if (!options.millionDollarSkillCommitted)
-          return this.useLimitedAbility(
-            "millionDollarSkill",
-            () => {
-              const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-              if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
-              const eligible = millionDollarSkillPlan(this.system, current.system, options),
-                preview = this.weaponAttack(current, feintContext());
-              if (
-                eligible.blocked ||
-                preview.blocked ||
-                (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
-              )
-                throw new Error(eligible.reason || preview.reason || loc`The current attack no longer qualifies.`);
-              return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true }, validateTurn);
-            },
-            {
-              workflow: "millionDollarSkill",
-              additionalUses: attackUseRequests
-            }
+          return commit(attackActionCost({ flags: { spycraft2: { attackContext: atk, limitedTrickUse } } }), () =>
+            this.useLimitedAbility(
+              "millionDollarSkill",
+              () => {
+                const current = item.id && this.items?.get ? this.items.get(item.id) : item;
+                if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
+                const eligible = millionDollarSkillPlan(this.system, current.system, options),
+                  preview = this.weaponAttack(current, feintContext());
+                if (
+                  eligible.blocked ||
+                  preview.blocked ||
+                  (options.attackAction === "standard" && preview.firearm && preview.fireMode !== "single")
+                )
+                  throw new Error(eligible.reason || preview.reason || loc`The current attack no longer qualifies.`);
+                return this.rollAttack(current, { ...options, millionDollarSkillCommitted: true });
+              },
+              {
+                workflow: "millionDollarSkill",
+                additionalUses: attackUseRequests
+              }
+            )
           );
       }
       const cunning = millionDollar && options.cunningPlan ? cunningPlanEffect(this.system, atk.error) : null;
@@ -610,9 +616,10 @@ export const ActorAttackRolls = Base =>
       }
       options = await reviewAttackTurn(this, options);
       if (!options) return null;
-      validateTurn?.();
       actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
-      const message = await this.rollCheck(
+      const postAttack = (formula, data, check) =>
+        commit(attackActionCost({ flags: { spycraft2: check } }), () => this.rollCheck(formula, data, check));
+      const message = await postAttack(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
         {

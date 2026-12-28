@@ -125,6 +125,8 @@ export async function applyPalette(scope, { id, active, duration, delta }, valid
       const plans = scope.map(({ actor, stamp }) => {
         guardActor(actor, stamp);
         if (delta) return planStep(actor, delta);
+        if (active && duration && actor.statuses.has(id))
+          throw new Refusal(loc`Remove the existing condition before applying a timer.`);
         if (!active && actor.statuses.has(id)) {
           editable(actor, id);
           if (actor.system.mentalLeapState?.[id])
@@ -139,4 +141,63 @@ export async function applyPalette(scope, { id, active, duration, delta }, valid
       }
     }
   );
+}
+
+// Reserve the final declared cost before posting. The roll pipeline takes its own
+// actor locks, so release ours while it runs. A failed post may only undo our mark.
+export async function commitHudAttack(actor, stamp, cost, post, validate) {
+  const { spendTurnAction, clearActionFlatFooted } = await import("./gc/combat.mjs");
+  const { snapshot, undoEntry, postUndo } = await import("./undo.mjs");
+  validate();
+  if (!stamp || !cost) return post();
+  const combat = actor.participatingCombat,
+    c = combat?.combatant;
+  const label = loc`Attack`;
+  const stale = () => new Refusal(loc`The attack time changed. Check this turn’s actions.`);
+  const sameTurn = () =>
+    combat?.started && combat.round === stamp.round && combat.turn === stamp.turn && combat.combatant === c;
+  const reservation = await queueResources(
+    [actor],
+    async () => {
+      validate();
+      if (!sameTurn() || !c?.isOwner || c.id !== stamp.combatantId || stamp.halfActionsLeft < (cost === "full" ? 2 : 1))
+        throw stale();
+      const before = snapshot(actor);
+      const previous = structuredClone(c.flags?.spycraft2?.actions ?? null);
+      const result = await spendTurnAction(c, cost, { label });
+      if (!result?.ok) throw stale();
+      const field = result.readied ? "readiedTriggered.used" : "actions";
+      const after = JSON.stringify(result.readied ? true : result.state);
+      return {
+        field,
+        after,
+        previous: result.readied ? false : previous,
+        entry: undoEntry(actor, before, snapshot(actor))
+      };
+    },
+    { throwBusy: true }
+  );
+  let posted;
+  try {
+    if (!sameTurn()) throw stale();
+    posted = await post();
+    return posted;
+  } finally {
+    if (!posted) {
+      await queueResources(
+        [actor],
+        async () => {
+          const flags = c.flags?.spycraft2;
+          const current = reservation.field === "actions" ? flags?.actions : flags?.readiedTriggered?.used;
+          if (!sameTurn() || JSON.stringify(current) !== reservation.after) throw stale();
+          await c.update({ ["flags.spycraft2." + reservation.field]: reservation.previous });
+        },
+        { throwBusy: true }
+      );
+    } else {
+      if (sameTurn()) await clearActionFlatFooted(actor, combat);
+      if (reservation.entry)
+        await postUndo(label, [reservation.entry]).catch(error => ui.notifications.warn(error.message));
+    }
+  }
 }

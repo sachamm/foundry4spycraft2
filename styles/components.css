@@ -1690,6 +1690,3 @@
 .sc2-conditions {
   padding: 4px;
 }
-#token-hud:has(.sc2-token-actions) [data-palette="effects"] {
-  display: none;
-}

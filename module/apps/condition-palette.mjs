@@ -214,7 +214,9 @@ export function mountPalette(parent, actor, valid = () => true) {
                   presets.firstChild.focus();
                   place(panel, b);
                 },
-                !all && current.includes(id) ? loc`Remove the existing condition before applying a timer.` : ""
+                scope.some(row => row.actor.statuses.has(id))
+                  ? loc`Remove the existing condition before applying a timer.`
+                  : ""
               );
               timed.setAttribute("aria-label", loc`Apply ${conditionName(id)} for a duration`);
             }

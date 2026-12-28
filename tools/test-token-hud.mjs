@@ -13,7 +13,7 @@ import { combatStamp } from "../module/apps/turn-guard.mjs";
 
 const notes = [];
 globalThis.game = { user: { id: "gc", isGM: true }, i18n: { localize: id => id }, combats: [] };
-globalThis.ChatMessage = { create: note => notes.push(note) };
+globalThis.ChatMessage = { create: async note => notes.push(note) };
 globalThis.CONFIG = {
   statusEffects: ["bleeding", "prone", "sprawled", "crouched", "shaken-1", "shaken-2", "shaken-3", "shaken-4"].map(
     id => ({ id, name: id })
@@ -129,4 +129,82 @@ test("trained Aim and Rolling Basics use live costs, including a free Stand up w
   a.system.activeFeatNames = ["Rolling Basics"];
   assert.equal(postureChoices(a, stamp)[0].cost, "free");
   assert.deepEqual(postureChoices(a, { ...stamp, actingId: "other" }), []);
+});
+test("mixed timed scope refuses before changing either actor", async () => {
+  const a = actor("Actor.bare"),
+    b = actor("Actor.timed");
+  const scope = scopeFor(a, [{ actor: a }, { actor: b }], true);
+  await applyPalette([scope[1]], { id: "bleeding", active: true });
+  await assert.rejects(applyPalette(scope, { id: "bleeding", active: true, duration: "three" }), /existing condition/);
+  assert.equal(a.effects.length, 0);
+  assert.equal(b.effects[0].duration, undefined);
+});
+test("prone and sprawled allow a lower posture without standing, only Stand up rises", () => {
+  for (const id of ["prone", "sprawled"]) {
+    const a = actor("Actor.a");
+    a.effects.push({ statuses: new Set([id]) });
+    const choices = postureChoices(a, null);
+    assert.deepEqual(
+      choices.map(p => p.id),
+      id === "prone" ? ["crouched", "standing"] : ["crouched", "prone", "standing"]
+    );
+    assert.ok(choices.every(p => p.cost === "half"));
+  }
+});
+test("HUD reserves before publication and refunds a cancelled attack without charging the following turn", async () => {
+  const { commitHudAttack } = await import("../module/apps/hud-operations.mjs");
+  const a = actor("Actor.attack"),
+    c = {
+      id: "c",
+      actor: a,
+      isOwner: true,
+      flags: { spycraft2: {} },
+      async update(p) {
+        this.flags.spycraft2.actions = p["flags.spycraft2.actions"];
+      }
+    };
+  const collection = item => ({
+    get: id => (id === item.id ? item : null),
+    *[Symbol.iterator]() {
+      yield item;
+    }
+  });
+  const combat =
+    (c.parent =
+    a.participatingCombat =
+      { id: "fight", started: true, combatant: c, combatants: collection(c), round: 1, turn: 0 });
+  game.combats = collection(combat);
+  try {
+    const stamp = combatStamp(a),
+      validate = () => guardActor(a, stamp);
+    await commitHudAttack(
+      a,
+      stamp,
+      "full",
+      async () => {
+        assert.equal(c.flags.spycraft2.actions.used, 2);
+        return null;
+      },
+      validate
+    );
+    assert.equal(combatStamp(a).halfActionsLeft, 2);
+    await commitHudAttack(
+      a,
+      stamp,
+      "half",
+      async () => {
+        assert.equal(c.flags.spycraft2.actions.used, 1);
+        combat.turn++;
+        return { id: "posted" };
+      },
+      validate
+    );
+    assert.equal(c.flags.spycraft2.actions.used, 1);
+    await assert.rejects(
+      commitHudAttack(a, stamp, "half", () => assert.fail("stale attack posted"), validate),
+      /turn moved/
+    );
+  } finally {
+    game.combats = [];
+  }
 });
