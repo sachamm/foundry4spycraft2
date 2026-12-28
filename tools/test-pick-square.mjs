@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { pickPoint, cancelPick, PICK_CANCELLED } = await import("../module/apps/gc/pick-square.mjs");
+const { pickPoint, cancelPick, PICK_CANCELLED, PICK_ESCAPED } = await import("../module/apps/gc/pick-square.mjs");
 
 /** A document stand-in: capture listeners on the root run first and can stop the board's own handler. */
 function page() {
@@ -30,30 +30,50 @@ function page() {
 }
 const toCanvas = ({ x, y }) => ({ x: x * 2, y: y * 2 });
 
-test("Add NPC waits for the GC to click the spot, and the map does not also take that click (XG1-05)", async () => {
+test("Add NPC waits for the GC to click the spot, previews on pointermove, and cleans up on commit", async () => {
   const { root, board, seen, send } = page();
-  const answer = pickPoint({ board, root, toCanvas });
+  const hovered = [];
+  let ended = 0;
+  const answer = pickPoint({
+    board,
+    root,
+    toCanvas,
+    onMove: point => hovered.push(point),
+    onEnd: () => (ended += 1)
+  });
   // A right-drag to move the view and a click elsewhere on the page pass through.
   send("pointerdown", { button: 2, clientX: 1, clientY: 1 });
   send("pointerdown", { target: {}, clientX: 1, clientY: 1 });
   send("keydown", { key: "a" });
+  send("pointermove", { clientX: 5, clientY: 6 });
+  send("pointermove", { target: {}, clientX: 9, clientY: 9 });
   send("pointerdown", { clientX: 10, clientY: 20 });
   assert.deepEqual(await answer, { x: 20, y: 40 });
-  assert.deepEqual(seen, ["pointerdown", "pointerdown", "keydown"]);
+  assert.deepEqual(hovered, [{ x: 10, y: 12 }]);
+  assert.equal(ended, 1);
+  assert.deepEqual(seen, ["pointerdown", "pointerdown", "keydown", "pointermove", "pointermove"]);
   // Once placed, nothing is listened for any more.
-  assert.equal(root.listeners.pointerdown.length + root.listeners.keydown.length, 0);
+  assert.equal(
+    (root.listeners.pointerdown?.length ?? 0) +
+      (root.listeners.pointermove?.length ?? 0) +
+      (root.listeners.keydown?.length ?? 0),
+    0
+  );
 });
 
-test("Escape keeps the old placement around the centre of the view", async () => {
+test("Escape cancels placement cleanly with PICK_ESCAPED and cleans up preview", async () => {
   const { root, board, seen, send } = page();
-  const answer = pickPoint({ board, root, toCanvas });
-  // Escape in a text field belongs to that field and does not place the NPC.
+  let ended = 0;
+  const answer = pickPoint({ board, root, toCanvas, onEnd: () => (ended += 1) });
+  // Escape in a text field belongs to that field and does not cancel placement.
   send("keydown", { key: "Escape", target: { closest: selector => (selector.includes("input") ? {} : null) } });
   send("keydown", { key: "Escape", target: { isContentEditable: true } });
   assert.deepEqual(seen, ["keydown", "keydown"]);
+  assert.equal(ended, 0);
   seen.length = 0;
   send("keydown", { key: "Escape" });
-  assert.equal(await answer, null);
+  assert.equal(await answer, PICK_ESCAPED);
+  assert.equal(ended, 1);
   assert.deepEqual(seen, []);
   assert.equal(root.listeners.pointerdown.length + root.listeners.keydown.length, 0);
 });

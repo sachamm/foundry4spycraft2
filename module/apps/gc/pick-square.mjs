@@ -1,28 +1,39 @@
 /**
- * After Add NPC, the GC clicks the spot on the map where the tokens go (XG1-05). Escape keeps the old behaviour:
- * the tokens go around the centre of the view. Right-drag still pans, so the GC can move the view before clicking.
+ * After Add NPC or Place ×N, the GC clicks the spot on the map where the tokens go (W5.3). Hovering previews the
+ * legal free-square formation; Escape cancels cleanly with zero side effects. Right-drag still pans, so the GC can
+ * move the view before clicking.
  */
 
 /** What a pick resolves to when a newer pick or a scene change replaced it: nothing is placed. */
 export const PICK_CANCELLED = Symbol("pick cancelled");
+
+/** What a pick resolves to when the GC pressed Escape: cancelled cleanly with zero side effects. */
+export const PICK_ESCAPED = Symbol("pick escaped");
 
 let activePick = null;
 
 /**
  * Wait for one left click on the board, or Escape. Only one pick listens at a time: starting another cancels the
  * one before it, so a single click never places two NPCs.
- * @param {{board: EventTarget, root: EventTarget, toCanvas: (client: {x:number,y:number}) => {x:number,y:number}}} parts
+ * @param {{board: EventTarget, root: EventTarget, toCanvas: (client: {x:number,y:number}) => {x:number,y:number},
+ *   onMove?: (point: {x:number,y:number}) => void, onEnd?: () => void}} parts
  *   `root` sees events before the board does (the document), so a click that places is not also taken by the map.
- * @returns {Promise<{x:number,y:number}|null|symbol>} The clicked point in scene pixels, null after Escape, or
+ * @returns {Promise<{x:number,y:number}|symbol>} The clicked point in scene pixels, PICK_ESCAPED after Escape, or
  *   PICK_CANCELLED once replaced.
  */
-export function pickPoint({ board, root, toCanvas }) {
+export function pickPoint({ board, root, toCanvas, onMove = null, onEnd = null }) {
   activePick?.(PICK_CANCELLED);
   return new Promise(resolve => {
     const finish = value => {
       root.removeEventListener("pointerdown", onPointer, true);
+      if (onMove) root.removeEventListener("pointermove", onPointerMove, true);
       root.removeEventListener("keydown", onKey, true);
       if (activePick === finish) activePick = null;
+      try {
+        onEnd?.();
+      } catch {
+        // Preview cleanup never blocks resolution.
+      }
       resolve(value);
     };
     activePick = finish;
@@ -32,15 +43,20 @@ export function pickPoint({ board, root, toCanvas }) {
       event.stopPropagation();
       finish(toCanvas({ x: event.clientX, y: event.clientY }));
     };
+    const onPointerMove = event => {
+      if (event.target !== board) return;
+      onMove(toCanvas({ x: event.clientX, y: event.clientY }));
+    };
     const onKey = event => {
-      // An Escape typed in a field (chat, a search) is that field's own; only one meant for the map places.
+      // An Escape typed in a field (chat, a search) is that field's own; only one meant for the map cancels.
       const target = event.composedPath?.()[0] ?? event.target;
       if (event.key !== "Escape" || target?.isContentEditable || target?.closest?.("input, textarea, select")) return;
       event.preventDefault();
       event.stopPropagation();
-      finish(null);
+      finish(PICK_ESCAPED);
     };
     root.addEventListener("pointerdown", onPointer, true);
+    if (onMove) root.addEventListener("pointermove", onPointerMove, true);
     root.addEventListener("keydown", onKey, true);
   });
 }
@@ -51,20 +67,68 @@ export function cancelPick() {
 }
 
 /**
- * Ask the GC for a spot on the current scene; null after Escape or when no map is drawn, PICK_CANCELLED when a newer
- * pick or a scene change replaced it.
+ * Draw and dispose a lightweight PIXI ghost formation preview for legal free squares during placement.
+ * Safe when PIXI or canvas layers are absent (e.g. headless tests or noCanvas).
  */
-export async function pickScenePoint(prompt) {
+function createGhostPreview(preview) {
+  const Graphics = globalThis.PIXI?.Graphics;
+  const host = canvas?.controls ?? canvas?.interface?.grid ?? canvas?.stage ?? null;
+  if (typeof preview !== "function" || !Graphics || !host?.addChild) return { update: null, clear: () => {} };
+  const graphics = new Graphics();
+  graphics.eventMode = "none";
+  host.addChild(graphics);
+  let lastKey = "";
+  const update = point => {
+    const state = preview(point);
+    if (!state) return;
+    const key = `${Math.round(state.origin?.x ?? 0)},${Math.round(state.origin?.y ?? 0)}:${state.corners?.length ?? 0}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    graphics.clear();
+    const w = (state.width ?? 1) * (state.gridSize ?? 100);
+    const h = (state.height ?? 1) * (state.gridSize ?? 100);
+    const color = state.complete ? 0x1d7a6e : state.available > 0 ? 0xc87d1a : 0xb5342a;
+    if (state.corners?.length) {
+      graphics.lineStyle(2, color, 0.9);
+      graphics.beginFill(color, 0.25);
+      for (const corner of state.corners) graphics.drawRect(corner.x, corner.y, w, h);
+      graphics.endFill();
+    } else if (state.origin) {
+      graphics.lineStyle(2, 0xb5342a, 0.9);
+      graphics.beginFill(0xb5342a, 0.18);
+      graphics.drawRect(state.origin.x, state.origin.y, w, h);
+      graphics.endFill();
+    }
+  };
+  const clear = () => {
+    lastKey = "";
+    try {
+      graphics.parent?.removeChild?.(graphics);
+      graphics.destroy?.();
+    } catch {
+      // Canvas may already be torn down.
+    }
+  };
+  return { update, clear };
+}
+
+/**
+ * Ask the GC for a spot on the current scene; PICK_ESCAPED after Escape, PICK_CANCELLED when no map is drawn or
+ * when a newer pick or a scene change replaced it.
+ */
+export async function pickScenePoint(prompt, { preview = null } = {}) {
   const board = canvas?.app?.canvas ?? canvas?.app?.view ?? document.getElementById("board");
-  if (!board || !canvas?.ready) return null;
+  if (!board || !canvas?.ready) return PICK_CANCELLED;
   const toCanvas = client =>
     canvas.canvasCoordinatesFromClient?.(client) ?? canvas.stage.worldTransform.applyInverse(client);
+  const ghost = createGhostPreview(preview);
   const note = ui.notifications.info(prompt, { permanent: true });
   // A scene change while waiting ends the pick: the click was meant for the old scene.
   const hook = Hooks.once("canvasTearDown", cancelPick);
   try {
-    return await pickPoint({ board, root: document, toCanvas });
+    return await pickPoint({ board, root: document, toCanvas, onMove: ghost.update, onEnd: ghost.clear });
   } finally {
+    ghost.clear();
     Hooks.off("canvasTearDown", hook);
     if (note) ui.notifications.remove?.(note);
   }

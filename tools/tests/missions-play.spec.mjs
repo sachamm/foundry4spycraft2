@@ -338,3 +338,30 @@ test("the Next story scene and All at stake dialogs fit 560px", async ({ page })
   await expect(page.locator("#all .gc-choice")).toHaveCount(6);
   await shot(page, "dialogs");
 });
+
+test("prepared NPC rows with Place ×N, At center, and Options fit 480px and 300px cleanly", async ({ page }) => {
+  const prepared = [
+    {
+      key: "guard",
+      name: "Harbor security patrol guard",
+      uuid: "Compendium.spycraft2.npcs.Actor.guard1",
+      count: 4,
+      mapId: "m2",
+      disposition: "hostile",
+      hidden: true
+    }
+  ];
+  for (const [width, narrow] of [
+    [480, false],
+    [300, true]
+  ]) {
+    await openView(page, playHtml(mission(), docks({ notPlaced: prepared, canvasReady: true })), { width, narrow });
+    expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+    const row = page.locator(".gc-play-prepared-npc");
+    await expect(row).toHaveCount(1);
+    expect((await box(row)).height).toBe(36);
+    await expect(row.locator('[data-action="placePreparedNpc"]')).toHaveText("Place ×4");
+    await expect(row.locator('[data-action="placePreparedNpcCenter"]')).toHaveText("At center");
+    await expect(row.locator('[data-action="placePreparedNpcOptions"]')).toHaveText("Options…");
+  }
+});

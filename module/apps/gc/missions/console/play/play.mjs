@@ -19,7 +19,7 @@ import { allPendingPossessionRequests, openPossessionRequestsDialog } from "../.
 import { consoleContext } from "../../../console.mjs";
 import { renderGCConsole } from "../../../console-refresh.mjs";
 import { CONSOLE_ACTIONS, wireHotbarTools } from "../../../console-actions.mjs";
-import { wireNpcDrop } from "../../../add-npc.mjs";
+import { addNpcToScene, placeNpcOnScene, wireNpcDrop } from "../../../add-npc.mjs";
 import { installResolutionGuide } from "../../../../resolution-guide.mjs";
 import {
   applyConsoleButtonTips,
@@ -48,7 +48,7 @@ import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { HAPPENED_HINTS } from "./play-view.mjs";
-import { allAtStake, openRollsFold, playPanel } from "./play-view.mjs";
+import { allAtStake, openRollsFold, playPanel, preparedAntagonistRows } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -122,13 +122,12 @@ function tokensOnMap(record) {
   return { agents, groups: [...groups.values()] };
 }
 
-/** Listed NPCs with an actor and no token on the map being viewed. */
+/** Listed NPCs with an actor and no token on the map being viewed, preserving prepared placement metadata. */
 function notPlaced(record, scene) {
-  if (!canvas?.scene) return [];
   // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too, and
   // so does the compendium entry a placed copy came from.
   const placed = new Set(
-    [...(canvas.scene.tokens ?? [])].flatMap(token =>
+    [...(canvas?.scene?.tokens ?? [])].flatMap(token =>
       [
         token.actor?.uuid,
         token.actorId,
@@ -139,18 +138,20 @@ function notPlaced(record, scene) {
       ].filter(Boolean)
     )
   );
-  return (
-    (scene?.antagonists ?? [])
-      .map(listing => (record.antagonists ?? []).find(entry => (entry.key ?? entry.id) === listing?.key))
-      // A bare actor id counts only for a world actor's row: an unlinked token's own row needs that token.
-      .filter(
-        entry =>
-          entry?.uuid &&
-          !placed.has(entry.uuid) &&
-          (!String(entry.uuid).startsWith("Actor.") || !placed.has(String(entry.uuid).split(".").pop()))
-      )
-      .map(entry => entry.name || loc`Antagonist`)
-  );
+  return preparedAntagonistRows(record, scene, { placed, scenes: game.scenes });
+}
+
+/** Read preserved prepared-NPC placement options from a Play-row button's dataset. */
+function preparedPlacementOptions(target) {
+  const data = target?.dataset ?? {};
+  const parsedCount = data.count ? Math.trunc(Number(data.count)) : null;
+  return {
+    uuid: data.uuid || null,
+    copies: Number.isSafeInteger(parsedCount) && parsedCount >= 1 ? parsedCount : null,
+    mapId: data.mapId || null,
+    disposition: data.disposition || "hostile",
+    hidden: data.hidden === "true"
+  };
 }
 
 /** The Intel Phase's briefing and handouts, as rows. */
@@ -276,12 +277,20 @@ async function prepare(shell) {
   await loadPlayTemplates();
   const { record, sceneState, scene } = playing(shell);
   const today = consoleContext();
+  let noCanvas = false;
+  try {
+    noCanvas = !!game.settings?.get?.("core", "noCanvas");
+  } catch {
+    // Setting may not be registered in headless tests.
+  }
   const panel = playPanel(record, {
     sceneState,
     primary: shell.primary,
     map: mapOf(scene),
     onMap: record ? tokensOnMap(record) : null,
     notPlaced: record && scene ? notPlaced(record, scene) : [],
+    canvasReady: !noCanvas && !!(canvas?.ready && canvas?.scene),
+    canvasDisabledReason: noCanvas ? loc`The map canvas is disabled. Enable the canvas to place tokens.` : null,
     handouts: scene?.kind === "intel" ? handoutsOf(scene) : [],
     hasNotes: !!scene?.notesPageId,
     happenedKind: rememberedChoice("addHappened", "kind", "objective")
@@ -797,6 +806,9 @@ registerConsoleView("play", {
       // No mission write follows, so nothing else redraws the panel.
       return app?.render?.();
     },
+    placePreparedNpc: (event, target) => placeNpcOnScene(preparedPlacementOptions(target)),
+    placePreparedNpcCenter: (event, target) => placeNpcOnScene({ ...preparedPlacementOptions(target), atCenter: true }),
+    placePreparedNpcOptions: (event, target) => addNpcToScene(preparedPlacementOptions(target)),
     viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
   },

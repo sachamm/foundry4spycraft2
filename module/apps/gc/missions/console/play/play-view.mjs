@@ -93,6 +93,90 @@ function onMapLine(onMap) {
   return parts.length ? parts.join("; ") : loc`nobody yet`;
 }
 
+const VALID_DISPOSITIONS = new Set(["hostile", "neutral", "friendly", "keep"]);
+
+/** Base NPC UUID to place for a mission antagonist row (unlinked token rows resolve to their base typeKey). */
+export const preparedAntagonistUuid = entry =>
+  (entry?.uuid?.includes(".Token.") && entry.typeKey ? entry.typeKey : entry?.uuid) || "";
+
+/**
+ * Prepared antagonist rows for a story scene that are not yet placed on the viewed map, preserving source UUID,
+ * planned count, prepared map, disposition, and hidden state through Play (W5.3).
+ */
+export function preparedAntagonistRows(record, scene, { placed = new Set(), scenes = null } = {}) {
+  const defaultMapId = (scene?.maps ?? []).find(id => !scenes || scenes.get?.(id)) ?? scene?.maps?.[0] ?? null;
+  const rows = [];
+  for (const listing of scene?.antagonists ?? []) {
+    const entry = (record?.antagonists ?? []).find(item => (item.key ?? item.id) === listing?.key);
+    if (!entry) continue;
+    const uuid = preparedAntagonistUuid(entry);
+    if (!uuid) continue;
+    if (
+      placed.has(uuid) ||
+      (entry.uuid && placed.has(entry.uuid)) ||
+      (String(uuid).startsWith("Actor.") && placed.has(String(uuid).split(".").pop()))
+    )
+      continue;
+    if (Number.isSafeInteger(listing?.place) && listing.place <= 0) continue;
+    const count = Number.isSafeInteger(listing?.place) && listing.place >= 1 ? Math.min(20, listing.place) : null;
+    const rawDisposition = listing?.disposition ?? entry?.disposition ?? "hostile";
+    const disposition = VALID_DISPOSITIONS.has(rawDisposition) ? rawDisposition : "hostile";
+    const hidden =
+      typeof listing?.hidden === "boolean" ? listing.hidden : typeof entry?.hidden === "boolean" ? entry.hidden : false;
+    const mapId = listing?.map && (!scenes || scenes.get?.(listing.map)) ? listing.map : defaultMapId;
+    rows.push({
+      key: listing?.key ?? entry.key ?? entry.id ?? "",
+      name: entry.name || loc`Antagonist`,
+      uuid,
+      count,
+      mapId: mapId ?? "",
+      disposition,
+      hidden
+    });
+  }
+  return rows;
+}
+
+/** Build the Play-panel view model for one prepared antagonist row. */
+function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = null } = {}) {
+  const canPlace = !!row.uuid && (canvasReady || !!row.mapId) && !canvasDisabledReason;
+  const disabledReason = canvasDisabledReason
+    ? canvasDisabledReason
+    : !row.uuid
+      ? loc`Link an NPC first: Edit in Prep's Antagonists`
+      : !canPlace
+        ? loc`View a scene first, then add the NPC to it.`
+        : null;
+  const countText = row.count ? `×${row.count}` : "";
+  const label = row.hidden ? loc`${row.name} (hidden)` : row.name;
+  return {
+    key: row.key ?? "",
+    name: row.name,
+    uuid: row.uuid ?? "",
+    count: row.count ?? "",
+    mapId: row.mapId ?? "",
+    disposition: row.disposition ?? "hostile",
+    hidden: !!row.hidden,
+    label,
+    tooltip: row.hidden
+      ? loc`${row.name}${countText ? ` ${countText}` : ""} · ${row.disposition ?? "hostile"} · hidden`
+      : loc`${row.name}${countText ? ` ${countText}` : ""} · ${row.disposition ?? "hostile"}`,
+    canPlace,
+    placeLabel: row.count ? loc`Place ×${row.count}` : loc`Place`,
+    placeTooltip:
+      disabledReason ??
+      (row.count
+        ? loc`Click a square on the map to place ${row.name} (×${row.count}). Esc cancels.`
+        : loc`Click a square on the map to place ${row.name}. Esc cancels.`),
+    centerLabel: loc`At center`,
+    centerAria: loc`Place ${row.name} at center`,
+    centerTooltip: disabledReason ?? loc`Place ${row.name} at the center of the current view without picking squares`,
+    optionsLabel: loc`Options…`,
+    optionsAria: loc`Placement options for ${row.name}`,
+    optionsTooltip: disabledReason ?? loc`Adjust count, disposition, or hidden for ${row.name} before placing`
+  };
+}
+
 /**
  * The Play view between fights.
  * @param {object|null} record  the `mission` setting's record
@@ -135,6 +219,7 @@ export function playPanel(record, world = {}) {
     onMap: onMapLine(world.onMap),
     intel: null,
     notPlaced: null,
+    notPlacedRows: null,
     events: null,
     last: null,
     stake: null,
@@ -198,8 +283,18 @@ export function playPanel(record, world = {}) {
     flexible -= 1;
   }
   if (world.notPlaced?.length) {
-    panel.notPlaced = loc`Not placed: ${world.notPlaced.join(", ")}`;
-    flexible -= 1;
+    const rich = typeof world.notPlaced[0] === "object" && world.notPlaced[0] !== null;
+    if (rich) {
+      const canvasReady = world.canvasReady !== false;
+      const canvasDisabledReason = world.canvasDisabledReason ?? null;
+      const prepared = world.notPlaced.map(row => preparedNpcRowModel(row, { canvasReady, canvasDisabledReason }));
+      panel.notPlaced = loc`Not placed: ${prepared.map(row => row.name).join(", ")}`;
+      panel.notPlacedRows = prepared;
+      flexible -= prepared.length;
+    } else {
+      panel.notPlaced = loc`Not placed: ${world.notPlaced.join(", ")}`;
+      flexible -= 1;
+    }
   }
   const events = (scene?.events ?? [])
     .map(key => (record.scriptedEvents ?? []).find(entry => (entry.key ?? entry.id) === key)?.name)
