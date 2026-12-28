@@ -9,6 +9,7 @@
 .sc2-map-badges,
 #token-hud .spycraft2,
 .sc2-token-dock,
+.spycraft2-tracker-controls,
 [data-sc2-tooltip-scope] {
   /* Roles */
   --sc2-surface: #f2eee3;
@@ -95,6 +96,9 @@ body.theme-dark #interface:not(.theme-light) .sc2-chat-dice,
 #interface.theme-dark #chat-notifications .chat-message :is(.spycraft2, .spycraft2-roll-options),
 #interface.theme-dark #token-hud .spycraft2,
 #interface.theme-dark .sc2-token-dock,
+#interface.theme-dark .spycraft2-tracker-controls,
+#combat.theme-dark .spycraft2-tracker-controls,
+.theme-dark .spycraft2-tracker-controls:not(.theme-light .spycraft2-tracker-controls),
 body.theme-dark #chat-notifications:not(.theme-light):not(#interface.theme-light *) .chat-message.sc2-card,
 body.theme-dark
   #chat-notifications:not(.theme-light):not(#interface.theme-light *)
@@ -102,6 +106,9 @@ body.theme-dark
   :is(.spycraft2, .spycraft2-roll-options),
 body.theme-dark #token-hud:not(.theme-light):not(#interface.theme-light *) .spycraft2,
 body.theme-dark .sc2-token-dock:not(.theme-light):not(#interface.theme-light *),
+body.theme-dark #interface:not(.theme-light) .spycraft2-tracker-controls,
+body.theme-dark .application:not(.theme-light):not(#interface *) .spycraft2-tracker-controls,
+.application.theme-dark .spycraft2-tracker-controls,
 body.theme-dark .application:not(.theme-light):not(#interface *) .chat-message.sc2-card,
 body.theme-dark .application:not(.theme-light):not(#interface *) .chat-message :is(.spycraft2, .spycraft2-roll-options),
 body.theme-dark .application:not(.theme-light):not(#interface *) .sc2-chat-dice,
@@ -153,7 +160,8 @@ body.theme-dark
   #chat-notifications .chat-message.sc2-card,
   .sc2-chat-dice,
   #token-hud .spycraft2,
-  .sc2-token-dock {
+  .sc2-token-dock,
+  .spycraft2-tracker-controls {
     --sc2-ink-muted: #343d3a;
     --sc2-rule: #6b6454;
     --sc2-rule-strong: #3b372e;
@@ -178,8 +186,14 @@ body.theme-dark
     :is(.spycraft2, .spycraft2-roll-options),
   #interface.theme-dark #token-hud .spycraft2,
   #interface.theme-dark .sc2-token-dock,
+  #interface.theme-dark .spycraft2-tracker-controls,
+  #combat.theme-dark .spycraft2-tracker-controls,
+  .theme-dark .spycraft2-tracker-controls:not(.theme-light .spycraft2-tracker-controls),
   body.theme-dark #token-hud:not(.theme-light):not(#interface.theme-light *) .spycraft2,
   body.theme-dark .sc2-token-dock:not(.theme-light):not(#interface.theme-light *),
+  body.theme-dark #interface:not(.theme-light) .spycraft2-tracker-controls,
+  body.theme-dark .application:not(.theme-light):not(#interface *) .spycraft2-tracker-controls,
+  .application.theme-dark .spycraft2-tracker-controls,
   body.theme-dark .application:not(.theme-light):not(#interface *) .chat-message.sc2-card,
   body.theme-dark
     .application:not(.theme-light):not(#interface *)
@@ -199,7 +213,8 @@ body.theme-dark
   .chat-message.sc2-card,
   #chat-notifications .chat-message.sc2-card,
   #token-hud .spycraft2,
-  .sc2-token-dock {
+  .sc2-token-dock,
+  .spycraft2-tracker-controls {
     background: Canvas;
     color: CanvasText;
     border-color: ButtonText;

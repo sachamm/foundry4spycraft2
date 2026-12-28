@@ -1,0 +1,247 @@
+import { test, expect } from "@playwright/test";
+import { buildSync } from "esbuild";
+import { systemCss } from "../lib/system-css.mjs";
+
+const bundle = buildSync({
+  stdin: {
+    contents: 'export { decorateCombatTracker } from "./module/apps/gc/combat.mjs";',
+    resolveDir: process.cwd()
+  },
+  bundle: true,
+  format: "iife",
+  globalName: "TrackerParity",
+  write: false
+}).outputFiles[0].text;
+
+for (const theme of ["light", "dark"]) {
+  test(`native Combat Tracker rows, pips, disabled reasons and focus survival in ${theme} theme`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent(`
+      <body class="theme-${theme}">
+        <style>
+          ${systemCss()}
+          #combat { width: 300px; padding: 8px; box-sizing: border-box; }
+          .combatant { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 0; }
+          .token-name { flex: 1 1 auto; min-width: 0; }
+        </style>
+        <div id="interface" class="theme-${theme}">
+          <section id="combat" class="combat-sidebar sidebar-tab theme-${theme}">
+            <ol class="combat-tracker">
+              <li class="combatant" data-combatant-id="c1"><div class="token-name"><strong class="name">Vector</strong></div></li>
+              <li class="combatant" data-combatant-id="c2"><div class="token-name"><strong class="name">Latch</strong></div></li>
+              <li class="combatant" data-combatant-id="c3"><div class="token-name"><strong class="name">Guard</strong></div></li>
+            </ol>
+          </section>
+        </div>
+      </body>
+    `);
+
+    await page.evaluate(() => {
+      window.notices = [];
+      window.ui = {
+        notifications: {
+          info: m => window.notices.push(["info", m]),
+          warn: m => window.notices.push(["warn", m]),
+          error: m => window.notices.push(["error", m])
+        }
+      };
+      window.foundry = {
+        utils: {
+          hasProperty: () => false,
+          randomID: () => "id-1"
+        }
+      };
+      window.Hooks = { on: () => {}, once: () => {} };
+      window.ChatMessage = {
+        getWhisperRecipients: () => [{ id: "gm1" }],
+        create: async data => ({ id: "undo-1", flags: data.flags ?? {}, update: async () => {} })
+      };
+
+      const applyPatch = (obj, patch) => {
+        for (const [k, v] of Object.entries(patch ?? {})) {
+          const parts = k.split(".");
+          let cur = obj;
+          for (let i = 0; i < parts.length - 1; i++) {
+            cur[parts[i]] ??= {};
+            cur = cur[parts[i]];
+          }
+          cur[parts.at(-1)] = structuredClone(v);
+        }
+      };
+      const mkActor = (id, name, isOwner) => ({
+        id,
+        uuid: `Actor.${id}`,
+        name,
+        type: "agent",
+        isOwner,
+        hasPlayerOwner: true,
+        statuses: new Set(),
+        effects: new Map(),
+        system: { initiative: { total: 4 }, abilities: { int: { mod: 1 } } },
+        flags: { spycraft2: {} },
+        getFlag(scope, key) {
+          return this.flags?.[scope]?.[key];
+        },
+        async setFlag(scope, key, val) {
+          this.flags[scope][key] = structuredClone(val);
+        },
+        async update(patch) {
+          applyPatch(this, patch);
+        },
+        toObject() {
+          return { system: structuredClone(this.system), flags: structuredClone(this.flags) };
+        }
+      });
+
+      const a1 = mkActor("a1", "Vector", true);
+      const a2 = mkActor("a2", "Latch", true);
+      const a3 = mkActor("a3", "Guard", false);
+      const mkC = (id, actor, initiative, isOwner, flags = {}) => ({
+        id,
+        uuid: `Combatant.${id}`,
+        name: actor.name,
+        actor,
+        actorId: actor.id,
+        initiative,
+        isOwner,
+        isDefeated: false,
+        defeated: false,
+        flags: { spycraft2: flags },
+        async update(patch) {
+          applyPatch(this, patch);
+          window.redrawTracker();
+        }
+      });
+
+      const c1 = mkC("c1", a1, 18, true, {});
+      const c2 = mkC("c2", a2, 12, true, { readied: { round: 1, trigger: "guard steps out" } });
+      const c3 = mkC("c3", a3, 10, false, {});
+      const list = [c1, c2, c3];
+      list.get = id => list.find(x => x.id === id) ?? null;
+      const combat = {
+        id: "fight-1",
+        started: true,
+        round: 1,
+        turn: 0,
+        combatants: list,
+        turns: list,
+        get combatant() {
+          return this.turns[this.turn] ?? null;
+        }
+      };
+      for (const c of list) {
+        c.parent = combat;
+        c.actor.participatingCombat = combat;
+      }
+      const combats = [combat];
+      combats.get = id => (id === combat.id ? combat : null);
+      window.game = {
+        ready: true,
+        user: { id: "p1", isGM: false },
+        settings: { get: () => false },
+        combat,
+        combats,
+        messages: new Map(),
+        spycraft2: {
+          resourceLocks: {
+            async run(_, work) {
+              return work();
+            }
+          }
+        }
+      };
+
+      // Simulate a full Foundry CombatTracker DOM replacement redraw.
+      window.redrawTracker = () => {
+        const listEl = document.querySelector("#combat .combat-tracker");
+        listEl.innerHTML = `
+          <li class="combatant" data-combatant-id="c1"><div class="token-name"><strong class="name">Vector</strong></div></li>
+          <li class="combatant" data-combatant-id="c2"><div class="token-name"><strong class="name">Latch</strong></div></li>
+          <li class="combatant" data-combatant-id="c3"><div class="token-name"><strong class="name">Guard</strong></div></li>
+        `;
+        window.TrackerParity.decorateCombatTracker(document.querySelector("#combat"), window.game.combat);
+      };
+    });
+
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => window.redrawTracker());
+
+    const row1 = page.locator('[data-combatant-id="c1"]');
+    const row2 = page.locator('[data-combatant-id="c2"]');
+    const row3 = page.locator('[data-combatant-id="c3"]');
+
+    // Acting owned row has 2 pips + Delay + Ready.
+    await expect(row1.locator(".sc2-tracker-pip")).toHaveCount(2);
+    await expect(row1.getByRole("button", { name: "Delay" })).toBeEnabled();
+    await expect(row1.getByRole("button", { name: "Ready" })).toBeEnabled();
+
+    // Readied owned row has Trigger readied.
+    await expect(row2.getByRole("button", { name: "Trigger readied" })).toBeEnabled();
+    await expect(row2.getByRole("button", { name: "Trigger readied" })).toHaveAttribute(
+      "data-tooltip",
+      /guard steps out/
+    );
+
+    // Unowned enemy row has no controls.
+    await expect(row3.locator(".spycraft2-tracker-controls")).toHaveCount(0);
+
+    // Layout & typography checks in 300px sidebar width.
+    const metrics = await page.evaluate(() => {
+      const tracker = document.querySelector("#combat");
+      const bar = document.querySelector('[data-combatant-id="c1"] .spycraft2-tracker-controls');
+      const pip = bar.querySelector(".sc2-tracker-pip");
+      const btn = bar.querySelector(".sc2-tracker-btn");
+      const pipStyle = getComputedStyle(pip);
+      const btnStyle = getComputedStyle(btn);
+      return {
+        overflow: tracker.scrollWidth > tracker.clientWidth + 1,
+        pipHeight: pip.getBoundingClientRect().height,
+        btnHeight: btn.getBoundingClientRect().height,
+        pipFont: parseFloat(pipStyle.fontSize),
+        btnFont: parseFloat(btnStyle.fontSize),
+        btnBg: btnStyle.backgroundColor
+      };
+    });
+    expect(metrics.overflow).toBe(false);
+    expect(metrics.pipHeight).toBeGreaterThanOrEqual(28);
+    expect(metrics.btnHeight).toBeGreaterThanOrEqual(28);
+    expect(metrics.pipFont).toBeGreaterThanOrEqual(13);
+    expect(metrics.btnFont).toBeGreaterThanOrEqual(13);
+    // Light vs dark surface token must actually switch.
+    if (theme === "light") expect(metrics.btnBg).toBe("rgb(251, 249, 243)");
+    else expect(metrics.btnBg).toBe("rgb(33, 40, 40)");
+
+    // Focus pip 0 via keyboard, press Enter -> triggers redraw -> focus survives on pip 0!
+    const pip0 = row1.locator('.sc2-tracker-pip[data-index="0"]');
+    await pip0.focus();
+    await page.keyboard.press("Enter");
+    await expect(row1.locator('.sc2-tracker-pip[data-index="0"]')).toHaveAttribute("aria-pressed", "true");
+    const focusedAfterPip = await page.evaluate(() => ({
+      action: document.activeElement?.dataset?.action ?? "",
+      index: document.activeElement?.dataset?.index ?? "",
+      combatant: document.activeElement?.dataset?.combatant ?? ""
+    }));
+    expect(focusedAfterPip).toEqual({ action: "trackerTogglePip", index: "0", combatant: "c1" });
+
+    // After spending 1 half action, Delay and Ready are disabled with reasons.
+    await expect(row1.getByRole("button", { name: "Delay" })).toBeDisabled();
+    await expect(row1.getByRole("button", { name: "Delay" })).toHaveAttribute("aria-description", /spent an action/i);
+    await expect(row1.getByRole("button", { name: "Ready" })).toBeDisabled();
+    await expect(row1.getByRole("button", { name: "Ready" })).toHaveAttribute("aria-description", /full action/i);
+
+    // If focus rested on Ready and a redraw disables it, focus moves safely to an enabled control (not document.body).
+    await pip0.click(); // refund back to 0 spent so Ready is enabled again
+    await expect(row1.getByRole("button", { name: "Ready" })).toBeEnabled();
+    await row1.getByRole("button", { name: "Ready" }).focus();
+    await page.evaluate(() => {
+      window.game.combat.turns[0].flags.spycraft2.actions = { round: 1, used: 1, sources: ["Move"] };
+      window.redrawTracker();
+    });
+    const fallbackFocus = await page.evaluate(() => ({
+      tag: document.activeElement?.tagName ?? "",
+      action: document.activeElement?.dataset?.action ?? "",
+      disabled: document.activeElement?.disabled ?? null
+    }));
+    expect(fallbackFocus).toEqual({ tag: "BUTTON", action: "trackerTogglePip", disabled: false });
+  });
+}

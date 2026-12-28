@@ -37,7 +37,7 @@ export function describe(element) {
   // A window, or a chat card (the sidebar's log is not a window of its own).
   const card = element.closest?.("[data-message-id]");
   // The sidebar's own panels (the GC Console, the combat tracker) are told apart by their ids, as windows are.
-  const app = card ?? element.closest?.(".application, .sidebar-tab[id]");
+  const app = card ?? element.closest?.(".application, .sidebar-tab[id], .combat-sidebar[id], #combat");
   if (!app?.id && !card) return null;
   const keys = [
     "action",
