@@ -9,6 +9,7 @@ import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatStamp, staleStampReason } from "./turn-guard.mjs";
 import { recordReplacementPatch } from "../rules/record-patch.mjs";
 import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
+import { spendWeaponShots } from "./ammunition-use.mjs";
 import { actingCombatantFor, triggeredReadied, giveBackAction } from "../rules/action-budget.mjs";
 
 export const postures = ["crouched", "prone", "sprawled"];
@@ -235,10 +236,28 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
     },
     { throwBusy: true }
   );
-  let posted;
+  let posted, payment, ammoEntry;
   try {
     if (!sameTurn()) throw stale();
-    posted = await post();
+    posted = await post((id, shots, options) => {
+      payment = { id, shots, options };
+    });
+    if (posted && payment) {
+      await queueResources(
+        [actor],
+        async () => {
+          const weapon = actor.items.get(payment.id);
+          if (!actor.isOwner || !weapon?.isOwner) throw stale();
+          await spendWeaponShots(weapon, payment.shots, {
+            ...payment.options,
+            onPaid: entry => {
+              ammoEntry = entry;
+            }
+          });
+        },
+        { throwBusy: true }
+      );
+    }
     return posted;
   } finally {
     if (!posted) {
@@ -265,7 +284,8 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
         { ...before, combatants: reservation.before },
         { ...snapshot(actor), combatants: reservation.after }
       );
-      if (entry) await postUndo(label, [entry]).catch(error => ui.notifications.warn(error.message));
+      const entries = [ammoEntry, entry].filter(Boolean);
+      if (entries.length) await postUndo(label, entries).catch(error => ui.notifications.warn(error.message));
     }
   }
 }
