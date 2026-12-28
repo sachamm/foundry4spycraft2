@@ -243,6 +243,10 @@ export function mountPalette(
     "",
     compact ? "spycraft2 sc2-hud-tools sc2-conditions sc2-conditions-compact" : "spycraft2 sc2-hud-tools sc2-conditions"
   );
+  if (consoleRow) {
+    const count = parent.querySelector(":scope > .gc-row-count");
+    if (count) parent.insertBefore(root, count);
+  }
   trackPaletteRoot(root);
   root.addEventListener("sc2refresh", () => {
     all = false;

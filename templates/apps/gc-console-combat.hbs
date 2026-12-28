@@ -44,7 +44,7 @@
           {{#if recoveryOut}}aria-disabled="true" data-tooltip="{{recoveryOut}}"{{else}}data-tooltip="{{errorReason}}"{{/if}}>{{recovery}}</button>{{/if}}{{/each}}
         </p>{{/if}}
       {{!-- Damage waiting puts the card button first, in the DOM too, so Tab order matches what the GC sees. --}}
-      <p class="controls">{{#if applyTarget}}<button type="button" class="gc-apply-first" data-action="cardNextStep"
+      <p class="controls gc-acting-actions">{{#if applyTarget}}<button type="button" class="gc-apply-first" data-action="cardNextStep"
         data-combatant="{{id}}" data-tooltip="{{@root.tips.cardNextStep}}"{{#if @root.shortcuts.cardPrimary}}
           aria-keyshortcuts="{{@root.shortcuts.cardPrimary}}"{{/if}}>{{applyLabel}}</button>{{/if}}{{#each @root.combat.mobs}}<button
             type="button" data-action="mobAttack" data-key="{{key}}"{{#if @root.shortcuts.mobAttack}}
@@ -99,13 +99,18 @@
     <div class="gc-combat-order">
     <ul class="gc-combat-rows">
       <li class="gc-combat-head" aria-hidden="true"><span>{{localize "SPYCRAFT.Console.Combatant"}}</span><span>{{localize "SPYCRAFT.Console.CountHeading"}}</span></li>
-      {{#each combat.combatants}}<li{{#if current}} class="gc-current-turn" aria-current="true"{{/if}}{{#if defeated}} data-defeated="true"{{/if}}>
-        <button type="button" class="gc-row-button" data-action="openCombatant" data-id="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Console.RowHint'}}"><span
-          class="gc-row-name">{{#if img}}<img class="gc-row-img" src="{{img}}" alt="" width="20" height="20" loading="lazy" />{{/if}}{{#if hidden}}<i
-          class="fa-solid fa-eye-slash" role="img" aria-label="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"
-          data-tooltip="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"></i> {{/if}}{{name}}</span>{{#if tags.length}} <span class="gc-row-tags">{{#each tags}} <span
-          class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}} <span
-          class="gc-row-count"><span aria-hidden="true">{{countValue}}</span><span class="sc2-visually-hidden">{{count}}</span></span></button></li>{{/each}}
+      {{#each combat.combatants}}<li{{#if current}} class="gc-current-turn" aria-current="true"{{/if}}{{#if defeated}}
+        data-defeated="true"{{/if}}{{#if hidden}} data-hidden="true"{{/if}}>
+        <button type="button" class="gc-row-button" data-action="openCombatant" data-id="{{id}}"
+          data-tooltip="{{localize 'SPYCRAFT.Console.RowHint' name=name}}"><span
+          class="gc-row-name">{{#if img}}<img class="gc-row-img" src="{{img}}" alt="" width="20" height="20"
+            loading="lazy" />{{/if}}{{#if hidden}}<i class="fa-solid fa-eye-slash" role="img"
+            aria-label="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"
+            data-tooltip="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"></i>{{/if}}<span
+            class="gc-row-name-text">{{name}}</span></span>{{#if tags.length}} <span class="gc-row-tags">{{#each tags}}
+          <span class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}}<span
+          class="sc2-visually-hidden"> {{count}}</span></button><span
+          class="gc-row-count" aria-hidden="true">{{countValue}}</span></li>{{/each}}
     </ul>
     {{#if combat.readied.length}}<div class="gc-readied">{{#each combat.readied}}<p class="controls"><button type="button" data-action="triggerReadied" data-id="{{id}}" data-tooltip="{{hint}}">{{label}}</button></p>{{#if trigger}}<p class="gc-note">{{trigger}}</p>{{/if}}{{/each}}</div>{{/if}}
     {{{openRollsHtml}}}

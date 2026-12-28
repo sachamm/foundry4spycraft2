@@ -324,10 +324,12 @@
   font-weight: 700;
 }
 .gc-console-body .gc-current-turn .gc-row-name::before {
-  content: "▶ ";
+  content: "▶";
+  flex: 0 0 auto;
 }
 /* Defeated is said in words on the row; the name stays readable. */
-.gc-console-body [data-defeated="true"] .gc-row-name {
+.gc-console-body [data-defeated="true"] .gc-row-name,
+.gc-console-body [data-defeated="true"] .gc-row-name-text {
   color: var(--sc2-ink-muted);
   text-decoration: line-through;
 }
@@ -493,13 +495,62 @@
   font-weight: 400;
   margin-inline-start: 0.4em;
 }
-.gc-console-body ul.gc-combat-rows .gc-row-button {
+.gc-console-body ul.gc-combat-rows > li:not(.gc-combat-head) {
   display: grid;
-  /* The name keeps room for a word; the tags wrap and are capped so they never squeeze it to a letter a line. */
-  grid-template-columns: minmax(8ch, 1fr) minmax(0, max-content) auto;
-  gap: 8px;
-  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-height: var(--sc2-control);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+  border: 1px solid transparent;
+  border-radius: var(--sc2-radius);
+}
+.gc-console-body ul.gc-combat-rows .gc-row-button {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  min-width: 0;
+  min-height: var(--sc2-control-compact);
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
   color: var(--sc2-ink);
+  white-space: nowrap;
+}
+.gc-console-body ul.gc-combat-rows .gc-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.gc-console-body ul.gc-combat-rows .gc-row-name-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-console-body ul.gc-combat-rows .gc-row-name .fa-eye-slash {
+  flex: 0 0 auto;
+}
+.gc-console-body ul.gc-combat-rows .sc2-conditions-compact {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0;
+  margin: 0;
+}
+.gc-console-body ul.gc-combat-rows .sc2-conditions-compact > button {
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0 6px;
+  margin: 0;
+  font-size: var(--sc2-text-s);
+  line-height: 1;
+  white-space: nowrap;
 }
 .gc-console-body .gc-combat-head {
   display: grid;
@@ -509,9 +560,27 @@
   color: var(--sc2-ink-muted);
   font-size: var(--sc2-text-s);
 }
-.gc-console-body .gc-current-turn .gc-row-button {
+.gc-console-body ul.gc-combat-rows > li.gc-current-turn {
   background: var(--sc2-action-tint);
   border-color: var(--sc2-action);
+}
+/* Acting controls (Card step, Delay, Ready) share one row at 480px and wrap cleanly at 300px without clipping. */
+.gc-console-body details.gc-section .controls.gc-acting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-1);
+}
+.gc-console-body details.gc-section .controls.gc-acting-actions > button {
+  flex: 1 1 auto;
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+}
+.gc-console-body details.gc-section .controls.gc-acting-actions > .gc-apply-first,
+.gc-console-body details.gc-section .controls.gc-acting-actions > .gc-apply-first ~ [data-action="mobAttack"] {
+  flex: 1 1 100%;
 }
 /* Top combat controls (Begin/End combat, Add selected, Combat references, Surprise round) stay compact and legible. */
 .gc-console-body details.gc-section .controls.gc-combat-top-tools {
@@ -648,13 +717,13 @@
 
 /* A combatant's token beside its name, as in Foundry's tracker. */
 .gc-console-body .gc-row-img {
+  display: inline-block;
+  flex: 0 0 auto;
   width: 20px;
   height: 20px;
-  margin-inline-end: 6px;
-  vertical-align: middle;
   object-fit: cover;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--sc2-radius);
 }
 
 /* Damage waiting on this combatant's card: its button leads the row at full width. */
@@ -680,14 +749,24 @@
 /* Combat row states as short coloured tags between the name and the Count. */
 .gc-console-body .gc-row-tags {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 2px 4px;
-  max-width: 18ch;
-  overflow-wrap: anywhere;
+  gap: var(--sc2-space-hair);
+  max-width: 14ch;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.gc-console-body .gc-row-tags .tag {
+  flex: 0 0 auto;
+  line-height: 1.2;
 }
 .gc-console-body ul.gc-combat-rows .gc-row-count {
   grid-column: 3;
+  min-width: 2.5ch;
+  padding-inline-end: var(--sc2-space-hair);
+  white-space: nowrap;
 }
 .gc-console-body .gc-tag-bad {
   color: var(--sc2-danger);
