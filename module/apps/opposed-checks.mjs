@@ -6,7 +6,7 @@ import { deletionEntry } from "../rules/record-patch.mjs";
  * success or failure against the other result; when the viewer also owns the other check, it is confirmed too.
  */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { Refusal, refuse } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { opposedOutcome } from "../rules/damage-application.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -106,6 +106,7 @@ export async function compareOpposed(message, options = {}) {
         (row.check?.maneuver?.action === check.maneuver.action &&
           row.check.actorUuid === check.maneuver.other.actorUuid))
   );
+  const displayed = check.effectiveTotal;
   if (check.maneuver && !rows.length) return refuse(loc`Roll the matching opposed check first.`);
   let input = options;
   if (input.otherUuid === undefined && input.total === undefined) {
@@ -127,6 +128,17 @@ export async function compareOpposed(message, options = {}) {
   }
   const other = input.otherUuid ? rows.find(row => row.uuid === input.otherUuid) : null;
   const pair = check.maneuver ? (await import("./maneuver.mjs")).maneuverPair(message, other?.message) : null;
+  const verifyTotals = () => {
+    if (!pair) return;
+    if (
+      message.flags.spycraft2.effectiveTotal !== displayed ||
+      other?.message?.flags?.spycraft2?.effectiveTotal !== other?.total ||
+      message.flags.spycraft2.superseded ||
+      other.message.flags.spycraft2.superseded
+    )
+      throw new Refusal(loc`The opposed totals changed. Compare the rolls again.`);
+  };
+  verifyTotals();
   const total = other ? other.total : Number(input.total);
   if (!Number.isFinite(total) || (!other && (input.total === "" || input.total === null)))
     return refuse(loc`Choose the opposing check or enter its result.`);
@@ -150,6 +162,7 @@ export async function compareOpposed(message, options = {}) {
     outcome = a > b ? "first" : "second";
     rollOff = loc` Roll-off ${a} against ${b}.`;
   }
+  verifyTotals();
   const word = outcome === "first" ? "won" : outcome === "second" ? "lost" : "tie";
   await mark(message, {
     ...(pair ? { pair } : {}),

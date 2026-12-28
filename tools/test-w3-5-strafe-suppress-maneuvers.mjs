@@ -3,7 +3,7 @@ import { escapeHTML } from "./lib/fake-foundry.mjs";
 import { attackDamageBasis, newDamageHitLedger, reserveDamageHit } from "../module/rules/attack-damage-hits.mjs";
 import assert from "node:assert/strict";
 import { systemDialog } from "../module/apps/dialog-theme.mjs";
-import { resolveStrafe, validChain, strafeRows } from "../module/apps/fire-squares.mjs";
+import { pickSquares, resolveStrafe, validChain, strafeRows } from "../module/apps/fire-squares.mjs";
 import {
   recoverFire,
   suppressiveAttack,
@@ -26,6 +26,44 @@ import { coverFireTargetIssue } from "../module/apps/combat-actions.mjs";
 
 const origin = { i: 0, j: 0 },
   cell = (i, j) => ({ i, j });
+test("losing pointer capture cancels a Strafe drag and releases its preview", async () => {
+  const view = new EventTarget();
+  view.setPointerCapture = () => {};
+  view.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+  let destroyed = 0;
+  const ink = {
+    clear() {},
+    lineStyle() {
+      return this;
+    },
+    beginFill() {
+      return this;
+    },
+    drawRect() {
+      return this;
+    },
+    endFill() {},
+    destroy() {
+      destroyed++;
+    }
+  };
+  globalThis.PIXI = { Graphics: class {} };
+  globalThis.Hooks = { on() {}, off() {} };
+  globalThis.window = new EventTarget();
+  globalThis.ui = { notifications: { info() {} } };
+  globalThis.canvas = {
+    grid: { type: 1, distance: 5, getOffset: () => origin, getTopLeftPoint: () => ({ x: 0, y: 0 }) },
+    app: { canvas: view, screen: { width: 100, height: 100 } },
+    stage: { addChild: () => ink, toLocal: p => p }
+  };
+  const result = pickSquares({ center: { x: 0, y: 0 } }, 2);
+  view.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, clientX: 10, clientY: 10 }));
+  view.dispatchEvent(new Event("lostpointercapture"));
+  assert.equal(destroyed, 1);
+  assert.equal(await result, null);
+  window.dispatchEvent(new Event("blur"));
+  assert.equal(destroyed, 1);
+});
 test("ordered Strafe forbids gaps, repeats and collinear depth", () => {
   const a = cell(1, 1),
     b = cell(1, 2);
@@ -163,6 +201,11 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
     system: { equipped: true, ammo: "15M4", shotsLoaded: 10, shotsSpare: 0 },
     update: async p => {
       w.system.shotsLoaded = p["system.shotsLoaded"];
+      for (const [key, value] of Object.entries(p))
+        if (key.startsWith("flags.spycraft2.mobAmmoReceipts.")) {
+          w.flags ??= { spycraft2: { mobAmmoReceipts: {} } };
+          w.flags.spycraft2.mobAmmoReceipts[key.split(".").at(-1)] = value;
+        }
     }
   };
   const c = { started: true, id: "c", turns: [{ token: t }], round: 1, turn: 0 };
@@ -193,6 +236,7 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
       const card = {
         ...data,
         author: gm,
+        id: "card" + c.round,
         uuid: "card",
         async update(p) {
           for (const [k, v] of Object.entries(p)) this.flags.spycraft2.suppression[k.split(".").at(-1)] = v;
@@ -228,6 +272,15 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   await assert.rejects(placeFire(data, owner));
   c.turn = 0;
   await placeFire(data, owner);
+  assert.equal(w.system.shotsLoaded, 5);
+  const placement = game.messages[0].flags.spycraft2.suppression;
+  assert.equal(placement.placement, "paid");
+  placement.placement = "pending";
+  await onCommittedMove(target, path);
+  assert.equal(placement.crossers.length, 0);
+  await recoverFire();
+  await recoverFire();
+  assert.equal(placement.placement, "paid");
   assert.equal(w.system.shotsLoaded, 5);
   assert.equal(enemy.effects.length, 0);
   target.disposition = 1;
@@ -295,6 +348,11 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   assert.ok(expired(f, c));
   await cleanupFire();
   assert.equal(enemy.effects.length, 0);
+  f.crossers[0].effectPending = true;
+  c.round--;
+  await recoverFire();
+  assert.equal(enemy.effects.length, 0);
+  c.round++;
   // A surviving zone and effect still know their source after a chat clear.
   game.scenes = [scene];
   game.actors = [enemy];
@@ -305,6 +363,22 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   await recoverFire();
   assert.equal(scene.regions.length, 0);
   assert.equal(enemy.effects.length, 0);
+  const unpaid = await ChatMessage.create({
+    flags: {
+      spycraft2: { suppression: { ...f, ended: false, placement: "pending", crossers: [], regionUuid: "region" } }
+    }
+  });
+  await scene.createEmbeddedDocuments("Region", [
+    { flags: { spycraft2: { suppression: { ...square, messageUuid: unpaid.uuid } } } }
+  ]);
+  await recoverFire();
+  await recoverFire();
+  assert.equal(unpaid.flags.spycraft2.suppression.placement, "cancelled");
+  assert.equal(scene.regions.length, 0);
+  assert.equal(w.system.shotsLoaded, 0);
+  game.messages = [];
+  docs.delete("card");
+  c.round++;
   globalThis.ui = { notifications: { info: () => {} } };
   w.system.shotsLoaded = 5;
   await placeFire(data, owner);
@@ -472,6 +546,12 @@ test("Bull Rush accounts for Size and both critical directions, and rechecks int
   assert.equal(rushOutcome(b, a, 0).back, 1);
   assert.equal(rushOutcome(b, { ...a, criticalSuccess: true }, 0).reeling, true);
   assert.throws(() => rushOutcome(a, b, -2));
+  const unsnapped = [
+    { uuid: "a", x: 0, y: 0 },
+    { uuid: "b", x: 300, y: 50 }
+  ];
+  assert.deepEqual(rushMoves(...unsnapped, rushOutcome(b, a, 0), 100, () => true)[1].to, { x: 300, y: 50 });
+  assert.throws(() => rushMoves(...unsnapped, rushOutcome(a, b, 0), 100, () => true));
   const moves = clear =>
     rushMoves({ uuid: "a", x: 0, y: 0 }, { uuid: "b", x: 200, y: 0 }, rushOutcome(a, b, 0), 100, clear);
   assert.deepEqual(

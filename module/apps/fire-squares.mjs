@@ -104,6 +104,7 @@ export async function pickSquares(token, count) {
     }
     function pointer(e) {
       if (e.type === "pointermove" && !dragging) return;
+      if (e.type === "pointermove" && dragging && e.buttons === 0) return finish(null);
       if (e.type === "pointerdown" && e.button !== 0) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -142,6 +143,13 @@ export async function pickSquares(token, count) {
     }
     const opts = { capture: true, signal: abort.signal };
     for (const name of ["pointerdown", "pointermove", "pointerup"]) view.addEventListener(name, pointer, opts);
+    view.addEventListener(
+      "lostpointercapture",
+      () => {
+        if (dragging) finish(null);
+      },
+      opts
+    );
     view.addEventListener("pointercancel", () => finish(null), opts);
     window.addEventListener("keydown", key, opts);
     window.addEventListener("blur", () => finish(null), opts);

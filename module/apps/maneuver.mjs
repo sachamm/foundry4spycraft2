@@ -170,12 +170,13 @@ export function rushMoves(a, b, result, size, clear) {
     n = Math.max(Math.abs(dx), Math.abs(dy)) / size;
   if (!Number.isSafeInteger(n) || !n || !Number.isSafeInteger(result.push) || result.push < 0 || result.push > 1000)
     throw changed();
+  if (result.push && (!Number.isInteger(dx / size) || !Number.isInteger(dy / size))) throw changed();
   const point = k => ({
     x: a.x + Math.round((k * dx) / n / size) * size,
     y: a.y + Math.round((k * dy) / n / size) * size
   });
   function move(t, start, end) {
-    let from = point(start);
+    let from = { x: t.x, y: t.y };
     for (let i = start + 1; i <= end; i++) {
       const to = point(i);
       if (!clear(t, from, to))

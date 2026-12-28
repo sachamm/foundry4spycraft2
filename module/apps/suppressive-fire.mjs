@@ -11,6 +11,27 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { SUPPRESSIVE_FIRE, steelRainWeapon } from "../rules/combat-actions.mjs";
 
 const fireOf = doc => doc?.flags?.spycraft2?.suppression;
+const active = f => f?.placement === "paid" && !f.ended && !f.undone;
+const paymentKey = card => "suppression-" + card.id;
+const wasCharged = (card, weapon) =>
+  weapon?.flags?.spycraft2?.mobAmmoReceipts?.[paymentKey(card)] === SUPPRESSIVE_FIRE.shots;
+async function reconcilePlacement(card) {
+  const f = fireOf(card);
+  if (f.placement !== "pending" || f.ended || f.undone) return;
+  const weapon = fromUuidSync(f.weaponUuid);
+  if (wasCharged(card, weapon)) {
+    await card.update({ "flags.spycraft2.suppression.placement": "paid" });
+    return;
+  }
+  // No receipt means the declaration never committed. Roll back the provisional
+  // zone rather than spending ammunition on behalf of a disconnected player.
+  const region = f.regionUuid && fromUuidSync(f.regionUuid);
+  if (region && fireOf(region)?.messageUuid === card.uuid) await region.delete();
+  await card.update({
+    "flags.spycraft2.suppression.placement": "cancelled",
+    "flags.spycraft2.suppression.ended": true
+  });
+}
 const ammoId = w => w.system.loadedAmmoId || w.id;
 const stock = w => (weaponHasUnlimitedAmmunition(w) ? Infinity : weaponAmmunition(w)?.loaded);
 const invalid = () => new Refusal(loc`Check the shooter, weapon, ammunition and combat turn before firing.`);
@@ -164,7 +185,11 @@ export async function placeFire(
   const card = await ChatMessage.create({
     whisper: game.users.filter(u => u.isGM).map(u => u.id),
     content: `<p>${loc`Suppressive Fire · 5 shots. Crossers take −4 to attacks and skill checks until the shooter's next turn.`}</p>`,
-    flags: { spycraft2: { suppression: { ...f, crossers: [], before: weaponAmmunition(weapon)?.loaded ?? null } } }
+    flags: {
+      spycraft2: {
+        suppression: { ...f, placement: "pending", crossers: [], before: weaponAmmunition(weapon)?.loaded ?? null }
+      }
+    }
   });
   f.messageUuid = card.uuid;
   let region;
@@ -195,9 +220,16 @@ export async function placeFire(
     ]);
     await card.update({ "flags.spycraft2.suppression.regionUuid": region.uuid });
     checkPlacement();
-    if (!weaponHasUnlimitedAmmunition(weapon) && !(await spendWeaponShots(weapon, 5, { declarationId: card.uuid })))
-      throw invalid();
+    if (!weaponHasUnlimitedAmmunition(weapon)) {
+      await spendWeaponShots(weapon, 5, { declarationId: paymentKey(card) });
+      if (!wasCharged(card, weapon)) throw invalid();
+    }
+    await card.update({ "flags.spycraft2.suppression.placement": "paid" });
   } catch (error) {
+    if (wasCharged(card, weapon)) {
+      await reconcilePlacement(card);
+      return card.uuid;
+    }
     await region?.delete();
     await card.delete();
     throw error;
@@ -210,6 +242,7 @@ registerRelay("suppressSquare", {
 });
 
 function eligible(f, target) {
+  if (!active(f)) throw invalid();
   const { token, actor, weapon } = source(f);
   if (
     !target?.actor ||
@@ -225,7 +258,7 @@ function eligible(f, target) {
 }
 async function enter(card, target, entries) {
   const f = fireOf(card);
-  if (!entries.length || !target.actor || !f || f.undone || !fromUuidSync(f.regionUuid)) return;
+  if (!entries.length || !target.actor || !active(f) || !fromUuidSync(f.regionUuid)) return;
   const { token } = source(f);
   if (target.disposition * token.disposition !== -1 || target.actor.uuid === token.actor.uuid) return;
   const existing = f.crossers.find(row => row.actorUuid === target.actor.uuid);
@@ -244,7 +277,7 @@ async function enter(card, target, entries) {
   await ensurePenalty(card, row, target.actor);
 }
 async function ensurePenalty(card, row, actor) {
-  if (!actor || expired(fireOf(card), game.combats.get(fireOf(card).combatId))) return;
+  if (!actor || !active(fireOf(card)) || expired(fireOf(card), game.combats.get(fireOf(card).combatId))) return;
   if (![...actor.effects].some(e => e.flags?.spycraft2?.suppressionSource === card.uuid))
     await actor.createEmbeddedDocuments("ActiveEffect", [
       {
@@ -280,7 +313,7 @@ export async function suppressiveAttack(card, id) {
     row.used ||
     row.pending ||
     row.effectPending ||
-    f.undone ||
+    !active(f) ||
     !fromUuidSync(f.regionUuid)
   )
     throw invalid();
@@ -291,7 +324,7 @@ export async function suppressiveAttack(card, id) {
   await markAttack(card, id, { pending: suppressionId });
   const validate = () => {
     const live = fromUuidSync(id);
-    if (!isLeadGM() || live?.actor?.uuid !== row.actorUuid || !fromUuidSync(f.regionUuid) || fireOf(card)?.undone)
+    if (!isLeadGM() || live?.actor?.uuid !== row.actorUuid || !fromUuidSync(f.regionUuid) || !active(fireOf(card)))
       throw invalid();
     eligible(f, live);
   };
@@ -349,11 +382,15 @@ async function clearEffects(card) {
 // Check those independent links at startup and GC handoff, outside the movement path.
 export async function recoverFire() {
   if (!isLeadGM()) return;
+  for (const card of records()) await reconcilePlacement(card);
   const actors = new Set(game.actors ?? []);
   for (const scene of game.scenes ?? []) {
     for (const region of [...scene.regions]) {
       const f = fireOf(region);
-      if (f?.messageUuid && !fromUuidSync(f.messageUuid)) await region.delete();
+      if (f?.messageUuid) {
+        const card = fromUuidSync(f.messageUuid);
+        if (!active(fireOf(card)) || fireOf(card).regionUuid !== region.uuid) await region.delete();
+      }
     }
     for (const token of scene.tokens) if (!token.actorLink && token.actor) actors.add(token.actor);
   }
@@ -372,7 +409,7 @@ export async function recoverFire() {
           await effect.delete();
       }
     }
-  for (const card of records())
+  for (const card of records().filter(card => active(fireOf(card))))
     for (const row of fireOf(card).crossers) {
       if (row.effectPending) await ensurePenalty(card, row, fromUuidSync(row.actorUuid));
       if (row.pending) await reconcileAttack(card, row);
@@ -383,7 +420,7 @@ export async function cleanupFire() {
   if (!isLeadGM()) return;
   for (const card of records()) {
     const f = fireOf(card);
-    if (f.ended) continue;
+    if (!active(f)) continue;
     const end = expired(f, game.combats.get(f.combatId));
     try {
       source(f);
@@ -399,7 +436,7 @@ export async function cleanupFire() {
 async function undo(card) {
   const f = fireOf(card),
     w = fromUuidSync(f.weaponUuid);
-  if (!isLeadGM() || !card.author.isGM || f.undone) throw invalid();
+  if (!isLeadGM() || !card.author.isGM || f.placement !== "paid" || f.undone) throw invalid();
   if (
     f.before !== null &&
     (!w || ammoId(w) !== f.ammoSourceId || stock(w) !== f.before - 5 - f.crossers.filter(x => x.used).length)
@@ -413,7 +450,7 @@ async function undo(card) {
 }
 export function renderFire(card, html) {
   const f = fireOf(card);
-  if (!isLeadGM() || !card.author?.isGM || !f || f.undone) return;
+  if (!isLeadGM() || !card.author?.isGM || f?.placement !== "paid" || f.undone) return;
   const add = (label, work) => {
     const button = document.createElement("button");
     button.type = "button";

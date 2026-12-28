@@ -152,6 +152,21 @@ test("mapped Trip and Grapple bind reciprocal participants and refuse stale post
   });
   assert.equal(maneuverPair(card(trip.proof), card(response.proof)).rolls.length, 2);
   assert.throws(() => maneuverPair(card(grapple.proof), card(response.proof)));
+  const { compareOpposed } = await import("../module/apps/opposed-checks.mjs");
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const old = systemDialog.input;
+  try {
+    for (const index of [0, 1]) {
+      game.messages = [card(trip.proof), card(response.proof)];
+      systemDialog.input = async () => {
+        game.messages[index].flags.spycraft2.effectiveTotal++;
+        return { otherUuid: game.messages[1].uuid };
+      };
+      await assert.rejects(compareOpposed(game.messages[0]), /totals changed/);
+    }
+  } finally {
+    systemDialog.input = old;
+  }
   b.actor.items.push({ type: "weapon", system: { equipped: true, useHands: 2 } });
   assert.throws(() => verifyManeuver(grapple.proof));
   b.actor.items.pop();
