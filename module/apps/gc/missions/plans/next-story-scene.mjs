@@ -308,8 +308,8 @@ export function nextStorySceneChanges(current, args = {}) {
         ...(paidCost
           ? [{ effect: "storySceneDramatic", args: { cost: paidCost, stamp, session: args.session ?? null } }]
           : []),
-        ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
         ...(clockTo !== null ? [{ effect: "storySceneClock", args: { to: clockTo } }] : []),
+        ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
         {
           effect: "storySceneUndoNote",
           args: {
@@ -351,16 +351,13 @@ const planText = scene =>
   );
 
 /**
- * The map each unplayed story scene would offer (its first linked map that exists) as digest lines: renaming or
+ * Every map the dialog offers, including alternatives and missing links, as digest lines: renaming or
  * deleting that map under the open dialog changes what the GC confirmed. `nameOf(id)` is the map's name, or null.
  */
 export function offeredMapLines(record, nameOf) {
   return Object.entries(record?.storyScenes ?? {})
     .filter(([, scene]) => scene && !scene.played)
-    .map(([id, scene]) => {
-      const map = (scene.maps ?? []).find(mapId => nameOf(mapId) != null);
-      return `map=${id}:${map ?? ""}:${map ? nameOf(map) : ""}`;
-    })
+    .flatMap(([id, scene]) => (scene.maps ?? []).map(map => `map=${id}:${map}:${nameOf(map) ?? ""}`))
     .sort();
 }
 

@@ -12,7 +12,9 @@ import * as today from "../../../mission.mjs";
 import { getCampaign, getMission, missionTeam, missionXP } from "../../../state.mjs";
 import { gcSay } from "../../../ui.mjs";
 import { missionRecordOf } from "../../access.mjs";
-import { missionOp } from "../../ops.mjs";
+import { firstWaitingCard, pendingRequests } from "../../../../gc-relay.mjs";
+import { allPendingPossessionRequests, openPossessionRequestsDialog } from "../../../../gear-approval.mjs";
+import { missionOpFailure, reconcileMissions, missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { rowKey } from "../../counts.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
@@ -23,7 +25,7 @@ import { deferWrite } from "../writes.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
 import { endMissionDialog, fileMissionDialog, fileStrayDialog, setFileHost } from "./dialogs.mjs";
-import { setStrayFiler } from "../../ops-dialogs.mjs";
+import { openMissionRepair, setStrayFiler } from "../../ops-dialogs.mjs";
 import { wrapupModel } from "./model.mjs";
 import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
@@ -69,6 +71,9 @@ function prepare(shell) {
     scope: baseXpScope(),
     afterAction: !!afterActionPage(settingJournal()),
     next: waitingStart(),
+    interrupted: !!game.settings.get("spycraft2", "mission")?.pending,
+    requests: pendingRequests(),
+    possessions: allPendingPossessionRequests().length,
     primary: shell.primary
   });
 }
@@ -207,6 +212,7 @@ function prepSettleBanner(journalId) {
   };
 }
 
+registerConsoleFact("wrapupWork", shell => prepare(shell).outstanding);
 registerConsoleView("wrapup", {
   template: TEMPLATE,
   prepare,
@@ -226,6 +232,21 @@ registerConsoleView("wrapup", {
         )
     }),
   actions: {
+    repairWrapup: async () => {
+      if (!game.users?.activeGM?.isSelf) return refuse(loc`Ask the lead GC to finish the interrupted change.`);
+      if (!missionOpFailure()) await reconcileMissions();
+      return openMissionRepair();
+    },
+    possessionsWrapup: () => openPossessionRequestsDialog(),
+    answerWrapup: async () => {
+      const card = firstWaitingCard();
+      if (!card) return refuse(loc`No request card is waiting in chat.`);
+      await ui.sidebar?.changeTab?.("chat");
+      const row = document.querySelector(`[data-message-id="${CSS.escape(card.id)}"]`);
+      if (!row) return refuse(loc`Open the waiting request in chat.`);
+      row.scrollIntoView({ block: "center" });
+      row.querySelector("button")?.focus();
+    },
     endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,
     postXPReport: () => postXPReportCard(),
@@ -278,7 +299,13 @@ registerConsoleView("wrapup", {
 });
 registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());
 registerConsoleFact("prepSettleBanner", () => prepSettleBanner);
-setFileHost({ filingMovesFor, waitingStart, forgetWaitingStart, openStartMission });
+setFileHost({
+  filingMovesFor,
+  waitingStart,
+  forgetWaitingStart,
+  openStartMission,
+  requests: () => pendingRequests() + allPendingPossessionRequests().length
+});
 // D's dialog for a stray mission (one that says it is in play but is not the setting's) offers File it….
 setStrayFiler(fileStrayDialog);
 // Start lists the filed missions still to settle and offers the same two buttons (6.5).

@@ -99,6 +99,7 @@ export const nextStorySceneDigest = (record, sceneState) =>
     ...nextStorySceneLines(record, sceneState),
     `season=${JSON.stringify(getCampaign().qualities ?? [])}`,
     `carrying=${[...carryingDamage()].sort().join("|")}`,
+    `activeMap=${[...(game.scenes ?? [])].find(scene => scene.active)?.id ?? ""}`,
     ...offeredMapLines(record, id => game.scenes?.get(id)?.name ?? null),
     // The scene usage period the dialog was drawn in: another GC starting one meanwhile asks again, so confirming
     // never starts a second period (and resets scene resources twice).
@@ -227,7 +228,7 @@ registerMissionOp("undoNextStoryScene", {
   apply: (current, args) => undoNextStorySceneChanges({ ...current, fight: !!game.combat }, args)
 });
 
-registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) => {
+export async function startStoryPeriod({ before, sceneState }, tools) {
   // Written once: a repair that runs this step again must not wipe what a later step (a paid dramatic scene)
   // already wrote to the scene state. The later steps run only after this one has said it is done.
   const pending = tools.read().setting.pending;
@@ -273,7 +274,8 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
   await tools.patchPending({
     notes: { ...(tools.read().setting.pending?.notes ?? {}), period: true, periodAfter }
   });
-});
+}
+registerMissionEffect("storyScenePeriod", startStoryPeriod);
 registerMissionEffect("storySceneRevert", async ({ period, sceneState, undone = null }, tools) => {
   // Done once: a repair after a later step failed must not write the old scene state over a GC's changes since.
   const pending = tools.read().setting.pending;
@@ -292,7 +294,7 @@ registerMissionEffect("storySceneRevert", async ({ period, sceneState, undone = 
   await tools.world.setSetting("sceneState", sceneState ?? {});
   await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), reverted: true } });
 });
-registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tools) => {
+export async function activateStoryMap({ sceneId, onlyFrom = null }, tools) {
   const map = game.scenes?.get(sceneId);
   const activeId = () => [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null;
   // Taking a step back: only while the map that step activated is still the active one, and once (`mapBack`), so a
@@ -306,9 +308,17 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tool
   // Going forward, the Undo note may put back only an activation this step made itself: said before activating
   // (`mapFrom`), confirmed after (`mapMoved`). A repair that finds the map already active without that
   // confirmation cannot tell whose activation it was, and claims none.
-  const notes = tools.read().setting.pending?.notes ?? {};
-  if (notes.mapMoved) return;
-  if (!map || map.active) {
+  const notes = { ...tools.read().setting.pending?.notes };
+  if (notes.mapMoved || tools.read().setting.pending?.skipRest) return;
+  if (notes.mapPending !== sceneId) {
+    notes.mapPending = sceneId;
+    await tools.patchPending({ notes });
+  }
+  if (!map)
+    throw new Refusal(
+      loc`The linked map is missing. Restore it and retry, or choose Skip the rest to keep the current map.`
+    );
+  if (map.active) {
     await tools.patchPending({ notes: { ...notes, mapFrom: null, mapMoved: true } });
     return;
   }
@@ -318,10 +328,19 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tool
   if (notes.mapFrom !== from) await tools.patchPending({ notes: { ...notes, mapFrom: from } });
   if (activeId() !== from)
     await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapFrom: null } });
-  await map.activate();
+  try {
+    await map.activate();
+  } catch (error) {
+    console.error(error);
+    throw new Refusal(
+      loc`Could not activate ${map.name}. Try again to switch maps without repeating the scene or clock changes.`
+    );
+  }
+  if (!map.active) throw new Refusal(loc`Players did not switch maps. Retry activation.`);
   await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapMoved: true } });
-});
-registerMissionEffect("storySceneClock", async (args, tools) => {
+}
+registerMissionEffect("storySceneMap", activateStoryMap);
+export async function moveStoryClock(args, tools) {
   const now = game.time.worldTime;
   if (args.back) {
     // Once (`clockBack`): a repair never moves the clock back a second time.
@@ -352,7 +371,8 @@ registerMissionEffect("storySceneClock", async (args, tools) => {
   if (by) await game.time.advance(by);
   if (step.after)
     await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), ...step.after } });
-});
+}
+registerMissionEffect("storySceneClock", moveStoryClock);
 /**
  * Pay for a dramatic scene bought in the dialog (p.398). The debit and a receipt named for this step go in one pool
  * write (`spendGCDiceOnce`), so a repair that runs this again never charges twice; what was paid is kept on the

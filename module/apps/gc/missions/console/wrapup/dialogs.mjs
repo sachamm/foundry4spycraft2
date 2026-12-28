@@ -182,7 +182,8 @@ export async function endMissionDialog(app = null) {
   }
   if (input.fileNow === true) {
     if (!stillEnded()) return result;
-    await fileWithDefaults(app);
+    if (host.requests?.()) await fileMissionDialog(app);
+    else await fileWithDefaults(app);
   }
   return result;
 }
@@ -257,11 +258,12 @@ export async function fileMissionDialog(app = null) {
       world = fileWorldNow(record, journalId),
       plan = filePlan(record, world);
     if (plan.refuse) return refuse(plan.refuse);
+    const requests = host.requests?.() ?? 0;
     let step = null;
     const input = await consoleDialog("input", {
       window: { title: loc`File mission: ${plan.name}` },
-      content: fileDialogContent(plan),
-      ok: { label: plan.ok },
+      content: fileDialogContent(plan, requests),
+      ok: { label: plan.open.length || requests ? loc`${plan.ok} and leave open work for later` : plan.ok },
       rejectClose: false,
       render: (event, dialog) => {
         const root = dialog?.element ?? event?.target;
@@ -281,6 +283,7 @@ export async function fileMissionDialog(app = null) {
       continue;
     }
     if (!input) return null;
+    if ((host.requests?.() ?? 0) !== requests) continue;
     // A locked tick is disabled, so the form leaves it out: the plan's own answer stands.
     const moveMaps = !plan.maps
       ? true

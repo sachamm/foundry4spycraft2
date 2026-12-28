@@ -30,6 +30,7 @@ import {
 import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionRecordOf } from "../../access.mjs";
+import { openMissionRepair } from "../../ops-dialogs.mjs";
 import { missionOp } from "../../ops.mjs";
 import { countHereState, missionRun, shownKey, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
@@ -49,6 +50,7 @@ import { flushWrites } from "../writes.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { HAPPENED_HINTS } from "./play-view.mjs";
 import { allAtStake, openRollsFold, playPanel, preparedAntagonistRows, tokenMatchesPrepared } from "./play-view.mjs";
+import { sceneHandoff } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -97,13 +99,15 @@ function playing(shell = null) {
 /** The story scene's first linked map that still exists. */
 function mapOf(scene) {
   const map = (scene?.maps ?? []).map(id => game.scenes?.get(id)).find(Boolean);
-  return map ? { id: map.id, name: map.name, viewing: canvas?.scene?.id === map.id, active: !!map.active } : null;
+  return map
+    ? { id: map.id, name: map.name, viewing: globalThis.canvas?.scene?.id === map.id, active: !!map.active }
+    : null;
 }
 
 /** Tokens on the map the GC is looking at: the team's agents, then NPCs grouped by name. */
 function tokensOnMap(record) {
-  const tokens = [...(canvas?.scene?.tokens ?? [])];
-  if (!canvas?.scene) return null;
+  const tokens = [...(globalThis.canvas?.scene?.tokens ?? [])];
+  if (!globalThis.canvas?.scene) return null;
   const team = new Set(teamActors(record).map(actor => actor.id));
   const groups = new Map();
   let agents = 0;
@@ -128,7 +132,7 @@ function notPlaced(record, scene) {
   const tokensFor = mapId => {
     const key = mapId || "__viewed__";
     if (tokensCache.has(key)) return tokensCache.get(key);
-    const targetScene = mapId ? game.scenes?.get?.(mapId) : canvas?.scene;
+    const targetScene = mapId ? game.scenes?.get?.(mapId) : globalThis.canvas?.scene;
     const list = [...(targetScene?.tokens ?? [])];
     tokensCache.set(key, list);
     return list;
@@ -287,7 +291,7 @@ async function prepare(shell) {
     map: mapOf(scene),
     onMap: record ? tokensOnMap(record) : null,
     notPlaced: record && scene ? notPlaced(record, scene) : [],
-    canvasReady: !noCanvas && !!(canvas?.ready && canvas?.scene),
+    canvasReady: !noCanvas && !!(globalThis.canvas?.ready && globalThis.canvas?.scene),
     canvasDisabledReason: noCanvas ? loc`The map canvas is disabled. Enable the canvas to place tokens.` : null,
     handouts: scene?.kind === "intel" ? handoutsOf(scene) : [],
     hasNotes: !!scene?.notesPageId,
@@ -303,9 +307,18 @@ async function prepare(shell) {
       : null;
   return {
     ...panel,
+    handoff: sceneHandoff(
+      record?.storyScenes?.[panel.next?.to],
+      [...(game.scenes ?? [])],
+      noCanvas ? null : globalThis.canvas?.scene
+    ),
     inFight: !!shell.fight,
     mapOffer: offer ? { ...offer, text: loc`This map is ${offer.label}` } : null,
     lastLine: panel.last ?? null,
+    retryMap:
+      record?.pending?.failed && record.pending.notes?.mapPending && !record.pending.notes?.mapMoved
+        ? loc`Review failed map switch`
+        : null,
     nextPrimary: shell.primary?.action === "nextStoryScene",
     stakeHtml: panel.stake
       ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, shownKey(record, panel.sceneId))
@@ -513,7 +526,8 @@ async function goOnToNextStoryScene(target) {
         run: target.dataset.run,
         fromId: target.dataset.from || null,
         fromPlay: target.dataset.fromPlay ?? "",
-        toId: target.dataset.to || null
+        toId: target.dataset.to || null,
+        signature: target.dataset.signature
       }
     : (() => {
         const fromId = record ? storySceneInPlay(record, getSceneState()) : null;
@@ -722,6 +736,7 @@ registerConsoleView("play", {
       return noteScriptedDramatic();
     },
     // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
+    retrySceneMap: () => openMissionRepair(),
     nextStoryScene: (event, target) => goOnToNextStoryScene(target),
     chooseNextStoryScene: () => goToNextStoryScene(),
     addHappenedHere: (event, target) => addHappenedHere(target),
@@ -795,7 +810,7 @@ registerConsoleView("play", {
     },
     goToMapStoryScene: async (event, target) => {
       const storySceneId = target.dataset.id;
-      const result = await goToNextStoryScene({ storySceneId });
+      const result = await goToNextStoryScene({ storySceneId, mapId: target.dataset.mapId });
       // The offer goes once the story scene has begun; a cancelled dialog leaves it on the Map row.
       if (result?.ok) offered = null;
       return result;

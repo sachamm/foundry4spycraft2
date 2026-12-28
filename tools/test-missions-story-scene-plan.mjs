@@ -945,7 +945,7 @@ test("Next story scene: one operation ends a story scene, begins the next and le
   assert.deepEqual(server.settings.sceneState, { storySceneId: "a3", dramatic: true, source: "scripted", scene: "p2" });
   assert.deepEqual(
     ran.map(entry => entry[0]),
-    ["period", "map", "clock", "note"]
+    ["period", "clock", "map", "note"]
   );
   assert.equal(server.journals.get("j1").record.mirrorOf, after.rev, "mirrored at once");
   assert.deepEqual(missionRecordProblems(completeMissionRecord(server.journals.get("j1").record)), []);

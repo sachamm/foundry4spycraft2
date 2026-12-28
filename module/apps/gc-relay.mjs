@@ -266,6 +266,8 @@ export const askTimeoutSeconds = () => {
 
 /** How many requests wait for this GC's answer: shown in the console's status strip. */
 export const pendingRequests = () => waiting.size;
+export const firstWaitingCard = () =>
+  [...(game.messages ?? [])].find(message => waiting.has(message.flags?.spycraft2?.relayAsk));
 /** Requests this client has sent to the GC and is still waiting on (a player's side of the relay). */
 let outgoing = 0;
 export const outgoingRequests = () => outgoing;

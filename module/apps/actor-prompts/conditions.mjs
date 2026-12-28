@@ -17,6 +17,13 @@ registerActorPrompts({
         raw(
           `<label>${loc`Condition`} <select name="active"><option value="true"${actor.system.conditionContext?.[condition] ? "" : " selected"}>${loc`Apply ${rule.label}`}</option><option value="false"${actor.system.conditionContext?.[condition] ? " selected" : ""}>${loc`Clear ${rule.label}`}</option></select></label>`
         ),
+        {
+          select: "duration",
+          label: loc`Duration when applying`,
+          optionsHtml: raw(
+            `<option value="">${loc`Until cleared`}</option><option value="round">${loc`1 round`}</option><option value="three">${loc`3 rounds`}</option><option value="minute">${loc`1 minute`}</option><option value="ten">${loc`10 minutes`}</option><option value="hour">${loc`1 hour`}</option>`
+          )
+        },
         raw(`<p>${rule.text}</p>`),
         raw(`<p class="hint">`),
         raw(

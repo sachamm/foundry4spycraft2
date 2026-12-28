@@ -85,7 +85,9 @@ export function conditionTags(actor) {
 export function rowConditions(actor, { defeated = false } = {}) {
   const defeatedId = globalThis.CONFIG?.specialStatusEffects?.DEFEATED ?? "dead";
   const rest = [...(actor?.statuses ?? [])].filter(id => id !== "flat-footed" && !(defeated && id === defeatedId));
-  return conditionNames({ statuses: rest });
+  return conditionTags({ statuses: rest, effects: actor?.effects }).map(tag =>
+    tag.left ? loc`${tag.name} (${tag.left} left)` : tag.name
+  );
 }
 
 /** One line on how hurt an actor is: vitality and wounds, or a standard NPC's Damage save. */

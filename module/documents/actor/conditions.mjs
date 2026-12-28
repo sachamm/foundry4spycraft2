@@ -16,6 +16,7 @@ import {
   fatigueRestRecord,
   fatigueRestCompletionPlan
 } from "../../rules/fatigue.mjs";
+import { presetDuration } from "../../rules/timers.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
 import { initiativeLossPlan } from "../../rules/defense.mjs";
 import {
@@ -159,6 +160,7 @@ export const ActorConditions = Base =>
             });
           return setConditionStatus(this, rule.id ?? condition, input.active, {
             label: rule.label,
+            duration: input.active ? presetDuration(input.duration) : null,
             aliases: rule.aliases ?? []
           });
         });

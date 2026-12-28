@@ -179,8 +179,12 @@ export function wireEndDialog(root) {
 /* ----------------------------------------------------------------------------------------------- File mission */
 
 /** The File mission dialog's body. */
-export function fileDialogContent(plan) {
+export function fileDialogContent(plan, requests = 0) {
   const parts = [`<p>${esc(plan.intro)}</p>`];
+  if (requests)
+    parts.push(
+      `<p class="gc-tag-warn">${esc(loc`Waiting requests: ${requests}. Filing leaves them unanswered. Cancel to review them in Wrap-up.`)}</p>`
+    );
   if (plan.open.length)
     parts.push(
       `<div class="gc-wrapup-group"><p class="gc-wrapup-heading">${esc(loc`Still open; Wrap-up keeps them until the next Start:`)}</p>${plan.open

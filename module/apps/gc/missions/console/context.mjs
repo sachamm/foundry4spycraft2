@@ -114,6 +114,7 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
       ),
       newSessionDay: session.newDay,
       reportPosted: !!record?.reportPosted,
+      outstanding: view === "wrapup" ? consoleFact("wrapupWork", null, { record, setting }) : null,
       standingUnpaid: consoleFact("standingUnpaid", null) ?? standingOwed(record)
     })
   };

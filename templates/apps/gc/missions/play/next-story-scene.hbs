@@ -24,7 +24,8 @@
     <p class="gc-note gc-next-skips" role="status" hidden></p>
     <label class="gc-tick"><input type="checkbox" name="dramatic"> <span class="gc-next-dramatic"></span></label>
     <p class="gc-note gc-next-unticked" hidden></p>
-    <label class="gc-tick gc-next-map" hidden><input type="checkbox" name="activateMap" checked> <span></span></label>
+    <label class="gc-next-map">{{t.players}} <select name="activateMap" required></select></label>
+    <p class="gc-note gc-map-warning" role="status"></p>
     <label class="gc-tick gc-next-clock"><input type="checkbox" name="clock"> {{t.clock}}
       <select name="clockStep" aria-label="{{t.clockBy}}">{{#each clockSteps}}<option value="{{seconds}}"{{#if chosen}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
   </fieldset>

@@ -250,6 +250,23 @@ function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = n
   };
 }
 
+/** What the one-click transition would do, and the links and audience it was drawn for. */
+export function sceneHandoff(scene, scenes, viewed) {
+  const active = scenes.find(map => map.active);
+  const links = (scene?.maps ?? []).map(id => ({ id, name: scenes.find(map => map.id === id)?.name ?? null }));
+  const clear = links.length === 1 && !!links[0].name;
+  const visibility = clear
+    ? loc`All players switch to ${links[0].name}.`
+    : loc`Choose a map or leave players where they are.`;
+  return {
+    viewing: loc`GC viewing: ${viewed?.name ?? loc`none`}. Players viewing: ${active?.name ?? loc`none`}.`,
+    signature: JSON.stringify([links, active?.id, active?.name, scene?.title, scene?.kind]),
+    clear,
+    links,
+    preview: loc`${visibility} Scene abilities reset and standard NPC damage clears. The clock stays put.`
+  };
+}
+
 /**
  * The Play view between fights.
  * @param {object|null} record  the `mission` setting's record
@@ -307,7 +324,7 @@ export function playPanel(record, world = {}) {
       label: unplayed.length
         ? loc`Next story scene: ${storySceneLabel(record, unplayed[0].id)}`
         : loc`Next story scene: ${nextExtraTitle(record)}`,
-      tooltip: loc`Goes on at once with what the panel shows; Undo is in chat. Stopping for tonight? Nothing to press.`,
+      tooltip: loc`Review missing or changed maps before moving on. Undo is in chat.`,
       // What the button was drawn for: a click that waits behind other writes goes on only from this story scene.
       run: missionRun(record),
       from: sceneId ?? "",
