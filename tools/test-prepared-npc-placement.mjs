@@ -11,7 +11,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createEnvironment } from "./lib/hbs-harness.mjs";
 import { mission } from "./lib/missions-story-fixture.mjs";
-import { playPanel, preparedAntagonistRows } from "../module/apps/gc/missions/console/play/play-view.mjs";
+import {
+  playPanel,
+  preparedAntagonistRows,
+  tokenMatchesPrepared
+} from "../module/apps/gc/missions/console/play/play-view.mjs";
 import { PLAN_OPS } from "../module/apps/gc/missions/console/prep/plan.mjs";
 import { computeFormationPreview, placeNpcOnScene, validateFormationCommit } from "../module/apps/gc/add-npc.mjs";
 import { PICK_CANCELLED, PICK_ESCAPED, pickPoint } from "../module/apps/gc/pick-square.mjs";
@@ -675,4 +679,62 @@ test("preparedKey clears only the placed unlinked row, batches >20 planned count
   });
   assert.ok(unjoined);
   assert.equal(combatHarness.calls.createdCombatants.length, 0, "did not join replaced combat");
+
+  // Direct Place ×N (no explicit combatId) also guards against active combat changing mid-pick.
+  const directCombatA = {
+    id: "directA",
+    combatants: [],
+    async createEmbeddedDocuments() {
+      throw new Error("must not join inactive directA");
+    }
+  };
+  const directCombatB = {
+    id: "directB",
+    combatants: [],
+    async createEmbeddedDocuments() {
+      throw new Error("must not join newly active directB");
+    }
+  };
+  const directHarness = makePlacementHarness({
+    fromUuidMap: new Map([[fastNpc.uuid, fastNpc]]),
+    combat: directCombatA
+  });
+  directHarness.currentGame.combats.set("directB", directCombatB);
+  const directPlaced = await placeNpcOnScene({
+    uuid: fastNpc.uuid,
+    copies: 1,
+    deps: {
+      ...directHarness.deps,
+      pickScenePoint: async () => {
+        directHarness.currentGame.combat = directCombatB;
+        return { x: 0, y: 0 };
+      }
+    }
+  });
+  assert.ok(directPlaced);
+  assert.equal(directHarness.calls.createdCombatants.length, 0, "direct pick does not join replaced combat");
+
+  // tokenMatchesPrepared: stamped tokens match exclusively their own preparedKey, never another row sharing the actor.
+  const stampedToken = {
+    actorId: "baseThug",
+    actor: { uuid: "Actor.baseThug", _stats: { compendiumSource: "Compendium.spycraft2.npcs.Actor.thug" } },
+    flags: { spycraft2: { preparedAntagonistKey: "rowA" } }
+  };
+  assert.equal(
+    tokenMatchesPrepared(stampedToken, { presenceUuid: "Actor.baseThug", preparedKey: "rowA", isWorldActorRow: true }),
+    true
+  );
+  assert.equal(
+    tokenMatchesPrepared(stampedToken, { presenceUuid: "Actor.baseThug", preparedKey: "rowB", isWorldActorRow: true }),
+    false
+  );
+  const unstampedToken = { actorId: "baseThug", actor: { uuid: "Actor.baseThug" } };
+  assert.equal(
+    tokenMatchesPrepared(unstampedToken, {
+      presenceUuid: "Actor.baseThug",
+      preparedKey: "rowB",
+      isWorldActorRow: true
+    }),
+    true
+  );
 });

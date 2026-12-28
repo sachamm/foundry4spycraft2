@@ -349,14 +349,18 @@ export function validateFormationCommit({ corners = [], requested = 1, atCenter 
   return { ok: true, reason: "" };
 }
 
+/** True when Foundry's core `noCanvas` setting is enabled. */
+function isNoCanvas(currentGame = globalThis.game) {
+  try {
+    return !!currentGame?.settings?.get?.("core", "noCanvas");
+  } catch {
+    return false;
+  }
+}
+
 /** True when Foundry is running without a usable canvas (including core `noCanvas` mode). */
 function canvasDisabled() {
-  try {
-    if (globalThis.game?.settings?.get?.("core", "noCanvas")) return true;
-  } catch {
-    // Setting may not be registered in unit tests.
-  }
-  return !globalThis.canvas?.ready || !globalThis.canvas?.scene;
+  return isNoCanvas() || !globalThis.canvas?.ready || !globalThis.canvas?.scene;
 }
 
 /** Monotonic counter so a slower async placement request never supersedes a newer one. */
@@ -596,7 +600,7 @@ export async function placeNpcOnScene({
   if (shouldJoin && expectedCombatId) {
     // A fight ended or replaced meanwhile leaves the tokens placed without joining a different fight.
     const liveFight = currentGame.combats?.get?.(expectedCombatId) ?? null;
-    const sameActive = !combatId || currentGame.combat?.id === expectedCombatId;
+    const sameActive = currentGame.combat?.id === expectedCombatId;
     combatants = liveFight && sameActive ? await joinFightFn(liveFight, tokens).catch(() => null) : null;
     joined = !!combatants;
     done.push(joined ? loc`They joined the fight.` : loc`The fight has ended, so they did not join it.`);
@@ -694,6 +698,7 @@ export async function addNpcToScene({
   preparedKey = null
 } = {}) {
   if (!game.user.isGM) return null;
+  if (isNoCanvas()) return refuse(loc`The map canvas is disabled. Enable the canvas to place tokens.`);
   if (canvasDisabled() && !mapId) return refuse(loc`View a scene first, then add the NPC to it.`);
   const openedSceneId = canvas?.scene?.id ?? null;
   const choices = await npcChoices();
@@ -759,7 +764,7 @@ export async function addNpcToScene({
     fresh: !!input.fresh,
     join: offeredCombatId ? !!input.join : false,
     combatId: offeredCombatId,
-    preparedKey,
+    preparedKey: uuid && input.uuid === uuid ? preparedKey : null,
     mapId,
     atCenter: !!input.atCenter
   });

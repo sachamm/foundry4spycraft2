@@ -267,7 +267,8 @@ function listInStoryScene(
       if (!row) throw new Refusal(loc`That NPC is no longer among the mission's antagonists.`);
       const perScene = !!(row.full || row.promoted),
         count = place === undefined ? (known?.place ?? 1) : Math.max(0, Math.min(99, Math.trunc(Number(place)) || 0)),
-        nextDisposition = disposition === undefined ? known?.disposition : disposition,
+        rawDisposition = disposition === undefined ? known?.disposition : disposition,
+        nextDisposition = ["hostile", "neutral", "friendly", "keep"].includes(rawDisposition) ? rawDisposition : null,
         nextHidden = hidden === undefined ? known?.hidden : !!hidden,
         nextMap = map === undefined ? known?.map : map,
         listing = {
@@ -275,7 +276,7 @@ function listInStoryScene(
           place: count,
           // "May turn up" is for full and promoted NPCs only (4.3).
           mayTurnUp: perScene && (mayTurnUp === undefined ? !!known?.mayTurnUp : !!mayTurnUp),
-          ...(nextDisposition !== undefined ? { disposition: nextDisposition } : {}),
+          ...(nextDisposition ? { disposition: nextDisposition } : {}),
           ...(nextHidden !== undefined ? { hidden: !!nextHidden } : {}),
           ...(nextMap ? { map: nextMap } : {})
         };

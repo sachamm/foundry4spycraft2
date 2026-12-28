@@ -100,6 +100,27 @@ export const preparedAntagonistUuid = entry =>
   (entry?.uuid?.includes(".Token.") && entry.typeKey ? entry.typeKey : entry?.uuid) || "";
 
 /**
+ * Whether a token on a Foundry scene matches a prepared antagonist row.
+ * Stamped tokens match exclusively by their `preparedAntagonistKey` so two prepared rows sharing one actor never
+ * double-count each other; unstamped tokens fall back to UUID / compendiumSource / world actor ID.
+ */
+export function tokenMatchesPrepared(token, { presenceUuid, preparedKey, isWorldActorRow }) {
+  const stampedKey = token.flags?.spycraft2?.preparedAntagonistKey;
+  if (stampedKey) return !!preparedKey && stampedKey === preparedKey;
+  if (
+    token.actor?.uuid === presenceUuid ||
+    token.actor?._stats?.compendiumSource === presenceUuid ||
+    token.baseActor?._stats?.compendiumSource === presenceUuid
+  )
+    return true;
+  if (isWorldActorRow) {
+    const bareId = String(presenceUuid).split(".").pop();
+    if (token.actorId === bareId || (token.actorId && `Actor.${token.actorId}` === presenceUuid)) return true;
+  }
+  return false;
+}
+
+/**
  * Prepared antagonist rows for a story scene that still have remaining copies to place on their destination map,
  * preserving source UUID, planned count, remaining batch count, prepared map, disposition, and hidden state (W5.3).
  */
@@ -164,6 +185,14 @@ export function preparedAntagonistRows(
   return rows;
 }
 
+const dispositionLabel = value =>
+  ({
+    hostile: loc`Hostile`,
+    neutral: loc`Neutral`,
+    friendly: loc`Friendly`,
+    keep: loc`Token default`
+  })[value] ?? loc`Hostile`;
+
 /** Build the Play-panel view model for one prepared antagonist row. */
 function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = null } = {}) {
   const canPlace = !!row.uuid && !row.mapMissing && (canvasReady || !!row.mapId) && !canvasDisabledReason;
@@ -176,8 +205,7 @@ function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = n
         : !canPlace
           ? loc`View a scene first, then add the NPC to it.`
           : null;
-  const countText =
-    row.remaining && row.remaining > 20 ? `×${row.count} (${row.remaining} left)` : row.count ? `×${row.count}` : "";
+  const dispText = dispositionLabel(row.disposition);
   const label = row.hidden
     ? row.remaining && row.remaining > 20
       ? loc`${row.name} (${row.remaining} left, hidden)`
@@ -185,6 +213,17 @@ function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = n
     : row.remaining && row.remaining > 20
       ? loc`${row.name} (${row.remaining} left)`
       : row.name;
+  const tooltip = row.hidden
+    ? row.remaining && row.remaining > 20
+      ? loc`${row.name} ×${row.count} (${row.remaining} left) · ${dispText} · hidden`
+      : row.count
+        ? loc`${row.name} ×${row.count} · ${dispText} · hidden`
+        : loc`${row.name} · ${dispText} · hidden`
+    : row.remaining && row.remaining > 20
+      ? loc`${row.name} ×${row.count} (${row.remaining} left) · ${dispText}`
+      : row.count
+        ? loc`${row.name} ×${row.count} · ${dispText}`
+        : loc`${row.name} · ${dispText}`;
   return {
     key: row.key ?? "",
     name: row.name,
@@ -194,9 +233,7 @@ function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = n
     disposition: row.disposition ?? "hostile",
     hidden: !!row.hidden,
     label,
-    tooltip: row.hidden
-      ? loc`${row.name}${countText ? ` ${countText}` : ""} · ${row.disposition ?? "hostile"} · hidden`
-      : loc`${row.name}${countText ? ` ${countText}` : ""} · ${row.disposition ?? "hostile"}`,
+    tooltip,
     canPlace,
     placeLabel: row.count ? loc`Place ×${row.count}` : loc`Place`,
     placeTooltip:

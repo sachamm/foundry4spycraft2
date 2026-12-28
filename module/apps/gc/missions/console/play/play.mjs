@@ -48,7 +48,7 @@ import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
 import { rememberChoice, rememberedChoice } from "../../choices.mjs";
 import { HAPPENED_HINTS } from "./play-view.mjs";
-import { allAtStake, openRollsFold, playPanel, preparedAntagonistRows } from "./play-view.mjs";
+import { allAtStake, openRollsFold, playPanel, preparedAntagonistRows, tokenMatchesPrepared } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -120,22 +120,6 @@ function tokensOnMap(record) {
     groups.set(name, group);
   }
   return { agents, groups: [...groups.values()] };
-}
-
-/** Count tokens on a Foundry scene matching a prepared antagonist row (by prepared key, token UUID, or base actor). */
-function tokenMatchesPrepared(token, { presenceUuid, preparedKey, isWorldActorRow }) {
-  if (preparedKey && token.flags?.spycraft2?.preparedAntagonistKey === preparedKey) return true;
-  if (
-    token.actor?.uuid === presenceUuid ||
-    token.actor?._stats?.compendiumSource === presenceUuid ||
-    token.baseActor?._stats?.compendiumSource === presenceUuid
-  )
-    return true;
-  if (isWorldActorRow) {
-    const bareId = String(presenceUuid).split(".").pop();
-    if (token.actorId === bareId || (token.actorId && `Actor.${token.actorId}` === presenceUuid)) return true;
-  }
-  return false;
 }
 
 /** Listed NPCs with an actor and remaining copies to place on their destination map. */

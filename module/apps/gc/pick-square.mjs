@@ -3,6 +3,7 @@
  * legal free-square formation; Escape cancels cleanly with zero side effects. Right-drag still pans, so the GC can
  * move the view before clicking.
  */
+import { themeColor } from "../token-movement.mjs";
 
 /** What a pick resolves to when a newer pick or a scene change replaced it: nothing is placed. */
 export const PICK_CANCELLED = Symbol("pick cancelled");
@@ -78,7 +79,9 @@ function createGhostPreview(preview) {
   graphics.eventMode = "none";
   host.addChild(graphics);
   let lastKey = "";
+  let cleared = false;
   const update = point => {
+    if (cleared) return;
     const state = preview(point);
     if (!state) return;
     const coords = (state.corners ?? []).map(c => `${Math.round(c.x)},${Math.round(c.y)}`).join(";");
@@ -88,20 +91,25 @@ function createGhostPreview(preview) {
     graphics.clear();
     const w = (state.width ?? 1) * (state.gridSize ?? 100);
     const h = (state.height ?? 1) * (state.gridSize ?? 100);
-    const color = state.complete ? 0x1d7a6e : state.available > 0 ? 0xc87d1a : 0xb5342a;
+    const goodColor = themeColor("--sc2-good", 0x1d7a6e);
+    const warnColor = themeColor("--sc2-warn", 0xc87d1a);
+    const dangerColor = themeColor("--sc2-danger", 0xb5342a);
+    const color = state.complete ? goodColor : state.available > 0 ? warnColor : dangerColor;
     if (state.corners?.length) {
       graphics.lineStyle(2, color, 0.9);
       graphics.beginFill(color, 0.25);
       for (const corner of state.corners) graphics.drawRect(corner.x, corner.y, w, h);
       graphics.endFill();
     } else if (state.origin) {
-      graphics.lineStyle(2, 0xb5342a, 0.9);
-      graphics.beginFill(0xb5342a, 0.18);
+      graphics.lineStyle(2, dangerColor, 0.9);
+      graphics.beginFill(dangerColor, 0.18);
       graphics.drawRect(state.origin.x, state.origin.y, w, h);
       graphics.endFill();
     }
   };
   const clear = () => {
+    if (cleared) return;
+    cleared = true;
     lastKey = "";
     try {
       graphics.parent?.removeChild?.(graphics);
