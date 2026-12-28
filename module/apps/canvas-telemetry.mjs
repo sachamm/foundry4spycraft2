@@ -1295,19 +1295,6 @@ export function installCanvasTelemetry() {
     }
   });
 
-  const existingPeek = globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING);
-  if (!existingPeek?.length) {
-    const { onDown, onUp } = tacticalPeekHandlers();
-    globalThis.game?.keybindings?.register?.("spycraft2", TACTICAL_PEEK_KEYBINDING, {
-      name: locKey`Peek tactical map overlay`,
-      hint: locKey`Hold to show the on-canvas tactical overlay for the selected token when the overlay setting is enabled.`,
-      editable: [...TACTICAL_PEEK_DEFAULT_KEY],
-      restricted: false,
-      onDown,
-      onUp
-    });
-  }
-
   const hooks = [];
   const on = (name, fn) => {
     const id = globalThis.Hooks?.on?.(name, fn);
@@ -1418,8 +1405,13 @@ export function installCanvasTelemetry() {
   };
   const onKeyUp = event => {
     if (!peekActive || !event?.code) return;
-    const bindings =
-      globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING) ?? TACTICAL_PEEK_DEFAULT_KEY;
+    let bindings;
+    try {
+      bindings =
+        globalThis.game?.keybindings?.get?.("spycraft2", TACTICAL_PEEK_KEYBINDING) ?? TACTICAL_PEEK_DEFAULT_KEY;
+    } catch {
+      bindings = TACTICAL_PEEK_DEFAULT_KEY;
+    }
     const matchesBoundRelease = bindings.some(
       b => b.key === event.code || (b.modifiers ?? []).some(mod => MODIFIER_CODES[mod]?.includes(event.code))
     );

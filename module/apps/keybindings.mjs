@@ -1994,10 +1994,10 @@ export function registerKeybindings(actions) {
 
 /** Inputs Foundry leaves to typing; a checkbox, radio button, slider or select is not one of them for this system. */
 const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "tel", "url", "date", "time"]);
-// A button inside a form or system surface counts as a form field to Foundry too, so sheet/HUD buttons are included.
+// A button inside a form counts as a form field to Foundry too, so sheet buttons (a step tile, End turn) are included.
 const choiceControl = node =>
   node?.tagName === "SELECT" ||
-  (node?.tagName === "BUTTON" && (!!node.closest?.("form") || !!node.closest?.(".spycraft2"))) ||
+  (node?.tagName === "BUTTON" && !!node.closest?.("form")) ||
   (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
 
 /**
@@ -2009,11 +2009,13 @@ function installChoiceControlShortcuts(handlers) {
     "keydown",
     event => {
       const choice = choiceControl(event.target);
+      const hudButton = event.target?.tagName === "BUTTON" && !!event.target?.closest?.(".spycraft2");
       const typing =
         event.target?.tagName === "TEXTAREA" ||
         event.target?.isContentEditable ||
         (event.target?.tagName === "INPUT" && TEXT_INPUTS.has(String(event.target.type).toLowerCase()));
-      if (event.repeat || (!choice && !typing) || !(event.altKey || event.ctrlKey || event.metaKey)) return;
+      if (event.repeat || (!choice && !hudButton && !typing) || !(event.altKey || event.ctrlKey || event.metaKey))
+        return;
       const held = new Set(
         [event.altKey && "Alt", event.ctrlKey && "Control", event.shiftKey && "Shift", event.metaKey && "Meta"].filter(
           Boolean
@@ -2022,7 +2024,8 @@ function installChoiceControlShortcuts(handlers) {
       for (const { id, restricted, onDown } of handlers) {
         // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
         const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey && !event.ctrlKey;
-        if (!choice && !consoleSearch && id !== "mySheet") continue;
+        const allowPeekFromHud = hudButton && id === TACTICAL_PEEK_KEYBINDING;
+        if (!choice && !consoleSearch && !allowPeekFromHud && id !== "mySheet") continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(

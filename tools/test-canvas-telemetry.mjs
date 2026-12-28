@@ -315,11 +315,22 @@ function createHarness({ isGM = false, overlayEnabled = false, tokenVision = tru
   globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
   globalThis.PIXI = PIXI;
   globalThis.Hooks = hooks;
+  const docListeners = new Map();
   globalThis.document = {
     documentElement: { className: "theme-light" },
     body: {
       className: "",
       append() {}
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = docListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
     },
     querySelector: () => null,
     createElement: () => ({
@@ -387,9 +398,15 @@ function createHarness({ isGM = false, overlayEnabled = false, tokenVision = tru
     },
     keybindings: {
       register(ns, id, cfg) {
-        keybindings.set(`${ns}.${id}`, cfg);
+        const key = `${ns}.${id}`;
+        if (keybindings.has(key)) throw new Error(`Duplicate keybinding registration: ${key}`);
+        keybindings.set(key, cfg);
       },
-      get: (ns, id) => keybindings.get(`${ns}.${id}`)?.editable ?? []
+      get(ns, id) {
+        const key = `${ns}.${id}`;
+        if (!keybindings.has(key)) throw new Error(`Unregistered keybinding action: ${key}`);
+        return keybindings.get(key).editable ?? [];
+      }
     }
   };
 
@@ -409,6 +426,8 @@ function createHarness({ isGM = false, overlayEnabled = false, tokenVision = tru
     }
   };
 
+  // Strict registration order: registerKeybindings owns peek keybinding (no duplicate registration, no unregistered get).
+  registerKeybindings({ openConsole() {} });
   const cleanupInstall = installCanvasTelemetry();
 
   const setTokens = list => {
@@ -439,6 +458,7 @@ function createHarness({ isGM = false, overlayEnabled = false, tokenVision = tru
     created,
     settingConfigs,
     keybindings,
+    docListeners,
     setTokens,
     visibleTexts,
     renderedOps,
@@ -1282,13 +1302,7 @@ test("ranged flanking squares are non-adjacent within cqbRange, and Grenade Basi
 });
 
 test("registerKeybindings wires Alt+T peek through choice-control shortcuts, plus HUD actor refresh, cover 1/4 & 3/4, null elevation, multi-token drag, and ambiguous NPC hover", () => {
-  const docListeners = new Map();
   const h = createHarness({ overlayEnabled: true, isGM: false });
-  const prevDocAdd = globalThis.document.addEventListener;
-  globalThis.document.addEventListener = (type, fn) => {
-    if (!docListeners.has(type)) docListeners.set(type, []);
-    docListeners.get(type).push(fn);
-  };
   try {
     const pistol = makeWeapon("w1", "Pistol");
     const rifle = makeWeapon("w2", "Rifle", { proficiency: "rifle", weaponCategory: "rifle", range: 50 });
@@ -1306,9 +1320,8 @@ test("registerKeybindings wires Alt+T peek through choice-control shortcuts, plu
     h.setTokens([hero, hero2, guard]);
     game.user.targets = new Set([guard]);
 
-    // 1. registerKeybindings wires tacticalOverlayPeek so Alt+T works while a button inside .spycraft2 has focus!
-    registerKeybindings({ openConsole() {} });
-    const keydownHandlers = docListeners.get("keydown") ?? [];
+    // 1. registerKeybindings wires tacticalOverlayPeek (once, no duplicate) so Alt+T works while a HUD button has focus!
+    const keydownHandlers = h.docListeners.get("keydown") ?? [];
     const hudButton = {
       tagName: "BUTTON",
       closest: sel => (sel === ".spycraft2" ? {} : null)
@@ -1392,7 +1405,6 @@ test("registerKeybindings wires Alt+T peek through choice-control shortcuts, plu
     setWeaponHover(npcA.actor, pistol);
     assert.equal(getTacticalOverlayState().active, false, "ambiguous unlinked NPC skips sheet hover overlay");
   } finally {
-    globalThis.document.addEventListener = prevDocAdd;
     h.restore();
   }
 });
