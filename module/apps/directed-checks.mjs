@@ -23,7 +23,7 @@ import { loc } from "../i18n.mjs";
 const gm = () => {
   if (!game.user?.isGM) throw new Refusal(loc`The GC runs directed teaching checks.`);
 };
-const people = () => [...game.actors].filter(a => a.type === "agent" && a.isOwner);
+const people = () => [...(globalThis.game?.actors ?? [])].filter(a => a.type === "agent" && a.isOwner);
 const benefits = actor => actor.flags?.spycraft2?.directedBenefits ?? {};
 const marks = actor => actor.flags?.spycraft2?.directedReceipts ?? {};
 const randomID = () => foundry.utils.randomID();
@@ -33,8 +33,68 @@ const resolveMessage = uuid => globalThis.fromUuidSync?.(uuid) ?? messages().fin
 const leases = new WeakMap();
 const activeAttempts = new Map();
 
+/** Teaching checks an actor is eligible to teach (skills with at least 4 ranks, p.92). */
+export function eligibleDirectedChecks(actor) {
+  if (!actor?.system) return [];
+  return Object.entries(globalThis.CONFIG?.SPYCRAFT?.skills ?? {}).flatMap(([key, skill]) =>
+    actor.system.skillTotals?.[key]?.ranks >= 4
+      ? (skill.checks ?? []).map(check => [`${key}:${check.id}`, `${skill.name} / ${check.name}`])
+      : []
+  );
+}
+
+/**
+ * Select eligible owned agent tutors and preselect a uniquely eligible controlled tutor (or sole eligible tutor).
+ */
+export function selectDirectedTutor({ actors = null, controlledTokens = null, tutorUuid = "" } = {}) {
+  const controlled = [...(controlledTokens ?? globalThis.canvas?.tokens?.controlled ?? [])]
+    .map(token => token?.actor)
+    .filter(a => a?.type === "agent" && a.isOwner);
+  // Merge world actors and controlled synthetic token actors by UUID so any preselected token is resolvable.
+  const pool = [
+    ...new Map(
+      [...(actors ?? people()), ...controlled]
+        .filter(a => a?.type === "agent" && a.isOwner && a.uuid)
+        .map(a => [a.uuid, a])
+    ).values()
+  ];
+  const eligible = pool.filter(a => eligibleDirectedChecks(a).length > 0);
+  if (tutorUuid) {
+    const match = eligible.find(a => a.uuid === tutorUuid) ?? pool.find(a => a.uuid === tutorUuid) ?? null;
+    if (match)
+      return {
+        eligible: eligible.includes(match) ? eligible : [match, ...eligible],
+        preselected: match,
+        reason: "explicit"
+      };
+  }
+  const controlledEligible = [
+    ...new Map(controlled.filter(a => eligibleDirectedChecks(a).length > 0).map(a => [a.uuid, a])).values()
+  ];
+  if (controlledEligible.length === 1) {
+    return { eligible, preselected: controlledEligible[0], reason: "controlled" };
+  }
+  if (eligible.length === 1) {
+    return { eligible, preselected: eligible[0], reason: "sole-eligible" };
+  }
+  return { eligible, preselected: null, reason: eligible.length ? "ambiguous" : "none" };
+}
+
+/** Interrupted directed-check benefit reservations awaiting GC review across owned agents. */
+export function pendingDirectedReviews(actors = people()) {
+  const rows = [];
+  for (const actor of actors) {
+    for (const benefit of Object.values(benefits(actor))) {
+      if (typeof benefit?.usedBy === "string" && !benefit.usedBy.startsWith("ChatMessage.")) {
+        rows.push({ actor, benefit });
+      }
+    }
+  }
+  return rows;
+}
+
 function expertise(actor) {
-  const cls = actor.items.find(i => i.type === "class" && i.system.identifier === "virtuoso");
+  const cls = actor.items?.find?.(i => i.type === "class" && i.system.identifier === "virtuoso");
   if (!cls) return [];
   return [
     {
@@ -48,61 +108,87 @@ function expertise(actor) {
 export async function startDirectedCheck(input = {}) {
   gm();
   let tutor = input.tutorUuid ? await fromUuid(input.tutorUuid) : null;
-  if (!tutor) {
-    const choice = await formDialog({
-      title: loc`Directed checks`,
-      ok: loc`Continue`,
-      fields: [
-        {
-          select: "mode",
-          label: loc`Action`,
-          options: [
-            ["teach", loc`Teach a task`],
-            ["review", loc`Review interrupted benefit`]
-          ]
-        },
-        {
-          select: "tutorUuid",
-          label: loc`Character`,
-          blank: loc`Choose a character`,
-          options: people().map(a => [a.uuid, characterName(a)])
-        }
-      ]
-    });
-    if (!choice) return null;
-    tutor = await fromUuid(choice.tutorUuid);
-    input = { ...input, mode: choice.mode };
+  if (input.mode === "review") {
+    if (!tutor) {
+      const pending = pendingDirectedReviews();
+      if (!pending.length) throw new Refusal(loc`No interrupted teaching benefit needs review.`);
+      if (pending.length === 1) {
+        return reviewDirectedBenefit(pending[0].actor, input);
+      }
+      const pick = await formDialog({
+        title: loc`Review interrupted teaching check`,
+        ok: loc`Continue`,
+        fields: [
+          {
+            select: "tutorUuid",
+            label: loc`Character`,
+            options: [...new Map(pending.map(p => [p.actor.uuid, [p.actor.uuid, characterName(p.actor)]])).values()]
+          }
+        ]
+      });
+      if (!pick) return null;
+      tutor = await fromUuid(pick.tutorUuid);
+    }
+    if (!tutor?.isOwner || tutor.type !== "agent") throw new Refusal(loc`Choose an owned agent to review.`);
+    return reviewDirectedBenefit(tutor, input);
   }
-  if (!tutor?.isOwner || tutor.type !== "agent") throw new Refusal(loc`Choose an owned agent as the tutor.`);
-  if (input.mode === "review") return reviewDirectedBenefit(tutor, input);
-  const lessonId = randomID(),
-    prepare = values => {
-      const [skillKey, checkId] = String(values.skillCheck).split(":"),
-        skill = CONFIG.SPYCRAFT.skills[skillKey],
-        check = skill?.checks.find(row => row.id === checkId);
-      if (!check) throw new Refusal(loc`Choose a listed teaching check.`);
-      if (skill.focus && !values.focus?.trim()) throw new Refusal(loc`Name the focus being taught.`);
-      return directedDeclarationPlan(
-        tutor.system,
+
+  const selection = selectDirectedTutor({
+    actors: tutor ? [tutor, ...people().filter(a => a.uuid !== tutor.uuid)] : people(),
+    tutorUuid: tutor?.uuid ?? ""
+  });
+  if (tutor && (!tutor.isOwner || tutor.type !== "agent")) {
+    throw new Refusal(loc`Choose an owned agent as the tutor.`);
+  }
+  const lessonId = randomID();
+  const resolveTutor = values => {
+    const uuid = values?.tutorUuid || tutor?.uuid || selection.preselected?.uuid || "";
+    return (
+      (tutor && tutor.uuid === uuid ? tutor : null) ??
+      selection.eligible.find(a => a.uuid === uuid) ??
+      people().find(a => a.uuid === uuid) ??
+      null
+    );
+  };
+  const prepare = values => {
+    const activeTutor = resolveTutor(values);
+    if (!activeTutor?.isOwner || activeTutor.type !== "agent") {
+      throw new Refusal(loc`Choose an owned agent as the tutor.`);
+    }
+    const [skillKey, checkId] = String(values.skillCheck ?? "").split(":"),
+      skill = CONFIG.SPYCRAFT.skills[skillKey],
+      check = skill?.checks.find(row => row.id === checkId);
+    if (!check) throw new Refusal(loc`Choose a listed teaching check.`);
+    if (skill.focus && !values.focus?.trim()) throw new Refusal(loc`Name the focus being taught.`);
+    return {
+      tutor: activeTutor,
+      declaration: directedDeclarationPlan(
+        activeTutor.system,
         {
           ...values,
           id: lessonId,
-          tutorUuid: tutor.uuid,
+          tutorUuid: activeTutor.uuid,
           skillKey,
           checkId,
           focus: skill.focus ? values.focus.trim() : checkFocus(skillKey, check)
         },
-        { fieldOfExpertise: expertise(tutor) }
-      );
+        { fieldOfExpertise: expertise(activeTutor) }
+      )
     };
+  };
+
   if (!input.skillCheck) {
-    const choices = Object.entries(CONFIG.SPYCRAFT.skills).flatMap(([key, skill]) =>
-      tutor.system.skillTotals?.[key]?.ranks >= 4
-        ? skill.checks.map(check => [`${key}:${check.id}`, `${skill.name} / ${check.name}`])
-        : []
-    );
-    if (!choices.length) throw new Refusal(loc`This character has no skill with at least 4 ranks.`);
-    input = await formDialog({
+    const initialTutor = tutor ?? selection.preselected ?? selection.eligible[0] ?? null;
+    if (!selection.eligible.length) {
+      const pending = pendingDirectedReviews();
+      if (pending.length) return startDirectedCheck({ mode: "review" });
+      throw new Refusal(loc`This character has no skill with at least 4 ranks.`);
+    }
+    const choices = initialTutor ? eligibleDirectedChecks(initialTutor) : [];
+    if (tutor && !choices.length) throw new Refusal(loc`This character has no skill with at least 4 ranks.`);
+    const pending = !tutor ? pendingDirectedReviews() : [];
+    const showTutorSelect = !tutor;
+    const dialogResult = await formDialog({
       title: loc`Prepare a directed check`,
       ok: loc`Choose roll options`,
       validate: values => {
@@ -114,6 +200,17 @@ export async function startDirectedCheck(input = {}) {
         }
       },
       fields: [
+        ...(showTutorSelect
+          ? [
+              {
+                select: "tutorUuid",
+                label: loc`Tutor`,
+                blank: loc`Choose a tutor`,
+                ...(selection.preselected ? { selected: selection.preselected.uuid } : {}),
+                options: selection.eligible.map(a => [a.uuid, characterName(a)])
+              }
+            ]
+          : []),
         {
           select: "skillCheck",
           label: loc`Teaching check`,
@@ -127,12 +224,63 @@ export async function startDirectedCheck(input = {}) {
         {
           note: loc`The GC rolls in secret. After resolving the check, confirm who watched throughout without taking other actions.`
         }
-      ]
+      ],
+      dialog: {
+        ...(pending.length
+          ? {
+              buttons: [
+                { action: "cancel", label: loc`Cancel` },
+                { action: "review", label: loc`Review interrupted benefit`, callback: () => ({ review: true }) }
+              ]
+            }
+          : {}),
+        render: (event, app) => {
+          const root = app?.element ?? event?.target;
+          const tutorSelect = root?.querySelector?.('select[name="tutorUuid"]');
+          const checkSelect = root?.querySelector?.('select[name="skillCheck"]');
+          const focusInput = root?.querySelector?.('input[name="focus"]');
+          const focusRow = focusInput?.closest?.("label");
+          const reviewButton = root?.querySelector?.('button[data-action="review"]');
+          if (reviewButton) reviewButton.formNoValidate = true;
+
+          const syncFocus = () => {
+            const [sk] = String(checkSelect?.value ?? "").split(":");
+            const needsFocus = !!globalThis.CONFIG?.SPYCRAFT?.skills?.[sk]?.focus;
+            if (focusRow) focusRow.hidden = !needsFocus;
+            if (focusInput) focusInput.required = needsFocus;
+          };
+          tutorSelect?.addEventListener?.("change", () => {
+            const picked = selection.eligible.find(a => a.uuid === tutorSelect.value) ?? null;
+            const nextChoices = picked ? eligibleDirectedChecks(picked) : [];
+            if (checkSelect) {
+              const doc = checkSelect.ownerDocument ?? document;
+              const blank = doc.createElement("option");
+              blank.value = "";
+              blank.textContent = loc`Choose a check`;
+              checkSelect.replaceChildren(
+                blank,
+                ...nextChoices.map(([val, lbl]) => {
+                  const option = doc.createElement("option");
+                  option.value = val;
+                  option.textContent = lbl;
+                  return option;
+                })
+              );
+              if (nextChoices.length === 1) checkSelect.value = nextChoices[0][0];
+            }
+            syncFocus();
+          });
+          checkSelect?.addEventListener?.("change", syncFocus);
+          syncFocus();
+        }
+      }
     });
-    if (!input) return null;
+    if (!dialogResult) return null;
+    if (dialogResult.review) return startDirectedCheck({ mode: "review" });
+    input = { ...input, ...dialogResult };
   }
-  const declaration = prepare(input);
-  return tutor.rollSkill(declaration.skillKey, null, {
+  const { tutor: chosenTutor, declaration } = prepare(input);
+  return chosenTutor.rollSkill(declaration.skillKey, null, {
     directedTeaching: declaration,
     initialCheck: declaration.checkId
   });

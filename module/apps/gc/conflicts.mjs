@@ -33,6 +33,7 @@ import {
 import {
   requireGC,
   getConflicts,
+  publicConflicts,
   saveConflict,
   saveConflicts,
   getOrganizations,
@@ -78,18 +79,26 @@ const chaseSource = uuid => {
   const actor = uuid ? fromUuidSync(uuid) : null;
   return actor ? { actor, kind: actor.type === "vehicle" ? "vehicle" : "foot", system: actor.system } : null;
 };
-const chaseActorOptions = () => [
+const mergedActors = (types, extra = []) => {
+  const seen = new Set();
+  const list = [];
+  for (const actor of [...(extra ?? []), ...(globalThis.game?.actors ?? [])]) {
+    if (!actor?.uuid || !types.includes(actor.type) || seen.has(actor.uuid)) continue;
+    seen.add(actor.uuid);
+    list.push(actor);
+  }
+  return list;
+};
+const chaseActorOptions = (extra = []) => [
   ["", loc`Enter ratings manually`],
-  ...[...game.actors]
-    .filter(a => ["vehicle", "agent", "npc"].includes(a.type))
+  ...mergedActors(["vehicle", "agent", "npc"], extra)
     .sort((a, b) => (a.type === "vehicle" ? 0 : 1) - (b.type === "vehicle" ? 0 : 1) || a.name.localeCompare(b.name))
     .map(a => [a.uuid, a.type === "vehicle" ? characterName(a) : loc`${characterName(a)} (on foot)`])
 ];
 /** A character to link to a side of any conflict, so its player chooses that side's Strategy on their own screen. */
-const participantOptions = () => [
+const participantOptions = (extra = []) => [
   ["", loc`Not linked`],
-  ...[...game.actors]
-    .filter(a => ["agent", "npc"].includes(a.type))
+  ...mergedActors(["agent", "npc"], extra)
     .sort((a, b) => (a.type === "agent" ? 0 : 1) - (b.type === "agent" ? 0 : 1) || a.name.localeCompare(b.name))
     .map(a => [a.uuid, characterName(a)])
 ];
@@ -166,21 +175,192 @@ const chainRows = () =>
     .filter(([, conflict]) => conflict.type === "chase" && !conflict.winner)
     .map(([id, conflict]) => [id, conflict.name]);
 
+/**
+ * Suggest Predator and Prey participants from tokens currently on the viewed map (controlled → Predator,
+ * targeted → Prey, falling back to distinct eligible scene tokens). Suggestions are never auto-committed.
+ */
+export function suggestMapParticipants({
+  type = "chase",
+  tokens = null,
+  selectedTokens = null,
+  targetedTokens = null
+} = {}) {
+  const allowed = type === "chase" ? ["vehicle", "agent", "npc"] : ["agent", "npc"];
+  const eligible = list => {
+    const out = [];
+    const seen = new Set();
+    for (const token of list ?? []) {
+      const actor = token?.actor;
+      if (!actor?.uuid || !allowed.includes(actor.type) || seen.has(actor.uuid)) continue;
+      seen.add(actor.uuid);
+      out.push(actor);
+    }
+    return out;
+  };
+  const controlled = eligible(selectedTokens ?? globalThis.canvas?.tokens?.controlled ?? []);
+  const targeted = eligible(targetedTokens ?? [...(globalThis.game?.user?.targets ?? [])]);
+  const onScene = eligible(tokens ?? [...(globalThis.canvas?.scene?.tokens ?? [])]);
+  const preferredPrey = targeted[0] ?? null;
+  const predator = controlled[0] ?? onScene.find(a => a.uuid !== preferredPrey?.uuid) ?? onScene[0] ?? null;
+  const prey =
+    targeted.find(a => a.uuid !== predator?.uuid) ??
+    controlled.find(a => a.uuid !== predator?.uuid) ??
+    onScene.find(a => a.uuid !== predator?.uuid) ??
+    null;
+  return {
+    predatorUuid: predator?.uuid ?? "",
+    preyUuid: prey?.uuid ?? "",
+    predatorName: predator ? characterName(predator) : "",
+    preyName: prey ? characterName(prey) : "",
+    suggested: !!(predator || prey),
+    actors: [predator, prey, ...onScene].filter(Boolean),
+    mapActors: onScene.map(a => ({ uuid: a.uuid, name: characterName(a), type: a.type }))
+  };
+}
+
+/**
+ * Exact stage, private-pick receipt count (zero secret values), active alerts, next legal verb, and expected
+ * revision for a conflict — used by the Play row and post-reconnect resume.
+ */
+export function conflictResumeState(conflict, allConflicts = {}, id = "", pub = null) {
+  const revision = Number(conflict?.revision) || 0;
+  const predatorDone = !!(conflict?.sealed?.predator || conflict?.predator?.strategy || pub?.predatorStrategySubmitted);
+  const preyDone = !!(conflict?.sealed?.prey || conflict?.prey?.strategy || pub?.preyStrategySubmitted);
+  const picksCount = (predatorDone ? 1 : 0) + (preyDone ? 1 : 0);
+  const alerts = [];
+  const group = conflict?.chain?.group;
+  const owingChain = Object.keys(allConflicts).find(
+    key => allConflicts[key]?.chainCrash && (key === id || (group && allConflicts[key].chain?.group === group))
+  );
+  if (owingChain) alerts.push(loc`Chain crash pending`);
+  const blockerId = id ? chainBlocker(allConflicts, id) : null;
+  if (blockerId) alerts.push(loc`Waiting on ${allConflicts[blockerId]?.name ?? blockerId}`);
+  if (conflict?.pendingCrash) alerts.push(loc`Crash pending`);
+  if (conflict?.pendingFuel) alerts.push(loc`Fuel pending`);
+  if (id && conflictPicksUnread(id)) alerts.push(loc`Hidden picks offline`);
+
+  if (owingChain) {
+    return {
+      revision,
+      stage: "chainCrash",
+      stageLabel: loc`Chain crash pending`,
+      picksCount,
+      alerts,
+      nextVerb: loc`Finish chain crash`,
+      canAdvance: true
+    };
+  }
+  if (conflict?.pendingCrash) {
+    return {
+      revision,
+      stage: "pendingCrash",
+      stageLabel: loc`Crash pending`,
+      picksCount,
+      alerts,
+      nextVerb: loc`Resolve crash`,
+      canAdvance: true
+    };
+  }
+  if (conflict?.pendingFuel) {
+    return {
+      revision,
+      stage: "pendingFuel",
+      stageLabel: loc`Fuel pending`,
+      picksCount,
+      alerts,
+      nextVerb: loc`Charge fuel`,
+      canAdvance: true
+    };
+  }
+  if (conflict?.winner) {
+    return {
+      revision,
+      stage: "ended",
+      stageLabel: loc`Ended`,
+      picksCount,
+      alerts,
+      nextVerb: "",
+      canAdvance: false
+    };
+  }
+  if (conflict?.step === "strategies") {
+    return {
+      revision,
+      stage: "strategies",
+      stageLabel: loc`Strategies (${picksCount}/2 chosen)`,
+      picksCount,
+      alerts,
+      nextVerb:
+        predatorDone && preyDone
+          ? loc`Reveal Strategies`
+          : predatorDone
+            ? loc`Choose Prey Strategy`
+            : loc`Choose Predator Strategy`,
+      canAdvance: true
+    };
+  }
+  if (conflict?.step === "check") {
+    return {
+      revision,
+      stage: "check",
+      stageLabel: loc`Opposed check`,
+      picksCount,
+      alerts,
+      nextVerb: loc`Compare results`,
+      canAdvance: true
+    };
+  }
+  if (conflict?.step === "advantages") {
+    return {
+      revision,
+      stage: "advantages",
+      stageLabel: loc`Advantages`,
+      picksCount,
+      alerts,
+      nextVerb: loc`Choose Advantages`,
+      canAdvance: true
+    };
+  }
+  return {
+    revision,
+    stage: "outside",
+    stageLabel: loc`Outside actions`,
+    picksCount,
+    alerts,
+    nextVerb: loc`Next round`,
+    canAdvance: true
+  };
+}
+
 export function conflictRows() {
-  return Object.entries(getConflicts()).map(([id, conflict]) => ({
-    id,
-    ...conflictSummary(conflict),
-    name: conflict.name,
-    predator: sideName(conflict, "predator"),
-    prey: sideName(conflict, "prey"),
-    strategiesChosen: ["predator", "prey"].filter(side => conflict[side].strategy).length,
-    // An ended conflict whose crash was interrupted can still be stepped on to finish it.
-    canAdvance: !conflict.winner || !!conflict.pendingCrash || !!conflict.pendingFuel || !!conflict.chainCrash
-  }));
+  const all = getConflicts();
+  const shared = publicConflicts();
+  return Object.entries(all).map(([id, conflict]) => {
+    const resume = conflictResumeState(conflict, all, id, shared[id]);
+    const base = conflictSummary(conflict);
+    const extraAlerts = resume.alerts.filter(alert => alert !== resume.stageLabel);
+    const alertSuffix = extraAlerts.length ? ` · ${extraAlerts.join(" · ")}` : "";
+    return {
+      id,
+      ...base,
+      name: conflict.name,
+      predator: sideName(conflict, "predator"),
+      prey: sideName(conflict, "prey"),
+      strategiesChosen: resume.picksCount,
+      revision: resume.revision,
+      stage: resume.stage,
+      stageLabel: resume.stageLabel,
+      alerts: resume.alerts,
+      nextVerb: resume.nextVerb,
+      rowSummary: `${conflict.name} · ${loc`Round ${conflict.round}`} · ${loc`Lead ${conflict.lead}`} · ${resume.stageLabel}${alertSuffix}`,
+      // An ended conflict whose crash was interrupted can still be stepped on to finish it.
+      canAdvance: !conflict.winner || !!conflict.pendingCrash || !!conflict.pendingFuel || !!conflict.chainCrash
+    };
+  });
 }
 
 /** Restore a setup page; Back keeps its values without requiring a valid final submission. */
-function setupPage(draft, back = false) {
+function setupPage(draft, back = false, onRender = null) {
   let form;
   return {
     buttons: [
@@ -199,12 +379,52 @@ function setupPage(draft, back = false) {
       }
       const button = root?.querySelector?.('button[data-action="back"]');
       if (button) button.formNoValidate = true;
+      onRender?.(root, form);
     }
   };
 }
 
 async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = null) {
   const typeRows = Object.entries(CONFLICT_TYPES).map(([id, type]) => [id, type.name]);
+  const initialType = firstDraft.type || typeRows[0]?.[0] || "chase";
+  const chaseSuggested = suggestMapParticipants({ type: "chase" });
+  const charSuggested = suggestMapParticipants({ type: "seduction" });
+  const mapSuggested = initialType === "chase" ? chaseSuggested : charSuggested;
+  const seededDraft = {
+    ...(chaseSuggested.predatorUuid && !firstDraft.predatorActor ? { predatorActor: chaseSuggested.predatorUuid } : {}),
+    ...(chaseSuggested.preyUuid && !firstDraft.preyActor ? { preyActor: chaseSuggested.preyUuid } : {}),
+    ...(charSuggested.predatorUuid && !firstDraft.predatorCharacter
+      ? { predatorCharacter: charSuggested.predatorUuid }
+      : {}),
+    ...(charSuggested.preyUuid && !firstDraft.preyCharacter ? { preyCharacter: charSuggested.preyUuid } : {}),
+    ...firstDraft
+  };
+  const syncSetupScope = (root, form) => {
+    const typeSelect = form?.elements?.type ?? root?.querySelector?.('select[name="type"]');
+    const hintEl = root?.querySelector?.("[data-conflict-map-hint]");
+    const update = () => {
+      const kind = typeSelect?.value ?? "chase";
+      const isChase = kind === "chase";
+      const usesOrg = ["infiltration", "manhunt", "seduction"].includes(kind);
+      for (const block of root?.querySelectorAll?.("[data-conflict-scope]") ?? []) {
+        const scope = block.dataset.conflictScope;
+        const hide =
+          (scope === "chase" && !isChase) || (scope === "non-chase" && isChase) || (scope === "org" && !usesOrg);
+        block.hidden = hide;
+        if (block.tagName === "FIELDSET") block.disabled = hide;
+        else for (const field of block.querySelectorAll("input,select,textarea")) field.disabled = hide;
+      }
+      if (hintEl) {
+        const currentSuggested = suggestMapParticipants({ type: kind });
+        hintEl.hidden = !currentSuggested.suggested;
+        hintEl.textContent = currentSuggested.suggested
+          ? loc`Suggested from the map: ${[currentSuggested.predatorName, currentSuggested.preyName].filter(Boolean).join(" vs. ")}. Confirm or change below.`
+          : "";
+      }
+    };
+    typeSelect?.addEventListener?.("change", update);
+    update();
+  };
   const first = await ask(
     loc`Start a Dramatic Conflict`,
     `
@@ -212,20 +432,21 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
     <label>${loc`Name`} <input name="name" placeholder="${loc`e.g. Rooftop pursuit`}" /></label>
     <label>${loc`Predator`} <input name="predator" /></label>
     <label>${loc`Prey`} <input name="prey" /></label>
-    ${organizationPickers()}
-    <fieldset><legend>${loc`Linked characters`}</legend>
-      <p class="hint">${loc`Optional. A linked agent's player chooses that side's Strategy in private. A chase links its vehicles or runners below instead.`}</p>
-      <label>${loc`Predator character`} <select name="predatorCharacter">${options(participantOptions(), "")}</select></label>
-      <label>${loc`Prey character`} <select name="preyCharacter">${options(participantOptions(), "")}</select></label>
+    <p class="hint" data-conflict-map-hint${mapSuggested.suggested ? "" : " hidden"}>${mapSuggested.suggested ? esc(loc`Suggested from the map: ${[mapSuggested.predatorName, mapSuggested.preyName].filter(Boolean).join(" vs. ")}. Confirm or change below.`) : ""}</p>
+    <div data-conflict-scope="org">${organizationPickers()}</div>
+    <fieldset data-conflict-scope="non-chase"><legend>${loc`Linked characters`}</legend>
+      <p class="hint">${loc`Optional. A linked agent's player chooses that side's Strategy in private.`}</p>
+      <label>${loc`Predator character`} <select name="predatorCharacter">${options(participantOptions(charSuggested.actors), "")}</select></label>
+      <label>${loc`Prey character`} <select name="preyCharacter">${options(participantOptions(charSuggested.actors), "")}</select></label>
     </fieldset>
-    <fieldset><legend>${loc`Chase only`}</legend>
-      <label>${loc`Predator vehicle or character`} <select name="predatorActor">${options(chaseActorOptions(), "")}</select></label>
-      <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(), "")}</select></label>
+    <fieldset data-conflict-scope="chase"><legend>${loc`Chase setup`}</legend>
+      <label>${loc`Predator vehicle or character`} <select name="predatorActor">${options(chaseActorOptions(chaseSuggested.actors), "")}</select></label>
+      <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(chaseSuggested.actors), "")}</select></label>
       <label>${loc`Maneuvering Room`} <select name="room">${options(roomRows(), "close")}</select></label>
       ${chainRows().length ? `<label>${loc`Chained behind`} <select name="chainBehind">${options([["", loc`Not chained`], ...chainRows()], "")}</select></label>` : ""}
     </fieldset>`,
     loc`Next`,
-    { dialog: setupPage(firstDraft) }
+    { dialog: setupPage(seededDraft, false, syncSetupScope) }
   );
   if (!first) return null;
   // Changing a rating source starts a fresh ratings page; names alone do not discard entered ratings.
@@ -588,8 +809,11 @@ export async function advanceConflict(id) {
       await syncConflictSecrets(id).catch(() => false);
       const current = getConflicts()[id],
         other = side === "predator" ? "prey" : "predator",
-        apart = record => JSON.stringify({ ...record, [other]: { ...record[other], strategy: null } });
-      const onlyOtherPick = !!current && !!current[other] && apart(current) === apart(conflict);
+        apart = ({ revision: _rev, ...rest }) =>
+          JSON.stringify({ ...rest, [other]: { ...rest[other], strategy: null } });
+      const revDelta = (Number(current?.revision) || 0) - (Number(conflict.revision) || 0);
+      const onlyOtherPick =
+        !!current && !!current[other] && (revDelta === 0 || revDelta === 1) && apart(current) === apart(conflict);
       return lockStrategy(id, onlyOtherPick ? current : conflict, side, input);
     }
     if (conflict.step === "check") {
@@ -870,7 +1094,7 @@ async function crashOnce(id, start = null) {
     await saveConflict(id, { ...conflict, pendingCrash: { ...pending, started: true } });
     await crashDamage(conflict, pending.side);
   }
-  let next = { ...structuredClone(conflict), crashed: pending.side };
+  let next = { ...structuredClone(conflict), crashed: pending.side, revision: (Number(conflict.revision) || 0) + 1 };
   delete next.pendingCrash;
   if (pending.before)
     next.crashUndo = {
@@ -892,7 +1116,7 @@ async function chainCrashOnce(id) {
   const conflict = getConflicts()[id];
   if (!conflict?.chainCrash) return { conflict: conflict ?? null, ran: false };
   await crashThroughChain(id, conflict, conflict.chainCrash.side);
-  const next = structuredClone(getConflicts()[id] ?? conflict);
+  const next = { ...structuredClone(getConflicts()[id] ?? conflict), revision: (Number(conflict.revision) || 0) + 1 };
   delete next.chainCrash;
   await saveConflict(id, next);
   return { conflict: next, ran: true };
@@ -980,6 +1204,7 @@ const stillAt = (conflict, expect) =>
   !conflict.winner &&
   !conflict.pendingCrash &&
   !conflict.pendingFuel &&
+  (expect.revision === undefined || (Number(conflict.revision) || 0) === expect.revision) &&
   conflict.step === expect.step &&
   conflict.round === expect.round &&
   (conflict.history?.length ?? 0) === expect.turns &&
@@ -991,6 +1216,7 @@ const strategyPicks = conflict => [conflict.predator?.strategy ?? null, conflict
 
 /** Where a step's dialog found the conflict, for commitTransition. */
 const foundAt = conflict => ({
+  revision: Number(conflict?.revision) || 0,
   step: conflict.step,
   round: conflict.round,
   turns: conflict.history?.length ?? 0,
@@ -1000,17 +1226,20 @@ const foundAt = conflict => ({
   snapshot: JSON.stringify(conflict)
 });
 
-/** One commit pass, against the stored record. */
+/** One commit pass, against the stored record, bumping the monotonic revision on commit. */
 async function commitOnce(id, { expect, record }) {
   await drainChainCrash(getConflicts()[id]);
   const conflict = getConflicts()[id];
+  if (expect?.revision !== undefined && (Number(conflict?.revision) || 0) !== expect.revision)
+    return { conflict: conflict ?? null, ran: false, reason: "stale-revision" };
   const current =
     typeof expect?.snapshot === "string"
       ? !!conflict && JSON.stringify(conflict) === expect.snapshot
       : stillAt(conflict, expect);
   if (!current) return { conflict: conflict ?? null, ran: false };
-  await saveConflict(id, record);
-  return { conflict: record, ran: true };
+  const next = record ? { ...record, revision: (Number(conflict?.revision) || 0) + 1 } : record;
+  await saveConflict(id, next);
+  return { conflict: next, ran: true };
 }
 
 /** Apply Photo Finish to this chase and every other running pair of its chain, in the chain's shared queue. */
@@ -1018,7 +1247,7 @@ async function photoFinishOnce(id, { side, snapshot }) {
   await drainChainCrash(getConflicts()[id]);
   const conflict = getConflicts()[id];
   if (!conflict || JSON.stringify(conflict) !== snapshot) return { conflict: conflict ?? null, ran: false };
-  const next = photoFinish(conflict, side),
+  const next = { ...photoFinish(conflict, side), revision: (Number(conflict.revision) || 0) + 1 },
     updates = { [id]: next },
     group = conflict.chain?.group;
   if (group)
@@ -1054,7 +1283,8 @@ async function featUseOnce(id, { side, feat, snapshot }) {
       if (role && entry.featUses?.[role]?.includes(feat))
         return { conflict, ran: false, usedIn: entry.name ?? otherId };
     }
-  const { next, note } = useConflictFeat(conflict, side, feat);
+  const { next: updated, note } = useConflictFeat(conflict, side, feat);
+  const next = { ...updated, revision: (Number(conflict.revision) || 0) + 1 };
   await saveConflict(id, next);
   return { conflict: next, ran: true, note };
 }
@@ -1067,6 +1297,7 @@ const crashedState = conflict => {
   const copy = structuredClone(conflict);
   delete copy.crashUndo;
   delete copy.chainCrash;
+  delete copy.revision;
   return JSON.stringify(copy);
 };
 
@@ -1167,7 +1398,11 @@ async function fuelOnce(id) {
       }
     }
     const sides = conflict.pendingFuel.sides.filter(entry => entry !== side);
-    conflict = { ...conflict, pendingFuel: sides.length ? { round: conflict.pendingFuel.round, sides } : null };
+    conflict = {
+      ...conflict,
+      revision: (Number(conflict.revision) || 0) + 1,
+      pendingFuel: sides.length ? { round: conflict.pendingFuel.round, sides } : null
+    };
     if (!conflict.pendingFuel) delete conflict.pendingFuel;
     await saveConflict(id, conflict);
   }
@@ -1329,7 +1564,7 @@ const SIDES_WITH_INSTINCTS = conflict =>
  * through the lead GC's queue, so a choice made while another GC ended or changed the chase never overwrites that.
  */
 const manageSave = async (id, shown, next) =>
-  (await commitTransition(id, { snapshot: JSON.stringify(shown) }, next)).ran;
+  (await commitTransition(id, { revision: Number(shown?.revision) || 0, snapshot: JSON.stringify(shown) }, next)).ran;
 const staleManage = () => decline(loc`This conflict changed while the dialog was open. Open Manage again.`);
 
 /** Concede, correct the Lead, or delete the record. */
