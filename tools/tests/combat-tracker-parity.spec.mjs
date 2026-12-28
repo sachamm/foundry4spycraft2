@@ -321,7 +321,7 @@ for (const theme of ["light", "dark"]) {
   test(`compact Conditions button, dark/light theme and focus return with 6 combatants in ${theme} theme`, async ({
     page
   }) => {
-    await page.setViewportSize({ width: 800, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.setContent(`
       <body class="theme-${theme}">
         <style>
@@ -636,13 +636,68 @@ for (const theme of ["light", "dark"]) {
       drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove stunned" })
     ).toBeVisible();
 
-    // 3b) Unrelated redraw while Time… presets are open does NOT wipe the presets or steal focus.
+    // 3b) Open Time… presets survive both an unrelated redraw AND a real state change on the same actor.
     await drawer.getByRole("searchbox").fill("bound");
     await drawer.getByRole("button", { name: "Apply bound for a duration" }).click();
     await expect(drawer.getByRole("button", { name: "1 round" })).toBeFocused();
     await page.evaluate(() => window.redrawSix());
     await expect(drawer.getByRole("button", { name: "1 round" })).toBeVisible();
     await expect(drawer.getByRole("button", { name: "1 round" })).toBeFocused();
+    await page.evaluate(() => {
+      window.game.combat.combatants.get("c2").actor.statuses.add("vulnerable");
+      window.redrawSix();
+    });
+    await expect(drawer.getByRole("button", { name: "1 round" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "1 round" })).toBeFocused();
+
+    // 3c) Turn advance and half-action spend while drawer is open refresh combatStamp so later applies succeed,
+    // while a press that races before the redraw is still refused.
+    await drawer.getByRole("searchbox").fill("baffled");
+    await page.evaluate(() => {
+      window.game.combat.turn = 1;
+      window.redrawSix();
+    });
+    await expect(drawer.getByRole("searchbox")).toHaveValue("baffled");
+    await drawer.locator(".sc2-condition-list").getByRole("button", { name: "Apply baffled", exact: true }).click();
+    await expect(
+      drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove baffled" })
+    ).toBeVisible();
+
+    await page.evaluate(() => {
+      window.game.combat.combatants.get("c2").flags.spycraft2.actions = { round: 1, used: 1, sources: ["Move"] };
+      window.redrawSix();
+    });
+    await drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove baffled" }).click();
+    await expect(
+      drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove baffled" })
+    ).toHaveCount(0);
+
+    // Racing press (turn advances without a redraw/sync) must still be refused.
+    await page.evaluate(() => {
+      window.warnings = [];
+      window.ui.notifications.warn = m => window.warnings.push(m);
+      window.game.combat.turn = 2;
+    });
+    await drawer.locator(".sc2-condition-list").getByRole("button", { name: "Apply baffled", exact: true }).click();
+    expect(await page.evaluate(() => window.warnings.length)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.game.combat.combatants.get("c2").actor.statuses.has("baffled"))).toBe(
+      false
+    );
+    await page.evaluate(() => {
+      window.game.combat.turn = 0;
+      window.redrawSix();
+    });
+
+    // 3d) Pressing Conditions while its own drawer is open closes it instead of reopening.
+    await page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]').click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]')).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    // Reopen for Escape test below.
+    await page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]').click();
+    await expect(drawer).toBeVisible();
 
     // 4) Pressing Escape after redraws closes the drawer, sets aria-expanded="false" and focuses the live Conditions button.
     await page.keyboard.press("Escape");
@@ -732,5 +787,83 @@ for (const theme of ["light", "dark"]) {
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
     await expect(popCond).toBeFocused();
+  });
+}
+
+for (const [appTheme, uiTheme] of [
+  ["dark", "light"],
+  ["light", "dark"]
+]) {
+  test(`compact Conditions drawer follows interface ${uiTheme} theme when body is ${appTheme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent(`
+      <body class="theme-${appTheme}">
+        <style>${systemCss()}</style>
+        <div id="interface" class="theme-${uiTheme}">
+          <section id="combat" class="combat-sidebar sidebar-tab theme-${uiTheme}">
+            <ol class="combat-tracker">
+              <li class="combatant" data-combatant-id="c1">
+                <div class="token-name"><strong class="name">Vector</strong></div>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </body>
+    `);
+    await page.evaluate(() => {
+      window.CONFIG = {
+        statusEffects: ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"].map(id => ({ id, name: id }))
+      };
+      window.ui = { notifications: { info: () => {}, warn: () => {}, error: () => {} } };
+      window.foundry = { utils: { hasProperty: () => false, randomID: () => "id-1" } };
+      window.Hooks = { on: () => {}, once: () => {} };
+      const actor = {
+        id: "a1",
+        uuid: "Actor.a1",
+        name: "Vector",
+        type: "agent",
+        isOwner: true,
+        statuses: new Set(),
+        effects: [],
+        system: {},
+        flags: { spycraft2: {} }
+      };
+      const c1 = { id: "c1", uuid: "Combatant.c1", name: "Vector", actor, isOwner: true, flags: { spycraft2: {} } };
+      const list = [c1];
+      list.get = id => (id === "c1" ? c1 : null);
+      const combat = { id: "fight-m", started: true, round: 1, turn: 0, combatants: list, turns: list, combatant: c1 };
+      c1.parent = actor.participatingCombat = combat;
+      window.game = {
+        ready: true,
+        user: { id: "gm1", isGM: true },
+        settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+        i18n: { localize: id => id },
+        combat,
+        combats: Object.assign([combat], { get: id => (id === "fight-m" ? combat : null) })
+      };
+    });
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => {
+      window.TrackerParity.mountOrderPalettes(document.querySelector("#combat"), window.game.combat);
+    });
+    await page.locator('button[data-action="openConditions"]').click();
+    const themeCheck = await page.evaluate(() => {
+      const panel = document.querySelector(".sc2-drawer");
+      return {
+        hasExpectedClass: panel.classList.contains(
+          document.querySelector("#interface").classList.contains("theme-dark") ? "theme-dark" : "theme-light"
+        ),
+        bg: getComputedStyle(panel).backgroundColor,
+        color: getComputedStyle(panel).color
+      };
+    });
+    expect(themeCheck.hasExpectedClass).toBe(true);
+    if (uiTheme === "light") {
+      expect(themeCheck.bg).toBe("rgb(242, 238, 227)");
+      expect(themeCheck.color).toBe("rgb(27, 35, 35)");
+    } else {
+      expect(themeCheck.bg).toBe("rgb(23, 28, 28)");
+      expect(themeCheck.color).toBe("rgb(232, 228, 216)");
+    }
   });
 }

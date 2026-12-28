@@ -2,6 +2,7 @@ import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { applyPalette, canUse, conditionName, gradeLabel, scopeFor } from "./hud-operations.mjs";
+import { combatStamp } from "./turn-guard.mjs";
 import { shakenStateFromActor } from "../rules/shaken.mjs";
 
 const defaults = ["flat-footed", "vulnerable", "stunned", "bleeding", "dazed"];
@@ -123,6 +124,9 @@ function captureDrawerFocus(panel) {
     const selects = [...panel.querySelectorAll(".sc2-favorites select")];
     return { kind: "favSelect", index: selects.indexOf(active) };
   }
+  if (active.dataset?.presetDuration) {
+    return { kind: "preset", duration: active.dataset.presetDuration };
+  }
   if (active.dataset?.conditionId) {
     return {
       kind: "condition",
@@ -150,6 +154,8 @@ function restoreDrawerFocus(panel, saved) {
       }
       return;
     }
+  } else if (saved.kind === "preset") {
+    target = panel.querySelector(`.sc2-presets button[data-preset-duration="${CSS.escape(saved.duration)}"]`);
   } else if (saved.kind === "favSelect") {
     target = panel.querySelectorAll(".sc2-favorites select")[saved.index] ?? null;
   } else if (saved.kind === "condition") {
@@ -209,7 +215,11 @@ export function mountPalette(
   ]);
   const ids = choices.flatMap(([, list]) => list);
   let all = !!state.selection;
-  function renderDrawerBody(panel, getAnchor, { includeQuickControls = false, isStillValid = valid } = {}) {
+  function renderDrawerBody(
+    panel,
+    getAnchor,
+    { includeQuickControls = false, isStillValid = valid, onRebuilt = null } = {}
+  ) {
     const tokens = selection(),
       key = signature(tokens);
     if (tokens.length < 2 || key !== state.selection || !tokens.every(t => canUse(t.actor))) all = false;
@@ -230,8 +240,11 @@ export function mountPalette(
       const query = panel.querySelector('input[type="search"]')?.value ?? "";
       const editingFavs = !!panel.querySelector(".sc2-favorites");
       const favValues = [...panel.querySelectorAll(".sc2-favorites select")].map(s => s.value);
+      const openPresetId =
+        panel.querySelector(".sc2-presets")?.closest(".sc2-condition-row")?.querySelector("button[data-preset-for]")
+          ?.dataset?.presetFor ?? "";
       panel.replaceChildren();
-      renderDrawerBody(panel, getAnchor, { includeQuickControls, isStillValid });
+      renderDrawerBody(panel, getAnchor, { includeQuickControls, isStillValid, onRebuilt });
       const searchInput = panel.querySelector('input[type="search"]');
       if (searchInput && query) {
         searchInput.value = query;
@@ -243,10 +256,17 @@ export function mountPalette(
           if (favValues[i] !== undefined) s.value = favValues[i];
         });
       }
+      if (openPresetId) {
+        const presetTrigger = panel.querySelector(
+          `button[data-preset-for="${CSS.escape(openPresetId)}"]:not([aria-disabled="true"])`
+        );
+        presetTrigger?.click();
+      }
       panel.scrollTop = scrollTop;
       const liveAnchor = getAnchor();
       if (liveAnchor) place(panel, liveAnchor);
       restoreDrawerFocus(panel, savedFocus);
+      onRebuilt?.();
     };
     const applyInPanel = async (op, b) => {
       if (!panel.isConnected) return;
@@ -381,8 +401,10 @@ export function mountPalette(
                 ["round", loc`1 round`],
                 ["three", loc`3 rounds`],
                 ["minute", loc`1 minute`]
-              ])
-                button(presets, title, (_, b) => applyInPanel({ id, active: true, duration }, b));
+              ]) {
+                const presetBtn = button(presets, title, (_, b) => applyInPanel({ id, active: true, duration }, b));
+                presetBtn.dataset.presetDuration = duration;
+              }
               presets.firstChild.focus();
               const liveAnchor = getAnchor();
               if (liveAnchor) place(panel, liveAnchor);
@@ -391,6 +413,7 @@ export function mountPalette(
               ? loc`Remove the existing condition before applying a timer.`
               : ""
           );
+          timed.dataset.presetFor = id;
           timed.setAttribute("aria-label", loc`Apply ${conditionName(id)} for a duration`);
         }
       }
@@ -403,7 +426,17 @@ export function mountPalette(
   }
   function openCompactDrawer(anchor) {
     const doc = anchor.ownerDocument;
-    activeCompactDrawers.get(doc)?.close();
+    const existing = activeCompactDrawers.get(doc);
+    if (
+      existing &&
+      existing.combatantId === combatantId &&
+      existing.containerId === containerId &&
+      existing.consoleRow === consoleRow
+    ) {
+      existing.close({ restoreFocus: true });
+      return null;
+    }
+    existing?.close();
     const themeClass = resolveThemeClass(anchor);
     const panel = node(doc.body, "div", "", `spycraft2 sc2-hud-tools sc2-drawer sc2-compact-drawer ${themeClass}`);
     panel.popover = "auto";
@@ -449,17 +482,28 @@ export function mountPalette(
       }
       return true;
     };
-    const stateKey = () =>
-      JSON.stringify([
+    const stateKey = () => {
+      const tokens = selection();
+      const stamps = all && tokens.length > 1 ? tokens.map(t => combatStamp(t.actor)) : [combatStamp(actor)];
+      return JSON.stringify([
         actor.isOwner === true,
         [...(actor.statuses ?? [])].sort(),
         shakenStateFromActor(actor).grade,
         game.settings.get("spycraft2", "conditionFavorites") ?? [],
-        signature(selection()),
-        all
+        signature(tokens),
+        all,
+        stamps
       ]);
-    const rebuild = renderDrawerBody(panel, findAnchor, { includeQuickControls: true, isStillValid });
-    let lastStateKey = stateKey();
+    };
+    let lastStateKey = "";
+    const rebuild = renderDrawerBody(panel, findAnchor, {
+      includeQuickControls: true,
+      isStillValid,
+      onRebuilt: () => {
+        lastStateKey = stateKey();
+      }
+    });
+    lastStateKey = stateKey();
     const session = {
       panel,
       combatantId,
@@ -535,7 +579,21 @@ export function mountPalette(
   function render() {
     root.replaceChildren();
     if (compact) {
-      const open = button(root, loc`Conditions`, (_, b) => openCompactDrawer(b));
+      const open = button(root, loc`Conditions`, (_, b) => {
+        if (b._sc2ToggleClosing) {
+          b._sc2ToggleClosing = false;
+          return;
+        }
+        openCompactDrawer(b);
+      });
+      open.addEventListener("pointerdown", () => {
+        const existing = activeCompactDrawers.get(open.ownerDocument);
+        open._sc2ToggleClosing =
+          !!existing &&
+          existing.combatantId === combatantId &&
+          existing.containerId === containerId &&
+          existing.consoleRow === consoleRow;
+      });
       open.setAttribute("aria-expanded", "false");
       open.dataset.hudMenu = "conditions";
       open.dataset.action = "openConditions";
