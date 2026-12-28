@@ -1166,17 +1166,21 @@ export async function recordTokenMovement(token, movement) {
 }
 
 /** A colour from styles/tokens.css as a number for the canvas, or the fallback when the theme does not define it. */
-function color(name, fallback) {
-  const doc = globalThis.document;
+function color(name, fallback, doc = globalThis.document) {
+  const byDoc = (color._byDoc ??= new WeakMap());
   const themeKey = doc ? `${doc.documentElement?.className ?? ""}|${doc.body?.className ?? ""}` : null;
-  const values = (color._values ??= new Map());
-  if (themeKey !== null && themeKey === color._themeKey && values.has(name)) {
-    const hit = values.get(name);
+  let entry = doc ? byDoc.get(doc) : null;
+  if (doc && !entry) {
+    entry = { themeKey: null, values: new Map() };
+    byDoc.set(doc, entry);
+  }
+  if (entry && themeKey !== null && themeKey === entry.themeKey && entry.values.has(name)) {
+    const hit = entry.values.get(name);
     return hit === null ? fallback : hit;
   }
-  if (themeKey !== null && themeKey !== color._themeKey) {
-    color._themeKey = themeKey;
-    values.clear();
+  if (entry && themeKey !== null && themeKey !== entry.themeKey) {
+    entry.themeKey = themeKey;
+    entry.values.clear();
   }
   let scope = doc?.querySelector?.(".sc2-movement-label"),
     probe;
@@ -1187,16 +1191,17 @@ function color(name, fallback) {
     doc.body.append(probe);
     scope = probe;
   }
-  const style = scope && globalThis.getComputedStyle?.(scope);
+  const win = doc?.defaultView ?? globalThis;
+  const style = scope && (win?.getComputedStyle ?? globalThis.getComputedStyle)?.(scope);
   const value = style?.getPropertyValue(name)?.trim();
   const parsed = /^#[0-9a-f]{6}$/i.test(value ?? "") ? Number.parseInt(value.slice(1), 16) : null;
-  if (themeKey !== null) {
-    values.set(name, parsed);
+  if (entry && themeKey !== null) {
+    entry.values.set(name, parsed);
     // Warm the paired ruler token from the same style read so a drag frame never forces a second layout.
     const pair = name === "--sc2-good" ? "--sc2-warn" : name === "--sc2-warn" ? "--sc2-good" : null;
-    if (pair && !values.has(pair)) {
+    if (pair && !entry.values.has(pair)) {
       const pairVal = style?.getPropertyValue(pair)?.trim();
-      values.set(pair, /^#[0-9a-f]{6}$/i.test(pairVal ?? "") ? Number.parseInt(pairVal.slice(1), 16) : null);
+      entry.values.set(pair, /^#[0-9a-f]{6}$/i.test(pairVal ?? "") ? Number.parseInt(pairVal.slice(1), 16) : null);
     }
   }
   probe?.remove();

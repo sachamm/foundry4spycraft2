@@ -1,0 +1,330 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  attachKeybindingDocument,
+  openControlledTokenHud,
+  registerKeybindings,
+  releaseFocusAfterClick
+} from "../module/apps/keybindings.mjs";
+import { announce } from "../module/announcements.mjs";
+import { describe, installFocusReturn, restore } from "../module/apps/focus-return.mjs";
+import { themeColor } from "../module/apps/token-movement.mjs";
+import { dismissStaleTooltips, dismissTooltipOnPress, installTooltipDocument } from "../module/apps/ui-tooltips.mjs";
+
+function makeFakeWindowDoc(name = "win") {
+  const listeners = new Map();
+  const winListeners = new Map();
+  const add = (map, type, fn, opts) => {
+    const signal = typeof opts === "object" ? opts?.signal : null;
+    if (signal?.aborted) return;
+    if (!map.has(type)) map.set(type, new Set());
+    const entry = { fn, capture: typeof opts === "boolean" ? opts : Boolean(opts?.capture) };
+    map.get(type).add(entry);
+    signal?.addEventListener?.("abort", () => map.get(type)?.delete(entry), { once: true });
+  };
+  const remove = (map, type, fn) => {
+    for (const entry of map.get(type) ?? []) if (entry.fn === fn) map.get(type).delete(entry);
+  };
+  const emit = (map, type, event) => {
+    for (const entry of [...(map.get(type) ?? [])]) entry.fn(event);
+  };
+  const elements = new Map();
+  const children = [];
+  const doc = {
+    _name: name,
+    documentElement: { className: "" },
+    body: {
+      className: "",
+      append(el) {
+        el.isConnected = true;
+        children.push(el);
+        if (el.id) elements.set(el.id, el);
+      }
+    },
+    activeElement: null,
+    visibilityState: "visible",
+    addEventListener: (type, fn, opts) => add(listeners, type, fn, opts),
+    removeEventListener: (type, fn) => remove(listeners, type, fn),
+    dispatch: (type, event) => emit(listeners, type, event),
+    listenerCount: type => listeners.get(type)?.size ?? 0,
+    getElementById: id => elements.get(id) ?? null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement(tag) {
+      const attrs = new Map();
+      return {
+        tagName: tag.toUpperCase(),
+        id: "",
+        className: "",
+        textContent: "",
+        hidden: false,
+        isConnected: false,
+        ownerDocument: doc,
+        style: {},
+        dataset: {},
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        getAttribute: k => attrs.get(k) ?? null,
+        hasAttribute: k => attrs.has(k),
+        remove() {
+          this.isConnected = false;
+          if (this.id && elements.get(this.id) === this) elements.delete(this.id);
+        }
+      };
+    }
+  };
+  doc.activeElement = doc.body;
+  const timers = new Set();
+  const intervals = new Set();
+  const win = {
+    document: doc,
+    AbortController,
+    Event,
+    addEventListener: (type, fn, opts) => add(winListeners, type, fn, opts),
+    removeEventListener: (type, fn) => remove(winListeners, type, fn),
+    dispatch: (type, event) => emit(winListeners, type, event),
+    listenerCount: type => winListeners.get(type)?.size ?? 0,
+    setTimeout(fn, ms) {
+      const id = setTimeout(() => {
+        timers.delete(id);
+        fn();
+      }, ms);
+      timers.add(id);
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+      clearTimeout(id);
+    },
+    setInterval(fn, ms) {
+      const id = setInterval(fn, ms);
+      intervals.add(id);
+      return id;
+    },
+    clearInterval(id) {
+      intervals.delete(id);
+      clearInterval(id);
+    },
+    activeIntervals: () => intervals.size,
+    getComputedStyle: () => ({ getPropertyValue: () => "#2c6440" })
+  };
+  doc.defaultView = win;
+  return { doc, win };
+}
+
+test("openTokenHud keybinding is registered, clash-free, and guards invalid selections", () => {
+  const registered = new Map();
+  const notices = [];
+  const bound = [];
+  const origGame = globalThis.game;
+  const origUi = globalThis.ui;
+  const origCanvas = globalThis.canvas;
+  const origDoc = globalThis.document;
+  try {
+    const { doc } = makeFakeWindowDoc("main");
+    globalThis.document = doc;
+    globalThis.ui = { notifications: { info: msg => notices.push(msg), warn: msg => notices.push(msg) } };
+    globalThis.game = {
+      user: { isGM: false, id: "p1" },
+      settings: { get: (_, key) => (key === "noCanvas" ? false : false) },
+      keybindings: {
+        register: (ns, id, spec) => registered.set(`${ns}.${id}`, spec),
+        get: (ns, id) => registered.get(`${ns}.${id}`)?.editable ?? []
+      }
+    };
+    registerKeybindings({ openConsole: () => {} });
+    const spec = registered.get("spycraft2.openTokenHud");
+    assert.ok(spec, "openTokenHud keybinding must be registered");
+    assert.equal(spec.restricted, false, "openTokenHud must be available to players and GCs");
+    assert.ok(Array.isArray(spec.editable) && spec.editable.length === 1, "openTokenHud must have a default key");
+    // Check no default key clash with any other spycraft2 binding
+    const signatures = new Map();
+    for (const [id, entry] of registered) {
+      for (const combo of entry.editable ?? []) {
+        const sig = `${[...(combo.modifiers ?? [])].sort().join("+")}+${combo.key}`;
+        assert.equal(signatures.has(sig), false, `Key clash on ${sig} between ${signatures.get(sig)} and ${id}`);
+        signatures.set(sig, id);
+      }
+    }
+
+    // 0 controlled tokens
+    globalThis.canvas = { ready: true, tokens: { controlled: [] }, hud: { token: { bind: t => bound.push(t) } } };
+    openControlledTokenHud();
+    assert.equal(bound.length, 0);
+    assert.match(notices.at(-1), /token/i);
+
+    // 2 controlled tokens
+    const ownedActor = { isOwner: true, type: "agent" };
+    globalThis.canvas.tokens.controlled = [
+      { id: "t1", actor: ownedActor },
+      { id: "t2", actor: ownedActor }
+    ];
+    openControlledTokenHud();
+    assert.equal(bound.length, 0);
+    assert.match(notices.at(-1), /one token/i);
+
+    // 1 unowned token
+    globalThis.canvas.tokens.controlled = [{ id: "t3", actor: { isOwner: false, type: "npc" } }];
+    openControlledTokenHud();
+    assert.equal(bound.length, 0);
+    assert.match(notices.at(-1), /own/i);
+
+    // 1 owned token -> binds HUD
+    const ownedToken = { id: "t1", actor: ownedActor };
+    globalThis.canvas.tokens.controlled = [ownedToken];
+    const ok = openControlledTokenHud();
+    assert.equal(ok, true);
+    assert.deepEqual(bound, [ownedToken]);
+  } finally {
+    globalThis.game = origGame;
+    globalThis.ui = origUi;
+    globalThis.canvas = origCanvas;
+    globalThis.document = origDoc;
+  }
+});
+
+test("keybinding listeners attach once per detached document, never double-fire, and release on close", () => {
+  const { doc: detachedDoc, win: detachedWin } = makeFakeWindowDoc("detached");
+  const { doc: mainDoc } = makeFakeWindowDoc("main");
+  const origGame = globalThis.game;
+  const origDoc = globalThis.document;
+  let fired = 0;
+  try {
+    globalThis.document = mainDoc;
+    globalThis.game = {
+      user: { isGM: false, id: "p1" },
+      keybindings: {
+        register: () => {},
+        get: (_ns, id) => (id === "openTokenHud" ? [{ key: "KeyH", modifiers: ["Alt"] }] : [])
+      }
+    };
+    const handlers = [{ id: "openTokenHud", restricted: false, onDown: () => (++fired, true) }];
+    attachKeybindingDocument(detachedDoc, handlers);
+    attachKeybindingDocument(detachedDoc, handlers);
+    assert.equal(detachedDoc.listenerCount("keydown"), 1, "keydown listener must be installed once per document");
+    assert.equal(
+      detachedDoc.listenerCount("click"),
+      1,
+      "click focus-release listener must be installed once per document"
+    );
+
+    const target = {
+      tagName: "SELECT",
+      ownerDocument: detachedDoc,
+      closest: () => null
+    };
+    detachedDoc.dispatch("keydown", {
+      code: "KeyH",
+      altKey: true,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      target,
+      preventDefault() {},
+      stopPropagation() {}
+    });
+    assert.equal(fired, 1, "shortcut must fire once, never twice");
+
+    // Closing the detached window releases all listeners
+    detachedWin.dispatch("pagehide", {});
+    assert.equal(detachedDoc.listenerCount("keydown"), 0, "keydown listener must be released on window close");
+    assert.equal(detachedDoc.listenerCount("click"), 0, "click listener must be released on window close");
+  } finally {
+    globalThis.game = origGame;
+    globalThis.document = origDoc;
+  }
+});
+
+test("releaseFocusAfterClick uses the event target's owning document activeElement", () => {
+  const { doc } = makeFakeWindowDoc("detached");
+  let blurred = false;
+  const btn = {
+    ownerDocument: doc,
+    closest: sel => (sel.includes(".spycraft2") ? {} : sel.includes("button") ? btn : null),
+    blur: () => (blurred = true)
+  };
+  doc.activeElement = btn;
+  const released = releaseFocusAfterClick({ detail: 1, target: btn });
+  assert.equal(released, true);
+  assert.equal(blurred, true);
+});
+
+test("tooltip listeners install once per detached document and release timers/listeners on close", () => {
+  const { doc, win } = makeFakeWindowDoc("detached-tips");
+  installTooltipDocument(doc);
+  installTooltipDocument(doc);
+  assert.equal(doc.listenerCount("pointerover"), 1);
+  assert.equal(doc.listenerCount("focusin"), 1);
+  assert.equal(doc.listenerCount("click"), 2); // dismissTooltipOnPress + tab-click in dismissStaleTooltips
+  assert.equal(win.listenerCount("blur"), 1);
+  assert.equal(win.activeIntervals(), 1);
+
+  win.dispatch("pagehide", {});
+  assert.equal(doc.listenerCount("pointerover"), 0);
+  assert.equal(doc.listenerCount("focusin"), 0);
+  assert.equal(doc.listenerCount("click"), 0);
+  assert.equal(win.listenerCount("blur"), 0);
+  assert.equal(win.activeIntervals(), 0);
+  // Keep direct exports usable too
+  assert.equal(typeof dismissTooltipOnPress, "function");
+  assert.equal(typeof dismissStaleTooltips, "function");
+});
+
+test("themeColor reads from the owning document and defaultView without clobbering main document cache", () => {
+  const { doc: docA, win: winA } = makeFakeWindowDoc("light");
+  const { doc: docB, win: winB } = makeFakeWindowDoc("dark");
+  winA.getComputedStyle = () => ({ getPropertyValue: name => (name === "--sc2-good" ? "#2c6440" : "#8a6410") });
+  winB.getComputedStyle = () => ({ getPropertyValue: name => (name === "--sc2-good" ? "#6fbf8a" : "#d8b25a") });
+  docB.body.className = "theme-dark";
+  assert.equal(themeColor("--sc2-good", 0, docA), 0x2c6440);
+  assert.equal(themeColor("--sc2-good", 0, docB), 0x6fbf8a);
+  assert.equal(themeColor("--sc2-good", 0, docA), 0x2c6440);
+});
+
+test("announce writes polite status to the owning document and deduplicates per action", async () => {
+  const { doc } = makeFakeWindowDoc("detached-announce");
+  announce("Shaken I of IV", { key: "detached:shaken:1", doc });
+  announce("Shaken I of IV", { key: "detached:shaken:1", doc });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const live = doc.getElementById("sc2-announcements");
+  assert.ok(live, "live region must be created in the owning document");
+  assert.equal(live.getAttribute("role"), "status");
+  assert.equal(live.getAttribute("aria-live"), "polite");
+  assert.equal(live.textContent, "Shaken I of IV");
+});
+
+test("focus-return installs once per detached document, releases on close, and describes token HUD openers", () => {
+  const { doc, win } = makeFakeWindowDoc("detached-focus");
+  const origHooks = globalThis.Hooks;
+  try {
+    globalThis.Hooks = { on: () => {} };
+    installFocusReturn(doc);
+    installFocusReturn(doc);
+    assert.equal(doc.listenerCount("focusin"), 1);
+    assert.equal(doc.listenerCount("focusout"), 1);
+
+    // Token HUD button description
+    const hudRoot = { id: "token-hud", querySelectorAll: () => [] };
+    const hudBtn = {
+      tagName: "BUTTON",
+      ownerDocument: doc,
+      dataset: { hudMenu: "weapons" },
+      textContent: "Choose a weapon",
+      getAttribute: () => null,
+      closest: sel => (sel.includes("#token-hud") ? hudRoot : null),
+      parentElement: null
+    };
+    const record = describe(hudBtn);
+    assert.ok(record, "Token HUD opener must be describable");
+    assert.equal(record.appId, "token-hud");
+    assert.equal(record.doc, doc);
+
+    win.dispatch("pagehide", {});
+    assert.equal(doc.listenerCount("focusin"), 0);
+    assert.equal(doc.listenerCount("focusout"), 0);
+    assert.equal(typeof restore, "function");
+  } finally {
+    globalThis.Hooks = origHooks;
+  }
+});

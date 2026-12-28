@@ -230,10 +230,21 @@ export function newestCardButton(root, selector, keep = () => true) {
   return null;
 }
 
-/** Every place a chat log is drawn: the sidebar and a popped-out chat window. */
+/** Every place a chat log is drawn: the sidebar and any popped-out or detached chat window. */
 const chatRoots = () => {
-  const roots = [document.querySelector("#chat"), globalThis.ui?.chat?.popout?.element].filter(Boolean);
-  return roots.length ? roots : [document];
+  const roots = new Set();
+  const add = el => {
+    if (el && el.isConnected !== false) roots.add(el);
+  };
+  add(globalThis.ui?.chat?.element);
+  add(globalThis.document?.querySelector?.("#chat"));
+  add(globalThis.ui?.chat?.popout?.element);
+  for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? []) {
+    const el = app?.element;
+    if (el && (app.id === "chat-popout" || el.id === "chat-popout" || el.querySelector?.("#chat-log, .chat-log")))
+      add(el);
+  }
+  return roots.size ? [...roots] : globalThis.document ? [globalThis.document] : [];
 };
 const cardMessage = card => globalThis.game?.messages?.get?.(card?.dataset?.messageId);
 /** Read both views as one timeline. A duplicate view never changes a card's place in the queue. */
@@ -430,10 +441,11 @@ function pressWaitingRequest({ includeDamage = true } = {}) {
         ui.notifications.info(loc`This request needs your ruling: Allow or Decline.`);
         buttons[0].focus({ preventScroll: true });
         // A tab that has only just come forward takes focus a moment later.
-        setTimeout(() => {
+        const btnDoc = buttons[0].ownerDocument ?? globalThis.document;
+        (btnDoc?.defaultView?.setTimeout ?? setTimeout)(() => {
           // Only when the chat's activation lost the focus: a GC who has moved on to Decline keeps it there.
-          const now = globalThis.document?.activeElement;
-          if (!now || now === globalThis.document.body) buttons[0].focus?.({ preventScroll: true });
+          const now = btnDoc?.activeElement;
+          if (!now || now === btnDoc?.body) buttons[0].focus?.({ preventScroll: true });
         }, 120);
       }
       return true;
@@ -475,13 +487,18 @@ function pressWaitingRequest({ includeDamage = true } = {}) {
 function showPressed(button) {
   const card = button.closest?.("[data-message-id]");
   if (!card) return;
-  if (globalThis.ui?.sidebar?.expanded === false && !globalThis.ui?.chat?.popout?.element?.contains?.(card)) {
+  const doc = card.ownerDocument ?? globalThis.document;
+  if (
+    doc === globalThis.document &&
+    globalThis.ui?.sidebar?.expanded === false &&
+    !globalThis.ui?.chat?.popout?.element?.contains?.(card)
+  ) {
     globalThis.ui.sidebar.toggleExpanded?.(true);
     globalThis.ui.sidebar.changeTab?.("chat", "primary");
   }
   settleChatScroll(card, { block: "nearest" });
   card.classList?.add("sc2-pressed");
-  setTimeout(() => card.classList?.remove("sc2-pressed"), 1500);
+  (doc?.defaultView?.setTimeout ?? setTimeout)(() => card.classList?.remove("sc2-pressed"), 1500);
 }
 
 /**
@@ -509,9 +526,8 @@ function openDialog() {
       !app.element?.classList?.contains("closing")
   );
   // The dialog being worked in, else the one on top.
-  const active = globalThis.document?.activeElement;
   return (
-    open.find(app => app.element?.contains?.(active)) ??
+    open.find(app => app.element?.contains?.(app.element.ownerDocument?.activeElement)) ??
     open.sort((a, b) => (Number(b.position?.zIndex) || 0) - (Number(a.position?.zIndex) || 0))[0] ??
     null
   );
@@ -524,7 +540,8 @@ export function pressNextStep(selector, { event } = {}) {
     if (event && waiting.element?.contains?.(event.target)) return false;
     waiting.bringToFront?.();
     // Focus already in the dialog stays where it is; otherwise its first field takes it.
-    if (!waiting.element?.contains?.(globalThis.document?.activeElement))
+    const waitDoc = waiting.element?.ownerDocument ?? globalThis.document;
+    if (!waiting.element?.contains?.(waitDoc?.activeElement))
       waiting.element
         ?.querySelector?.("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
         ?.focus?.();
@@ -1174,9 +1191,21 @@ function gcBoostShortcut() {
       const card = { dataset: { messageId: id } };
       return actingCard(card, acting) && thisTurn(card);
     };
-  const button = boostCardButton(document.querySelector("#chat") ?? document, mine, undefined, document);
+  const roots = chatRoots();
+  const docs = [...new Set(roots.map(r => r.ownerDocument ?? globalThis.document).filter(Boolean))];
+  const combinedRoot = { querySelectorAll: () => chatCards() };
+  const combinedPoint = {
+    querySelector: sel => {
+      for (const doc of docs) {
+        const hit = doc.querySelector?.(sel);
+        if (hit) return hit;
+      }
+      return null;
+    }
+  };
+  const button = boostCardButton(combinedRoot, mine, undefined, combinedPoint);
   if (!button) {
-    ui.notifications.info(boostRefusal(document.querySelector("#chat") ?? document, undefined, document));
+    ui.notifications.info(boostRefusal(combinedRoot, undefined, combinedPoint));
     return true;
   }
   const id = button.closest("[data-message-id]")?.dataset.messageId,
@@ -1706,8 +1735,9 @@ async function chooseAgentRow({ title, hint, rows, preferredKey = "", validate =
           )
             first.focus?.();
         };
-        (globalThis.requestAnimationFrame ?? (run => setTimeout(run, 0)))(again);
-        setTimeout(again, 60);
+        const win = root?.ownerDocument?.defaultView ?? globalThis;
+        (win.requestAnimationFrame ?? globalThis.requestAnimationFrame ?? (run => setTimeout(run, 0)))(again);
+        (win.setTimeout ?? setTimeout)(again, 60);
         choices.forEach((button, index) => {
           button.addEventListener("click", () => {
             const key = button.dataset.actorKey;
@@ -1789,12 +1819,59 @@ function openMySheet() {
   return true;
 }
 
+/** Open or focus the Token HUD for the single controlled owned token; otherwise show a clear message. */
+export function openControlledTokenHud() {
+  if (globalThis.game?.settings?.get?.("core", "noCanvas") || !globalThis.canvas?.ready) {
+    globalThis.ui?.notifications?.info?.(loc`Open a map first to use the Token HUD.`);
+    return true;
+  }
+  const controlled = [...(globalThis.canvas?.tokens?.controlled ?? [])];
+  if (controlled.length === 0) {
+    globalThis.ui?.notifications?.info?.(loc`Select one token you own to open its HUD.`);
+    return true;
+  }
+  if (controlled.length > 1) {
+    globalThis.ui?.notifications?.info?.(loc`Select only one token you own to open its HUD.`);
+    return true;
+  }
+  const token = controlled[0];
+  if (!canUse(token?.actor)) {
+    globalThis.ui?.notifications?.info?.(loc`You do not own the selected token.`);
+    return true;
+  }
+  const hud = globalThis.canvas?.hud?.token;
+  if (!hud || typeof hud.bind !== "function") {
+    globalThis.ui?.notifications?.info?.(loc`Token HUD is not available right now.`);
+    return true;
+  }
+  const focusToolbar = () => {
+    const hudDoc = hud.element?.ownerDocument ?? globalThis.document;
+    const box = hudDoc?.querySelector?.(".sc2-token-actions");
+    const target = box?.querySelector?.('button[tabindex="0"]') ?? box?.querySelector?.("button");
+    target?.focus?.({ preventScroll: true });
+  };
+  if (hud.object === token && hud.rendered) {
+    focusToolbar();
+    return true;
+  }
+  Promise.resolve(hud.bind(token))
+    .then(() => {
+      const win = hud.element?.ownerDocument?.defaultView ?? globalThis;
+      (win.requestAnimationFrame ?? (fn => setTimeout(fn, 0)))(focusToolbar);
+    })
+    .catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+  return true;
+}
+
 /**
  * Foundry ignores its keyboard shortcuts while a button holds the focus, and a button keeps the focus after a mouse
  * click. Release it after a pointer click on this system's sheets, cards and console, so the next shortcut works.
  * A press from the keyboard keeps its focus.
  */
-export function releaseFocusAfterClick(event, active = globalThis.document?.activeElement) {
+export function releaseFocusAfterClick(
+  event,
+  active = event?.target?.ownerDocument?.activeElement ?? globalThis.document?.activeElement
+) {
   if (!event || event.detail === 0) return false;
   const button = event.target?.closest?.("button, a[data-action]");
   if (!button || button !== active) return false;
@@ -1813,8 +1890,10 @@ export function shortcutProgress(changed = {}) {
   );
   return Object.hasOwn(changed, "content") || Object.hasOwn(changed, "rolls") || flags.length > 0 || freshRequest;
 }
+let shortcutHooksInstalled = false;
 export function installShortcutFocusRelease() {
-  document.addEventListener("click", event => setTimeout(() => releaseFocusAfterClick(event), 0));
+  if (shortcutHooksInstalled) return;
+  shortcutHooksInstalled = true;
   // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
   // key again: only a step left on an unchanged card is passed over.
   globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => {
@@ -1961,6 +2040,14 @@ const bindings = ({ openConsole }) => [
     true,
     gcBoostShortcut
   ],
+  [
+    "openTokenHud",
+    locKey`Open Token HUD`,
+    locKey`Opens the Token HUD for your single selected token and focuses its toolbar.`,
+    [{ key: "KeyH", modifiers: ["Alt"] }],
+    false,
+    openControlledTokenHud
+  ],
   (() => {
     const { onDown, onUp } = tacticalPeekHandlers();
     return [
@@ -1974,6 +2061,11 @@ const bindings = ({ openConsole }) => [
     ];
   })()
 ];
+
+let registeredHandlers = [];
+const attachedKeybindingDocs = new WeakMap();
+const handledShortcutEvents = new WeakSet();
+let detachedKeybindingHooksInstalled = false;
 
 export function registerKeybindings(actions) {
   installShortcutFocusRelease();
@@ -1989,7 +2081,17 @@ export function registerKeybindings(actions) {
     });
     handlers.push({ id, restricted, onDown });
   }
+  registeredHandlers = handlers;
   installChoiceControlShortcuts(handlers);
+  if (!detachedKeybindingHooksInstalled && globalThis.Hooks?.on) {
+    detachedKeybindingHooksInstalled = true;
+    globalThis.Hooks.on("renderApplicationV2", (_app, element) => {
+      if (element?.ownerDocument) attachKeybindingDocument(element.ownerDocument);
+    });
+    globalThis.Hooks.on("renderChatMessageHTML", (_msg, html) => {
+      if (html?.ownerDocument) attachKeybindingDocument(html.ownerDocument);
+    });
+  }
 }
 
 /** Inputs Foundry leaves to typing; a checkbox, radio button, slider or select is not one of them for this system. */
@@ -2001,13 +2103,34 @@ const choiceControl = node =>
   (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
 
 /**
- * Foundry runs no shortcut while focus is in a form field, so a keyboard user who just ticked a box would have to
- * leave it first. The system's own modified shortcuts (Alt+C, Alt+E…) also work from a checkbox or select.
+ * Install per-document click focus-release and choice-control shortcut listeners once per document,
+ * releasing them automatically when a detached window closes.
  */
-function installChoiceControlShortcuts(handlers) {
-  document.addEventListener(
+export function attachKeybindingDocument(doc, handlers = registeredHandlers) {
+  if (!doc?.addEventListener || attachedKeybindingDocs.has(doc)) return false;
+  const win = doc.defaultView ?? globalThis;
+  const Controller =
+    typeof win?.AbortController === "function" && win.AbortController.prototype?.abort
+      ? win.AbortController
+      : AbortController;
+  const controller = new Controller();
+  attachedKeybindingDocs.set(doc, controller);
+  const cleanup = () => {
+    controller.abort();
+    attachedKeybindingDocs.delete(doc);
+  };
+  if (win?.addEventListener) {
+    win.addEventListener("pagehide", cleanup, { once: true, signal: controller.signal });
+    win.addEventListener("unload", cleanup, { once: true, signal: controller.signal });
+  }
+  const schedule = win?.setTimeout?.bind(win) ?? setTimeout;
+  doc.addEventListener("click", event => schedule(() => releaseFocusAfterClick(event), 0), {
+    signal: controller.signal
+  });
+  doc.addEventListener(
     "keydown",
     event => {
+      if (handledShortcutEvents.has(event)) return;
       const choice = choiceControl(event.target);
       const hudButton = event.target?.tagName === "BUTTON" && !!event.target?.closest?.(".spycraft2");
       const typing =
@@ -2035,6 +2158,7 @@ function installChoiceControlShortcuts(handlers) {
             (binding.modifiers ?? []).every(modifier => held.has(modifier))
         );
         if (!match) continue;
+        handledShortcutEvents.add(event);
         if (onDown({ event }) !== false) {
           event.preventDefault();
           event.stopPropagation();
@@ -2042,6 +2166,15 @@ function installChoiceControlShortcuts(handlers) {
         return;
       }
     },
-    { capture: true }
+    { capture: true, signal: controller.signal }
   );
+  return true;
+}
+
+/**
+ * Foundry runs no shortcut while focus is in a form field, so a keyboard user who just ticked a box would have to
+ * leave it first. The system's own modified shortcuts (Alt+C, Alt+E…) also work from a checkbox or select.
+ */
+function installChoiceControlShortcuts(handlers) {
+  attachKeybindingDocument(globalThis.document, handlers);
 }

@@ -621,10 +621,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     // A sheet redraw can replace the opener with a copy: the copy is found by its selector in the same window.
     // The opener can still be on the page now and be replaced a moment later by the redraw an add starts: the watch
     // below then moves the focus on from the page body.
+    const doc = this.opener?.ownerDocument ?? this.element?.ownerDocument ?? globalThis.document;
+    const schedule = doc?.defaultView?.setTimeout?.bind(doc.defaultView) ?? setTimeout;
     const placed = focus(this.opener);
     if (placed && !this.openerWindow) return;
-    if (!this.openerWindow && this.openerSelector && focus(globalThis.document?.querySelector(this.openerSelector)))
-      return;
+    if (!this.openerWindow && this.openerSelector && focus(doc?.querySelector(this.openerSelector))) return;
     if (!this.openerWindow) return;
     // The sheet is still redrawing from the add: the focus lands once it has drawn (or after a second at most).
     const windowId = this.openerWindow,
@@ -636,23 +637,23 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       focus(root.querySelector(".window-content"));
     const land = () => {
       if (done) return;
-      const root = globalThis.document?.getElementById(windowId);
+      const root = doc?.getElementById(windowId);
       if (!root) return;
       done = true;
       Hooks.off("renderApplicationV2", onRender);
       // Moved on meanwhile (a click, a key that took the focus elsewhere): the focus is the user's.
-      const active = globalThis.document.activeElement;
-      if (active && active !== globalThis.document.body && !active.matches?.(".window-content")) return;
+      const active = doc?.activeElement;
+      if (active && active !== doc.body && !active.matches?.(".window-content")) return;
       place(root);
     };
     // Until the redraw lands, the focus waits in the same window rather than on the page body.
-    const waiting = globalThis.document?.getElementById(windowId);
+    const waiting = doc?.getElementById(windowId);
     if (waiting && !placed) place(waiting);
     const onRender = app => {
-      if (app?.id === windowId) setTimeout(land, 0);
+      if (app?.id === windowId) schedule(land, 0);
     };
     Hooks.on("renderApplicationV2", onRender);
-    setTimeout(() => {
+    schedule(() => {
       land();
       Hooks.off("renderApplicationV2", onRender);
     }, 1000);

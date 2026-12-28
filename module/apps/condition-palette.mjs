@@ -20,9 +20,15 @@ export function registerFavorites() {
     default: defaults
   });
 }
+const mountedPalettes = new Set();
+
 export function refreshPalettes() {
-  for (const el of globalThis.document?.querySelectorAll(".sc2-conditions") ?? [])
-    el.dispatchEvent(new el.ownerDocument.defaultView.Event("sc2refresh"));
+  const roots = new Set(globalThis.document?.querySelectorAll(".sc2-conditions") ?? []);
+  for (const el of mountedPalettes) {
+    if (el?.isConnected) roots.add(el);
+    else mountedPalettes.delete(el);
+  }
+  for (const el of roots) el.dispatchEvent(new el.ownerDocument.defaultView.Event("sc2refresh"));
 }
 export function node(parent, tag, text = "", className = "") {
   const el = parent.ownerDocument.createElement(tag);
@@ -99,10 +105,13 @@ export function mountPalette(parent, actor, valid = () => true, state = {}) {
   parent.querySelector(":scope > .sc2-conditions")?.remove();
   if (!canUse(actor)) return;
   const root = node(parent, "div", "", "spycraft2 sc2-hud-tools sc2-conditions");
+  mountedPalettes.add(root);
   root.addEventListener("sc2refresh", () => {
     all = false;
-    if (!canUse(actor) || !valid()) root.remove();
-    else render();
+    if (!canUse(actor) || !valid()) {
+      mountedPalettes.delete(root);
+      root.remove();
+    } else render();
   });
   root.addEventListener("dblclick", e => e.stopPropagation());
   const choices = groups().map(([label, ids]) => [
@@ -147,7 +156,8 @@ export function mountPalette(parent, actor, valid = () => true, state = {}) {
       if (!root.isConnected) return;
       const focus = b.getAttribute("aria-label") || b.textContent;
       await applyPalette(scope, op, validate);
-      if (op.delta) announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "));
+      if (op.delta)
+        announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "), { doc: root.ownerDocument });
       if (!root.isConnected) return;
       render();
       const buttons = [...root.querySelectorAll("button")];
@@ -250,6 +260,7 @@ export function mountPalette(parent, actor, valid = () => true, state = {}) {
     step(1, loc`Increase Shaken`);
     for (const id of new Set([...current, ...favorites])) pair(root, id);
     const hud = root.closest(".sc2-token-actions");
+    if (hud) hud.dispatchEvent(new root.ownerDocument.defaultView.Event("sc2toolbar"));
     if (hud?.matches(":popover-open")) place(hud, hud.parentElement);
   }
   render();

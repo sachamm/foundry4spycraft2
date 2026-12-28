@@ -44,6 +44,46 @@ const primary = "button.sc2-primary-action[data-roll-control]";
 const signed = n => (n >= 0 ? "+" + n : String(n));
 const costLabel = cost => game.i18n.localize("SPYCRAFT.ActionTime." + cost);
 
+/** Move keyboard focus back to the canvas element in the owning document. */
+export function focusCanvas(doc = globalThis.document) {
+  const board =
+    doc?.getElementById?.("board") ?? globalThis.canvas?.app?.canvas ?? globalThis.canvas?.app?.view ?? null;
+  if (!board || typeof board.focus !== "function") return false;
+  if (!board.hasAttribute?.("tabindex")) board.tabIndex = -1;
+  board.focus({ preventScroll: true });
+  return true;
+}
+
+/** Visible buttons belonging directly to the HUD toolbar (excluding any open submenu drawer). */
+function toolbarButtons(box) {
+  return [...(box?.querySelectorAll?.("button") ?? [])].filter(
+    b => !b.hidden && !b.closest(".sc2-drawer") && !b.closest("[hidden]")
+  );
+}
+
+/** Keep the HUD toolbar as one Tab stop with a single roving tabindex="0". */
+export function syncHudToolbar(box, preferred = null) {
+  const buttons = toolbarButtons(box);
+  if (!buttons.length) return null;
+  const active =
+    (preferred && buttons.includes(preferred) ? preferred : null) ??
+    (buttons.includes(box.ownerDocument?.activeElement) ? box.ownerDocument.activeElement : null) ??
+    buttons.find(b => b.getAttribute("tabindex") === "0") ??
+    buttons[0];
+  for (const b of buttons) b.setAttribute("tabindex", b === active ? "0" : "-1");
+  return active;
+}
+
+/** Focus the active button of the open Token HUD toolbar in the given document. */
+export function focusTokenHudToolbar(doc = globalThis.document) {
+  const box = doc?.querySelector?.(".sc2-token-actions") ?? null;
+  if (!box) return false;
+  const target = syncHudToolbar(box);
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  return true;
+}
+
 // Foundry may have discarded the entire native subtree by renderTokenHUD.
 function rememberHud(old) {
   const focused = old.ownerDocument.activeElement;
@@ -130,13 +170,48 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     aim => commitHudAim(actor, stamp, aim, validateTurn)
   );
   const box = node(root, "div", "", "spycraft2 sc2-hud-tools sc2-token-actions");
+  box.setAttribute("role", "toolbar");
+  box.setAttribute("aria-label", loc`Token actions`);
   box.popover = "manual";
   box.addEventListener("click", e => e.stopPropagation());
+  box.addEventListener("sc2toolbar", () => syncHudToolbar(box));
+  box.addEventListener("focusin", e => {
+    if (e.target?.tagName === "BUTTON" && !e.target.closest(".sc2-drawer")) syncHudToolbar(box, e.target);
+  });
   box.addEventListener("keydown", e => {
     if (e.key === "Escape") {
+      e.preventDefault();
       e.stopPropagation();
-      app.close();
+      const openDrawer = box.querySelector(".sc2-drawer:popover-open");
+      if (openDrawer) {
+        const anchor = box.querySelector('[data-hud-menu][aria-expanded="true"]');
+        openDrawer.hidePopover?.();
+        anchor?.focus?.({ preventScroll: true });
+        return;
+      }
+      app.close?.();
+      focusCanvas(box.ownerDocument);
+      return;
     }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target?.closest?.(".sc2-drawer")) return;
+    const buttons = toolbarButtons(box);
+    if (!buttons.length) return;
+    const current = buttons.indexOf(e.target);
+    if (current < 0) return;
+    const nextIndex = {
+      ArrowRight: (current + 1) % buttons.length,
+      ArrowDown: (current + 1) % buttons.length,
+      ArrowLeft: (current - 1 + buttons.length) % buttons.length,
+      ArrowUp: (current - 1 + buttons.length) % buttons.length,
+      Home: 0,
+      End: buttons.length - 1
+    }[e.key];
+    if (nextIndex === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const target = buttons[nextIndex];
+    syncHudToolbar(box, target);
+    target.focus({ preventScroll: true });
   });
   function control(parent, label, work, reason = "", cost = "", gc = false) {
     const b = button(
@@ -371,6 +446,7 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     }
   }
   mountPalette(box, actor, palette.valid, palette);
+  syncHudToolbar(box);
   bindWeaponHover(box, actor, { token: token.object ?? token });
   box.showPopover();
   return box;
