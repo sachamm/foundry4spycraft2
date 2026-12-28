@@ -18,7 +18,8 @@ import {
   mountPalette,
   mountOrderPalettes,
   refreshPalettes,
-  registerFavorites
+  registerFavorites,
+  syncCompactDrawers
 } from "./condition-palette.mjs";
 import {
   canUse,
@@ -473,6 +474,7 @@ export function installTokenHud(handlers) {
     });
   });
   const refresh = doc => {
+    syncCompactDrawers();
     if (!active?.root.isConnected) return;
     const actor = active.app.document?.actor;
     if (["Item", "ActiveEffect"].includes(doc?.documentName) && doc.parent !== actor) return;

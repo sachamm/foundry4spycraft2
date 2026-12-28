@@ -426,6 +426,43 @@ test("triggerReadied emits only the triggered notice to the owner, never a prior
   assert.doesNotMatch(notices.info[0], /ended/i);
 });
 
+test("triggerReadied always clears readiedTriggering if an intermediate update throws, so later Delay notices still fire", async () => {
+  installGlobals();
+  const a1 = makeActor("a1");
+  const a2 = makeActor("a2");
+  const c1 = makeCombatant("c1", a1, { initiative: 18 });
+  const c2 = makeCombatant("c2", a2, { initiative: 20, flags: { readied: { round: 2, trigger: "guard enters" } } });
+  const origUpdate = c2.update.bind(c2);
+  let throwOnTriggered = true;
+  c2.update = async patch => {
+    if (throwOnTriggered && "flags.spycraft2.readiedTriggered" in patch) {
+      throwOnTriggered = false;
+      throw new Error("Simulated write failure");
+    }
+    const res = await origUpdate(patch);
+    const prevUser = game.user;
+    const expanded = {};
+    applyDotPatch(expanded, patch);
+    game.user = { id: "player1", isGM: false };
+    try {
+      turnCueMod.announceInitiativeAction(c2, expanded);
+    } finally {
+      game.user = prevUser;
+    }
+    return res;
+  };
+  makeCombat([c1, c2]);
+
+  await assert.rejects(() => combatMod.triggerReadied(c2), /Simulated write failure/);
+  assert.equal(c2.flags.spycraft2.readiedTriggering, false, "finally block cleared readiedTriggering");
+
+  // A subsequent Delay still announces to the owner.
+  const before = notices.info.length;
+  await combatMod.recordFluidEvent(c2, "delay", { times: 2 });
+  assert.equal(notices.info.length, before + 1);
+  assert.match(notices.info.at(-1), /delayed to Initiative Count 16/i);
+});
+
 test("opt-in audio cues are off by default, capped at 120 ms, and respect prefers-reduced-motion", () => {
   installGlobals();
   const calls = [];

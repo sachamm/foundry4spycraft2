@@ -23,6 +23,7 @@ export function registerFavorites() {
 export function refreshPalettes() {
   for (const el of globalThis.document?.querySelectorAll(".sc2-conditions") ?? [])
     el.dispatchEvent(new el.ownerDocument.defaultView.Event("sc2refresh"));
+  syncCompactDrawers();
 }
 export function node(parent, tag, text = "", className = "") {
   const el = parent.ownerDocument.createElement(tag);
@@ -58,6 +59,7 @@ export function button(parent, label, run, reason = "") {
 
 // Native top layer escapes the token's zoom transform and the sidebar's scroll clipping.
 export function place(panel, anchor) {
+  if (!anchor?.isConnected) return;
   const { innerWidth: w, innerHeight: h } = panel.ownerDocument.defaultView;
   const a = anchor.getBoundingClientRect(),
     { width, height } = panel.getBoundingClientRect();
@@ -82,14 +84,7 @@ export function drawer(anchor, build) {
     if (e.key === "Escape") {
       e.preventDefault();
       panel.hidePopover();
-      const liveAnchor = anchor.isConnected
-        ? anchor
-        : anchor.dataset?.combatant && anchor.dataset?.action
-          ? panel.ownerDocument.querySelector(
-              `[data-combatant-id="${CSS.escape(anchor.dataset.combatant)}"] button[data-action="${CSS.escape(anchor.dataset.action)}"]`
-            )
-          : null;
-      liveAnchor?.focus?.({ preventScroll: true });
+      anchor.focus();
     }
   });
   panel.addEventListener("click", e => e.stopPropagation());
@@ -100,6 +95,90 @@ export function drawer(anchor, build) {
   return panel;
 }
 
+// Persistent compact drawer sessions per Document so tracker/console redraws never tear down an open popover.
+const activeCompactDrawers = new WeakMap();
+const allCompactSessions = new Set();
+
+function resolveThemeClass(element) {
+  const themed = element?.closest?.(".theme-dark, .theme-light");
+  if (themed) return themed.classList.contains("theme-dark") ? "theme-dark" : "theme-light";
+  const doc = element?.ownerDocument;
+  const iface = doc?.getElementById?.("interface");
+  if (iface?.classList?.contains("theme-dark")) return "theme-dark";
+  if (iface?.classList?.contains("theme-light")) return "theme-light";
+  return doc?.body?.classList?.contains("theme-dark") ? "theme-dark" : "theme-light";
+}
+
+function captureDrawerFocus(panel) {
+  const active = panel.ownerDocument?.activeElement;
+  if (!active || !panel.contains(active)) return null;
+  if (active.matches?.('input[type="search"]')) {
+    return {
+      kind: "search",
+      start: active.selectionStart,
+      end: active.selectionEnd
+    };
+  }
+  if (active.matches?.(".sc2-favorites select")) {
+    const selects = [...panel.querySelectorAll(".sc2-favorites select")];
+    return { kind: "favSelect", index: selects.indexOf(active) };
+  }
+  if (active.dataset?.conditionId) {
+    return {
+      kind: "condition",
+      id: active.dataset.conditionId,
+      action: active.dataset.conditionAction ?? "",
+      inFav: !!active.closest(".sc2-condition-favorites")
+    };
+  }
+  return { kind: "label", label: active.getAttribute("aria-label") || active.textContent };
+}
+
+function restoreDrawerFocus(panel, saved) {
+  if (!saved) return;
+  let target = null;
+  if (saved.kind === "search") {
+    target = panel.querySelector('input[type="search"]');
+    if (target) {
+      target.focus({ preventScroll: true });
+      if (Number.isInteger(saved.start) && Number.isInteger(saved.end)) {
+        try {
+          target.setSelectionRange(saved.start, saved.end);
+        } catch {
+          /* non-selectable input */
+        }
+      }
+      return;
+    }
+  } else if (saved.kind === "favSelect") {
+    target = panel.querySelectorAll(".sc2-favorites select")[saved.index] ?? null;
+  } else if (saved.kind === "condition") {
+    const scope = saved.inFav ? (panel.querySelector(".sc2-condition-favorites") ?? panel) : panel;
+    const selector = `button[data-condition-id="${CSS.escape(saved.id)}"]${
+      saved.action ? `[data-condition-action="${CSS.escape(saved.action)}"]` : ""
+    }`;
+    target =
+      scope.querySelector(selector) ?? panel.querySelector(`button[data-condition-id="${CSS.escape(saved.id)}"]`);
+  } else if (saved.kind === "label") {
+    target = [...panel.querySelectorAll("button")].find(
+      el => (el.getAttribute("aria-label") || el.textContent) === saved.label
+    );
+  }
+  (target ?? panel.querySelector("button,input,select"))?.focus({ preventScroll: true });
+}
+
+export function closeCompactDrawer(doc = globalThis.document) {
+  const session = doc ? activeCompactDrawers.get(doc) : null;
+  session?.close();
+}
+
+export function syncCompactDrawers(combat = globalThis.game?.combat) {
+  for (const session of [...allCompactSessions]) {
+    const liveCombat = session.combatId ? (globalThis.game?.combats?.get?.(session.combatId) ?? null) : combat;
+    session.sync(liveCombat);
+  }
+}
+
 const selection = () => (game.settings.get("core", "noCanvas") ? [] : (globalThis.canvas?.tokens?.controlled ?? []));
 const signature = tokens => JSON.stringify(tokens.map(t => [t.document?.uuid ?? t.id, t.actor?.uuid]).sort());
 export function mountPalette(
@@ -107,7 +186,7 @@ export function mountPalette(
   actor,
   valid = () => true,
   state = {},
-  { compact = false, combatantId = "" } = {}
+  { compact = false, combatantId = "", combatId = "", consoleRow = false, containerId = "" } = {}
 ) {
   parent.querySelector(":scope > .sc2-conditions")?.remove();
   if (!canUse(actor)) return;
@@ -129,37 +208,73 @@ export function mountPalette(
   ]);
   const ids = choices.flatMap(([, list]) => list);
   let all = !!state.selection;
-  function renderDrawerBody(panel, anchor, { includeQuickControls = false } = {}) {
+  function renderDrawerBody(panel, getAnchor, { includeQuickControls = false, isStillValid = valid } = {}) {
     const tokens = selection(),
       key = signature(tokens);
     if (tokens.length < 2 || key !== state.selection || !tokens.every(t => canUse(t.actor))) all = false;
     if (!all) state.selection = null;
     const validate = () => {
-      if (!valid() || signature(selection()) !== key) throw new Refusal(loc`Selection changed. Choose again.`);
+      if (!canUse(actor) || !isStillValid() || signature(selection()) !== key)
+        throw new Refusal(loc`Selection changed. Choose again.`);
     };
     const scope = scopeFor(actor, tokens, all);
     const favorites = [...new Set([...game.settings.get("spycraft2", "conditionFavorites"), ...defaults])]
       .filter(id => ids.includes(id))
       .slice(0, 5);
     const current = ids.filter(id => actor.statuses.has(id));
-    const applyInPanel = async (op, b) => {
+    const rebuildPreservingState = (overrideFocus = null) => {
       if (!panel.isConnected) return;
-      const focus = b.getAttribute("aria-label") || b.textContent;
-      await applyPalette(scope, op, validate);
-      if (op.delta) announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "));
-      if (!panel.isConnected) return;
+      const savedFocus = overrideFocus ?? captureDrawerFocus(panel);
       const query = panel.querySelector('input[type="search"]')?.value ?? "";
+      const editingFavs = !!panel.querySelector(".sc2-favorites");
+      const favValues = [...panel.querySelectorAll(".sc2-favorites select")].map(s => s.value);
       panel.replaceChildren();
-      renderDrawerBody(panel, anchor, { includeQuickControls });
+      renderDrawerBody(panel, getAnchor, { includeQuickControls, isStillValid });
       const searchInput = panel.querySelector('input[type="search"]');
       if (searchInput && query) {
         searchInput.value = query;
         searchInput.dispatchEvent(new panel.ownerDocument.defaultView.Event("input"));
       }
-      const buttons = [...panel.querySelectorAll("button")];
-      (buttons.find(el => (el.getAttribute("aria-label") || el.textContent) === focus) ?? buttons[0])?.focus({
-        preventScroll: true
-      });
+      if (editingFavs) {
+        panel.querySelector("[data-edit-favorites]")?.click();
+        panel.querySelectorAll(".sc2-favorites select").forEach((s, i) => {
+          if (favValues[i] !== undefined) s.value = favValues[i];
+        });
+      }
+      const liveAnchor = getAnchor();
+      if (liveAnchor) place(panel, liveAnchor);
+      restoreDrawerFocus(panel, savedFocus);
+    };
+    const applyInPanel = async (op, b) => {
+      if (!panel.isConnected) return;
+      const savedFocus = captureDrawerFocus(panel) ?? {
+        kind: b.dataset?.conditionId ? "condition" : "label",
+        id: b.dataset?.conditionId ?? "",
+        action: b.dataset?.conditionAction ?? "",
+        inFav: !!b.closest(".sc2-condition-favorites"),
+        label: b.getAttribute("aria-label") || b.textContent
+      };
+      await applyPalette(scope, op, validate);
+      if (op.delta) announce([...new Set(scope.map(row => gradeLabel(row.actor)))].join(", "));
+      if (!panel.isConnected) return;
+      if (!canUse(actor) || !isStillValid()) {
+        panel.hidePopover?.();
+        return;
+      }
+      if (!includeQuickControls && root.isConnected) {
+        // Keep the Token HUD's inline Shaken readout and favorite toggles in sync without closing its open drawer.
+        const status = root.querySelector(':scope > [role="status"]');
+        if (status) status.textContent = [...new Set(scope.map(row => gradeLabel(row.actor)))].join(", ");
+        for (const favBtn of root.querySelectorAll(":scope > button[data-condition-id]")) {
+          const cid = favBtn.dataset.conditionId;
+          if (!cid || favBtn.dataset.conditionAction) continue;
+          const activeNow = actor.statuses.has(cid);
+          const cname = conditionName(cid);
+          favBtn.setAttribute("aria-pressed", String(activeNow));
+          favBtn.setAttribute("aria-label", activeNow ? loc`Remove ${cname}` : loc`Apply ${cname}`);
+        }
+      }
+      rebuildPreservingState(savedFocus);
     };
     const actionInPanel = (container, id, active, short = false) => {
       const name = conditionName(id);
@@ -186,9 +301,10 @@ export function mountPalette(
           () => {
             all = !all;
             state.selection = all ? key : null;
-            panel.replaceChildren();
-            renderDrawerBody(panel, anchor, { includeQuickControls });
-            panel.querySelector(".sc2-scope button")?.focus({ preventScroll: true });
+            rebuildPreservingState({
+              kind: "label",
+              label: all ? loc`Applying to ${tokens.length} selected tokens` : loc`This token only`
+            });
           },
           all ? "" : reason
         );
@@ -231,13 +347,12 @@ export function mountPalette(
         if (new Set(values).size !== 5) throw new Refusal(loc`Choose five different conditions.`);
         await game.settings.set("spycraft2", "conditionFavorites", values);
         if (includeQuickControls && panel.isConnected) {
-          panel.replaceChildren();
-          renderDrawerBody(panel, anchor, { includeQuickControls });
-          panel.querySelector("input,button,select")?.focus({ preventScroll: true });
+          rebuildPreservingState({ kind: "search" });
         } else render();
       });
       selects[0].focus();
-      place(panel, anchor);
+      const liveAnchor = getAnchor();
+      if (liveAnchor) place(panel, liveAnchor);
     });
     configure.dataset.editFavorites = "";
     const list = node(panel, "div", "", "sc2-condition-list");
@@ -266,7 +381,8 @@ export function mountPalette(
               ])
                 button(presets, title, (_, b) => applyInPanel({ id, active: true, duration }, b));
               presets.firstChild.focus();
-              place(panel, anchor);
+              const liveAnchor = getAnchor();
+              if (liveAnchor) place(panel, liveAnchor);
             },
             scope.some(row => row.actor.statuses.has(id))
               ? loc`Remove the existing condition before applying a timer.`
@@ -275,17 +391,125 @@ export function mountPalette(
           timed.setAttribute("aria-label", loc`Apply ${conditionName(id)} for a duration`);
         }
       }
-      if (panel.isConnected && panel.matches(":popover-open")) place(panel, anchor);
+      const liveAnchor = getAnchor();
+      if (panel.isConnected && panel.matches(":popover-open") && liveAnchor) place(panel, liveAnchor);
     }
     search.addEventListener("input", filter);
     filter();
+    return rebuildPreservingState;
+  }
+  function openCompactDrawer(anchor) {
+    const doc = anchor.ownerDocument;
+    activeCompactDrawers.get(doc)?.close();
+    const themeClass = resolveThemeClass(anchor);
+    const panel = node(doc.body, "div", "", `spycraft2 sc2-hud-tools sc2-drawer sc2-compact-drawer ${themeClass}`);
+    panel.popover = "auto";
+    let currentValid = valid;
+    const findAnchor = () => {
+      const container = containerId ? doc.getElementById?.(containerId) : null;
+      const scope = container ?? doc;
+      if (consoleRow) {
+        return (
+          scope.querySelector(
+            `.gc-combat-rows button[data-action="openConditions"][data-combatant="${CSS.escape(combatantId)}"]`
+          ) ?? (anchor.isConnected ? anchor : null)
+        );
+      }
+      return (
+        scope.querySelector(
+          `.combatant[data-combatant-id="${CSS.escape(combatantId)}"] button[data-action="openConditions"]`
+        ) ?? (anchor.isConnected ? anchor : null)
+      );
+    };
+    const close = ({ restoreFocus = false } = {}) => {
+      if (activeCompactDrawers.get(doc) === session) activeCompactDrawers.delete(doc);
+      allCompactSessions.delete(session);
+      const liveAnchor = findAnchor();
+      liveAnchor?.setAttribute("aria-expanded", "false");
+      if (panel.matches?.(":popover-open")) {
+        try {
+          panel.hidePopover();
+        } catch {
+          /* already closed */
+        }
+      }
+      panel.remove();
+      if (restoreFocus) liveAnchor?.focus?.({ preventScroll: true });
+    };
+    const isStillValid = () => {
+      if (!canUse(actor) || !currentValid()) return false;
+      if (combatId) {
+        const liveCombat = globalThis.game?.combats?.get?.(combatId) ?? globalThis.game?.combat;
+        if (!liveCombat || liveCombat.id !== combatId) return false;
+        const entry = liveCombat.combatants?.get?.(combatantId);
+        if (!entry || entry.actor !== actor || (entry.hidden && !globalThis.game?.user?.isGM)) return false;
+      }
+      return true;
+    };
+    const rebuild = renderDrawerBody(panel, findAnchor, { includeQuickControls: true, isStillValid });
+    const session = {
+      panel,
+      combatantId,
+      combatId,
+      actor,
+      consoleRow,
+      containerId,
+      close,
+      sync(nextCombat, nextValid = null) {
+        if (nextValid) currentValid = nextValid;
+        const liveCombat =
+          nextCombat !== undefined
+            ? nextCombat
+            : combatId
+              ? globalThis.game?.combats?.get?.(combatId)
+              : globalThis.game?.combat;
+        const entry = liveCombat?.combatants?.get?.(combatantId);
+        const validNow =
+          panel.isConnected &&
+          (!combatId || (liveCombat && liveCombat.id === combatId)) &&
+          !!entry &&
+          entry.actor === actor &&
+          canUse(actor) &&
+          (!entry.hidden || globalThis.game?.user?.isGM) &&
+          currentValid();
+        if (!validNow) {
+          close();
+          return;
+        }
+        const liveAnchor = findAnchor();
+        if (!liveAnchor) {
+          close();
+          return;
+        }
+        liveAnchor.setAttribute("aria-expanded", "true");
+        panel.classList.remove("theme-dark", "theme-light");
+        panel.classList.add(resolveThemeClass(liveAnchor));
+        rebuild();
+      }
+    };
+    activeCompactDrawers.set(doc, session);
+    allCompactSessions.add(session);
+    anchor.setAttribute("aria-expanded", "true");
+    panel.addEventListener("toggle", e => {
+      if (e.newState === "closed") close();
+    });
+    panel.addEventListener("keydown", e => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close({ restoreFocus: true });
+      }
+    });
+    panel.addEventListener("click", e => e.stopPropagation());
+    panel.showPopover({ source: anchor });
+    place(panel, anchor);
+    panel.querySelector("input,button,select")?.focus({ preventScroll: true });
+    return panel;
   }
   function render() {
     root.replaceChildren();
     if (compact) {
-      const open = button(root, loc`Conditions`, (_, b) =>
-        drawer(b, panel => renderDrawerBody(panel, b, { includeQuickControls: true }))
-      );
+      const open = button(root, loc`Conditions`, (_, b) => openCompactDrawer(b));
       open.setAttribute("aria-expanded", "false");
       open.dataset.hudMenu = "conditions";
       open.dataset.action = "openConditions";
@@ -351,7 +575,7 @@ export function mountPalette(
       } else action(container, id, !current.includes(id), true);
     }
     const open = button(root, loc`Conditions…`, (_, b) =>
-      drawer(b, panel => renderDrawerBody(panel, b, { includeQuickControls: false }))
+      drawer(b, panel => renderDrawerBody(panel, () => b, { includeQuickControls: false }))
     );
     open.setAttribute("aria-expanded", "false");
     open.dataset.hudMenu = "conditions";
@@ -372,17 +596,42 @@ export function mountPalette(
 }
 
 export function mountOrderPalettes(root, combat = globalThis.game?.combat) {
+  const container = root?.closest?.("#combat, #combat-popout, .combat-sidebar, .gc-console, .application") ?? root;
+  const containerId = container?.id ?? "";
+  const combatId = combat?.id ?? "";
+  const doc = root?.ownerDocument;
+  const session = doc ? activeCompactDrawers.get(doc) : null;
+  let sessionValidFn = null;
+  let sawConsoleRow = false;
   for (const row of root?.querySelectorAll?.(
     ".gc-combat-rows .gc-row-button[data-id], .combatant[data-combatant-id]"
   ) ?? []) {
     const consoleRow = row.matches(".gc-row-button");
+    if (consoleRow) sawConsoleRow = true;
     const id = consoleRow ? row.dataset.id : row.dataset.combatantId;
     const entry = combat?.combatants?.get?.(id);
     const actor = entry?.actor;
     const host = consoleRow ? row.parentElement : (row.querySelector(".token-name") ?? row);
     const valid = () => combat?.combatants?.get?.(id)?.actor === actor && (!entry?.hidden || game.user.isGM);
-    mountPalette(host, valid() ? actor : null, valid, {}, { compact: true, combatantId: id });
+    if (session && session.combatantId === id && session.consoleRow === consoleRow) sessionValidFn = valid;
+    mountPalette(
+      host,
+      valid() ? actor : null,
+      valid,
+      {},
+      {
+        compact: true,
+        combatantId: id,
+        combatId,
+        consoleRow,
+        containerId
+      }
+    );
   }
-  const win = root?.ownerDocument?.defaultView;
-  if (win?.Event) root.dispatchEvent(new win.Event("sc2trackerpalettes"));
+  if (session && (!session.containerId || !containerId || session.containerId === containerId)) {
+    const isConsoleRoot = sawConsoleRow || !!root?.closest?.(".gc-console");
+    if (session.consoleRow === isConsoleRoot) session.sync(combat, sessionValidFn);
+  }
+  const win = doc?.defaultView;
+  if (win?.Event) root.dispatchEvent(new win.Event("sc2trackerpalettes", { bubbles: true }));
 }

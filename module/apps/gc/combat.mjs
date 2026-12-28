@@ -403,7 +403,11 @@ async function recordFluidEventLocked(combatant, id, input = {}) {
     // characters between the old and the new Count still act this round (p.356). The lead GM moves the turn and
     // starts the next one (keepActingTurn), so a player who delays needs no right to change the fight.
     await combatant.update(
-      { initiative: result.count, "flags.spycraft2.fluid": { ...state, delayed: result.used } },
+      {
+        initiative: result.count,
+        "flags.spycraft2.fluid": { ...state, delayed: result.used },
+        "flags.spycraft2.readiedTriggering": false
+      },
       wasActing && Number.isInteger(turnBefore) ? { spycraft2HandOver: true, spycraft2HandOverTurn: turnBefore } : {}
     );
     const stillFirst = wasActing && combat.turns?.findIndex(c => c.id === combatant.id) === turnBefore;
@@ -2407,6 +2411,7 @@ export async function readyCombatant(combatant) {
   // One write for the full action and the readied mark, so a second press finds the mark already there.
   await combatant.update({
     "flags.spycraft2.actions": now.state,
+    "flags.spycraft2.readiedTriggering": false,
     "flags.spycraft2.readied": { round: combat.round, ...(trigger ? { trigger } : {}) }
   });
   const audience = gcOnly(combatant);
@@ -2486,52 +2491,57 @@ export async function triggerReadied(combatant) {
   // The marker comes off before the Count moves and the card posts, so nobody sees a readied action that went off.
   // readiedTriggering marks this durable transition so remote owner clients do not announce "ended" before "triggered".
   await combatant.update({ "flags.spycraft2.readied": null, "flags.spycraft2.readiedTriggering": true });
-  // Whose turn the trigger interrupts: the new Count can sort the readied character into that place in the order,
-  // and the interrupted turn must not be lost to it.
-  const interrupted = combat?.combatant?.id !== combatant.id ? (combat?.combatant?.id ?? null) : null;
-  const advancesBefore = turnAdvances.get(combat?.id) ?? 0;
-  let result;
   try {
-    result = await quickFluidEvent(combatant, "ready", { triggerCount: at }, loc`Readied action triggered`);
-  } catch (error) {
-    await combatant.update({ "flags.spycraft2.readied": readied, "flags.spycraft2.readiedTriggering": false });
-    throw error;
-  }
-  if (!result) {
-    await combatant.update({ "flags.spycraft2.readied": readied, "flags.spycraft2.readiedTriggering": false });
-    return result;
-  }
-  // Only the new Count's re-sort is put right: a turn the GC moved on while the card was posting stays moved on.
-  if (interrupted && combat.combatant?.id !== interrupted && (turnAdvances.get(combat.id) ?? 0) === advancesBefore) {
-    const back = [...(combat.turns ?? [])].findIndex(row => row.id === interrupted);
-    // The interrupted turn resumes: it does not start again.
-    if (back >= 0) await combat.update({ turn: back }, KEEP_TURN);
-  }
-  // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
-  // (a readied Reload, say) without the sheet refusing it as off-turn.
-  await combatant.update({
-    "flags.spycraft2.readiedTriggering": false,
-    "flags.spycraft2.readiedTriggered": {
-      round: combat.round,
-      turn: combat.turn,
-      used: false,
-      lapsed: false,
-      hudAttackId: null,
-      trigger: readied.trigger ?? ""
+    // Whose turn the trigger interrupts: the new Count can sort the readied character into that place in the order,
+    // and the interrupted turn must not be lost to it.
+    const interrupted = combat?.combatant?.id !== combatant.id ? (combat?.combatant?.id ?? null) : null;
+    const advancesBefore = turnAdvances.get(combat?.id) ?? 0;
+    let result;
+    try {
+      result = await quickFluidEvent(combatant, "ready", { triggerCount: at }, loc`Readied action triggered`);
+    } catch (error) {
+      await combatant.update({ "flags.spycraft2.readied": readied, "flags.spycraft2.readiedTriggering": false });
+      throw error;
     }
-  });
-  // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
-  // again, its turn is marked as used up so the tracker and console show nothing left to do.
-  const again = acted && !hasActed(combatant) && combat.combatant?.id !== combatant.id;
-  if (again)
+    if (!result) {
+      await combatant.update({ "flags.spycraft2.readied": readied, "flags.spycraft2.readiedTriggering": false });
+      return result;
+    }
+    // Only the new Count's re-sort is put right: a turn the GC moved on while the card was posting stays moved on.
+    if (interrupted && combat.combatant?.id !== interrupted && (turnAdvances.get(combat.id) ?? 0) === advancesBefore) {
+      const back = [...(combat.turns ?? [])].findIndex(row => row.id === interrupted);
+      // The interrupted turn resumes: it does not start again.
+      if (back >= 0) await combat.update({ turn: back }, KEEP_TURN);
+    }
+    // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
+    // (a readied Reload, say) without the sheet refusing it as off-turn.
     await combatant.update({
-      "flags.spycraft2.readiedTurnSpentRound": combat.round,
-      "flags.spycraft2.actions": {
+      "flags.spycraft2.readiedTriggering": false,
+      "flags.spycraft2.readiedTriggered": {
         round: combat.round,
-        used: HALF_ACTIONS_PER_TURN + Math.max(0, extraHalfActions(combatant))
+        turn: combat.turn,
+        used: false,
+        lapsed: false,
+        hudAttackId: null,
+        trigger: readied.trigger ?? ""
       }
     });
-  return result;
+    // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
+    // again, its turn is marked as used up so the tracker and console show nothing left to do.
+    const again = acted && !hasActed(combatant) && combat.combatant?.id !== combatant.id;
+    if (again)
+      await combatant.update({
+        "flags.spycraft2.readiedTurnSpentRound": combat.round,
+        "flags.spycraft2.actions": {
+          round: combat.round,
+          used: HALF_ACTIONS_PER_TURN + Math.max(0, extraHalfActions(combatant))
+        }
+      });
+    return result;
+  } finally {
+    if (combatant.flags?.spycraft2?.readiedTriggering)
+      await combatant.update({ "flags.spycraft2.readiedTriggering": false }).catch(() => null);
+  }
 }
 
 /**

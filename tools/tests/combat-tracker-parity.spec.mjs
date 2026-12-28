@@ -372,24 +372,77 @@ for (const theme of ["light", "dark"]) {
         getWhisperRecipients: () => [{ id: "gm1" }],
         create: async data => ({ id: "undo-1", flags: data.flags ?? {}, update: async () => {} })
       };
-      const mkActor = (id, name, isOwner) => ({
-        id,
-        uuid: `Actor.${id}`,
-        name,
-        type: "agent",
-        isOwner,
-        hasPlayerOwner: true,
-        statuses: new Set(),
-        effects: [],
-        system: { initiative: { total: 4 }, abilities: { int: { mod: 1 } } },
-        flags: { spycraft2: {} },
-        getFlag(scope, key) {
-          return this.flags?.[scope]?.[key];
-        },
-        toObject() {
-          return { system: structuredClone(this.system), flags: structuredClone(this.flags) };
-        }
-      });
+      let effId = 0;
+      const mkActor = (id, name, isOwner) => {
+        const actor = {
+          id,
+          uuid: `Actor.${id}`,
+          name,
+          type: "agent",
+          isOwner,
+          hasPlayerOwner: true,
+          statuses: new Set(),
+          effects: [],
+          system: { initiative: { total: 4 }, abilities: { int: { mod: 1 } } },
+          flags: { spycraft2: {} },
+          getFlag(scope, key) {
+            return this.flags?.[scope]?.[key];
+          },
+          toObject() {
+            return { system: structuredClone(this.system), flags: structuredClone(this.flags) };
+          },
+          async createEmbeddedDocuments(_, rows) {
+            const created = rows.map(row => {
+              const eff = {
+                ...structuredClone(row),
+                id: `eff-${++effId}`,
+                statuses: new Set(row.statuses ?? []),
+                flags: structuredClone(row.flags ?? {}),
+                toObject() {
+                  return {
+                    _id: this.id,
+                    name: this.name,
+                    img: this.img,
+                    statuses: [...this.statuses],
+                    flags: structuredClone(this.flags)
+                  };
+                },
+                async update(patch) {
+                  if (patch.statuses) {
+                    for (const old of this.statuses) actor.statuses.delete(old);
+                    this.statuses = new Set(patch.statuses);
+                    for (const s of this.statuses) actor.statuses.add(s);
+                  }
+                  if (patch["flags.spycraft2.shakenGrade"] !== undefined) {
+                    this.flags.spycraft2 ??= {};
+                    this.flags.spycraft2.shakenGrade = patch["flags.spycraft2.shakenGrade"];
+                  }
+                  // Simulate Foundry redrawing the tracker when an actor's ActiveEffect updates.
+                  window.redrawSix();
+                  return this;
+                }
+              };
+              actor.effects.push(eff);
+              for (const s of eff.statuses) actor.statuses.add(s);
+              return eff;
+            });
+            // Simulate Foundry redrawing the tracker when an actor's ActiveEffect is created.
+            window.redrawSix();
+            return created;
+          },
+          async deleteEmbeddedDocuments(_, ids) {
+            for (const eid of ids) {
+              const idx = actor.effects.findIndex(e => e.id === eid);
+              if (idx >= 0) {
+                for (const s of actor.effects[idx].statuses) actor.statuses.delete(s);
+                actor.effects.splice(idx, 1);
+              }
+            }
+            window.redrawSix();
+          }
+        };
+        return actor;
+      };
       const specs = [
         ["c1", "Vector", 22, true],
         ["c2", "Latch", 19, true],
@@ -438,7 +491,14 @@ for (const theme of ["light", "dark"]) {
         i18n: { localize: id => id },
         combat,
         combats,
-        messages: new Map()
+        messages: new Map(),
+        spycraft2: {
+          resourceLocks: {
+            async run(_, work) {
+              return work();
+            }
+          }
+        }
       };
       window.redrawSix = () => {
         const listEl = document.querySelector("#combat .combat-tracker");
@@ -530,13 +590,139 @@ for (const theme of ["light", "dark"]) {
       expect(drawerTheme.btnBg).toBe("rgb(251, 249, 243)");
     }
 
-    // Pressing Escape closes the drawer and returns focus to the Conditions button on c2.
+    // 1) Two consecutive Shaken steps with real full tracker DOM redraws after each step.
+    const incShaken = drawer.getByRole("button", { name: "Increase Shaken" });
+    await incShaken.click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText("Shaken I of IV")).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Increase Shaken" })).toBeFocused();
+    await expect(page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]')).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+
+    await page.keyboard.press("Enter");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText("Shaken II of IV")).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Increase Shaken" })).toBeFocused();
+
+    // 2) Two consecutive conditions applied with search text preserved across real redraws.
+    await drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Apply bleeding" }).click();
+    await expect(drawer).toBeVisible();
+    await expect(
+      drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove bleeding" })
+    ).toBeFocused();
+
+    const search = drawer.getByRole("searchbox");
+    await search.fill("dazed");
+    await drawer.locator(".sc2-condition-list").getByRole("button", { name: "Apply dazed", exact: true }).click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("searchbox")).toHaveValue("dazed");
+    await expect(
+      drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove dazed" })
+    ).toBeVisible();
+
+    // 3) Remote redraw (another user adds a condition and redraws tracker) keeps drawer open, updates state & keeps search/focus.
+    await drawer.getByRole("searchbox").focus();
+    await page.evaluate(() => {
+      const c2Actor = window.game.combat.combatants.get("c2").actor;
+      c2Actor.statuses.add("stunned");
+      window.redrawSix();
+    });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("searchbox")).toHaveValue("dazed");
+    await expect(drawer.getByRole("searchbox")).toBeFocused();
+    await expect(
+      drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Remove stunned" })
+    ).toBeVisible();
+
+    // 4) Pressing Escape after redraws closes the drawer, sets aria-expanded="false" and focuses the live Conditions button.
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
+    await expect(page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]')).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
     const focusedAfterEsc = await page.evaluate(() => ({
       action: document.activeElement?.dataset?.action ?? "",
       combatant: document.activeElement?.dataset?.combatant ?? ""
     }));
     expect(focusedAfterEsc).toEqual({ action: "openConditions", combatant: "c2" });
+
+    // 5) Removed combatant closes the open drawer on redraw.
+    await page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]').click();
+    await expect(drawer).toBeVisible();
+    await page.evaluate(() => {
+      const idx = window.game.combat.combatants.findIndex(c => c.id === "c2");
+      if (idx >= 0) window.game.combat.combatants.splice(idx, 1);
+      window.redrawSix();
+    });
+    await expect(drawer).toHaveCount(0);
+
+    // 6) Lost permission closes the open drawer on redraw.
+    await page.locator('[data-combatant-id="c3"] button[data-action="openConditions"]').click();
+    await expect(drawer).toBeVisible();
+    await page.evaluate(() => {
+      window.game.combat.combatants.get("c3").actor.isOwner = false;
+      window.redrawSix();
+    });
+    await expect(drawer).toHaveCount(0);
+
+    // 7) GC Console order row drawer survives console order redraws and returns focus on Escape.
+    await page.evaluate(() => {
+      const gc = document.createElement("section");
+      gc.id = "gc-console-test";
+      gc.className = "spycraft2 gc-console";
+      document.getElementById("interface").append(gc);
+      window.redrawConsole = () => {
+        gc.innerHTML = `<ul class="gc-combat-rows"><li><button type="button" class="gc-row-button" data-id="c4">Rook</button></li></ul>`;
+        window.TrackerParity.mountOrderPalettes(gc, window.game.combat);
+      };
+      window.redrawConsole();
+    });
+    const gcCond = page.locator('#gc-console-test button[data-action="openConditions"][data-combatant="c4"]');
+    await gcCond.click();
+    await expect(drawer).toBeVisible();
+    await page.evaluate(() => window.redrawConsole());
+    await expect(drawer).toBeVisible();
+    await expect(
+      page.locator('#gc-console-test button[data-action="openConditions"][data-combatant="c4"]')
+    ).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(
+      page.locator('#gc-console-test button[data-action="openConditions"][data-combatant="c4"]')
+    ).toBeFocused();
+
+    // 8) When both sidebar (#combat) and popped-out tracker (#combat-popout) are present, Escape and placement target the opener's tracker.
+    await page.evaluate(() => {
+      const pop = document.createElement("section");
+      pop.id = "combat-popout";
+      pop.className = "application combat-sidebar";
+      pop.style.cssText = "position:fixed;left:340px;top:20px;width:300px;";
+      pop.innerHTML = `<ol class="combat-tracker"></ol>`;
+      document.getElementById("interface").append(pop);
+      window.redrawPopout = () => {
+        const listEl = pop.querySelector(".combat-tracker");
+        listEl.innerHTML = `<li class="combatant" data-combatant-id="c4"><div class="token-name"><strong class="name">Rook</strong></div><div class="token-initiative">14</div></li>`;
+        window.TrackerParity.decorateCombatTracker(pop, window.game.combat);
+        window.TrackerParity.mountOrderPalettes(pop, window.game.combat);
+      };
+      window.redrawPopout();
+    });
+    const popCond = page.locator('#combat-popout [data-combatant-id="c4"] button[data-action="openConditions"]');
+    const sideCond = page.locator('#combat [data-combatant-id="c4"] button[data-action="openConditions"]');
+    await popCond.click();
+    await expect(drawer).toBeVisible();
+    await page.evaluate(() => {
+      window.redrawSix();
+      window.redrawPopout();
+    });
+    await expect(drawer).toBeVisible();
+    await expect(popCond).toHaveAttribute("aria-expanded", "true");
+    await expect(sideCond).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(popCond).toBeFocused();
   });
 }

@@ -102,6 +102,7 @@ body.theme-dark #interface:not(.theme-light) .sc2-chat-dice,
 #interface.theme-dark .sc2-hud-tools,
 #combat.theme-dark .sc2-hud-tools,
 .theme-dark .sc2-hud-tools:not(.theme-light .sc2-hud-tools),
+.spycraft2.sc2-hud-tools.theme-dark,
 body.theme-dark #chat-notifications:not(.theme-light):not(#interface.theme-light *) .chat-message.sc2-card,
 body.theme-dark
   #chat-notifications:not(.theme-light):not(#interface.theme-light *)
@@ -199,6 +200,7 @@ body.theme-dark
   #interface.theme-dark .sc2-hud-tools,
   #combat.theme-dark .sc2-hud-tools,
   .theme-dark .sc2-hud-tools:not(.theme-light .sc2-hud-tools),
+  .spycraft2.sc2-hud-tools.theme-dark,
   body.theme-dark #token-hud:not(.theme-light):not(#interface.theme-light *) .spycraft2,
   body.theme-dark .sc2-token-dock:not(.theme-light):not(#interface.theme-light *),
   body.theme-dark #interface:not(.theme-light) .spycraft2-tracker-controls,
