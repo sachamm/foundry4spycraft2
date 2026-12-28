@@ -55,6 +55,7 @@ export default [
       "playwright-report/",
       ".bench-results/",
       ".bench-foundry-data/",
+      ".accept-results/",
       "module/rules/*tables.mjs"
     ]
   },

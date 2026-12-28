@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * Integrated Multi-Client Live Foundry v14 Acceptance Runner (#834).
+ *
+ * Usage:
+ *   npm run accept:live -- [--gate=1..4] [--only=<name>] [--out=<dir>] [--headed]
+ *
+ * Starts a single disposable loopback Foundry v14 server in an isolated data directory,
+ * runs the requested acceptance gates, writes report.json and report.md into a gitignored
+ * folder, and ALWAYS stops the server/browser and deletes the data directory on exit.
+ */
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { formatUsage, parseAcceptArgs } from "./lib/cli.mjs";
+import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
+import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
+import { runGate1EmptyWorldChecks, runGate1PopulatedChecks } from "./gates/gate1-layouts.mjs";
+import { launchAcceptBrowser, openClient, startDisposableFoundry } from "./session.mjs";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, "..", "..");
+
+function readGitSha() {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
+}
+
+function readSystemVersion() {
+  try {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "system.json"), "utf8"));
+    return String(manifest.version ?? "unknown");
+  } catch {
+    return "unknown";
+  }
+}
+
+function defaultOutDir() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  return resolve(REPO_ROOT, ".accept-results", stamp);
+}
+
+async function main() {
+  const opts = parseAcceptArgs(process.argv.slice(2), { cwd: REPO_ROOT });
+  if (opts.help) {
+    console.log(formatUsage());
+    return;
+  }
+
+  const outDir = opts.outDir ?? defaultOutDir();
+  const report = createReport({
+    meta: {
+      gitSha: readGitSha(),
+      systemVersion: readSystemVersion(),
+      nodeVersion: process.version,
+      os: process.platform,
+      dataDir: opts.dataDir,
+      only: opts.only
+    },
+    gatesRequested: opts.gates
+  });
+
+  let foundry = null;
+  let browser = null;
+  let shuttingDown = false;
+
+  const cleanupAll = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    if (browser) {
+      await browser.close().catch(() => {});
+      browser = null;
+    }
+    if (foundry) {
+      await foundry.cleanup();
+      foundry = null;
+    }
+  };
+
+  const onSignal = sig => {
+    console.error(`\nReceived ${sig}; stopping Foundry server, closing browser, and deleting isolated data dir...`);
+    cleanupAll().finally(() => process.exit(130));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+
+  try {
+    console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
+    foundry = await startDisposableFoundry({
+      repoRoot: REPO_ROOT,
+      dataDir: opts.dataDir,
+      foundryAppPath: opts.foundryApp
+    });
+    report.meta.foundryVersion = foundry.foundryVersion;
+    console.log(`Foundry v${foundry.foundryVersion} ready at ${foundry.server.url}`);
+
+    browser = await launchAcceptBrowser({ headed: opts.headed });
+
+    // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
+    if (opts.gates.includes(1)) {
+      console.log("Running Gate 1 pre-seed empty-world checks...");
+      await runGate1EmptyWorldChecks({
+        browser,
+        baseUrl: foundry.server.url,
+        report,
+        outDir,
+        only: opts.only
+      });
+    }
+
+    // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
+    console.log("Seeding and verifying deterministic #834 live fixtures...");
+    const gcClient = await openClient(browser, {
+      baseUrl: foundry.server.url,
+      username: "Gamemaster",
+      clientName: FIXTURE_NAMES.gc1,
+      report,
+      noCanvas: false,
+      viewport: { width: 1366, height: 768 }
+    });
+
+    const fixtures = await seedAcceptanceFixtures(gcClient.page);
+    report.fixtures = fixtures;
+    console.log(
+      `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
+    );
+
+    // Open Player1 for multi-client checks.
+    const player1Client = await openClient(browser, {
+      baseUrl: foundry.server.url,
+      username: FIXTURE_NAMES.player1,
+      clientName: FIXTURE_NAMES.player1,
+      report,
+      noCanvas: false,
+      viewport: { width: 1366, height: 768 }
+    });
+
+    if (opts.gates.includes(1)) {
+      console.log("Running Gate 1 populated layout checks...");
+      await runGate1PopulatedChecks({
+        gcPage: gcClient.page,
+        player1Page: player1Client.page,
+        fixtures,
+        report,
+        outDir,
+        only: opts.only
+      });
+    }
+
+    // Placeholder not-tested entries for Gates 2, 3, 4 when requested before Stages B-D land.
+    const stagedGates = [
+      { gate: 2, id: "g2-pending-stage-b", title: "Gate 2: Wire Privacy Inspection" },
+      { gate: 3, id: "g3-pending-stage-c", title: "Gate 3: Concurrency, Stationary-Pointer Invalidation & Recovery" },
+      { gate: 4, id: "g4-pending-stage-d", title: "Gate 4: Full Interaction Accounting (§3)" }
+    ];
+    for (const pending of stagedGates) {
+      if (opts.gates.includes(pending.gate)) {
+        addCheck(report, {
+          gate: pending.gate,
+          id: pending.id,
+          title: pending.title,
+          status: "not-tested",
+          reason: `Scheduled for Stage ${pending.gate === 2 ? "B" : pending.gate === 3 ? "C" : "D"} after Stage A PM review.`
+        });
+      }
+    }
+
+    await player1Client.context.close().catch(() => {});
+    await gcClient.context.close().catch(() => {});
+  } catch (err) {
+    console.error(`Live acceptance fatal error: ${err.message}`);
+    addCheck(report, {
+      gate: opts.gates[0] ?? 1,
+      id: "runner-fatal",
+      title: "Live acceptance runner / fixture setup",
+      status: "fail",
+      reason: err?.message ?? String(err),
+      evidence: { stack: String(err?.stack ?? "").slice(0, 800) }
+    });
+  } finally {
+    await cleanupAll();
+    const { jsonPath, mdPath, summary } = writeReportFiles(outDir, report);
+    console.log("");
+    console.log(`Live acceptance complete: ${summary.ok ? "PASS" : "FAIL"}`);
+    console.log(
+      `  Checks: ${summary.counts.pass} pass, ${summary.counts.fail} fail, ${summary.counts["not-tested"]} not-tested`
+    );
+    console.log(`  JSON report: ${jsonPath}`);
+    console.log(`  Markdown report: ${mdPath}`);
+    if (!summary.ok) process.exitCode = 1;
+  }
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});
