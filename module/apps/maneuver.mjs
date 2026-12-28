@@ -184,9 +184,36 @@ export function rushMoves(a, b, result, size, clear) {
     }
     return { uuid: t.uuid, from: position(t), to: from };
   }
-  const attacker = move(a, 0, n + Math.max(0, result.push - 1));
-  if (result.back) attacker.to = point(n - 1);
-  return [attacker, move(b, n, n + result.push)];
+  let contact = 1;
+  while (contact < n && !intersects(a, point(contact), b, b, size)) contact++;
+  if (intersects(a, a, b, b, size)) throw changed();
+  const attacker = move(a, 0, contact);
+  const defender = move(b, n, n + result.push);
+  // Follow with the same displacement as the defender, starting from the
+  // last non-overlapping position. On failure the attacker returns there.
+  const adjacent = point(contact - 1);
+  attacker.to = adjacent;
+  for (let i = 1; i <= result.push; i++) {
+    const p = point(n + i);
+    const next = { x: adjacent.x + p.x - b.x, y: adjacent.y + p.y - b.y };
+    if (!clear(a, attacker.to, next)) throw changed();
+    attacker.to = next;
+  }
+  if (intersects(a, attacker.to, b, defender.to, size)) throw changed();
+  return [attacker, defender];
+}
+function intersects(a, p, b, q, size) {
+  return (
+    p.x < q.x + (b.width ?? 1) * size &&
+    q.x < p.x + (a.width ?? 1) * size &&
+    p.y < q.y + (b.height ?? 1) * size &&
+    q.y < p.y + (a.height ?? 1) * size
+  );
+}
+export function rushDestinationClear(a, b, t, to, size) {
+  return ![...a.parent.tokens].some(
+    o => o !== a && o !== b && o.level === t.level && o.elevation === t.elevation && intersects(t, to, o, o, size)
+  );
 }
 function plan(a, b, outcome) {
   const size = canvas.grid.size;
@@ -200,20 +227,7 @@ function plan(a, b, outcome) {
       !canvas.dimensions.sceneRect.contains(to.x + w - 1, to.y + h - 1)
     )
       return false;
-    if (
-      [...a.parent.tokens].some(
-        o =>
-          o !== a &&
-          o !== b &&
-          o.level === t.level &&
-          o.elevation === t.elevation &&
-          o.x < to.x + w &&
-          o.x + o.width * size > to.x &&
-          o.y < to.y + h &&
-          o.y + o.height * size > to.y
-      )
-    )
-      return false;
+    if (!rushDestinationClear(a, b, t, to, size)) return false;
     for (let x = 0; x < w; x += size)
       for (let y = 0; y < h; y += size) {
         const center = p => ({ x: p.x + x + Math.min(size, w - x) / 2, y: p.y + y + Math.min(size, h - y) / 2 });
@@ -282,6 +296,10 @@ async function settle(message, undo) {
             ![a, b].includes(t) ||
             t.x !== m.to.x ||
             t.y !== m.to.y ||
+            t.parent !== canvas.scene ||
+            t.level !== m.from.level ||
+            t.elevation !== m.from.elevation ||
+            !rushDestinationClear(a, b, t, m.from, canvas.grid.size) ||
             !same(m.from, t.flags?.spycraft2?.rushOrigin) ||
             t.flags.spycraft2.rushOperation !== saved.operationId
           )
@@ -294,6 +312,8 @@ async function settle(message, undo) {
             "flags.spycraft2.rushOrigin": null
           };
         });
+        if (moves[0]._id !== a.id || moves[1]._id !== b.id || intersects(a, moves[0], b, moves[1], canvas.grid.size))
+          throw changed();
         await a.parent.updateEmbeddedDocuments("Token", moves);
         for (const e of [...loser.effects])
           if (e.flags?.spycraft2?.conditionOperation === saved.operationId) await e.delete();

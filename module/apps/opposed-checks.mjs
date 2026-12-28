@@ -106,20 +106,22 @@ export async function compareOpposed(message, options = {}) {
         (row.check?.maneuver?.action === check.maneuver.action &&
           row.check.actorUuid === check.maneuver.other.actorUuid))
   );
+  if (check.maneuver && !rows.length) return refuse(loc`Roll the matching opposed check first.`);
   let input = options;
   if (input.otherUuid === undefined && input.total === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Opposed check: result ${check.effectiveTotal}` },
       rejectClose: false,
       ok: { label: loc`Compare` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`Opposing result`} <select name="otherUuid"><option value="">${loc`Not listed (enter the result)`}</option>${rows
+      content: `<div class="spycraft2-roll-options"><label>${loc`Opposing result`} <select name="otherUuid">${check.maneuver ? "" : `<option value="">${loc`Not listed (enter the result)`}</option>`}${rows
         .map(
           row =>
             `<option value="${esc(row.uuid)}">${esc(row.name)} — ${row.total}${row.title ? ` (${esc(row.title)})` : ""}</option>`
         )
-        .join(
-          ""
-        )}</select></label><label>${loc`Result, if not listed`} <input type="number" name="total" step="1" /></label><label><input type="checkbox" name="breakTies" checked /> ${loc`Equal results need a winner: the higher bonus takes it`}</label><p class="hint">${loc`Spend action dice on both checks before comparing them. Neither side may take 10 or 20 on an opposed check.`}</p></div>`
+        .join("")}</select></label>
+        ${check.maneuver ? "" : `<label>${loc`Result, if not listed`} <input type="number" name="total" step="1" /></label>`}
+        <label><input type="checkbox" name="breakTies" checked /> ${loc`Equal results need a winner: the higher bonus takes it`}</label>
+        <p class="hint">${loc`Spend action dice on both checks before comparing them. Neither side may take 10 or 20 on an opposed check.`}</p></div>`
     });
     if (!input) return null;
   }

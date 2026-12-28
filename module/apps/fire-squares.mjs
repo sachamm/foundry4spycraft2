@@ -226,6 +226,25 @@ export async function resolveStrafe(message) {
     };
     let result = check.strafeResult;
     if (!result) {
+      const snapshot = () => {
+        const fresh = message.flags.spycraft2;
+        return JSON.stringify([
+          fresh.effectiveTotal,
+          fresh.attackContext.strafeStep,
+          fresh.attackContext.strafeChain,
+          fresh.attackContext.strafeChain.flatMap(square =>
+            square.targets.map(id => {
+              const t = target(id);
+              return [id, t.actor.uuid, t.actor.system.defense.total];
+            })
+          )
+        ]);
+      };
+      const initial = snapshot();
+      const validate = () => {
+        if (message.flags.spycraft2.superseded || message.flags.spycraft2.strafeResult || snapshot() !== initial)
+          throw new Refusal(loc`The attack or a target changed. Review the Strafe again.`);
+      };
       const hits = strafeRows(
         check.attackContext.strafeChain,
         check.effectiveTotal,
@@ -233,12 +252,17 @@ export async function resolveStrafe(message) {
         message.uuid,
         id => target(id).actor.system.defense.total
       ).filter(row => row.hitIndex);
+      if (check.successConfirmed == null && typeof actor.confirmCheckOutcome === "function")
+        await actor.confirmCheckOutcome(message, { succeeded: hits.length > 0 });
+      validate();
       if (!hits.length) {
+        if (message.flags.spycraft2.successConfirmed !== false) return;
+        await message.update({
+          "flags.spycraft2.strafeResult": { total: check.effectiveTotal, hits: [], criticalHit: null }
+        });
         ui.notifications.info(loc`The Strafe missed every target.`);
         return;
       }
-      if (check.successConfirmed == null && typeof actor.confirmCheckOutcome === "function")
-        await actor.confirmCheckOutcome(message, { succeeded: true });
       if (message.flags.spycraft2.successConfirmed !== true) return;
       if (
         message.flags.spycraft2.threatConfirmed &&
@@ -277,6 +301,7 @@ export async function resolveStrafe(message) {
         critical !== (message.flags.spycraft2.criticalSuccess === true)
       )
         return;
+      validate();
       result = {
         total: message.flags.spycraft2.effectiveTotal,
         hits: hits.map(h => ({ ...h, targetUuid: target(h.targetTokenUuid).actor.uuid })),

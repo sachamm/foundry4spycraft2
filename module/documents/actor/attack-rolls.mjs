@@ -655,6 +655,7 @@ export const ActorAttackRolls = Base =>
           cleanAndPolished: cleanAndPolishedApplies(this.system, w),
           gearUuid: item.uuid,
           attackContext: {
+            ...(options.suppressionId ? { suppressionId: options.suppressionId } : {}),
             ...(options.strafeChain
               ? {
                   strafeChain: options.strafeChain,

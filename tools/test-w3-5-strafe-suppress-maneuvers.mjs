@@ -1,8 +1,11 @@
 import test from "node:test";
+import { escapeHTML } from "./lib/fake-foundry.mjs";
 import { attackDamageBasis, newDamageHitLedger, reserveDamageHit } from "../module/rules/attack-damage-hits.mjs";
 import assert from "node:assert/strict";
-import { validChain, strafeRows } from "../module/apps/fire-squares.mjs";
+import { systemDialog } from "../module/apps/dialog-theme.mjs";
+import { resolveStrafe, validChain, strafeRows } from "../module/apps/fire-squares.mjs";
 import {
+  recoverFire,
   suppressiveAttack,
   placeFire,
   crossings,
@@ -10,7 +13,7 @@ import {
   onCommittedMove,
   cleanupFire
 } from "../module/apps/suppressive-fire.mjs";
-import { rushMoves, rushOutcome } from "../module/apps/maneuver.mjs";
+import { rushDestinationClear, rushMoves, rushOutcome } from "../module/apps/maneuver.mjs";
 import { criticalDamageDefaults } from "../module/rules/damage-application.mjs";
 import { coverFireOutcome, fireActionPlan } from "../module/rules/combat-actions.mjs";
 import { coverFireTargetIssue } from "../module/apps/combat-actions.mjs";
@@ -215,6 +218,9 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   await assert.rejects(placeFire(data, owner), /empty square/);
   assert.equal(w.system.shotsLoaded, 10);
   target.x = 300;
+  c.turn = 1;
+  await assert.rejects(placeFire(data, owner));
+  c.turn = 0;
   await placeFire(data, owner);
   assert.equal(w.system.shotsLoaded, 5);
   assert.equal(enemy.effects.length, 0);
@@ -222,12 +228,29 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   await onCommittedMove(target, path);
   assert.equal(enemy.effects.length, 0);
   target.disposition = -1;
+  const invalidRegion = { uuid: "invalid", flags: { spycraft2: { suppression: { ...square, messageUuid: "bad" } } } };
+  const bad = {
+    author: gm,
+    flags: {
+      spycraft2: {
+        suppression: { ...game.messages[0].flags.spycraft2.suppression, weaponUuid: "missing", regionUuid: "invalid" }
+      }
+    }
+  };
+  docs.set("bad", bad);
+  docs.set("invalid", invalidRegion);
+  scene.regions.unshift(invalidRegion);
   await onCommittedMove(target, path);
   await onCommittedMove(target, path);
   const f = game.messages[0].flags.spycraft2.suppression;
   assert.equal(f.crossers.length, 1);
   assert.equal(f.crossers[0].entries.length, 2);
   assert.equal(enemy.effects.length, 1);
+  actor.rollAttack = async () => {
+    throw new Error("failed before posting");
+  };
+  await assert.rejects(suppressiveAttack(game.messages[0], target.uuid), /failed before posting/);
+  assert.equal(f.crossers[0].used, false);
   actor.rollAttack = async (weapon, opts) => {
     assert.equal(weapon, w);
     assert.equal(opts.fireAction, "suppressiveFinal");
@@ -250,6 +273,84 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   assert.ok(expired(f, c));
   await cleanupFire();
   assert.equal(enemy.effects.length, 0);
+  // A surviving zone and effect still know their source after a chat clear.
+  game.scenes = [scene];
+  game.actors = [enemy];
+  game.messages = [];
+  docs.delete("card");
+  await scene.createEmbeddedDocuments("Region", [{ flags: { spycraft2: { suppression: { messageUuid: "card" } } } }]);
+  await enemy.createEmbeddedDocuments("ActiveEffect", [{ flags: { spycraft2: { suppressionSource: "card" } } }]);
+  await recoverFire();
+  assert.equal(scene.regions.length, 0);
+  assert.equal(enemy.effects.length, 0);
+});
+test("Bull Rush follows without overlap in either direction and Undo needs free destinations", () => {
+  for (const [aw, bw] of [
+    [2, 1],
+    [1, 2]
+  ])
+    for (const sign of [-1, 1]) {
+      const a = { uuid: "a", x: 300, y: 300, width: aw, height: aw },
+        b = { uuid: "b", x: 300 + sign * 300, y: 300, width: bw, height: bw };
+      const [first, second] = rushMoves(a, b, { push: 2 }, 100, () => true);
+      assert.equal(second.to.x - first.to.x, sign * (sign > 0 ? aw : bw) * 100);
+      const scene = { tokens: [a, b] };
+      a.parent = b.parent = scene;
+      assert.equal(rushDestinationClear(a, b, a, first.from, 100), true);
+      scene.tokens.push({ x: 300 + (aw - 1) * 100, y: 300, width: 1, height: 1 });
+      assert.equal(rushDestinationClear(a, b, a, first.from, 100), false);
+    }
+});
+test("Strafe rechecks Defense and total after confirmation, and persists a completed miss", async () => {
+  const check = {
+    actorUuid: "a",
+    weaponUuid: "w",
+    effectiveTotal: 20,
+    attackContext: { strafeChain: [{ offset: cell(1, 1), targets: ["T"] }], strafeStep: 2 }
+  };
+  const message = {
+    uuid: "op",
+    flags: { spycraft2: check },
+    async update(p) {
+      check.strafeResult = p["flags.spycraft2.strafeResult"];
+    }
+  };
+  const a = {
+    isOwner: true,
+    uuid: "a",
+    async confirmCheckOutcome(m, { succeeded }) {
+      check.successConfirmed = succeeded;
+    }
+  };
+  const defense = { total: 10 };
+  const docs = { a, w: { parent: a }, T: { object: { visible: true }, actor: { uuid: "B", system: { defense } } } };
+  globalThis.fromUuidSync = id => docs[id];
+  globalThis.game = { user: { isGM: true }, messages: [] };
+  globalThis.ui = { notifications: { info: () => {} } };
+  globalThis.foundry = { utils: { escapeHTML } };
+  const previous = systemDialog.input;
+  try {
+    systemDialog.input = async () => {
+      defense.total = 11;
+      return {};
+    };
+    await assert.rejects(resolveStrafe(message), /changed/);
+    systemDialog.input = async () => {
+      check.effectiveTotal = 19;
+      return {};
+    };
+    await assert.rejects(resolveStrafe(message), /changed/);
+    assert.equal(check.strafeResult, undefined);
+    delete check.successConfirmed;
+    defense.total = 30;
+    await resolveStrafe(message);
+    assert.equal(check.successConfirmed, false);
+    defense.total = 1;
+    await resolveStrafe(message);
+    assert.deepEqual(check.strafeResult.hits, []);
+  } finally {
+    systemDialog.input = previous;
+  }
 });
 test("Bull Rush accounts for Size and both critical directions, and rechecks intermediate steps", () => {
   const a = { effectiveTotal: 20 },

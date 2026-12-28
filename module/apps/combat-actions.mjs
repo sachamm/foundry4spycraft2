@@ -755,6 +755,7 @@ rollPipeline.register({
     if (
       action &&
       ["burst", "twoShotBurst", "autofire", "strafe"].includes(action.action) &&
+      check.strafeResult?.hits?.length !== 0 &&
       !check.superseded &&
       // Cover has its own saved per-shot review; counting again would invent a second target result.
       !check.coverAwaiting &&

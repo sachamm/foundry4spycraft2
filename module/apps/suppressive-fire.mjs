@@ -120,6 +120,7 @@ export async function placeFire(
     !game.user.isGM ||
     !c?.started ||
     turn < 0 ||
+    turn !== c.turn ||
     t?.parent !== canvas.scene ||
     !t.object ||
     !t.actor?.testUserPermission(user, "OWNER") ||
@@ -165,6 +166,7 @@ export async function placeFire(
         t.parent !== canvas.scene ||
         game.combat !== c ||
         c.round + 1 !== f.expiresRound ||
+        c.turn !== turn ||
         !t.actor.testUserPermission(user, "OWNER")
       )
         throw invalid();
@@ -244,49 +246,100 @@ export async function onCommittedMove(token, movement) {
     if (!f) continue;
     const card = fromUuidSync(f.messageUuid);
     if (!card?.author?.isGM || fireOf(card)?.regionUuid !== region.uuid) continue;
-    await enter(card, token, crossings(token, movement, f));
+    try {
+      await enter(card, token, crossings(token, movement, f));
+    } catch (error) {
+      if (!(error instanceof Refusal)) console.warn("Suppression crossing failed", error);
+      continue;
+    }
   }
 }
 export async function suppressiveAttack(card, id) {
   const f = fireOf(card),
     row = f.crossers.find(x => x.tokenUuid === id);
-  if (!isLeadGM() || !card.author?.isGM || !row || row.used || f.undone || !fromUuidSync(f.regionUuid)) throw invalid();
+  if (!isLeadGM() || !card.author?.isGM || !row || row.used || row.pending || f.undone || !fromUuidSync(f.regionUuid))
+    throw invalid();
   const target = fromUuidSync(id);
   const { actor, weapon, distance } = eligible(f, target);
   if (target.actor.uuid !== row.actorUuid) throw invalid();
-  const mark = used =>
-    card.update({ "flags.spycraft2.suppression.crossers": f.crossers.map(x => (x === row ? { ...x, used } : x)) });
-  await mark(true);
+  const suppressionId = card.id + "-" + target.id;
+  await markAttack(card, id, { pending: suppressionId });
   const validate = () => {
     const live = fromUuidSync(id);
     if (!isLeadGM() || live?.actor?.uuid !== row.actorUuid || !fromUuidSync(f.regionUuid) || fireOf(card)?.undone)
       throw invalid();
     eligible(f, live);
   };
-  const message = await actor.rollAttack(weapon, {
-    fireAction: "suppressiveFinal",
-    attackAction: "other",
-    aimed: false,
-    targetActorUuid: row.actorUuid,
-    targetOpponentConfirmed: true,
-    distanceFeet: distance,
-    shotsRemaining: stock(weapon),
-    declarationId: card.id + target.id,
-    validateAttackContext: validate
-  });
-  if (!message) await mark(false);
-  else
-    await card.update({
-      "flags.spycraft2.suppression.crossers": fireOf(card).crossers.map(x =>
-        x.tokenUuid === id ? { ...x, attackUuid: message.uuid } : x
-      )
+  let message;
+  try {
+    message = await actor.rollAttack(weapon, {
+      suppressionId,
+      fireAction: "suppressiveFinal",
+      attackAction: "other",
+      aimed: false,
+      targetActorUuid: row.actorUuid,
+      targetOpponentConfirmed: true,
+      distanceFeet: distance,
+      shotsRemaining: stock(weapon),
+      declarationId: suppressionId,
+      validateAttackContext: validate
     });
+  } finally {
+    // A client can lose the response after Foundry already created the roll.
+    await reconcileAttack(card, { ...row, pending: suppressionId }, message);
+  }
+}
+function markAttack(card, id, patch) {
+  return card.update({
+    "flags.spycraft2.suppression.crossers": fireOf(card).crossers.map(x =>
+      x.tokenUuid === id ? { ...x, ...patch } : x
+    )
+  });
+}
+async function reconcileAttack(card, row, message) {
+  const f = fireOf(card);
+  const posted =
+    message ||
+    [...game.messages].find(
+      m =>
+        m.author?.isGM &&
+        m.flags?.spycraft2?.attackContext?.suppressionId === row.pending &&
+        m.flags.spycraft2.actorUuid === f.actorUuid &&
+        m.flags.spycraft2.weaponUuid === f.weaponUuid
+    );
+  const charged = fromUuidSync(f.weaponUuid)?.flags?.spycraft2?.mobAmmoReceipts?.[row.pending];
+  await markAttack(card, row.tokenUuid, {
+    pending: null,
+    used: !!posted || !!charged,
+    attackUuid: posted?.uuid ?? null
+  });
 }
 async function clearEffects(card) {
   for (const row of fireOf(card).crossers) {
     const actor = fromUuidSync(row.actorUuid);
     for (const e of actor?.effects ?? []) if (e.flags?.spycraft2?.suppressionSource === card.uuid) await e.delete();
   }
+}
+// Deleting a card while no GC was online can leave both scene and actor documents.
+// Check those independent links at startup and GC handoff, outside the movement path.
+export async function recoverFire() {
+  if (!isLeadGM()) return;
+  const actors = new Set(game.actors ?? []);
+  for (const scene of game.scenes ?? []) {
+    for (const region of [...scene.regions]) {
+      const f = fireOf(region);
+      if (f?.messageUuid && !fromUuidSync(f.messageUuid)) await region.delete();
+    }
+    for (const token of scene.tokens) if (!token.actorLink && token.actor) actors.add(token.actor);
+  }
+  for (const actor of actors)
+    for (const effect of [...(actor.effects ?? [])]) {
+      const id = effect.flags?.spycraft2?.suppressionSource;
+      if (id && !fromUuidSync(id)) await effect.delete();
+    }
+  for (const card of records())
+    for (const row of fireOf(card).crossers) if (row.pending) await reconcileAttack(card, row);
+  await cleanupFire();
 }
 export async function cleanupFire() {
   if (!isLeadGM()) return;
@@ -332,7 +385,7 @@ export function renderFire(card, html) {
   };
   if (!f.ended && f.regionUuid && fromUuidSync(f.regionUuid)) {
     for (const row of f.crossers) {
-      if (row.used) continue;
+      if (row.used || row.pending) continue;
       try {
         const target = fromUuidSync(row.tokenUuid);
         eligible(f, target);
@@ -382,10 +435,19 @@ export function installFire() {
     "deleteItem",
     "updateActor",
     "createActiveEffect",
-    "canvasReady",
-    "userConnected"
+    "canvasReady"
   ])
     Hooks.on(hook, () => run(cleanupFire));
+  Hooks.on("deleteChatMessage", card => {
+    if (!card.author?.isGM || !fireOf(card)) return;
+    run(async () => {
+      if (!isLeadGM()) return;
+      const id = fireOf(card).regionUuid;
+      if (id && fireOf(fromUuidSync(id))?.messageUuid === card.uuid) await fromUuidSync(id).delete();
+      await clearEffects(card);
+    });
+  });
+  Hooks.on("userConnected", () => run(recoverFire));
   Hooks.on("renderChatMessageHTML", renderFire);
-  run(cleanupFire);
+  run(recoverFire);
 }
