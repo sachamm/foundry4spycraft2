@@ -455,7 +455,7 @@ test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces o
     rollAbility: async (...args) => calls.push(["ability", ...args]),
     rollKnowledge: async (...args) => calls.push(["knowledge", ...args]),
     rollDamage: async (item, opts) => calls.push(["damage", item.name, opts]),
-    rollAttack: async (item, opts) => calls.push(["attack", item.name, opts])
+    rollAttack: async (item, opts, commit) => calls.push(["attack", item.name, opts, typeof commit === "function"])
   });
   const pistol = makeWeapon("w1", "Pistol", actor);
   actor.items.set(pistol.id, pistol);
@@ -521,17 +521,39 @@ test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces o
   game.combat = combat;
   game.combats = makeCollection([combat]);
 
+  // Off-turn: player weapon macro goes through without charging (reactions/free attacks); combat-action macro refuses.
   notices.length = 0;
+  calls.length = 0;
   await rollFromMacro({ itemUuid: pistol.uuid }, {});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "attack");
+  assert.equal(calls[0][1], "Pistol");
+  assert.equal(calls[0][3], false, "off-turn weapon macro is not charged");
+  assert.equal(notices.length, 0);
+
   await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
   assert.deepEqual(
     notices.map(([, text]) => text),
-    ["Wait for Vector’s turn.", "Wait for Vector’s turn."]
+    ["Wait for Vector’s turn."]
   );
 
-  // Own turn with 1 half action left: Total Defense and Ready refused (need full action), weapon attack allowed.
+  // Own turn with 0 half actions left: player weapon macro warns and lets the attack through without commit.
   notices.length = 0;
+  calls.length = 0;
   combat.combatant = cActor;
+  cActor.flags.spycraft2.actions.used = 2;
+  await rollFromMacro({ itemUuid: pistol.uuid }, {});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "attack");
+  assert.equal(calls[0][3], false, "zero-action weapon macro does not charge via commit");
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0][0], "warn");
+  assert.match(notices[0][1], /no half actions left/i);
+
+  // Own turn with 1 half action left: Total Defense and Ready refused (need full action), weapon attack charged.
+  notices.length = 0;
+  calls.length = 0;
+  cActor.flags.spycraft2.actions.used = 1;
   await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "takeTotalDefense" }, {});
   await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "readyAction" }, {});
   assert.deepEqual(
@@ -545,6 +567,7 @@ test("rollFromMacro executes saves, attributes, Knowledge, damage and enforces o
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "attack");
   assert.equal(calls[0][1], "Pistol");
+  assert.equal(calls[0][3], true, "on-turn weapon macro with actions left uses guarded commit");
 
   // Registered hudActionsFor handler executes allowed combat actions with turn guards.
   const dispatched = [];

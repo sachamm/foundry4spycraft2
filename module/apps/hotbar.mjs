@@ -8,8 +8,8 @@ import { Refusal, refuse } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { actingCombatantFor, triggeredReadied } from "../rules/action-budget.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
-import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { queueResources } from "../services/transactions.mjs";
+import { warnBeforeOverspend } from "./gc/combat.mjs";
 import { changePosture, commitHudAim, commitHudAttack, guardActor, postureChoices } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
 import { combatStamp, resolveCombatant } from "./turn-guard.mjs";
@@ -373,16 +373,10 @@ export async function rollFromMacro(
       if (!item || !actor || !itemStillOwnedByActor(item, actor)) return gone();
       if (!actor.isOwner) return notOwner();
       if (item.type !== "weapon") return item.sheet?.render(true);
-      const isGM = globalThis.game?.user?.isGM === true;
       const { combatant, stamp, offTurn, allowance, validateTurn } = turnContext(actor);
       if (combatant?.isDefeated || actorUnableToAct(actor)) return refuse(loc`${actor.name} cannot act now.`);
-      if (!isGM && offTurn) return refuse(loc`Wait for ${actor.name}’s turn.`);
-      if (!isGM && stamp && allowance < 1) return refuse(loc`No half actions left this turn.`);
-      const err = weaponErrorState(item.system);
-      if (err?.reason) return refuse(err.reason);
-      const attack = actor.weaponAttack?.(item);
-      if (attack?.trained === false && attack.trainedOnly?.trainedOnly) return refuse(loc`Training required.`);
       const commitTurn = !!stamp && !offTurn && allowance >= 1;
+      if (stamp && !offTurn && allowance < 1) warnBeforeOverspend(actor, 1);
       const options = {
         ...(skipDialog(event) ? quickAttackOptions(actor, item) : { askContext: true }),
         ...(commitTurn ? { turnHalfActionsLeft: allowance } : {})
