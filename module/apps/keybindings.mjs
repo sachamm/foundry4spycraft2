@@ -11,6 +11,7 @@ import { Refusal, refuse } from "../error-notices.mjs";
 import { combatStamp, END_TURN_GUARD_MS, giveUpNotice, pressEndTurn, resolveCombatant } from "./turn-guard.mjs";
 import { canUse, commitHudAttack, guardActor } from "./hud-operations.mjs";
 import { quickAttackOptions, skipDialog } from "./remembered-choices.mjs";
+import { TACTICAL_PEEK_DEFAULT_KEY, TACTICAL_PEEK_KEYBINDING, tacticalPeekHandlers } from "./canvas-telemetry.mjs";
 
 let cardStepHooks = { nextCardStep: null, validateTurnTransition: null, runChatAction: null };
 
@@ -1959,14 +1960,33 @@ const bindings = ({ openConsole }) => [
     [{ key: "KeyB", modifiers: ["Alt"] }],
     true,
     gcBoostShortcut
-  ]
+  ],
+  (() => {
+    const { onDown, onUp } = tacticalPeekHandlers();
+    return [
+      TACTICAL_PEEK_KEYBINDING,
+      locKey`Peek tactical map overlay`,
+      locKey`Hold to show the on-canvas tactical overlay for the selected token when the overlay setting is enabled.`,
+      [...TACTICAL_PEEK_DEFAULT_KEY],
+      false,
+      onDown,
+      onUp
+    ];
+  })()
 ];
 
 export function registerKeybindings(actions) {
   installShortcutFocusRelease();
   const handlers = [];
-  for (const [id, name, hint, editable, restricted, onDown] of bindings(actions)) {
-    game.keybindings.register("spycraft2", id, { name, hint, editable, restricted, onDown });
+  for (const [id, name, hint, editable, restricted, onDown, onUp] of bindings(actions)) {
+    game.keybindings.register("spycraft2", id, {
+      name,
+      hint,
+      editable,
+      restricted,
+      onDown,
+      ...(onUp ? { onUp } : {})
+    });
     handlers.push({ id, restricted, onDown });
   }
   installChoiceControlShortcuts(handlers);
@@ -1989,11 +2009,13 @@ function installChoiceControlShortcuts(handlers) {
     "keydown",
     event => {
       const choice = choiceControl(event.target);
+      const hudButton = event.target?.tagName === "BUTTON" && !!event.target?.closest?.(".spycraft2");
       const typing =
         event.target?.tagName === "TEXTAREA" ||
         event.target?.isContentEditable ||
         (event.target?.tagName === "INPUT" && TEXT_INPUTS.has(String(event.target.type).toLowerCase()));
-      if (event.repeat || (!choice && !typing) || !(event.altKey || event.ctrlKey || event.metaKey)) return;
+      if (event.repeat || (!choice && !hudButton && !typing) || !(event.altKey || event.ctrlKey || event.metaKey))
+        return;
       const held = new Set(
         [event.altKey && "Alt", event.ctrlKey && "Control", event.shiftKey && "Shift", event.metaKey && "Meta"].filter(
           Boolean
@@ -2002,7 +2024,8 @@ function installChoiceControlShortcuts(handlers) {
       for (const { id, restricted, onDown } of handlers) {
         // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
         const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey && !event.ctrlKey;
-        if (!choice && !consoleSearch && id !== "mySheet") continue;
+        const allowPeekFromHud = hudButton && id === TACTICAL_PEEK_KEYBINDING;
+        if (!choice && !consoleSearch && !allowPeekFromHud && id !== "mySheet") continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(

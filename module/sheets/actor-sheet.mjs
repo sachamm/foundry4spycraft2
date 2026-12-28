@@ -243,6 +243,7 @@ import { shortcutLabel } from "../apps/keybindings.mjs";
 import { featActions } from "./feat-actions.mjs";
 import { quickAttackOptions, quickAttackHasTarget, skipDialog } from "../apps/remembered-choices.mjs";
 import { enableHotbarDrag } from "../apps/hotbar.mjs";
+import { bindWeaponHover } from "../apps/canvas-telemetry.mjs";
 
 import { contactPeopleRows, editContactPeople, summonContactPerson } from "../apps/contact-people.mjs";
 import { buyFeatWithXP, featTradeContext } from "../apps/feat-purchase.mjs";
@@ -3472,6 +3473,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ?.focus({ preventScroll: true });
     }
     enableHotbarDrag(this.element, this.actor);
+    bindWeaponHover(this.element, this.actor);
     this.#keepSetupPress();
     installAimRefresh();
     markTurnCosts(this.element, this.actor);
@@ -4789,6 +4791,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     // The pinned figures are redrawn whole; only the ones that changed are said.
     announceChanges(this, this.element, this.element.querySelector(".npc-pinned"));
     enableHotbarDrag(this.element, this.actor);
+    bindWeaponHover(this.element, this.actor);
   }
 
   _npcContext() {
