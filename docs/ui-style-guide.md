@@ -437,7 +437,7 @@ Principle 2 in one pattern: a figure the rules work out and the GC may change (a
 
 **Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a single primary context line (extra notices fold into a disclosure) → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn, and a More actions disclosure) with active effects → pinned tools → weapons → trained skills → abilities in play (6.5) → attributes → combat tools (disclosures) → reference (closed) → "What the system does for you" (closed). The strip's Attack uses the first equipped weapon, or the only one carried.
 
-**Weapon row** (`templates/actor/parts/weapon-row.hbs`, shared by the agent Play tab and the NPC sheet): name · "Attack +6" (on the agent Play tab, primary on the leading readied weapon only, yielding to End turn once the turn's actions are spent, and secondary on all other rows per 6.1) · damage dice (roll) · Aim (when applicable) · ammo loaded/capacity and reload · state chips (untrained, not readied). Everything needed to attack without opening the item. Threat range, error range and range print as one facts line under the row.
+**Weapon row** (`templates/actor/parts/weapon-row.hbs`, shared by the agent Play tab and the NPC sheet): name · "Attack +6" (primary on the leading readied weapon only, yielding to End turn once the turn's actions are spent, and secondary on all other rows per 6.1) · damage dice (roll) · Aim (when applicable) · ammo loaded/capacity and reload · state chips (untrained, not readied). Everything needed to attack without opening the item. Threat range, error range and range print as one facts line under the row.
 
 **Skill row:** name · total(s) as roll buttons (one per attribute option) · threat range · error range only when wider than 1.
 
@@ -448,7 +448,7 @@ Principle 2 in one pattern: a figure the rules work out and the GC may change (a
 The NPC sheet is a stat block for play, not an agent-sized form.
 
 - **Size:** default 480×640; minimum width 420px. Per-kind minimums are the `MIN_WIDTHS` table in `module/sheets/sheet-placement.mjs`; the shared 640px minimum is for agents.
-- **Header chips:** TL · NPC kind and role · Defense · Initiative · health (V/W for special NPCs; "Save +4 · next DC 14 · ✗✗□" for standard NPCs) · condition stamps.
+- **Header chips:** TL · NPC kind · Defense · health (V/W for special NPCs; "Damage save +4 · DC 14 (Standing)" for standard NPCs, or "Damage save +4 · Standing" before any damage or failed save; failed saves show in the Damage save strip below) · condition stamps.
 - **Only the track the NPC uses:** a standard NPC shows its Damage-save track and no vitality/wounds; a special NPC shows vitality/wounds and stress/subdual and no Damage-save track.
 - **Attribute tiles** show the full names when they fit and the three-letter abbreviations (STR, DEX…) below a 690px container, with the full name in the button's accessible name and the abbreviation's tooltip. The agent Play strip does the same while the rail squeezes it (721–857px).
 - **Weapons first**, each row as in 7.1.
@@ -481,7 +481,7 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 
 1. One purpose line, if the title is not enough.
 2. The decision fields in the order they are decided, most common option preselected, target and measured range filled in.
-3. **Situational modifier** (number, default 0) — in every roll dialog, in the quick section. It is never remembered between rolls (`NEVER_REMEMBERED` in `module/apps/remembered-choices.mjs`) and the card's header says when one was applied. Skill and attack dialogs have it; attribute, save and damage rolls do not open a dialog yet (D2, D3).
+3. **Situational modifier** (number, default 0) — in skill, attack, attribute and save roll dialogs, in the quick section. It is never remembered between rolls (`NEVER_REMEMBERED` in `module/apps/remembered-choices.mjs`) and the card's header says when one was applied. Damage rolls open a dialog only when there is something to choose (sneak attack, stance or weapon-mount options, laser or CQB distance), which matches the Click row above, and that conditional dialog carries only those choices.
 4. Roll visibility for the GC (public / GC only) on NPC rolls.
 5. Named circumstance groups, collapsed, with a "N set" count (`attack-dialog-ux.mjs` is the model).
 6. "What the system does for you" disclosure, last and collapsed (`installResolutionGuide(root, kind, { append: true })` in `module/apps/resolution-guide.mjs`).
