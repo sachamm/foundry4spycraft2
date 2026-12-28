@@ -527,7 +527,7 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   const untargetedBox = await page.locator(".chat-message").boundingBox();
   expect(untargetedBox.height).toBeLessThanOrEqual(230);
 
-  // 4) Player view never renders .sc2-inline-cover or leaks measured cover in DOM or message flags
+  // 4) Player view never renders .sc2-inline-cover or leaks nonzero measured cover in DOM or message flags
   await page.setContent(
     `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
   );
@@ -535,10 +535,10 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
     targetUuid: "Actor.target1",
     isGM: false,
     coverStatus: "known",
-    regionCover: 0
+    regionCover: 2
   });
   await expect(page.locator(".sc2-inline-cover")).toHaveCount(0);
-  await expect(page.locator(".chat-message")).not.toContainText(/1\/4 \(\+2\)|1\/2 \(\+4\)|3\/4 \(\+6\)/);
+  await expect(page.locator(".chat-message")).not.toContainText(/\+4 cover|1\/4 \(\+2\)|1\/2 \(\+4\)|3\/4 \(\+6\)/);
   expect(playerResult.flags.inlineCover).toBeUndefined();
   expect(playerResult.flags.measuredCover).toBeUndefined();
 });

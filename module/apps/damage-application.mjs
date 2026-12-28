@@ -1662,7 +1662,7 @@ function reportedCoverContext(reported) {
     : Number.isSafeInteger(reported.sceneryCover)
       ? reported.sceneryCover
       : Number.isSafeInteger(reported.cover)
-        ? reported.cover
+        ? Math.max(0, reported.cover - personalCover)
         : 0;
   const humanShieldDefense = Number.isSafeInteger(reported.humanShieldDefense) ? reported.humanShieldDefense : 0;
   return {
@@ -2597,11 +2597,11 @@ rollPipeline.register({
         const reportedSensoryBonus = reportedInput?.sensoryDefense ?? 0;
         const baseDefense = reportedInput ? reportedInput.defense : reported.total - reportedCoverBonus;
         const reportedCtx = reportedCoverContext(reported);
-        const presetGrade = reportedCtx?.hasSpecial ? reportedCtx.sceneryCover : (reported.cover ?? 0);
+        const presetGrade = reportedCtx?.sceneryCover ?? reported.cover ?? 0;
         const pickedGrade = isGM ? getInlineCoverPick(message, check, known.actor.uuid) : null;
         const activeGrade = pickedGrade !== null ? pickedGrade : presetGrade;
-        const reportedButtonState = grade => {
-          const isUnchanged = grade === presetGrade;
+        const reportedButtonState = (grade, explicit = false) => {
+          const isUnchanged = !explicit && grade === presetGrade;
           let effectiveGrade;
           let effectiveBonus;
           if (isUnchanged && !reportedCtx?.hasSpecial) {
@@ -2634,13 +2634,12 @@ rollPipeline.register({
             effectiveGrade >= 4
               ? loc`Resolve vs checked Defense ${finalDefense} (total cover)`
               : loc`Resolve vs checked Defense ${finalDefense}${standingAgainst(check, finalDefense, actor, effectiveBonus ? finalDefense - effectiveBonus : null)}`;
-          const hint =
-            isUnchanged && pickedGrade === null
-              ? loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`
-              : loc`Resolve against ${tokenName(known.actor)}'s checked Defense ${finalDefense} with chosen cover`;
+          const hint = isUnchanged
+            ? loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`
+            : loc`Resolve against ${tokenName(known.actor)}'s checked Defense ${finalDefense} with chosen cover`;
           return { label, hint, emphasis: "primary" };
         };
-        const initialState = reportedButtonState(activeGrade);
+        const initialState = reportedButtonState(activeGrade, pickedGrade !== null);
         controls.push({
           ...initialState,
           placement: "card",
@@ -2653,7 +2652,7 @@ rollPipeline.register({
                   options: inlineCoverOptions(false),
                   onChange: rawValue => {
                     const nextGrade = setInlineCoverPick(message, rawValue, { check, targetUuid: known.actor.uuid });
-                    return reportedButtonState(nextGrade ?? presetGrade);
+                    return reportedButtonState(nextGrade ?? presetGrade, nextGrade !== null);
                   }
                 }
               }
@@ -2664,16 +2663,18 @@ rollPipeline.register({
               return refuse(loc`This attack has already been resolved. Review the current card.`);
             }
             const livePick = isGM ? getInlineCoverPick(message, liveCheck, known.actor.uuid) : null;
-            const chosen = livePick !== null ? livePick : presetGrade;
             const unchanged = livePick === null;
+            const chosen = unchanged ? presetGrade : livePick;
+            const sensoryOpt =
+              reportedInput && Number.isSafeInteger(reportedInput.sensoryDefense)
+                ? { sensoryDefense: reportedInput.sensoryDefense }
+                : {};
             if (reportedCtx?.hasSpecial) {
               return resolveAttack(message, {
                 targetUuid: known.actor.uuid,
                 defense: baseDefense,
                 baseFromReportedDefense: true,
-                ...(Number.isSafeInteger(reported.sensoryDefenseBonus)
-                  ? { sensoryDefense: reported.sensoryDefenseBonus }
-                  : {}),
+                ...sensoryOpt,
                 personalCover: reportedCtx.personalCover,
                 sceneryCover: chosen,
                 humanShieldDefense: reportedCtx.humanShieldDefense,
@@ -2683,15 +2684,23 @@ rollPipeline.register({
                 ...(unchanged ? { coverBonus: reportedCoverBonus } : {})
               });
             }
+            if (unchanged) {
+              return resolveAttack(message, {
+                targetUuid: known.actor.uuid,
+                defense: baseDefense,
+                baseFromReportedDefense: true,
+                ...sensoryOpt,
+                cover: reported.cover,
+                coverBonus: reportedCoverBonus
+              });
+            }
             return resolveAttack(message, {
               targetUuid: known.actor.uuid,
               defense: baseDefense,
               baseFromReportedDefense: true,
-              ...(Number.isSafeInteger(reported.sensoryDefenseBonus)
-                ? { sensoryDefense: reported.sensoryDefenseBonus }
-                : {}),
-              cover: chosen,
-              ...(unchanged || chosen === reported.cover ? { coverBonus: reportedCoverBonus } : {})
+              ...sensoryOpt,
+              personalCover: 0,
+              sceneryCover: chosen
             });
           }
         });
@@ -2904,7 +2913,14 @@ rollPipeline.register({
               if (liveCheck?.attackResolution || liveCheck?.resolved) {
                 return refuse(loc`This attack has already been resolved. Review the current card.`);
               }
+              const liveTargetUuid = targetChoices({ exclude: actor.uuid, offScene: "fallback" }).selected || "";
               const livePick = getInlineCoverPick(message, liveCheck, untargetedTarget?.uuid ?? "");
+              if (livePick === null && liveTargetUuid !== (untargetedTarget?.uuid ?? "")) {
+                redrawDrawnCard(message);
+                return refuse(
+                  loc`Target selection changed since this card was drawn. Review the updated card and press Resolve again.`
+                );
+              }
               return resolveAttack(message, livePick !== null ? { cover: livePick } : {});
             }
             return resolveAttack(message, check.attackResolution || known || hidden ? { ask: true } : {});

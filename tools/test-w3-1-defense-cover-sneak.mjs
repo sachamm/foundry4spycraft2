@@ -978,6 +978,34 @@ test("#841: picked grade is cover before attacker reductions; Resolve label matc
   assert.equal(msg.flags.spycraft2.attackResolution.defense, 16);
   assert.equal(msg.flags.spycraft2.attackResolution.cover.grade, 1);
   assert.equal(msg.flags.spycraft2.attackResolution.hit, true);
+
+  // Plain-scenery reported Defense with Precision Takedown II: raw sceneryCover = 3 reduced to cover = 1 (+2).
+  // Picker MUST preset to the pre-reduction scenery grade "3" so moving down to "2" lowers Defense to 14 (+0),
+  // rather than presetting to post-reduction "1" and inverting the dropdown.
+  const msgRep = makeAttackMessage(attacker, target, {
+    id: "atk-ct7-rep",
+    uuid: "ChatMessage.atk-ct7-rep",
+    rawTotal: 17,
+    effectiveTotal: 17,
+    incomingDefense: {
+      targetUuid: target.uuid,
+      total: 16,
+      cover: 1,
+      coverBonus: 2,
+      personalCover: 0,
+      sceneryCover: 3,
+      includedModifierIds: [MODIFIER_IDS.COVER]
+    }
+  });
+  messages.set(msgRep.id, msgRep);
+  const ctrlRep = getResolveControl(msgRep, attacker, gcUser);
+  assert.equal(ctrlRep.inlineCover.value, "3");
+  assert.match(ctrlRep.label, /Resolve vs checked Defense 16: hit/);
+  const stepDown = ctrlRep.inlineCover.onChange("2");
+  assert.match(stepDown.label, /Resolve vs checked Defense 14: hit/);
+  await ctrlRep.run();
+  assert.equal(msgRep.flags.spycraft2.attackResolution.defense, 14);
+  assert.equal(msgRep.flags.spycraft2.attackResolution.cover, null);
 });
 
 test("#841: explicit GC pick survives redraws (boosts) and drops on target or attack change", t => {
