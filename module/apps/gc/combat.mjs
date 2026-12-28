@@ -2004,7 +2004,13 @@ function noteTurnAdvance(combat, changed, options) {
   if (!isLeadGM() || !(options.direction > 0)) return;
   for (const combatant of combat.combatants ?? []) {
     const fired = combatant.flags?.spycraft2?.readiedTriggered;
-    if (!fired || fired.used || fired.lapsed || (fired.round === combat.round && fired.turn === combat.turn)) continue;
+    if (!fired || fired.lapsed || (fired.round === combat.round && fired.turn === combat.turn)) continue;
+    if (fired.used) {
+      // A later rewind to the same turn must not make an old HUD attack refundable again.
+      if (fired.hudAttackId)
+        combatant.update({ "flags.spycraft2.readiedTriggered.hudAttackId": null }).catch(() => null);
+      continue;
+    }
     combatant.update({ "flags.spycraft2.readiedTriggered.lapsed": true }).catch(() => null);
     ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ token: combatant.token, actor: combatant.actor }),
@@ -2064,6 +2070,7 @@ export async function triggerReadied(combatant) {
       turn: combat.turn,
       used: false,
       lapsed: false,
+      hudAttackId: null,
       trigger: readied.trigger ?? ""
     }
   });

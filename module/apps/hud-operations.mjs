@@ -224,14 +224,21 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
       )
         throw stale();
       const before = snapshot(actor);
-      const id = ready ? null : (globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID());
-      const result = await spendTurnAction(c, cost, { label, reservation: id });
+      const id = globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID();
+      const fired = ready
+        ? { ...structuredClone(c.flags.spycraft2.readiedTriggered), used: true, hudAttackId: id }
+        : null;
+      const result = await spendTurnAction(c, cost, {
+        label,
+        reservation: id,
+        extraUpdate: ready ? { "flags.spycraft2.readiedTriggered.hudAttackId": id } : null
+      });
       if (!result?.ok) throw stale();
       return {
         id,
-        fired: ready ? structuredClone(c.flags.spycraft2.readiedTriggered) : null,
-        before: before.combatants,
-        after: snapshot(actor).combatants
+        fired,
+        before: ready ? [] : before.combatants,
+        after: ready ? [] : snapshot(actor).combatants
       };
     },
     { throwBusy: true }
@@ -268,7 +275,10 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
           if (!sameTurn()) throw stale();
           if (ready) {
             if (JSON.stringify(flags?.readiedTriggered) !== JSON.stringify(reservation.fired)) throw stale();
-            return c.update({ "flags.spycraft2.readiedTriggered.used": false });
+            return c.update({
+              "flags.spycraft2.readiedTriggered.used": false,
+              "flags.spycraft2.readiedTriggered.hudAttackId": null
+            });
           }
           // Refund only this attack, even when another refund shifted its pips.
           await refundReservation(c, stamp.round, reservation.id);
@@ -282,7 +292,10 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
       const entry = undoEntry(
         actor,
         { ...before, combatants: reservation.before },
-        { ...snapshot(actor), combatants: reservation.after }
+        { ...snapshot(actor), combatants: reservation.after },
+        ready
+          ? { combat: combat.id, id: c.id, readySpend: { interrupted: stamp.actingId, fired: reservation.fired } }
+          : null
       );
       const entries = [ammoEntry, entry].filter(Boolean);
       if (entries.length) await postUndo(label, entries).catch(error => ui.notifications.warn(error.message));

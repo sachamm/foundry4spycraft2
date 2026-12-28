@@ -12,6 +12,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { readSetting } from "../settings.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { setDamageUndo } from "../documents/actor/damage-applications.mjs";
+import { triggeredReadied } from "../rules/action-budget.mjs";
 import { shakenStatusGrade } from "../rules/shaken.mjs";
 import { undoHook } from "../documents/undo-hook.mjs";
 import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
@@ -171,7 +172,7 @@ function shakenSource(data) {
 }
 
 /** The undo record for one character, or null when the step left it as it was. */
-export function undoEntry(actor, before, after) {
+export function undoEntry(actor, before, after, readySpend = null) {
   const { restore, unset, expect, whole } = differences(before.data, after.data);
   const created = [...after.effects.keys()].filter(id => !before.effects.has(id)),
     removed = [...before.effects].filter(([id]) => !after.effects.has(id)).map(([, data]) => data);
@@ -200,6 +201,8 @@ export function undoEntry(actor, before, after) {
       entry.left = left;
       return entry;
     });
+  // Keep this narrow receipt out of COMBATANT_FIELDS. Undo never accepts an arbitrary trigger replacement.
+  if (readySpend) combatants.push(readySpend);
   const kept = before.kept === true;
   if (
     !Object.keys(restore).length &&
@@ -1132,7 +1135,31 @@ async function undoRecord(message, record, { asked = null } = {}) {
       if (!combatant) continue;
       const change = {};
       let moved = false;
-      for (const key of COMBATANT_FIELDS) {
+      if (was.readySpend) {
+        const { fired, interrupted } = was.readySpend;
+        const fight = combatant.parent,
+          live = combatant.flags?.spycraft2?.readiedTriggered;
+        if (
+          combatant.isOwner &&
+          combatant.actor?.uuid === entry.uuid &&
+          !combatant.isDefeated &&
+          fight?.started &&
+          !!interrupted &&
+          fight.combatant?.id === interrupted &&
+          fight.round === live?.round &&
+          fight.turn === live?.turn &&
+          live?.used === true &&
+          !live.lapsed &&
+          typeof live.hudAttackId === "string" &&
+          live.hudAttackId &&
+          same(live, fired) &&
+          ![...fight.combatants].some(other => triggeredReadied(other, fight))
+        ) {
+          change["flags.spycraft2.readiedTriggered.used"] = false;
+          change["flags.spycraft2.readiedTriggered.hudAttackId"] = null;
+        } else moved = true;
+      }
+      for (const key of was.readySpend ? [] : COMBATANT_FIELDS) {
         if (!(key in was)) continue;
         // Changed again since the step (a later spend, Count change or defeat): putting the old value back would erase it.
         if (was.left && key in was.left && !same(combatantNow(combatant, key), was.left[key])) {

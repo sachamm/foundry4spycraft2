@@ -184,9 +184,10 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
       isOwner: true,
       flags: { spycraft2: {} },
       async update(p) {
-        if ("flags.spycraft2.readiedTriggered.used" in p)
+        if ("flags.spycraft2.readiedTriggered.used" in p) {
           this.flags.spycraft2.readiedTriggered.used = p["flags.spycraft2.readiedTriggered.used"];
-        else this.flags.spycraft2.actions = p["flags.spycraft2.actions"];
+          this.flags.spycraft2.readiedTriggered.hudAttackId = p["flags.spycraft2.readiedTriggered.hudAttackId"];
+        } else this.flags.spycraft2.actions = p["flags.spycraft2.actions"];
       }
     };
   const collection = item => ({
