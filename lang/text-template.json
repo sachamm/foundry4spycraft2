@@ -4190,7 +4190,7 @@
    "DrawAOneHandedWeaponOr_0pu1sd8": "Draw a one-handed weapon or object; anything already in hand falls.",
    "DrawWeaponItem_0lv4hdp": "Draw Weapon/Item",
    "DrawnWeapon_0wiqfq9": "drawn weapon",
-   "DrawsCloseQuartersRangeReachWeapon_0wzxe2z": "Draws close-quarters range, Reach, weapon range, cover, elevation and visible flanking on the map on weapon hover, peek key or movement drag.",
+   "DrawsCloseQuartersRangeReachWeapon_1oxh2uy": "Draws close-quarters range, Reach, weapon range, cover, elevation and flanking on hover, peek or drag. Player flank squares ignore move-only invisible walls.",
    "DreamSequence_0ryd615": "Dream sequence",
    "DriveBaseThreatRange_15ylz59": "Drive base threat range",
    "DriveBonus_0z9ovqs": "Drive bonus",

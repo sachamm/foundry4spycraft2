@@ -2025,7 +2025,7 @@ function installChoiceControlShortcuts(handlers) {
         // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
         const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey && !event.ctrlKey;
         const allowPeekFromHud = hudButton && id === TACTICAL_PEEK_KEYBINDING;
-        if (!choice && !consoleSearch && !allowPeekFromHud && id !== "mySheet") continue;
+        if (!choice && !consoleSearch && !allowPeekFromHud && !(typing && id === "mySheet")) continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(
