@@ -92,13 +92,29 @@ test("Report builder enforces strict status validation, sanitizes secrets, and w
   assert.deepEqual(summary.counts, { pass: 1, fail: 0, "not-tested": 1, total: 2 });
   assert.equal(report.checks[0].evidence.tokenSecret, "[REDACTED]");
 
-  // A Spycraft-originated pageerror fails the overall report even if checks passed
-  report.pageErrors.push({ client: "GC1", message: "boom", spycraftOriginated: true });
-  assert.equal(summarizeReport(report).ok, false);
+  // A Spycraft-originated pageerror or console error fails the overall report even if checks passed
+  report.pageErrors.push({
+    client: "GC1",
+    message: "boom",
+    stack: "Error: boom\n  at systems/spycraft2/module/x.mjs:10:2",
+    spycraftOriginated: true
+  });
+  report.consoleErrors.push({
+    client: "Player1",
+    text: "TypeError: Cannot set y",
+    location: "http://127.0.0.1:30000/systems/spycraft2/module/y.mjs:5:1",
+    isTypeError: true,
+    spycraftOriginated: true
+  });
+  const afterErrSummary = summarizeReport(report);
+  assert.equal(afterErrSummary.ok, false);
+  assert.equal(afterErrSummary.spycraftConsoleErrors, 1);
 
   const md = formatMarkdownReport(report);
   assert.match(md, /# Live Foundry v14 Acceptance Report/);
   assert.match(md, /\*\*Overall:\*\* FAIL/);
+  assert.match(md, /at systems\/spycraft2\/module\/x\.mjs:10:2/);
+  assert.match(md, /## Console TypeErrors \/ Spycraft Console Errors/);
   assert.match(md, /g1-agent-play/);
   assert.match(md, /No core-only system staged/);
 

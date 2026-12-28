@@ -9,7 +9,7 @@
  * Usage:
  *   npm run accept:live -- [--gate=1..4] [--only=<name>] [--out=<dir>] [--headed]
  *
- * Starts a single disposable loopback Foundry v14 server in an isolated data directory,
+ * Starts a single disposable loopback Foundry v14 server at a time in an isolated data directory,
  * runs the requested acceptance gates, writes report.json and report.md into a gitignored
  * folder, and ALWAYS stops the server/browser and deletes the data directory on exit.
  */
@@ -21,17 +21,24 @@ import { fileURLToPath } from "node:url";
 import { formatUsage, parseAcceptArgs } from "./lib/cli.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
-import { runGate1EmptyWorldChecks, runGate1PopulatedChecks } from "./gates/gate1-layouts.mjs";
-import { launchAcceptBrowser, openClient, startDisposableFoundry } from "./session.mjs";
+import {
+  recordCoreOnlyControlCheck,
+  runGate1EmptyWorldChecks,
+  runGate1PopulatedChecks
+} from "./gates/gate1-layouts.mjs";
+import { attachRawWireCapture, runGate2PrivacyChecks } from "./gates/gate2-privacy.mjs";
+import { launchAcceptBrowser, openClient, runCoreOnlyControlWorld, startDisposableFoundry } from "./session.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
 
-function readGitSha() {
+function readGitMetadata() {
   try {
-    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+    const gitSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+    const porcelain = execFileSync("git", ["status", "--porcelain"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+    return { gitSha, gitDirty: porcelain.length > 0 };
   } catch {
-    return null;
+    return { gitSha: null, gitDirty: null };
   }
 }
 
@@ -57,9 +64,11 @@ async function main() {
   }
 
   const outDir = opts.outDir ?? defaultOutDir();
+  const gitMeta = readGitMetadata();
   const report = createReport({
     meta: {
-      gitSha: readGitSha(),
+      gitSha: gitMeta.gitSha,
+      gitDirty: gitMeta.gitDirty,
       systemVersion: readSystemVersion(),
       nodeVersion: process.version,
       os: process.platform,
@@ -100,9 +109,26 @@ async function main() {
   process.once("SIGTERM", onSignal);
 
   const runLiveGate1 = opts.gates.includes(1);
+  const runLiveGate2 = opts.gates.includes(2);
+  const needsFoundry = runLiveGate1 || runLiveGate2;
 
   try {
-    if (runLiveGate1) {
+    if (needsFoundry) {
+      browser = await launchAcceptBrowser({ headed: opts.headed });
+
+      // Step 1: Run minimal synthetic core-only Foundry control world first (stops server & cleans dataDir).
+      console.log("Running core-only Foundry control world to capture replication baseline...");
+      const coreControlBaseline = await runCoreOnlyControlWorld({
+        browser,
+        dataDir: opts.dataDir,
+        foundryAppPath: opts.foundryApp,
+        report
+      });
+      if (runLiveGate1) {
+        await recordCoreOnlyControlCheck({ coreControlBaseline, report, only: opts.only });
+      }
+
+      // Step 2: Start disposable Spycraft 2.0 Foundry v14 server in the isolated dataDir.
       console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
       foundry = await startDisposableFoundry({
         repoRoot: REPO_ROOT,
@@ -112,17 +138,16 @@ async function main() {
       report.meta.foundryVersion = foundry.foundryVersion;
       console.log(`Foundry v${foundry.foundryVersion} ready at ${foundry.server.url}`);
 
-      browser = await launchAcceptBrowser({ headed: opts.headed });
-
       // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
-      console.log("Running Gate 1 pre-seed empty-world checks...");
-      await runGate1EmptyWorldChecks({
-        browser,
-        baseUrl: foundry.server.url,
-        report,
-        outDir,
-        only: opts.only
-      });
+      if (runLiveGate1) {
+        console.log("Running Gate 1 pre-seed empty-world checks...");
+        await runGate1EmptyWorldChecks({
+          browser,
+          baseUrl: foundry.server.url,
+          report,
+          only: opts.only
+        });
+      }
 
       // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
       console.log("Seeding and verifying deterministic #834 live fixtures...");
@@ -141,7 +166,7 @@ async function main() {
         `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
       );
 
-      // Open Player1 for multi-client checks.
+      // Open Player1 (and Player2 for Gate 2) with raw CDP wire capture attached.
       const player1Client = await openClient(browser, {
         baseUrl: foundry.server.url,
         username: FIXTURE_NAMES.player1,
@@ -150,24 +175,58 @@ async function main() {
         noCanvas: false,
         viewport: { width: 1366, height: 768 }
       });
+      const player1Wire = await attachRawWireCapture(player1Client.cdp);
 
-      console.log("Running Gate 1 populated layout checks...");
-      await runGate1PopulatedChecks({
-        gcPage: gcClient.page,
-        player1Page: player1Client.page,
-        fixtures,
-        report,
-        outDir,
-        only: opts.only
-      });
+      let player2Client = null;
+      let player2Wire = null;
+      if (runLiveGate2) {
+        player2Client = await openClient(browser, {
+          baseUrl: foundry.server.url,
+          username: FIXTURE_NAMES.player2,
+          clientName: FIXTURE_NAMES.player2,
+          report,
+          noCanvas: false,
+          viewport: { width: 1366, height: 768 }
+        });
+        player2Wire = await attachRawWireCapture(player2Client.cdp);
+      }
 
+      if (runLiveGate1) {
+        console.log("Running Gate 1 populated layout checks...");
+        await runGate1PopulatedChecks({
+          gcPage: gcClient.page,
+          player1Page: player1Client.page,
+          fixtures,
+          report,
+          outDir,
+          only: opts.only
+        });
+      }
+
+      if (runLiveGate2) {
+        console.log("Running Gate 2 wire privacy checks...");
+        await runGate2PrivacyChecks({
+          gcPage: gcClient.page,
+          player1Page: player1Client.page,
+          player2Page: player2Client.page,
+          player1Wire,
+          player2Wire,
+          fixtures,
+          coreControlBaseline,
+          report,
+          only: opts.only
+        });
+      }
+
+      player1Wire.detach();
+      player2Wire?.detach();
+      await player2Client?.context.close().catch(() => {});
       await player1Client.context.close().catch(() => {});
       await gcClient.context.close().catch(() => {});
     }
 
-    // Placeholder not-tested entries for Gates 2, 3, 4 when requested before Stages B-D land.
+    // Placeholder not-tested entries for Gates 3 and 4 when requested before Stages C-D land.
     const stagedGates = [
-      { gate: 2, id: "g2-pending-stage-b", title: "Gate 2: Wire Privacy Inspection" },
       { gate: 3, id: "g3-pending-stage-c", title: "Gate 3: Concurrency, Stationary-Pointer Invalidation & Recovery" },
       { gate: 4, id: "g4-pending-stage-d", title: "Gate 4: Full Interaction Accounting (§3)" }
     ];
@@ -178,7 +237,7 @@ async function main() {
           id: pending.id,
           title: pending.title,
           status: "not-tested",
-          reason: `Scheduled for Stage ${pending.gate === 2 ? "B" : pending.gate === 3 ? "C" : "D"} after Stage A PM review.`
+          reason: `Scheduled for Stage ${pending.gate === 3 ? "C" : "D"} after Stage B PM review.`
         });
       }
     }
@@ -190,7 +249,7 @@ async function main() {
       title: "Live acceptance runner / fixture setup",
       status: "fail",
       reason: err?.message ?? String(err),
-      evidence: { stack: String(err?.stack ?? "").slice(0, 800) }
+      evidence: { stack: String(err?.stack ?? "") }
     });
   } finally {
     await cleanupAll();

@@ -6,18 +6,22 @@
  * Gate 1: Live Layouts & Environment Matrix (#834).
  *
  * Covers:
- * - Empty world x noCanvas: true/false + Welcome Tour / setup modal overlap
- * - Core-only control (explicitly reported as not-tested if no core-only system is installed)
+ * - Core-only Foundry control world (synthetic minimal manifest) + core replication baseline
+ * - Empty world x noCanvas: true/false
+ * - Active Welcome Tour: starts real tour, proves it is active, checks overlap with Spycraft
+ *   dialogs / GC dice setup, and verifies dismissal (never passes if precondition not observed)
  * - Real requestSkillCheck() dialog & posted request card
  * - Agent Play layout budgets (base <= 482px, base+context <= 594px with mission + conflict +
  *   waiting defense + Shaken + 3rd weapon below the fold, .rail-scroll no-scroll, Boost Defense visible)
  *   across light/dark themes and 1280x720 + 1366x768 viewports
- * - GC Combat popouts (480x752 <= 626px, 480x800 <= 692px, acting block + card step + Delay/Ready +
- *   6 rows visible, 12- and 60-combatant auto-reveal) and real 300px Combat/Console sidebar
+ * - GC Combat budgets by WIDTH: 626px at 480px wide (480x752 and 480x800 popouts) and 692px at
+ *   300px wide (sidebar console), measured from top of console content (scrollTop = 0), plus
+ *   12- and 60-combatant auto-reveal and real 300px Foundry Combat sidebar
  * - NPC Play sheets (480x640, <= 536px, Weapons + Damage Save/Special health visible, zero Edit buttons)
- *   across Graded Standard, Ungraded Standard, True Special, Promoted, and Animal Partner
- * - Chat cards on real 300px sidebar (<= 230px with long name + 2 dice sources + inline Cover)
- * - Zero Spycraft-originated page errors
+ *   across all 5 NPC kinds in BOTH plain and flat-footed (real loss) states
+ * - Chat card via real system attack roll on real 300px sidebar (<= 230px with long name +
+ *   2 dice sources + inline Cover), recording viewer identity
+ * - Zero Spycraft-originated page errors and console TypeErrors (full stacks preserved)
  */
 import { addCheck } from "../lib/report.mjs";
 import { matchesOnlyFilter } from "../lib/cli.mjs";
@@ -54,6 +58,7 @@ async function runCheck(report, only, { gate = 1, id, title }, fn) {
       screenshot: res.screenshot ?? null,
       durationMs: Date.now() - t0
     });
+    console.log(`  [Gate ${gate}] ${id}: ${res.status}`);
   } catch (err) {
     addCheck(report, {
       gate,
@@ -61,14 +66,41 @@ async function runCheck(report, only, { gate = 1, id, title }, fn) {
       title,
       status: "fail",
       reason: err?.message ?? String(err),
-      evidence: { stack: String(err?.stack ?? "").slice(0, 600) },
+      evidence: { stack: String(err?.stack ?? "") },
       durationMs: Date.now() - t0
     });
+    console.log(`  [Gate ${gate}] ${id}: fail (${err?.message ?? err})`);
   }
 }
 
+/** Record the core-only synthetic system control check from the pre-run baseline. */
+export async function recordCoreOnlyControlCheck({ coreControlBaseline, report, only }) {
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g1-core-only-control",
+      title: "Core-only Foundry control world loads cleanly and captures core replication baseline"
+    },
+    async () => {
+      if (!coreControlBaseline) {
+        return {
+          status: "fail",
+          reason: "Core-only control world did not run or returned no baseline."
+        };
+      }
+      const ok = Boolean(coreControlBaseline.ready);
+      return {
+        status: ok ? "pass" : "fail",
+        reason: ok ? "" : "Core-only control world failed to reach ready state.",
+        evidence: coreControlBaseline
+      };
+    }
+  );
+}
+
 /** Run pre-seed empty-world checks (noCanvas: true & noCanvas: false) before fixtures are created. */
-export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, outDir, only }) {
+export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, only }) {
   await runCheck(
     report,
     only,
@@ -124,19 +156,58 @@ export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, outDi
       };
     }
   );
+}
 
-  await runCheck(
-    report,
-    only,
-    {
-      id: "g1-core-only-control",
-      title: "Core-only Foundry control world comparison"
+/** Measure GC Console combat layout from the top of the console content (scrollTop = 0). */
+async function measureGcCombatSurface(gcPage, { selectorRoot, widthBudget }) {
+  return gcPage.evaluate(
+    ({ rootType, budget }) => {
+      const el = rootType === "popout" ? globalThis.ui?.gc?.popout?.element : globalThis.ui?.gc?.element;
+      if (!el) return { rendered: false };
+
+      const body = el.querySelector(".gc-console-body") ?? el;
+      // Reset scroll to 0 so we measure from the true top of the console content.
+      body.scrollTop = 0;
+      const orderScroller = el.querySelector(".gc-combat-order");
+      if (orderScroller) orderScroller.scrollTop = 0;
+
+      const bodyRect = body.getBoundingClientRect();
+      const acting = el.querySelector(".gc-acting");
+      const actingRect = acting?.getBoundingClientRect();
+      const delayBtn = el.querySelector('[data-action="actingDelay"], [data-action="delayAction"]');
+      const readyBtn = el.querySelector('[data-action="actingReady"], [data-action="readyAction"]');
+      const cardStepBtn = el.querySelector('[data-action="actingCardStep"], [data-action="cardNextStep"]');
+      const rows = [...el.querySelectorAll(".gc-combat-order li, .gc-order-row, .gc-combatant-row")];
+      const visibleRows = rows.filter(r => {
+        const rr = r.getBoundingClientRect();
+        return rr.height > 0 && rr.top >= bodyRect.top - 2 && rr.bottom <= bodyRect.bottom + 2;
+      });
+      const sixthRowBottom = rows[5] ? rows[5].getBoundingClientRect().bottom : null;
+      // Distance from the top of the console body content (with scrollTop = 0) through the 6th combatant row.
+      const throughSixRowsHeight = sixthRowBottom !== null ? Math.round(sixthRowBottom - bodyRect.top) : null;
+
+      const allButtons = [...el.querySelectorAll("button")].map(b => b.textContent.trim());
+      const hasDelay = Boolean(delayBtn) || allButtons.some(t => /\bDelay\b/i.test(t));
+      const hasReady = Boolean(readyBtn) || allButtons.some(t => /\bReady\b/i.test(t));
+      const hasCardStep = Boolean(cardStepBtn) || allButtons.some(t => /\bCard:/i.test(t));
+
+      return {
+        rendered: true,
+        budget,
+        surfaceWidth: Math.round(el.getBoundingClientRect().width),
+        surfaceHeight: Math.round(el.getBoundingClientRect().height),
+        bodyHeight: Math.round(bodyRect.height),
+        bodyScrollTop: Math.round(body.scrollTop),
+        actingVisible: Boolean(actingRect && actingRect.height > 0),
+        hasCardStep,
+        hasDelay,
+        hasReady,
+        totalRows: rows.length,
+        visibleRowCount: visibleRows.length,
+        throughSixRowsHeight
+      };
     },
-    async () => ({
-      status: "not-tested",
-      reason:
-        "Foundry v14 requires a game system manifest to launch a world; no separate core-only dummy system is staged in this suite. Confirm with PM whether to stage a minimal synthetic system manifest for core-only control."
-    })
+    { rootType: selectorRoot, budget: widthBudget }
   );
 }
 
@@ -144,35 +215,105 @@ export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, outDi
 export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, report, outDir, only }) {
   await unpauseGame(gcPage);
 
-  // 1. Welcome Tour / setup modal overlap check before dismissing.
+  // 1. Welcome Tour: start a real Foundry Tour, prove it is active, check overlap with Spycraft
+  //    controls/dialogs, and verify it can be dismissed. Never passes if tour did not activate.
   await runCheck(
     report,
     only,
     {
       id: "g1-welcome-tour-overlap",
-      title: "Welcome Tour and setup modal overlap check"
+      title: "Active Welcome Tour does not overlap Spycraft controls and dismisses cleanly"
     },
     async () => {
-      const gcOverlapBefore = await detectTourOrModalOverlap(gcPage);
-      const p1OverlapBefore = await detectTourOrModalOverlap(player1Page);
+      const startInfo = await gcPage.evaluate(async () => {
+        const tours = globalThis.game?.tours;
+        if (!tours) return { started: false, reason: "game.tours unavailable" };
+        const candidate =
+          tours.get("core.welcome") ??
+          [...tours.values()].find(t => t.canBeResumed || typeof t.start === "function") ??
+          null;
+        if (!candidate) {
+          return { started: false, reason: `no tours registered (size=${tours.size})` };
+        }
+        try {
+          if (typeof candidate.reset === "function") await candidate.reset();
+          await candidate.start();
+          return { started: true, tourId: candidate.id, stepIndex: candidate.stepIndex ?? 0 };
+        } catch (err) {
+          return { started: false, tourId: candidate.id, reason: err?.message ?? String(err) };
+        }
+      });
+      await gcPage.waitForTimeout(500);
+
+      const activeState = await gcPage.evaluate(() => {
+        const tourEl = document.querySelector(".tour, .tour-overlay, #tour-fadeout, [data-tour]");
+        const visible = el => {
+          if (!el) return false;
+          const st = getComputedStyle(el);
+          if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const activeTour = globalThis.foundry?.nue?.Tour?.activeTour ?? null;
+        return {
+          hasActiveTourInstance: Boolean(activeTour),
+          tourVisible: visible(tourEl),
+          tourRect: tourEl ? tourEl.getBoundingClientRect().toJSON() : null
+        };
+      });
+
+      if (!startInfo.started || (!activeState.tourVisible && !activeState.hasActiveTourInstance)) {
+        await dismissWelcomeTourAndModals(gcPage);
+        await dismissWelcomeTourAndModals(player1Page);
+        return {
+          status: "fail",
+          reason: `Precondition not observed: Welcome Tour never became active (${startInfo.reason ?? "tour element not visible"}).`,
+          evidence: { startInfo, activeState }
+        };
+      }
+
+      // Open GC Console while tour is active and check whether tour tooltip overlaps GC dice controls.
+      await gcPage.evaluate(async () => {
+        const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+        await openGCConsole({ window: true });
+      });
+      await gcPage.waitForTimeout(450);
+
+      const overlapCheck = await gcPage.evaluate(() => {
+        const tourEl = document.querySelector(".tour");
+        const diceEl = document.querySelector(".gc-top-widgets, .gc-dice, [data-action='shellSetUpDice']");
+        if (!tourEl || !diceEl) {
+          return { measured: false, overlaps: false };
+        }
+        const a = tourEl.getBoundingClientRect();
+        const b = diceEl.getBoundingClientRect();
+        const overlaps = !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+        return {
+          measured: true,
+          overlaps,
+          tourRect: { x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.width), h: Math.round(a.height) },
+          diceRect: { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+        };
+      });
+
       const shot = await captureScreenshot(gcPage, outDir, "g1-welcome-tour-gc.png");
 
       await dismissWelcomeTourAndModals(gcPage);
       await dismissWelcomeTourAndModals(player1Page);
+      await closeOpenWindows(gcPage);
       await gcPage.waitForTimeout(300);
 
-      const gcOverlapAfter = await detectTourOrModalOverlap(gcPage);
-      const p1OverlapAfter = await detectTourOrModalOverlap(player1Page);
-      const cleanAfter =
-        !gcOverlapAfter.tourVisible &&
-        !gcOverlapAfter.setupModalVisible &&
-        !p1OverlapAfter.tourVisible &&
-        !p1OverlapAfter.setupModalVisible;
+      const afterDismiss = await detectTourOrModalOverlap(gcPage);
+      const failures = [];
+      if (overlapCheck.overlaps) failures.push("Active Welcome Tour overlaps GC Console dice/top controls");
+      if (afterDismiss.tourVisible || afterDismiss.setupModalVisible) {
+        failures.push("Welcome Tour or setup modal remained visible after dismissal");
+      }
 
       return {
-        status: cleanAfter ? "pass" : "fail",
-        reason: cleanAfter ? "" : "Welcome Tour or setup modal remained visible after dismissal.",
-        evidence: { gcOverlapBefore, p1OverlapBefore, gcOverlapAfter, p1OverlapAfter },
+        status: failures.length === 0 ? "pass" : "fail",
+        reason: failures.join("; "),
+        evidence: { startInfo, activeState, overlapCheck, afterDismiss },
         screenshot: shot
       };
     }
@@ -190,7 +331,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       await closeOpenWindows(gcPage);
       const beforeMsgs = await gcPage.evaluate(() => globalThis.game.messages.size);
 
-      // Invoke real requestSkillCheck() from module/apps/gc/request-check.mjs
       await gcPage.evaluate(async () => {
         const mod = await import("/systems/spycraft2/module/apps/gc/request-check.mjs");
         void mod.requestSkillCheck();
@@ -222,7 +362,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         };
       }
 
-      // Submit the check request
       const submitBtn = gcPage
         .locator(
           'dialog[open] footer button[type="submit"], .application.dialog footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
@@ -253,11 +392,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
   if (needsAgentPlay) {
     let stressSetup = null;
     try {
-      // Prepare stress state on Layout Stress Agent:
-      // - Active mission (already seeded)
-      // - Active Dramatic Conflict involving Layout Stress Agent
-      // - Active Shaken I condition on Layout Stress Agent
-      // - Active waiting-defense attack message targeting Layout Stress Agent
       stressSetup = await gcPage.evaluate(async fx => {
         const g = globalThis.game;
         const stressActor = g.actors.get(fx.layoutStressAgentId);
@@ -468,10 +602,12 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     }
   }
 
-  // 4. GC Combat popouts (480x752 <= 626px, 480x800 <= 692px) + 12/60-combatant auto-reveal + 300px sidebar
+  // 4. GC Combat budgets by WIDTH:
+  //    - 480px wide popouts (480x752 and 480x800): budget <= 626px
+  //    - 300px wide sidebar GC Console: budget <= 692px
   const popoutSizes = [
     { label: "480x752", width: 480, height: 752, budget: 626 },
-    { label: "480x800", width: 480, height: 800, budget: 692 }
+    { label: "480x800", width: 480, height: 800, budget: 626 }
   ];
 
   for (const size of popoutSizes) {
@@ -480,75 +616,33 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       only,
       {
         id: `g1-gc-combat-popout-${size.label}`,
-        title: `GC Combat popout (${size.label}): <= ${size.budget}px, acting block + Delay/Ready + 6 rows visible`
+        title: `GC Combat popout (${size.label}, 480px wide): <= ${size.budget}px, acting block + Delay/Ready + 6 rows visible`
       },
       async () => {
         await gcPage.setViewportSize({ width: 1366, height: 860 });
         await closeOpenWindows(gcPage);
-        // Set turn to an NPC so acting block has weapons + Delay/Ready + Turn actions
-        await gcPage.evaluate(async fx => {
-          const combat = globalThis.game.combats.get(fx.combatId);
-          const npcIdx = combat.turns.findIndex(c => c.actor?.type === "npc");
-          if (npcIdx >= 0) await combat.update({ turn: npcIdx });
-          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
-          const popout = await openGCConsole({ window: true });
-          popout?.setPosition?.({ left: 40, top: 20, width: 480, height: 752 });
-        }, fixtures);
-        await gcPage.waitForTimeout(700);
         await gcPage.evaluate(
-          ({ width, height }) => {
-            const popout = globalThis.ui?.gc?.popout;
+          async ({ fx, width, height }) => {
+            const combat = globalThis.game.combats.get(fx.combatId);
+            const npcIdx = combat.turns.findIndex(c => c.actor?.type === "npc");
+            if (npcIdx >= 0) await combat.update({ turn: npcIdx });
+            const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+            const popout = await openGCConsole({ window: true });
             popout?.setPosition?.({ left: 40, top: 20, width, height });
           },
-          { width: size.width, height: size.height }
+          { fx: fixtures, width: size.width, height: size.height }
         );
-        await gcPage.waitForTimeout(450);
+        await gcPage.waitForTimeout(700);
 
-        const m = await gcPage.evaluate(() => {
-          const popout = globalThis.ui?.gc?.popout;
-          const el = popout?.element;
-          if (!el) return { rendered: false };
-          const body = el.querySelector(".gc-console-body");
-          const bodyRect = body?.getBoundingClientRect();
-          const acting = el.querySelector(".gc-acting");
-          const actingRect = acting?.getBoundingClientRect();
-          const delayBtn = el.querySelector('[data-action="actingDelay"], [data-action="delayAction"]');
-          const readyBtn = el.querySelector('[data-action="actingReady"], [data-action="readyAction"]');
-          const rows = [...el.querySelectorAll(".gc-combat-order li, .gc-order-row, .gc-combatant-row")];
-          const visibleRows = rows.filter(r => {
-            const rr = r.getBoundingClientRect();
-            return bodyRect && rr.height > 0 && rr.top >= bodyRect.top - 2 && rr.bottom <= bodyRect.bottom + 2;
-          });
-          const sixthRowBottom = rows[5] ? rows[5].getBoundingClientRect().bottom : null;
-          const contentTop = bodyRect ? bodyRect.top : 0;
-          const throughSixRowsHeight = sixthRowBottom !== null ? Math.round(sixthRowBottom - contentTop) : null;
-
-          // Also check Delay/Ready by text fallback
-          const allButtons = [...el.querySelectorAll("button")].map(b => b.textContent.trim());
-          const hasDelay = Boolean(delayBtn) || allButtons.some(t => /\bDelay\b/i.test(t));
-          const hasReady = Boolean(readyBtn) || allButtons.some(t => /\bReady\b/i.test(t));
-
-          return {
-            rendered: true,
-            popoutWidth: Math.round(el.getBoundingClientRect().width),
-            popoutHeight: Math.round(el.getBoundingClientRect().height),
-            bodyHeight: bodyRect ? Math.round(bodyRect.height) : null,
-            actingVisible: Boolean(actingRect && actingRect.height > 0),
-            hasDelay,
-            hasReady,
-            totalRows: rows.length,
-            visibleRowCount: visibleRows.length,
-            throughSixRowsHeight
-          };
-        });
-
+        const m = await measureGcCombatSurface(gcPage, { selectorRoot: "popout", widthBudget: size.budget });
         const shot = await captureScreenshot(gcPage, outDir, `g1-gc-combat-${size.label}.png`);
+
         const failures = [];
         if (!m.rendered) failures.push("GC Console popout did not render");
         if (!m.actingVisible) failures.push("Acting block is not visible");
         if (!m.hasDelay || !m.hasReady) failures.push(`Delay/Ready missing (delay=${m.hasDelay}, ready=${m.hasReady})`);
         if (m.visibleRowCount < 6) failures.push(`only ${m.visibleRowCount} combat rows visible (expected >= 6)`);
-        if (m.throughSixRowsHeight !== null && m.throughSixRowsHeight > size.budget) {
+        if (m.throughSixRowsHeight === null || m.throughSixRowsHeight > size.budget) {
           failures.push(`height through 6 rows ${m.throughSixRowsHeight}px > ${size.budget}px`);
         }
 
@@ -562,7 +656,49 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     );
   }
 
-  // 4b. 12-combatant and 60-combatant auto-reveal in GC Combat
+  // 4b. 300px-wide sidebar GC Console check (budget <= 692px)
+  await runCheck(
+    report,
+    only,
+    {
+      id: "g1-gc-combat-sidebar-300px",
+      title: "GC Combat sidebar console (300px wide): <= 692px, acting block + Delay/Ready + 6 rows visible"
+    },
+    async () => {
+      await gcPage.setViewportSize({ width: 1366, height: 860 });
+      await closeOpenWindows(gcPage);
+      await expandSidebar(gcPage, "gc");
+      await gcPage.evaluate(async () => {
+        const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+        await openGCConsole({ window: false });
+      });
+      await gcPage.waitForTimeout(700);
+
+      const m = await measureGcCombatSurface(gcPage, { selectorRoot: "sidebar", widthBudget: 692 });
+      const shot = await captureScreenshot(gcPage, outDir, "g1-gc-combat-sidebar-300px.png");
+
+      const failures = [];
+      if (!m.rendered) failures.push("GC Console sidebar did not render");
+      if (m.surfaceWidth < 280 || m.surfaceWidth > 320) {
+        failures.push(`expected ~300px sidebar width, got ${m.surfaceWidth}px`);
+      }
+      if (!m.actingVisible) failures.push("Acting block is not visible");
+      if (!m.hasDelay || !m.hasReady) failures.push(`Delay/Ready missing (delay=${m.hasDelay}, ready=${m.hasReady})`);
+      if (m.visibleRowCount < 6) failures.push(`only ${m.visibleRowCount} combat rows visible (expected >= 6)`);
+      if (m.throughSixRowsHeight === null || m.throughSixRowsHeight > 692) {
+        failures.push(`height through 6 rows ${m.throughSixRowsHeight}px > 692px`);
+      }
+
+      return {
+        status: failures.length === 0 ? "pass" : "fail",
+        reason: failures.join("; "),
+        evidence: m,
+        screenshot: shot
+      };
+    }
+  );
+
+  // 4c. 12-combatant and 60-combatant auto-reveal in GC Combat
   await runCheck(
     report,
     only,
@@ -614,7 +750,6 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
 
       const reveal12 = await checkReveal(10);
 
-      // Temporarily add 48 extra combatants to test 60-combatant auto-reveal, then clean them up.
       const extraIds = await gcPage.evaluate(async fx => {
         const combat = globalThis.game.combats.get(fx.combatId);
         const npcId = fx.npcs.gradedStandard;
@@ -656,13 +791,13 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     }
   );
 
-  // 4c. Real 300px Combat / GC Console sidebar check
+  // 4d. Real 300px Foundry Combat tracker sidebar check
   await runCheck(
     report,
     only,
     {
       id: "g1-combat-sidebar-300px",
-      title: "Real 300px Combat sidebar renders cleanly without horizontal overflow"
+      title: "Real 300px Foundry Combat sidebar renders cleanly without horizontal overflow"
     },
     async () => {
       await closeOpenWindows(gcPage);
@@ -690,6 +825,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
   );
 
   // 5. NPC Play sheets (480x640, <= 536px, Weapons + Damage Save / Special health visible, zero Edit buttons)
+  //    Tested in BOTH plain state (not flat-footed) AND flat-footed state (with real Dex/dodge loss recorded).
   const npcMatrix = [
     { id: "graded-standard", label: "Graded Standard NPC", actorId: fixtures.npcs.gradedStandard, special: false },
     {
@@ -703,198 +839,312 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     { id: "partner", label: "Animal Partner NPC", actorId: fixtures.npcs.partner, special: true }
   ];
 
-  for (const npc of npcMatrix) {
-    await runCheck(
-      report,
-      only,
-      {
-        id: `g1-npc-play-${npc.id}`,
-        title: `NPC Play sheet (${npc.label}) at 480x640: <= 536px, Weapons + health visible, 0 Edit buttons`
+  const npcStates = [
+    { key: "flatfooted", label: "flat-footed (round 1 before acting)", round: 1, turn: 0, expectFlatFooted: true },
+    { key: "plain", label: "plain (not flat-footed)", round: 2, turn: 0, expectFlatFooted: false }
+  ];
+
+  for (const state of npcStates) {
+    const anyNpcSelected = npcMatrix.some(npc => matchesOnlyFilter(`g1-npc-play-${npc.id}-${state.key}`, only));
+    if (!anyNpcSelected) continue;
+
+    // Position combat in Round 1 Turn 0 (clearing acted flags so NPCs later in turn order are genuinely flat-footed)
+    // or Round 2 Turn 0 (plain, not flat-footed).
+    await gcPage.evaluate(
+      async ({ combatId, round, turn, expectFlatFooted }) => {
+        const combat = globalThis.game.combats.get(combatId);
+        if (!combat) return;
+        if (expectFlatFooted) {
+          for (const c of combat.combatants) {
+            if (c.flags?.spycraft2?.acted) {
+              await c.unsetFlag("spycraft2", "acted");
+            }
+          }
+          // Ensure an agent is at turn 0 so every NPC is strictly later in the Round 1 turn order.
+          await combat.update({ round: 1, turn: 0 });
+        } else {
+          await combat.update({ round, turn });
+        }
       },
-      async () => {
-        await closeOpenWindows(gcPage);
-        await gcPage.evaluate(async actorId => {
-          const actor = globalThis.game.actors.get(actorId);
-          const sheet = await actor.sheet.render({ force: true });
-          sheet?.setPosition?.({ left: 60, top: 30, width: 480, height: 640 });
-        }, npc.actorId);
-        await gcPage.waitForTimeout(550);
-
-        const m = await gcPage.evaluate(
-          ({ actorId, expectSpecial }) => {
-            const actor = globalThis.game.actors.get(actorId);
-            const el = actor?.sheet?.element;
-            if (!el) return { rendered: false };
-            const sheetBody = el.querySelector(".spycraft2-sheet.npc") ?? el.querySelector(".window-content");
-            const top = sheetBody.getBoundingClientRect().top;
-            const weapons = el.querySelector(".npc-weapons-block");
-            const actions = el.querySelector(".npc-actions");
-            const damageSave = el.querySelector(".npc-damage-save");
-            const specialHealth = el.querySelector(".npc-special-health");
-            const editBrowse = el.querySelectorAll('[data-action="browse"]').length;
-            const editCreate = el.querySelectorAll('[data-action="createItem"]').length;
-            const throughActionsHeight = actions ? Math.round(actions.getBoundingClientRect().bottom - top) : null;
-            const weaponsVisible = Boolean(weapons && weapons.getBoundingClientRect().height > 0);
-            const healthVisible = expectSpecial
-              ? Boolean(specialHealth && specialHealth.getBoundingClientRect().height > 0)
-              : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
-
-            return {
-              rendered: true,
-              expectSpecial,
-              sheetWidth: Math.round(el.getBoundingClientRect().width),
-              sheetHeight: Math.round(el.getBoundingClientRect().height),
-              throughActionsHeight,
-              weaponsVisible,
-              healthVisible,
-              hasDamageSave: Boolean(damageSave),
-              hasSpecialHealth: Boolean(specialHealth),
-              editBrowse,
-              editCreate
-            };
-          },
-          { actorId: npc.actorId, expectSpecial: npc.special }
-        );
-
-        const shot = await captureScreenshot(gcPage, outDir, `g1-npc-${npc.id}.png`);
-        const failures = [];
-        if (!m.rendered) failures.push("NPC sheet did not render");
-        if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
-          failures.push(`height through .npc-actions ${m.throughActionsHeight}px > 536px`);
-        }
-        if (!m.weaponsVisible) failures.push("Weapons block not visible");
-        if (!m.healthVisible) {
-          failures.push(npc.special ? "Special health block not visible" : "Damage Save block not visible");
-        }
-        if (m.editBrowse > 0 || m.editCreate > 0) {
-          failures.push(`Edit buttons visible in Play mode (browse=${m.editBrowse}, createItem=${m.editCreate})`);
-        }
-
-        return {
-          status: failures.length === 0 ? "pass" : "fail",
-          reason: failures.join("; "),
-          evidence: m,
-          screenshot: shot
-        };
-      }
+      { combatId: fixtures.combatId, round: state.round, turn: state.turn, expectFlatFooted: state.expectFlatFooted }
     );
+    await gcPage.waitForTimeout(350);
+
+    for (const npc of npcMatrix) {
+      await runCheck(
+        report,
+        only,
+        {
+          id: `g1-npc-play-${npc.id}-${state.key}`,
+          title: `NPC Play sheet (${npc.label}, ${state.label}) at 480x640: <= 536px, Weapons + health visible, 0 Edit buttons`
+        },
+        async () => {
+          await closeOpenWindows(gcPage);
+          // Open the live combatant's actor (synthetic token actor for unlinked NPCs) so combat flat-footed state applies.
+          const targetUuid = await gcPage.evaluate(
+            async ({ combatId, actorId }) => {
+              const combat = globalThis.game.combats.get(combatId);
+              const combatant = combat?.combatants?.find(c => c.actorId === actorId) ?? null;
+              const actor = combatant?.actor ?? globalThis.game.actors.get(actorId);
+              const sheet = await actor.sheet.render({ force: true });
+              sheet?.setPosition?.({ left: 60, top: 30, width: 480, height: 640 });
+              return actor.uuid;
+            },
+            { combatId: fixtures.combatId, actorId: npc.actorId }
+          );
+          await gcPage.waitForTimeout(500);
+
+          const m = await gcPage.evaluate(
+            async ({ uuid, expectSpecial }) => {
+              const actor = await globalThis.fromUuid(uuid);
+              const el = actor?.sheet?.element;
+              if (!el) return { rendered: false };
+              const sheetBody = el.querySelector(".spycraft2-sheet.npc") ?? el.querySelector(".window-content");
+              const top = sheetBody.getBoundingClientRect().top;
+              const weapons = el.querySelector(".npc-weapons-block");
+              const actions = el.querySelector(".npc-actions");
+              const damageSave = el.querySelector(".npc-damage-save");
+              const specialHealth = el.querySelector(".npc-special-health");
+              const editBrowse = el.querySelectorAll('[data-action="browse"]').length;
+              const editCreate = el.querySelectorAll('[data-action="createItem"]').length;
+              const throughActionsHeight = actions ? Math.round(actions.getBoundingClientRect().bottom - top) : null;
+              const weaponsVisible = Boolean(weapons && weapons.getBoundingClientRect().height > 0);
+              const healthVisible = expectSpecial
+                ? Boolean(specialHealth && specialHealth.getBoundingClientRect().height > 0)
+                : Boolean(damageSave && damageSave.getBoundingClientRect().height > 0);
+
+              const dexMod = Number(actor.system?.abilities?.dex?.mod ?? 0);
+              const flatFooted = Boolean(actor.system?.flatFooted || el.textContent?.includes("FLAT-FOOTED"));
+              const vulnerableNote =
+                el.querySelector(".npc-vulnerable-note, .vulnerable-note")?.textContent?.trim() ?? null;
+              const hasRealDexLoss = flatFooted && dexMod > 0;
+
+              return {
+                rendered: true,
+                expectSpecial,
+                sheetWidth: Math.round(el.getBoundingClientRect().width),
+                sheetHeight: Math.round(el.getBoundingClientRect().height),
+                throughActionsHeight,
+                weaponsVisible,
+                healthVisible,
+                hasDamageSave: Boolean(damageSave),
+                hasSpecialHealth: Boolean(specialHealth),
+                editBrowse,
+                editCreate,
+                dexMod,
+                flatFooted,
+                hasRealDexLoss,
+                vulnerableNote
+              };
+            },
+            { uuid: targetUuid, expectSpecial: npc.special }
+          );
+
+          const shot = await captureScreenshot(gcPage, outDir, `g1-npc-${npc.id}-${state.key}.png`);
+          const failures = [];
+          if (!m.rendered) failures.push("NPC sheet did not render");
+          if (state.expectFlatFooted && !m.flatFooted) {
+            failures.push("Precondition not observed: NPC was not flat-footed in Round 1 before acting");
+          }
+          if (!state.expectFlatFooted && m.flatFooted) {
+            failures.push("Precondition not observed: NPC remained flat-footed in plain (Round 2) state");
+          }
+          if (m.throughActionsHeight === null || m.throughActionsHeight > 536) {
+            failures.push(`height through .npc-actions ${m.throughActionsHeight}px > 536px`);
+          }
+          if (!m.weaponsVisible) failures.push("Weapons block not visible");
+          if (!m.healthVisible) {
+            failures.push(npc.special ? "Special health block not visible" : "Damage Save block not visible");
+          }
+          if (m.editBrowse > 0 || m.editCreate > 0) {
+            failures.push(`Edit buttons visible in Play mode (browse=${m.editBrowse}, createItem=${m.editCreate})`);
+          }
+
+          return {
+            status: failures.length === 0 ? "pass" : "fail",
+            reason: failures.join("; "),
+            evidence: m,
+            screenshot: shot
+          };
+        }
+      );
+    }
   }
   await closeOpenWindows(gcPage);
 
-  // 6. Chat card <= 230px on real 300px sidebar with long name + 2 dice sources + inline Cover
+  // 6. Chat card <= 230px on real 300px sidebar via a REAL system attack roll
+  //    (long speaker name + generous-teammate source available + targeted NPC), recording viewer identity.
   await runCheck(
     report,
     only,
     {
       id: "g1-chat-card-300px",
-      title: "Chat card <= 230px on real 300px sidebar (long name + 2 dice sources + inline Cover)"
+      title: "Real system attack card <= 230px on real 300px sidebar (long name + 2 dice sources + inline Cover)"
     },
     async () => {
       await expandSidebar(gcPage, "chat");
-      const msgId = await gcPage.evaluate(async fx => {
-        const g = globalThis.game;
-        const attacker = g.actors.get(fx.layoutStressAgentId);
-        const target = g.actors.get(fx.npcs.gradedStandard);
-        const scene = g.scenes.get(fx.scenes.tactical);
-        const targetTok = [...scene.tokens].find(t => t.actorId === target.id);
-        const roll = await new globalThis.Roll("1d20 + 7").evaluate();
-        const msg = await globalThis.ChatMessage.create({
-          speaker: {
-            actor: attacker.id,
-            alias: "Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)"
-          },
-          flavor: "Attack: Tactical 9mm pistol<br><small>Point blank: +1</small>",
-          rolls: [roll],
-          flags: {
-            spycraft2: {
-              checkKind: "attack",
-              actorUuid: attacker.uuid,
-              rawTotal: roll.total,
-              naturalDie: roll.dice?.[0]?.total ?? 14,
-              attackTarget: {
-                actorUuid: target.uuid,
-                tokenUuid: targetTok?.uuid ?? null,
-                name: target.name
-              },
-              modifiers: [
-                { id: "pb", label: "Point blank", value: 1, source: "map" },
-                { id: "flank", label: "Flanking", value: 2, source: "map" },
-                { id: "cover", label: "Cover", value: 4, source: "region" },
-                { id: "range", label: "Range", value: -2, source: "map" }
-              ]
-            }
+      await expandSidebar(player1Page, "chat");
+
+      // Rename Layout Stress Agent temporarily to a long speaker name, target Graded Dock Guard on canvas,
+      // and execute a real attack roll via actor.rollAttack().
+      let tempState = null;
+      try {
+        tempState = await gcPage.evaluate(async fx => {
+          const g = globalThis.game;
+          const attacker = g.actors.get(fx.layoutStressAgentId);
+          const origName = attacker.name;
+          const origCodename = attacker.system?.codename ?? "";
+          await attacker.update({
+            name: "Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)",
+            "system.codename": ""
+          });
+
+          const scene = g.scenes.get(fx.scenes.tactical);
+          const targetDoc = [...scene.tokens].find(t => t.actorId === fx.npcs.gradedStandard);
+          const targetPlaceable = globalThis.canvas?.tokens?.placeables?.find(t => t.id === targetDoc?.id);
+          if (targetPlaceable) {
+            targetPlaceable.setTarget(true, { user: g.user, releaseOthers: true });
           }
-        });
-        return msg.id;
-      }, fixtures);
+          const weapon =
+            attacker.items.find(i => i.type === "weapon" && i.system?.equipped) ??
+            attacker.items.find(i => i.type === "weapon");
+          if (!weapon) throw new Error("No weapon found on Layout Stress Agent for real attack roll.");
 
-      await gcPage.waitForTimeout(700);
-      const m = await gcPage.evaluate(id => {
-        const card = document.querySelector(`.chat-message[data-message-id="${id}"]`);
-        if (!card) return { found: false };
-        card.scrollIntoView({ block: "end" });
-        const r = card.getBoundingClientRect();
-        const coverSelect = card.querySelector(".sc2-inline-cover, select");
-        const primaryBtn = card.querySelector(".sc2-primary-action");
-        const diceButtons = card.querySelectorAll(
-          '[data-roll-control*="Boost"], [data-roll-control*="Generous"], [data-roll-control*="Dice"], button'
-        );
-        const diceSourceCount = [...diceButtons].filter(b =>
-          /action die|teammate die|GC die/i.test(b.textContent)
-        ).length;
+          const beforeIds = new Set([...g.messages.keys()]);
+          // Fire-and-forget so an interactive attack dialog never deadlocks evaluate().
+          void attacker.rollAttack(weapon, {
+            dialog: false,
+            skipDialog: true,
+            target: targetDoc?.uuid ?? null
+          });
+
+          let newMsg = null;
+          let submittedDialog = false;
+          for (let i = 0; i < 30; i++) {
+            await new Promise(r => setTimeout(r, 150));
+            if (!submittedDialog) {
+              const dlgSubmit = document.querySelector(
+                'dialog[open] footer button[type="submit"], dialog[open] footer button.sc2-primary-action, .application.dialog footer button[type="submit"]'
+              );
+              if (dlgSubmit) {
+                dlgSubmit.click();
+                submittedDialog = true;
+              }
+            }
+            newMsg = [...g.messages.values()]
+              .reverse()
+              .find(m => !beforeIds.has(m.id) && m.flags?.spycraft2?.checkKind === "attack");
+            if (newMsg) break;
+          }
+
+          return {
+            origName,
+            origCodename,
+            msgId: newMsg?.id ?? null,
+            weaponName: weapon.name
+          };
+        }, fixtures);
+
+        await gcPage.waitForTimeout(600);
+        await player1Page.waitForTimeout(600);
+
+        const measureCard = async (page, viewer) =>
+          page.evaluate(
+            ({ id, viewerName }) => {
+              const card = id ? document.querySelector(`.chat-message[data-message-id="${id}"]`) : null;
+              if (!card) return { viewer: viewerName, found: false };
+              card.scrollIntoView({ block: "end" });
+              const r = card.getBoundingClientRect();
+              const coverSelect = card.querySelector(".sc2-inline-cover, select");
+              const primaryBtn = card.querySelector(".sc2-primary-action");
+              const diceButtons = [...card.querySelectorAll("button")].filter(b =>
+                /action die|teammate die|GC die/i.test(b.textContent)
+              );
+              return {
+                viewer: viewerName,
+                found: true,
+                width: Math.round(r.width * 10) / 10,
+                height: Math.round(r.height * 10) / 10,
+                hasInlineCover: Boolean(coverSelect),
+                hasPrimaryAction: Boolean(primaryBtn),
+                diceSourceCount: diceButtons.length,
+                diceButtonLabels: diceButtons.map(b => b.textContent.trim())
+              };
+            },
+            { id: tempState.msgId, viewerName: viewer }
+          );
+
+        const gcCard = await measureCard(gcPage, "GC1");
+        const p1Card = await measureCard(player1Page, "Player1");
+        const shot = await captureScreenshot(gcPage, outDir, "g1-chat-card-300px.png");
+
+        const failures = [];
+        if (!tempState.msgId || !gcCard.found) failures.push("Real system attack roll did not post an attack card");
+        if (!gcCard.hasPrimaryAction) failures.push("Primary Resolve action button missing on attack card (GC1 view)");
+        if (!gcCard.hasInlineCover) failures.push("Inline Cover control missing on attack card (GC1 view)");
+        if ((gcCard.diceSourceCount ?? 0) < 2) {
+          failures.push(`expected >= 2 action-dice source buttons on card, found ${gcCard.diceSourceCount ?? 0}`);
+        }
+        if (gcCard.height > 230) failures.push(`GC1 card height ${gcCard.height}px > 230px`);
+        if (p1Card.found && p1Card.height > 230) failures.push(`Player1 card height ${p1Card.height}px > 230px`);
+        if (gcCard.width > 305) failures.push(`card width ${gcCard.width}px > 305px (expected ~300px sidebar)`);
+
         return {
-          found: true,
-          width: Math.round(r.width * 10) / 10,
-          height: Math.round(r.height * 10) / 10,
-          hasInlineCover: Boolean(coverSelect),
-          hasPrimaryAction: Boolean(primaryBtn),
-          diceSourceCount
+          status: failures.length === 0 ? "pass" : "fail",
+          reason: failures.join("; "),
+          evidence: { weaponName: tempState.weaponName, gcCard, p1Card },
+          screenshot: shot
         };
-      }, msgId);
-
-      const shot = await captureScreenshot(gcPage, outDir, "g1-chat-card-300px.png");
-      await gcPage.evaluate(async id => {
-        await globalThis.game.messages.get(id)?.delete?.();
-      }, msgId);
-
-      const failures = [];
-      if (!m.found) failures.push("Posted attack card not found in chat sidebar");
-      if (!m.hasPrimaryAction) failures.push("Primary Resolve action button missing on attack card");
-      if (!m.hasInlineCover) failures.push("Inline Cover control missing on attack card");
-      if ((m.diceSourceCount ?? 0) < 2) {
-        failures.push(`expected >= 2 action-dice source buttons on card, found ${m.diceSourceCount ?? 0}`);
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        if (tempState) {
+          await gcPage
+            .evaluate(
+              async ({ fx, st }) => {
+                const g = globalThis.game;
+                const attacker = g.actors.get(fx.layoutStressAgentId);
+                if (attacker) {
+                  await attacker.update({ name: st.origName, "system.codename": st.origCodename });
+                }
+                if (st.msgId) await g.messages.get(st.msgId)?.delete?.();
+                for (const t of globalThis.canvas?.tokens?.placeables ?? []) {
+                  t.setTarget(false, { user: g.user });
+                }
+              },
+              { fx: fixtures, st: tempState }
+            )
+            .catch(() => {});
+        }
       }
-      if (m.height > 230) failures.push(`card height ${m.height}px > 230px`);
-      if (m.width > 305) failures.push(`card width ${m.width}px > 305px (expected ~300px sidebar)`);
-
-      return {
-        status: failures.length === 0 ? "pass" : "fail",
-        reason: failures.join("; "),
-        evidence: m,
-        screenshot: shot
-      };
     }
   );
 
-  // 7. Zero Spycraft-originated page errors across Gate 1
+  // 7. Zero Spycraft-originated page errors and console TypeErrors across Gate 1
   await runCheck(
     report,
     only,
     {
       id: "g1-zero-spycraft-pageerrors",
-      title: "Zero Spycraft-originated page errors during Gate 1"
+      title: "Zero Spycraft-originated page errors or console TypeErrors during Gate 1"
     },
     async () => {
-      const spycraftErrors = report.pageErrors.filter(e => e.spycraftOriginated);
+      const spycraftPageErrors = report.pageErrors.filter(e => e.spycraftOriginated);
+      const spycraftConsoleErrors = report.consoleErrors.filter(e => e.spycraftOriginated);
+      const allConsoleTypeErrors = report.consoleErrors.filter(e => e.isTypeError);
+      const ok = spycraftPageErrors.length === 0 && spycraftConsoleErrors.length === 0;
       return {
-        status: spycraftErrors.length === 0 ? "pass" : "fail",
-        reason:
-          spycraftErrors.length === 0 ? "" : `${spycraftErrors.length} Spycraft-originated pageerror(s) captured.`,
+        status: ok ? "pass" : "fail",
+        reason: ok
+          ? ""
+          : `${spycraftPageErrors.length} Spycraft pageerror(s) and ${spycraftConsoleErrors.length} Spycraft console error(s) captured.`,
         evidence: {
-          spycraftErrorCount: spycraftErrors.length,
+          spycraftPageErrorCount: spycraftPageErrors.length,
+          spycraftConsoleErrorCount: spycraftConsoleErrors.length,
           totalPageErrors: report.pageErrors.length,
-          totalConsoleErrors: report.consoleErrors.length,
-          sample: spycraftErrors.slice(0, 5)
+          totalConsoleTypeErrors: allConsoleTypeErrors.length,
+          spycraftPageErrors,
+          spycraftConsoleErrors,
+          consoleTypeErrorsSample: allConsoleTypeErrors.slice(0, 10)
         }
       };
     }

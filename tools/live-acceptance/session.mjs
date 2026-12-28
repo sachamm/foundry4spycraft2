@@ -7,7 +7,7 @@
  * Strictly loopback-only, isolated data directory, always stops server/browser and deletes
  * the data directory (including copied license.json) on exit or failure.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -37,24 +37,32 @@ const HEADLESS_CANVAS_ARGS = [
   "--ignore-gpu-blocklist"
 ];
 
-/** Attach pageerror and console error collectors from page creation. */
+/** Attach pageerror and console error collectors from page creation (keeping full stacks). */
 export function attachErrorCollectors(page, clientName, report) {
   page.on("pageerror", err => {
     const entry = {
       client: clientName,
       at: new Date().toISOString(),
       message: String(err?.message ?? err),
-      stack: String(err?.stack ?? "").slice(0, 600),
+      stack: String(err?.stack ?? ""),
       spycraftOriginated: isSpycraftOriginatedError(err)
     };
     report.pageErrors.push(entry);
   });
   page.on("console", msg => {
     if (msg.type() === "error") {
+      const text = msg.text();
+      const loc = msg.location?.();
+      const location = loc?.url ? `${loc.url}:${loc.lineNumber ?? 0}:${loc.columnNumber ?? 0}` : "";
+      const isTypeError = /\bTypeError\b/i.test(text);
+      const spycraftOriginated = isSpycraftOriginatedError({ message: text, url: location });
       report.consoleErrors.push({
         client: clientName,
         at: new Date().toISOString(),
-        text: msg.text().slice(0, 500)
+        text,
+        location,
+        isTypeError,
+        spycraftOriginated
       });
     }
   });
@@ -235,6 +243,155 @@ export async function captureScreenshot(page, outDir, name) {
   const fullPath = join(dir, safeName);
   await page.screenshot({ path: fullPath, fullPage: false });
   return `screenshots/${safeName}`;
+}
+
+/**
+ * Run a minimal synthetic core-only Foundry v14 control world in the isolated dataDir.
+ * Generates a bare system manifest at run time (zero Foundry or third-party code copied),
+ * captures baseline core document replication on a non-GM Player client, and stops the server
+ * before returning so only one Foundry server ever runs at a time.
+ */
+export async function runCoreOnlyControlWorld({ browser, dataDir, foundryAppPath = null, report }) {
+  const resolvedApp = discoverFoundryAppPath(foundryAppPath);
+  if (!resolvedApp) {
+    throw new Error("Foundry VTT v14 installation not found for core-only control.");
+  }
+  const { version: coreVersion, generation } = readFoundryVersion(resolvedApp);
+  const controlSysId = "core-control";
+  const controlWorldId = "core-control-world";
+
+  if (existsSync(dataDir)) {
+    assertSafeBenchDataDir(dataDir);
+    await removeDirWithRetry(dataDir);
+  }
+  assertSafeBenchDataDir(dataDir);
+
+  let server = null;
+  try {
+    ensureFoundryLicense({ dataDir });
+    const sysDir = join(dataDir, "Data", "systems", controlSysId);
+    mkdirSync(sysDir, { recursive: true });
+    writeFileSync(
+      join(sysDir, "system.json"),
+      `${JSON.stringify(
+        {
+          id: controlSysId,
+          title: "Core Control (Minimal Synthetic)",
+          description: "Minimal empty system manifest generated at runtime for core-only control checks.",
+          version: "0.0.1",
+          compatibility: { minimum: String(generation), verified: String(generation) },
+          esmodules: ["core-control.mjs"],
+          documentTypes: { Actor: { base: {} }, Item: { base: {} } }
+        },
+        null,
+        2
+      )}\n`,
+      "utf8"
+    );
+    writeFileSync(join(sysDir, "core-control.mjs"), "// Minimal synthetic control module.\n", "utf8");
+
+    const worldDir = join(dataDir, "Data", "worlds", controlWorldId);
+    mkdirSync(worldDir, { recursive: true });
+    writeFileSync(
+      join(worldDir, "world.json"),
+      `${JSON.stringify(
+        {
+          id: controlWorldId,
+          title: "Core-Only Control World",
+          description: "Disposable core-only control world.",
+          system: controlSysId,
+          coreVersion,
+          compatibility: { minimum: String(generation), verified: String(generation) },
+          systemVersion: "0.0.1",
+          resetKeys: false,
+          safeMode: false
+        },
+        null,
+        2
+      )}\n`,
+      "utf8"
+    );
+
+    const port = await allocateEphemeralPort();
+    server = await startFoundryServer({
+      foundryAppPath: resolvedApp,
+      dataDir,
+      worldId: controlWorldId,
+      port,
+      startupTimeoutMs: 90000
+    });
+
+    const joinCoreUser = async (page, username) => {
+      await page.goto(`${server.url}/join`, { waitUntil: "domcontentloaded", timeout: 45000 });
+      const select = page.locator('select[name="userId"], select[name="userid"], #join-username').first();
+      await select.waitFor({ state: "visible", timeout: 15000 });
+      const value = await select.evaluate((el, target) => {
+        const match = [...el.options].find(o => o.textContent.trim() === target || o.value === target);
+        return match ? match.value : null;
+      }, username);
+      if (!value) throw new Error(`Core-control user "${username}" not found on /join.`);
+      await select.selectOption(value);
+      const joinBtn = page.locator('button[name="join"], button[type="submit"]').first();
+      await Promise.all([page.waitForURL(url => url.pathname === "/game", { timeout: 45000 }), joinBtn.click()]);
+      await page.waitForFunction(() => Boolean(globalThis.game?.ready), null, { timeout: 45000 });
+    };
+
+    const gcCtx = await createFoundryClientContext(browser, {
+      baseUrl: server.url,
+      noCanvas: false,
+      viewport: { width: 1280, height: 720 }
+    });
+    attachErrorCollectors(gcCtx.page, "CoreControl-GC", report);
+    await joinCoreUser(gcCtx.page, "Gamemaster");
+
+    const seededIds = await gcCtx.page.evaluate(async () => {
+      const player = await globalThis.User.create({ name: "ControlPlayer", role: 1 });
+      const hiddenActor = await globalThis.Actor.create({
+        name: "Control Hidden Actor",
+        type: "base",
+        ownership: { default: 0 }
+      });
+      const gmWhisper = await globalThis.ChatMessage.create({
+        content: "Control GM-only whisper",
+        whisper: [globalThis.game.user.id]
+      });
+      return { playerId: player.id, hiddenActorId: hiddenActor.id, gmWhisperId: gmWhisper.id };
+    });
+
+    const plCtx = await createFoundryClientContext(browser, {
+      baseUrl: server.url,
+      noCanvas: true,
+      viewport: { width: 1280, height: 720 }
+    });
+    attachErrorCollectors(plCtx.page, "CoreControl-Player", report);
+    await joinCoreUser(plCtx.page, "ControlPlayer");
+
+    const baseline = await plCtx.page.evaluate(ids => {
+      const g = globalThis.game;
+      const hiddenActor = g.actors.get(ids.hiddenActorId);
+      const gmWhisper = g.messages.get(ids.gmWhisperId);
+      return {
+        ready: Boolean(g.ready),
+        coreVersion: g.version,
+        replicatesNoneOwnershipActorStub: Boolean(hiddenActor),
+        noneOwnershipActorKeys: hiddenActor ? Object.keys(hiddenActor.toObject()) : [],
+        replicatesGmWhisperToNonRecipient: Boolean(gmWhisper),
+        gmWhisperContentVisible: gmWhisper ? Boolean(gmWhisper.isContentVisible) : null,
+        gmWhisperHasContentOnClient: gmWhisper ? Boolean(gmWhisper.content) : null
+      };
+    }, seededIds);
+
+    await plCtx.context.close().catch(() => {});
+    await gcCtx.context.close().catch(() => {});
+    return baseline;
+  } finally {
+    if (server) {
+      await server.stop().catch(() => {});
+    }
+    if (existsSync(dataDir)) {
+      await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 }).catch(() => {});
+    }
+  }
 }
 
 /**

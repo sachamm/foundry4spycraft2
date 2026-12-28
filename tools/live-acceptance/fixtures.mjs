@@ -229,8 +229,6 @@ export async function seedAcceptanceFixtures(gcPage) {
         npcType: "special",
         threatLevel: 6,
         abilities: structuredClone(baseAbilities),
-        vitality: { value: 42, max: 42 },
-        wounds: { value: 14, max: 14 },
         npcProfile: structuredClone(gradedProfile)
       },
       items: [
@@ -238,6 +236,11 @@ export async function seedAcceptanceFixtures(gcPage) {
         makeWeapon("Tactical Knife", "1d6+2", 0),
         makeWeapon("Backup Derringer", "1d6", 10)
       ]
+    });
+    // Set Special NPC current vitality/wounds strictly within derived maximums.
+    await specialNpc.update({
+      "system.vitality.value": specialNpc.system.vitality?.max ?? 0,
+      "system.wounds.value": specialNpc.system.wounds?.max ?? 0
     });
 
     const currentMissionKey = String(g.settings.get("spycraft2", "usagePeriods")?.mission ?? "initial");
@@ -249,12 +252,14 @@ export async function seedAcceptanceFixtures(gcPage) {
         npcType: "standard",
         threatLevel: 5,
         abilities: structuredClone(baseAbilities),
-        vitality: { value: 36, max: 36 },
-        wounds: { value: 12, max: 12 },
         promotion: { mission: currentMissionKey, promotedAt: 1700000000000 },
         npcProfile: structuredClone(gradedProfile)
       },
       items: [makeWeapon("Carbine", "2d6", 45), makeWeapon("Sidearm", "1d10", 20)]
+    });
+    await promotedNpc.update({
+      "system.vitality.value": promotedNpc.system.vitality?.max ?? 0,
+      "system.wounds.value": promotedNpc.system.wounds?.max ?? 0
     });
 
     // 5. Active mission setting with Caliber II & roster + GC Action Dice.
@@ -280,6 +285,17 @@ export async function seedAcceptanceFixtures(gcPage) {
     });
     if (g.spycraft2?.gcDice?.initialize) {
       await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
+    }
+
+    // Re-sync Special & Promoted NPC vitality/wounds to their final derived maximums after mission TL is active.
+    for (const actor of [specialNpc, promotedNpc]) {
+      actor.prepareData?.();
+      const maxVit = Number(actor.system?.vitality?.max ?? 0);
+      const maxWnd = Number(actor.system?.wounds?.max ?? 0);
+      await actor.update({
+        "system.vitality.value": maxVit,
+        "system.wounds.value": maxWnd
+      });
     }
 
     // 6. Scenes:
@@ -521,6 +537,20 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
     }
     if (!partner || partner.system?.npcType !== "animal") {
       errors.push("Invalid Animal Partner fixture");
+    }
+
+    // Validate vitality/wounds values are within derived maximums for all special/promoted/partner/agent actors
+    for (const actor of [special, promoted, partner, stress, ...sampleActors].filter(Boolean)) {
+      const vitVal = Number(actor.system?.vitality?.value ?? 0);
+      const vitMax = Number(actor.system?.vitality?.max ?? 0);
+      const wndVal = Number(actor.system?.wounds?.value ?? 0);
+      const wndMax = Number(actor.system?.wounds?.max ?? 0);
+      if (vitMax > 0 && vitVal > vitMax) {
+        errors.push(`Actor "${actor.name}" vitality ${vitVal} exceeds derived max ${vitMax}`);
+      }
+      if (wndMax > 0 && wndVal > wndMax) {
+        errors.push(`Actor "${actor.name}" wounds ${wndVal} exceeds derived max ${wndMax}`);
+      }
     }
 
     // Scenes, linked/unlinked duplicates, regions, unsupported grid

@@ -99,8 +99,9 @@ export function summarizeReport(report) {
     byGate[gKey].total += 1;
   }
   const spycraftPageErrors = (report.pageErrors ?? []).filter(e => e.spycraftOriginated).length;
-  const ok = counts.fail === 0 && spycraftPageErrors === 0;
-  return { ok, counts, byGate, spycraftPageErrors };
+  const spycraftConsoleErrors = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated).length;
+  const ok = counts.fail === 0 && spycraftPageErrors === 0 && spycraftConsoleErrors === 0;
+  return { ok, counts, byGate, spycraftPageErrors, spycraftConsoleErrors };
 }
 
 function escapeMdCell(text) {
@@ -129,7 +130,10 @@ export function formatMarkdownReport(report) {
   lines.push(`- **Overall:** ${summary.ok ? "PASS" : "FAIL"}`);
   lines.push(`- **Started:** ${report.startedAt}`);
   if (report.finishedAt) lines.push(`- **Finished:** ${report.finishedAt}`);
-  if (report.meta?.gitSha) lines.push(`- **Git SHA:** \`${report.meta.gitSha}\``);
+  if (report.meta?.gitSha) {
+    const dirtyLabel = report.meta.gitDirty === true ? " (DIRTY working tree)" : " (clean working tree)";
+    lines.push(`- **Git SHA:** \`${report.meta.gitSha}\`${dirtyLabel}`);
+  }
   if (report.meta?.foundryVersion) lines.push(`- **Foundry:** ${report.meta.foundryVersion}`);
   if (report.meta?.systemVersion) lines.push(`- **System:** ${report.meta.systemVersion}`);
   lines.push(`- **Gates requested:** ${(report.gatesRequested ?? []).join(", ") || "all"}`);
@@ -139,7 +143,9 @@ export function formatMarkdownReport(report) {
   lines.push(
     `- **Page errors:** ${(report.pageErrors ?? []).length} total (${summary.spycraftPageErrors} Spycraft-originated)`
   );
-  lines.push(`- **Console errors:** ${(report.consoleErrors ?? []).length}`);
+  lines.push(
+    `- **Console errors:** ${(report.consoleErrors ?? []).length} total (${summary.spycraftConsoleErrors} Spycraft-originated)`
+  );
   lines.push("");
 
   if (report.fixtures) {
@@ -212,6 +218,23 @@ export function formatMarkdownReport(report) {
     for (const err of report.pageErrors) {
       lines.push(
         `- [${err.client ?? "unknown"}] (${err.spycraftOriginated ? "spycraft" : "core/other"}): ${escapeMdCell(err.message)}`
+      );
+      if (err.stack) {
+        lines.push("```text");
+        lines.push(String(err.stack));
+        lines.push("```");
+      }
+    }
+    lines.push("");
+  }
+
+  const consoleTypeErrors = (report.consoleErrors ?? []).filter(e => e.isTypeError || e.spycraftOriginated);
+  if (consoleTypeErrors.length) {
+    lines.push("## Console TypeErrors / Spycraft Console Errors");
+    lines.push("");
+    for (const err of consoleTypeErrors) {
+      lines.push(
+        `- [${err.client ?? "unknown"}] (${err.spycraftOriginated ? "spycraft" : "core/other"}${err.isTypeError ? ", TypeError" : ""}): ${escapeMdCell(err.text)}${err.location ? ` (${escapeMdCell(err.location)})` : ""}`
       );
     }
     lines.push("");
