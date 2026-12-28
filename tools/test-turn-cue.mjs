@@ -70,3 +70,49 @@ test("visible NPC turn notices are public, while hidden or unplaced NPCs remain 
   assert.equal(announceInitiativeAction(own, { flags: { spycraft2: { readied: null } } }), true);
   assert.match(notices.at(-1), /readied action ended/);
 });
+
+test("triggering a readied action announces only triggered, while lapse and cancel still announce ended", async () => {
+  const { announceInitiativeAction } = await import("../module/apps/turn-cue.mjs");
+  game.user = { id: "u1", isGM: false };
+  game.settings.get = () => true;
+  const own = combat("u1").combatant;
+  const before = notices.length;
+
+  // Step 1 of triggerReadied: readied cleared with readiedTriggering: true -> silent.
+  assert.equal(
+    announceInitiativeAction(own, { flags: { spycraft2: { readied: null, readiedTriggering: true } } }),
+    false
+  );
+  // Step 2 of triggerReadied: readiedTriggered set with readiedTriggering: false -> single triggered notice.
+  assert.equal(
+    announceInitiativeAction(own, {
+      flags: {
+        spycraft2: {
+          readiedTriggering: false,
+          readiedTriggered: { round: 2, turn: 1, used: false, lapsed: false, trigger: "door opens" }
+        }
+      }
+    }),
+    true
+  );
+  assert.equal(notices.length, before + 1);
+  assert.match(notices.at(-1), /readied action triggered/i);
+  assert.doesNotMatch(notices.at(-1), /ended/i);
+
+  // Failed-trigger rollback does not re-announce "readied".
+  assert.equal(
+    announceInitiativeAction(own, {
+      flags: { spycraft2: { readied: { round: 2, trigger: "door opens" }, readiedTriggering: false } }
+    }),
+    false
+  );
+  assert.equal(notices.length, before + 1);
+
+  // Lapse (readied: null without readiedTriggering) and Undo cancel (-=readied) still announce ended.
+  assert.equal(announceInitiativeAction(own, { flags: { spycraft2: { readied: null } } }), true);
+  assert.match(notices.at(-1), /readied action ended/i);
+  assert.equal(announceInitiativeAction(own, { flags: { spycraft2: { "-=readied": null } } }), true);
+  assert.match(notices.at(-1), /readied action ended/i);
+  assert.equal(announceInitiativeAction(own, { flags: { spycraft2: { readiedTriggered: { lapsed: true } } } }), true);
+  assert.match(notices.at(-1), /readied action ended/i);
+});

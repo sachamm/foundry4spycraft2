@@ -413,5 +413,10 @@ for (const theme of ["light", "dark"])
       window.renderCombatTracker({ viewed: { combatants: new Map([["c", { actor: window.actor }]]) } }, document.body);
     });
     await expect(hud).toHaveCount(0);
-    await expect(page.locator(".token-name").getByRole("button", { name: "Remove dazed" })).toBeVisible();
+    const trackerConditions = page.locator(".token-name").getByRole("button", { name: "Conditions", exact: true });
+    await expect(trackerConditions).toBeVisible();
+    await trackerConditions.click();
+    await expect(
+      page.locator(".sc2-drawer .sc2-condition-favorites").getByRole("button", { name: "Remove dazed" })
+    ).toBeVisible();
   });

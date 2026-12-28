@@ -39,9 +39,9 @@ export function announceInitiativeAction(combatant, changed) {
   )
     return false;
   let text;
-  if (flags.readiedTriggered?.lapsed || flags.readied === null)
+  if (flags.readiedTriggered?.lapsed || ((flags.readied === null || "-=readied" in flags) && !flags.readiedTriggering))
     text = loc`${combatantName(combatant)}: the readied action ended.`;
-  else if (flags.readied?.trigger)
+  else if (flags.readied?.trigger && flags.readiedTriggering !== false)
     text = loc`${combatantName(combatant)} readied: ${flags.readied.trigger}. The GC triggers this half action when it happens.`;
   else if (
     Number.isFinite(flags.readiedTriggered?.round) &&
@@ -49,7 +49,11 @@ export function announceInitiativeAction(combatant, changed) {
     !flags.readiedTriggered.lapsed
   )
     text = loc`${combatantName(combatant)}: readied action triggered. Take one half action now, then the interrupted turn resumes.`;
-  else if (Number.isFinite(changed.initiative) && Number.isFinite(flags.fluid?.delayed))
+  else if (
+    Number.isFinite(changed.initiative) &&
+    Number(flags.fluid?.delayed) > 0 &&
+    !combatant.flags?.spycraft2?.readiedTriggering
+  )
     text = loc`${combatantName(combatant)} delayed to Initiative Count ${changed.initiative}.`;
   if (!text) return false;
   ui.notifications.info(text);
