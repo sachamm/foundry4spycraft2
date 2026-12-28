@@ -114,11 +114,15 @@ test("Report builder enforces strict status validation, sanitizes secrets, and w
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  assert.deepEqual(sanitizeEvidence({ ok: 1, license: "xyz", nested: { password: "pw" } }), {
-    ok: 1,
-    license: "[REDACTED]",
-    nested: { password: "[REDACTED]" }
-  });
+  assert.deepEqual(
+    sanitizeEvidence({ ok: 1, tokenUuid: "Scene.1.Token.2", license: "xyz", nested: { password: "pw" } }),
+    {
+      ok: 1,
+      tokenUuid: "Scene.1.Token.2",
+      license: "[REDACTED]",
+      nested: { password: "[REDACTED]" }
+    }
+  );
 });
 
 test("Interaction counters separate activations from transitions/scrolling and fail on mandatory scroll", () => {
@@ -177,7 +181,7 @@ test("Payload diffing and secret scanning detect unauthorized wire disclosures",
 
   const findings = scanForForbiddenSecrets(observed, [
     { label: "Unrevealed opponent Strategy", value: "Ambush!" },
-    { label: "Private DC", keyPattern: /privateDc/i }
+    { label: "Private DC", keyPattern: /privateDc/gi }
   ]);
   assert.equal(findings.length, 2);
   assert.equal(findings[0].label, "Unrevealed opponent Strategy");

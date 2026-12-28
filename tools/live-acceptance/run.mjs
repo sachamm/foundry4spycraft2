@@ -88,25 +88,33 @@ async function main() {
 
   const onSignal = sig => {
     console.error(`\nReceived ${sig}; stopping Foundry server, closing browser, and deleting isolated data dir...`);
-    cleanupAll().finally(() => process.exit(130));
+    cleanupAll()
+      .then(() => {
+        try {
+          writeReportFiles(outDir, report);
+        } catch {}
+      })
+      .finally(() => process.exit(130));
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
 
+  const runLiveGate1 = opts.gates.includes(1);
+
   try {
-    console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
-    foundry = await startDisposableFoundry({
-      repoRoot: REPO_ROOT,
-      dataDir: opts.dataDir,
-      foundryAppPath: opts.foundryApp
-    });
-    report.meta.foundryVersion = foundry.foundryVersion;
-    console.log(`Foundry v${foundry.foundryVersion} ready at ${foundry.server.url}`);
+    if (runLiveGate1) {
+      console.log(`Starting disposable Foundry v14 server in ${opts.dataDir}...`);
+      foundry = await startDisposableFoundry({
+        repoRoot: REPO_ROOT,
+        dataDir: opts.dataDir,
+        foundryAppPath: opts.foundryApp
+      });
+      report.meta.foundryVersion = foundry.foundryVersion;
+      console.log(`Foundry v${foundry.foundryVersion} ready at ${foundry.server.url}`);
 
-    browser = await launchAcceptBrowser({ headed: opts.headed });
+      browser = await launchAcceptBrowser({ headed: opts.headed });
 
-    // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
-    if (opts.gates.includes(1)) {
+      // Gate 1 pre-seed empty-world matrix checks run before seeding the world.
       console.log("Running Gate 1 pre-seed empty-world checks...");
       await runGate1EmptyWorldChecks({
         browser,
@@ -115,36 +123,34 @@ async function main() {
         outDir,
         only: opts.only
       });
-    }
 
-    // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
-    console.log("Seeding and verifying deterministic #834 live fixtures...");
-    const gcClient = await openClient(browser, {
-      baseUrl: foundry.server.url,
-      username: "Gamemaster",
-      clientName: FIXTURE_NAMES.gc1,
-      report,
-      noCanvas: false,
-      viewport: { width: 1366, height: 768 }
-    });
+      // Open GC1, seed all deterministic fixtures, and strictly verify them immediately.
+      console.log("Seeding and verifying deterministic #834 live fixtures...");
+      const gcClient = await openClient(browser, {
+        baseUrl: foundry.server.url,
+        username: "Gamemaster",
+        clientName: FIXTURE_NAMES.gc1,
+        report,
+        noCanvas: false,
+        viewport: { width: 1366, height: 768 }
+      });
 
-    const fixtures = await seedAcceptanceFixtures(gcClient.page);
-    report.fixtures = fixtures;
-    console.log(
-      `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
-    );
+      const fixtures = await seedAcceptanceFixtures(gcClient.page);
+      report.fixtures = fixtures;
+      console.log(
+        `Fixtures verified: ${fixtures.sampleAgentCount} sample agents, ${fixtures.tokenCount} tokens, ${fixtures.combatantCount} combatants.`
+      );
 
-    // Open Player1 for multi-client checks.
-    const player1Client = await openClient(browser, {
-      baseUrl: foundry.server.url,
-      username: FIXTURE_NAMES.player1,
-      clientName: FIXTURE_NAMES.player1,
-      report,
-      noCanvas: false,
-      viewport: { width: 1366, height: 768 }
-    });
+      // Open Player1 for multi-client checks.
+      const player1Client = await openClient(browser, {
+        baseUrl: foundry.server.url,
+        username: FIXTURE_NAMES.player1,
+        clientName: FIXTURE_NAMES.player1,
+        report,
+        noCanvas: false,
+        viewport: { width: 1366, height: 768 }
+      });
 
-    if (opts.gates.includes(1)) {
       console.log("Running Gate 1 populated layout checks...");
       await runGate1PopulatedChecks({
         gcPage: gcClient.page,
@@ -154,6 +160,9 @@ async function main() {
         outDir,
         only: opts.only
       });
+
+      await player1Client.context.close().catch(() => {});
+      await gcClient.context.close().catch(() => {});
     }
 
     // Placeholder not-tested entries for Gates 2, 3, 4 when requested before Stages B-D land.
@@ -173,9 +182,6 @@ async function main() {
         });
       }
     }
-
-    await player1Client.context.close().catch(() => {});
-    await gcClient.context.close().catch(() => {});
   } catch (err) {
     console.error(`Live acceptance fatal error: ${err.message}`);
     addCheck(report, {

@@ -5,10 +5,10 @@
 /**
  * CLI argument parser for the Phase 4 live acceptance suite (`npm run accept:live`).
  */
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
-export const DEFAULT_ACCEPT_DATA_DIR =
-  "C:/Users/sacha/Projects/runtime/foundry/development/spycraft-foundry/accept-834";
+export const DEFAULT_ACCEPT_DATA_DIR = process.env.SPYCRAFT_ACCEPT_DATA_DIR || join(tmpdir(), "spycraft2-accept-834");
 export const VALID_GATES = [1, 2, 3, 4];
 
 function parseGateSpec(raw) {

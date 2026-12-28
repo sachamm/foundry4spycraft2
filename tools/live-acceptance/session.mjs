@@ -256,33 +256,17 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
     await removeDirWithRetry(dataDir);
   }
   assertSafeBenchDataDir(dataDir);
-  ensureFoundryLicense({ dataDir });
-  await stageSystem({ repoRoot, dataDir, mode: "dev" });
-  ensureWorldManifest({
-    repoRoot,
-    dataDir,
-    foundryAppPath: resolvedApp,
-    worldId,
-    title: "Spycraft 2.0 Live Acceptance (#834)"
-  });
 
-  const port = await allocateEphemeralPort();
-  const server = await startFoundryServer({
-    foundryAppPath: resolvedApp,
-    dataDir,
-    worldId,
-    port,
-    startupTimeoutMs: 90000
-  });
-  const foundryMeta = readFoundryVersion(resolvedApp);
-
+  let server = null;
   let cleaned = false;
   async function cleanup() {
     if (cleaned) return;
     cleaned = true;
-    try {
-      await server.stop();
-    } catch {}
+    if (server) {
+      try {
+        await server.stop();
+      } catch {}
+    }
     try {
       if (existsSync(dataDir)) {
         await removeDirWithRetry(dataDir, { attempts: 12, delayMs: 300 });
@@ -292,5 +276,29 @@ export async function startDisposableFoundry({ repoRoot, dataDir, foundryAppPath
     }
   }
 
-  return { server, foundryAppPath: resolvedApp, foundryVersion: foundryMeta.version, worldId, cleanup };
+  try {
+    ensureFoundryLicense({ dataDir });
+    await stageSystem({ repoRoot, dataDir, mode: "dev" });
+    ensureWorldManifest({
+      repoRoot,
+      dataDir,
+      foundryAppPath: resolvedApp,
+      worldId,
+      title: "Spycraft 2.0 Live Acceptance (#834)"
+    });
+
+    const port = await allocateEphemeralPort();
+    server = await startFoundryServer({
+      foundryAppPath: resolvedApp,
+      dataDir,
+      worldId,
+      port,
+      startupTimeoutMs: 90000
+    });
+    const foundryMeta = readFoundryVersion(resolvedApp);
+    return { server, foundryAppPath: resolvedApp, foundryVersion: foundryMeta.version, worldId, cleanup };
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
 }

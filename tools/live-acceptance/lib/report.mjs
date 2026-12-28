@@ -13,7 +13,8 @@ import { join } from "node:path";
 export const REPORT_SCHEMA_VERSION = 1;
 export const CHECK_STATUSES = Object.freeze(["pass", "fail", "not-tested"]);
 
-const SENSITIVE_KEY_RE = /(license|licence|signature|secret|password|token|apikey|api_key|privatekey)/i;
+const SENSITIVE_KEY_RE =
+  /(license|licence|signature|secret|password|apikey|api_key|privatekey|authtoken|accesstoken|tokensecret)/i;
 
 /** Recursively redact sensitive keys so license/credential contents are never written to reports. */
 export function sanitizeEvidence(value, depth = 0) {

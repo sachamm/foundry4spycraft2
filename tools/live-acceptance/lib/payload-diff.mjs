@@ -84,7 +84,10 @@ export function scanForForbiddenSecrets(payload, secrets = []) {
         continue;
       }
       if (secret.keyPattern) {
-        const re = secret.keyPattern instanceof RegExp ? secret.keyPattern : new RegExp(secret.keyPattern, "i");
+        const re =
+          secret.keyPattern instanceof RegExp
+            ? new RegExp(secret.keyPattern.source, secret.keyPattern.flags.replace(/[gy]/g, ""))
+            : new RegExp(secret.keyPattern, "i");
         if (re.test(path) && val !== null && val !== undefined && val !== "" && val !== false) {
           findings.push({
             label: secret.label,

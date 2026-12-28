@@ -108,11 +108,19 @@ export async function runGate1EmptyWorldChecks({ browser, baseUrl, report, outDi
 
       const afterErrors = report.pageErrors.filter(e => e.spycraftOriginated).length;
       const newSpycraftErrors = afterErrors - beforeErrors;
-      const ok = results.noCanvasTrue?.ready && results.noCanvasFalse?.ready && newSpycraftErrors === 0;
+      const noCanvasApplied =
+        results.noCanvasTrue?.noCanvas === true &&
+        results.noCanvasTrue?.canvasReady === false &&
+        results.noCanvasFalse?.noCanvas === false &&
+        results.noCanvasFalse?.canvasReady === true;
+      const ok =
+        results.noCanvasTrue?.ready && results.noCanvasFalse?.ready && noCanvasApplied && newSpycraftErrors === 0;
       return {
         status: ok ? "pass" : "fail",
-        reason: ok ? "" : `Empty world check failed (newSpycraftErrors=${newSpycraftErrors}).`,
-        evidence: { ...results, newSpycraftErrors }
+        reason: ok
+          ? ""
+          : `Empty world check failed (noCanvasApplied=${noCanvasApplied}, newSpycraftErrors=${newSpycraftErrors}).`,
+        evidence: { ...results, noCanvasApplied, newSpycraftErrors }
       };
     }
   );
@@ -243,194 +251,221 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     THEMES.some(th => matchesOnlyFilter(`g1-agent-play-${th}-${vp.label}`, only))
   );
   if (needsAgentPlay) {
-    // Prepare stress state on Layout Stress Agent:
-    // - Active mission (already seeded)
-    // - Active Dramatic Conflict involving Layout Stress Agent
-    // - Active Shaken condition on Layout Stress Agent
-    // - Active waiting-defense attack message targeting Layout Stress Agent
-    const stressSetup = await gcPage.evaluate(async fx => {
-      const g = globalThis.game;
-      const stressActor = g.actors.get(fx.layoutStressAgentId);
-      const attackerActor = g.actors.get(fx.npcs.gradedStandard);
-      const scene = g.scenes.get(fx.scenes.tactical);
-      const stressTok = [...scene.tokens].find(t => t.actorId === stressActor.id);
-      const attackerTok = [...scene.tokens].find(t => t.actorId === attackerActor.id);
+    let stressSetup = null;
+    try {
+      // Prepare stress state on Layout Stress Agent:
+      // - Active mission (already seeded)
+      // - Active Dramatic Conflict involving Layout Stress Agent
+      // - Active Shaken I condition on Layout Stress Agent
+      // - Active waiting-defense attack message targeting Layout Stress Agent
+      stressSetup = await gcPage.evaluate(async fx => {
+        const g = globalThis.game;
+        const stressActor = g.actors.get(fx.layoutStressAgentId);
+        const attackerActor = g.actors.get(fx.npcs.gradedStandard);
+        const scene = g.scenes.get(fx.scenes.tactical);
+        const stressTok = [...scene.tokens].find(t => t.actorId === stressActor.id);
+        const attackerTok = [...scene.tokens].find(t => t.actorId === attackerActor.id);
 
-      // Apply Shaken I condition on Layout Stress Agent if not already active
-      if (!stressActor.statuses?.has?.("shaken-1")) {
-        await stressActor.toggleStatusEffect?.("shaken-1", { active: true });
-      }
+        if (typeof stressActor.toggleStatusEffect !== "function") {
+          throw new Error("Actor#toggleStatusEffect is unavailable on Layout Stress Agent.");
+        }
+        if (!stressActor.statuses?.has?.("shaken-1")) {
+          await stressActor.toggleStatusEffect("shaken-1", { active: true });
+        }
 
-      // Add an active Dramatic Conflict in world `conflicts` setting
-      const conflicts = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
-      conflicts["accept-conflict-1"] = {
-        id: "accept-conflict-1",
-        name: "Courtyard Chase",
-        type: "chase",
-        round: 1,
-        lead: 5,
-        step: "strategies",
-        predator: { actorUuid: stressActor.uuid, name: stressActor.name },
-        prey: { actorUuid: attackerActor.uuid, name: attackerActor.name },
-        predatorStrategySubmitted: false,
-        preyStrategySubmitted: false
-      };
-      await g.settings.set("spycraft2", "conflicts", conflicts);
+        const conflicts = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
+        conflicts["accept-conflict-1"] = {
+          id: "accept-conflict-1",
+          name: "Courtyard Chase",
+          type: "chase",
+          round: 1,
+          lead: 5,
+          step: "strategies",
+          predator: { actorUuid: stressActor.uuid, name: stressActor.name },
+          prey: { actorUuid: attackerActor.uuid, name: attackerActor.name },
+          predatorStrategySubmitted: false,
+          preyStrategySubmitted: false
+        };
+        await g.settings.set("spycraft2", "conflicts", conflicts);
 
-      // Create a pending attack message targeting Layout Stress Agent so waitingDefense is active
-      const roll = await new globalThis.Roll("1d20 + 5").evaluate();
-      const msg = await globalThis.ChatMessage.create({
-        speaker: { scene: scene.id, token: attackerTok?.id, actor: attackerActor.id, alias: attackerActor.name },
-        flavor: "Attack: Service Pistol",
-        rolls: [roll],
-        flags: {
-          spycraft2: {
-            checkKind: "attack",
-            actorUuid: attackerActor.uuid,
-            rawTotal: roll.total,
-            naturalDie: roll.dice?.[0]?.total ?? 10,
-            attackTarget: {
-              actorUuid: stressActor.uuid,
-              tokenUuid: stressTok?.uuid ?? null,
-              name: stressActor.name
+        const roll = await new globalThis.Roll("1d20 + 5").evaluate();
+        const msg = await globalThis.ChatMessage.create({
+          speaker: { scene: scene.id, token: attackerTok?.id, actor: attackerActor.id, alias: attackerActor.name },
+          flavor: "Attack: Service Pistol",
+          rolls: [roll],
+          flags: {
+            spycraft2: {
+              checkKind: "attack",
+              actorUuid: attackerActor.uuid,
+              rawTotal: roll.total,
+              naturalDie: roll.dice?.[0]?.total ?? 10,
+              attackTarget: {
+                actorUuid: stressActor.uuid,
+                tokenUuid: stressTok?.uuid ?? null,
+                name: stressActor.name
+              }
             }
           }
+        });
+
+        const combat = g.combats.get(fx.combatId);
+        const prevTurn = combat.turn;
+        const stressCombatantIdx = combat.turns.findIndex(c => c.actorId === stressActor.id);
+        if (stressCombatantIdx >= 0 && combat.turn !== stressCombatantIdx) {
+          await combat.update({ turn: stressCombatantIdx });
         }
-      });
 
-      // Make sure it is Layout Stress Agent's turn in combat so the turn strip is active too
-      const combat = g.combats.get(fx.combatId);
-      const stressCombatantIdx = combat.turns.findIndex(c => c.actorId === stressActor.id);
-      if (stressCombatantIdx >= 0 && combat.turn !== stressCombatantIdx) {
-        await combat.update({ turn: stressCombatantIdx });
-      }
+        return {
+          shakenActive: Boolean(stressActor.statuses?.has?.("shaken-1")),
+          weaponCount: stressActor.items.filter(i => i.type === "weapon").length,
+          waitingMsgId: msg.id,
+          prevTurn
+        };
+      }, fixtures);
 
-      return {
-        shakenActive: Boolean(stressActor.statuses?.has?.("shaken-1")),
-        weaponCount: stressActor.items.filter(i => i.type === "weapon").length,
-        waitingMsgId: msg.id
-      };
-    }, fixtures);
+      for (const theme of THEMES) {
+        await setUiTheme(player1Page, theme, { waitForCanvas: true });
+        for (const vp of VIEWPORTS) {
+          await runCheck(
+            report,
+            only,
+            {
+              id: `g1-agent-play-${theme}-${vp.label}`,
+              title: `Agent Play layout (${theme}, ${vp.label}): base<=482, +context<=594, rail no-scroll, Boost Defense visible`
+            },
+            async () => {
+              await player1Page.setViewportSize({ width: vp.width, height: vp.height });
+              await closeOpenWindows(player1Page);
+              await player1Page.evaluate(async actorId => {
+                const actor = globalThis.game.actors.get(actorId);
+                await actor.sheet.render({ force: true });
+              }, fixtures.layoutStressAgentId);
+              await player1Page.waitForTimeout(700);
 
-    for (const theme of THEMES) {
-      await setUiTheme(player1Page, theme, { waitForCanvas: true });
-      for (const vp of VIEWPORTS) {
-        await runCheck(
-          report,
-          only,
-          {
-            id: `g1-agent-play-${theme}-${vp.label}`,
-            title: `Agent Play layout (${theme}, ${vp.label}): base<=482, +context<=594, rail no-scroll, Boost Defense visible`
-          },
-          async () => {
-            await player1Page.setViewportSize({ width: vp.width, height: vp.height });
-            await closeOpenWindows(player1Page);
-            await player1Page.evaluate(async actorId => {
-              const actor = globalThis.game.actors.get(actorId);
-              await actor.sheet.render({ force: true });
-            }, fixtures.layoutStressAgentId);
-            await player1Page.waitForTimeout(700);
+              const m = await player1Page.evaluate(actorId => {
+                const actor = globalThis.game.actors.get(actorId);
+                const el = actor?.sheet?.element;
+                if (!el) return { rendered: false };
+                const sheetRect = el.getBoundingClientRect();
+                const dash = el.querySelector(".play-dashboard");
+                const railScroll = el.querySelector(".rail-scroll");
+                const boostBtn = el.querySelector('[data-action="boostDefense"]');
+                const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
+                const skills = el.querySelector(".dashboard-skills");
+                const contextEl = el.querySelector(".play-context-line, .play-context, .sc2-play-context");
+                const extraContext = el.querySelector(".sc2-extra-context");
+                const primaryActions = el.querySelectorAll(".play-dashboard .sc2-primary-action").length;
 
-            const m = await player1Page.evaluate(actorId => {
-              const actor = globalThis.game.actors.get(actorId);
-              const el = actor?.sheet?.element;
-              if (!el) return { rendered: false };
-              const sheetRect = el.getBoundingClientRect();
-              const dash = el.querySelector(".play-dashboard");
-              const railScroll = el.querySelector(".rail-scroll");
-              const boostBtn = el.querySelector('[data-action="boostDefense"]');
-              const weapons = [...el.querySelectorAll(".dashboard-weapons .sc2-weapon")];
-              const skills = el.querySelector(".dashboard-skills");
-              const contextEl = el.querySelector(".play-context-line, .play-context, .sc2-play-context");
-              const extraContext = el.querySelector(".sc2-extra-context");
-              const primaryActions = el.querySelectorAll(".play-dashboard .sc2-primary-action").length;
+                const dashTop = dash ? dash.getBoundingClientRect().top : 0;
+                const thirdWeaponRect = weapons[2] ? weapons[2].getBoundingClientRect() : null;
+                const thirdWeaponHeight = thirdWeaponRect ? thirdWeaponRect.height : 0;
+                const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
+                const contextHeight = contextEl ? contextEl.getBoundingClientRect().height : 0;
+                const extraHeight = extraContext ? extraContext.getBoundingClientRect().height : 0;
 
-              const dashTop = dash ? dash.getBoundingClientRect().top : 0;
-              const thirdWeaponHeight = weapons[2] ? weapons[2].getBoundingClientRect().height : 0;
-              const skillsBottom = skills ? skills.getBoundingClientRect().bottom : 0;
-              const contextHeight = contextEl ? contextEl.getBoundingClientRect().height : 0;
-              const extraHeight = extraContext ? extraContext.getBoundingClientRect().height : 0;
+                const withTwoWeaponsAndContext =
+                  skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponHeight) : null;
+                const withThreeWeaponsAndContext = skills && dash ? Math.round(skillsBottom - dashTop) : null;
+                const baseBlocksOnly =
+                  withTwoWeaponsAndContext !== null
+                    ? Math.round(withTwoWeaponsAndContext - contextHeight - extraHeight)
+                    : null;
 
-              const withTwoWeaponsAndContext =
-                skills && dash ? Math.round(skillsBottom - dashTop - thirdWeaponHeight) : null;
-              const withThreeWeaponsAndContext = skills && dash ? Math.round(skillsBottom - dashTop) : null;
-              const baseBlocksOnly =
-                withTwoWeaponsAndContext !== null
-                  ? Math.round(withTwoWeaponsAndContext - contextHeight - extraHeight)
-                  : null;
+                const railScrollHeight = railScroll ? Math.round(railScroll.scrollHeight) : null;
+                const railClientHeight = railScroll ? Math.round(railScroll.clientHeight) : null;
+                const railNoScroll =
+                  railScrollHeight !== null && railClientHeight !== null
+                    ? railScrollHeight <= railClientHeight + 1
+                    : false;
 
-              const railScrollHeight = railScroll ? Math.round(railScroll.scrollHeight) : null;
-              const railClientHeight = railScroll ? Math.round(railScroll.clientHeight) : null;
-              const railNoScroll =
-                railScrollHeight !== null && railClientHeight !== null
-                  ? railScrollHeight <= railClientHeight + 1
-                  : false;
+                let boostVisible = false;
+                if (boostBtn) {
+                  const br = boostBtn.getBoundingClientRect();
+                  boostVisible =
+                    br.width > 0 && br.height > 0 && br.top >= sheetRect.top - 1 && br.bottom <= sheetRect.bottom + 1;
+                }
 
-              let boostVisible = false;
-              if (boostBtn) {
-                const br = boostBtn.getBoundingClientRect();
-                boostVisible =
-                  br.width > 0 && br.height > 0 && br.top >= sheetRect.top - 1 && br.bottom <= sheetRect.bottom + 1;
+                return {
+                  rendered: true,
+                  weaponCount: weapons.length,
+                  primaryActions,
+                  baseBlocksOnly,
+                  withTwoWeaponsAndContext,
+                  withThreeWeaponsAndContext,
+                  railScrollHeight,
+                  railClientHeight,
+                  railNoScroll,
+                  boostVisible,
+                  hasContextLine: Boolean(contextEl || extraContext),
+                  hasExtraContext: Boolean(extraContext),
+                  extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
+                  shakenStampPresent: Boolean(el.querySelector(".sc2-stamp"))
+                };
+              }, fixtures.layoutStressAgentId);
+
+              const shot = await captureScreenshot(player1Page, outDir, `g1-agent-play-${theme}-${vp.label}.png`);
+
+              const failures = [];
+              if (!m.rendered) failures.push("Agent sheet did not render");
+              if (!stressSetup.shakenActive || !m.shakenStampPresent) {
+                failures.push(
+                  `Shaken condition not active/rendered (active=${stressSetup.shakenActive}, stamp=${m.shakenStampPresent})`
+                );
+              }
+              if (!m.hasContextLine || !m.hasExtraContext) {
+                failures.push(
+                  `Expected active mission + conflict + waiting defense context strip (context=${m.hasContextLine}, extra=${m.hasExtraContext})`
+                );
+              }
+              if (m.baseBlocksOnly === null || m.baseBlocksOnly > 482) {
+                failures.push(`base blocks height ${m.baseBlocksOnly}px > 482px`);
+              }
+              if (m.withTwoWeaponsAndContext === null || m.withTwoWeaponsAndContext > 594) {
+                failures.push(`base + context (2 weapons) height ${m.withTwoWeaponsAndContext}px > 594px`);
+              }
+              if (!m.railNoScroll) {
+                failures.push(`rail scrolls (${m.railScrollHeight} > ${m.railClientHeight})`);
+              }
+              if (!m.boostVisible) {
+                failures.push("Boost Defense control is not visible within the sheet rail");
+              }
+              if (m.weaponCount < 3) {
+                failures.push(`expected >= 3 weapons on stress agent, got ${m.weaponCount}`);
               }
 
               return {
-                rendered: true,
-                weaponCount: weapons.length,
-                primaryActions,
-                baseBlocksOnly,
-                withTwoWeaponsAndContext,
-                withThreeWeaponsAndContext,
-                railScrollHeight,
-                railClientHeight,
-                railNoScroll,
-                boostVisible,
-                hasExtraContext: Boolean(extraContext),
-                extraContextText: extraContext?.querySelector("summary")?.textContent?.trim() ?? null,
-                shakenStampPresent: Boolean(el.querySelector(".sc2-stamp"))
+                status: failures.length === 0 ? "pass" : "fail",
+                reason: failures.join("; "),
+                evidence: { ...m, stressSetup },
+                screenshot: shot
               };
-            }, fixtures.layoutStressAgentId);
-
-            const shot = await captureScreenshot(player1Page, outDir, `g1-agent-play-${theme}-${vp.label}.png`);
-
-            const failures = [];
-            if (!m.rendered) failures.push("Agent sheet did not render");
-            if (m.baseBlocksOnly === null || m.baseBlocksOnly > 482) {
-              failures.push(`base blocks height ${m.baseBlocksOnly}px > 482px`);
             }
-            if (m.withTwoWeaponsAndContext === null || m.withTwoWeaponsAndContext > 594) {
-              failures.push(`base + context (2 weapons) height ${m.withTwoWeaponsAndContext}px > 594px`);
-            }
-            if (!m.railNoScroll) {
-              failures.push(`rail scrolls (${m.railScrollHeight} > ${m.railClientHeight})`);
-            }
-            if (!m.boostVisible) {
-              failures.push("Boost Defense control is not visible within the sheet rail");
-            }
-            if (m.weaponCount < 3) {
-              failures.push(`expected >= 3 weapons on stress agent, got ${m.weaponCount}`);
-            }
-
-            return {
-              status: failures.length === 0 ? "pass" : "fail",
-              reason: failures.join("; "),
-              evidence: { ...m, stressSetup },
-              screenshot: shot
-            };
-          }
-        );
+          );
+        }
       }
+    } finally {
+      await setUiTheme(player1Page, "light", { waitForCanvas: true }).catch(() => {});
+      await closeOpenWindows(player1Page).catch(() => {});
+      await gcPage
+        .evaluate(
+          async ({ fx, setup }) => {
+            const g = globalThis.game;
+            const stressActor = g.actors.get(fx.layoutStressAgentId);
+            if (stressActor?.statuses?.has?.("shaken-1")) {
+              await stressActor.toggleStatusEffect("shaken-1", { active: false });
+            }
+            const conflicts = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
+            delete conflicts["accept-conflict-1"];
+            await g.settings.set("spycraft2", "conflicts", conflicts);
+            if (setup?.waitingMsgId) await g.messages.get(setup.waitingMsgId)?.delete?.();
+            if (Number.isInteger(setup?.prevTurn)) {
+              await g.combats.get(fx.combatId)?.update?.({ turn: setup.prevTurn });
+            }
+          },
+          { fx: fixtures, setup: stressSetup }
+        )
+        .catch(() => {});
     }
-
-    // Restore light theme and clean up temporary conflict & waiting message
-    await setUiTheme(player1Page, "light", { waitForCanvas: true });
-    await closeOpenWindows(player1Page);
-    await gcPage.evaluate(async msgId => {
-      const g = globalThis.game;
-      const conflicts = structuredClone(g.settings.get("spycraft2", "conflicts") ?? {});
-      delete conflicts["accept-conflict-1"];
-      await g.settings.set("spycraft2", "conflicts", conflicts);
-      if (msgId) await g.messages.get(msgId)?.delete?.();
-    }, stressSetup.waitingMsgId);
   }
 
   // 4. GC Combat popouts (480x752 <= 626px, 480x800 <= 692px) + 12/60-combatant auto-reveal + 300px sidebar
@@ -536,6 +571,16 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       title: "GC Combat auto-reveals the acting row in 12-combatant and 60-combatant fights"
     },
     async () => {
+      await gcPage.setViewportSize({ width: 1366, height: 860 });
+      await gcPage.evaluate(async () => {
+        if (!globalThis.ui?.gc?.popout?.rendered) {
+          const { openGCConsole } = await import("/systems/spycraft2/module/apps/gc/console.mjs");
+          const popout = await openGCConsole({ window: true });
+          popout?.setPosition?.({ left: 40, top: 20, width: 480, height: 752 });
+        }
+      });
+      await gcPage.waitForTimeout(500);
+
       const checkReveal = async targetTurnIndex => {
         await gcPage.evaluate(
           async ({ combatId, turnIdx }) => {
@@ -547,15 +592,17 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         await gcPage.waitForTimeout(550);
         return gcPage.evaluate(() => {
           const el = globalThis.ui?.gc?.popout?.element;
-          const activeRow = el?.querySelector(
+          if (!el) return { found: false, popoutMissing: true };
+          const activeRow = el.querySelector(
             ".gc-combat-order .is-current, .gc-order-row.is-current, .gc-combatant-row.current, [aria-current='true']"
           );
-          const scroller = el?.querySelector(".gc-combat-order, .gc-console-body");
-          if (!activeRow || !scroller) return { found: false };
+          const scroller = el.querySelector(".gc-combat-order, .gc-console-body");
+          if (!activeRow || !scroller) return { found: false, popoutMissing: false };
           const rr = activeRow.getBoundingClientRect();
           const sr = scroller.getBoundingClientRect();
           return {
             found: true,
+            popoutMissing: false,
             inView: rr.top >= sr.top - 4 && rr.bottom <= sr.bottom + 4,
             rowTop: Math.round(rr.top),
             rowBottom: Math.round(rr.bottom),
@@ -596,9 +643,14 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
       }
 
       const ok = Boolean(reveal12.inView && reveal60.inView);
+      const reason = ok
+        ? ""
+        : reveal12.popoutMissing || reveal60.popoutMissing
+          ? "GC Console popout not found."
+          : `Auto-reveal failed (12-combatant=${Boolean(reveal12.inView)}, 60-combatant=${Boolean(reveal60.inView)}).`;
       return {
         status: ok ? "pass" : "fail",
-        reason: ok ? "" : `Auto-reveal failed (12-combatant=${reveal12.inView}, 60-combatant=${reveal60.inView}).`,
+        reason,
         evidence: { reveal12, reveal60 }
       };
     }
@@ -784,12 +836,19 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         const r = card.getBoundingClientRect();
         const coverSelect = card.querySelector(".sc2-inline-cover, select");
         const primaryBtn = card.querySelector(".sc2-primary-action");
+        const diceButtons = card.querySelectorAll(
+          '[data-roll-control*="Boost"], [data-roll-control*="Generous"], [data-roll-control*="Dice"], button'
+        );
+        const diceSourceCount = [...diceButtons].filter(b =>
+          /action die|teammate die|GC die/i.test(b.textContent)
+        ).length;
         return {
           found: true,
           width: Math.round(r.width * 10) / 10,
           height: Math.round(r.height * 10) / 10,
           hasInlineCover: Boolean(coverSelect),
-          hasPrimaryAction: Boolean(primaryBtn)
+          hasPrimaryAction: Boolean(primaryBtn),
+          diceSourceCount
         };
       }, msgId);
 
@@ -800,6 +859,11 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
 
       const failures = [];
       if (!m.found) failures.push("Posted attack card not found in chat sidebar");
+      if (!m.hasPrimaryAction) failures.push("Primary Resolve action button missing on attack card");
+      if (!m.hasInlineCover) failures.push("Inline Cover control missing on attack card");
+      if ((m.diceSourceCount ?? 0) < 2) {
+        failures.push(`expected >= 2 action-dice source buttons on card, found ${m.diceSourceCount ?? 0}`);
+      }
       if (m.height > 230) failures.push(`card height ${m.height}px > 230px`);
       if (m.width > 305) failures.push(`card width ${m.width}px > 305px (expected ~300px sidebar)`);
 
