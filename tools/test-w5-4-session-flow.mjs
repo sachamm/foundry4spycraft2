@@ -32,11 +32,65 @@ test("the preview binds the player map, destination, visibility, resets and unch
   assert.match(next.preview, /players switch to Gate.*reset.*damage clears.*clock stays/);
   for (const links of [[], ["x"], ["a", "b"], ["b", "x"]]) assert.equal(preview(links).clear, false);
   maps[1].name = "Port";
+  const sole = preview(["b"]);
+  assert.equal(sole.clear, true);
+  assert.match(sole.viewing, /GC viewing: Port \(b\).*Players viewing: Port \(a\)/);
+  assert.match(sole.preview, /switch to Port \(b\)/);
   assert.deepEqual(
     preview(["a", "b"]).links.map(link => link.label),
     ["Port (a)", "Port (b)"]
   );
   assert.notEqual(preview(["b"]).signature, next.signature);
+});
+
+test("expiry retries rejected and cancelled whispers after deletion and reload without repeating cleanup", async t => {
+  const { users, actors, user } = world();
+  users.push(user, { id: "owner" }, { id: "other" });
+  users.activeGM = { isSelf: true };
+  const storage = new Map();
+  globalThis.sessionStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+  const actor = { uuid: "Actor.pat", name: "Pat", testUserPermission: u => u.id === "owner" };
+  actors.push(actor);
+  globalThis.fromUuidSync = id => (id === actor.uuid ? actor : null);
+  let deletes = 0;
+  const effect = {
+    actor,
+    uuid: "Actor.pat.ActiveEffect.c",
+    name: "<Stunned>",
+    flags: { spycraft2: { timed: true } },
+    duration: { expired: true },
+    async delete() {
+      deletes++;
+      actor.effects = [];
+    }
+  };
+  actor.effects = [effect];
+  const posts = [];
+  t.mock.method(console, "error", () => {});
+  globalThis.ChatMessage = {
+    getSpeaker: () => ({}),
+    async create(data) {
+      posts.push(data);
+      if (posts.length === 1) throw Error("offline");
+      if (posts.length === 2) return null;
+      return { id: "sent" };
+    }
+  };
+  const clock = await import("../module/apps/game-clock.mjs?beforeExpiryReload");
+  await clock.sweepTimedConditions();
+  assert.equal(deletes, 1);
+  assert.equal(posts.length, 1);
+  const reloaded = await import("../module/apps/game-clock.mjs?afterExpiryReload");
+  await reloaded.sweepTimedConditions();
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1].whisper, ["gc", "owner"]);
+  actor.testUserPermission = () => false;
+  await Promise.all([reloaded.sweepTimedConditions(), reloaded.sweepTimedConditions()]);
+  await reloaded.sweepTimedConditions();
+  assert.equal(posts.length, 3);
+  assert.equal(deletes, 1);
+  assert.deepEqual(posts[2].whisper, ["gc"]);
+  assert.match(posts[2].content, /&lt;Stunned&gt;/);
 });
 
 function world() {

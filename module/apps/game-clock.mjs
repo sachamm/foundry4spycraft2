@@ -621,6 +621,61 @@ export async function confirmClockJump(seconds) {
 }
 
 const lifting = new Set();
+const sendingExpiry = new Set();
+// Keep the minimum needed after deletion. Resolve ownership afresh on every retry.
+const pendingExpiry = new Map();
+function expiryQueue() {
+  const scope = `spycraft2.expiry.${game.world?.id}.${game.user.id}`;
+  if (!pendingExpiry.has(scope)) {
+    let entries;
+    try {
+      entries = new Map(JSON.parse(globalThis.sessionStorage?.getItem(scope) ?? "[]"));
+    } catch {
+      entries = new Map();
+    }
+    pendingExpiry.set(scope, entries);
+  }
+  const entries = pendingExpiry.get(scope);
+  const save = () => {
+    try {
+      globalThis.sessionStorage?.setItem(scope, JSON.stringify([...entries]));
+    } catch {
+      // In-memory retries still work when storage is restricted.
+    }
+  };
+  return { entries, save };
+}
+
+async function deliverExpiry(key, actor = null) {
+  if (sendingExpiry.has(key) || !game.users?.activeGM?.isSelf) return;
+  const { entries, save } = expiryQueue();
+  const pending = entries.get(key);
+  if (!pending) return;
+  sendingExpiry.add(key);
+  try {
+    if (!noticeSent(key)) {
+      actor ??= globalThis.fromUuidSync?.(pending.actorUuid, { strict: false });
+      const whisper = [...game.users]
+        .filter(user => user.isGM || (pending.owners.includes(user.id) && actor?.testUserPermission?.(user, "OWNER")))
+        .map(user => user.id);
+      if (!whisper.length) return;
+      const message = await ChatMessage.create({
+        whisper,
+        speaker: actor ? ChatMessage.getSpeaker({ actor }) : { alias: loc`Game clock` },
+        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(pending.actorName)}: ${esc(pending.name)} has run its time and ends.`}</p></div>`
+      });
+      if (!message) return;
+      noticeSent(key, true);
+    }
+    entries.delete(key);
+    save();
+  } catch (error) {
+    console.error(loc`Could not post the condition notice. The clock will retry it.`, error);
+  } finally {
+    sendingExpiry.delete(key);
+  }
+}
+
 /**
  * Foundry has marked a timed condition expired: lift it and say so. Only the active GC's client does the work.
  * An unconscious character at 0 wounds or fewer keeps the condition, now without a time limit.
@@ -638,16 +693,20 @@ export async function liftExpiredCondition(effect) {
         ...Object.fromEntries([deletionEntry("flags.spycraft2.timed")])
       });
     else {
-      const name = effect.name;
+      const key = `condition:${effect.uuid}:${JSON.stringify(effect._source?.start)}`;
+      const { entries, save } = expiryQueue();
+      if (entries.has(key)) return await deliverExpiry(key, actor);
+      if (noticeSent(key)) return;
+      const pending = {
+        actorUuid: actor.uuid,
+        actorName: characterName(actor),
+        name: effect.name,
+        owners: [...game.users].filter(user => actor.testUserPermission?.(user, "OWNER")).map(user => user.id)
+      };
       await effect.delete();
-      if (noticeSent(`condition:${effect.uuid}:${JSON.stringify(effect._source?.start)}`, true)) return;
-      await ChatMessage.create({
-        whisper: [...game.users]
-          .filter(user => user.isGM || actor.testUserPermission?.(user, "OWNER"))
-          .map(user => user.id),
-        speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(characterName(actor))}: ${esc(name)} has run its time and ends.`}</p></div>`
-      });
+      entries.set(key, pending);
+      save();
+      await deliverExpiry(key, actor);
     }
   } catch (error) {
     console.error(loc`Field Agent's Handbook | Could not end a timed condition`, error);
@@ -659,9 +718,11 @@ export async function liftExpiredCondition(effect) {
 /** Lift any timed condition Foundry expired while no hook was listening (a reload, a GC who joined later). */
 export function sweepTimedConditions() {
   if (game.users?.activeGM?.isSelf !== true) return;
+  const work = Array.from(expiryQueue().entries.keys(), key => deliverExpiry(key));
   for (const actor of clockActors())
     for (const effect of actor.effects ?? [])
-      if (isTimedCondition(effect) && effect.duration?.expired === true) liftExpiredCondition(effect);
+      if (isTimedCondition(effect) && effect.duration?.expired === true) work.push(liftExpiredCondition(effect));
+  return Promise.all(work);
 }
 
 /* -------------------------------------------- */

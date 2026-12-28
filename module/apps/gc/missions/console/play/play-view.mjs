@@ -254,18 +254,17 @@ function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = n
 export function sceneHandoff(scene, scenes, viewed) {
   const active = scenes.find(map => map.active);
   const links = (scene?.maps ?? []).map(id => ({ id, name: scenes.find(map => map.id === id)?.name ?? null }));
-  for (const link of links) {
-    link.label =
-      link.name && links.some(other => other.id !== link.id && other.name === link.name)
-        ? loc`${link.name} (${link.id})`
-        : link.name;
-  }
+  const label = map =>
+    map?.name && scenes.some(other => other.id !== map.id && other.name === map.name)
+      ? loc`${map.name} (${map.id})`
+      : map?.name;
+  for (const link of links) link.label = label(link);
   const clear = links.length === 1 && !!links[0].name;
   const visibility = clear
-    ? loc`All players switch to ${links[0].name}.`
+    ? loc`All players switch to ${links[0].label}.`
     : loc`Choose a map or leave players where they are.`;
   return {
-    viewing: loc`GC viewing: ${viewed?.name ?? loc`none`}. Players viewing: ${active?.name ?? loc`none`}.`,
+    viewing: loc`GC viewing: ${label(viewed) ?? loc`none`}. Players viewing: ${label(active) ?? loc`none`}.`,
     signature: JSON.stringify([links, active?.id, active?.name, scene?.title, scene?.kind]),
     clear,
     links,
