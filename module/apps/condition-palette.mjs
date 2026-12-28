@@ -368,6 +368,9 @@ export function mountPalette(
       button(form, loc`Save favorites`, async () => {
         const values = selects.map(s => s.value);
         if (new Set(values).size !== 5) throw new Refusal(loc`Choose five different conditions.`);
+        // Close the editor before saving so settings onChange -> syncCompactDrawers does not reopen it.
+        form.remove();
+        configure.hidden = false;
         await game.settings.set("spycraft2", "conditionFavorites", values);
         if (includeQuickControls && panel.isConnected) {
           rebuildPreservingState({ kind: "search" });
@@ -582,6 +585,14 @@ export function mountPalette(
       const open = button(root, loc`Conditions`, (_, b) => {
         if (b._sc2ToggleClosing) {
           b._sc2ToggleClosing = false;
+          const stillOpen = activeCompactDrawers.get(b.ownerDocument);
+          if (
+            stillOpen &&
+            stillOpen.combatantId === combatantId &&
+            stillOpen.containerId === containerId &&
+            stillOpen.consoleRow === consoleRow
+          )
+            stillOpen.close({ restoreFocus: true });
           return;
         }
         openCompactDrawer(b);
@@ -594,6 +605,10 @@ export function mountPalette(
           existing.containerId === containerId &&
           existing.consoleRow === consoleRow;
       });
+      for (const evt of ["pointercancel", "pointerleave"])
+        open.addEventListener(evt, () => {
+          open._sc2ToggleClosing = false;
+        });
       open.setAttribute("aria-expanded", "false");
       open.dataset.hudMenu = "conditions";
       open.dataset.action = "openConditions";

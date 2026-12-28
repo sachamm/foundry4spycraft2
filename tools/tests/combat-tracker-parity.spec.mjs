@@ -487,7 +487,16 @@ for (const theme of ["light", "dark"]) {
       window.game = {
         ready: true,
         user: { id: "gm1", isGM: true },
-        settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+        settings: {
+          favorites: [],
+          get(_, key) {
+            return key === "conditionFavorites" ? this.favorites : false;
+          },
+          async set(_, key, value) {
+            if (key === "conditionFavorites") this.favorites = value;
+            window.redrawSix();
+          }
+        },
         i18n: { localize: id => id },
         combat,
         combats,
@@ -688,7 +697,16 @@ for (const theme of ["light", "dark"]) {
       window.redrawSix();
     });
 
-    // 3d) Pressing Conditions while its own drawer is open closes it instead of reopening.
+    // 3d) Edit favorites -> Save favorites closes the editor form and updates favorites cleanly.
+    await drawer.getByRole("button", { name: "Edit favorites" }).click();
+    await expect(drawer.locator(".sc2-favorites")).toHaveCount(1);
+    await drawer.getByLabel("Favorite 1").selectOption("bound");
+    await drawer.getByRole("button", { name: "Save favorites" }).click();
+    await expect(drawer.locator(".sc2-favorites")).toHaveCount(0);
+    await expect(drawer.getByRole("button", { name: "Edit favorites" })).toBeVisible();
+    await expect(drawer.locator(".sc2-condition-favorites").getByRole("button", { name: "Apply bound" })).toBeVisible();
+
+    // 3e) Pressing Conditions while its own drawer is open closes it instead of reopening.
     await page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]').click();
     await expect(drawer).toHaveCount(0);
     await expect(page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]')).toHaveAttribute(
@@ -836,7 +854,16 @@ for (const [appTheme, uiTheme] of [
       window.game = {
         ready: true,
         user: { id: "gm1", isGM: true },
-        settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+        settings: {
+          favorites: [],
+          get(_, key) {
+            return key === "conditionFavorites" ? this.favorites : false;
+          },
+          async set(_, key, value) {
+            if (key === "conditionFavorites") this.favorites = value;
+            window.redrawSix();
+          }
+        },
         i18n: { localize: id => id },
         combat,
         combats: Object.assign([combat], { get: id => (id === "fight-m" ? combat : null) })
