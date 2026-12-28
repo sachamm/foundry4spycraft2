@@ -1042,7 +1042,7 @@ function resolveActiveRequest() {
   }
   if (weaponHover?.actor) {
     const weapon = weaponHover.weaponId ? (weaponHover.actor.items?.get?.(weaponHover.weaponId) ?? null) : null;
-    let token = null;
+    let token;
     if (weaponHover.token && !weaponHover.token.destroyed) {
       token = weaponHover.token;
     } else {
