@@ -3226,6 +3226,7 @@ export function standardReduction(kind, hit) {
 export async function applyDamage(message, options = {}) {
   const { check, weapon, attack, rolled, profile, attackKind: kindOfAttack, applied } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
+  if (usesStagedBlast(message, check)) return null;
   if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
     return refuse(loc`Finish the original cover-save review before applying this damage to the protected target.`);
   let input = options;
@@ -4113,6 +4114,16 @@ registerRelay("applyDamageMany", {
  *                               armorPiercingAll } to skip the dialog
  */
 const stagedType = type => !type || ["explosive", "bang", "flash", "flashBang", "gas"].includes(type);
+export function usesStagedBlast(message, check) {
+  return (
+    check.stagedBlast ||
+    (!check.superseded &&
+      /\bBLS\b/i.test(check.weaponQualities ?? "") &&
+      mapAvailable() &&
+      stagedType(damageFacts(message).profile.type) &&
+      !appliedDamageEntries(check).length)
+  );
+}
 export async function applyBlast(message, options = {}) {
   const { check, rolled, profile, attackKind } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
@@ -4909,14 +4920,7 @@ rollPipeline.register({
   order: 9772,
   chatControls({ message, check }) {
     if (!check.stagedBlast && (check.superseded || closedDamageTarget(check))) return null;
-    if (
-      check.stagedBlast ||
-      (!check.superseded &&
-        /\bBLS\b/i.test(check.weaponQualities ?? "") &&
-        mapAvailable() &&
-        stagedType(damageFacts(message).profile.type) &&
-        !appliedDamageEntries(check).length)
-    ) {
+    if (usesStagedBlast(message, check)) {
       return game.user?.isGM
         ? [
             {

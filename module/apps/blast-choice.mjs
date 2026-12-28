@@ -19,7 +19,7 @@ export async function answerBlastChoice({ actorUuid, choices, shift }, { user } 
 export async function ownerDecision(actor, choices, shift = false) {
   if (!actor?.hasPlayerOwner) return undefined;
   const owner = [...game.users].find(u => !u.isGM && u.active && actor.testUserPermission(u, "OWNER"));
-  if (!owner?.query) return null;
+  if (!owner?.query) return undefined;
   try {
     const index = await owner.query(blastQuery, { actorUuid: actor.uuid, choices, shift }, { timeout: 60000 });
     return Number.isInteger(index) && index >= 0 && index < choices.length && actor.testUserPermission(owner, "OWNER")

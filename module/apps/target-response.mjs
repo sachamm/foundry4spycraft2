@@ -15,6 +15,7 @@ import { coverFireResponseControls } from "./combat-actions.mjs";
 import { checkIncomingDefense, openDefenseInputPrompt, quickDefensePlan } from "./incoming-defense.mjs";
 import {
   applyDamage,
+  usesStagedBlast,
   closedDamageTarget,
   damageCardTarget,
   ouchInjuryControls,
@@ -445,6 +446,7 @@ export function targetResponseControls({ message, check, user }) {
   }
   if (check.checkKind === "damage") {
     // The attacker's own row already offers this to someone who owns both characters.
+    if (usesStagedBlast(message, check)) return [];
     const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
     if (attacker?.isOwner) return [];
     // Once the damage is applied, a Table of Ouch injury is rolled from here by the injured agent's player.

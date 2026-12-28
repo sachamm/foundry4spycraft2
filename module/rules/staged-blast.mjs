@@ -46,11 +46,16 @@ export function groundZero({ x, y, elevation, square, increment, offsetX, offset
 
 export function freezeBlast(geometry, rows) {
   const { rolled, increment, smothererUuid, maximum } = geometry;
-  const seen = new Set();
+  const seen = new Set(),
+    actors = new Set();
   const targets = rows.map(row => {
     const key = row.tokenUuid;
-    if (!key || seen.has(key)) throw new Refusal(loc`Review each token once.`);
+    if (!key || seen.has(key)) throw new Refusal(loc`Review each token. Include only one per character.`);
     seen.add(key);
+    if (row.included && row.uuid) {
+      if (actors.has(row.uuid)) throw new Refusal(loc`Review each token. Include only one per character.`);
+      actors.add(row.uuid);
+    }
     if (row.included && row.barrier && row.route === "clear")
       throw new Refusal(loc`Record a failed Damage save before passing through cover.`);
     const result = blastExposurePlan(
@@ -85,12 +90,27 @@ export function previousMove(record, combat) {
   return record.action;
 }
 
-const overlaps = (a, b) =>
-  a.elevation === b.elevation &&
-  a.x < b.x + b.width &&
-  a.x + a.width > b.x &&
-  a.y < b.y + b.height &&
-  a.y + a.height > b.y;
+// Intersect the open overlap intervals on both axes. Edge contact alone is legal.
+function crosses(start, dest, b) {
+  if (start.elevation !== b.elevation) return false;
+  let enter = 0,
+    leave = 1;
+  for (const [axis, size] of [
+    ["x", "width"],
+    ["y", "height"]
+  ]) {
+    const delta = dest[axis] - start[axis],
+      low = b[axis] - start[size] - start[axis],
+      high = b[axis] + b[size] - start[axis];
+    if (!delta) {
+      if (low >= 0 || high <= 0) return false;
+      continue;
+    }
+    enter = Math.max(enter, Math.min(low / delta, high / delta));
+    leave = Math.min(leave, Math.max(low / delta, high / delta));
+  }
+  return enter < leave;
+}
 
 /** One increment of travel at most. Inspect each occupied square along the displacement, including intermediate cells. */
 export function escapeSquares(geometry, row, { bounds, occupied, clear }) {
@@ -111,16 +131,7 @@ export function escapeSquares(geometry, row, { bounds, occupied, clear }) {
         dest.y + start.height > bounds.y + bounds.height
       )
         continue;
-      const count = Math.max(Math.abs(i), Math.abs(j));
-      let valid = count > 0;
-      for (let k = 1; k <= count && valid; k++) {
-        const cell = {
-          ...start,
-          x: start.x + Math.round((i * k) / count) * square,
-          y: start.y + Math.round((j * k) / count) * square
-        };
-        if (occupied.some(b => overlaps(cell, b))) valid = false;
-      }
+      let valid = (i !== 0 || j !== 0) && !occupied.some(b => crosses(start, dest, b));
       for (let left = 0; left < start.width && valid; left += square)
         for (let top = 0; top < start.height && valid; top += square) {
           const x = left + Math.min(square, start.width - left) / 2,

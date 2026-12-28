@@ -325,7 +325,7 @@ function decisions(g, rows, input) {
       coverNote: input[`note${i}`] ?? "",
       lineOfSight: !!input[`sight${i}`],
       moved: input[`move${i}`] ?? row.moved,
-      cannotMove: !!input[`fixed${i}`] || !row.choices.length
+      cannotMove: !!input[`fixed${i}`]
     };
   });
 }
@@ -372,7 +372,7 @@ function rowFields(g, r, i, resume) {
             ],
             r.moved
           ) +
-          tick(`fixed${i}`, loc`Cannot move`, !r.choices.length)
+          tick(`fixed${i}`, loc`Cannot move`, false)
         : "");
   return `<fieldset>${title}${fields}${destination}</fieldset>`;
 }
@@ -419,13 +419,13 @@ export async function stagedBlast(message, facts) {
           return `<p>${esc(r.name)} · ${esc(pending ? loc`Pending effect` : (entry?.state ?? loc`Excluded`))} · ${esc(summary)} ${followup}</p>`;
         }
         try {
-          r.choices = g.type === "explosive" ? exits(g, r) : [];
+          r.choices = g.type === "explosive" && !r.cannotMove ? exits(g, r) : [];
         } catch (error) {
           if (!resume) throw error;
           r.choices = [];
           return `<p>${esc(r.name)} · ${loc`Target unavailable`}</p>`;
         }
-        const replan = resume && staleBlastPlan(session.data.plans[`target-${i}`], r);
+        const replan = resume && staleBlastPlan(session.data.plans[`target-${i}`], r, g);
         return (
           rowFields(g, r, i, resume) +
           (replan
@@ -523,7 +523,8 @@ export async function stagedBlast(message, facts) {
             selection === undefined
               ? choices[Number(input[`exit${i}`] ?? 0)]
               : preferredExit(row.box, choices, selection);
-          await settleTarget(session, i, destination, !!input[`trapped${i}`], !!input[`replan${i}`]);
+          const trapped = resume ? !!input[`trapped${i}`] : !choices.length;
+          await settleTarget(session, i, destination, trapped, !!input[`replan${i}`]);
           count++;
         } catch (error) {
           paused++;

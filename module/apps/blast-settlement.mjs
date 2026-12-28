@@ -16,6 +16,8 @@ import { automaticFluidCombatant } from "./gc/combat.mjs";
 import { addFluidModifier, fluidModifier } from "../rules/gc/fluid-initiative.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
+import { evasionSaveContext } from "../rules/save-avoidance.mjs";
+import { damageSaveState } from "./gc/npc-damage-save.mjs";
 
 export const rollLocal = async formula => (await new Roll(formula).evaluate()).total;
 const pause = () => new Refusal(loc`The target or escape path changed. Review the frozen blast before continuing.`);
@@ -187,12 +189,31 @@ function planningState(actor) {
     nonLethal: actor.flags?.spycraft2?.nonLethal,
     events: actor.flags?.spycraft2?.damageEvents,
     statuses: [...(actor.statuses ?? [])].sort(),
+    npc: actor.type === "npc" ? damageSaveState(actor) : null,
+    evasion: evasionSaveContext(s),
+    campaign: currentCampaignRules().effects,
+    defenses: [
+      s.dr,
+      s.armorDRByAttack,
+      s.survivalStats?.resistances,
+      s.deathThreshold,
+      s.armor?.resistances,
+      s.qualityEffects?.damageReduction,
+      s.stressThreshold,
+      s.subdualThreshold
+    ],
     saves: ["ref", "fort", "will"].map(k => s.saves?.[k]?.total ?? null)
   });
 }
 
-export function staleBlastPlan(saved, row) {
-  return !!saved && !sameValues(snapshot(resolveToken(row), saved.plan), saved.before);
+export function staleBlastPlan(saved, row, geometry) {
+  if (!saved) return false;
+  const token = resolveToken(row);
+  return (
+    !sameValues(planningState(token.actor), saved.state) ||
+    !sameValues(snapshot(token, saved.plan), saved.before) ||
+    (saved.trapped && exits(geometry, row).length > 0)
+  );
 }
 
 export async function settleTarget(session, index, destination, confirmTrapped = false, confirmReplan = false) {
@@ -220,12 +241,19 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       };
       check();
       const saved = data.plans[id];
-      const stale = staleBlastPlan(saved, row);
+      const stale = staleBlastPlan(saved, row, geometry);
       if (stale && !confirmReplan) throw pause();
-      const moving = geometry.type === "explosive" && !row.cannotMove && (!saved || stale || saved.plan.move);
+      const moving = geometry.type === "explosive" && !row.cannotMove;
       const available = moving ? exits(geometry, row) : [];
-      const trapped = moving && !available.length && confirmTrapped;
-      if (moving && !trapped && !available.some(d => sameValues(d, destination))) throw pause();
+      const trapped = moving && !available.length;
+      if (trapped && !confirmTrapped) throw pause();
+      if (
+        moving &&
+        !trapped &&
+        (!saved || stale || saved.plan.move) &&
+        !available.some(d => sameValues(d, destination))
+      )
+        throw pause();
       if (!saved || trapped || stale) {
         const state = planningState(actor);
         // A retry may introduce a new save. Keep each die attached to its original purpose.
@@ -252,13 +280,19 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         plan.conditionId = foundry.utils.randomID();
         data.plans[id] = {
           plan,
+          state,
           before: snapshot(token, plan),
           trapped,
           priorReflex: saved?.plan.saves[0] ?? null
         };
         await persist();
       }
-      const { plan, before } = data.plans[id];
+      const { plan, before, state } = data.plans[id];
+      const verifiedAfter = () => {
+        const after = snapshot(token, plan);
+        if (!sameValues(after.values, plan.patch)) throw pause();
+        return after;
+      };
       const guard = () => {
         check();
         for (const save of plan.saves)
@@ -266,8 +300,11 @@ export async function settleTarget(session, index, destination, confirmTrapped =
             checkKind: "save",
             checkId: save.key
           });
-        if (!sameValues(snapshot(token, plan), before)) throw pause();
-        if (plan.move && (!destination || !exits(geometry, row).some(d => sameValues(d, destination)))) throw pause();
+        if (staleBlastPlan(data.plans[id], row, geometry)) throw pause();
+        if (moving && !trapped) {
+          const live = exits(geometry, row);
+          if (!live.length || (plan.move && !live.some(d => sameValues(d, destination)))) throw pause();
+        }
       };
       guard();
       const commit = await journal.execute({
@@ -275,7 +312,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
         eventId: id,
         kind: "blast",
         captureBefore: () => before,
-        captureAfter: () => snapshot(token, plan),
+        captureAfter: verifiedAfter,
         work: async ({ recordReceipt }) => {
           guard();
           let movedTo = null,
@@ -290,13 +327,14 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               const current = snapshot(token, plan);
               if (
                 resolveToken(row) !== token ||
+                !sameValues(planningState(actor), state) ||
                 !sameValues(current.values, before.values) ||
                 !sameValues(current.effects, before.effects)
               )
                 throw pause();
             }
             if (Object.keys(plan.patch).length) {
-              await actor.update(plan.patch);
+              await actor.update(structuredClone(plan.patch));
               written = plan.patch;
             }
             for (const [status, rounds] of Object.entries(plan.conditions)) {
@@ -317,6 +355,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                 fluidAfter = { ...before.fluid, value: next };
               }
             }
+            verifiedAfter();
           } catch (error) {
             const position = movedTo && sameValues(location(token), movedTo) ? before.position : location(token);
             await restore(token, { ...before, position }, written, false, fluidAfter);
