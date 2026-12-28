@@ -1278,3 +1278,83 @@ test("Aim macro through real hudActionsFor preserves GC override, player refusal
     globalThis.canvas = prevCanvas;
   }
 });
+
+test("End turn macro through real hudActionsFor and turn guard notifies on first unspent press, ends on second, and is silent when none left", async () => {
+  const { installFoundry } = await import("./lib/fake-foundry.mjs");
+  const { clearEndTurnGuard } = await import("../module/apps/turn-guard.mjs");
+  const prevGame = globalThis.game,
+    prevUi = globalThis.ui,
+    prevFoundry = globalThis.foundry,
+    prevChat = globalThis.ChatMessage;
+  installFoundry({
+    user: { id: "pat", isGM: false },
+    settings: { usagePeriodReview: null, campaignRules: {} }
+  });
+  globalThis.foundry.applications.api.HandlebarsApplicationMixin = Base => Base;
+  globalThis.foundry.applications.api.ApplicationV2 = class {};
+  globalThis.foundry.applications.sheets = { ActorSheetV2: class {}, ItemSheetV2: class {} };
+  globalThis.ui = prevUi;
+  const { hudActionsFor } = await import("../module/sheets/actor-sheet.mjs");
+  installHotbar({ hudActionsFor });
+
+  let nextTurnCalls = 0;
+  const combat = {
+    id: "cb-end",
+    uuid: "Combat.cb-end",
+    started: true,
+    round: 1,
+    turn: 0,
+    combatants: makeCollection(),
+    nextTurn: async () => {
+      nextTurnCalls++;
+      return { round: 1, turn: 1 };
+    }
+  };
+  const actor = makeActor("ag-end", "Vector", {
+    type: "agent",
+    isOwner: true,
+    participatingCombat: combat
+  });
+  const cActor = makeCombatant("ca-end", actor, combat, { used: 0 });
+  combat.combatants.set(cActor.id, cActor);
+  combat.combatant = cActor;
+
+  globalThis.game.combat = combat;
+  globalThis.game.combats = makeCollection([combat]);
+  globalThis.game.messages = [];
+  globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
+
+  try {
+    clearEndTurnGuard();
+    // 1. With 2 half actions unspent: first press shows visible giveUpNotice and does not end the turn.
+    notices.length = 0;
+    nextTurnCalls = 0;
+    const first = await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
+    assert.equal(first, null);
+    assert.equal(nextTurnCalls, 0, "first press with unspent actions does not end turn");
+    assert.equal(notices.length, 1, "first press shows exactly one visible notification");
+    assert.equal(notices[0][0], "info");
+    assert.match(notices[0][1], /2 half actions are unspent/i);
+
+    // 2. Second press within the guard window ends the turn without repeating the giveUpNotice.
+    notices.length = 0;
+    await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
+    assert.equal(nextTurnCalls, 1, "second press ends the turn");
+    assert.equal(notices.length, 0, "second press emits no extra giveUpNotice");
+
+    // 3. With 0 half actions unspent: ends immediately with no notice.
+    clearEndTurnGuard();
+    notices.length = 0;
+    nextTurnCalls = 0;
+    cActor.flags.spycraft2.actions = { round: 1, used: 2 };
+    await rollFromMacro({ kind: "combatAction", actorUuid: actor.uuid, action: "endTurn" }, {});
+    assert.equal(nextTurnCalls, 1, "zero unspent ends immediately");
+    assert.equal(notices.length, 0, "no notice when nothing is unspent");
+  } finally {
+    clearEndTurnGuard();
+    globalThis.game = prevGame;
+    globalThis.ui = prevUi;
+    globalThis.foundry = prevFoundry;
+    globalThis.ChatMessage = prevChat;
+  }
+});
