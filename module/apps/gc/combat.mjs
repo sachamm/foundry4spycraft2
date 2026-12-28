@@ -1693,6 +1693,7 @@ export function installFluidInitiativeHooks() {
 
 const trackerFocusState = new Map();
 const trackerFocusBound = new WeakSet();
+const trackerDocBound = new WeakSet();
 
 function trackerFocusKey(root) {
   return root?.id || "combat";
@@ -1702,6 +1703,7 @@ function captureTrackerControl(element) {
   const button = element?.closest?.(".spycraft2-tracker-controls button[data-action]");
   if (!button) return null;
   return {
+    element: button,
     combatantId: button.dataset.combatant ?? "",
     action: button.dataset.action ?? "",
     index: button.dataset.index ?? ""
@@ -1712,6 +1714,20 @@ function bindTrackerFocus(root) {
   if (!root || trackerFocusBound.has(root)) return;
   trackerFocusBound.add(root);
   const key = trackerFocusKey(root);
+  const doc = root.ownerDocument;
+  if (doc && !trackerDocBound.has(doc)) {
+    trackerDocBound.add(doc);
+    doc.addEventListener(
+      "pointerdown",
+      event => {
+        for (const [savedKey] of trackerFocusState) {
+          const container = doc.getElementById?.(savedKey);
+          if (!container || !container.contains(event.target)) trackerFocusState.delete(savedKey);
+        }
+      },
+      true
+    );
+  }
   root.addEventListener(
     "focusin",
     event => {
@@ -1725,7 +1741,19 @@ function bindTrackerFocus(root) {
     "focusout",
     event => {
       const next = event.relatedTarget;
-      if (next && next !== root.ownerDocument?.body && !root.contains(next)) trackerFocusState.delete(key);
+      if (next && next !== doc?.body && !root.contains(next)) {
+        trackerFocusState.delete(key);
+        return;
+      }
+      if (!next || next === doc?.body) {
+        const left = event.target;
+        queueMicrotask(() => {
+          const saved = trackerFocusState.get(key);
+          if (saved && saved.element === left && left?.isConnected && doc?.activeElement !== left) {
+            trackerFocusState.delete(key);
+          }
+        });
+      }
     },
     true
   );
@@ -1734,13 +1762,25 @@ function bindTrackerFocus(root) {
 function restoreTrackerFocus(root) {
   const doc = root?.ownerDocument;
   if (!doc) return;
-  const saved = trackerFocusState.get(trackerFocusKey(root));
+  const key = trackerFocusKey(root);
+  const saved = trackerFocusState.get(key);
   if (!saved) return;
+  // Only restore when this redraw actually destroyed the focused control.
+  if (saved.element?.isConnected) return;
+  if (root.hidden || root.checkVisibility?.() === false) {
+    trackerFocusState.delete(key);
+    return;
+  }
   const active = doc.activeElement;
   const openDialog = doc.querySelector?.(".application.dialog, dialog[open]");
-  if (openDialog && !openDialog.contains?.(root)) return;
-  if (active && active !== doc.body && active !== root && active.isConnected !== false && !root.contains(active))
+  if (openDialog && !openDialog.contains?.(root)) {
+    trackerFocusState.delete(key);
     return;
+  }
+  if (active && active !== doc.body && active !== root && active.isConnected !== false && !root.contains(active)) {
+    trackerFocusState.delete(key);
+    return;
+  }
   if (active && root.contains(active) && active.matches?.(".spycraft2-tracker-controls button:not([disabled])")) return;
   const rowSel = saved.combatantId ? `[data-combatant-id="${CSS.escape(saved.combatantId)}"]` : "";
   const exactSel =
@@ -1752,9 +1792,11 @@ function restoreTrackerFocus(root) {
   const target =
     (exactSel && root.querySelector(exactSel)) ||
     (rowSel && root.querySelector(`${rowSel} .spycraft2-tracker-controls button:not([disabled])`)) ||
-    root.querySelector(".spycraft2-tracker-controls button:not([disabled])") ||
     (rowSel && root.querySelector(rowSel));
-  if (!target) return;
+  if (!target) {
+    trackerFocusState.delete(key);
+    return;
+  }
   if (!target.matches?.("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
   target.focus?.({ preventScroll: true });
 }

@@ -243,5 +243,13 @@ for (const theme of ["light", "dark"]) {
       disabled: document.activeElement?.disabled ?? null
     }));
     expect(fallbackFocus).toEqual({ tag: "BUTTON", action: "trackerTogglePip", disabled: false });
+
+    // Leaving the tracker to document.body (e.g. clicking the canvas) must NOT pull focus back on a later redraw.
+    await page.evaluate(() => {
+      document.activeElement?.blur?.();
+    });
+    await page.evaluate(() => window.redrawTracker());
+    const afterBlurRedraw = await page.evaluate(() => document.activeElement?.tagName ?? "");
+    expect(afterBlurRedraw).toBe("BODY");
   });
 }
