@@ -47,7 +47,17 @@ export function eligibleDirectedChecks(actor) {
  * Select eligible owned agent tutors and preselect a uniquely eligible controlled tutor (or sole eligible tutor).
  */
 export function selectDirectedTutor({ actors = null, controlledTokens = null, tutorUuid = "" } = {}) {
-  const pool = [...(actors ?? people())].filter(a => a?.type === "agent" && a.isOwner);
+  const controlled = [...(controlledTokens ?? globalThis.canvas?.tokens?.controlled ?? [])]
+    .map(token => token?.actor)
+    .filter(a => a?.type === "agent" && a.isOwner);
+  // Merge world actors and controlled synthetic token actors by UUID so any preselected token is resolvable.
+  const pool = [
+    ...new Map(
+      [...(actors ?? people()), ...controlled]
+        .filter(a => a?.type === "agent" && a.isOwner && a.uuid)
+        .map(a => [a.uuid, a])
+    ).values()
+  ];
   const eligible = pool.filter(a => eligibleDirectedChecks(a).length > 0);
   if (tutorUuid) {
     const match = eligible.find(a => a.uuid === tutorUuid) ?? pool.find(a => a.uuid === tutorUuid) ?? null;
@@ -58,15 +68,8 @@ export function selectDirectedTutor({ actors = null, controlledTokens = null, tu
         reason: "explicit"
       };
   }
-  const controlled = [...(controlledTokens ?? globalThis.canvas?.tokens?.controlled ?? [])]
-    .map(token => token?.actor)
-    .filter(Boolean);
   const controlledEligible = [
-    ...new Map(
-      controlled
-        .filter(a => a.type === "agent" && a.isOwner && eligibleDirectedChecks(a).length > 0)
-        .map(a => [a.uuid, a])
-    ).values()
+    ...new Map(controlled.filter(a => eligibleDirectedChecks(a).length > 0).map(a => [a.uuid, a])).values()
   ];
   if (controlledEligible.length === 1) {
     return { eligible, preselected: controlledEligible[0], reason: "controlled" };

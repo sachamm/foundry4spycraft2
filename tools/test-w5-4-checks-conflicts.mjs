@@ -40,7 +40,7 @@ function setupWorld({ isGM = true, userId = "gc1", worldId = "w1", users = [], a
           key: "notice",
           name: "Notice",
           focus: false,
-          checks: [{ id: "awareness", name: "Awareness Check", mode: "Passive" }]
+          checks: [{ id: "awareness", name: "Awareness Check", mode: "Passive", attributes: ["wis"] }]
         },
         medicine: {
           key: "medicine",
@@ -418,4 +418,156 @@ test("W5.4c: Conflicts suggest map participants, hide secret picks in Play rows,
   assert.equal(crashResume.stage, "pendingCrash");
   assert.equal(crashResume.nextVerb, "Resolve crash");
   assert.ok(crashResume.alerts.includes("Crash pending"));
+});
+
+test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, duplicate guard, actor filtering & synthetic tutors", async () => {
+  const gm1 = { id: "gc1", name: "GC 1", isGM: true, active: true };
+  const player = { id: "p1", name: "Player", isGM: false, active: true };
+  const a1 = makeActor("a1", {
+    name: "Agent One",
+    owners: [player],
+    skills: {
+      notice: { total: 4, byAbility: { wis: 7 } },
+      analysis: { ranks: 6, total: 8 }
+    }
+  });
+  const aNoSkill = makeActor("a2", { name: "Untrained", owners: [player], skills: {} });
+  const npc = makeActor("npc1", { type: "npc", name: "Guard" });
+  const vehicle = makeActor("veh1", { type: "vehicle", name: "Sedan" });
+  const synthA = { ...makeActor("dup", { name: "Token A", owners: [player] }), uuid: "Scene.s1.Token.t1.Actor.dup" };
+  const synthB = { ...makeActor("dup", { name: "Token B", owners: [player] }), uuid: "Scene.s1.Token.t2.Actor.dup" };
+  const env = setupWorld({ users: [gm1, player], actors: [a1, aNoSkill, npc, vehicle] });
+
+  const { resolveCheckRecipients, answerCheckRequest, resolveCheckRequestOutcome, sealCheckRequestSecret } =
+    await import("../module/apps/gc/request-check.mjs");
+  const { selectDirectedTutor } = await import("../module/apps/directed-checks.mjs");
+
+  // P2 #5: Mixed agent/NPC/vehicle selection filters to agents only by default.
+  const mixed = resolveCheckRecipients({
+    preset: "selected",
+    selectedTokens: [{ actor: vehicle }, { actor: npc }, { actor: a1 }]
+  });
+  assert.deepEqual(
+    mixed.recipients.map(r => r.uuid),
+    ["Actor.a1"]
+  );
+
+  // P2 #6: Distinct synthetic actors sharing an actor ID stay distinct by UUID.
+  const dupResolved = resolveCheckRecipients({
+    preset: "individual",
+    individualActors: [synthA, synthB]
+  });
+  assert.deepEqual(
+    dupResolved.recipients.map(r => r.uuid),
+    ["Scene.s1.Token.t1.Actor.dup", "Scene.s1.Token.t2.Actor.dup"]
+  );
+
+  // P2 #2 & #4: Named-check bonus calculation, ineligible actor refusal, and duplicate GC answer refusal.
+  const secretReq = {
+    id: "req-sec",
+    author: gm1,
+    whisper: ["gc1"],
+    blind: true,
+    flags: {
+      spycraft2: {
+        checkRequest: {
+          id: "req-sec",
+          skill: "notice",
+          skillName: "Notice",
+          checkId: "awareness",
+          mode: "passive",
+          gcRollsOnly: true,
+          actorUuids: [a1.uuid, aNoSkill.uuid]
+        }
+      }
+    }
+  };
+  env.messages.push(secretReq);
+
+  const firstRoll = await answerCheckRequest(secretReq, a1);
+  assert.equal(firstRoll.blind, true);
+  assert.deepEqual(firstRoll.whisper, ["gc1"]);
+  // Uses named check's wis ability total (7) + d20 (12) = 19, not generic total (4).
+  assert.equal(firstRoll.flags.spycraft2.effectiveTotal, 19);
+
+  // Second answer for the same actor on the same request is refused.
+  const duplicate = await answerCheckRequest(secretReq, a1);
+  assert.equal(duplicate, false);
+
+  // Actor with no total for the skill is refused cleanly.
+  const missingSkill = await answerCheckRequest(secretReq, aNoSkill);
+  assert.equal(missingSkill, false);
+
+  // P2 #3: Cooperative & Opposed end-to-end resolution via resolveCheckRequestOutcome.
+  const coopReq = {
+    id: "req-coop",
+    author: gm1,
+    flags: {
+      spycraft2: {
+        checkRequest: {
+          id: "req-coop",
+          skill: "analysis",
+          skillName: "Analysis",
+          method: "cooperative",
+          leaderUuid: a1.uuid,
+          actorUuids: [a1.uuid, aNoSkill.uuid]
+        }
+      }
+    }
+  };
+  const coopMessages = [
+    coopReq,
+    { flags: { spycraft2: { checkRequestId: "req-coop", actorUuid: a1.uuid, effectiveTotal: 25 } } },
+    {
+      flags: {
+        spycraft2: { checkRequestId: "req-coop", actorUuid: aNoSkill.uuid, effectiveTotal: 20, criticalSuccess: true }
+      }
+    }
+  ];
+  const coopOutcome = await resolveCheckRequestOutcome(coopReq, { messages: coopMessages });
+  assert.equal(coopOutcome.status, "resolved");
+  assert.equal(coopOutcome.helperDC, 15);
+  assert.equal(coopOutcome.bonus, 2);
+  assert.equal(coopOutcome.finalResult, 27);
+
+  const oppSecretRef = await sealCheckRequestSecret("req-opp", { opposingBonus: 6 }, { revision: 1 });
+  const oppReq = {
+    id: "req-opp",
+    author: gm1,
+    flags: {
+      spycraft2: {
+        checkRequest: {
+          id: "req-opp",
+          skill: "analysis",
+          skillName: "Analysis",
+          method: "opposed",
+          breakTies: true,
+          actorUuids: [a1.uuid],
+          secretRef: oppSecretRef
+        }
+      }
+    }
+  };
+  const oppMessages = [
+    oppReq,
+    {
+      flags: {
+        spycraft2: { checkRequestId: "req-opp", actorUuid: a1.uuid, rawTotal: 18, effectiveTotal: 18, naturalDie: 10 }
+      }
+    }
+  ];
+  // First total 18 (bonus 8) vs opposing total 18 (stored bonus 6) with breakTies: true -> first wins.
+  const oppOutcome = await resolveCheckRequestOutcome(oppReq, { messages: oppMessages, opposingTotal: 18 });
+  assert.equal(oppOutcome.status, "resolved");
+  assert.equal(oppOutcome.outcome, "first");
+
+  // P2 #7: Controlled synthetic tutor absent from game.actors is merged into eligible pool and resolvable.
+  const synthTutor = {
+    ...makeActor("st1", { name: "Unlinked Tutor", skills: { analysis: { ranks: 5 } } }),
+    uuid: "Scene.s1.Token.tok9.Actor.st1"
+  };
+  const tutorSel = selectDirectedTutor({ actors: [aNoSkill], controlledTokens: [{ actor: synthTutor }] });
+  assert.equal(tutorSel.preselected?.uuid, synthTutor.uuid);
+  assert.equal(tutorSel.reason, "controlled");
+  assert.ok(tutorSel.eligible.some(a => a.uuid === synthTutor.uuid));
 });

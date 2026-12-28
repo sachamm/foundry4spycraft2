@@ -382,6 +382,7 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
   };
   const syncSetupScope = (root, form) => {
     const typeSelect = form?.elements?.type ?? root?.querySelector?.('select[name="type"]');
+    const hintEl = root?.querySelector?.("[data-conflict-map-hint]");
     const update = () => {
       const kind = typeSelect?.value ?? "chase";
       const isChase = kind === "chase";
@@ -390,6 +391,13 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
         const scope = block.dataset.conflictScope;
         block.hidden =
           (scope === "chase" && !isChase) || (scope === "non-chase" && isChase) || (scope === "org" && !usesOrg);
+      }
+      if (hintEl) {
+        const currentSuggested = suggestMapParticipants({ type: kind });
+        hintEl.hidden = !currentSuggested.suggested;
+        hintEl.textContent = currentSuggested.suggested
+          ? loc`Suggested from the map: ${[currentSuggested.predatorName, currentSuggested.preyName].filter(Boolean).join(" vs. ")}. Confirm or change below.`
+          : "";
       }
     };
     typeSelect?.addEventListener?.("change", update);
@@ -402,7 +410,7 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
     <label>${loc`Name`} <input name="name" placeholder="${loc`e.g. Rooftop pursuit`}" /></label>
     <label>${loc`Predator`} <input name="predator" /></label>
     <label>${loc`Prey`} <input name="prey" /></label>
-    ${mapSuggested.suggested ? `<p class="hint">${esc(loc`Suggested from the map: ${[mapSuggested.predatorName, mapSuggested.preyName].filter(Boolean).join(" vs. ")}. Confirm or change below.`)}</p>` : ""}
+    <p class="hint" data-conflict-map-hint${mapSuggested.suggested ? "" : " hidden"}>${mapSuggested.suggested ? esc(loc`Suggested from the map: ${[mapSuggested.predatorName, mapSuggested.preyName].filter(Boolean).join(" vs. ")}. Confirm or change below.`) : ""}</p>
     <div data-conflict-scope="org">${organizationPickers()}</div>
     <fieldset data-conflict-scope="non-chase"><legend>${loc`Linked characters`}</legend>
       <p class="hint">${loc`Optional. A linked agent's player chooses that side's Strategy in private.`}</p>
