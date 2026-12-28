@@ -24,6 +24,9 @@ test("tooltips use compact labels and retain meaningful field distinctions", () 
   assert.equal(compactTooltip("Use -1 round. Follow any prompts to review the details before confirming."), "-1 rd");
   assert.equal(compactTooltip("+8 hours"), "+8 hr");
   assert.equal(compactTooltip("SPYCRAFT.Round.Label"), "SPYCRAFT.Round.Label");
+  assert.equal(compactTooltip("Starting action dice"), "Starting action dice");
+  assert.equal(compactTooltip("Heal with action dice (outside combat)"), "Heal with action dice (outside combat)");
+  assert.equal(tooltipText({ name: "system.actionDice.value" }), "Action dice");
 });
 
 test("each registered function has its own artwork cell", () => {

@@ -210,7 +210,7 @@ import { classSkillSelections, orderedClassChoices } from "../rules/class-skills
 import { armorSlot } from "../rules/gear.mjs";
 import { renderTemplate } from "../rules/formula.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
-import { SpycraftBrowser, confirmFeatAdd } from "../apps/browser.mjs";
+import { SpycraftBrowser, confirmFeatAdd, equipAddedItem } from "../apps/browser.mjs";
 import {
   rollNpcSkill,
   callQualitySave,
@@ -3839,8 +3839,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         );
       return made;
     }
+    let dropSpycraft;
+    try {
+      dropSpycraft = JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2 ?? null;
+    } catch {
+      dropSpycraft = null;
+    }
     const made = await super._onDropItem(event, item);
     const added = Array.isArray(made) ? made[0] : made;
+    if (dropSpycraft?.equipOnAdd === true && added && added !== item) {
+      await equipAddedItem(this.actor, added);
+    }
     if (item.type === "weapon") {
       const { promptItemChoice } = await import("../apps/item-choices.mjs");
       await promptItemChoice(added);
