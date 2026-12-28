@@ -96,7 +96,7 @@ import { recordAutomaticFluidEvent } from "./gc/combat.mjs";
 import { exposeToFire, hazardSaveResolvers } from "./hazards.mjs";
 import { sufferTypedDamage } from "./damage-types.mjs";
 import { rollCriticalInjury } from "./critical-injuries.mjs";
-import { blastCaught, coverBetween, coverCheck } from "./map.mjs";
+import { blastCaught, coverBetween, coverCheck, mapAvailable } from "./map.mjs";
 import { hasDamageSaveBonus, rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
@@ -4105,7 +4105,9 @@ export async function applyBlast(message, options = {}) {
   const { check, rolled, profile, attackKind } = damageFacts(message);
   if (!message.flags?.spycraft2 || !Number.isFinite(rolled)) return null;
   const increment = blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects);
-  if (!Array.isArray(options.targets) && game.user?.isGM && (globalThis.canvas?.ready || check.stagedBlast)) {
+  if (!check.stagedBlast && !Array.isArray(options.targets) && (check.superseded || closedDamageTarget(check)))
+    return null;
+  if (!Array.isArray(options.targets) && game.user?.isGM && (mapAvailable() || check.stagedBlast)) {
     const { stagedBlast } = await import("./staged-blast.mjs");
     return stagedBlast(message, { rolled, increment, profile, attackKind });
   }
@@ -4890,11 +4892,12 @@ rollPipeline.register({
   kinds: ["damage"],
   order: 9772,
   chatControls({ message, check }) {
+    if (!check.stagedBlast && (check.superseded || closedDamageTarget(check))) return null;
     if (
       check.stagedBlast ||
       (!check.superseded &&
         /\bBLS\b/i.test(check.weaponQualities ?? "") &&
-        globalThis.canvas?.ready &&
+        mapAvailable() &&
         !appliedDamageEntries(check).length)
     ) {
       return game.user?.isGM
@@ -4908,7 +4911,6 @@ rollPipeline.register({
           ]
         : [];
     }
-    if (check.superseded || closedDamageTarget(check)) return null;
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
     let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
@@ -5071,7 +5073,7 @@ rollPipeline.register({
         : {}),
       run: () => applyDamage(message)
     });
-    if (game.user?.isGM && /\bBLS\b/.test(check.weaponQualities ?? "") && !globalThis.canvas?.ready)
+    if (game.user?.isGM && /\bBLS\b/.test(check.weaponQualities ?? "") && !mapAvailable())
       controls.push({
         label: loc`Apply blast to all caught`,
         hint: loc`Apply the blast to everyone caught in it, by distance from the centre`,

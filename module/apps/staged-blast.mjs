@@ -10,6 +10,7 @@ import {
 } from "./map.mjs";
 import { sealGCAdjudicationSecret, readGCAdjudicationSecret } from "./gc/client-secrets.mjs";
 import { lastBlastMove } from "./token-movement.mjs";
+import { DEVIATION_DIRECTIONS } from "../rules/condition-movement.mjs";
 import { blastAttack, groundZero, previousMove, freezeBlast, blastTypes } from "../rules/staged-blast.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -18,6 +19,7 @@ import { formValues } from "./dialog-theme.mjs";
 import { ownerDecision } from "./blast-choice.mjs";
 import {
   assertWriter,
+  assertCurrentBlast,
   exits,
   openBlast,
   resolveToken,
@@ -330,7 +332,9 @@ function rowFields(g, r, i, resume) {
         loc`Escape square`,
         r.choices.map((d, j) => [j, pos(d, g)])
       )
-    : "";
+    : resume && g.type === "explosive" && !r.cannotMove
+      ? tick(`trapped${i}`, loc`No exit remains. Recheck the save using the original dice and the cover ruling.`, false)
+      : "";
   const title = `<legend>${esc(r.name)} · ${r.ring} · ${r.damage}</legend>`;
   const fields = resume
     ? ""
@@ -380,8 +384,7 @@ export async function stagedBlast(message, facts) {
     let session = resume ? await openBlast(message) : null;
     const g = resume ? session.data.frozen : await place(message, facts);
     if (!g) return;
-    if (g.scene !== canvas.scene.uuid || g.rolled !== facts.rolled || g.increment !== facts.increment)
-      throw new Refusal(loc`Review the scene and the original damage card.`);
+    if (g.scene !== canvas.scene.uuid) throw new Refusal(loc`Review the scene and the original damage card.`);
     const rows = structuredClone(resume ? g.targets : measure(g));
     if (!rows.length) throw new Refusal(loc`No characters are in the footprint.`);
     const entries = session ? (await session.journal.readAll()).entries : {};
@@ -427,14 +430,10 @@ export async function stagedBlast(message, facts) {
     );
     if (!input) return;
     if (input.undo) return undoBlast(session, input.undo === "all" ? null : Number(input.undo));
+    assertCurrentBlast(message, g);
     if (!resume) {
       const flags = message.flags.spycraft2;
-      if (
-        flags.superseded ||
-        flags.stagedBlast ||
-        (flags.effectiveTotal ?? message.rolls?.[0]?.total) !== g.rolled ||
-        canvas.scene.uuid !== g.scene
-      )
+      if (flags.stagedBlast)
         throw new Refusal(
           loc`The original blast result or increment changed during review. Review the card before applying it.`
         );
@@ -468,7 +467,8 @@ export async function stagedBlast(message, facts) {
       }
       const choices = rows[i].choices;
       const resolve = async () => {
-        const labels = choices.length && !row.cannotMove ? choices.map(d => pos(d, g)) : [loc`No movement`];
+        // Never project the GC's occupancy or collision results onto the owner's choices.
+        const labels = g.type === "explosive" ? DEVIATION_DIRECTIONS : [loc`No movement`];
         const affected = blastTypes(g.type, {
           deaf: actor.statuses?.has("deaf"),
           blind: actor.statuses?.has("blind"),
@@ -483,7 +483,11 @@ export async function stagedBlast(message, facts) {
           return;
         }
         try {
-          await settleTarget(session, i, choices[selection ?? Number(input[`exit${i}`] ?? 0)]);
+          const destination =
+            selection === undefined
+              ? choices[Number(input[`exit${i}`] ?? 0)]
+              : preferredExit(row.box, choices, selection);
+          await settleTarget(session, i, destination, !!input[`trapped${i}`]);
           count++;
         } catch (error) {
           paused++;
@@ -500,4 +504,11 @@ export async function stagedBlast(message, facts) {
   } finally {
     active.delete(message.id);
   }
+}
+
+function preferredExit(box, choices, index) {
+  const angle = (index * Math.PI) / 4;
+  const score = d =>
+    ((d.x - box.x) * Math.sin(angle) - (d.y - box.y) * Math.cos(angle)) / Math.hypot(d.x - box.x, d.y - box.y);
+  return choices.reduce((best, d) => (!best || score(d) > score(best) ? d : best), null);
 }

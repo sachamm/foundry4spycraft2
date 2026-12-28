@@ -119,8 +119,8 @@ export function escapeSquares(geometry, row, { bounds, occupied, clear }) {
         };
         if (occupied.some(b => overlaps(cell, b))) valid = false;
       }
-      for (let x = square / 2; x < start.width && valid; x += square)
-        for (let y = square / 2; y < start.height && valid; y += square)
+      for (let x = Math.min(start.width, square) / 2; x < start.width && valid; x += square)
+        for (let y = Math.min(start.height, square) / 2; y < start.height && valid; y += square)
           valid = clear({ x: start.x + x, y: start.y + y }, { x: dest.x + x, y: dest.y + y }) === true;
       if (valid) choices.push({ x: dest.x, y: dest.y });
     }

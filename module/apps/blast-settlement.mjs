@@ -9,6 +9,8 @@ import { sameValues } from "../rules/equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { blastEffects } from "./blast-effects.mjs";
+import { blastIncrementFeet } from "../rules/combat-actions.mjs";
+import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 
 export const rollLocal = async formula => (await new Roll(formula).evaluate()).total;
 const pause = () => new Refusal(loc`The target or escape path changed. Review the frozen blast before continuing.`);
@@ -47,7 +49,22 @@ export async function openBlast(message, frozen = null) {
       }
     }
   });
-  return { data, journal, persist };
+  return { data, journal, persist, message };
+}
+
+export function assertCurrentBlast(message, g) {
+  const check = message.flags.spycraft2;
+  if (
+    check.superseded ||
+    (check.effectiveTotal ?? message.rolls?.[0]?.total) !== g.rolled ||
+    blastIncrementFeet(check.weaponQualities, currentCampaignRules().effects) !== g.increment ||
+    canvas.scene.uuid !== g.scene ||
+    canvas.grid.size !== g.size ||
+    (canvas.grid.distance ?? 5) !== g.square
+  )
+    throw new Refusal(
+      loc`The original blast result or increment changed during review. Review the card before applying it.`
+    );
 }
 
 export function resolveToken(row) {
@@ -125,7 +142,23 @@ async function restore(token, before) {
   if (Object.keys(update).length) await actor.update(update);
 }
 
-export async function settleTarget(session, index, destination) {
+// Capture mutable health inputs before the first die, including totals used by a later secondary roll.
+function planningState(actor) {
+  const s = actor.system;
+  return structuredClone({
+    vitality: s.vitality?.value,
+    wounds: s.wounds?.value,
+    max: s.wounds?.max,
+    track: s.damageTrack,
+    ledger: s.accumulatedDamage,
+    nonLethal: actor.flags?.spycraft2?.nonLethal,
+    events: actor.flags?.spycraft2?.damageEvents,
+    statuses: [...(actor.statuses ?? [])].sort(),
+    saves: ["ref", "fort", "will"].map(k => s.saves?.[k]?.total ?? null)
+  });
+}
+
+export async function settleTarget(session, index, destination, confirmTrapped = false) {
   const { data, journal, persist } = session,
     geometry = data.frozen,
     row = geometry.targets[index],
@@ -139,6 +172,7 @@ export async function settleTarget(session, index, destination) {
     async () => {
       const check = () => {
         assertWriter();
+        assertCurrentBlast(session.message, geometry);
         if (
           resolveToken(row) !== token ||
           !sameValues(boxOf(token), row.box) ||
@@ -148,10 +182,40 @@ export async function settleTarget(session, index, destination) {
           throw pause();
       };
       check();
-      if (!data.plans[id]) {
-        const plan = await blastEffects(actor, row, geometry, rollLocal);
+      const saved = data.plans[id];
+      const moving = geometry.type === "explosive" && !row.cannotMove && (!saved || saved.plan.move);
+      const available = moving ? exits(geometry, row) : [];
+      const trapped = moving && !available.length && confirmTrapped;
+      if (moving && !trapped && !available.some(d => sameValues(d, destination))) throw pause();
+      if (saved && !sameValues(snapshot(token, saved.plan), saved.before)) throw pause();
+      if (!saved || trapped) {
+        const state = planningState(actor);
+        // If the last exit disappeared, the GC can confirm immobility. Retain the rolled dice,
+        // omitting the original Reflex die only when the new ruling forces automatic failure.
+        const replay = [...(saved?.dice ?? [])];
+        if (saved && trapped && row.grade < 2) replay.shift();
+        const dice = [];
+        const plan = await blastEffects(
+          actor,
+          trapped ? { ...row, cannotMove: true } : row,
+          geometry,
+          async formula => {
+            const index = replay.findIndex(d => d.formula === formula);
+            const total = index < 0 ? await rollLocal(formula) : replay.splice(index, 1)[0].total;
+            dice.push({ formula, total });
+            return total;
+          }
+        );
+        check();
+        if (!sameValues(planningState(actor), state)) throw pause();
         plan.conditionId = foundry.utils.randomID();
-        data.plans[id] = { plan, before: snapshot(token, plan) };
+        data.plans[id] = {
+          plan,
+          before: snapshot(token, plan),
+          dice,
+          trapped,
+          priorReflex: saved?.plan.saves[0] ?? null
+        };
         await persist();
       }
       const { plan, before } = data.plans[id];

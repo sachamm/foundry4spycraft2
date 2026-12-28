@@ -168,7 +168,7 @@ function setup(length = 2) {
     tokens: { placeables: tokens }
   };
   const message = {
-    flags: { spycraft2: {} },
+    flags: { spycraft2: { effectiveTotal: 16 } },
     async setFlag(_, key, v) {
       this.flags.spycraft2[key] = v;
     }
@@ -295,6 +295,7 @@ test("six occupied footprints resolve in three GC confirmations, with a separate
   await stagedBlast(message, { rolled: 16, increment: 5, profile: { type: "explosive" } });
   assert.equal(calls, 3);
   assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].choices, ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
   assert.doesNotMatch(JSON.stringify(requests), /secret0|private0/);
   const session = await openBlast(message);
   const entries = Object.values((await session.journal.readAll()).entries);
@@ -314,4 +315,92 @@ test("standard NPC blast damage uses its Damage save track and special NPCs use 
   actor.system.npcType = "special";
   const special = await blastEffects(actor, target, g, () => 1);
   assert.equal(special.patch["flags.spycraft2.nonLethal"].stress, 5);
+});
+test("small footprints sample the center and fail closed at a wall", () => {
+  const small = { ...target, box: { ...box, width: 2.5, height: 2.5 } };
+  const samples = [];
+  const options = {
+    bounds: { x: 0, y: 0, width: 100, height: 100 },
+    occupied: [],
+    clear: a => {
+      samples.push(a);
+      return false;
+    }
+  };
+  assert.deepEqual(escapeSquares(g, small, options), []);
+  assert.deepEqual(samples[0], { x: 26.25, y: 26.25 });
+});
+test("exhausted exits pause before dice and a late obstruction can be reconciled without rerolling", async () => {
+  const { targets, message, tokens } = setup();
+  const session = await openBlast(message, { ...g, targets });
+  const dest = exits(g, targets[0])[0];
+  const backend = CONFIG.Canvas.polygonBackends.move;
+  backend.testCollision = () => true;
+  await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+  assert.deepEqual(session.data.plans, {});
+  backend.testCollision = () => false;
+  const Base = Roll;
+  globalThis.Roll = class extends Base {
+    evaluate() {
+      backend.testCollision = () => true;
+      return super.evaluate();
+    }
+  };
+  await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+  assert.equal(session.data.plans["target-0"].plan.move, true);
+  globalThis.Roll = class {
+    constructor() {
+      assert.fail("reroll");
+    }
+  };
+  const reopened = await openBlast(message);
+  await settleTarget(reopened, 0, null, true);
+  assert.equal(reopened.data.plans["target-0"].plan.saves[0].success, false);
+  assert.equal(tokens[0].actor.system.vitality.value, 14);
+  assert.deepEqual(boxOf(tokens[0]), targets[0].box);
+});
+test("supersession, changed increment and concurrent edits cannot overwrite health", async () => {
+  const { targets, message, tokens, updates } = setup();
+  const session = await openBlast(message, { ...g, targets });
+  const dest = exits(g, targets[0])[0];
+  const flags = message.flags.spycraft2;
+  flags.superseded = true;
+  await assert.rejects(settleTarget(session, 0, dest), /original blast/);
+  flags.superseded = false;
+  flags.weaponQualities = "BLS (10 ft.)";
+  await assert.rejects(settleTarget(session, 0, dest), /original blast/);
+  flags.weaponQualities = "BLS (5 ft.)";
+  const Base = Roll;
+  globalThis.Roll = class extends Base {
+    evaluate() {
+      if (this.total === 2) tokens[0].actor.system.vitality.value = 27;
+      return super.evaluate();
+    }
+  };
+  await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+  assert.deepEqual(updates, []);
+  assert.equal(tokens[0].actor.system.vitality.value, 27);
+});
+test("closed damage cannot start placement and disabled measurement retains manual blast", async () => {
+  const { message, tokens } = setup();
+  await import("../module/apps/damage-application.mjs");
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const check = message.flags.spycraft2;
+  Object.assign(check, {
+    checkKind: "damage",
+    weaponQualities: "BLS (5 ft.)",
+    sourceAttack: { targetUuid: "private0" }
+  });
+  globalThis.fromUuidSync = () => tokens[0].actor;
+  tokens[0].actor.isOwner = true;
+  tokens[0].actor.statuses.add("dead");
+  const controls = () =>
+    rollPipeline
+      .chatControls({ checkKind: "damage", message, check, user: game.user, actor: tokens[1].actor })
+      .map(c => c.label);
+  assert.ok(!controls().includes("Place Ground Zero"));
+  tokens[0].actor.statuses.clear();
+  assert.ok(controls().includes("Place Ground Zero"));
+  game.settings.get = () => false;
+  assert.ok(controls().includes("Apply blast to all caught"));
 });

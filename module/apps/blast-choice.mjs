@@ -9,7 +9,7 @@ export async function answerBlastChoice({ actorUuid, choices, shift }, { user } 
   if (!actor?.isOwner) return null;
   const result = await gcAsk(
     shift ? loc`Shift Ground Zero` : loc`Resolve blast saves`,
-    `<p>${esc(actor.name)}</p><label>${shift ? loc`Origin square within Ground Zero` : loc`Escape square on a successful Reflex save`}
+    `<p>${esc(actor.name)}</p><label>${shift ? loc`Origin square within Ground Zero` : loc`Preferred escape direction if movement is possible`}
  <select name="choice">${gcOptions(choices.map((label, i) => [i, label]))}</select></label>`,
     shift ? loc`Place` : loc`Roll saves`
   );
