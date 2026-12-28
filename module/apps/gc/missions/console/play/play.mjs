@@ -122,34 +122,36 @@ function tokensOnMap(record) {
   return { agents, groups: [...groups.values()] };
 }
 
-/** Placed actor/token/compendium identifiers on a single Foundry scene. */
-function placedOnScene(targetScene) {
-  return new Set(
-    [...(targetScene?.tokens ?? [])].flatMap(token =>
-      [
-        token.actor?.uuid,
-        token.actorId,
-        token.actorId ? `Actor.${token.actorId}` : null,
-        // A compendium NPC placed by Add NPC is a world copy that keeps the compendium entry as its source.
-        token.actor?._stats?.compendiumSource,
-        token.baseActor?._stats?.compendiumSource
-      ].filter(Boolean)
-    )
-  );
+/** Count tokens on a Foundry scene matching a prepared antagonist row (by prepared key, token UUID, or base actor). */
+function tokenMatchesPrepared(token, { presenceUuid, preparedKey, isWorldActorRow }) {
+  if (preparedKey && token.flags?.spycraft2?.preparedAntagonistKey === preparedKey) return true;
+  if (
+    token.actor?.uuid === presenceUuid ||
+    token.actor?._stats?.compendiumSource === presenceUuid ||
+    token.baseActor?._stats?.compendiumSource === presenceUuid
+  )
+    return true;
+  if (isWorldActorRow) {
+    const bareId = String(presenceUuid).split(".").pop();
+    if (token.actorId === bareId || (token.actorId && `Actor.${token.actorId}` === presenceUuid)) return true;
+  }
+  return false;
 }
 
-/** Listed NPCs with an actor and no token on their destination map, preserving prepared placement metadata. */
+/** Listed NPCs with an actor and remaining copies to place on their destination map. */
 function notPlaced(record, scene) {
-  const cache = new Map();
-  const placedForMap = mapId => {
+  const tokensCache = new Map();
+  const tokensFor = mapId => {
     const key = mapId || "__viewed__";
-    if (cache.has(key)) return cache.get(key);
+    if (tokensCache.has(key)) return tokensCache.get(key);
     const targetScene = mapId ? game.scenes?.get?.(mapId) : canvas?.scene;
-    const set = placedOnScene(targetScene);
-    cache.set(key, set);
-    return set;
+    const list = [...(targetScene?.tokens ?? [])];
+    tokensCache.set(key, list);
+    return list;
   };
-  return preparedAntagonistRows(record, scene, { placedForMap, scenes: game.scenes });
+  const placedCountForMap = (mapId, match) =>
+    tokensFor(mapId).filter(token => tokenMatchesPrepared(token, match)).length;
+  return preparedAntagonistRows(record, scene, { placedCountForMap, scenes: game.scenes });
 }
 
 /** Read preserved prepared-NPC placement options from a Play-row button's dataset. */
@@ -159,6 +161,7 @@ function preparedPlacementOptions(target) {
   return {
     uuid: data.uuid || null,
     copies: Number.isSafeInteger(parsedCount) && parsedCount >= 1 ? parsedCount : null,
+    preparedKey: data.key || null,
     mapId: data.mapId || null,
     disposition: data.disposition || "hostile",
     hidden: data.hidden === "true"

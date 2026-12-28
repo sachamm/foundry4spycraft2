@@ -217,6 +217,8 @@ test("prepared antagonist fidelity: preserves UUID, planned count, map, disposit
     name: "Dock guard",
     uuid: "Compendium.spycraft2.npcs.Actor.guard1",
     count: 4,
+    planned: 4,
+    remaining: 4,
     mapId: "m2",
     mapMissing: false,
     disposition: "neutral",
@@ -561,4 +563,116 @@ test("Place at center cancels any active interactive picker so later clicks do n
   assert.ok(placed);
   assert.equal(await waiting, PICK_CANCELLED, "active interactive pick cancelled by center placement");
   assert.equal(root.listeners.pointerdown.length, 0, "no lingering pointerdown listener");
+});
+
+test("preparedKey clears only the placed unlinked row, batches >20 planned counts, and guards combat/race drift", async () => {
+  const base = mission();
+  base.antagonists = [
+    { id: "u1", name: "Thug A", uuid: "Scene.m2.Token.t1.Actor.baseThug", typeKey: "Actor.baseThug" },
+    { id: "u2", name: "Thug B", uuid: "Scene.m2.Token.t2.Actor.baseThug", typeKey: "Actor.baseThug" },
+    { id: "mob", name: "Swarm", uuid: "Actor.swarm" }
+  ];
+  base.storyScenes.a2.maps = ["m2"];
+  base.storyScenes.a2.antagonists = [
+    { key: "u1", place: 1, map: "m2" },
+    { key: "u2", place: 1, map: "m2" },
+    { key: "mob", place: 25, map: "m2" }
+  ];
+  const scenes = new Map([["m2", { id: "m2" }]]);
+  // Placing u1 with preparedKey="u1" stamps flags.spycraft2.preparedAntagonistKey and clears only u1.
+  const thugDoc = makeNpcDoc({ id: "baseThug", uuid: "Actor.baseThug", pack: null, name: "Thug" });
+  const h1 = makePlacementHarness({ fromUuidMap: new Map([[thugDoc.uuid, thugDoc]]) });
+  const placedU1 = await placeNpcOnScene({
+    uuid: thugDoc.uuid,
+    copies: 1,
+    preparedKey: "u1",
+    atCenter: true,
+    deps: h1.deps
+  });
+  assert.equal(placedU1.flags?.spycraft2?.preparedAntagonistKey, "u1");
+  const afterU1 = preparedAntagonistRows(base, base.storyScenes.a2, {
+    placedCountForMap: (_mapId, { preparedKey }) =>
+      h1.sceneTokens.filter(t => t.flags?.spycraft2?.preparedAntagonistKey === preparedKey).length,
+    scenes
+  });
+  assert.deepEqual(
+    afterU1.map(r => [r.key, r.count, r.remaining]),
+    [
+      ["u2", 1, 1],
+      ["mob", 20, 25]
+    ]
+  );
+  // After 20 Swarm tokens are placed, 5 remain instead of losing the remaining copies.
+  const after20 = preparedAntagonistRows(base, base.storyScenes.a2, {
+    placedCountForMap: (_mapId, { preparedKey }) => (preparedKey === "mob" ? 20 : 1),
+    scenes
+  });
+  assert.deepEqual(
+    after20.map(r => [r.key, r.count, r.remaining]),
+    [["mob", 5, 5]]
+  );
+
+  // Deleted default map disables placement consistently.
+  const missingDefault = preparedAntagonistRows(base, base.storyScenes.a2, { scenes: new Map() });
+  assert.equal(missingDefault[0].mapMissing, true);
+
+  // Slower async placement request is discarded when a newer placement completes first.
+  const slowNpc = makeNpcDoc({ id: "slow", uuid: "Actor.slow", pack: null, name: "Slow" });
+  const fastNpc = makeNpcDoc({ id: "fast", uuid: "Actor.fast", pack: null, name: "Fast" });
+  let releaseSlow;
+  const slowGate = new Promise(resolve => (releaseSlow = resolve));
+  const raceHarness = makePlacementHarness({
+    fromUuidMap: new Map([
+      [slowNpc.uuid, slowNpc],
+      [fastNpc.uuid, fastNpc]
+    ])
+  });
+  const slowReq = placeNpcOnScene({
+    uuid: slowNpc.uuid,
+    copies: 1,
+    deps: {
+      ...raceHarness.deps,
+      fromUuid: async uuid => {
+        if (uuid === slowNpc.uuid) await slowGate;
+        return uuid === slowNpc.uuid ? slowNpc : fastNpc;
+      },
+      pickScenePoint: async () => {
+        throw new Error("superseded request must not start a picker");
+      }
+    }
+  });
+  const fastRes = await placeNpcOnScene({ uuid: fastNpc.uuid, copies: 1, atCenter: true, deps: raceHarness.deps });
+  assert.ok(fastRes);
+  releaseSlow();
+  assert.equal(await slowReq, null, "superseded slower request exits cleanly");
+
+  // Combat replacement guard: tokens do not join a different combat than the one offered.
+  const combatB = {
+    id: "combatB",
+    combatants: [],
+    async createEmbeddedDocuments() {
+      throw new Error("must not join replaced combat B");
+    }
+  };
+  const combatHarness = makePlacementHarness({
+    fromUuidMap: new Map([[fastNpc.uuid, fastNpc]]),
+    combat: combatB
+  });
+  combatHarness.currentGame.combats.set("combatA", {
+    id: "combatA",
+    combatants: [],
+    async createEmbeddedDocuments() {
+      throw new Error("combatA is no longer active");
+    }
+  });
+  const unjoined = await placeNpcOnScene({
+    uuid: fastNpc.uuid,
+    copies: 1,
+    join: true,
+    combatId: "combatA",
+    atCenter: true,
+    deps: combatHarness.deps
+  });
+  assert.ok(unjoined);
+  assert.equal(combatHarness.calls.createdCombatants.length, 0, "did not join replaced combat");
 });

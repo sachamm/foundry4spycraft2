@@ -100,41 +100,61 @@ export const preparedAntagonistUuid = entry =>
   (entry?.uuid?.includes(".Token.") && entry.typeKey ? entry.typeKey : entry?.uuid) || "";
 
 /**
- * Prepared antagonist rows for a story scene that are not yet placed on their destination map, preserving source
- * UUID, planned count, prepared map, disposition, and hidden state through Play (W5.3).
+ * Prepared antagonist rows for a story scene that still have remaining copies to place on their destination map,
+ * preserving source UUID, planned count, remaining batch count, prepared map, disposition, and hidden state (W5.3).
  */
-export function preparedAntagonistRows(record, scene, { placed = new Set(), placedForMap = null, scenes = null } = {}) {
-  const defaultMapId = (scene?.maps ?? []).find(id => !scenes || scenes.get?.(id)) ?? scene?.maps?.[0] ?? null;
+export function preparedAntagonistRows(
+  record,
+  scene,
+  { placed = new Set(), placedForMap = null, placedCountForMap = null, scenes = null } = {}
+) {
+  const existingDefaultMap = (scene?.maps ?? []).find(id => !scenes || scenes.get?.(id)) ?? null;
+  const defaultMapId = existingDefaultMap ?? scene?.maps?.[0] ?? null;
+  const defaultMapMissing = !!(defaultMapId && scenes && !scenes.get?.(defaultMapId));
   const rows = [];
   for (const listing of scene?.antagonists ?? []) {
     const entry = (record?.antagonists ?? []).find(item => (item.key ?? item.id) === listing?.key);
     if (!entry) continue;
     const uuid = preparedAntagonistUuid(entry);
     if (!uuid) continue;
+    const key = listing?.key ?? entry.key ?? entry.id ?? "";
     const explicitMap = listing?.map || null;
     const mapId = explicitMap ?? defaultMapId;
-    const mapMissing = !!(explicitMap && scenes && !scenes.get?.(explicitMap));
-    const targetPlaced = typeof placedForMap === "function" ? placedForMap(mapId) : placed;
-    // Presence checks preserve exact unlinked token identity: bare actor IDs match world-actor rows only.
+    const mapMissing = explicitMap ? !!(scenes && !scenes.get?.(explicitMap)) : defaultMapMissing;
     const presenceUuid = entry.uuid || uuid;
     const isWorldActorRow = String(presenceUuid).startsWith("Actor.");
-    if (
-      !mapMissing &&
-      targetPlaced &&
-      (targetPlaced.has(presenceUuid) || (isWorldActorRow && targetPlaced.has(String(presenceUuid).split(".").pop())))
-    )
-      continue;
-    if (Number.isSafeInteger(listing?.place) && listing.place <= 0) continue;
-    const count = Number.isSafeInteger(listing?.place) && listing.place >= 1 ? Math.min(20, listing.place) : null;
+    const planned = Number.isSafeInteger(listing?.place) ? listing.place : null;
+    if (planned !== null && planned <= 0) continue;
+
+    let placedCount = 0;
+    if (!mapMissing) {
+      if (typeof placedCountForMap === "function") {
+        placedCount = placedCountForMap(mapId, { presenceUuid, preparedKey: key, isWorldActorRow });
+      } else {
+        const targetPlaced = typeof placedForMap === "function" ? placedForMap(mapId) : placed;
+        if (
+          targetPlaced &&
+          ((key && targetPlaced.has(`prepared:${key}`)) ||
+            targetPlaced.has(presenceUuid) ||
+            (isWorldActorRow && targetPlaced.has(String(presenceUuid).split(".").pop())))
+        )
+          placedCount = planned ?? 1;
+      }
+    }
+    const remaining = planned === null ? (placedCount > 0 ? 0 : null) : Math.max(0, planned - placedCount);
+    if (remaining === 0) continue;
+    const count = remaining === null ? null : Math.min(20, remaining);
     const rawDisposition = listing?.disposition ?? entry?.disposition ?? "hostile";
     const disposition = VALID_DISPOSITIONS.has(rawDisposition) ? rawDisposition : "hostile";
     const hidden =
       typeof listing?.hidden === "boolean" ? listing.hidden : typeof entry?.hidden === "boolean" ? entry.hidden : false;
     rows.push({
-      key: listing?.key ?? entry.key ?? entry.id ?? "",
+      key,
       name: entry.name || loc`Antagonist`,
       uuid,
       count,
+      planned,
+      remaining,
       mapId: mapId ?? "",
       mapMissing,
       disposition,
@@ -156,8 +176,15 @@ function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = n
         : !canPlace
           ? loc`View a scene first, then add the NPC to it.`
           : null;
-  const countText = row.count ? `×${row.count}` : "";
-  const label = row.hidden ? loc`${row.name} (hidden)` : row.name;
+  const countText =
+    row.remaining && row.remaining > 20 ? `×${row.count} (${row.remaining} left)` : row.count ? `×${row.count}` : "";
+  const label = row.hidden
+    ? row.remaining && row.remaining > 20
+      ? loc`${row.name} (${row.remaining} left, hidden)`
+      : loc`${row.name} (hidden)`
+    : row.remaining && row.remaining > 20
+      ? loc`${row.name} (${row.remaining} left)`
+      : row.name;
   return {
     key: row.key ?? "",
     name: row.name,

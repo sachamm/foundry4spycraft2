@@ -218,7 +218,7 @@ const DISPOSITIONS = { hostile: -1, neutral: 0, friendly: 1 };
  */
 export function placementData(
   prototype,
-  { corners, names, disposition = "hostile", hidden = false, commanderIndex = null }
+  { corners, names, disposition = "hostile", hidden = false, commanderIndex = null, preparedKey = null }
 ) {
   return corners.map((corner, index) => {
     const name =
@@ -232,12 +232,19 @@ export function placementData(
       delta = {
         ...(unlinked && name !== prototype.name ? { name } : {}),
         ...(index === commanderIndex ? { system: { commander: true } } : {})
-      };
+      },
+      flags = preparedKey
+        ? {
+            ...(prototype.flags ?? {}),
+            spycraft2: { ...(prototype.flags?.spycraft2 ?? {}), preparedAntagonistKey: preparedKey }
+          }
+        : undefined;
     return {
       ...prototype,
       ...corner,
       name,
       ...(Object.keys(delta).length ? { delta: { ...(prototype.delta ?? {}), ...delta } } : {}),
+      ...(flags ? { flags } : {}),
       hidden,
       ...(disposition in DISPOSITIONS ? { disposition: DISPOSITIONS[disposition] } : {}),
       ...(corners.length > 1 ? { actorLink: false } : {}),
@@ -352,6 +359,9 @@ function canvasDisabled() {
   return !globalThis.canvas?.ready || !globalThis.canvas?.scene;
 }
 
+/** Monotonic counter so a slower async placement request never supersedes a newer one. */
+let placementGeneration = 0;
+
 /**
  * Place an NPC (prepared or chosen in dialog) onto the scene.
  * Reads prototype/squad metadata without importing from compendium; previews legal squares while picking;
@@ -365,6 +375,8 @@ export async function placeNpcOnScene({
   hidden = false,
   fresh = false,
   join = null,
+  combatId = null,
+  preparedKey = null,
   mapId = null,
   atCenter = false,
   deps = {}
@@ -374,6 +386,7 @@ export async function placeNpcOnScene({
   const currentUi = deps.ui ?? globalThis.ui;
   const resolveUuid = deps.fromUuid ?? globalThis.fromUuid;
   const pickPointFn = deps.pickScenePoint ?? pickScenePoint;
+  const cancelPickFn = deps.cancelPick ?? cancelPick;
   const refuseFn = deps.refuse ?? refuse;
   const postUndoFn = deps.postUndo ?? postUndo;
   const confirmXp = deps.recordForXPAfterPlacing ?? recordForXPAfterPlacing;
@@ -392,22 +405,29 @@ export async function placeNpcOnScene({
   }
   if (noCanvas) return refuseFn(loc`The map canvas is disabled. Enable the canvas to place tokens.`);
 
+  // Claim placement ownership before any async operation so slower requests cannot supersede newer ones.
+  const myGen = ++placementGeneration;
+  cancelPickFn();
+
   if (mapId && currentCanvas?.scene?.id !== mapId) {
     const targetScene = currentGame.scenes?.get?.(mapId);
     if (!targetScene) return refuseFn(loc`That prepared map is no longer in the world.`);
     await targetScene.view?.();
+    if (myGen !== placementGeneration) return null;
   }
   if (!currentCanvas?.ready || !currentCanvas?.scene) return refuseFn(loc`View a scene first, then add the NPC to it.`);
   if (mapId && currentCanvas.scene.id !== mapId)
     return refuseFn(loc`Could not open the prepared map. View it first, then place the NPC.`);
 
   const sceneId = currentCanvas.scene.id;
-  const fight = currentGame.combat ?? null;
+  const fight = combatId ? (currentGame.combats?.get?.(combatId) ?? null) : (currentGame.combat ?? null);
+  const expectedCombatId = combatId ?? fight?.id ?? null;
   const shouldJoin = join === null ? !!fight : !!join;
   const mission = getMissionFn();
 
   // Read-only lookup for preview dimensions and Minion squad count: never imports from compendium before commit.
   const sourceDoc = await resolveUuid(uuid);
+  if (myGen !== placementGeneration) return null;
   if (sourceDoc?.type !== "npc") return refuseFn(loc`That NPC could not be found.`);
   const existingCopy = sourceDoc.pack && !fresh ? importedCopy(uuid, currentGame.actors, sourceDoc) : null;
   const previewSource = existingCopy ?? sourceDoc;
@@ -421,10 +441,7 @@ export async function placeNpcOnScene({
 
   const snap = point => currentCanvas.grid?.getTopLeftPoint?.(point) ?? point;
   let picked = null;
-  if (atCenter) {
-    // Center placement takes ownership from any earlier interactive square pick.
-    (deps.cancelPick ?? cancelPick)();
-  } else {
+  if (!atCenter) {
     const prompt = loc`Click the spot on the map for ${previewSource.name} (×${count}). Right-drag moves the view; Esc cancels without placing.`;
     picked = await pickPointFn(prompt, {
       preview: point => {
@@ -545,7 +562,8 @@ export async function placeNpcOnScene({
       names,
       disposition,
       hidden: !!hidden,
-      commanderIndex: squad?.commander && corners.length > 1 ? 0 : null
+      commanderIndex: squad?.commander && corners.length > 1 ? 0 : null,
+      preparedKey
     })
   );
   // Named as the map shows them: the tokens' own names, which can differ from the actor's.
@@ -575,9 +593,11 @@ export async function placeNpcOnScene({
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
   const rowAtFirst = shouldJoin && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
   let notFacedBefore = shouldJoin && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
-  if (shouldJoin && fight) {
-    // A fight deleted meanwhile leaves the tokens placed; the notice says they did not join.
-    combatants = currentGame.combats?.get?.(fight.id) ? await joinFightFn(fight, tokens).catch(() => null) : null;
+  if (shouldJoin && expectedCombatId) {
+    // A fight ended or replaced meanwhile leaves the tokens placed without joining a different fight.
+    const liveFight = currentGame.combats?.get?.(expectedCombatId) ?? null;
+    const sameActive = !combatId || currentGame.combat?.id === expectedCombatId;
+    combatants = liveFight && sameActive ? await joinFightFn(liveFight, tokens).catch(() => null) : null;
     joined = !!combatants;
     done.push(joined ? loc`They joined the fight.` : loc`The fight has ended, so they did not join it.`);
   }
@@ -670,7 +690,8 @@ export async function addNpcToScene({
   copies = null,
   disposition = "hostile",
   hidden = false,
-  mapId = null
+  mapId = null,
+  preparedKey = null
 } = {}) {
   if (!game.user.isGM) return null;
   if (canvasDisabled() && !mapId) return refuse(loc`View a scene first, then add the NPC to it.`);
@@ -680,6 +701,7 @@ export async function addNpcToScene({
   const groups = new Map();
   for (const choice of choices) groups.set(choice.source, [...(groups.get(choice.source) ?? []), choice]);
   const fight = game.combat ?? null;
+  const offeredCombatId = fight?.id ?? null;
   const chosenDisposition = ["hostile", "neutral", "friendly", "keep"].includes(disposition) ? disposition : "hostile";
   const input = await cancellable(systemDialog.input, {
     window: { title: loc`Add NPC to scene` },
@@ -735,7 +757,9 @@ export async function addNpcToScene({
     disposition: input.disposition,
     hidden: !!input.hidden,
     fresh: !!input.fresh,
-    join: fight ? !!input.join : false,
+    join: offeredCombatId ? !!input.join : false,
+    combatId: offeredCombatId,
+    preparedKey,
     mapId,
     atCenter: !!input.atCenter
   });
