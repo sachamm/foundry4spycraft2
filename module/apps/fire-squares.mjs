@@ -1,6 +1,7 @@
 import { countNoun, loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
+import { numberedName } from "../rules/token-numbers.mjs";
 import { actorToken, coverCheck } from "./map.mjs";
 import { tokenSeen } from "./sight.mjs";
 import { strafeHits } from "../rules/combat-actions.mjs";
@@ -273,6 +274,15 @@ export async function resolveStrafe(message) {
       const grades = new Map();
       for (const id of ids) {
         const { grade } = facts(id);
+        const token = target(id);
+        const chain = check.attackContext.strafeChain;
+        const square = chain.findIndex(s => s.targets.includes(id));
+        const occupants = chain[square].targets;
+        const name = game.user.isGM
+          ? numberedName(token.name, token)
+          : occupants.length > 1
+            ? loc`${token.name} (target ${occupants.indexOf(id) + 1})`
+            : token.name;
         const review = await systemDialog.input({
           window: { title: loc`Strafe cover` },
           rejectClose: false,
@@ -284,7 +294,7 @@ export async function resolveStrafe(message) {
             fields: [
               {
                 select: "cover",
-                label: loc`Cover for ${target(id).name}`,
+                label: loc`Square ${square + 1} — cover for ${name}`,
                 options: COVER_GRADES.map((name, i) => [String(i), name]),
                 selected: grade ?? 0
               }

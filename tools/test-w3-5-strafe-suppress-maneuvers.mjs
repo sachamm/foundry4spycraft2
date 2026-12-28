@@ -512,6 +512,29 @@ test("Strafe rechecks Defense and total after confirmation, and persists a compl
     systemDialog.input = async () => ({ cover: "0" });
     await resolveStrafe(message);
     assert.deepEqual(distances, [25, 35]);
+    reset();
+    const parent = { tokens: [] };
+    for (const id of ["T", "U", "V"]) {
+      docs[id] = { ...docs.T, id, documentName: "Token", name: "Guard", parent };
+      parent.tokens.push(docs[id]);
+    }
+    check.attackContext.strafeChain[0].targets = ["T", "U"];
+    check.attackContext.strafeChain[1].targets = ["V"];
+    const labels = [];
+    systemDialog.input = async ({ content }) => {
+      labels.push(String(content));
+      return labels.length % 3 ? { cover: "0" } : null;
+    };
+    await resolveStrafe(message);
+    assert.match(labels[0], /Square 1 — cover for Guard #1/);
+    assert.match(labels[1], /Square 1 — cover for Guard #2/);
+    assert.match(labels[2], /Square 2 — cover for Guard #3/);
+    game.user.isGM = false;
+    parent.tokens.unshift({ id: "hidden", name: "Guard", hidden: true });
+    await resolveStrafe(message);
+    assert.match(labels[3], /Guard \(target 1\)/);
+    assert.match(labels[4], /Guard \(target 2\)/);
+    assert.doesNotMatch(labels.slice(3).join(""), /Guard #|hidden/);
   } finally {
     systemDialog.input = previous;
   }
