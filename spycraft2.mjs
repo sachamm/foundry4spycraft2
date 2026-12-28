@@ -687,6 +687,7 @@ Hooks.once("ready", async () => {
   if (game.user?.isGM) {
     try {
       gm = await loadGMReady();
+      (await import("./module/apps/suppressive-fire.mjs")).installFire();
     } catch (error) {
       console.error(loc`Field Agent's Handbook | GC Console modules failed to load`, error);
       ui.notifications?.error(

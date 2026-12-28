@@ -41,6 +41,7 @@ import "./takedown.mjs";
 import "./target-skill-effects.mjs";
 import "./taunt.mjs";
 import "./trick-shot.mjs";
+import "./maneuver.mjs";
 import "./trip-attack.mjs";
 import "./trip-final-attack.mjs";
 import "./trip.mjs";

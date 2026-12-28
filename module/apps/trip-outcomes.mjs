@@ -135,6 +135,7 @@ async function settleTripOutcomeWork(actor, a, d, input = {}) {
           sourceMessage: a.uuid,
           defenderMessage: d.uuid,
           sourceEvidence: evidence(a, d),
+          pair: (await import("./maneuver.mjs")).maneuverPair(a, d),
           operationId: "trip-" + foundry.utils.randomID(),
           wasCondition:
             !!plan.condition &&

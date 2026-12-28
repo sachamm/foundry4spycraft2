@@ -30,6 +30,7 @@ import {
   observedAttackTargetChoices
 } from "./character-target.mjs";
 import { validateCheapShotTarget } from "./cheap-shot.mjs";
+import { prepareStrafe } from "./fire-squares.mjs";
 import { coverFire, suppressiveFire } from "./combat-actions.mjs";
 import { endCombatStance } from "./combat-stance.mjs";
 import { validateTripCounterIntent } from "./counter-trip.mjs";
@@ -61,6 +62,7 @@ import { shakenInitiativeReviews, changeInitiativeCountPreservingShaken } from "
 import { eligibleSideStanceHits, makeSideStanceDamageProof } from "./side-stance-damage.mjs";
 import { stillStandingSaveContent } from "./still-standing.mjs";
 import { targetSkillContext, dispositionSkillContext } from "./target-skill-effects.mjs";
+import { maneuverFacts } from "./maneuver.mjs";
 import { tripAttackTargetInput } from "./trip-attack.mjs";
 import { tripDefenseTargetInput } from "./trip.mjs";
 import { rollCareerVitality } from "./vitality.mjs";
@@ -74,6 +76,7 @@ registerActorWorkflows({
   choiceKey,
   completeCharacterTarget,
   confirmRestraintEscapeMove,
+  prepareStrafe,
   coverFire,
   crossroadsXPContext,
   damageTargetChoices,
@@ -124,6 +127,7 @@ registerActorWorkflows({
   suppressiveFire,
   surchargeFundingControl,
   targetSkillContext,
+  maneuverFacts,
   tripAttackTargetInput,
   tripDefenseTargetInput,
   unrolledPaymentFundingControl,

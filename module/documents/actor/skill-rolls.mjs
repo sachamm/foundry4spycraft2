@@ -244,6 +244,7 @@ export const ActorSkillRolls = Base =>
           ...actorWorkflow("tripAttackTargetInput", values, this, { key, check }),
           ...actorWorkflow("tripDefenseTargetInput", values, this, { key, check }),
           ...actorWorkflow("targetSkillContext", values, key),
+          ...actorWorkflow("maneuverFacts", this, values, check).patch,
           ...actorWorkflow(
             "dispositionSkillContext",
             { ...values, combatPersuasion: options.combatPersuasion },
@@ -689,6 +690,7 @@ export const ActorSkillRolls = Base =>
           fresh.fixedDie ? `${fresh.fixedDie} + @total` : "1d20 + @total",
           { total: fresh.total },
           {
+            maneuver: actorWorkflow("maneuverFacts", this, input, check).proof,
             planModifiers: fresh.planModifiers,
             breakdown: skillCheckBreakdown(this.system, key, fresh, input.modifier),
             flavor: `${esc(skill.name)} / ${esc(check.name)} (${fresh.ability.toUpperCase()})<br><small>${esc(fresh.notes)}</small>`,

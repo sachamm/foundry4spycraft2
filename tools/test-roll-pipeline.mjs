@@ -562,6 +562,7 @@ const EXPECTED_ORDER = [
   "tripCounter",
   "tripAttackTarget",
   "tripDefense",
+  "mappedManeuver",
   "tripDefenseTarget",
   "fallDistance",
   "balanceSurface",
@@ -812,6 +813,7 @@ test("every contributor is registered once, in the documented order", () => {
 // The chat-card buttons, in the order they are offered. Players learn where a button sits, so moving or renaming a
 // module must not reshuffle them; change this list only on purpose.
 const EXPECTED_CHAT_CONTROLS = [
+  "mappedManeuver",
   "restraintEscapeControl",
   "gearAcquisitionControl",
   "cunningPlanControl",

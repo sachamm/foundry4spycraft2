@@ -1,0 +1,391 @@
+import { actorToken } from "./map.mjs";
+import { pickSquares, squareFacts, overlaps } from "./fire-squares.mjs";
+import { askGC, registerRelay, gcAvailable } from "./gc-relay.mjs";
+import { spendWeaponShots, weaponAmmunition, weaponHasUnlimitedAmmunition } from "./ammunition-use.mjs";
+import { finalWeaponReady } from "./final-attack.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { isLeadGM } from "../writers.mjs";
+import { loc } from "../i18n.mjs";
+import { Refusal, refuse } from "../error-notices.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
+import { SUPPRESSIVE_FIRE, steelRainWeapon } from "../rules/combat-actions.mjs";
+
+const fireOf = doc => doc?.flags?.spycraft2?.suppression;
+const ammoId = w => w.system.loadedAmmoId || w.id;
+const stock = w => (weaponHasUnlimitedAmmunition(w) ? Infinity : weaponAmmunition(w)?.loaded);
+const invalid = () => new Refusal(loc`Check the shooter, weapon, ammunition and combat turn before firing.`);
+const atHeight = (p, f) =>
+  p.elevation >= f.elevationBottom && p.elevation < f.elevationTop && (!f.levels.length || f.levels.includes(p.level));
+export function expired(f, c) {
+  if (!c?.started || c.id !== f.combatId) return true;
+  const turn = c.turns.findIndex(t => t.token?.uuid === f.tokenUuid);
+  return c.round > f.expiresRound || (c.round === f.expiresRound && c.turn >= (turn < 0 ? f.expiresTurn : turn));
+}
+function source(f, n = 1) {
+  const token = fromUuidSync(f.tokenUuid),
+    actor = token?.actor,
+    weapon = fromUuidSync(f.weaponUuid);
+  if (
+    !actor ||
+    actor.uuid !== f.actorUuid ||
+    actorUnableToAct(actor) ||
+    actor.system?.incapacitatedForMovement === true ||
+    token.combatant?.isDefeated ||
+    !finalWeaponReady(weapon) ||
+    weapon.parent !== actor ||
+    ammoId(weapon) !== f.ammoSourceId ||
+    (weapon.system.loadedAmmoId && !actor.items.get(f.ammoSourceId)) ||
+    !(stock(weapon) >= n) ||
+    !atHeight(token, f) ||
+    expired(f, game.combats.get(f.combatId))
+  )
+    throw invalid();
+  return { token, actor, weapon };
+}
+
+// Intersect the moving footprint with the open square. An edge touch alone is not an entry.
+export function crossings(token, movement, f) {
+  if (!movement?.id || !movement.passed?.waypoints?.length || movement.preview) return [];
+  const path = [movement.origin, ...movement.passed.waypoints].filter(Boolean);
+  const result = [];
+  let inside = false;
+  for (let k = 1; k < path.length; k++) {
+    const a = path[k - 1],
+      b = path[k];
+    let lo = 0,
+      hi = 1;
+    if (
+      b.teleport ||
+      !atHeight({ ...token, level: b.level ?? token.level, elevation: b.elevation ?? token.elevation }, f)
+    ) {
+      inside = false;
+      continue;
+    }
+    for (const [axis, length] of [
+      ["x", token.width],
+      ["y", token.height]
+    ]) {
+      const d = b[axis] - a[axis],
+        min = f[axis] - length * f.size,
+        max = f[axis] + f.size;
+      if (!d) {
+        if (a[axis] <= min || a[axis] >= max) hi = -1;
+        continue;
+      }
+      const u = (min - a[axis]) / d,
+        v = (max - a[axis]) / d;
+      lo = Math.max(lo, Math.min(u, v));
+      hi = Math.min(hi, Math.max(u, v));
+    }
+    if (lo < hi && !inside && !overlaps(aWithSize(a), f, f.size))
+      result.push({ movementId: movement.id, crossingIndex: result.length });
+    inside = overlaps(aWithSize(b), f, f.size);
+  }
+  function aWithSize(p) {
+    return { ...p, width: token.width, height: token.height };
+  }
+  return result;
+}
+const records = () => [...game.messages].filter(m => m.author?.isGM && fireOf(m) && !fireOf(m).undone);
+let tail = Promise.resolve();
+function serial(work) {
+  const next = tail.then(work);
+  tail = next.catch(() => {});
+  return next;
+}
+export async function suppressiveFire(actor, item) {
+  if (!gcAvailable()) return refuse(loc`A GC must be connected to place Suppressive Fire.`);
+  const token = actorToken(actor);
+  const cells = await pickSquares(token, 1);
+  if (!cells) return null;
+  const uuid = await askGC("suppressSquare", {
+    tokenUuid: token.document.uuid,
+    actorUuid: actor.uuid,
+    weaponUuid: item.uuid,
+    ammoSourceId: ammoId(item),
+    offset: cells[0]
+  });
+  return uuid ? { fireAction: "suppressiveFire" } : null;
+}
+export async function placeFire(
+  { tokenUuid, actorUuid, weaponUuid, ammoSourceId, offset },
+  user,
+  { stillAsked = () => {} } = {}
+) {
+  stillAsked();
+  const c = game.combat,
+    t = fromUuidSync(tokenUuid);
+  const turn = c?.turns.findIndex(row => row.token?.uuid === tokenUuid);
+  if (
+    !game.user.isGM ||
+    !c?.started ||
+    turn < 0 ||
+    t?.parent !== canvas.scene ||
+    !t.object ||
+    !t.actor?.testUserPermission(user, "OWNER") ||
+    !Number.isSafeInteger(offset?.i) ||
+    !Number.isSafeInteger(offset?.j) ||
+    canvas.grid.type !== 1 ||
+    canvas.grid.distance !== 5
+  )
+    throw invalid();
+  const f = {
+    tokenUuid,
+    actorUuid,
+    weaponUuid,
+    ammoSourceId,
+    offset: { i: offset.i, j: offset.j },
+    combatId: c.id,
+    expiresRound: c.round + 1,
+    expiresTurn: turn,
+    elevationBottom: t.elevation,
+    elevationTop: t.elevation + 5,
+    levels: t.level ? [t.level] : [],
+    size: canvas.grid.size
+  };
+  const { weapon, actor } = source(f, SUPPRESSIVE_FIRE.shots);
+  const preview = actor.weaponAttack(weapon);
+  if (!preview.firearm && !steelRainWeapon(actor.system, weapon.system)) throw invalid();
+  const { corner } = squareFacts(t.object, f.offset, preview.maximumRange);
+  Object.assign(f, { x: corner.x, y: corner.y });
+  if ([...canvas.scene.tokens].some(doc => atHeight(doc, f) && overlaps(doc, f, f.size)))
+    throw new Refusal(loc`Choose an empty square in range.`);
+  const card = await ChatMessage.create({
+    whisper: game.users.filter(u => u.isGM).map(u => u.id),
+    content: `<p>${loc`Suppressive Fire · 5 shots. Crossers take −4 to attacks and skill checks until the shooter's next turn.`}</p>`,
+    flags: { spycraft2: { suppression: { ...f, crossers: [], before: weaponAmmunition(weapon)?.loaded ?? null } } }
+  });
+  f.messageUuid = card.uuid;
+  let region;
+  try {
+    const checkPlacement = () => {
+      stillAsked();
+      source(f, 5);
+      if (
+        t.parent !== canvas.scene ||
+        game.combat !== c ||
+        c.round + 1 !== f.expiresRound ||
+        !t.actor.testUserPermission(user, "OWNER")
+      )
+        throw invalid();
+      squareFacts(t.object, f.offset, actor.weaponAttack(weapon).maximumRange);
+      if ([...t.parent.tokens].some(doc => atHeight(doc, f) && overlaps(doc, f, f.size))) throw invalid();
+    };
+    checkPlacement();
+    [region] = await t.parent.createEmbeddedDocuments("Region", [
+      {
+        name: loc`Suppressive Fire`,
+        shapes: [{ type: "rectangle", x: f.x, y: f.y, width: f.size, height: f.size }],
+        elevation: { bottom: f.elevationBottom, top: f.elevationTop },
+        levels: f.levels,
+        flags: { spycraft2: { suppression: f } }
+      }
+    ]);
+    await card.update({ "flags.spycraft2.suppression.regionUuid": region.uuid });
+    checkPlacement();
+    if (!weaponHasUnlimitedAmmunition(weapon) && !(await spendWeaponShots(weapon, 5, { declarationId: card.uuid })))
+      throw invalid();
+  } catch (error) {
+    await region?.delete();
+    await card.delete();
+    throw error;
+  }
+  return card.uuid;
+}
+registerRelay("suppressSquare", {
+  describe: () => loc`Place Suppressive Fire and spend 5 shots?`,
+  run: (data, user, context) => serial(() => placeFire(data, user, context))
+});
+
+function eligible(f, target) {
+  const { token, actor, weapon } = source(f);
+  if (
+    !target?.actor ||
+    target.parent !== token.parent ||
+    target.actor.uuid === actor.uuid ||
+    token.disposition * target.disposition !== -1 ||
+    !atHeight(target, f)
+  )
+    throw invalid();
+  if (!token.object || token.parent !== canvas.scene) throw invalid();
+  const { distance } = squareFacts(token.object, f.offset, actor.weaponAttack(weapon).maximumRange);
+  return { actor, weapon, distance };
+}
+async function enter(card, target, entries) {
+  const f = fireOf(card);
+  if (!entries.length || !target.actor || !f || f.undone || !fromUuidSync(f.regionUuid)) return;
+  const { token } = source(f);
+  if (target.disposition * token.disposition !== -1 || target.actor.uuid === token.actor.uuid) return;
+  const existing = f.crossers.find(row => row.actorUuid === target.actor.uuid);
+  const fresh = entries.filter(
+    e => !existing?.entries.some(r => r.movementId === e.movementId && r.crossingIndex === e.crossingIndex)
+  );
+  if (!fresh.length) return;
+  if (![...target.actor.effects].some(e => e.flags?.spycraft2?.suppressionSource === card.uuid))
+    await target.actor.createEmbeddedDocuments("ActiveEffect", [
+      {
+        name: loc`Suppressive Fire (−4)`,
+        img: "icons/svg/downgrade.svg",
+        flags: { spycraft2: { coverFire: card.uuid, suppressionSource: card.uuid } }
+      }
+    ]);
+  const row = {
+    actorUuid: target.actor.uuid,
+    tokenUuid: target.uuid,
+    ...existing,
+    entries: [...(existing?.entries ?? []), ...fresh]
+  };
+  await card.update({ "flags.spycraft2.suppression.crossers": [...f.crossers.filter(x => x !== existing), row] });
+}
+export async function onCommittedMove(token, movement) {
+  if (!isLeadGM()) return;
+  for (const region of token.parent.regions) {
+    const f = fireOf(region);
+    if (!f) continue;
+    const card = fromUuidSync(f.messageUuid);
+    if (!card?.author?.isGM || fireOf(card)?.regionUuid !== region.uuid) continue;
+    await enter(card, token, crossings(token, movement, f));
+  }
+}
+export async function suppressiveAttack(card, id) {
+  const f = fireOf(card),
+    row = f.crossers.find(x => x.tokenUuid === id);
+  if (!isLeadGM() || !card.author?.isGM || !row || row.used || f.undone || !fromUuidSync(f.regionUuid)) throw invalid();
+  const target = fromUuidSync(id);
+  const { actor, weapon, distance } = eligible(f, target);
+  if (target.actor.uuid !== row.actorUuid) throw invalid();
+  const mark = used =>
+    card.update({ "flags.spycraft2.suppression.crossers": f.crossers.map(x => (x === row ? { ...x, used } : x)) });
+  await mark(true);
+  const validate = () => {
+    const live = fromUuidSync(id);
+    if (!isLeadGM() || live?.actor?.uuid !== row.actorUuid || !fromUuidSync(f.regionUuid) || fireOf(card)?.undone)
+      throw invalid();
+    eligible(f, live);
+  };
+  const message = await actor.rollAttack(weapon, {
+    fireAction: "suppressiveFinal",
+    attackAction: "other",
+    aimed: false,
+    targetActorUuid: row.actorUuid,
+    targetOpponentConfirmed: true,
+    distanceFeet: distance,
+    shotsRemaining: stock(weapon),
+    declarationId: card.id + target.id,
+    validateAttackContext: validate
+  });
+  if (!message) await mark(false);
+  else
+    await card.update({
+      "flags.spycraft2.suppression.crossers": fireOf(card).crossers.map(x =>
+        x.tokenUuid === id ? { ...x, attackUuid: message.uuid } : x
+      )
+    });
+}
+async function clearEffects(card) {
+  for (const row of fireOf(card).crossers) {
+    const actor = fromUuidSync(row.actorUuid);
+    for (const e of actor?.effects ?? []) if (e.flags?.spycraft2?.suppressionSource === card.uuid) await e.delete();
+  }
+}
+export async function cleanupFire() {
+  if (!isLeadGM()) return;
+  for (const card of records()) {
+    const f = fireOf(card);
+    if (f.ended) continue;
+    const end = expired(f, game.combats.get(f.combatId));
+    try {
+      source(f);
+    } catch {
+      if (f.regionUuid) await fromUuidSync(f.regionUuid)?.delete();
+    }
+    if (end) {
+      await clearEffects(card);
+      await card.update({ "flags.spycraft2.suppression.ended": true });
+    }
+  }
+}
+async function undo(card) {
+  const f = fireOf(card),
+    w = fromUuidSync(f.weaponUuid);
+  if (!isLeadGM() || !card.author.isGM || f.undone) throw invalid();
+  if (
+    f.before !== null &&
+    (!w || ammoId(w) !== f.ammoSourceId || stock(w) !== f.before - 5 - f.crossers.filter(x => x.used).length)
+  )
+    throw invalid();
+  if (!f.regionUuid) throw invalid();
+  await fromUuidSync(f.regionUuid)?.delete();
+  await clearEffects(card);
+  if (f.before !== null) await w.update({ "system.shotsLoaded": f.before });
+  await card.update({ "flags.spycraft2.suppression.undone": true });
+}
+export function renderFire(card, html) {
+  const f = fireOf(card);
+  if (!isLeadGM() || !card.author?.isGM || !f || f.undone) return;
+  const add = (label, work) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => serial(work).catch(e => refuse(e.message)));
+    html.querySelector(".message-content")?.append(button);
+  };
+  if (!f.ended && f.regionUuid && fromUuidSync(f.regionUuid)) {
+    for (const row of f.crossers) {
+      if (row.used) continue;
+      try {
+        const target = fromUuidSync(row.tokenUuid);
+        eligible(f, target);
+        add(loc`Final attack against ${target.name} (−4, 1 shot)`, () => suppressiveAttack(card, row.tokenUuid));
+      } catch {
+        continue;
+      }
+    }
+    add(loc`Check targeted crosser`, async () => {
+      const [target] = game.user.targets;
+      if (game.user.targets.size !== 1 || !overlaps(target.document, f, f.size)) throw invalid();
+      eligible(f, target.document);
+      if (
+        !(await systemDialog.input({
+          window: { title: loc`Confirm crossing` },
+          rejectClose: false,
+          content: `<p>${loc`Apply the penalty for a completed move through this square?`}</p>`
+        }))
+      )
+        return;
+      return enter(card, target.document, [{ movementId: "manual", crossingIndex: 0 }]);
+    });
+  }
+  if (f.regionUuid)
+    add(loc`Undo Suppressive Fire`, async () => {
+      if (
+        await systemDialog.confirm({
+          window: { title: loc`Undo Suppressive Fire` },
+          content: `<p>${loc`Remove the firing zone and its penalties and restore the shots? Review any resulting damage separately.`}</p>`,
+          rejectClose: false
+        })
+      )
+        await undo(card);
+    });
+}
+export function installFire() {
+  const run = work => serial(work).catch(e => refuse(e.message));
+  Hooks.on("moveToken", (token, movement) => run(() => onCommittedMove(token, movement)));
+  for (const hook of [
+    "updateCombat",
+    "deleteCombat",
+    "deleteCombatant",
+    "updateCombatant",
+    "updateToken",
+    "deleteToken",
+    "updateItem",
+    "deleteItem",
+    "updateActor",
+    "createActiveEffect",
+    "canvasReady",
+    "userConnected"
+  ])
+    Hooks.on(hook, () => run(cleanupFire));
+  Hooks.on("renderChatMessageHTML", renderFire);
+  run(cleanupFire);
+}

@@ -1,0 +1,270 @@
+import test from "node:test";
+import { attackDamageBasis, newDamageHitLedger, reserveDamageHit } from "../module/rules/attack-damage-hits.mjs";
+import assert from "node:assert/strict";
+import { validChain, strafeRows } from "../module/apps/fire-squares.mjs";
+import {
+  suppressiveAttack,
+  placeFire,
+  crossings,
+  expired,
+  onCommittedMove,
+  cleanupFire
+} from "../module/apps/suppressive-fire.mjs";
+import { rushMoves, rushOutcome } from "../module/apps/maneuver.mjs";
+import { criticalDamageDefaults } from "../module/rules/damage-application.mjs";
+import { coverFireOutcome, fireActionPlan } from "../module/rules/combat-actions.mjs";
+import { coverFireTargetIssue } from "../module/apps/combat-actions.mjs";
+
+const origin = { i: 0, j: 0 },
+  cell = (i, j) => ({ i, j });
+test("ordered Strafe forbids gaps, repeats and collinear depth", () => {
+  const a = cell(1, 1),
+    b = cell(1, 2);
+  assert.ok(validChain(origin, [a, b, cell(1, 3)]));
+  for (const cells of [[], [origin], [a, a], [a, b, a], [a, cell(1, 3)], [a, cell(2, 2)]])
+    assert.equal(validChain(origin, cells), false);
+});
+test("empty steps raise Defense and a large target keeps two distinct hits, only one critical", () => {
+  const chain = [["A"], [], ["B"], ["B"]].map((targets, i) => ({ targets, offset: cell(i, 2) }));
+  const rows = strafeRows(chain, 18, 2, "op", id => (id === "A" ? 17 : 10));
+  assert.deepEqual(
+    rows.map(r => r.hitIndex),
+    [null, 1, 2]
+  );
+  assert.deepEqual(
+    rows.map(r => r.squareIndex),
+    [0, 2, 3]
+  );
+  assert.equal(strafeRows(chain, 18, 1, "op", () => 17)[0].hitIndex, 1);
+  const attack = { criticalSuccess: true, attackContext: { strafeChain: chain }, strafeResult: { criticalHit: 2 } };
+  assert.deepEqual(
+    [1, 2, 3].map(hitIndex => criticalDamageDefaults(attack, "", { hitIndex }).critical),
+    [false, true, false]
+  );
+});
+test("the damage ledger accepts separate Strafe squares and freezes the critical choice", () => {
+  const strafeChain = [0, 1].map(i => ({ offset: cell(i, 1), targets: ["T"] }));
+  const hits = strafeRows(strafeChain, 20, 2, "op", () => 10).map(h => ({ ...h, targetUuid: "B" }));
+  const ids = { actorUuid: "A", weaponUuid: "W" };
+  const check = {
+    ...ids,
+    checkKind: "attack",
+    successConfirmed: true,
+    criticalSuccess: true,
+    effectiveTotal: 20,
+    attackContext: { strafeChain, fireAction: { action: "strafe" } },
+    strafeResult: { total: 20, criticalHit: 2, hits }
+  };
+  const basis = attackDamageBasis(check, ids);
+  const ledger = reserveDamageHit(newDamageHitLedger(basis), basis, "first");
+  const next = reserveDamageHit(ledger, basis, "second");
+  assert.equal(next.slots[1].index, 2);
+  assert.throws(() => reserveDamageHit(next, basis, "third"));
+  check.strafeResult.criticalHit = 1;
+  assert.throws(() => reserveDamageHit(ledger, attackDamageBasis(check, ids), "second"));
+  hits[1].targetTokenUuid = "substitute";
+  assert.throws(() => attackDamageBasis(check, ids));
+});
+test("Cover Fire uses measured half range and a five-point miss", () => {
+  globalThis.game = {};
+  const a = { uuid: "a", weaponAttack: () => ({ maximumRange: 100 }), token: { disposition: 1 } },
+    b = { uuid: "b", token: { disposition: -1 } };
+  assert.ok(coverFireTargetIssue(a, {}, b, { distanceFeet: 51 }));
+  assert.equal(
+    coverFireTargetIssue(a, {}, b, { distanceFeet: 50, targetNotInMelee: true }, { requireFacts: true }),
+    ""
+  );
+  b.token.disposition = 0;
+  assert.ok(coverFireTargetIssue(a, {}, b));
+  assert.equal(coverFireOutcome(17, 13).finalAttack, false);
+  assert.equal(coverFireOutcome(17, 12).finalAttack, true);
+  const final = fireActionPlan({ firearm: true }, { action: "suppressiveFinal" });
+  assert.equal(final.attack, -4);
+  assert.equal(final.shots, 1);
+});
+const square = { x: 100, y: 100, size: 100, elevationBottom: 0, elevationTop: 5, levels: ["L"] };
+const mover = { width: 1, height: 1, level: "L", elevation: 0 };
+const path = {
+  id: "move",
+  origin: { x: 0, y: 100 },
+  passed: {
+    waypoints: [
+      { x: 300, y: 100 },
+      { x: 0, y: 100 }
+    ]
+  }
+};
+test("committed pass-through and re-entry have stable indices, previews, edge touches and other levels do not count", () => {
+  assert.deepEqual(
+    crossings(mover, path, square),
+    [0, 1].map(crossingIndex => ({ movementId: "move", crossingIndex }))
+  );
+  for (const movement of [
+    { ...path, preview: true },
+    { ...path, passed: null }
+  ])
+    assert.deepEqual(crossings(mover, movement, square), []);
+  for (const token of [
+    { ...mover, elevation: 5 },
+    { ...mover, level: "up" }
+  ])
+    assert.deepEqual(crossings(token, path, square), []);
+  assert.deepEqual(crossings(mover, path, { ...square, y: 0 }), []);
+});
+test("GC rechecks occupancy and ownership, spends five, deduplicates committed moves, expires after reload", async () => {
+  const docs = new Map(),
+    scene = {
+      tokens: [],
+      regions: [],
+      async createEmbeddedDocuments(type, [data]) {
+        assert.equal(type, "Region");
+        const region = {
+          ...data,
+          uuid: "region",
+          delete: async () => {
+            scene.regions = [];
+            docs.delete("region");
+          }
+        };
+        scene.regions.push(region);
+        docs.set("region", region);
+        return [region];
+      }
+    };
+  const actor = {
+    uuid: "a",
+    testUserPermission: u => u.id === "owner",
+    weaponAttack: () => ({ maximumRange: 100, firearm: true })
+  };
+  const t = {
+    ...mover,
+    uuid: "t",
+    parent: scene,
+    actor,
+    object: { center: { x: 50, y: 50 } },
+    disposition: 1,
+    x: 0,
+    y: 0
+  };
+  const w = {
+    id: "w",
+    uuid: "w",
+    parent: actor,
+    type: "weapon",
+    system: { equipped: true, ammo: "15M4", shotsLoaded: 10, shotsSpare: 0 },
+    update: async p => {
+      w.system.shotsLoaded = p["system.shotsLoaded"];
+    }
+  };
+  const c = { started: true, id: "c", turns: [{ token: t }], round: 1, turn: 0 };
+  const gm = { isGM: true, id: "gm" };
+  globalThis.game = {
+    user: gm,
+    users: Object.assign([gm], { activeGM: gm }),
+    combat: c,
+    combats: new Map([["c", c]]),
+    messages: []
+  };
+  globalThis.fromUuidSync = id => docs.get(id);
+  globalThis.canvas = {
+    scene,
+    grid: {
+      type: 1,
+      size: 100,
+      distance: 5,
+      getTopLeftPoint: () => ({ x: 100, y: 100 }),
+      getCenterPoint: () => ({ x: 150, y: 150 }),
+      measurePath: () => ({ distance: 5 })
+    },
+    dimensions: { sceneRect: { contains: () => true } }
+  };
+  globalThis.CONFIG = { Canvas: { polygonBackends: { sight: { testCollision: () => false } } } };
+  globalThis.ChatMessage = {
+    create: async data => {
+      const card = {
+        ...data,
+        author: gm,
+        uuid: "card",
+        async update(p) {
+          for (const [k, v] of Object.entries(p)) this.flags.spycraft2.suppression[k.split(".").at(-1)] = v;
+        }
+      };
+      docs.set("card", card);
+      game.messages.push(card);
+      return card;
+    }
+  };
+  const enemy = {
+    uuid: "b",
+    effects: [],
+    async createEmbeddedDocuments(type, [data]) {
+      this.effects.push({
+        ...data,
+        delete: async () => {
+          this.effects = [];
+        }
+      });
+    }
+  };
+  const target = { ...mover, uuid: "other", actor: enemy, parent: scene, x: 100, y: 100, disposition: -1 };
+  for (const d of [t, w, actor, target, enemy]) docs.set(d.uuid, d);
+  scene.tokens = [t, target];
+  const data = { tokenUuid: "t", actorUuid: "a", weaponUuid: "w", ammoSourceId: "w", offset: cell(1, 1) };
+  await assert.rejects(placeFire(data, gm));
+  const owner = { id: "owner" };
+  await assert.rejects(placeFire(data, owner), /empty square/);
+  assert.equal(w.system.shotsLoaded, 10);
+  target.x = 300;
+  await placeFire(data, owner);
+  assert.equal(w.system.shotsLoaded, 5);
+  assert.equal(enemy.effects.length, 0);
+  target.disposition = 1;
+  await onCommittedMove(target, path);
+  assert.equal(enemy.effects.length, 0);
+  target.disposition = -1;
+  await onCommittedMove(target, path);
+  await onCommittedMove(target, path);
+  const f = game.messages[0].flags.spycraft2.suppression;
+  assert.equal(f.crossers.length, 1);
+  assert.equal(f.crossers[0].entries.length, 2);
+  assert.equal(enemy.effects.length, 1);
+  actor.rollAttack = async (weapon, opts) => {
+    assert.equal(weapon, w);
+    assert.equal(opts.fireAction, "suppressiveFinal");
+    assert.equal(opts.aimed, false);
+    opts.validateAttackContext();
+    w.system.shotsLoaded--;
+    return { uuid: "attack" };
+  };
+  w.system.loadedAmmoId = "other";
+  await assert.rejects(suppressiveAttack(game.messages[0], target.uuid));
+  w.system.loadedAmmoId = "";
+  await suppressiveAttack(game.messages[0], target.uuid);
+  await assert.rejects(suppressiveAttack(game.messages[0], target.uuid));
+  assert.equal(w.system.shotsLoaded, 4);
+  w.system.shotsLoaded = 0;
+  await cleanupFire();
+  assert.equal(scene.regions.length, 0);
+  assert.equal(enemy.effects.length, 1);
+  c.round++;
+  assert.ok(expired(f, c));
+  await cleanupFire();
+  assert.equal(enemy.effects.length, 0);
+});
+test("Bull Rush accounts for Size and both critical directions, and rechecks intermediate steps", () => {
+  const a = { effectiveTotal: 20 },
+    b = { effectiveTotal: 12 };
+  assert.equal(rushOutcome(a, b, 1).push, 4);
+  assert.equal(rushOutcome(a, { ...b, criticalFailure: true }, 1).push, 7);
+  assert.equal(rushOutcome({ ...a, criticalSuccess: true }, b, 0).push, 6);
+  assert.equal(rushOutcome(b, a, 0).back, 1);
+  assert.equal(rushOutcome(b, { ...a, criticalSuccess: true }, 0).reeling, true);
+  assert.throws(() => rushOutcome(a, b, -2));
+  const moves = clear =>
+    rushMoves({ uuid: "a", x: 0, y: 0 }, { uuid: "b", x: 200, y: 0 }, rushOutcome(a, b, 0), 100, clear);
+  assert.deepEqual(
+    moves(() => true).map(m => m.to.x),
+    [400, 500]
+  );
+  for (const x of [100, 200, 300, 400, 500]) assert.throws(() => moves((t, from, to) => to.x !== x));
+});

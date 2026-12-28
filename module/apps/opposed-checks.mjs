@@ -33,7 +33,8 @@ rollPipeline.register({
 });
 
 const RECENT = 40;
-const visible = message => !message.blind || game.user?.isGM === true;
+const visible = message =>
+  message.visible !== false && message.isContentVisible !== false && (!message.blind || game.user?.isGM === true);
 const plainText = html =>
   String(html ?? "")
     .replace(/<br\s*\/?>.*$/is, "")
@@ -98,7 +99,13 @@ export async function compareOpposed(message, options = {}) {
   if (!actor?.isOwner || !Number.isFinite(check.effectiveTotal)) return null;
   if (check.declaredSkillDC) return refuse(loc`Resolve this check against its declared DC.`);
   if (check.resolved || check.superseded) return refuse(loc`This check has already been resolved or replaced.`);
-  const rows = recentResults({ exclude: message }).filter(row => row.check?.actorUuid !== check.actorUuid);
+  const rows = recentResults({ exclude: message }).filter(
+    row =>
+      row.check?.actorUuid !== check.actorUuid &&
+      (!check.maneuver ||
+        (row.check?.maneuver?.action === check.maneuver.action &&
+          row.check.actorUuid === check.maneuver.other.actorUuid))
+  );
   let input = options;
   if (input.otherUuid === undefined && input.total === undefined) {
     input = await systemDialog.input({
@@ -117,6 +124,7 @@ export async function compareOpposed(message, options = {}) {
     if (!input) return null;
   }
   const other = input.otherUuid ? rows.find(row => row.uuid === input.otherUuid) : null;
+  const pair = check.maneuver ? (await import("./maneuver.mjs")).maneuverPair(message, other?.message) : null;
   const total = other ? other.total : Number(input.total);
   if (!Number.isFinite(total) || (!other && (input.total === "" || input.total === null)))
     return refuse(loc`Choose the opposing check or enter its result.`);
@@ -141,7 +149,13 @@ export async function compareOpposed(message, options = {}) {
     rollOff = loc` Roll-off ${a} against ${b}.`;
   }
   const word = outcome === "first" ? "won" : outcome === "second" ? "lost" : "tie";
-  await mark(message, { messageUuid: other?.uuid ?? "", name: other?.name ?? "", total, outcome: word });
+  await mark(message, {
+    ...(pair ? { pair } : {}),
+    messageUuid: other?.uuid ?? "",
+    name: other?.name ?? "",
+    total,
+    outcome: word
+  });
   if (outcome === "tie") {
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
@@ -159,6 +173,7 @@ export async function compareOpposed(message, options = {}) {
   const otherActor = other?.check?.actorUuid ? fromUuidSync(other.check.actorUuid) : null;
   if (otherActor?.isOwner && !other.check.resolved && typeof other.check.successConfirmed !== "boolean") {
     await mark(other.message, {
+      ...(pair ? { pair } : {}),
       messageUuid: message.uuid ?? message.id,
       name: actor.name,
       total: check.effectiveTotal,
