@@ -617,8 +617,21 @@ export const ActorAttackRolls = Base =>
       options = await reviewAttackTurn(this, options);
       if (!options) return null;
       actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
+      // The HUD owns the combined Undo note. Hand it the charge only after a successful post.
+      const payment = message => ({
+        mobOperationId: options.mobOperationId ?? null,
+        declarationId: options.declarationId ?? options.mobOperationId ?? message.id ?? null
+      });
+      let handedOff = false;
       const postAttack = (formula, data, check) =>
-        commit(attackActionCost({ flags: { spycraft2: check } }), () => this.rollCheck(formula, data, check));
+        commit(attackActionCost({ flags: { spycraft2: check } }), async registerPayment => {
+          const card = await this.rollCheck(formula, data, check);
+          if (card && shotsFired && registerPayment) {
+            registerPayment(item.id, shotsFired, payment(card));
+            handedOff = true;
+          }
+          return card;
+        });
       const message = await postAttack(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
@@ -782,11 +795,8 @@ export const ActorAttackRolls = Base =>
       // A villain role is the GC's knowledge: the note goes to the GC alone (pp.447–448).
       // A player's own client would see the whisper it writes: the GC's client posts it for a player's attack.
       if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
-      if (message && shotsFired)
-        await actorWorkflow("spendWeaponShots", item, shotsFired, {
-          mobOperationId: options.mobOperationId ?? null,
-          declarationId: options.declarationId ?? options.mobOperationId ?? message.id ?? null
-        });
+      if (message && shotsFired && !handedOff)
+        await actorWorkflow("spendWeaponShots", item, shotsFired, payment(message));
       return message;
     }
 

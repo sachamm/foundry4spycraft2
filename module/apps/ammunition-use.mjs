@@ -73,7 +73,7 @@ export function weaponShotsLeft(item) {
 }
 
 /** Take shots out of a weapon after an attack. Returns the plan, or null when shots are not counted or already charged. */
-export async function spendWeaponShots(item, shots, { mobOperationId = null, declarationId = null } = {}) {
+export async function spendWeaponShots(item, shots, { mobOperationId = null, declarationId = null, onPaid } = {}) {
   const state = weaponAmmunition(item);
   if (!state || !shots) return null;
   const rawKey = declarationId || mobOperationId;
@@ -88,19 +88,44 @@ export async function spendWeaponShots(item, shots, { mobOperationId = null, dec
     return null;
   }
   const update = { "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare };
+  let receipts;
   if (receiptKey) {
     const existing = item.flags?.spycraft2?.mobAmmoReceipts ?? {};
+    if (onPaid) receipts = { ...existing, [receiptKey]: shots };
     const keys = Object.keys(existing).filter(k => k !== receiptKey);
     update[`flags.spycraft2.mobAmmoReceipts.${receiptKey}`] = shots;
     // Use Foundry deletion operators via deletionEntry() so recursive Document#update merges prune old receipts cleanly.
     if (keys.length >= 32) {
       for (const oldKey of keys.slice(0, keys.length - 31)) {
+        if (receipts) delete receipts[oldKey];
         const [delPath, delVal] = deletionEntry(`flags.spycraft2.mobAmmoReceipts.${oldKey}`);
         update[delPath] = delVal;
       }
     }
   }
+  // Capture the actual debit, never unrelated edits made while the roll or update was pending.
+  let entry;
+  if (receipts) {
+    entry = {
+      uuid: item.uuid,
+      name: item.name,
+      ammoPayment: true,
+      restore: ["shotsLoaded", "shotsSpare"]
+        .filter(key => item.system[key] !== update[`system.${key}`])
+        .map(key => [`system.${key}`, item.system[key] ?? null]),
+      unset: [`flags.spycraft2.mobAmmoReceipts.${receiptKey}`],
+      expect: [
+        ["system.shotsLoaded", plan.shotsLoaded],
+        ["system.shotsSpare", plan.shotsSpare],
+        ["flags.spycraft2.mobAmmoReceipts", receipts],
+        ...["ammo", "ammoCodeOptions", "ammoCodeChoice", "loadedAmmoId", "ammunitionOnly"]
+          .filter(key => item.system[key] !== undefined)
+          .map(key => [`system.${key}`, structuredClone(item.system[key])])
+      ]
+    };
+  }
   await item.update(update);
+  if (entry) onPaid(entry);
   if (plan.shotsLoaded === 0) ui.notifications.info(loc`${item.name} is empty.`);
   return plan;
 }

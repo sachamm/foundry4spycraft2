@@ -858,6 +858,7 @@ async function lockedForUndo(record, author) {
 async function movedTargets(record, author) {
   const moved = [];
   for (const entry of trustedRecord(record, author).entries ?? []) {
+    if (entry.ammoPayment) continue;
     const actor = await fromUuid(entry.uuid);
     if (actor?.isOwner && movedSince(entry, actor.toObject?.() ?? actor).length) moved.push([entry, actor]);
   }
@@ -1058,7 +1059,9 @@ async function undoRecord(message, record, { asked = null } = {}) {
     }
     targets.push([entry, actor]);
   }
-  const moved = targets.filter(([entry, actor]) => movedSince(entry, actor.toObject?.() ?? actor).length);
+  const moved = targets.filter(
+    ([entry, actor]) => !entry.ammoPayment && movedSince(entry, actor.toObject?.() ?? actor).length
+  );
   if (asked) {
     const unasked = moved.filter(([entry]) => !asked.includes(entry.uuid));
     if (unasked.length)
@@ -1091,6 +1094,11 @@ async function undoRecord(message, record, { asked = null } = {}) {
       )
     });
   for (const [entry, actor] of targets) {
+    // Ammo is conditional even when the user confirmed overwriting another change.
+    if (entry.ammoPayment && movedSince(entry, actor.toObject?.() ?? actor).length) {
+      ui.notifications.warn(loc`${actor.name} changed again in the fight since, so those later changes were kept.`);
+      continue;
+    }
     if (entry.kept)
       ui.notifications.warn(
         loc`Someone else also changed ${entry.name} during this step. Where they changed the same thing, their change was kept.`
