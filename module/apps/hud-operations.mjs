@@ -10,7 +10,7 @@ import { combatStamp, staleStampReason } from "./turn-guard.mjs";
 import { recordReplacementPatch } from "../rules/record-patch.mjs";
 import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
 import { spendWeaponShots } from "./ammunition-use.mjs";
-import { actingCombatantFor, triggeredReadied, giveBackAction } from "../rules/action-budget.mjs";
+import { actingCombatantFor, triggeredReadied, giveBackAction, sameReadySpend } from "../rules/action-budget.mjs";
 
 export const postures = ["crouched", "prone", "sprawled"];
 export const canUse = actor => actor?.isOwner === true && ["agent", "npc"].includes(actor.type);
@@ -274,7 +274,7 @@ export async function commitHudAttack(actor, stamp, cost, post, validate) {
           const flags = c.flags?.spycraft2;
           if (!sameTurn()) throw stale();
           if (ready) {
-            if (JSON.stringify(flags?.readiedTriggered) !== JSON.stringify(reservation.fired)) throw stale();
+            if (!sameReadySpend(flags?.readiedTriggered, reservation.fired)) throw stale();
             return c.update({
               "flags.spycraft2.readiedTriggered.used": false,
               "flags.spycraft2.readiedTriggered.hudAttackId": null

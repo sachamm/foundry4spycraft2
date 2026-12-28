@@ -12,7 +12,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { readSetting } from "../settings.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { setDamageUndo } from "../documents/actor/damage-applications.mjs";
-import { triggeredReadied } from "../rules/action-budget.mjs";
+import { sameReadySpend, triggeredReadied } from "../rules/action-budget.mjs";
 import { shakenStatusGrade } from "../rules/shaken.mjs";
 import { undoHook } from "../documents/undo-hook.mjs";
 import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
@@ -1150,9 +1150,7 @@ async function undoRecord(message, record, { asked = null } = {}) {
           fight.turn === live?.turn &&
           live?.used === true &&
           !live.lapsed &&
-          typeof live.hudAttackId === "string" &&
-          live.hudAttackId &&
-          same(live, fired) &&
+          sameReadySpend(live, fired) &&
           ![...fight.combatants].some(other => triggeredReadied(other, fight))
         ) {
           change["flags.spycraft2.readiedTriggered.used"] = false;

@@ -60,9 +60,10 @@ function setup() {
     isOwner: true,
     flags: { spycraft2: { actions: { round: 1, used: 1, sources: ["Aim"], reservations: [] } } },
     async update(patch) {
-      if ("flags.spycraft2.readiedTriggered.used" in patch) {
+      if ("flags.spycraft2.readiedTriggered.hudAttackId" in patch) {
         const fired = this.flags.spycraft2.readiedTriggered;
-        fired.used = patch["flags.spycraft2.readiedTriggered.used"];
+        if ("flags.spycraft2.readiedTriggered.used" in patch)
+          fired.used = patch["flags.spycraft2.readiedTriggered.used"];
         fired.hudAttackId = patch["flags.spycraft2.readiedTriggered.hudAttackId"];
       } else this.flags.spycraft2.actions = Object.values(patch)[0];
     }
@@ -283,4 +284,44 @@ test("a triggered attack without counted ammunition still posts a usable Undo", 
   assert.equal(notes[0].flags.spycraft2.undo.entries.length, 1);
   await applyUndo(notes[0]);
   assert.equal(c.flags.spycraft2.readiedTriggered.used, false);
+});
+
+test("a turn change followed by a rewind cannot revive a HUD Ready payment", async t => {
+  const { installFluidInitiativeHooks } = await import("../module/apps/gc/combat.mjs");
+  const hooks = globalThis.Hooks,
+    users = game.users;
+  t.after(() => {
+    globalThis.Hooks = hooks;
+    game.users = users;
+  });
+  let advance;
+  globalThis.Hooks = {
+    once() {},
+    on(event, fn) {
+      if (event === "updateCombat" && fn.name === "noteTurnAdvance") advance = fn;
+    }
+  };
+  installFluidInitiativeHooks();
+  for (const options of [{ direction: 1 }, { direction: -1 }, {}]) {
+    const { attack, notes, fight, c } = readyAttack();
+    await attack();
+    game.users = { activeGM: game.user };
+    fight.turn = 1;
+    advance(fight, { turn: 1 }, options);
+    fight.turn = 0;
+    assert.equal(c.flags.spycraft2.readiedTriggered.hudAttackId, null);
+    await applyUndo(notes[0]);
+    assert.equal(c.flags.spycraft2.readiedTriggered.used, true);
+  }
+});
+test("cancelling a triggered attack tolerates reordered trigger fields", async () => {
+  const { c, actor, attack, notes } = readyAttack();
+  actor.rollCheck = async () => {
+    const flags = c.flags.spycraft2;
+    flags.readiedTriggered = Object.fromEntries(Object.entries(flags.readiedTriggered).reverse());
+    return null;
+  };
+  await attack();
+  assert.equal(c.flags.spycraft2.readiedTriggered.used, false);
+  assert.equal(notes.length, 0);
 });
