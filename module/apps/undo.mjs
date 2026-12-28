@@ -1114,6 +1114,17 @@ async function undoRecord(message, record, { asked = null } = {}) {
       delete update[deletionEntry(DICE_PAID)[0]];
       Object.assign(update, dice);
     }
+    // If a paired combatant's action pips changed since a pip refund, never restore an Aim/Brace stance onto a later action.
+    const actionsMoved = (entry.combatants ?? []).some(was => {
+      if (was.readySpend || !was.left || !("actions" in was.left)) return false;
+      const combatant = game.combats?.get(was.combat)?.combatants.get(was.id);
+      return !!combatant && !same(combatantNow(combatant, "actions"), was.left.actions);
+    });
+    if (actionsMoved) {
+      for (const key of Object.keys(update)) {
+        if (/^(?:==)?flags\.spycraft2\.(?:aim|brace)(?:\.|$)/.test(key) && update[key] !== null) delete update[key];
+      }
+    }
     if (Object.keys(update).length) await actor.update(update);
     for (const { id, was } of entry.shaken ?? []) {
       if (was)

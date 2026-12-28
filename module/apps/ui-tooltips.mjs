@@ -208,7 +208,6 @@ export function compactTooltip(text = "") {
     .replace(/\binitiative\b/gi, "init.")
     .replace(/\breputation\b/gi, "Rep")
     .replace(/\bnet worth\b/gi, "NW")
-    .replace(/\baction dice\b/gi, "AD")
     .replace(/\.{1,3}$/, "")
     .trim();
 }

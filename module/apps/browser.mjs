@@ -17,6 +17,7 @@ import { weaponKind } from "../rules/item-order.mjs";
 import { classRole } from "../rules/class-roles.mjs";
 import { weaponRanges } from "../rules/weapon-ranges.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
+import { armorSlot } from "../rules/gear.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -111,6 +112,223 @@ const RESTRICTABLE = new Set(["gear", "vehicle"]);
 
 /** Item types an agent can only hold once; the browser won't add a second copy. */
 const UNIQUE = new Set(["origin"]);
+
+/** Item types that support being equipped or readied when added from the browser. */
+const EQUIPPABLE = new Set(["weapon", "armor"]);
+
+/** Client setting remembering the browser's "Equip / Ready on add" toggle. */
+export const BROWSER_EQUIP_ON_ADD_SETTING = "browserEquipOnAdd";
+let fallbackEquipOnAdd = false;
+
+/** Register the browser's client-scoped preferences. */
+export function registerBrowserSettings() {
+  if (typeof globalThis.game?.settings?.register !== "function") return false;
+  globalThis.game.settings.register("spycraft2", BROWSER_EQUIP_ON_ADD_SETTING, {
+    scope: "client",
+    config: false,
+    type: Boolean,
+    default: false
+  });
+  return true;
+}
+
+/** Read the client-remembered "Equip / Ready on add" preference. */
+export function readEquipOnAdd() {
+  try {
+    const settings = globalThis.game?.settings;
+    if (settings?.settings?.has?.(`spycraft2.${BROWSER_EQUIP_ON_ADD_SETTING}`)) {
+      return Boolean(settings.get("spycraft2", BROWSER_EQUIP_ON_ADD_SETTING));
+    }
+    if (typeof settings?.get === "function") {
+      const value = settings.get("spycraft2", BROWSER_EQUIP_ON_ADD_SETTING);
+      if (typeof value === "boolean") return value;
+    }
+  } catch {
+    /* Setting not registered in standalone/test harnesses; fall back to local value. */
+  }
+  return fallbackEquipOnAdd;
+}
+
+/** Persist the client-remembered "Equip / Ready on add" preference. */
+export async function writeEquipOnAdd(value) {
+  const next = Boolean(value);
+  fallbackEquipOnAdd = next;
+  try {
+    const settings = globalThis.game?.settings;
+    if (typeof settings?.set === "function") {
+      await settings.set("spycraft2", BROWSER_EQUIP_ON_ADD_SETTING, next);
+    }
+  } catch {
+    /* Ignore when running outside Foundry settings registration. */
+  }
+  return next;
+}
+
+/** Whether the current user may equip or ready items on this actor. */
+export function canEquipForActor(actor) {
+  if (!actor || actor.isOwner === false) return false;
+  if (typeof actor.canUserModify === "function" && globalThis.game?.user) {
+    return Boolean(actor.canUserModify(globalThis.game.user, "update"));
+  }
+  return true;
+}
+
+/** Whether an item's own state allows it to be equipped or readied right away. */
+export function canEquipItemData(item) {
+  if (!item || !EQUIPPABLE.has(item.type)) return false;
+  const sys = item.system ?? {};
+  if (sys.reserve || sys.carried === false || sys.destroyed) return false;
+  if (sys.quantity !== undefined && (!Number.isSafeInteger(Number(sys.quantity)) || Number(sys.quantity) < 1))
+    return false;
+  return true;
+}
+
+/**
+ * Equipped armor IDs on `actor` whose slot conflicts with `armorItem` (matching `SpycraftAgentSheet.#onItemEquip`
+ * and `armorTotals()` in `module/rules/gear.mjs`: same slot, or sealed suit vs helmet).
+ */
+export function conflictingEquippedArmorIds(actor, armorItem, { excludeId = null } = {}) {
+  if (!actor || armorItem?.type !== "armor") return [];
+  const targetSlot = armorSlot(armorItem);
+  const targetSealed = Boolean(armorItem.system?.sealed);
+  const ids = [];
+  for (const item of actor.items ?? []) {
+    if (!item || item.id === excludeId || item.type !== "armor" || !item.system?.equipped) continue;
+    const slot = armorSlot(item);
+    if (
+      slot === targetSlot ||
+      (targetSealed && slot === "helmet") ||
+      (targetSlot === "helmet" && Boolean(item.system?.sealed))
+    ) {
+      if (item.id) ids.push(item.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Equip or ready an already-created item on `actor`, respecting permissions, item usability and armor slot rules.
+ * Returns true if the item is now equipped.
+ */
+export async function equipAddedItem(actor, item) {
+  if (!actor || !item || !canEquipForActor(actor) || !canEquipItemData(item)) return false;
+  const conflictIds = item.type === "armor" ? conflictingEquippedArmorIds(actor, item, { excludeId: item.id }) : [];
+  if (conflictIds.length && typeof actor.updateEmbeddedDocuments === "function") {
+    if (!item.system?.equipped && !item.id) return false;
+    const updates = conflictIds.map(_id => ({ _id, "system.equipped": false }));
+    if (!item.system?.equipped) updates.push({ _id: item.id, "system.equipped": true });
+    await actor.updateEmbeddedDocuments("Item", updates);
+    return true;
+  }
+  if (!item.system?.equipped) {
+    if (typeof item.update === "function") {
+      await item.update({ "system.equipped": true });
+      return true;
+    }
+    if (item.id && typeof actor.updateEmbeddedDocuments === "function") {
+      await actor.updateEmbeddedDocuments("Item", [{ _id: item.id, "system.equipped": true }]);
+      return true;
+    }
+  }
+  return Boolean(item.system?.equipped);
+}
+
+/**
+ * Compendium index cache keyed per pack instance and requested field set, validated by pack revision.
+ * Hook-driven invalidation guarantees stale rows are never served after a pack or its documents change.
+ */
+const packIndexCache = new WeakMap();
+const packRevisions = new Map();
+const registeredHooks = new WeakSet();
+let globalIndexGeneration = 0;
+
+function packIdOf(pack) {
+  return typeof pack === "string" ? pack : (pack?.collection ?? pack?.metadata?.id ?? "");
+}
+
+function packRevision(pack) {
+  const id = packIdOf(pack);
+  const hookRev = id ? (packRevisions.get(id) ?? 0) : 0;
+  const nativeRev = pack?.revision ?? pack?._revision ?? pack?.metadata?.revision ?? "";
+  const idx = pack?.index ?? null;
+  const idxSize = idx ? (idx.size ?? idx.length ?? -1) : -1;
+  return { gen: globalIndexGeneration, hookRev, nativeRev, idx, idxSize };
+}
+
+function sameRevision(a, b) {
+  return (
+    a.gen === b.gen &&
+    a.hookRev === b.hookRev &&
+    a.nativeRev === b.nativeRev &&
+    a.idx === b.idx &&
+    a.idxSize === b.idxSize
+  );
+}
+
+/** Invalidate cached compendium index entries for one pack ID, or for all packs when omitted. */
+export function invalidateBrowserIndexCache(packId = null) {
+  if (packId) {
+    packRevisions.set(packId, (packRevisions.get(packId) ?? 0) + 1);
+  } else {
+    globalIndexGeneration += 1;
+    packRevisions.clear();
+  }
+  // Open browsers also hold plain-text description summaries; clear them so edited descriptions refresh.
+  for (const app of foundry.applications?.instances?.values?.() ?? []) {
+    if (app instanceof SpycraftBrowser) app.summaries?.clear?.();
+  }
+}
+
+/** Register Foundry hooks that invalidate cached pack indexes whenever a pack or its documents change. */
+export function registerBrowserIndexHooks() {
+  const hooks = globalThis.Hooks;
+  if (!hooks || typeof hooks.on !== "function" || registeredHooks.has(hooks)) return false;
+  registeredHooks.add(hooks);
+  const onPack = pack => invalidateBrowserIndexCache(packIdOf(pack) || null);
+  const onPackDoc = (doc, ...rest) => {
+    const opts = rest.find(arg => arg && typeof arg === "object" && "pack" in arg);
+    const id = doc?.pack ?? opts?.pack ?? "";
+    if (id) invalidateBrowserIndexCache(id);
+  };
+  for (const hook of ["updateCompendium", "deleteCompendium", "createCompendium"]) hooks.on(hook, onPack);
+  for (const hook of ["createItem", "updateItem", "deleteItem"]) hooks.on(hook, onPackDoc);
+  return true;
+}
+
+/** Read a pack's index for `fields`, reusing cached entries while the pack revision is unchanged. */
+export async function getCachedPackIndex(pack, fields = []) {
+  if (!pack) return [];
+  registerBrowserIndexHooks();
+  const fieldsKey = [...fields].sort().join(",");
+  let byFields = packIndexCache.get(pack);
+  if (!byFields) {
+    byFields = new Map();
+    packIndexCache.set(pack, byFields);
+  }
+  const currentRev = packRevision(pack);
+  const cached = byFields.get(fieldsKey);
+  if (cached && sameRevision(cached.revision, currentRev)) return cached.promise;
+  const startGen = currentRev.gen;
+  const startHookRev = currentRev.hookRev;
+  const promise = Promise.resolve(pack.getIndex({ fields })).then(
+    entries => {
+      const list = [...entries];
+      const endRev = packRevision(pack);
+      if (endRev.gen !== startGen || endRev.hookRev !== startHookRev) {
+        if (byFields.get(fieldsKey)?.promise === promise) byFields.delete(fieldsKey);
+      } else if (byFields.get(fieldsKey)?.promise === promise) {
+        byFields.set(fieldsKey, { revision: endRev, promise: Promise.resolve(list) });
+      }
+      return list;
+    },
+    error => {
+      if (byFields.get(fieldsKey)?.promise === promise) byFields.delete(fieldsKey);
+      throw error;
+    }
+  );
+  byFields.set(fieldsKey, { revision: currentRev, promise });
+  return promise;
+}
 
 /** When the user last pressed anywhere on the page: a browser's delayed raise never overrides a later choice. */
 let lastPress = 0;
@@ -308,7 +526,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       acquisitionSource,
       showFuture: false,
       caliber: DATED.has(itemType) && gearCaliberLimit(actor?.system) ? "available" : "",
-      restricted: ""
+      restricted: "",
+      equipOnAdd: EQUIPPABLE.has(itemType) && canEquipForActor(actor) ? readEquipOnAdd() : false
     };
     /** The entry shown in the preview pane. */
     this.selected = null;
@@ -387,6 +606,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     this._openingInput = null;
     this._sc2ListObserver?.disconnect();
     this._sc2ListObserver = null;
+    this._sc2ObservedList = null;
     super._onClose(options);
     const focus = element => {
       if (element?.isConnected && typeof element.focus === "function") {
@@ -477,7 +697,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     filters: { template: "systems/spycraft2/templates/apps/browser-filters.hbs" },
     results: {
       template: "systems/spycraft2/templates/apps/browser-results.hbs",
-      scrollable: [".browser-list"]
+      scrollable: [".browser-list-scroll", ".browser-list"]
     },
     preview: { template: "systems/spycraft2/templates/apps/browser-preview.hbs" }
   };
@@ -525,8 +745,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .flat()
       .map(id => game.packs.get(id))
       .filter(Boolean);
-    const index = (await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))).flatMap(
-      entries => [...entries]
+    const index = (await Promise.all(packs.map(pack => getCachedPackIndex(pack, FIELDS[this.itemType])))).flatMap(
+      entries => entries
     );
     const cfg = CONFIG.SPYCRAFT;
     const limit = gearCaliberLimit(this.actor?.system);
@@ -794,7 +1014,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       restrictedOptions: { hide: loc`Hide restricted`, only: loc`Restricted only` },
       era: dated ? eraStatus(year, later, this.filters.showFuture) : "",
       // With no date on the clock nothing is newer than it, so the box could change nothing.
-      futureReason: dated && !Number.isSafeInteger(year) ? loc`Set a date on the game clock first.` : ""
+      futureReason: dated && !Number.isSafeInteger(year) ? loc`Set a date on the game clock first.` : "",
+      showEquipOnAdd: EQUIPPABLE.has(this.itemType) && canEquipForActor(this.actor)
     };
     this._resultsContext = context;
     return context;
@@ -840,13 +1061,17 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   #onRowDragStart(ev) {
     const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;
     if (!uuid || !ev.dataTransfer) return;
-    // A bonus-feat source chosen in the browser travels with the drag, so dropping and Add make the same feat.
+    // A bonus-feat source or equip-on-add choice travels with the drag, so dropping and Add match.
+    const spycraft2 = {
+      ...(this.filters.acquisitionSource ? { acquisitionSource: this.filters.acquisitionSource } : {}),
+      ...(this.filters.equipOnAdd && EQUIPPABLE.has(this.itemType) ? { equipOnAdd: true } : {})
+    };
     ev.dataTransfer.setData(
       "text/plain",
       JSON.stringify({
         type: "Item",
         uuid,
-        ...(this.filters.acquisitionSource ? { spycraft2: { acquisitionSource: this.filters.acquisitionSource } } : {})
+        ...(Object.keys(spycraft2).length ? { spycraft2 } : {})
       })
     );
   }
@@ -947,26 +1172,27 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       if (context.futureReason) future.closest("label").dataset.tooltip = context.futureReason;
       else delete future.closest("label").dataset.tooltip;
     }
-    // When the list changes size (rows growing as their details arrive), a click just after it is checked.
+    // One container observer watches the list itself (no per-row ResizeObservers); a click right after a resize is checked.
     const list = html.querySelector(".browser-list");
-    if (list && globalThis.ResizeObserver) {
-      // Each box's first report is its being drawn, not a change under the pointer.
+    if (!list) {
       this._sc2ListObserver?.disconnect();
-      const seen = new WeakSet();
-      this._sc2ListObserver = new ResizeObserver(entries => {
-        let moved = false;
-        for (const entry of entries)
-          if (seen.has(entry.target)) moved = true;
-          else seen.add(entry.target);
-        if (moved) this._sc2ListMovedAt = Date.now();
+      this._sc2ListObserver = null;
+      this._sc2ObservedList = null;
+    } else if (globalThis.ResizeObserver && list !== this._sc2ObservedList) {
+      // The first report is the container being drawn, not a change under the pointer.
+      this._sc2ListObserver?.disconnect();
+      this._sc2ObservedList = list;
+      let seen = false;
+      this._sc2ListObserver = new ResizeObserver(() => {
+        if (seen) this._sc2ListMovedAt = Date.now();
+        else seen = true;
       });
-
       this._sc2ListObserver.observe(list);
-      // Rows may reflow inside a fixed-height scrolling list.
-      for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);
     }
-    // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
-    for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
+    // The template sets draggable="true"; keep it enforced when results redraw or in standalone harnesses.
+    if (!options?.parts || options.parts.includes("results")) {
+      for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
+    }
     // The window's own listeners (row clicks, drags, keys) are added once, in `_attachFrameListeners`. What follows
     // belongs to the filter controls, which a full draw replaces: it runs once for each new search box.
     const search = html.querySelector("[name=search]");
@@ -1075,6 +1301,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       this.filters.showFuture = ev.target.checked;
       this.renderResults();
     });
+    html.querySelector("[name=equipOnAdd]")?.addEventListener("change", ev => {
+      this.filters.equipOnAdd = ev.target.checked;
+      writeEquipOnAdd(ev.target.checked);
+    });
     for (const key of ["caliber", "restricted"])
       html.querySelector(`[name=${key}]`)?.addEventListener("change", ev => {
         this.filters[key] = ev.target.value;
@@ -1168,8 +1398,16 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
         data.system.acquisitionSource = this.filters.acquisitionSource;
       }
+      const wantsEquip = Boolean(this.filters.equipOnAdd) && canEquipForActor(this.actor) && canEquipItemData(data);
+      // Weapons can be created equipped directly; armor equips atomically with slot conflict clearing below.
+      if (wantsEquip && doc.type === "weapon") {
+        data.system = { ...data.system, equipped: true };
+      }
       const errorsBefore = new Set((this.actor.system.todo ?? []).filter(t => t.error).map(t => t.text));
       const made = await this.actor.createEmbeddedDocuments("Item", [data]);
+      if (wantsEquip && made?.[0] && doc.type === "armor") {
+        await equipAddedItem(this.actor, made[0]);
+      }
       if (old.length && made?.length)
         await this.actor.deleteEmbeddedDocuments(
           "Item",

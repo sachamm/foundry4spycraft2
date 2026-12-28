@@ -207,7 +207,7 @@ import { classSkillSelections, orderedClassChoices } from "../rules/class-skills
 import { armorSlot } from "../rules/gear.mjs";
 import { renderTemplate } from "../rules/formula.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
-import { SpycraftBrowser, confirmFeatAdd } from "../apps/browser.mjs";
+import { SpycraftBrowser, confirmFeatAdd, equipAddedItem } from "../apps/browser.mjs";
 import {
   rollNpcSkill,
   callQualitySave,
@@ -724,6 +724,32 @@ function settledCue(actor, meters) {
         : loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is rolled: click to go to its chat card.`
     };
   });
+}
+
+/** Synchronous drop-payload cache so `_onDropItem` still sees browser metadata after Foundry's async drop lookup. */
+const DROP_PAYLOADS = new WeakMap();
+
+function captureDropPayload(event) {
+  if (!event || typeof event !== "object") return null;
+  let payload;
+  try {
+    payload = JSON.parse(event.dataTransfer?.getData("text/plain") || "{}")?.spycraft2 ?? null;
+  } catch {
+    payload = null;
+  }
+  DROP_PAYLOADS.set(event, payload);
+  return payload;
+}
+
+function readDropPayload(event) {
+  if (event && typeof event === "object" && DROP_PAYLOADS.has(event)) {
+    return DROP_PAYLOADS.get(event);
+  }
+  try {
+    return JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2 ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
@@ -3796,6 +3822,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return resources.includes(edited) || careerPlan?.edits.length ? queueResources([this.actor], save) : save();
   }
 
+  /** Capture browser drag metadata synchronously before Foundry's async drop lookup empties dataTransfer. */
+  async _onDrop(event) {
+    captureDropPayload(event);
+    return super._onDrop(event);
+  }
+
   /** Dropping a class adds a level; origins replace the existing talent/specialty. */
   async _onDropItem(event, item) {
     if (!this.actor.isOwner) return null;
@@ -3808,12 +3840,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       const data = item.toObject?.() ?? foundry.utils.deepClone(item);
       delete data._id;
       // Dragged from the feat browser, the feat keeps the bonus-feat source chosen there, as Add does.
-      let source;
-      try {
-        source = JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2?.acquisitionSource ?? "";
-      } catch {
-        source = "";
-      }
+      const source = readDropPayload(event)?.acquisitionSource ?? "";
       // A drop asks the same questions as the browser's Add: unmet prerequisites, or no feat pick left.
       if (!(await confirmFeatAdd(this.actor, item, typeof source === "string" ? source : ""))) return null;
       data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
@@ -3836,8 +3863,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         );
       return made;
     }
+    const dropSpycraft = readDropPayload(event);
     const made = await super._onDropItem(event, item);
     const added = Array.isArray(made) ? made[0] : made;
+    if (dropSpycraft?.equipOnAdd === true && added && added !== item) {
+      await equipAddedItem(this.actor, added);
+    }
     if (item.type === "weapon") {
       const { promptItemChoice } = await import("../apps/item-choices.mjs");
       await promptItemChoice(added);

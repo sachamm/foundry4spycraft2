@@ -8,6 +8,7 @@ import { characterName } from "../rules/token-numbers.mjs";
  * agent's sheet offers; nothing is settled here.
  */
 import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings.mjs";
+import { playAudioCue } from "./audio-cues.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
@@ -497,6 +498,7 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   noteAnnouncedCard(message.id);
   globalThis.ui?.notifications?.info(text);
   announce(text, { key: `incoming:${message.id}` });
+  playAudioCue("incomingAttack");
   return text;
 }
 

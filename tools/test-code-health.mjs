@@ -23,8 +23,10 @@ const sources = ["spycraft2.mjs"].concat(
 const SETTINGS = {
   actorFolderSetup: "spycraft2.mjs",
   advanceClockInCombat: "module/apps/game-clock.mjs",
+  audioCues: "module/apps/audio-cues.mjs",
   autoFluidEvents: "module/apps/gc/combat.mjs",
   autoOpenOwnAgent: "module/apps/character-ownership.mjs",
+  browserEquipOnAdd: "module/apps/browser.mjs",
   focusChatOnRoll: "module/apps/chat-focus.mjs",
   campaign: "module/apps/gc/state.mjs",
   characterDefaultOwnership: "module/apps/character-ownership.mjs",
