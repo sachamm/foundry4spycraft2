@@ -646,6 +646,8 @@
    "All": "All",
    "QualifiedOnly": "Qualified only",
    "ShowFuture": "Show future gear",
+   "EquipOnAdd": "Equip / Ready on add",
+   "EquipOnAddHint": "Ready weapons or equip armor as soon as you add them.",
    "NotYet": "Not yet",
    "NotYetHint": "This came out after the game clock's year. The GC decides whether it can be had.",
    "GadgetHint": "Historical: this came out after the game clock's year, so it can only be had as a gadget Housing or effect, one Caliber higher (p.407).",

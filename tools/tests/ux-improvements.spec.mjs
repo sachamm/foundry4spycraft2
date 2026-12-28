@@ -31,6 +31,10 @@ const browserSource = data(
     .replace('import { campaignYear } from "../rules/period-money.mjs";', "const campaignYear = () => null;")
     .replace('import { enhanceTooltips } from "./ui-tooltips.mjs";', "const enhanceTooltips = () => null;")
     .replace(
+      'import { armorSlot } from "../rules/gear.mjs";',
+      'const armorSlot = item => (/helmet/i.test(item?.name ?? "") ? "helmet" : /shield/i.test(item?.name ?? "") ? "shield" : "body");'
+    )
+    .replace(
       'import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";',
       "const availableIn = () => true;\nconst historicalCaliber = system => ({ caliber: Number(system?.caliber), gadget: false, available: true });"
     )

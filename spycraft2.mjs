@@ -126,7 +126,7 @@ import { SpycraftAgentSheet, SpycraftNpcSheet, hudActionsFor, aimUnavailable } f
 import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
 import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
 import * as vehiclePlay from "./module/apps/vehicle-play.mjs";
-import { SpycraftBrowser } from "./module/apps/browser.mjs";
+import { SpycraftBrowser, registerBrowserIndexHooks, registerBrowserSettings } from "./module/apps/browser.mjs";
 let lazyUIPromise = null;
 const loadLazyUI = () =>
   (lazyUIPromise ??= import("./module/sheets/lazy-ui.mjs").catch(error => {
@@ -422,6 +422,8 @@ Hooks.once("init", () => {
   registerGCClientSecrets();
   registerOperationJournal();
   registerMapSettings();
+  registerBrowserSettings();
+  registerBrowserIndexHooks();
   if (globalThis.CONFIG?.queries) globalThis.CONFIG.queries[blastQuery] = answerBlastChoice;
   registerTacticalRegionBehavior();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).

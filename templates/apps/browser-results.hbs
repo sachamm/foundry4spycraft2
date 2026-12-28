@@ -1,9 +1,10 @@
 <div class="browser-results">
 {{#if era}}<p class="browser-era hint">{{era}}</p>{{/if}}
 <div class="browser-panes">
+<div class="browser-list-scroll">
 <ul class="browser-list">
   {{#each rows}}
-    <li data-uuid="{{uuid}}" class="{{#unless qualified}}unqualified{{/unless}} {{#if owned}}owned{{/if}} {{#if selected}}selected{{/if}} {{#if future}}future{{/if}}">
+    <li data-uuid="{{uuid}}" draggable="true" class="{{#unless qualified}}unqualified{{/unless}} {{#if owned}}owned{{/if}} {{#if selected}}selected{{/if}} {{#if future}}future{{/if}}">
       <div class="row-main">
         <button type="button" data-action="select" class="name sc2-action sc2-text-action"
           data-sc2-display="text" aria-label="{{name}}" aria-current="{{#if selected}}true{{else}}false{{/if}}">
@@ -20,6 +21,7 @@
     </li>
   {{else}}<li class="muted">{{emptyReason}}</li>{{/each}}
 </ul>
+</div>
 <aside class="browser-preview" data-application-part="preview"></aside>
 </div>
 </div>
