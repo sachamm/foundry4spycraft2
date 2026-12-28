@@ -4428,6 +4428,9 @@ export async function rollDamageBatch(
               }
             }
             const card = await attacker.rollDamage(weapon, rollOptions);
+            if (!card) {
+              throw new Refusal(loc`Hit ${hit.hitIndex} damage roll was cancelled.`);
+            }
             await recordHitReceipt({
               stepId: `roll-hit-${hit.hitIndex}`,
               summary: loc`Rolled hit ${hit.hitIndex} of ${plan.potentialHits}`,
@@ -4455,7 +4458,16 @@ export async function rollDamageBatch(
             cardUuid: hitRes.result?.cardUuid ?? null
           });
         } else {
-          break;
+          if (rolledCards.length > 0) {
+            await recordReceipt({
+              stepId: "batch-partial",
+              status: "partial",
+              summary: loc`Rolled ${rolledCards.length} of ${slice.length} hits before interruption`,
+              data: { count: rolledCards.length }
+            });
+            throw new Error(hitRes.reason || loc`Damage batch stopped on hit ${hit.hitIndex}.`);
+          }
+          throw new Refusal(hitRes.reason || loc`Damage batch cancelled on hit ${hit.hitIndex}.`);
         }
       }
       await recordReceipt({
@@ -4509,8 +4521,8 @@ export async function applyJournaledHitBatch(
         const entry = hitEntries[i];
         const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
         const ids = makeBurstAutofireBatchIds(attackKey, hitIndex, { phase: "apply" });
-        const opId = entry?.operationId ?? ids.operationId;
-        const evtId = entry?.eventId ?? ids.eventId;
+        const opId = entry?.applyOperationId ?? ids.operationId;
+        const evtId = entry?.applyEventId ?? ids.eventId;
         // p.355: Critical effects apply to hit 1 only.
         const hitCritical = hitIndex === 1 && entry?.critical === true;
         const child = await executeChild({
@@ -4523,7 +4535,9 @@ export async function applyJournaledHitBatch(
             critical: hitCritical,
             direct: entry?.direct !== false,
             intercepted: entry?.intercepted === true,
-            coverMargin: entry?.coverMargin ?? null
+            coverMargin: entry?.coverMargin ?? null,
+            ...(entry?.operationId ? { sourceRollOperationId: entry.operationId } : {}),
+            ...(entry?.eventId ? { sourceRollEventId: entry.eventId } : {})
           },
           requireLeadGC,
           captureBefore: typeof readState === "function" ? () => readState() : null,
@@ -4545,8 +4559,19 @@ export async function applyJournaledHitBatch(
           }
         });
         perHitOperations.push({ hitIndex, operationId: opId, eventId: evtId, status: child.status });
+        if (child.status !== "complete" && child.status !== "deduplicated") {
+          if (results.length > 0) {
+            await recordReceipt({
+              stepId: "batch-apply-partial",
+              status: "partial",
+              summary: loc`Applied ${results.length} of ${hitEntries.length} hits before failure`,
+              data: { applied: results.length }
+            });
+            throw new Error(child.reason || loc`Damage batch application failed on hit ${hitIndex}.`);
+          }
+          throw new Refusal(child.reason || loc`Damage batch application stopped on hit ${hitIndex}.`);
+        }
         results.push(child);
-        if (child.status !== "complete" && child.status !== "deduplicated") break;
       }
       await recordReceipt({
         stepId: "batch-applied",

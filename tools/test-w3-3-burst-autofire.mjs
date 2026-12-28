@@ -159,23 +159,26 @@ test("W3.3: Preserves Rock and Roll, Autofire Supremacy, Flamethrower Basics, an
   assert.equal(flamePlan.shotsCharged, 5);
   assert.equal(flamePlan.potentialHits, 3);
 
-  // Steel Rain: hurled weapon without BLS allows Burst.
-  const rainPlan = burstAutofireBatchPlan(
-    makeAttackCheck({
-      total: 20,
-      defense: 14,
-      fireAction: { action: "burst", shots: 3, error: 1 },
-      fireMode: "burst",
-      attackAction: "standard"
-    }),
-    {
-      feats: ["Steel Rain"],
-      weapon: { system: { proficiency: "hurled", qualities: "" } },
-      shotsRemaining: 3
-    }
-  );
+  // Steel Rain: hurled weapon without BLS allows Burst; without Steel Rain the same hurled weapon is refused.
+  const hurledCheck = makeAttackCheck({
+    total: 20,
+    defense: 14,
+    fireAction: { action: "burst", shots: 3, error: 1 },
+    fireMode: "burst",
+    attackAction: "standard"
+  });
+  const hurledWeapon = { system: { proficiency: "hurled", qualities: "" } };
+  const rainPlan = burstAutofireBatchPlan(hurledCheck, {
+    feats: ["Steel Rain"],
+    weapon: hurledWeapon,
+    shotsRemaining: 3
+  });
   assert.equal(rainPlan.potentialHits, 2);
   assert.equal(rainPlan.shotsCharged, 3);
+  assert.throws(
+    () => burstAutofireBatchPlan(hurledCheck, { feats: [], weapon: hurledWeapon, shotsRemaining: 3 }),
+    /needs a firearm/
+  );
 });
 
 test("W3.3: Pre-computes potential, direct, and intercepted hits preserving coverInterceptionBasis & coverInterceptionPlan", () => {
@@ -190,12 +193,10 @@ test("W3.3: Pre-computes potential, direct, and intercepted hits preserving cove
   });
   const plan = burstAutofireBatchPlan(check, {
     attackUuid: "ChatMessage.atk-cover",
-    targetUuid: "Actor.target",
-    baseDefense: 12,
-    coverGrade: 2,
-    coverBonus: 4
+    targetUuid: "Actor.target"
   });
   // Uncovered (12): margin 11 -> 3 potential hits. Covered (16): margin 7 -> 2 direct hits, 1 intercepted.
+  // Verified without passing redundant coverGrade/coverBonus overrides.
   assert.equal(plan.potentialHits, 3);
   assert.equal(plan.directHits, 2);
   assert.equal(plan.interceptedHits, 1);
@@ -351,11 +352,11 @@ test("W3.3: Single ammo charge per committed declaration (idempotent declaration
       }
     }
   };
-  const first = await spendWeaponShots(item, 9, { declarationId: "decl-auto-1" });
+  const first = await spendWeaponShots(item, 9, { declarationId: "Scene.s1.ChatMessage.decl-auto-1" });
   assert.equal(first?.shotsLoaded, 21);
   assert.equal(item.system.shotsLoaded, 21);
-  // Retrying the same committed declaration does NOT deduct shots a second time.
-  const duplicate = await spendWeaponShots(item, 9, { declarationId: "decl-auto-1" });
+  // Retrying the same committed UUID-shaped declaration does NOT deduct shots a second time.
+  const duplicate = await spendWeaponShots(item, 9, { declarationId: "Scene.s1.ChatMessage.decl-auto-1" });
   assert.equal(duplicate, null);
   assert.equal(item.system.shotsLoaded, 21);
 });
@@ -435,6 +436,28 @@ test("W3.3: Autofire Mastery expiring 1-full-round team benefit tracking and tea
     "hostile faction is not a teammate"
   );
   assert.equal(
+    autofireMasterySuggestion(messages, {
+      attacker: teammate,
+      targetUuid: "",
+      combat: { ...combat, round: 3, turn: 0 },
+      ranged: true,
+      requireTarget: true
+    }),
+    null,
+    "untargeted attack never receives Autofire Mastery modifier without matching target"
+  );
+  assert.equal(
+    autofireMasterySuggestion(messages, {
+      attacker: teammate,
+      targetUuid: "Actor.differentEnemy",
+      combat: { ...combat, round: 3, turn: 0 },
+      ranged: true,
+      requireTarget: true
+    }),
+    null,
+    "changed/different target does not receive Autofire Mastery modifier"
+  );
+  assert.equal(
     activeAutofireMasteryBenefits(messages, {
       attackerUuid: "Actor.teammate",
       targetUuid: "Actor.enemy",
@@ -444,6 +467,99 @@ test("W3.3: Autofire Mastery expiring 1-full-round team benefit tracking and tea
     0,
     "expired benefit is not suggested"
   );
+});
+
+test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-then-apply integration", async () => {
+  const store = createMemoryJournalStore();
+  const journal = new OperationJournal({ store });
+  const weapon = { id: "rifle", uuid: "Actor.attacker.Item.rifle", system: { damage: "2d6", qualities: "" } };
+  const attackMessage = {
+    id: "atk-cancel-1",
+    uuid: "ChatMessage.atk-cancel-1",
+    flags: {
+      spycraft2: makeAttackCheck({
+        total: 24,
+        defense: 14,
+        fireAction: { action: "autofire", volleys: 3, shots: 9, error: 2 },
+        criticalSuccess: true,
+        operationId: "op-cancel-test"
+      })
+    }
+  };
+
+  // 1) Cancellation on hit 1 declines cleanly and leaves hit 1 retryable.
+  let attempt = 0;
+  const attacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: {} } },
+    async rollDamage() {
+      attempt++;
+      if (attempt === 1) return null; // cancel hit 1 on first try
+      if (attempt === 3) return null; // cancel hit 2 on second try
+      return { id: `dmg-${attempt}`, uuid: `ChatMessage.dmg-${attempt}` };
+    }
+  };
+  const cancelFirst = await rollDamageBatch(attackMessage, attacker, weapon, { journal, quick: false });
+  assert.equal(cancelFirst.status, "declined");
+  assert.equal(cancelFirst.rolledCards.length, 0);
+
+  // 2) Retry succeeds on hit 1, cancels on hit 2 -> interrupted, NOT complete, with only 1 card recorded.
+  const cancelSecond = await rollDamageBatch(attackMessage, attacker, weapon, { journal, quick: false });
+  assert.equal(cancelSecond.status, "interrupted");
+  assert.equal(cancelSecond.rolledCards.length, 1);
+
+  // 3) Full roll-then-apply through the SAME OperationJournal using rollDamageBatch().perHitOperations:
+  //    apply-phase IDs never collide with roll-phase IDs, so every applyHit executes once.
+  const sharedJournal = new OperationJournal({ store: createMemoryJournalStore() });
+  let rollSeq = 0;
+  const okAttacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: {} } },
+    async rollDamage() {
+      rollSeq++;
+      return { id: `shared-dmg-${rollSeq}`, uuid: `ChatMessage.shared-dmg-${rollSeq}` };
+    }
+  };
+  const rolled = await rollDamageBatch(attackMessage, okAttacker, weapon, { journal: sharedJournal, quick: true });
+  assert.equal(rolled.status, "complete");
+  assert.equal(rolled.perHitOperations.length, 3);
+
+  const appliedHits = [];
+  const applied = await applyJournaledHitBatch(
+    rolled.perHitOperations.map((op, idx) => ({ ...op, damage: 7 + idx })),
+    {
+      journal: sharedJournal,
+      attackKey: "op-cancel-test",
+      applyHit: async entry => {
+        appliedHits.push(entry.hitIndex);
+        return { applied: entry.damage };
+      }
+    }
+  );
+  assert.equal(applied.status, "complete");
+  assert.deepEqual(appliedHits, [1, 2, 3], "all 3 hits applied without colliding with roll-phase eventIds");
+
+  // 4) Failed 2nd of 3 apply operations stops and marks parent interrupted with only 1 committed result.
+  const failJournal = new OperationJournal({ store: createMemoryJournalStore() });
+  const partialApply = await applyJournaledHitBatch(
+    [
+      { hitIndex: 1, damage: 6 },
+      { hitIndex: 2, damage: 8 },
+      { hitIndex: 3, damage: 5 }
+    ],
+    {
+      journal: failJournal,
+      attackKey: "atk-fail-apply",
+      applyHit: async entry => {
+        if (entry.hitIndex === 2) throw new Error("Target locked");
+        return { applied: entry.damage };
+      }
+    }
+  );
+  assert.equal(partialApply.status, "interrupted");
+  assert.equal(partialApply.results.length, 1, "only the 1 committed hit is counted in results");
 });
 
 test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {

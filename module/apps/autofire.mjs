@@ -112,8 +112,17 @@ export function activeAutofireMasteryBenefits(
  */
 export function autofireMasterySuggestion(
   messages,
-  { attacker = null, attackerUuid = "", targetUuid = "", combat = null, ranged = true, resolveActor = null } = {}
+  {
+    attacker = null,
+    attackerUuid = "",
+    targetUuid = "",
+    combat = null,
+    ranged = true,
+    requireTarget = false,
+    resolveActor = null
+  } = {}
 ) {
+  if (requireTarget && !targetUuid) return null;
   const actorUuid = attackerUuid || attacker?.uuid || "";
   const activeCombat = combat ?? attacker?.participatingCombat ?? globalThis.game?.combat ?? null;
   const attackerDisp = dispositionOf(attacker);
@@ -159,7 +168,7 @@ rollPipeline.register({
       ranged: true
     });
     if (!suggestion) return null;
-    const autoChecked = !targetUuid || targetUuid === suggestion.targetUuid;
+    const autoChecked = Boolean(targetUuid && targetUuid === suggestion.targetUuid);
     return [
       {
         at: 176,
@@ -187,7 +196,8 @@ rollPipeline.register({
       attackerUuid,
       targetUuid,
       combat,
-      ranged: true
+      ranged: true,
+      requireTarget: true
     });
     if (!suggestion) return null;
     return [

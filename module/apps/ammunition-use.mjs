@@ -76,7 +76,8 @@ export function weaponShotsLeft(item) {
 export async function spendWeaponShots(item, shots, { mobOperationId = null, declarationId = null } = {}) {
   const state = weaponAmmunition(item);
   if (!state || !shots) return null;
-  const receiptKey = declarationId || mobOperationId;
+  const rawKey = declarationId || mobOperationId;
+  const receiptKey = rawKey ? String(rawKey).replace(/[^A-Za-z0-9_-]/g, "_") : null;
   if (receiptKey && item.flags?.spycraft2?.mobAmmoReceipts?.[receiptKey]) return null;
   let plan;
   try {

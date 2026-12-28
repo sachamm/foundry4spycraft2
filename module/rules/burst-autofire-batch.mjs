@@ -48,7 +48,7 @@ export function burstAutofireBatchPlan(
     attackUuid = "",
     targetUuid = "",
     baseDefense = null,
-    coverGrade = 0,
+    coverGrade = null,
     coverBonus = null,
     feats = [],
     weapon = null,
@@ -74,10 +74,21 @@ export function burstAutofireBatchPlan(
     const weaponSystem = weapon?.system ?? weapon ?? null;
     const isSteelRain = weaponSystem ? steelRainWeapon({ activeFeatNames: feats }, weaponSystem) : false;
     const isFlamethrower = weaponSystem?.weaponCategory === "flamethrower";
-    const fireMode =
-      ctx.fireMode ?? (action === "autofire" ? "auto" : action === "burst" ? "burst" : isSteelRain ? "burst" : "burst");
+    const nonFirearmProficiencies = new Set([
+      "hurled",
+      "exoticHurled",
+      "unarmed",
+      "blunt",
+      "exoticBlunt",
+      "edged",
+      "exoticEdged"
+    ]);
+    const isFirearm = weaponSystem
+      ? (weaponSystem.isFirearm ?? !nonFirearmProficiencies.has(weaponSystem.proficiency))
+      : true;
+    const fireMode = ctx.fireMode ?? (action === "autofire" ? "auto" : "burst");
     const fireFacts = {
-      firearm: true,
+      firearm: Boolean(isFirearm || isSteelRain),
       flamethrower: isFlamethrower,
       fireMode,
       attackAction: ctx.attackAction ?? (isAutofire ? "autofire" : "standard"),
