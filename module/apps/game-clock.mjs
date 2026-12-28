@@ -478,11 +478,12 @@ export async function addTimerDialog(preset = {}) {
 
 async function announce(key, { label, shared, length }) {
   if (noticeSent(key)) return;
-  await ChatMessage.create({
+  const message = await ChatMessage.create({
     speaker: { alias: loc`Game clock` },
     ...(shared ? {} : { whisper: [game.user.id] }),
     content: `<div class="spycraft2 chat-note sc2-timer-ended"><p><b>${loc`Timer ended: ${esc(label)}`}</b></p><p>${length ? loc`Set by ${esc(game.user.name)} for ${esc(length)}. It is now ${esc(clockLabel())}.` : loc`Set by ${esc(game.user.name)}. It is now ${esc(clockLabel())}.`}</p></div>`
   });
+  if (!message) throw new Refusal(loc`Timer message was cancelled. The clock will retry it.`);
   noticeSent(key, true);
   ui.notifications.info(loc`Timer ended: ${label}`, { permanent: true });
   try {

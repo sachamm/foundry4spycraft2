@@ -110,7 +110,7 @@ function wire(root, plan) {
       select.replaceChildren(
         new Option(loc`Choose where players go`, ""),
         new Option(loc`Keep the current map`, "stay"),
-        ...available.map(link => new Option(link.name, link.id))
+        ...available.map(link => new Option(link.label, link.id))
       );
       select.value = choice.preferred ?? "";
       one(".gc-map-warning").textContent = !available.length

@@ -31,7 +31,11 @@ test("the preview binds the player map, destination, visibility, resets and unch
   assert.match(next.viewing, /GC viewing: Gate.*Players viewing: Port/);
   assert.match(next.preview, /players switch to Gate.*reset.*damage clears.*clock stays/);
   for (const links of [[], ["x"], ["a", "b"], ["b", "x"]]) assert.equal(preview(links).clear, false);
-  maps[1].name = "Exit";
+  maps[1].name = "Port";
+  assert.deepEqual(
+    preview(["a", "b"]).links.map(link => link.label),
+    ["Port (a)", "Port (b)"]
+  );
   assert.notEqual(preview(["b"]).signature, next.signature);
 });
 
@@ -149,7 +153,7 @@ test("ready and clock updates share timer and onset receipts", async () => {
   globalThis.sessionStorage = { getItem: key => receipts.get(key), setItem: (key, value) => receipts.set(key, value) };
   const notices = [];
   globalThis.ui = { notifications: { info: message => notices.push(message) } };
-  globalThis.ChatMessage = { create: async () => {} };
+  globalThis.ChatMessage = { create: async () => ({ id: "posted" }) };
   actors.push({
     uuid: "A",
     name: "Pat",
@@ -221,10 +225,15 @@ test("a failed chat delivery stays due until one successful retry for both timer
   globalThis.ui = { notifications: { info: () => notices++ } };
   globalThis.ChatMessage = {
     create: async () => {
+      if (fail === "cancel") return undefined;
       if (fail) throw Error("offline");
-      delivered++;
+      return { id: String(++delivered) };
     }
   };
+  await checkTimers();
+  assert.equal(timer.notified, false);
+  assert.equal(user.flags.spycraft2.timers[0].notified, false);
+  fail = "cancel";
   await checkTimers();
   assert.equal(timer.notified, false);
   assert.equal(user.flags.spycraft2.timers[0].notified, false);
@@ -241,6 +250,8 @@ test("declining a scene clock jump reopens the scene with its unsaved note", asy
   const { openNextStoryScene } = await import("../module/apps/gc/missions/console/play/dialogs.mjs");
   const { settings, user, time } = world();
   const record = mission();
+  record.storyScenes.a3.maps = ["missing", "m1", "m2"];
+  game.scenes.push({ id: "m1", name: "Hall" }, { id: "m2", name: "Hall" });
   settings.get = (ns, key) =>
     ({ mission: record, usagePeriods: { scene: "p1" }, sceneState: { scene: "p1", storySceneId: "a2" } })[key];
   user.flags.spycraft2.timers = [createTimer({ id: "due", label: "Tea", count: 1, unit: "minute" }, 0)];
@@ -249,7 +260,34 @@ test("declining a scene clock jump reopens the scene with its unsaved note", asy
   let opens = 0;
   const field = { value: "", addEventListener() {} };
   t.mock.method(systemDialog, "input", async options => {
-    if (++opens === 1) return { note: "Keep this line", clock: 3600, mapChosen: true };
+    if (++opens === 1) {
+      const original = globalThis.FormData;
+      const form = { querySelectorAll: () => [] };
+      const values = new original();
+      values.set("next", "a3");
+      values.set("note", "Keep this line");
+      values.set("clock", "on");
+      values.set("clockStep", "3600");
+      globalThis.FormData = class {
+        constructor() {
+          return values;
+        }
+      };
+      try {
+        const read = map => {
+          values.set("activateMap", map);
+          return options.ok.callback(null, { form });
+        };
+        assert.equal(read("missing").mapChosen, false);
+        assert.equal(read("m2").activateMap, "m2");
+        const stay = read("stay");
+        assert.equal(stay.activateMap, null);
+        assert.equal(stay.mapChosen, true);
+        return stay;
+      } finally {
+        globalThis.FormData = original;
+      }
+    }
     assert.match(options.content, /Time did not advance/);
     options.render(null, { element: { querySelector: selector => (selector === '[name="note"]' ? field : null) } });
     return null;
