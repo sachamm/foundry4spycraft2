@@ -497,6 +497,19 @@ test("Strafe rechecks Defense and total after confirmation, and persists a compl
     }));
     const distances = [];
     a.rollDamage = async (_, opts) => distances.push(opts.distanceFeet);
+    systemDialog.input = async () => ({ cover: "4" });
+    await assert.rejects(resolveStrafe(message), /total cover/);
+    assert.equal(check.strafeResult, undefined);
+    assert.deepEqual(distances, []);
+    let prompts = 0;
+    systemDialog.input = async () => {
+      if (++prompts === 2) a.system = { classLevels: { counterterrorist: 2 } };
+      return { cover: "1" };
+    };
+    await assert.rejects(resolveStrafe(message), /changed/);
+    assert.equal(check.strafeResult, undefined);
+    assert.deepEqual(distances, []);
+    systemDialog.input = async () => ({ cover: "0" });
     await resolveStrafe(message);
     assert.deepEqual(distances, [25, 35]);
   } finally {

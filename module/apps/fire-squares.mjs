@@ -260,8 +260,14 @@ export async function resolveStrafe(message) {
         ]);
       };
       const initial = snapshot();
+      const reviewed = [];
       const validate = () => {
-        if (message.flags.spycraft2.superseded || message.flags.spycraft2.strafeResult || snapshot() !== initial)
+        if (
+          reviewed.some(({ read, value }) => read() !== value) ||
+          message.flags.spycraft2.superseded ||
+          message.flags.spycraft2.strafeResult ||
+          snapshot() !== initial
+        )
           throw new Refusal(loc`The attack or a target changed. Review the Strafe again.`);
       };
       const grades = new Map();
@@ -296,17 +302,22 @@ export async function resolveStrafe(message) {
         check.attackContext.strafeStep,
         message.uuid,
         (id, index) => {
-          const { plan } = resolveCoverPlan({
-            sceneryCover: grades.get(id),
-            ranged: true,
-            attacker: actor,
-            attackerWeapon: weapon,
-            target: target(id).actor,
-            distanceFeet: check.attackContext.strafeChain[index].distance
-          });
-          if (plan.requiresPenetration)
-            throw new Refusal(loc`Ask the GC to resolve total cover before rolling Strafe damage.`);
-          return facts(id).defense + plan.defenseBonus;
+          const read = () => {
+            const { plan } = resolveCoverPlan({
+              sceneryCover: grades.get(id),
+              ranged: true,
+              attacker: actor,
+              attackerWeapon: weapon,
+              target: target(id).actor,
+              distanceFeet: check.attackContext.strafeChain[index].distance
+            });
+            if (plan.requiresPenetration)
+              throw new Refusal(loc`Ask the GC to resolve total cover before rolling Strafe damage.`);
+            return plan.defenseBonus;
+          };
+          const value = read();
+          reviewed.push({ read, value });
+          return facts(id).defense + value;
         }
       ).filter(row => row.hitIndex);
       if (check.successConfirmed !== hits.length > 0 && typeof actor.confirmCheckOutcome === "function")
