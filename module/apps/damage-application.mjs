@@ -2213,7 +2213,6 @@ rollPipeline.register({
             if (remaining > 1) {
               return rollDamageBatch(message, actor, weapon, {
                 count: remaining,
-                quick: true,
                 event,
                 viewerIsGM: user?.isGM === true
               });
@@ -2486,6 +2485,7 @@ rollPipeline.register({
                     card
                   })),
                   {
+                    target,
                     attackKey: batchAttackKey,
                     parentId: check.attackContext?.operationId ?? null,
                     applyHit: entry => applyDamage(entry.card, quickApplyInput(entry.card, target.uuid))
@@ -2565,7 +2565,6 @@ rollPipeline.register({
           if (remaining > 1) {
             return rollDamageBatch(message, actor, weapon, {
               count: remaining,
-              quick: event ? skipDialog(event) : true,
               event,
               viewerIsGM: user?.isGM === true
             });
@@ -4398,7 +4397,14 @@ export async function rollDamageBatch(
   message,
   attacker,
   weapon,
-  { count = null, quick = true, journal = null, batchOperationId = null, viewerIsGM = false } = {}
+  {
+    count = null,
+    event = null,
+    quick = event ? skipDialog(event) : true,
+    journal = null,
+    batchOperationId = null,
+    viewerIsGM = false
+  } = {}
 ) {
   const check = message?.flags?.spycraft2;
   if (!check || check.checkKind !== "attack" || !attacker || !weapon) return null;
@@ -4607,6 +4613,37 @@ export async function rollDamageBatch(
   };
 }
 
+// Individual Undo notes restore the target outside the batch journal. Only a confirmed
+// target receipt permits retiring a completed hit, never a missing chat-card mark.
+async function reconcileHitUndos(journal, target, hits, requireLeadGC) {
+  const entries = Object.values((await journal.readAll()).entries);
+  for (const { card, targetUuid } of hits) {
+    if (!card?.id || targetUuid !== target.uuid) continue;
+    const key = damageApplicationKey(card.flags?.spycraft2, card.id);
+    const receipt = damageApplications(target)[key];
+    if (receipt?.state !== "undone" || receipt.messageId !== card.id || !receipt.attempt) continue;
+    const hit = entries.findLast(
+      e =>
+        e.kind === "burstAutofireApplyHit" &&
+        e.state === "complete" &&
+        e.rollEvidence?.damageMessageId === card.id &&
+        e.rollEvidence.targetUuid === targetUuid
+    );
+    if (!hit) continue;
+    const result = await journal.undo(hit.operationId, {
+      requireLeadGC,
+      cascade: false,
+      applyRestore: () => {
+        const current = damageApplications(target)[key];
+        if (current?.state !== "undone" || current.attempt !== receipt.attempt)
+          throw new Refusal(loc`Review this damage application's current card before Undo.`);
+      }
+    });
+    if (result.status !== "undone")
+      throw new Refusal(result.reason || loc`Review this damage application's current card before Undo.`);
+  }
+}
+
 /**
  * Apply a batch of per-hit Burst/Autofire damage results through `OperationJournal`, keying each hit
  * by its distinct per-hit `eventId` under one parent batch operation for per-hit or reverse-order Undo.
@@ -4616,6 +4653,7 @@ export async function applyJournaledHitBatch(
   {
     journal = null,
     attackKey = "",
+    target = null,
     batchOperationId = null,
     parentId = null,
     applyHit,
@@ -4636,6 +4674,7 @@ export async function applyJournaledHitBatch(
     batchOperationId ?? makeBurstAutofireBatchIds(inferredKey, null, { phase: "apply" }).batchOperationId;
   const firstHitIndex = Number.isSafeInteger(hitEntries[0]?.hitIndex) ? hitEntries[0].hitIndex : 1;
   // Retry only restored hits. A partial Undo must leave the other event IDs intact.
+  if (target) await reconcileHitUndos(activeJournal, target, hitEntries, requireLeadGC);
   const { entries } = await activeJournal.readAll();
   const attempts = hitEntries.map((entry, i) => {
     const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;

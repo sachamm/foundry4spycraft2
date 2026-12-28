@@ -4,6 +4,7 @@
  * expiring Autofire Mastery team benefit tracking & auto-suggestion (issue #793).
  */
 import { rollCombatSnapshot } from "../module/documents/actor/rolls.mjs";
+import { setDamageUndo } from "../module/documents/actor/damage-applications.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -767,20 +768,30 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
   };
   const previousGame = globalThis.game;
   globalThis.game = { messages: [] };
-  const coverBatch = await rollDamageBatch(coverOnlyMsg, coverAttacker, weapon, {
-    journal: new OperationJournal({ store: createMemoryJournalStore() }),
-    quick: true
-  });
-  globalThis.game = previousGame;
-  assert.equal(coverBatch.status, "complete");
-  assert.equal(coverBatch.plan.potentialHits, 3);
-  assert.equal(coverBatch.plan.directHits, 2);
-  assert.equal(coverBatch.plan.interceptedHits, 1);
-  assert.equal(coverBatch.rolledCards.length, 3);
-  assert.deepEqual(
-    coverOptions.map(opts => opts.disallowSneakAttack),
-    [undefined, true, true]
-  );
+  try {
+    for (const shiftKey of [false, true]) {
+      coverOptions.length = 0;
+      const coverBatch = await rollDamageBatch(coverOnlyMsg, coverAttacker, weapon, {
+        journal: new OperationJournal({ store: createMemoryJournalStore() }),
+        event: { shiftKey }
+      });
+      assert.deepEqual(
+        coverOptions.map(o => o.quick),
+        [shiftKey, shiftKey, shiftKey]
+      );
+      assert.equal(coverBatch.status, "complete");
+      assert.equal(coverBatch.plan.potentialHits, 3);
+      assert.equal(coverBatch.plan.directHits, 2);
+      assert.equal(coverBatch.plan.interceptedHits, 1);
+      assert.equal(coverBatch.rolledCards.length, 3);
+      assert.deepEqual(
+        coverOptions.map(opts => opts.disallowSneakAttack),
+        [undefined, true, true]
+      );
+    }
+  } finally {
+    globalThis.game = previousGame;
+  }
 
   // Burst normal click (!quick) preserves undefined includeSneakAttack on hit 1 so damage dialog opens,
   // while setting includeSneakAttack: false on hits 2..N.
@@ -1144,4 +1155,44 @@ test("W3.3: reverse actual application order even when damage report timestamps 
       [messages[1], messages[0]]
     );
   }
+});
+
+test("W3.3: individual Undo receipts reopen only restored hits without relying on damage marks", async () => {
+  const journal = new OperationJournal({ store: createMemoryJournalStore() });
+  const rows = {};
+  const target = {
+    uuid: "Actor.target",
+    flags: { spycraft2: { damageApplications: rows } },
+    async update(patch) {
+      for (const [path, state] of Object.entries(patch)) rows[path.split(".").at(-2)].state = state;
+    }
+  };
+  const hits = [1, 2, 3].map(hitIndex => ({
+    hitIndex,
+    targetUuid: target.uuid,
+    damageMessageId: "msg" + hitIndex,
+    card: { id: "msg" + hitIndex, flags: { spycraft2: {} } }
+  }));
+  const calls = [];
+  const apply = entries =>
+    applyJournaledHitBatch(entries, {
+      journal,
+      target,
+      attackKey: "individual",
+      applyHit: async ({ hitIndex, card }) => {
+        calls.push(hitIndex);
+        rows["roll-" + card.id] = { messageId: card.id, state: "complete", attempt: String(calls.length) };
+        return true;
+      }
+    });
+  await apply(hits);
+  assert.equal((await apply(hits)).status, "deduplicated");
+  for (const key of ["roll-msg3", "roll-msg2"]) {
+    const receipt = { key, attempt: rows[key].attempt };
+    await setDamageUndo(target, receipt, "undoing");
+    await setDamageUndo(target, receipt, "undone");
+  }
+  assert.equal((await apply(hits.slice(1))).status, "complete");
+  assert.equal((await apply(hits.slice(1))).status, "deduplicated");
+  assert.deepEqual(calls, [1, 2, 3, 2, 3]);
 });
