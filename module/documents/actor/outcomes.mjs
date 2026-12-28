@@ -339,6 +339,8 @@ export const ActorOutcomes = Base =>
         const roll = await new Roll(plan.formula).evaluate();
         if (shakenRules(this.actionDiceFundingSystem).grade !== currentShaken.grade)
           throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
+        if (!resolveRollBinding(message, { rollId: targetRollId, check: message.flags?.spycraft2 }).eligible)
+          throw new Refusal(loc`The selected roll on this card is no longer eligible for an action die.`);
         if (rollEvidence(message.flags?.spycraft2) !== expected)
           throw new Refusal(loc`The result changed during the action-die roll. Review it before retrying.`);
         const fresh = plan.bonusPoolId

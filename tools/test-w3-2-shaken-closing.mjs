@@ -224,6 +224,11 @@ test("W3.2(a): multi-roll card binding and immediate pre-charge revalidation", (
     assert.equal(missingQuick.affordable, false);
     assert.equal(missingQuick.blocked, true);
 
+    // An explicitly empty roll list (`rolls: []`) is ineligible and never falls back to single-roll eligibility
+    const emptyRollsMsg = makeMessage({ rollId: "r1", rolls: [] });
+    assert.equal(rollBindingOf(emptyRollsMsg, emptyRollsMsg.flags.spycraft2).eligible, false);
+    assert.equal(validateRollBoostEligibility(agent, emptyRollsMsg, { rollId: "r1", expectedCost: 1 }).ok, false);
+
     // Selection change between render (r1, surcharge already paid -> cost 1) and click (card now selects r2, cost 2):
     // validateRollBoostEligibility prices r1 explicitly (not r2) and validates against r1's real quote.
     const driftMsg = makeMessage({

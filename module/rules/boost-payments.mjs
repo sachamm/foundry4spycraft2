@@ -16,7 +16,10 @@ export function resolveRollBinding(message, { rollId, check } = {}) {
       : typeof c.rollId === "string" && c.rollId.trim()
         ? c.rollId.trim()
         : "";
-  if (Array.isArray(c.rolls) && c.rolls.length) {
+  if (Array.isArray(c.rolls)) {
+    if (!c.rolls.length) {
+      return { messageUuid, rollId: explicitId || "roll-0", eligible: false };
+    }
     if (explicitId) {
       const chosen = c.rolls.find(r => r && String(r.id) === explicitId) ?? null;
       return {
@@ -120,7 +123,14 @@ export function boostPaymentQuote(
   return { ...cost, rollId: targetRollId, allocations, payments: payment.payments };
 }
 export const boostPaymentSignature = quote =>
-  JSON.stringify([quote.grade, quote.totalGrade, quote.surchargePaid, quote.surcharge, quote.payments]);
+  JSON.stringify([
+    quote.rollId ?? "roll-0",
+    quote.grade,
+    quote.totalGrade,
+    quote.surchargePaid,
+    quote.surcharge,
+    quote.payments
+  ]);
 
 /** Generous: the receiver pays only their remaining check surcharge; the Pointman supplies the one benefit die. */
 export function generousSurchargeQuote(actor, message, { surchargeBonusPoolId = "", surchargeAllocations } = {}) {

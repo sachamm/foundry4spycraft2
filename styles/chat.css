@@ -170,7 +170,7 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
-.spycraft2.roll-controls > :not(button, .sc2-icon-button) {
+.spycraft2.roll-controls > :not(button, .sc2-icon-button, .sc2-inline-cover) {
   flex: 1 1 100%;
 }
 .spycraft2.roll-controls :is(button, .sc2-icon-button) {

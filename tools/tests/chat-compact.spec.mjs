@@ -407,7 +407,11 @@ test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, tw
   await expect(moreBtn).toBeVisible();
   await expect(moreBtn).toContainText(/\+\d+ more/);
 
-  // Spend + Closing sit on one row
+  // Spend + Closing sit on one row, and inline Cover stays compact beside the primary Resolve button
+  const coverBox = await page.locator(".sc2-inline-cover").boundingBox();
+  const primaryBox = await page.locator('button[data-roll-control="attackResolutionControl"]').boundingBox();
+  expect(Math.abs(coverBox.y - primaryBox.y)).toBeLessThanOrEqual(2);
+  expect(primaryBox.width).toBeGreaterThan(coverBox.width);
   const spendBox = await page.locator('button[data-roll-control="quickBoostControl"]').boundingBox();
   const closeBox = await page.locator('button[data-roll-control="finishControl"]').boundingBox();
   expect(Math.abs(spendBox.y - closeBox.y)).toBeLessThanOrEqual(2);
