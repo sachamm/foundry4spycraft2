@@ -71,23 +71,26 @@ export function cancelPick() {
  * Draw and dispose a lightweight PIXI ghost formation preview for legal free squares during placement.
  * Safe when PIXI or canvas layers are absent (e.g. headless tests or noCanvas).
  */
-function createGhostPreview(preview) {
+function createGhostPreview(preview, snap) {
   const Graphics = globalThis.PIXI?.Graphics;
   const host = canvas?.controls ?? canvas?.interface?.grid ?? canvas?.stage ?? null;
   if (typeof preview !== "function" || !Graphics || !host?.addChild) return { update: null, clear: () => {} };
   const graphics = new Graphics();
   graphics.eventMode = "none";
   host.addChild(graphics);
-  let lastKey = "";
+  let lastOrigin = null;
+  let lastPoint = null;
   let cleared = false;
-  const update = point => {
+  let rafId = null;
+  let pendingPoint = null;
+  const draw = point => {
     if (cleared) return;
-    const state = preview(point);
+    lastPoint = point;
+    const origin = snap(point);
+    if (lastOrigin && origin.x === lastOrigin.x && origin.y === lastOrigin.y) return;
+    const state = preview(point, origin);
     if (!state) return;
-    const coords = (state.corners ?? []).map(c => `${Math.round(c.x)},${Math.round(c.y)}`).join(";");
-    const key = `${Math.round(state.origin?.x ?? 0)},${Math.round(state.origin?.y ?? 0)}:${state.complete ? 1 : 0}:${coords}`;
-    if (key === lastKey) return;
-    lastKey = key;
+    lastOrigin = origin;
     graphics.clear();
     const w = (state.width ?? 1) * (state.gridSize ?? 100);
     const h = (state.height ?? 1) * (state.gridSize ?? 100);
@@ -106,11 +109,54 @@ function createGhostPreview(preview) {
       graphics.drawRect(state.origin.x, state.origin.y, w, h);
       graphics.endFill();
     }
+    if (!state.complete) {
+      // Cross out each ghost when the requested group cannot be placed.
+      graphics.lineStyle(3, color, 1);
+      for (const { x, y } of state.corners?.length ? state.corners : [origin]) {
+        graphics.moveTo(x, y);
+        graphics.lineTo(x + w, y + h);
+        graphics.moveTo(x + w, y);
+        graphics.lineTo(x, y + h);
+      }
+    }
   };
+  const update = point => {
+    if (cleared) return;
+    if (typeof globalThis.requestAnimationFrame !== "function") {
+      draw(point);
+      return;
+    }
+    pendingPoint = point;
+    if (rafId !== null) return;
+    rafId = globalThis.requestAnimationFrame(() => {
+      rafId = null;
+      const next = pendingPoint;
+      pendingPoint = null;
+      if (next) draw(next);
+    });
+  };
+  const invalidate = () => {
+    lastOrigin = null;
+    if (lastPoint && !pendingPoint) update(lastPoint);
+  };
+  const hooks = [
+    "createToken",
+    "updateToken",
+    "deleteToken",
+    "createWall",
+    "updateWall",
+    "deleteWall",
+    "updateScene"
+  ].map(name => [name, Hooks.on(name, invalidate)]);
   const clear = () => {
     if (cleared) return;
     cleared = true;
-    lastKey = "";
+    pendingPoint = null;
+    if (rafId !== null) {
+      globalThis.cancelAnimationFrame?.(rafId);
+      rafId = null;
+    }
+    for (const [name, id] of hooks) Hooks.off(name, id);
     try {
       graphics.parent?.removeChild?.(graphics);
       graphics.destroy?.();
@@ -125,12 +171,12 @@ function createGhostPreview(preview) {
  * Ask the GC for a spot on the current scene; PICK_ESCAPED after Escape, PICK_CANCELLED when no map is drawn or
  * when a newer pick or a scene change replaced it.
  */
-export async function pickScenePoint(prompt, { preview = null } = {}) {
+export async function pickScenePoint(prompt, { preview = null, snap = point => point } = {}) {
   const board = canvas?.app?.canvas ?? canvas?.app?.view ?? document.getElementById("board");
   if (!board || !canvas?.ready) return PICK_CANCELLED;
   const toCanvas = client =>
     canvas.canvasCoordinatesFromClient?.(client) ?? canvas.stage.worldTransform.applyInverse(client);
-  const ghost = createGhostPreview(preview);
+  const ghost = createGhostPreview(preview, snap);
   const note = ui.notifications.info(prompt, { permanent: true });
   // A scene change while waiting ends the pick: the click was meant for the old scene.
   const hook = Hooks.once("canvasTearDown", cancelPick);

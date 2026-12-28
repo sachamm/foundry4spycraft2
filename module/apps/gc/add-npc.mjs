@@ -130,7 +130,7 @@ export function spreadCorners({
         // On a hex grid a square layout is moved onto the hexes as it is laid out, so two copies never share a hex
         // and the group still comes out at full size.
         const square = { x: origin.x + dx * stepX, y: origin.y + dy * stepY },
-          point = snap ? snap(square) : square,
+          point = ring && snap ? snap(square) : square,
           key = `${Math.round(point.x)},${Math.round(point.y)}`;
         if (snap && seen.has(key)) continue;
         seen.add(key);
@@ -297,24 +297,22 @@ export function computeFormationPreview({
   occupied = [],
   bounds = null,
   blocked = () => false,
-  grid = null
+  grid = null,
+  snapped = false
 }) {
   const snap = pos => grid?.getTopLeftPoint?.(pos) ?? pos;
-  const origin = snap(point);
-  const corners = onGrid(
-    spreadCorners({
-      origin,
-      count,
-      gridSize,
-      width,
-      height,
-      occupied: occupied.map(token => ({ x: token.x, y: token.y, width: token.width, height: token.height })),
-      bounds,
-      blocked,
-      snap: grid?.isSquare === false ? snap : null
-    }),
-    grid
-  );
+  const origin = snapped ? point : snap(point);
+  const corners = spreadCorners({
+    origin,
+    count,
+    gridSize,
+    width,
+    height,
+    occupied: occupied.map(token => ({ x: token.x, y: token.y, width: token.width, height: token.height })),
+    bounds,
+    blocked,
+    snap: grid?.isSquare === false ? snap : null
+  });
   return {
     origin,
     corners,
@@ -365,6 +363,19 @@ function canvasDisabled() {
 
 /** Monotonic counter so a slower async placement request never supersedes a newer one. */
 let placementGeneration = 0;
+const pendingImports = new Map();
+
+function importForPlacement(game, source) {
+  // Overlapping requests for this source share the import until it settles.
+  const key = source.uuid;
+  if (!pendingImports.has(key)) {
+    const pending = importKeepingSidebarTab(() =>
+      game.actors.importFromCompendium(game.packs.get(source.pack), source.id, {}, { spycraft2Placing: true })
+    ).finally(() => pendingImports.delete(key));
+    pendingImports.set(key, pending);
+  }
+  return pendingImports.get(key);
+}
 
 /**
  * Place an NPC (prepared or chosen in dialog) onto the scene.
@@ -448,10 +459,10 @@ export async function placeNpcOnScene({
   if (!atCenter) {
     const prompt = loc`Click the spot on the map for ${previewSource.name} (×${count}). Right-drag moves the view; Esc cancels without placing.`;
     picked = await pickPointFn(prompt, {
-      preview: point => {
+      snap,
+      preview: (point, origin = snap(point)) => {
         const liveScene = currentCanvas?.scene;
         if (!currentCanvas?.ready || !liveScene || liveScene.id !== sceneId) return null;
-        const origin = snap(point);
         return computeFormationPreview({
           point: origin,
           count,
@@ -461,7 +472,8 @@ export async function placeNpcOnScene({
           occupied: [...liveScene.tokens],
           bounds: currentCanvas.dimensions?.sceneRect ?? null,
           blocked: wallBetween(origin, currentCanvas.grid.size, previewWidth, previewHeight),
-          grid: currentCanvas.grid
+          grid: currentCanvas.grid,
+          snapped: true
         });
       }
     });
@@ -475,6 +487,7 @@ export async function placeNpcOnScene({
     }
   }
 
+  if (myGen !== placementGeneration) return null;
   // Revalidate scene identity and legal free squares against live tokens BEFORE any compendium import or write.
   const scene = currentCanvas?.scene;
   if (!currentCanvas?.ready || !scene || scene.id !== sceneId)
@@ -499,7 +512,8 @@ export async function placeNpcOnScene({
     occupied: others,
     bounds: currentCanvas.dimensions?.sceneRect ?? null,
     blocked: wallBetween(origin, currentCanvas.grid.size, previewWidth, previewHeight),
-    grid: currentCanvas.grid
+    grid: currentCanvas.grid,
+    snapped: true
   });
   const check = validateFormationCommit({ corners: formation.corners, requested: count, atCenter });
   if (!check.ok) return refuseFn(check.reason);
@@ -508,18 +522,12 @@ export async function placeNpcOnScene({
   let actor = sourceDoc;
   if (actor?.pack)
     actor =
-      (fresh ? null : importedCopy(uuid, currentGame.actors, actor)) ??
-      (await importKeepingSidebarTab(() =>
-        currentGame.actors.importFromCompendium(
-          currentGame.packs.get(actor.pack),
-          actor.id,
-          {},
-          { spycraft2Placing: true }
-        )
-      ));
+      (fresh ? null : importedCopy(uuid, currentGame.actors, actor)) ?? (await importForPlacement(currentGame, actor));
+  if (myGen !== placementGeneration) return null;
   if (actor?.type !== "npc") return refuseFn(loc`That NPC could not be found.`);
 
   const prototype = await actor.getTokenDocument();
+  if (myGen !== placementGeneration) return null;
   // Revalidate scene, live occupancy, and actual token dimensions after async import/getTokenDocument().
   const liveScene = currentCanvas?.scene;
   if (!currentCanvas?.ready || !liveScene || liveScene.id !== sceneId)
@@ -545,7 +553,8 @@ export async function placeNpcOnScene({
     occupied: liveOthers,
     bounds: currentCanvas.dimensions?.sceneRect ?? null,
     blocked: wallBetween(liveOrigin, currentCanvas.grid.size, actualWidth, actualHeight),
-    grid: currentCanvas.grid
+    grid: currentCanvas.grid,
+    snapped: true
   });
   const liveCheck = validateFormationCommit({ corners: liveFormation.corners, requested: count, atCenter });
   if (!liveCheck.ok) return refuseFn(liveCheck.reason);

@@ -755,3 +755,46 @@ test("preparedKey clears only the placed unlinked row, batches >20 planned count
     true
   );
 });
+test("hex preview and commit keep the clicked hex even when its corner belongs to another hex", async () => {
+  const npc = makeNpcDoc({ pack: null, uuid: "Actor.guard1" });
+  const h = makePlacementHarness({ fromUuidMap: new Map([[npc.uuid, npc]]) });
+  h.currentCanvas.grid.isSquare = false;
+  h.currentCanvas.grid.getTopLeftPoint = ({ x, y }) => ({ x: x - 50, y: y - 50 });
+  h.deps.pickScenePoint = async (_, { preview }) => {
+    const point = { x: 150, y: 150 };
+    assert.deepEqual(preview(point).corners, [{ x: 100, y: 100 }]);
+    return point;
+  };
+  await placeNpcOnScene({ uuid: npc.uuid, deps: h.deps });
+  const [{ x, y }] = h.calls.createdTokens[0];
+  assert.deepEqual({ x, y }, { x: 100, y: 100 });
+});
+
+for (const phase of ["importFromCompendium", "getTokenDocument"]) {
+  test("overlapping center placements during " + phase + " commit only the latest request", async () => {
+    const npc = phase === "getTokenDocument" ? makeNpcDoc({ pack: null, uuid: "Actor.guard1" }) : makeNpcDoc({});
+    const h = makePlacementHarness({
+      fromUuidMap: new Map([[npc.uuid, npc]]),
+      packs: new Map([[npc.pack, { collection: npc.pack }]])
+    });
+    const target = npc.pack ? h.worldActors : npc;
+    const run = target[phase].bind(target);
+    const started = Promise.withResolvers(),
+      release = Promise.withResolvers();
+    target[phase] = async (...args) => {
+      started.resolve();
+      await release.promise;
+      return run(...args);
+    };
+    const place = () => placeNpcOnScene({ uuid: npc.uuid, atCenter: true, deps: h.deps });
+    const first = place();
+    await started.promise;
+    const second = place();
+    await new Promise(resolve => setImmediate(resolve));
+    release.resolve();
+    assert.equal(await first, null);
+    await second;
+    assert.equal(h.calls.createdTokens.length, 1);
+    assert.equal(h.calls.imports.length, npc.pack ? 1 : 0);
+  });
+}

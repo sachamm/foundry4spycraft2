@@ -92,3 +92,64 @@ test("a second placement replaces a pick still waiting, so one click never place
   assert.equal(await third, PICK_CANCELLED);
   assert.equal(root.listeners.pointerdown.length + root.listeners.keydown.length, 0);
 });
+test("ghost caches each square until a scene edit and crosses out incomplete and empty groups", async t => {
+  const { pickScenePoint } = await import("../module/apps/gc/pick-square.mjs");
+  const { root, board, send } = page();
+  const hooks = new Map();
+  const listen = (name, fn) => hooks.set(name, fn);
+  let lines = 0,
+    calculations = 0;
+  class Graphics {
+    clear() {
+      lines = 0;
+    }
+    lineStyle() {}
+    beginFill() {}
+    endFill() {}
+    drawRect() {}
+    moveTo() {}
+    lineTo() {
+      lines++;
+    }
+  }
+  const globals = {
+    document: root,
+    PIXI: { Graphics },
+    canvas: { ready: true, app: { canvas: board }, controls: { addChild() {} }, canvasCoordinatesFromClient: p => p },
+    ui: { notifications: { info() {} } },
+    Hooks: { on: listen, once: listen, off: name => hooks.delete(name) }
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old);
+      else delete globalThis[key];
+    });
+    globalThis[key] = value;
+  }
+  const answer = pickScenePoint("Pick", {
+    snap: ({ x }) => ({ x: Math.floor(x / 100) * 100, y: 0 }),
+    preview: (_, origin) => {
+      calculations++;
+      return {
+        origin,
+        corners: calculations === 1 ? [] : [origin],
+        available: calculations === 1 ? 0 : 1,
+        complete: calculations >= 3
+      };
+    }
+  });
+  for (let x = 0; x < 10; x++) send("pointermove", { clientX: x, clientY: 0 });
+  assert.equal(calculations, 1);
+  assert.equal(lines, 2);
+  hooks.get("updateToken")();
+  assert.equal(calculations, 2);
+  assert.equal(lines, 2);
+  hooks.get("deleteWall")();
+  assert.equal(lines, 0);
+  send("pointermove", { clientX: 101, clientY: 0 });
+  assert.equal(calculations, 4);
+  cancelPick();
+  assert.equal(await answer, PICK_CANCELLED);
+  assert.equal(hooks.size, 0);
+});
