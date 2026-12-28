@@ -7,6 +7,7 @@ import { Refusal } from "../module/error-notices.mjs";
 import assert from "node:assert/strict";
 
 await import("../module/rolls/index.mjs");
+await import("../module/apps/actor-workflows.mjs");
 const { quickBoost, rollBindingOf, validateRollBoostEligibility, linkedUndoNote, nextCardStep } =
   await import("../module/apps/chat-controls.mjs");
 const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
@@ -526,5 +527,87 @@ test("W3.2(a): post-evaluate affordability recheck blocks payment if dice deplet
     globalThis.Roll = prevRoll;
     globalThis.ui = prevUi;
     globalThis.fromUuidSync = prevFromUuid;
+  }
+});
+
+test("W3.2(a): bonus-only boost with requireAffordable succeeds even when ordinary action dice are negative", async () => {
+  const prevGame = globalThis.game,
+    prevRoll = globalThis.Roll,
+    prevUi = globalThis.ui,
+    prevFromUuid = globalThis.fromUuidSync,
+    prevChatMessage = globalThis.ChatMessage;
+  const Base = ActorOutcomes(class {});
+  const actor = new Base();
+  Object.assign(
+    actor,
+    makeAgent({
+      dice: -1,
+      die: 4,
+      bonusActionDice: {
+        grant1: {
+          id: "grant1",
+          source: "masterPlan",
+          label: "Master Plan",
+          unrestricted: true,
+          baseDie: 4,
+          baseCount: 2,
+          die: 4,
+          granted: 2,
+          remaining: 2,
+          scene: "sc1",
+          session: "s1",
+          mission: "initial",
+          at: 0,
+          needsReview: false
+        }
+      }
+    })
+  );
+  let actorUpdated = false;
+  actor.update = async patch => {
+    actorUpdated = true;
+    if (patch["system.bonusActionDice.grant1.remaining"] !== undefined) {
+      actor.system.bonusActionDice.grant1.remaining = patch["system.bonusActionDice.grant1.remaining"];
+    }
+    return actor;
+  };
+  actor.syncRollErrorEffect = async () => null;
+  const msg = makeMessage({ checkKind: "skill", rawTotal: 14, naturalDie: 10 });
+  msg.update = async patch => {
+    if (patch["flags.spycraft2"]) msg.flags.spycraft2 = patch["flags.spycraft2"];
+    return msg;
+  };
+  globalThis.game = { user: { id: "u1", isGM: false }, combat: null, actors: [], messages: [] };
+  globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : null);
+  globalThis.ui = { notifications: { warn() {}, error() {}, info() {} } };
+  globalThis.ChatMessage = { getSpeaker: () => ({ alias: "Rook" }) };
+  globalThis.Roll = class {
+    constructor(formula) {
+      this.formula = formula;
+    }
+    async evaluate() {
+      this.dice = [{ total: 3 }];
+      return this;
+    }
+    async toMessage() {
+      return null;
+    }
+  };
+  try {
+    const result = await actor.boostCheck(msg, {
+      count: 1,
+      bonusPoolId: "grant1",
+      rollId: "roll-0",
+      requireAffordable: true
+    });
+    assert.equal(actorUpdated, true);
+    assert.equal(actor.system.bonusActionDice.grant1.remaining, 1);
+    assert.equal(result.added, 3);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.Roll = prevRoll;
+    globalThis.ui = prevUi;
+    globalThis.fromUuidSync = prevFromUuid;
+    globalThis.ChatMessage = prevChatMessage;
   }
 });

@@ -332,7 +332,7 @@ export const ActorOutcomes = Base =>
           : plan.bonusPoolId
             ? 0
             : plan.count;
-        if (requireAffordable && requiredOrdinary > (this.system.actionDice?.value ?? 0)) {
+        if (requireAffordable && requiredOrdinary > 0 && requiredOrdinary > (this.system.actionDice?.value ?? 0)) {
           return refuseStep(
             loc`Not enough action dice remain (${this.system.actionDice?.value ?? 0} left, need ${requiredOrdinary}). Use a logged GC correction if dice were missed.`
           );
@@ -370,7 +370,7 @@ export const ActorOutcomes = Base =>
             : fresh.bonusPoolId
               ? 0
               : fresh.count;
-          if (postOrdinary > (this.system.actionDice?.value ?? 0)) {
+          if (postOrdinary > 0 && postOrdinary > (this.system.actionDice?.value ?? 0)) {
             throw new Refusal(
               loc`Not enough action dice remain (${this.system.actionDice?.value ?? 0} left, need ${postOrdinary}). Use a logged GC correction if dice were missed.`
             );
