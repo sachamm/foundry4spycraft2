@@ -509,8 +509,13 @@ test("Strafe rechecks Defense and total after confirmation, and persists a compl
     await assert.rejects(resolveStrafe(message), /changed/);
     assert.equal(check.strafeResult, undefined);
     assert.deepEqual(distances, []);
-    systemDialog.input = async () => ({ cover: "0" });
+    let coverPrompts = 0;
+    systemDialog.input = async ({ content }) => {
+      if (String(content).includes('name="cover"')) coverPrompts++;
+      return { cover: "0" };
+    };
     await resolveStrafe(message);
+    assert.equal(coverPrompts, 1);
     assert.deepEqual(distances, [25, 35]);
     reset();
     const parent = { tokens: [] };

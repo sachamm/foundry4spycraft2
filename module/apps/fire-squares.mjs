@@ -264,9 +264,9 @@ export async function resolveStrafe(message) {
       const reviewed = [];
       const validate = () => {
         if (
-          reviewed.some(({ read, value }) => read() !== value) ||
           message.flags.spycraft2.superseded ||
           message.flags.spycraft2.strafeResult ||
+          reviewed.some(({ read, value }) => read() !== value) ||
           snapshot() !== initial
         )
           throw new Refusal(loc`The attack or a target changed. Review the Strafe again.`);
