@@ -1826,3 +1826,16 @@ body:has(:is(.application.dialog, .sc2-dialog):not([hidden], dialog:not([open]))
 .sc2-conditions {
   padding: 4px;
 }
+.sc2-conditions.sc2-conditions-compact {
+  display: inline-flex;
+  padding: 0;
+  background: transparent;
+}
+.sc2-condition-shaken,
+.sc2-condition-favorites {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex-basis: 100%;
+}
