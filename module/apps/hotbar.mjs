@@ -37,8 +37,12 @@ const COMBAT_ACTIONS = {
 };
 
 const skillName = key => globalThis.CONFIG?.SPYCRAFT?.skills?.[key]?.name ?? "";
-const localizeCfg = value => (value ? (globalThis.game?.i18n?.localize?.(value) ?? value) : "");
-const saveLabel = key => localizeCfg(globalThis.CONFIG?.SPYCRAFT?.saves?.[key]);
+const localizeCfg = value =>
+  typeof value === "string" && value ? (globalThis.game?.i18n?.localize?.(value) ?? value) : "";
+const saveLabel = key => {
+  const entry = globalThis.CONFIG?.SPYCRAFT?.saves?.[key];
+  return localizeCfg(typeof entry === "string" ? entry : entry?.label);
+};
 const abilityLabel = key => localizeCfg(globalThis.CONFIG?.SPYCRAFT?.abilities?.[key]);
 
 function ownerName(actorUuid) {
