@@ -191,7 +191,8 @@ export function suggestMapParticipants({
   const controlled = eligible(selectedTokens ?? globalThis.canvas?.tokens?.controlled ?? []);
   const targeted = eligible(targetedTokens ?? [...(globalThis.game?.user?.targets ?? [])]);
   const onScene = eligible(tokens ?? [...(globalThis.canvas?.scene?.tokens ?? [])]);
-  const predator = controlled[0] ?? onScene[0] ?? null;
+  const preferredPrey = targeted[0] ?? null;
+  const predator = controlled[0] ?? onScene.find(a => a.uuid !== preferredPrey?.uuid) ?? onScene[0] ?? null;
   const prey =
     targeted.find(a => a.uuid !== predator?.uuid) ??
     controlled.find(a => a.uuid !== predator?.uuid) ??
@@ -322,7 +323,8 @@ export function conflictRows() {
   return Object.entries(all).map(([id, conflict]) => {
     const resume = conflictResumeState(conflict, all, id);
     const base = conflictSummary(conflict);
-    const alertSuffix = resume.alerts.length ? ` · ${resume.alerts.join(" · ")}` : "";
+    const extraAlerts = resume.alerts.filter(alert => alert !== resume.stageLabel);
+    const alertSuffix = extraAlerts.length ? ` · ${extraAlerts.join(" · ")}` : "";
     return {
       id,
       ...base,
@@ -370,14 +372,16 @@ function setupPage(draft, back = false, onRender = null) {
 async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = null) {
   const typeRows = Object.entries(CONFLICT_TYPES).map(([id, type]) => [id, type.name]);
   const initialType = firstDraft.type || typeRows[0]?.[0] || "chase";
-  const mapSuggested = suggestMapParticipants({ type: initialType });
+  const chaseSuggested = suggestMapParticipants({ type: "chase" });
+  const charSuggested = suggestMapParticipants({ type: "seduction" });
+  const mapSuggested = initialType === "chase" ? chaseSuggested : charSuggested;
   const seededDraft = {
-    ...(mapSuggested.predatorUuid && !firstDraft.predatorActor ? { predatorActor: mapSuggested.predatorUuid } : {}),
-    ...(mapSuggested.preyUuid && !firstDraft.preyActor ? { preyActor: mapSuggested.preyUuid } : {}),
-    ...(mapSuggested.predatorUuid && !firstDraft.predatorCharacter
-      ? { predatorCharacter: mapSuggested.predatorUuid }
+    ...(chaseSuggested.predatorUuid && !firstDraft.predatorActor ? { predatorActor: chaseSuggested.predatorUuid } : {}),
+    ...(chaseSuggested.preyUuid && !firstDraft.preyActor ? { preyActor: chaseSuggested.preyUuid } : {}),
+    ...(charSuggested.predatorUuid && !firstDraft.predatorCharacter
+      ? { predatorCharacter: charSuggested.predatorUuid }
       : {}),
-    ...(mapSuggested.preyUuid && !firstDraft.preyCharacter ? { preyCharacter: mapSuggested.preyUuid } : {}),
+    ...(charSuggested.preyUuid && !firstDraft.preyCharacter ? { preyCharacter: charSuggested.preyUuid } : {}),
     ...firstDraft
   };
   const syncSetupScope = (root, form) => {

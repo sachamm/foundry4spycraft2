@@ -556,10 +556,40 @@ test("W5.4a–b pre-review fixes: secret request privacy, named-check rules, dup
       }
     }
   ];
-  // First total 18 (bonus 8) vs opposing total 18 (stored bonus 6) with breakTies: true -> first wins.
+  // First total 18 (bonus 8) vs opposing total 18 (stored bonus 6) with breakTies: true -> first wins, method stays "opposed".
   const oppOutcome = await resolveCheckRequestOutcome(oppReq, { messages: oppMessages, opposingTotal: 18 });
   assert.equal(oppOutcome.status, "resolved");
+  assert.equal(oppOutcome.method, "opposed");
+  assert.equal(oppOutcome.resolutionMethod, "total-or-bonus");
   assert.equal(oppOutcome.outcome, "first");
+
+  // Repeated Compare with stored opposingBonus reuses cached opposition roll instead of rerolling.
+  let rollCount = 0;
+  globalThis.Roll = class {
+    constructor() {
+      this.total = 10 + ++rollCount;
+    }
+    async evaluate() {
+      return this;
+    }
+  };
+  const oppCached1 = await resolveCheckRequestOutcome(oppReq, { messages: oppMessages });
+  const oppCached2 = await resolveCheckRequestOutcome(oppReq, { messages: oppMessages });
+  assert.equal(oppCached1.second.total, oppCached2.second.total);
+  assert.equal(rollCount, 1);
+
+  // Cooperative waits for pending helpers before settling, and passive+cooperative is refused.
+  const waitingCoop = await resolveCheckRequestOutcome(coopReq, { messages: [coopReq, coopMessages[1]] });
+  assert.equal(waitingCoop.status, "waiting");
+  assert.deepEqual(waitingCoop.pendingHelpers, [aNoSkill.uuid]);
+  const passiveCoop = await resolveCheckRequestOutcome({
+    id: "req-pc",
+    author: gm1,
+    flags: {
+      spycraft2: { checkRequest: { id: "req-pc", mode: "passive", method: "cooperative", actorUuids: [a1.uuid] } }
+    }
+  });
+  assert.equal(passiveCoop.status, "refused");
 
   // P2 #7: Controlled synthetic tutor absent from game.actors is merged into eligible pool and resolvable.
   const synthTutor = {
