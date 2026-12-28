@@ -1211,14 +1211,26 @@ export function movementRulerClass(Base) {
       const controlledCount = globalThis.canvas?.tokens?.controlled?.length;
       const singleControlled =
         this.token?.controlled === true && (controlledCount === undefined || controlledCount === 1);
-      if (singleControlled) {
+      const currentUser = globalThis.game?.user;
+      const localRuler = !this.user || !currentUser || this.user === currentUser;
+      if (singleControlled && localRuler) {
         const dest = Array.isArray(path) && path.length >= 2 ? path.at(-1) : null;
-        if (dest && dest.stage !== "passed" && Number.isFinite(dest.x) && Number.isFinite(dest.y)) {
+        const localDest = !dest?.userId || !currentUser?.id || dest.userId === currentUser.id;
+        const isPlanned = !dest?.stage || dest.stage === "planned";
+        if (
+          dest &&
+          localDest &&
+          isPlanned &&
+          this.token.isAnimating !== true &&
+          Number.isFinite(dest.x) &&
+          Number.isFinite(dest.y)
+        ) {
           globalThis.Hooks?.callAll?.("spycraft2.movementPreview", this.token, {
             x: dest.x,
             y: dest.y,
             elevation: dest.elevation,
-            level: dest.level
+            level: dest.level,
+            movementId: dest.movementId ?? null
           });
         } else {
           globalThis.Hooks?.callAll?.("spycraft2.movementPreviewEnd", this.token);

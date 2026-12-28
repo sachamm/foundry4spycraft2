@@ -102,14 +102,13 @@ const gridFacts = () => ({
 
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
-const sameBox = (a, b) =>
+const sameFootprint2D = (a, b) =>
   !!a &&
   !!b &&
   Math.abs(a.x - b.x) < EPSILON &&
   Math.abs(a.y - b.y) < EPSILON &&
   Math.abs(a.width - b.width) < EPSILON &&
-  Math.abs(a.height - b.height) < EPSILON &&
-  Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) < EPSILON;
+  Math.abs(a.height - b.height) < EPSILON;
 
 const signedFeet = value => {
   const rounded = Math.round(value);
@@ -323,13 +322,31 @@ function segmentsIntersect(a, b, c, d) {
   return false;
 }
 
+/** Extract visible move+sight blocking wall segments once per snapshot (excluding open doors of any type). */
+function extractVisibleBlockingWalls() {
+  const rawWalls = globalThis.canvas?.scene?.walls;
+  const wallList = rawWalls ? [...rawWalls] : [];
+  if (!wallList.length) return null;
+  const openDoorState = globalThis.CONST?.WALL_DOOR_STATES?.OPEN ?? 1;
+  const segments = [];
+  for (const w of wallList) {
+    const doc = w?.document ?? w;
+    const coords = doc?.c;
+    if (!Array.isArray(coords) || coords.length < 4) continue;
+    if (doc.door > 0 && doc.ds === openDoorState) continue;
+    if (doc.move === 0 || doc.sight === 0) continue;
+    segments.push({ a: { x: coords[0], y: coords[1] }, b: { x: coords[2], y: coords[3] } });
+  }
+  return segments;
+}
+
 /**
  * Check whether a move-blocking wall stands between two boxes, respecting viewer knowledge.
  * For non-GC viewers, a single wall must block both sight and movement (excluding open doors of any type),
  * so invisible move-only walls never leak (even behind a separate sight-only wall), closed secret doors match
  * plain walls with identical sight/move settings, and open secret doors behave like any other open door.
  */
-function viewerMoveWallCheck(fromBox, toBox, { viewerIsGM, pxPerFoot }) {
+function viewerMoveWallCheck(fromBox, toBox, { viewerIsGM, pxPerFoot, visibleBlockingWalls }) {
   const from = boxCentre(fromBox);
   const to = boxCentre(toBox);
   if (viewerIsGM) return wallCheck(from, to, "move");
@@ -339,20 +356,10 @@ function viewerMoveWallCheck(fromBox, toBox, { viewerIsGM, pxPerFoot }) {
   const move = wallCheck(from, to, "move");
   if (move.status !== "known") return move;
   if (!move.blocked) return { status: "known", blocked: false, reason: "" };
-  const rawWalls = globalThis.canvas?.scene?.walls;
-  const wallList = rawWalls ? [...rawWalls] : [];
-  if (!wallList.length) return { status: "known", blocked: true, reason: "" };
+  if (visibleBlockingWalls === null) return { status: "known", blocked: true, reason: "" };
   const p1 = { x: from.x * pxPerFoot, y: from.y * pxPerFoot };
   const p2 = { x: to.x * pxPerFoot, y: to.y * pxPerFoot };
-  const openDoorState = globalThis.CONST?.WALL_DOOR_STATES?.OPEN ?? 1;
-  const hasVisibleBlockingWall = wallList.some(w => {
-    const doc = w?.document ?? w;
-    const coords = doc?.c;
-    if (!Array.isArray(coords) || coords.length < 4) return false;
-    if (doc.door > 0 && doc.ds === openDoorState) return false;
-    if (doc.move === 0 || doc.sight === 0) return false;
-    return segmentsIntersect(p1, p2, { x: coords[0], y: coords[1] }, { x: coords[2], y: coords[3] });
-  });
+  const hasVisibleBlockingWall = visibleBlockingWalls.some(seg => segmentsIntersect(p1, p2, seg.a, seg.b));
   return { status: "known", blocked: hasVisibleBlockingWall, reason: "" };
 }
 
@@ -514,11 +521,17 @@ export function computeTacticalSnapshot({
   }
 
   const pixelsPerFoot = grid.size / grid.distance;
-  const moveWallCheck = (p, q) => viewerMoveWallCheck(p.box, q.box, { viewerIsGM, pxPerFoot: pixelsPerFoot });
+  const visibleBlockingWalls = viewerIsGM ? null : extractVisibleBlockingWalls();
+  const moveWallCheck = (p, q) =>
+    viewerMoveWallCheck(p.box, q.box, { viewerIsGM, pxPerFoot: pixelsPerFoot, visibleBlockingWalls });
   const moveWallBlocked = (p, q) => {
     const res = moveWallCheck(p, q);
     return res.status === "known" ? res.blocked : false;
   };
+  // Pre-filter flanking partners once to tokens on the subject's side (same non-neutral disposition, active).
+  const allyPartners = otherParts.filter(
+    p => p.disposition === subjectPart.disposition && p.disposition !== 0 && !p.hidden && !p.defeated
+  );
 
   const targets = targetTokens.map(target => {
     const targetBox = boxOf(target);
@@ -537,7 +550,7 @@ export function computeTacticalSnapshot({
     const blocked = coverStatus === "known" && coverGrade === 4;
 
     const targetPart = partById.get(target.id) ?? tokenParticipant(target, { viewerIsGM });
-    const partners = otherParts.filter(p => p.id !== targetPart.id);
+    const partners = allyPartners.filter(p => p.id !== targetPart.id);
     const moveToTarget = moveWallCheck(subjectPart, targetPart);
     const geometryUnknown = coverStatus === "unknown" || moveToTarget.status === "unknown";
 
@@ -620,48 +633,53 @@ export function computeTacticalSnapshot({
     : null;
 
   const flankingSquares = [];
-  const seenSquareKeys = new Set();
-  for (const target of targetTokens.slice(0, MAX_FLANK_TARGETS)) {
-    const targetPart = partById.get(target.id);
-    if (!targetPart) continue;
-    const partners = otherParts.filter(p => p.id !== targetPart.id);
-    if (!partners.length) continue;
-    const candidates = candidateFlankBoxes({
-      targetBox: targetPart.box,
-      originBox,
-      partners,
-      melee,
-      reachFeet: profile.reachFeet,
-      cqbRange: profile.cqbRange,
-      square,
-      sceneBounds
-    });
-    for (const candidateBox of candidates) {
-      const candidatePart = { ...subjectPart, box: candidateBox };
-      const wallToTarget = moveWallCheck(candidatePart, targetPart);
-      if (wallToTarget.status !== "known" || wallToTarget.blocked) continue;
-      const plan = flankingEligibilityPlan({
-        attacker: candidatePart,
-        target: targetPart,
+  const gridType = globalThis.canvas?.grid?.type ?? globalThis.canvas?.scene?.grid?.type;
+  const squareGridType = globalThis.CONST?.GRID_TYPES?.SQUARE ?? 1;
+  const isSquareGrid = gridType === undefined || gridType === null || gridType === squareGridType;
+  if (isSquareGrid && allyPartners.length > 0) {
+    const seenSquareKeys = new Set();
+    for (const target of targetTokens.slice(0, MAX_FLANK_TARGETS)) {
+      const targetPart = partById.get(target.id);
+      if (!targetPart) continue;
+      const partners = allyPartners.filter(p => p.id !== targetPart.id);
+      if (!partners.length) continue;
+      const candidates = candidateFlankBoxes({
+        targetBox: targetPart.box,
+        originBox,
         partners,
         melee,
-        attackerReachFeet: profile.reachFeet,
-        attackerCqbFeet: profile.cqbRange,
-        attackerLevel: subjectPart.careerLevel,
+        reachFeet: profile.reachFeet,
+        cqbRange: profile.cqbRange,
         square,
-        diagonal: diag,
-        wallBlocked: moveWallBlocked,
-        viewerIsGM
+        sceneBounds
       });
-      if (!plan.flanked) continue;
-      const key = `${candidateBox.x}:${candidateBox.y}:${candidateBox.elevation}`;
-      if (seenSquareKeys.has(key)) continue;
-      seenSquareKeys.add(key);
-      flankingSquares.push({
-        targetId: target.id,
-        box: candidateBox,
-        occupied: sameBox(candidateBox, originBox)
-      });
+      for (const candidateBox of candidates) {
+        const candidatePart = { ...subjectPart, box: candidateBox };
+        const wallToTarget = moveWallCheck(candidatePart, targetPart);
+        if (wallToTarget.status !== "known" || wallToTarget.blocked) continue;
+        const plan = flankingEligibilityPlan({
+          attacker: candidatePart,
+          target: targetPart,
+          partners,
+          melee,
+          attackerReachFeet: profile.reachFeet,
+          attackerCqbFeet: profile.cqbRange,
+          attackerLevel: subjectPart.careerLevel,
+          square,
+          diagonal: diag,
+          wallBlocked: moveWallBlocked,
+          viewerIsGM
+        });
+        if (!plan.flanked) continue;
+        const key = `${candidateBox.x}:${candidateBox.y}:${candidateBox.elevation}`;
+        if (seenSquareKeys.has(key)) continue;
+        seenSquareKeys.add(key);
+        flankingSquares.push({
+          targetId: target.id,
+          box: candidateBox,
+          occupied: sameFootprint2D(candidateBox, originBox)
+        });
+      }
     }
   }
 
@@ -1006,6 +1024,7 @@ function hideDisplay() {
 let peekActive = false;
 let weaponHover = null; // { actor, weaponId, token }
 let dragPreview = null; // { token, destination }
+let droppedMovementId = null;
 let activeSnapshot = null;
 let activeMode = null;
 let rafId = null;
@@ -1103,6 +1122,7 @@ export function clearTacticalOverlay() {
   peekActive = false;
   weaponHover = null;
   dragPreview = null;
+  droppedMovementId = null;
   activeMode = null;
   activeSnapshot = null;
   hideDisplay();
@@ -1148,7 +1168,7 @@ export function clearWeaponHover() {
 /** Activate or update movement-drag destination preview. Does nothing when the overlay setting is off. */
 export function setDragPreview(token, destination) {
   if (!isTacticalOverlayEnabled()) return null;
-  if (token?.controlled === false) return null;
+  if (token?.controlled === false || token?.isAnimating === true) return null;
   const controlled = globalThis.canvas?.tokens?.controlled;
   if (Array.isArray(controlled) && controlled.length > 1) {
     clearDragPreview();
@@ -1158,6 +1178,8 @@ export function setDragPreview(token, destination) {
     clearDragPreview(token);
     return null;
   }
+  if (destination.movementId && destination.movementId === droppedMovementId) return null;
+  if (destination.movementId) droppedMovementId = null;
   dragPreview = {
     token,
     destination: {
@@ -1284,7 +1306,7 @@ export function installCanvasTelemetry() {
 
   globalThis.game?.settings?.register?.("spycraft2", TACTICAL_OVERLAY_SETTING, {
     name: locKey`Show on-canvas tactical overlay`,
-    hint: locKey`Draws close-quarters range, Reach, weapon range, cover, elevation and visible flanking on the map on weapon hover, peek key or movement drag.`,
+    hint: locKey`Draws close-quarters range, Reach, weapon range, cover, elevation and flanking on hover, peek or drag. Player flank squares ignore move-only invisible walls.`,
     scope: "client",
     config: true,
     type: Boolean,
@@ -1353,7 +1375,8 @@ export function installCanvasTelemetry() {
     clearDragPreview(token);
   });
 
-  on("moveToken", token => {
+  on("moveToken", (token, movement) => {
+    if (movement?.id) droppedMovementId = movement.id;
     if (dragPreview && (!token || dragPreview.token === token || dragPreview.token?.document === token)) {
       clearDragPreview();
     } else if (activeSnapshot || peekActive || weaponHover) {
@@ -1421,8 +1444,24 @@ export function installCanvasTelemetry() {
   globalThis.addEventListener?.("keyup", onKeyUp);
   globalThis.document?.addEventListener?.("visibilitychange", onVisibilityChange);
 
+  let themeObserver = null;
+  if (typeof globalThis.MutationObserver === "function" && globalThis.document) {
+    themeObserver = new globalThis.MutationObserver(() => {
+      if (!activeSnapshot || !isTacticalOverlayEnabled()) return;
+      if (currentThemeKey() === cachedPaletteKey) return;
+      cachedPalette = null;
+      cachedPaletteKey = null;
+      warmOverlayPalette();
+      renderSnapshot(activeSnapshot);
+    });
+    for (const el of [globalThis.document.documentElement, globalThis.document.body]) {
+      if (el) themeObserver.observe(el, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
   installedCleanup = () => {
     teardownTacticalOverlay();
+    themeObserver?.disconnect?.();
     for (const [name, id] of hooks) globalThis.Hooks?.off?.(name, id);
     globalThis.removeEventListener?.("blur", onWindowBlur);
     globalThis.removeEventListener?.("keyup", onKeyUp);
