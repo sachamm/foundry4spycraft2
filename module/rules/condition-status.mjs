@@ -19,7 +19,7 @@ async function applyConditionStatus(
   actor,
   id,
   active,
-  { label = id, aliases = [], operationId = null, duration = null, quiet = false } = {}
+  { label = id, aliases = [], operationId = null, duration = null, quiet = false, independentTimed = false } = {}
 ) {
   if (
     typeof active !== "boolean" ||
@@ -32,7 +32,9 @@ async function applyConditionStatus(
   const ids = new Set([id, ...aliases]),
     hasStatus = effect => [...ids].some(key => effect.statuses?.has(key));
   const before = [...ids].some(key => actor.statuses?.has(key));
-  if (before === active) return { active, changed: false };
+  const timed = Number.isSafeInteger(duration?.value) && duration.value > 0 && typeof duration.units === "string";
+  const independent = active && independentTimed && timed && operationId;
+  if (before === active && !independent) return { active, changed: false };
   const own = [...(actor.effects ?? [])],
     applied = actor.appliedEffects ?? own.filter(e => e.active ?? (!e.disabled && !e.isSuppressed));
   if (!active && applied.some(e => hasStatus(e) && !own.includes(e)))
@@ -42,7 +44,8 @@ async function applyConditionStatus(
   if (active) {
     const status = globalThis.CONFIG?.statusEffects?.find(e => e.id === id);
     if (!status) throw new Refusal(loc`This condition is not configured.`);
-    const timed = Number.isSafeInteger(duration?.value) && duration.value > 0 && typeof duration.units === "string";
+    if (independent && own.some(e => hasStatus(e) && e.flags?.spycraft2?.conditionOperation === operationId))
+      return { active, changed: false };
     const operation = operationId ?? globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2);
     try {
       const [effect] = await actor.createEmbeddedDocuments(
@@ -76,7 +79,7 @@ async function applyConditionStatus(
       return { active: true, changed: true, effectId: effect.id };
     } catch (error) {
       const created = [...(actor.effects ?? [])]
-        .filter(e => e.flags?.spycraft2?.conditionOperation === operation)
+        .filter(e => e.flags?.spycraft2?.conditionOperation === operation && !own.some(old => old.id === e.id))
         .map(e => e.id);
       if (created.length)
         try {

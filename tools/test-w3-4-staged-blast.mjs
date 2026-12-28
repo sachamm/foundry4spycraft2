@@ -696,3 +696,58 @@ test("an ordinary failed write is retryable after verified rollback", async () =
   await settleTarget(await openBlast(message), 0, dest);
   assert.equal(actor.system.vitality.value, 22);
 });
+test("only earned Still Standing improves private Bang and Explosive takedown saves", async () => {
+  for (const type of ["bang", "explosive"])
+    for (const earned of [true, false]) {
+      const actor = setup().tokens[0].actor;
+      Object.assign(actor.system, {
+        classLevels: { brawler: 3 },
+        activeFeatNames: ["Still Standing"],
+        classOptionSelections: earned ? [{ classId: "brawler", name: "Still Standing", level: 3 }] : []
+      });
+      actor.system.saves.fort.total = 0;
+      const result = await blastEffects(actor, { ...target, damage: 21, cannotMove: true }, { ...g, type }, formula =>
+        formula === "1d20" ? 20 : 1
+      );
+      const takedown = result.saves.find(s => s.purpose.endsWith("takedown"));
+      assert.equal(takedown.total, earned ? 28 : 20);
+      assert.equal(takedown.stillStandingSave.bonus, earned ? 8 : 0);
+      assert.equal(takedown.success, earned);
+      assert.equal(Object.hasOwn(result.conditions, "sprawled"), !earned);
+      for (const save of result.saves.filter(s => s !== takedown)) {
+        assert.equal(save.bonus, 0);
+        assert.equal(save.stillStandingSave, undefined);
+      }
+    }
+});
+for (const original of [1, 8])
+  test(`blast stun coexists with an existing ${original}-round stun and Undo removes only its own effect`, async () => {
+    const { targets, tokens, message } = setup();
+    const actor = tokens[0].actor;
+    const existing = (id, status, rounds) => ({
+      id,
+      statuses: new Set([status]),
+      toObject: () => ({ _id: id, statuses: [status], duration: { value: rounds, units: "rounds" } })
+    });
+    actor.effects = [existing("old", "stun", original), existing("other", "blind", 4)];
+    actor.statuses = new Set(["stun", "blind"]);
+    actor.system.saves.fort.total = -28;
+    targets[0].cannotMove = true;
+    actor.deleteEmbeddedDocuments = async (_, ids) => {
+      assert.deepEqual(ids, ["stun"]);
+      actor.effects = actor.effects.filter(e => !ids.includes(e.id));
+    };
+    const session = await openBlast(message, { ...g, targets });
+    await settleTarget(session, 0, null);
+    const durations = actor.effects
+      .map(e => e.toObject())
+      .filter(e => e.statuses.includes("stun"))
+      .map(e => e.duration.value);
+    assert.deepEqual(durations, [original, 6]);
+    await undoBlast(await openBlast(message), 0);
+    assert.deepEqual(
+      actor.effects.map(e => e.id),
+      ["old", "other"]
+    );
+    assert.ok(actor.statuses.has("stun"));
+  });

@@ -9,6 +9,7 @@ import { sameValues } from "../rules/equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { blastEffects } from "./blast-effects.mjs";
+import { validateStillStandingSaveProof } from "../rules/still-standing.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { derivedMovementReasons } from "../rules/derived-movement.mjs";
 import { automaticFluidCombatant } from "./gc/combat.mjs";
@@ -260,6 +261,11 @@ export async function settleTarget(session, index, destination, confirmTrapped =
       const { plan, before } = data.plans[id];
       const guard = () => {
         check();
+        for (const save of plan.saves)
+          validateStillStandingSaveProof(actor.system, save.stillStandingSave, {
+            checkKind: "save",
+            checkId: save.key
+          });
         if (!sameValues(snapshot(token, plan), before)) throw pause();
         if (plan.move && (!destination || !exits(geometry, row).some(d => sameValues(d, destination)))) throw pause();
       };
@@ -297,6 +303,7 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               await setConditionStatus(actor, status, true, {
                 duration: rounds ? { value: rounds, units: "rounds" } : null,
                 quiet: true,
+                independentTimed: rounds > 0,
                 operationId: plan.conditionId
               });
             }

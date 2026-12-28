@@ -7,6 +7,7 @@ import {
   typedStress
 } from "../rules/damage-types.mjs";
 import { blastTypes } from "../rules/staged-blast.mjs";
+import { stillStandingTakedownPlan } from "../rules/still-standing.mjs";
 import { evasionSaveContext, reflexDamagePlan } from "../rules/save-avoidance.mjs";
 import { damageResistancePlan } from "../rules/resistances.mjs";
 import { lethalHitPlan, drForAttack, reducedDamage, nonLethalHitPlan } from "../rules/damage-application.mjs";
@@ -28,12 +29,17 @@ export async function blastEffects(actor, row, geometry, roll) {
   const result = { patch: {}, conditions: {}, saves: [], move: false, events: [], secondary: [] };
   const { patch, conditions, saves } = result;
   const save = async (purpose, key, dc, bonus = 0, automatic = false) => {
+    const standing = stillStandingTakedownPlan(system, {
+      saveKey: key,
+      resistingTakedown: purpose === "takedown" || purpose === "bang-takedown"
+    });
+    if (standing) bonus += standing.bonus;
     const die = automatic ? null : await roll("1d20", purpose);
     const base = system.saves?.[key]?.total;
     if (!automatic && !Number.isFinite(base)) throw new Refusal(loc`Review the character's save bonus.`);
     const total = automatic ? null : die + base + bonus;
     const success = !automatic && total >= dc;
-    saves.push({ purpose, key, dc, die, bonus, total, success });
+    saves.push({ purpose, key, dc, die, bonus, total, success, ...(standing ? { stillStandingSave: standing } : {}) });
     return { success, total };
   };
   let npc = null,
