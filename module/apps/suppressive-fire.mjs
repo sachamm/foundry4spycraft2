@@ -2,7 +2,7 @@ import { actorToken } from "./map.mjs";
 import { pickSquares, squareFacts, overlaps } from "./fire-squares.mjs";
 import { askGC, registerRelay, gcAvailable } from "./gc-relay.mjs";
 import { spendWeaponShots, weaponAmmunition, weaponHasUnlimitedAmmunition } from "./ammunition-use.mjs";
-import { finalWeaponReady } from "./final-attack.mjs";
+import { finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { isLeadGM } from "../writers.mjs";
 import { loc } from "../i18n.mjs";
@@ -330,17 +330,32 @@ export async function suppressiveAttack(card, id) {
   };
   let message;
   try {
-    message = await actor.rollAttack(weapon, {
-      suppressionId,
-      fireAction: "suppressiveFinal",
-      attackAction: "other",
-      aimed: false,
-      targetActorUuid: row.actorUuid,
-      targetOpponentConfirmed: true,
-      distanceFeet: distance,
-      shotsRemaining: stock(weapon),
-      declarationId: suppressionId,
-      validateAttackContext: validate
+    message = await limitedFinalAttack(actor, "finalAttackRound", {
+      weaponId: weapon.id,
+      receipt: {
+        id: suppressionId,
+        source: "suppressiveFinal",
+        name: loc`Suppressive Fire final attack`,
+        opponentUuid: row.actorUuid,
+        weaponId: weapon.id,
+        weaponUuid: weapon.uuid
+      },
+      check: validate,
+      changed: () => false,
+      changedMessage: loc`The final attack allowance changed. Review the round again.`,
+      options: {
+        freeFinalAttack: true,
+        suppressionId,
+        fireAction: "suppressiveFinal",
+        attackAction: "other",
+        aimed: false,
+        targetActorUuid: row.actorUuid,
+        targetOpponentConfirmed: true,
+        distanceFeet: distance,
+        shotsRemaining: stock(weapon),
+        declarationId: suppressionId,
+        validateAttackContext: validate
+      }
     });
   } finally {
     // A client can lose the response after Foundry already created the roll.

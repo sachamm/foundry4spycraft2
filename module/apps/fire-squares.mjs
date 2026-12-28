@@ -1,6 +1,8 @@
 import { countNoun, loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
-import { actorToken } from "./map.mjs";
+import { COVER_GRADES } from "../rules/cover.mjs";
+import { numberedName } from "../rules/token-numbers.mjs";
+import { actorToken, coverCheck } from "./map.mjs";
 import { tokenSeen } from "./sight.mjs";
 import { strafeHits } from "../rules/combat-actions.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -206,7 +208,7 @@ export function strafeRows(chain, total, step, operationId, defense) {
   let hitIndex = 0;
   return chain.flatMap(({ offset, targets }, squareIndex) =>
     targets.map(targetTokenUuid => {
-      const defenses = Array(squareIndex + 1).fill(defense(targetTokenUuid));
+      const defenses = Array(squareIndex + 1).fill(defense(targetTokenUuid, squareIndex));
       const { hit } = strafeHits(total, defenses, { step })[squareIndex];
       return { operationId, squareIndex, offset, targetTokenUuid, hitIndex: hit ? ++hitIndex : null };
     })
@@ -232,37 +234,101 @@ export async function resolveStrafe(message) {
   try {
     const target = id => {
       const token = fromUuidSync(id);
-      if (!token?.object || !tokenSeen(token.object) || !Number.isFinite(token.actor?.system.defense?.total))
+      if (!token?.object || !tokenSeen(token.object) || !token.actor)
         throw new Refusal(loc`A target is unavailable. Ask the GC to review the attack.`);
       return token;
     };
     let result = check.strafeResult;
     if (!result) {
+      const { defenseOf, resolveCoverPlan } = await import("./damage-application.mjs");
+      const ids = [...new Set(check.attackContext.strafeChain.flatMap(s => s.targets))];
+      const facts = id => {
+        const t = target(id);
+        const defense = defenseOf(t.actor, message.flags.spycraft2.weaponProficiency, {
+          laser: message.flags.spycraft2.attackContext.damageType === "laser"
+        });
+        if (!Number.isFinite(defense)) throw new Refusal(loc`Ask the GC to review the target's Defense.`);
+        const cover = coverCheck(actor, t.actor, { tokenId: message.speaker?.token, targetTokenUuid: id });
+        return { actorUuid: t.actor.uuid, defense, grade: cover.grade, map: cover.id };
+      };
       const snapshot = () => {
         const fresh = message.flags.spycraft2;
         return JSON.stringify([
           fresh.effectiveTotal,
           fresh.attackContext.strafeStep,
           fresh.attackContext.strafeChain,
-          fresh.attackContext.strafeChain.flatMap(square =>
-            square.targets.map(id => {
-              const t = target(id);
-              return [id, t.actor.uuid, t.actor.system.defense.total];
-            })
-          )
+          ids.map(facts)
         ]);
       };
       const initial = snapshot();
+      const reviewed = [];
       const validate = () => {
-        if (message.flags.spycraft2.superseded || message.flags.spycraft2.strafeResult || snapshot() !== initial)
+        if (
+          message.flags.spycraft2.superseded ||
+          message.flags.spycraft2.strafeResult ||
+          reviewed.some(({ read, value }) => read() !== value) ||
+          snapshot() !== initial
+        )
           throw new Refusal(loc`The attack or a target changed. Review the Strafe again.`);
       };
+      const grades = new Map();
+      for (const id of ids) {
+        const { grade } = facts(id);
+        const token = target(id);
+        const chain = check.attackContext.strafeChain;
+        const square = chain.findIndex(s => s.targets.includes(id));
+        const occupants = chain[square].targets;
+        const name = game.user.isGM
+          ? numberedName(token.name, token)
+          : occupants.length > 1
+            ? loc`${token.name} (target ${occupants.indexOf(id) + 1})`
+            : token.name;
+        const review = await systemDialog.input({
+          window: { title: loc`Strafe cover` },
+          rejectClose: false,
+          content: optionsMarkup({
+            intro:
+              grade == null
+                ? loc`The map could not measure cover. Confirm the grade with the GC.`
+                : loc`Confirm the cover measured from the map.`,
+            fields: [
+              {
+                select: "cover",
+                label: loc`Square ${square + 1} — cover for ${name}`,
+                options: COVER_GRADES.map((name, i) => [String(i), name]),
+                selected: grade ?? 0
+              }
+            ]
+          })
+        });
+        if (!review) return;
+        validate();
+        if (!/^[0-4]$/.test(String(review.cover))) throw new Refusal(loc`Choose a cover grade.`);
+        grades.set(id, Number(review.cover));
+      }
       const hits = strafeRows(
         check.attackContext.strafeChain,
         check.effectiveTotal,
         check.attackContext.strafeStep,
         message.uuid,
-        id => target(id).actor.system.defense.total
+        (id, index) => {
+          const read = () => {
+            const { plan } = resolveCoverPlan({
+              sceneryCover: grades.get(id),
+              ranged: true,
+              attacker: actor,
+              attackerWeapon: weapon,
+              target: target(id).actor,
+              distanceFeet: check.attackContext.strafeChain[index].distance
+            });
+            if (plan.requiresPenetration)
+              throw new Refusal(loc`Ask the GC to resolve total cover before rolling Strafe damage.`);
+            return plan.defenseBonus;
+          };
+          const value = read();
+          reviewed.push({ read, value });
+          return facts(id).defense + value;
+        }
       ).filter(row => row.hitIndex);
       if (check.successConfirmed !== hits.length > 0 && typeof actor.confirmCheckOutcome === "function")
         await actor.confirmCheckOutcome(message, { succeeded: hits.length > 0 });
@@ -334,6 +400,7 @@ export async function resolveStrafe(message) {
         throw new Refusal(loc`The Strafe target changed. Ask the GC to review the attack.`);
       if (
         !(await actor.rollDamage(weapon, {
+          distanceFeet: check.attackContext.strafeChain[hit.squareIndex].distance,
           targetActorUuid: targetUuid,
           disallowSneakAttack: true,
           includeSneakAttack: false,

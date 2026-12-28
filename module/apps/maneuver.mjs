@@ -55,7 +55,8 @@ const fields = new Map([
   ["trip", ["tripAttack", "trip"]],
   ["counter-trip", ["tripAttack", "trip"]],
   ["resist-trip", ["trip", "trip"]],
-  ["grapple", ["grapple", "grapple"]]
+  ["grapple", ["grapple", "grapple"]],
+  ["restraint-escape", ["grapple", "grapple"]]
 ]);
 const changed = () => new Refusal(loc`The participants or route changed. Review the opposed checks with the GC.`);
 const position = t => ({ x: t.x, y: t.y, elevation: t.elevation, level: t.level });
@@ -118,7 +119,7 @@ export function maneuverFacts(actor, input, check) {
     threatens: isThreateningOpponent(b, a),
     threatened: isThreateningOpponent(a, b)
   };
-  const patch = { [prefix + "SizeDifference"]: map.sizeDifference };
+  const patch = check.id === "restraint-escape" ? {} : { [prefix + "SizeDifference"]: map.sizeDifference };
   if (action === "trip") patch[prefix + "Adjacent"] = map.adjacent;
   if (action === "bull-rush") {
     const attacker = role === "attacker" ? a : b,
