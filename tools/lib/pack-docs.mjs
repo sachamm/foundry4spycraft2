@@ -1066,16 +1066,21 @@ export function buildPacks() {
     )}\n`;
 
   // Sample scenes contain environment assets only; actor documents and tokens are intentionally absent.
-  packs["sample-scenes"] = { label: "Sample Scenes", type: "Scene", collection: "scenes", folders: [], docs: [] };
-  for (const slug of ["warehouse-breach", "night-infiltration", "embassy-reception"]) {
+  const loadScene = slug => {
     const scene = JSON.parse(readFileSync(join(ROOT, "src/scenes", `${slug}.json`), "utf8"));
     const embedded = {};
     for (const key of ["levels", "walls", "lights", "tokens", "drawings", "tiles", "notes", "sounds", "regions"]) {
       embedded[key] = scene[key] ?? [];
       scene[key] = embedded[key].map(d => d._id);
     }
-    packs["sample-scenes"].docs.push({ ...scene, _stats: stats, embedded });
-  }
+    return { ...scene, _stats: stats, embedded };
+  };
+  packs["sample-scenes"] = { label: "Sample Scenes", type: "Scene", collection: "scenes", folders: [], docs: [] };
+  for (const slug of ["warehouse-breach", "night-infiltration", "embassy-reception"])
+    packs["sample-scenes"].docs.push(loadScene(slug));
+  const extraScenes = Object.fromEntries(
+    ["glass-wake-customs-quay", "glass-wake-pier-seven"].map(slug => [slug, loadScene(slug)])
+  );
 
   const soundtrack = read("soundtrack.json");
   const sounds = soundtrack.sounds;
@@ -1154,7 +1159,7 @@ export function buildPacks() {
       "SAMPLE_COMPANIONS",
       packs["sample-agents"].companions.map(({ embedded, ...doc }) => ({ ...doc, items: embedded.items }))
     )}\n`;
-  packs["glass-wake"] = buildGlassWake(read("glass-wake.json"), packs, { stats });
+  packs["glass-wake"] = buildGlassWake(read("glass-wake.json"), packs, { stats, extraScenes });
   markHouseItems(packs, houseNames, periodGear);
   generated["module/data/gear-year-index.mjs"] = gearYearIndex(packs);
   generated["module/data/rule-name-index.mjs"] = ruleNameIndex(packs);

@@ -5,7 +5,15 @@ import { buildPacks, ROOT } from "./lib/pack-docs.mjs";
 import { buildGlassWake } from "./lib/glass-wake.mjs";
 import { openGlassWakeMission } from "./lib/glass-wake-setup.mjs";
 import { checkedMissionRecord, missionState } from "../module/apps/gc/missions/record.mjs";
-import { defaultMission } from "../module/rules/gc/mission.mjs";
+import { incomingMission, duplicatePlan } from "../module/apps/gc/missions/copies.mjs";
+import { buildMissionExport, prepareMissionImport } from "../module/apps/gc/missions/export-import.mjs";
+import { missionReadiness, storySceneXP } from "../module/apps/gc/missions/readiness.mjs";
+import { withMissionCounts } from "../module/apps/gc/missions/counts.mjs";
+import { prepSections } from "../module/apps/gc/missions/console/prep/sections-view.mjs";
+import { playPanel } from "../module/apps/gc/missions/console/play/play-view.mjs";
+import { missionSummaryView } from "../module/apps/gc/missions/summary-page/view.mjs";
+import { defaultMission, missionBaseXP } from "../module/rules/gc/mission.mjs";
+import { missionCatalog } from "../module/rules/gc/mission-catalog.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { computeNpcProfile } from "../module/rules/npcs.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
@@ -15,28 +23,38 @@ const built = buildPacks(),
   data = JSON.parse(readFileSync(new URL("../src/data/glass-wake.json", import.meta.url))),
   stats = adventure._stats;
 
-test("Glass Wake has portable document links, private GM notes and fully linked staged encounters", () => {
+const extraScenes = Object.fromEntries(
+  ["glass-wake-customs-quay", "glass-wake-pier-seven"].map(slug => {
+    const scene = JSON.parse(readFileSync(new URL(`../src/scenes/${slug}.json`, import.meta.url), "utf8"));
+    const embedded = {};
+    for (const key of ["levels", "walls", "lights", "tokens", "drawings", "tiles", "notes", "sounds", "regions"]) {
+      embedded[key] = scene[key] ?? [];
+      scene[key] = embedded[key].map(d => d._id);
+    }
+    return [slug, { ...scene, _stats: stats, embedded }];
+  })
+);
+
+test("Glass Wake has 16 actors, 5 maps, 2 private journals (10 pages), valid links and clean staging", () => {
   assert.equal(adventure._id, "76167ee4038d3ebd");
-  assert.equal(adventure.actors.length, 9);
-  assert.equal(adventure.scenes.length, 3);
-  assert.equal(adventure.journal.length, 3);
-  assert.equal(adventure.journal.flatMap(j => j.pages).length, 4);
+  assert.equal(adventure.actors.length, 16);
+  assert.equal(adventure.scenes.length, 5);
+  assert.equal(adventure.journal.length, 2);
+  assert.equal(adventure.journal.flatMap(j => j.pages).length, 10);
+  assert.equal(built.packs["sample-scenes"].docs.length, 3);
+  assert.ok(adventure.folders.some(f => f._id === "f84b3e1c5179bb43" && f.name === "Glass Wake — Maps"));
+  assert.ok(
+    adventure.folders.some(f => f._id === "cd21c39592eabebe" && f.name === "Glass Wake — Briefing and GC Notes")
+  );
   assert.deepEqual(
     adventure.scenes.map(s => s.tokens.length),
-    [5, 5, 6]
+    [7, 6, 4, 5, 6]
   );
-  assert.equal(
-    adventure.scenes.reduce((n, s) => n + s.walls.length, 0),
-    80
+  assert.deepEqual(
+    adventure.scenes.map(s => s.notes?.length ?? 0),
+    [3, 3, 3, 3, 4]
   );
-  assert.equal(
-    adventure.scenes.reduce((n, s) => n + s.lights.length, 0),
-    26
-  );
-  assert.equal(
-    adventure.scenes.reduce((n, s) => n + (s.notes?.length ?? 0), 0),
-    7
-  );
+
   const roots = new Map(
     Object.entries({
       Actor: adventure.actors,
@@ -46,15 +64,15 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
       Folder: adventure.folders
     }).map(([type, docs]) => [type, new Map(docs.map(d => [d._id, d]))])
   );
+  const missionJournal = adventure.journal.find(j => j.flags.spycraft2.glassWake === "mission");
+
   for (const scene of adventure.scenes) {
     assert.equal(scene.active, false);
-    assert.ok(
-      roots
-        .get("JournalEntry")
-        .get(scene.journal)
-        .pages.some(p => p._id === scene.journalEntryPage)
-    );
+    assert.equal(scene.journal, missionJournal._id);
+    assert.ok(missionJournal.pages.some(p => p._id === scene.journalEntryPage));
     for (const note of scene.notes ?? []) {
+      assert.equal(note.entryId, missionJournal._id);
+      assert.equal(note.pageId, scene.journalEntryPage);
       assert.deepEqual(note.levels, [scene.initialLevel]);
     }
     for (const token of scene.tokens) {
@@ -62,26 +80,86 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
       assert.equal(token.level, scene.initialLevel);
       assert.equal(token.delta, undefined);
       if (token.name.startsWith("Meridian Watch")) assert.equal(token.actorLink, false);
-      // An agent's token is the agent itself, so changes made through it reach the character in the Actors list.
       if (roots.get("Actor").get(token.actorId).type === "agent") assert.equal(token.actorLink, true);
     }
   }
-  assert.equal(adventure.journal[0].ownership.default, 0);
-  assert.equal(adventure.journal[1].ownership.default, 2);
+
+  // Hidden tokens: Anton on S3 and 2 reserve Watch on S5.
+  assert.equal(adventure.scenes[2].tokens.find(t => t.name.startsWith("Anton Rusk")).hidden, true);
+  assert.equal(adventure.scenes[4].tokens.filter(t => t.hidden).length, 2);
+  // Ada Quinn is on S5 (not S4).
+  assert.equal(
+    adventure.scenes[3].tokens.some(t => t.name.startsWith("Ada Quinn")),
+    false
+  );
+  assert.equal(
+    adventure.scenes[4].tokens.some(t => t.name.startsWith("Ada Quinn")),
+    true
+  );
+
+  // Explicit ownership.default === 0 on EVERY journal and EVERY page.
+  for (const journal of adventure.journal) {
+    assert.equal(journal.ownership.default, 0, journal.name);
+    for (const page of journal.pages) {
+      assert.equal(page.ownership.default, 0, `${journal.name}/${page.name}`);
+      assert.match(page._id, /^[A-Za-z0-9]{16}$/);
+    }
+  }
+
   const serialized = JSON.stringify(adventure);
   assert.doesNotMatch(serialized, /worlds\/|C:\\|operation-glass-wake\.|Prepared State and Rehearsal/);
   assert.deepEqual(adventure.combats, []);
   for (const [, uuid] of serialized.matchAll(/@UUID\[([^\]]+)\]/g)) {
     if (uuid.startsWith("Compendium.")) continue;
-    const [type, id] = uuid.split(".");
+    const parts = uuid.split(".");
+    const [type, id] = parts;
     assert.ok(roots.get(type)?.has(id), uuid);
+    if (parts[2] === "JournalEntryPage") {
+      assert.ok(
+        roots
+          .get("JournalEntry")
+          .get(id)
+          .pages.some(p => p._id === parts[3]),
+        uuid
+      );
+    }
   }
   for (const path of new Set(serialized.match(/systems\/spycraft2\/[^"<>\s]+\.(?:webp|png|svg|jpg)/g)))
     assert.ok(existsSync(`${ROOT}/${path.replace("systems/spycraft2/", "")}`), path);
-  assert.doesNotMatch(
-    adventure.journal[1].pages[0].text.content,
-    /Vespera Maritime|North Lantern|Batch GL-09|Milo moved it/
+
+  // Zero spoilers in Briefing & Handouts 1-2.
+  const playerPages = missionJournal.pages.slice(0, 3);
+  for (const page of playerPages) {
+    assert.doesNotMatch(
+      page.text.content,
+      /Vespera Maritime|North Lantern|Batch GL-09|Milo moved it|double-cross|Anton Rusk|Vera Kestrel|Tessa Serrin/
+    );
+  }
+  // Exact 3 verbatim orientation lines from docs/design/player-experience.md §3.2.
+  const briefing = missionJournal.pages[0].text.content;
+  assert.ok(
+    briefing.includes(
+      "Open <strong>Actors</strong> and choose your agent (or ask the GC to assign one). Double-click a sheet header to collapse it and view the map."
+    )
   );
+  assert.ok(
+    briefing.includes(
+      "Describe what you try; when asked for a check, open <strong>Play</strong>, pick a skill or <strong>All skills</strong>, and read the result in <strong>Chat</strong>."
+    )
+  );
+  assert.ok(
+    briefing.includes(
+      "Returning after a disconnect? Check <strong>Play</strong> for any waiting <strong>Check Defense</strong> prompt."
+    )
+  );
+
+  // Zero banned vocabulary regressions in user-facing journal copy.
+  const allCopy = adventure.journal
+    .flatMap(j => [j.name, ...j.pages.flatMap(p => [p.name, p.text.content])])
+    .join("\n");
+  assert.doesNotMatch(allCopy, /\bGM\b|Game Master|\bsettlement\b|mission record/i);
+
+  // Key actor checks: Ada, Niko, Tessa, Leila, Milo.
   const ada = adventure.actors.find(a => a.flags.spycraft2.glassWake === "ada");
   assert.equal(ada.prototypeToken.disposition, 1);
   assert.equal(ada.prototypeToken.actorLink, true);
@@ -92,15 +170,26 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
   const niko = adventure.actors.find(a => a.flags.spycraft2.glassWake === "niko");
   assert.equal(niko.prototypeToken.actorLink, true);
   assert.match(niko.img, /niko-serrin\/portrait\.webp$/);
+  const tessa = adventure.actors.find(a => a.flags.spycraft2.glassWake === "tessa");
+  assert.equal(tessa.prototypeToken.disposition, 0);
+  assert.equal(tessa.prototypeToken.actorLink, true);
+  assert.match(tessa.img, /tessa-serrin\/portrait\.webp$/);
   const leilaToken = adventure.scenes[0].tokens.find(t => t.name.startsWith("Leila Sayegh"));
   assert.equal(leilaToken.disposition, 0);
   const mainDoor = adventure.scenes[0].walls.find(w => w._id === "85f781d3ea26c07c");
   assert.equal(mainDoor.ds, 1);
+
   const milo = adventure.actors.find(a => a.flags.spycraft2.glassWake === "milo");
   assert.equal(
     milo.items.some(i => i.type === "weapon" && i.system.equipped),
     false
   );
+  assert.deepEqual(
+    milo.items.filter(i => i.type === "armor").map(i => i.name),
+    ["Duty vest, Class IIA"]
+  );
+  assert.deepEqual(milo.system.npcProfile.equipment.gear, [3, 2, 2, 1]);
+  assert.equal(computeNpcProfile(milo.system.npcProfile, milo.system.npcType, 1, milo.system.abilities).xp, 100);
 });
 
 test("Glass Wake pregens remain complete and NPCs use valid current profiles", () => {
@@ -135,17 +224,16 @@ test("Glass Wake follows catalog changes without mutating the source actors or s
   guard.system.npcProfile.grades.attack++;
   guard.embedded.items[0].system.description = "Updated catalog equipment";
   const before = structuredClone(packs);
-  const changed = buildGlassWake(data, packs, { stats }).docs[0];
+  const changed = buildGlassWake(data, packs, { stats, extraScenes }).docs[0];
   const watch = changed.actors.find(a => a.flags.spycraft2.glassWake === "watch");
   assert.equal(watch.system.npcProfile.grades.attack, guard.system.npcProfile.grades.attack);
   assert.equal(watch.items[0].system.description, "Updated catalog equipment");
   assert.deepEqual(packs, before);
-  // The mission journal's record is priced from the updated NPC, rather than the saved scenario's old XP.
   const record = changed.journal.find(entry => entry.flags.spycraft2.glassWake === "mission").flags.spycraft2.mission;
   assert.ok(record.antagonists.some(row => row.xp === 50));
 });
 
-test("Glass Wake rejects missing actor, scene and mission bindings during the build", () => {
+test("Glass Wake rejects missing actor, scene, catalog and mission bindings during the build", () => {
   for (const mutate of [
     d => {
       d.actors[0].source = "missing";
@@ -158,11 +246,157 @@ test("Glass Wake rejects missing actor, scene and mission bindings during the bu
     },
     d => {
       d.mission.team[0] = "missing";
+    },
+    d => {
+      d.mission.security[0].id = "unknown-device";
+    },
+    d => {
+      d.mission.qualities[0].id = "unknown-quality";
+    },
+    d => {
+      d.mission.exposure[0].id = "unknown-exposure";
+    },
+    d => {
+      d.mission.scriptedEvents[0].id = "unknown-event";
+    },
+    d => {
+      d.missionJournal.storyScenes[1].complications.push("missing");
+    },
+    d => {
+      d.missionJournal.storyScenes[1].events.push("missing");
+    },
+    d => {
+      d.missionJournal.storyScenes[1].leadsTo.push("missing");
+    },
+    d => {
+      d.missionJournal.storyScenes[0].handouts.push("JournalEntry.4pYiEyC1TijPl8d3.JournalEntryPage.missing123456789");
     }
   ]) {
     const changed = structuredClone(data);
     mutate(changed);
-    assert.throws(() => buildGlassWake(changed, built.packs, { stats }), /Glass Wake/);
+    assert.throws(() => buildGlassWake(changed, built.packs, { stats, extraScenes }), /Glass Wake/);
+  }
+});
+
+test("Glass Wake mission plan passes Readiness with 0 notes, reconciles 2,186 Base XP, and renders Prep/Play/Summary cleanly", () => {
+  const journal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
+  const rawRecord = journal.flags.spycraft2.mission;
+  assert.equal(journal._id, data.missionJournal._id);
+  assert.deepEqual(checkedMissionRecord(rawRecord).problems, []);
+  assert.equal(missionState(rawRecord), "planned");
+  assert.equal(rawRecord.mapsFolderId, adventure.folders.find(folder => folder.name === "Glass Wake — Maps")._id);
+  assert.equal(rawRecord.keepFolder, true);
+
+  // Real incomingMission + missionReadiness => 0 notes!
+  const imported = incomingMission(journal, {}, { defaultSeasonId: "s1", records: [] });
+  const record = imported.flags.spycraft2.mission;
+  const readiness = missionReadiness(
+    record,
+    { id: "s1", name: "Season 1", qualities: [] },
+    {
+      mapIds: new Set(adventure.scenes.map(s => s._id)),
+      actorUuids: new Set(adventure.actors.map(a => `Actor.${a._id}`)),
+      team: adventure.actors
+        .filter(a => a.type === "agent")
+        .map(a => ({ id: a._id, name: a.name, burned: false, targeted: false })),
+      briefingEmpty: false,
+      lookup: missionCatalog
+    }
+  );
+  assert.deepEqual(readiness.notes, []);
+
+  // Real missionBaseXP & storySceneXP.
+  const base = missionBaseXP(withMissionCounts(record), missionCatalog, { planned: true });
+  assert.deepEqual(base.warnings, []);
+  assert.equal(base.total, 2186);
+
+  const perScene = storySceneXP(record, { lookup: missionCatalog });
+  assert.equal(perScene.total, 2186);
+  assert.deepEqual(
+    perScene.scenes.map(s => s.xp),
+    [191, 257, 549, 564, 625]
+  );
+  assert.ok(perScene.scenes.every(s => s.xp <= 750));
+
+  // Mission summary figures reconcile.
+  const sumGroup = name => base.rows.filter(r => r.group === name).reduce((s, r) => s + r.xp, 0);
+  const figures = {
+    baseXP: base.total,
+    perStoryScene: Math.round(base.total / 5),
+    objectives: { xp: sumGroup("Objectives") },
+    antagonists: { xp: sumGroup("Antagonists") },
+    complications: {
+      count: base.rows.filter(r => r.group === "Complications" || r.group === "Mission bundle").length,
+      xp: sumGroup("Complications") + sumGroup("Mission bundle")
+    }
+  };
+  assert.equal(figures.objectives.xp, 550);
+  assert.equal(figures.antagonists.xp, 1464);
+  assert.equal(figures.complications.xp, 172);
+  assert.equal(figures.objectives.xp + figures.antagonists.xp + figures.complications.xp, 2186);
+  const summary = missionSummaryView(record, { isGM: true, figures, readinessNotes: 0 });
+  assert.ok(summary);
+
+  // Prep sections show bundle, 5 Common Items, Time limit, and all complications.
+  const sections = prepSections({
+    record,
+    missionId: journal._id,
+    xpRows: base.rows,
+    lookup: missionCatalog
+  });
+  const compNames = sections.complications.rows.map(r => r.name);
+  assert.ok(compNames.some(n => n.includes("Cover identity")));
+  assert.ok(compNames.some(n => n.includes("5 Common Items")));
+  assert.ok(compNames.includes("Time limit"));
+
+  // Play view Intel Phase briefing + 2 handouts fits in <= 3 rows with 0 overflow.
+  const activeRecord = structuredClone(record);
+  activeRecord.state = "active";
+  activeRecord.active = true;
+  activeRecord.ended = false;
+  activeRecord.storyScenes.gwIntel0.played = { session: 1, at: Date.now(), order: 0, counted: false, rows: {} };
+  const panel = playPanel(activeRecord, {
+    sceneState: { storySceneId: "gwIntel0" },
+    handouts: [
+      { id: "OInlIO8ArOg2IGl2", name: "Briefing", empty: false, shown: true },
+      { id: "GwPageAgentNot01", name: "Agent Briefing Notes", empty: false, shown: false },
+      { id: "GwPageDossier002", name: "Harbor District Dossier & Contact Protocol", empty: false, shown: false }
+    ]
+  });
+  assert.equal(panel.intel.handouts.length, 3);
+  assert.equal(panel.intel.more, null);
+});
+
+test("Glass Wake mission journal round-trips through buildMissionExport, prepareMissionImport and duplicatePlan with remapped internal UUIDs", () => {
+  const journal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
+  const source = { ...structuredClone(journal), id: journal._id };
+  let seq = 0;
+  const newId = () => `NewIdRemap${String(++seq).padStart(6, "0")}`;
+
+  // Export & import round-trip.
+  const exported = buildMissionExport(source, { includeState: false });
+  const prepared = prepareMissionImport(exported, { existingCodes: ["GW"], newId });
+  const importedPageIds = new Set(prepared.pages.map(p => p._id));
+  for (const scene of Object.values(prepared.record.storyScenes)) {
+    if (scene.notesPageId) assert.ok(importedPageIds.has(scene.notesPageId), scene.notesPageId);
+    for (const uuid of scene.handouts ?? []) {
+      assert.ok(uuid.startsWith(`JournalEntry.${prepared.journalId}.JournalEntryPage.`), uuid);
+      assert.ok(importedPageIds.has(uuid.split(".")[3]), uuid);
+    }
+  }
+
+  // duplicatePlan round-trip.
+  const dup = duplicatePlan(
+    { id: journal._id, entry: structuredClone(journal), record: structuredClone(journal.flags.spycraft2.mission) },
+    { missions: [{ id: journal._id, record: journal.flags.spycraft2.mission }], newId }
+  );
+  const dupPageIds = new Set(dup.data.pages.map(p => p._id));
+  for (const scene of Object.values(dup.data.flags.spycraft2.mission.storyScenes)) {
+    if (scene.notesPageId) assert.ok(dupPageIds.has(scene.notesPageId), scene.notesPageId);
+    for (const uuid of scene.handouts ?? []) {
+      assert.ok(uuid.startsWith(`JournalEntry.${dup.data._id}.JournalEntryPage.`), uuid);
+      assert.ok(dupPageIds.has(uuid.split(".")[3]), uuid);
+    }
   }
 });
 
@@ -220,44 +454,14 @@ function context({ current = defaultMission(), confirm = true, gm = true, journa
   return calls;
 }
 
-test("the adventure brings the mission as a Planned mission journal, its story scenes on the three maps", () => {
-  const journal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission"),
-    record = journal.flags.spycraft2.mission;
-  assert.equal(journal._id, data.missionJournal._id);
-  assert.deepEqual(checkedMissionRecord(record).problems, []);
-  assert.equal(missionState(record), "planned");
-  assert.equal(record.name, data.mission.name);
-  assert.deepEqual(record.team, data.mission.team);
-  assert.equal(record.mapsFolderId, adventure.folders.find(folder => folder.name === "Glass Wake — Encounters")._id);
-  assert.equal(record.keepFolder, true);
-  const scenes = Object.values(record.storyScenes).sort((a, b) => a.sort - b.sort);
-  assert.deepEqual(
-    scenes.map(scene => scene.kind),
-    ["intel", "standard", "standard", "dramatic"]
-  );
-  assert.deepEqual(
-    scenes.slice(1).map(scene => scene.maps),
-    adventure.scenes.map(scene => [scene._id])
-  );
-  assert.equal(scenes[0].notesPageId, journal.pages[0]._id);
-  // Every listed row is one of the mission's, priced as the build prices it.
-  const keys = new Set([...record.objectives, ...record.antagonists].map(row => row.id));
-  for (const scene of scenes)
-    for (const key of [...scene.objectives, ...scene.antagonists.map(listing => listing.key)]) assert.ok(keys.has(key));
-  assert.equal(record.antagonists.find(row => row.id === "BC45lnAmcy2bcaNA").xp, 49);
-  assert.equal(adventure.macros[0].name, "Open Glass Wake in Prep");
-});
-
 test("the macro opens Prep on the imported mission", async () => {
   const execute = new (Object.getPrototypeOf(async function () {}).constructor)(adventure.macros[0].command);
-  // The journal as the adventure builds it, so the macro reads the record's real fields.
-  const built = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
-  const mission = { id: built._id, flags: structuredClone(built.flags) };
+  const builtJournal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
+  const mission = { id: builtJournal._id, flags: structuredClone(builtJournal.flags) };
   let calls = context({ journals: [mission] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
   assert.deepEqual(calls.writes, []);
-  // Imported again after the first was played, the new copy has a new id; the Planned one is opened.
   const filed = {
       id: data.missionJournal._id,
       flags: { spycraft2: { glassWake: "mission", mission: { state: "filed" } } }
@@ -266,7 +470,6 @@ test("the macro opens Prep on the imported mission", async () => {
   calls = context({ journals: [filed, planned] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: "new" }]);
-  // With no Planned copy left, the adventure's own journal is opened.
   calls = context({ journals: [filed] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
@@ -287,6 +490,6 @@ test("a Glass Wake story scene that lists an unknown row or map stops the build"
   ]) {
     const changed = structuredClone(data);
     mutate(changed);
-    assert.throws(() => buildGlassWake(changed, built.packs, { stats }), /Glass Wake/);
+    assert.throws(() => buildGlassWake(changed, built.packs, { stats, extraScenes }), /Glass Wake/);
   }
 });

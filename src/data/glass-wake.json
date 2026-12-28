@@ -1,8 +1,8 @@
 {
   "_id": "76167ee4038d3ebd",
   "name": "Operation Glass Wake",
-  "caption": "A rain-slick harbor espionage mission for four level-1 agents.",
-  "description": "<h2>Operation Glass Wake</h2><p>Rain sweeps across the harbor district, a courier in a mustard raincoat has gone silent, and a boutique shipping consultancy's double ledger is hours away from vanishing aboard an outbound hull. Slip into the Nordic-Baltic Maritime Trade Reception, trace the courier through a moonlit service annex, and outmaneuver a divided retrieval team inside Warehouse Nine.</p><p><strong>Included in this Adventure:</strong> 3 staged Foundry v14 scenes with lighting, walls, and GC map pins; 9 actors (4 ready-to-play level-1 agents, 4 bespoke-portrait named NPCs, and dock security); 2 journals (classified Player Briefing and private GC Run Sheet); and a one-click GC mission-setup macro.</p><p>After import, open <strong>Glass Wake — GC Run Sheet (Private)</strong> → <strong>Start Here — Import and Mission Setup</strong> and run the included macro in any world without an existing mission record. Importing never activates a scene or overwrites an existing mission record.</p>",
+  "caption": "A five-scene harbor espionage mission for four level-1 agents at Threat Level 1 and Caliber II.",
+  "description": "<h2>Operation Glass Wake</h2><p>Rain sweeps across the harbor district, a courier in a mustard raincoat has gone silent, and a boutique maritime consultancy's double ledger is hours from leaving port on the 02:15 ferry. Slip into the Nordic-Baltic Maritime Trade Reception, trace the courier through a moonlit service annex, shield an innocent customs clerk on the quay, confront a double-cross inside Warehouse Nine, and beat the harbor cordon past Pier Seven.</p><p><strong>Included in this Adventure:</strong> 5 staged Foundry v14 maps with lighting, walls, and GC map pins; 16 actors (4 ready-to-play level-1 agents, 8 antagonist types, and 4 non-antagonist cast); 2 private journals with 10 pages (a GC Start Here guide and the full Operation Glass Wake mission journal with Briefing, 2 player handouts, GC notes, and 5 per-scene cards); and a one-click macro to open the mission in Prep.</p><p>After import, open <strong>Glass Wake — Start Here (GC)</strong> for the five-step table launch, or run <strong>Open Glass Wake in Prep</strong>. Importing never activates a map or overwrites an existing mission.</p>",
   "actors": [
     {
       "_id": "b5e5370b8c6019cc",
@@ -37,7 +37,8 @@
       "key": "leila",
       "pack": "sample-npcs",
       "source": "leila-sayegh",
-      "name": "Leila Sayegh — Signal Keeper"
+      "name": "Leila Sayegh — Signal Keeper",
+      "disposition": 0
     },
     {
       "_id": "8711358535699de6",
@@ -45,7 +46,9 @@
       "pack": "sample-npcs",
       "source": "milo-vale",
       "name": "Milo Vale — Retrieval Leader",
-      "stowWeapons": true
+      "stowWeapons": true,
+      "replaceArmor": "Duty vest, Class IIA",
+      "npcGear": [3, 2, 2, 1]
     },
     {
       "_id": "52ea5ca9ea87bb3c",
@@ -65,7 +68,7 @@
       "token": "systems/spycraft2/assets/npcs/named/ada-quinn/token.webp",
       "disposition": 1,
       "actorLink": true,
-      "biography": "<blockquote><p>\"Tell me which door; I'll handle the road.\"</p></blockquote><p><strong>Lantern Office Extraction Driver (Call Sign: Switchback).</strong> Ada Quinn waits outside Warehouse Nine with a dark mid-size sedan idling nose-out toward the harbor arterial. Practical, dry-humored, and unflappable in coastal fog, she asks for a clean door call and an accurate headcount before rolling—and she will not leave a wounded agent or civilian courier on the curb.</p>"
+      "biography": "<blockquote><p>\"Tell me which door; I'll handle the road.\"</p></blockquote><p><strong>Lantern Office Extraction Driver (Call Sign: Switchback).</strong> Ada Quinn waits past the south causeway gate at Pier Seven with a dark mid-size sedan idling nose-out toward the harbor arterial. Practical, dry-humored, and unflappable in coastal fog, she asks for a clean door call and an accurate headcount before rolling—and she will not leave a wounded agent or civilian courier on the curb.</p>"
     },
     {
       "_id": "85206f7dc57213f3",
@@ -75,23 +78,78 @@
       "token": "systems/spycraft2/assets/npcs/named/niko-serrin/token.webp",
       "disposition": 0,
       "actorLink": true,
-      "biography": "<blockquote><p>\"My sister's shift at the customs house ends at two. If Milo's people reach her before I do, none of this matters.\"</p></blockquote><p><strong>Missing Courier.</strong> A damp, wide-eyed twenty-six-year-old in a weathered mustard-yellow raincoat, clutching a torn customs-bond stub in his left pocket. Niko went dark after realizing Glass Meridian's private ledger was trading live witnesses as diverted freight. He saw Milo Vale carry the brushed-aluminum ledger case into Warehouse Nine and will cooperate completely with any team that promises to protect his sister, <strong>Tessa Serrin</strong>. Unarmed; Notice +1.</p>"
+      "biography": "<blockquote><p>\"My sister's shift at the customs house ends at two. If Milo's people reach her before I do, none of this matters.\"</p></blockquote><p><strong>Missing Courier.</strong> A damp, wide-eyed twenty-six-year-old in a weathered mustard-yellow raincoat, clutching a torn customs-bond stub in his left pocket. Niko went dark after realizing Glass Meridian's private ledger was trading live witnesses as diverted freight. He saw Milo Vale carry the brushed-aluminum ledger case into Warehouse Nine and cooperates completely with any team that promises to protect his sister, <strong>Tessa Serrin</strong>. Unarmed; Notice +1.</p>"
+    },
+    {
+      "_id": "GwActAntonRusk01",
+      "key": "anton",
+      "pack": "sample-npcs",
+      "source": "anton-rusk",
+      "name": "Anton Rusk — Security Chief"
+    },
+    {
+      "_id": "GwActVeraKestl01",
+      "key": "vera",
+      "pack": "sample-npcs",
+      "source": "vera-kestrel",
+      "name": "Vera Kestrel — The Glass Broker"
+    },
+    {
+      "_id": "GwActLiaison0001",
+      "key": "liaison",
+      "pack": "sample-npcs",
+      "source": "meridian-agent",
+      "name": "Meridian Covert Liaison",
+      "stowWeapons": true
+    },
+    {
+      "_id": "GwActIntruder001",
+      "key": "intruder",
+      "pack": "sample-npcs",
+      "source": "meridian-burglar",
+      "name": "Meridian Clean-Up Intruder"
+    },
+    {
+      "_id": "GwActEnforcer001",
+      "key": "enforcer",
+      "pack": "sample-npcs",
+      "source": "meridian-enforcer",
+      "name": "Meridian Debt Collector",
+      "stowWeapons": true
+    },
+    {
+      "_id": "GwActWheelman001",
+      "key": "wheelman",
+      "pack": "sample-npcs",
+      "source": "meridian-driver",
+      "name": "Meridian Extraction Wheelman"
+    },
+    {
+      "_id": "GwActTessaSerr01",
+      "key": "tessa",
+      "pack": "core-npcs",
+      "source": "ordinary-civilian",
+      "name": "Tessa Serrin — Customs Clerk",
+      "portrait": "systems/spycraft2/assets/npcs/named/tessa-serrin/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/tessa-serrin/token.webp",
+      "disposition": 0,
+      "actorLink": true,
+      "biography": "<blockquote><p>\"Niko told me not to ask about the bonded stamps. Why are two men waiting by the arcade?\"</p></blockquote><p><strong>Night-Shift Customs Clerk.</strong> Niko Serrin's older sister, clocking out of the harbor customs house at 02:00 with a damp satchel of transit manifests. Completely innocent of Glass Meridian's trade, Tessa is sharp-eyed, protective of her younger brother, and reluctant to bolt without proof that Niko is safe.</p>"
     }
   ],
   "scenes": [
     {
       "_id": "a7cf8b3630930c39",
       "source": "embassy-reception",
-      "name": "01 — Embassy Reception: Find the Contact",
-      "openDoors": [
-        "85f781d3ea26c07c"
-      ],
+      "name": "01 — Embassy Reception: Contact & Cover",
+      "notesPageId": "GwPageScene01004",
+      "openDoors": ["85f781d3ea26c07c"],
       "notes": [
         {
           "_id": "Gw01NoteOffice01",
           "x": 210,
           "y": 226,
-          "text": "Office — Staff Delivery Docket (Independent Clue to Warehouse Nine)"
+          "text": "Office — Staff Delivery Docket & Tumbler Lock (PR 2)"
         },
         {
           "_id": "Gw01NoteKitch002",
@@ -142,6 +200,20 @@
           "name": "Latch (Mara Voss)",
           "x": 896,
           "y": 832
+        },
+        {
+          "_id": "Gw01TokLiaison01",
+          "actor": "liaison",
+          "name": "Meridian Liaison 1 (Coat-Check)",
+          "x": 320,
+          "y": 640
+        },
+        {
+          "_id": "Gw01TokLiaison02",
+          "actor": "liaison",
+          "name": "Meridian Liaison 2 (Bar Flank)",
+          "x": 1280,
+          "y": 448
         }
       ]
     },
@@ -149,18 +221,25 @@
       "_id": "54fd38fb246121f4",
       "source": "night-infiltration",
       "name": "02 — Service Annex: Trace the Courier",
+      "notesPageId": "GwPageScene02005",
       "notes": [
         {
           "_id": "Gw02NoteServer01",
           "x": 1220,
           "y": 380,
-          "text": "Locked Server Room — Annex Access Terminal (Jun's Firmware Hook)"
+          "text": "Locked Server Room — Electronic Keypad Lock (PR 2) & Annex Terminal"
         },
         {
           "_id": "Gw02NoteNiko0002",
           "x": 256,
           "y": 576,
           "text": "Western Utility Unit — Niko Serrin's Hiding Spot"
+        },
+        {
+          "_id": "Gw02NoteCam00003",
+          "x": 728,
+          "y": 640,
+          "text": "Security Office & Yard Cameras — Video Camera (PR 2)"
         }
       ],
       "tokens": [
@@ -198,25 +277,97 @@
           "name": "Meridian Watch 4",
           "x": 960,
           "y": 768
+        },
+        {
+          "_id": "Gw02TokIntrud001",
+          "actor": "intruder",
+          "name": "Meridian Clean-Up Intruder",
+          "x": 1024,
+          "y": 512
+        }
+      ]
+    },
+    {
+      "_id": "c7d4e2f8a1b5c9d3",
+      "source": "glass-wake-customs-quay",
+      "name": "03 — Customs House Quay: Tessa's Shift",
+      "notesPageId": "GwPageScene03006",
+      "notes": [
+        {
+          "_id": "Gw03NoteArcade01",
+          "x": 288,
+          "y": 512,
+          "text": "West Arcade — Tessa Serrin's 02:00 Shift Exit & Collector Ambush"
+        },
+        {
+          "_id": "Gw03NoteLobby002",
+          "x": 1016,
+          "y": 512,
+          "text": "Customs Lobby — 5 Night-Shift Clerks (Endangered Bystanders)"
+        },
+        {
+          "_id": "Gw03NoteBonded03",
+          "x": 1332,
+          "y": 360,
+          "text": "Bonded Storage Door — Tumbler Lock (PR 1) + Contact Plate (PR 2)"
+        }
+      ],
+      "tokens": [
+        {
+          "_id": "Gw03TokTessa0001",
+          "actor": "tessa",
+          "name": "Tessa Serrin — Customs Clerk",
+          "x": 320,
+          "y": 448,
+          "disposition": 0
+        },
+        {
+          "_id": "Gw03TokEnforc001",
+          "actor": "enforcer",
+          "name": "Meridian Debt Collector 1",
+          "x": 128,
+          "y": 384
+        },
+        {
+          "_id": "Gw03TokEnforc002",
+          "actor": "enforcer",
+          "name": "Meridian Debt Collector 2",
+          "x": 128,
+          "y": 640
+        },
+        {
+          "_id": "Gw03TokAnton0001",
+          "actor": "anton",
+          "name": "Anton Rusk — Security Chief",
+          "x": 1280,
+          "y": 192,
+          "hidden": true
         }
       ]
     },
     {
       "_id": "b996f7931629d99a",
       "source": "warehouse-breach",
-      "name": "03 — Warehouse Nine: Glass Wake",
+      "name": "04 — Warehouse Nine: Milo's Betrayal",
+      "notesPageId": "GwPageScene04007",
       "notes": [
         {
           "_id": "Gw03NoteSideDr01",
           "x": 1400,
           "y": 592,
-          "text": "East Side Personnel Door — Locked (Opens with Leila's Badge or DC 14 Security)"
+          "text": "East Side Personnel Door — Badge/Card Reader (PR 2: Leila's Badge or DC 14)"
         },
         {
           "_id": "Gw03NoteOffice02",
           "x": 1247,
           "y": 290,
-          "text": "Manager's Office — Milo Vale & Brushed-Aluminum Ledger Case"
+          "text": "Manager's Office — Milo Vale, Ledger Case & Annex-Code Upload Terminal"
+        },
+        {
+          "_id": "Gw04NoteKlaxon03",
+          "x": 600,
+          "y": 820,
+          "text": "Loading Bay Wall — Manual Klaxon Pull-Box (PR 2)"
         }
       ],
       "tokens": [
@@ -226,13 +377,6 @@
           "name": "Milo Vale — Retrieval Leader",
           "x": 1216,
           "y": 320
-        },
-        {
-          "_id": "0P8GZ5xHJe36ru4K",
-          "actor": "ada",
-          "name": "Ada Quinn — Agency Extraction Driver",
-          "x": 448,
-          "y": 896
         },
         {
           "_id": "Ppu6uXX5hWGn2Z9Z",
@@ -263,42 +407,100 @@
           "y": 512
         }
       ]
+    },
+    {
+      "_id": "e8f1a4b9c2d6e3f7",
+      "source": "glass-wake-pier-seven",
+      "name": "05 — Pier Seven Berth: The 02:15 Ferry",
+      "notesPageId": "GwPageScene05008",
+      "notes": [
+        {
+          "_id": "Gw05NoteVip00001",
+          "x": 1132,
+          "y": 208,
+          "text": "VIP Lounge — Vera Kestrel Parley & East Pier Exit"
+        },
+        {
+          "_id": "Gw05NoteVans0002",
+          "x": 580,
+          "y": 220,
+          "text": "Causeway Van Bays — Extraction Wheelmen (2 Share 1 Mid-Size Sedan; Parked Vans Are Cover)"
+        },
+        {
+          "_id": "Gw05NoteSens0003",
+          "x": 960,
+          "y": 420,
+          "text": "Terminal Concourse — Motion Sensor (PR 1) & Reserve Watch Cordon"
+        },
+        {
+          "_id": "Gw05NoteAda00004",
+          "x": 200,
+          "y": 960,
+          "text": "South Causeway Gate — Ada Quinn's Extraction Point"
+        }
+      ],
+      "tokens": [
+        {
+          "_id": "Gw05TokVera00001",
+          "actor": "vera",
+          "name": "Vera Kestrel — The Glass Broker",
+          "x": 1088,
+          "y": 192
+        },
+        {
+          "_id": "Gw05TokWheel0001",
+          "actor": "wheelman",
+          "name": "Meridian Wheelman 1",
+          "x": 576,
+          "y": 256
+        },
+        {
+          "_id": "Gw05TokWheel0002",
+          "actor": "wheelman",
+          "name": "Meridian Wheelman 2",
+          "x": 704,
+          "y": 256
+        },
+        {
+          "_id": "Gw05TokWatch0001",
+          "actor": "watch",
+          "name": "Meridian Watch Reserve 1",
+          "x": 832,
+          "y": 384,
+          "hidden": true
+        },
+        {
+          "_id": "Gw05TokWatch0002",
+          "actor": "watch",
+          "name": "Meridian Watch Reserve 2",
+          "x": 1152,
+          "y": 448,
+          "hidden": true
+        },
+        {
+          "_id": "0P8GZ5xHJe36ru4K",
+          "actor": "ada",
+          "name": "Ada Quinn — Agency Extraction Driver",
+          "x": 192,
+          "y": 960,
+          "disposition": 1
+        }
+      ]
     }
   ],
   "journals": [
     {
       "_id": "e1db80d320c386fb",
-      "name": "Glass Wake — GC Run Sheet (Private)",
+      "name": "Glass Wake — Start Here (GC)",
       "ownership": {
         "default": 0
       },
       "pages": [
         {
           "_id": "Po1VQjm1DLoIhO9A",
-          "name": "Start Here — Import and Mission Setup",
+          "name": "Start Here — Import and Setup",
           "sort": 0,
-          "content": "<h2>Import and Prepare</h2><p>This adventure bundles three staged Foundry v14 scenes, nine actors with bespoke portraits and tokens, three journals (one of them the planned mission), and a macro that opens the mission in the GC Console—clean of rehearsal damage or chat history.</p><ol><li>Open <strong>Compendium Packs → The Field Agent's Handbook → Operation Glass Wake</strong> and import the adventure. No add-on module is required.</li><li>The import brings the planned mission @UUID[JournalEntry.4pYiEyC1TijPl8d3]{Operation Glass Wake — Session 1}: its team, two objectives, two antagonist types, an Intel Phase and three story scenes, each linked to its map. Run @UUID[Macro.29996bc68e9d1e5a]{Open Glass Wake in Prep} (or pick it in the GC Console's Campaign view) to look it over.</li><li>Press <strong>Start mission…</strong> in the GC Console. The preview fixes Threat Level 1 and sizes the GC action dice for four players at Caliber II (8 dice); each imported agent begins with 3 action dice.</li><li>Assign player ownership to the four imported agents (Luc, Jun, Mara, Luka). The Player Briefing already has Observer access; this GC journal remains private.</li><li>Activate <strong>01 — Embassy Reception</strong> when ready. All three maps import inactive so importing never moves players unexpectedly.</li></ol><h2>Staged Encounters</h2><ul><li>@UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Find the Contact} — Four agents on the terrace, Leila Sayegh (Neutral) on the east floor, reception double doors open.</li><li>@UUID[Scene.54fd38fb246121f4]{02 — Service Annex: Trace the Courier} — Moonlit courtyard, Niko Serrin behind the western utility unit, four Meridian Watch patrols, locked server room.</li><li>@UUID[Scene.b996f7931629d99a]{03 — Warehouse Nine: Glass Wake} — Milo Vale in the manager's office (weapon stowed), four Meridian Watch guards, locked east side personnel door, Ada Quinn (Friendly) staged outside the loading bay.</li></ul><h2>GC Calibration Note</h2><p>Read <strong>Session 1 — Run of Play</strong> before table time. Adjust Meridian Watch numbers freely to suit your group's pace—the scenario is built to reward social leverage, quiet entry, and clever extraction just as strongly as tactical combat. Reimporting the adventure can overwrite edited documents after Foundry confirmation.</p>"
-        },
-        {
-          "_id": "PyQzsJipVc9AFKLE",
-          "name": "Session 1 — Run of Play",
-          "sort": 100000,
-          "content": "<h2>Operation Glass Wake</h2><p><strong>Profile:</strong> Four level-1 agents (Luc Moreau, Jun Park, Mara Voss, Luka Petrov) · Caliber II · Threat Level 1 · ~3 hours. Every scene follows the Three Clue Rule and fails forward: a missed check raises tension or costs leverage, never stalls the investigation.</p><h2>Pre-Session Checklist</h2><ol><li>Share @UUID[JournalEntry.1d527c3ae6f340da]{Glass Wake — Player Briefing} and let each player read their Agent Briefing Note and name one reason their agent trusts another teammate.</li><li>Start the mission from the <strong>GC Console</strong> (TL 1, Caliber II, 8 GC action dice; 3 action dice per agent).</li><li>Activate @UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Find the Contact}. Use <em>View</em> to preview later scenes privately before calling <em>Activate</em>.</li></ol><h2>Cast, Voices &amp; Motives</h2><ul><li><strong>Leila Sayegh — Signal Keeper (Neutral on Scene 1):</strong> Glass Meridian's access-log administrator, looking for a clean exit before Milo silences her. Taps a silent four-beat rhythm on her badge lanyard when weighing a deal. <em>Line:</em> “Tell me who protects the people whose names you recover—because Vera certainly doesn't.”</li><li><strong>Niko Serrin — Missing Courier (Neutral, linked):</strong> Twenty-six, soaked mustard raincoat, clutching a torn customs-bond stub. Hiding because Milo's enforcers threatened his sister, <strong>Tessa Serrin</strong>, whose night shift at the customs house ends at 02:00. Unarmed, Notice +1. <em>Line:</em> “He had the brushed-aluminum case. Warehouse Nine. Please—don't let them reach Tessa.”</li><li><strong>Meridian Watch — Dock Security (Hostile minions):</strong> Contract port watchmen armed with clubs, vests, radios, and handcuffs. They believe they are guarding bonded electronics, prefer detention to lethal force, and surrender if isolated or abandoned by Milo.</li><li><strong>Milo Vale — Retrieval Leader (Hostile special NPC):</strong> Rolls a dull brass dock-token coin across his knuckles while counting exits. Weapon starts stowed; he wants to sell the ledger to a rival syndicate buyer (<strong>Vespera Maritime</strong>) and escape on the 02:15 coastal ferry rather than die for Vera. <em>Line:</em> “Four agents for one shipping manifest? Either Vera is nervous or I priced this too low.”</li><li><strong>Ada Quinn — Agency Extraction Driver (Friendly, linked):</strong> Call sign <em>Switchback</em>. Waits outside Warehouse Nine in a dark sedan, engine warm, doors unlocked. <em>Line:</em> “Tell me which door and give me a headcount. I'll handle the road.”</li><li><strong>Anton Rusk — Security Chief (Off-screen radio voice):</strong> Reserve lieutenant who still believes Glass Meridian protects witnesses. Use his clipped radio check-in during Scene 3's escalation clock—do not drop him in as an unannounced extra combatant.</li></ul><hr><h2>01 — Embassy Reception: Find the Contact (35 min)</h2><blockquote><p>Rain beads down the tall ballroom windows as a string quartet plays beneath crystal chandeliers. Waiters thread through maritime brokers and consular attaches in damp wool and evening dress. Across the marble floor, near the quiet east wall beyond the bar, a woman in thin rectangular glasses watches the room's reflection in the dark glass—her thumb tapping a slow, steady rhythm against her badge lanyard.</p></blockquote><p><strong>Goal:</strong> Make contact with Leila Sayegh, confirm where Niko Serrin went dark, and gain leverage for the docks. This is a social tradecraft scene first; no combat is planned.</p><p><strong>Benchmarks (DC 12–15):</strong> <em>Sense Motive</em> or <em>Notice</em> DC 12 spots Leila's lanyard tell and an observant usher watching the west office door; <em>Bluff</em> or <em>Impress</em> DC 13 earns Leila's trust and her RFID service-annex badge; <em>Security</em> DC 14 slips the office latch quietly; <em>Investigation</em> DC 12 reads the shipping docket on the desk.</p><p><strong>Pregen Spotlights:</strong> <strong>Luc</strong> recognizes the catering captain's collar-pin from Geneva hospitality circles and can slip past the usher under his shipping-administrator cover; <strong>Mara</strong> spots the unlatched service-kitchen swing door for a quiet flank to the office; <strong>Jun</strong> notices the venue's guest-Wi-Fi shares a gateway naming scheme with harbor-annex routers; <strong>Luka</strong> clocks two off-duty Meridian liaisons near the coat-check watching Leila.</p><p><strong>Three Clues (Fail-Forward):</strong> (1) Leila names the <strong>Service Annex</strong> and <strong>Warehouse Nine</strong> once promised protection; (2) the west office desk holds a stamped <strong>Staff Delivery Docket</strong> routing a late-night manifest to Warehouse Nine; (3) an outgoing catering driver by the terrace stairs confirms a white cargo van left for the Service Annex twenty minutes ago. A failed check attracts a suspicious usher or costs cover credibility, while the Warehouse Nine lead stays open.</p><hr><h2>02 — Service Annex: Trace the Courier (40 min)</h2><blockquote><p>Sodium-vapor security sconces cut warm pools across rain-slick tarmac while blue moonlight washes the rest of the yard. Refrigerated containers hum in the dark, a distant foghorn rolls across the harbor, and behind the humming steel bulk of the western utility unit you catch the unmistakable flash of a wet mustard raincoat.</p></blockquote><p><strong>Goal:</strong> Reach Niko Serrin behind the western utility unit, confirm who holds the ledger, and secure a clean route into Warehouse Nine (including the locked east side personnel door).</p><p><strong>Benchmarks (DC 12–15):</strong> <em>Sneak</em> DC 13 crosses the moonlit yard unseen; <em>Bluff</em> DC 13 passes a Meridian Watch guard using Leila's badge; <em>Security</em> DC 14 unlocks the server-room door; <em>Computers</em> DC 13 pulls the Warehouse Nine keypad schedule and loops the exterior cameras; <em>Impress</em> or <em>Manipulate</em> DC 12 calms Niko and gets his full account plus his torn customs stub.</p><p><strong>Pregen Spotlights:</strong> <strong>Jun</strong> opens the locked server-room terminal and immediately recognizes the <em>exact custom surveillance-relay firmware</em> from their Vancouver dispatch investigation—granting a free camera loop and a personal lead on Glass Meridian's tech supplier; <strong>Mara</strong> can bypass the server-room lock silently or slip along the shadow line behind the utility unit; <strong>Luc</strong> can bluff Watch 1 at the yard gate with a clipped harbor-inspector routine; <strong>Luka</strong> guides Niko smoothly from cover to cover.</p><p><strong>Outcomes:</strong> A quiet run extracts Niko and confirms Milo's guard rotation plus the <strong>east side personnel door</strong> into Warehouse Nine. A noisy run still gets Niko out, but Watch 4 radios Milo a two-minute warning. If combat erupts, guards attempt non-lethal detention with clubs and surrender once isolated.</p><hr><h2>03 — Warehouse Nine: Glass Wake (55 min)</h2><blockquote><p>Salt air and warm diesel hang beneath the humming cool-white fluorescents of Warehouse Nine. Outside the main loading bay, Ada's dark sedan sits angled toward the street with its parking lights off. Inside, four Meridian Watch guards fan out among stacked timber crates and low pallets. Through the glass partition of the northeast manager's office, Milo Vale rests a brushed-aluminum ledger case on the steel desk, rolling a dull brass coin across his knuckles while he checks his watch.</p></blockquote><p><strong>Dramatic Finale:</strong> Mark this as the mission's 1 scripted dramatic scene in <strong>GC Console</strong> when entering. Start with dialogue, stealth, or distraction—Milo's SMG is stowed on the desk and Leila's badge (or <em>Security</em> DC 14) opens the <strong>locked east side personnel door</strong> straight into the flank behind the manager's office.</p><p><strong>3-Beat Escalation Clock (Narrative Momentum, No Real-Time Stress):</strong></p><ol><li><strong>Beat 1 — The Engine Turns Over:</strong> A white harbor van idles outside the north alley; a dockhand unlatches the rear bay chains.</li><li><strong>Beat 2 — Anton Rusk on the Radio:</strong> Anton's calm, clipped voice crackles across Milo's earpiece: <em>“Milo, Leila's terminal just went dark. Seal the bay and hold for my car.”</em> Milo realizes his betrayal window is closing and moves to grab the case.</li><li><strong>Beat 3 — Last Call:</strong> Milo steps toward the exit with the ledger case, leaving the contract watchmen to cover his retreat.</li></ol><p><strong>Dramatic Conflict / Social Standoff Option:</strong> If the agents confront Milo verbally or corner him in the office, resolve the standoff as a quick <em>Manipulate</em> or <em>Intimidate</em> exchange (or full Dramatic Conflict in GC Console): <strong>Luc</strong> can play Milo's rivalry with Vera to broker a copy-and-walk deal; <strong>Luka</strong> reads the guard cordon immediately and recognizes Milo is using the watchmen as a disposable screen (echoing Luka's Trieste betrayal)—pointing this out on an <em>Impress</em> or <em>Intimidate</em> DC 13 check convinces the Meridian Watch to lower their clubs and step aside.</p><p><strong>If Combat Happens:</strong> Roll NPC initiative by type. Standard Meridian Watch guards use their <strong>Damage save</strong> line rather than Vitality and Wounds. Milo Vale is a Special NPC and tracks <strong>Vitality and Wounds</strong>; he fights only to clear a path to the door and withdraws once cornered or wounded, at which point his abandoned guards surrender.</p><hr><h2>Debrief &amp; XP Settlement (15 min)</h2><p>Mark objectives complete in <strong>GC Console</strong> only when achieved (leave the critical ledger objective pending if Milo escaped with it). Mark Meridian Watch (one antagonist type, regardless of count) and Milo Vale as faced only if encountered. Record scenes played and review the XP report before granting awards.</p><h2>GC Truth &amp; Session 2 Hooks</h2><p>The brushed-aluminum ledger links Glass Meridian's shell manifests to a rival buyer, <strong>Vespera Maritime</strong>, paying to erase witnesses and route off-manifest cargo. Leila kept a mirrored access key but never saw the buyer's real board. Niko's sister, <strong>Tessa Serrin</strong>, is a completely innocent customs clerk whose shift ends at 02:00. End Session 1 on the players' chosen Session 2 lead:</p><ol><li><strong>Protect Tessa Serrin:</strong> Intercept a Meridian Debt Collector team at the customs house before 02:00.</li><li><strong>Flip Anton Rusk:</strong> Put verified proof of Vera's witness-trafficking ledger into Anton's hands and watch Glass Meridian's security chief turn on his employer.</li><li><strong>Follow Vespera Maritime:</strong> Trace the ledger's next container transfer—and Jun's Vancouver firmware signature—straight to Vera Kestrel.</li></ol>"
-        }
-      ]
-    },
-    {
-      "_id": "1d527c3ae6f340da",
-      "name": "Glass Wake — Player Briefing",
-      "ownership": {
-        "default": 2
-      },
-      "pages": [
-        {
-          "_id": "lVLqvhUP9bSY6xOE",
-          "name": "Agency Briefing — Read Before Play",
-          "sort": 100000,
-          "content": "<h2>OPERATION: GLASS WAKE</h2><p><strong>LANTERN OFFICE FIELD BRIEF // CLASSIFICATION: EYES ONLY // CALIBER II</strong></p><hr><p><strong>Situation:</strong> <em>Glass Meridian</em> operates as a boutique maritime-compliance consultancy on the harbor front. Forty-eight hours ago, our courier <strong>Niko Serrin</strong> reported that Glass Meridian's private transfer ledger links vanished witnesses to diverted cargo manifests. He was last spotted near the harbor district in a weathered mustard-yellow raincoat—and has missed two check-ins.</p><p><strong>Primary Objective:</strong> Recover the original ledger—or a verified, readable copy—and bring it back to the Lantern Office.</p><p><strong>Secondary Objective:</strong> Locate Niko Serrin and bring him home alive. Keep civilian reception guests and dockworkers out of the crossfire.</p><p><strong>Entry &amp; Contact:</strong> You hold clean guest credentials for tonight's <strong>Nordic-Baltic Maritime Trade Reception</strong>. Glass Meridian's signal administrator, <strong>Leila Sayegh</strong>, has quietly signaled she wants to talk. Approach her with: <em>“Does the morning tide still run east?”</em> She will reply: <em>“Only for those who know the harbor.”</em></p><p><strong>Extraction Support:</strong> Lantern Office wheelman <strong>Ada Quinn</strong> (call sign <em>Switchback</em>) is staged in the harbor district with a dark sedan. Radio her your chosen exit door, headcount, and clear approach.</p><h3>Agent Briefing Notes</h3><ul><li><strong>Luc Moreau (Velvet):</strong> Tonight's reception uses the same regional catering contractor you once hired in Geneva—staff doors and quiet lounges are your home turf.</li><li><strong>Jun Park (Patch):</strong> Preliminary signal sweeps around Glass Meridian's harbor annex show router handshake timings that look uncomfortably familiar from your Vancouver dispatch audit.</li><li><strong>Mara Voss (Latch):</strong> Harbor Pier Nine still uses old heavy-brass cylinder locks on its service doors—and Leila's access logs are only half the security story.</li><li><strong>Luka Petrov (Breakwater):</strong> Glass Meridian's dock watchmen are hired through a local port-security broker. Watch how they space their cordons—you'll know in ten seconds whether they're protecting a client or being used as bait.</li></ul><details><summary>New to Spycraft 2.0 or Foundry? (Quick Table Tips)</summary><p>Describe what your agent is trying to accomplish before clicking a roll—the GC will tell you the skill, circumstances, and DC. Read each chat card before clicking follow-up buttons. Social leverage, quiet entry, and clever extraction are all first-class solutions; combat is an option, never a requirement.</p></details>"
+          "content": "<h2>Five-Step Table Launch</h2><p>This adventure imports 5 staged maps, 16 actors (4 level-1 agents, 8 antagonist types, and 4 non-antagonist cast), 2 private journals (this guide and @UUID[JournalEntry.4pYiEyC1TijPl8d3]{Operation Glass Wake}), and a one-click Prep macro—with zero setup warnings and clean starting state.</p><ol><li><strong>Import the adventure:</strong> Open <strong>Compendium Packs → The Field Agent's Handbook → Operation Glass Wake</strong> and press <strong>Import Adventure</strong>. No add-on module is required, and importing never activates a map or overwrites an existing mission.</li><li><strong>Inspect in Prep:</strong> Run @UUID[Macro.29996bc68e9d1e5a]{Open Glass Wake in Prep} (or pick <strong>Operation Glass Wake</strong> in the GC Console's Campaign view). Confirm the 4-agent team, 9 objectives, 8 antagonist types, complications, and 5 story scenes.</li><li><strong>Assign player agents:</strong> Give each player Owner permission on their agent (<strong>Luc</strong>, <strong>Jun</strong>, <strong>Mara</strong>, or <strong>Luka</strong>). Every journal page starts private to the GC until you share it from Play.</li><li><strong>Start the mission and begin the session:</strong><ul><li><strong>Step 4a — Start the mission:</strong> In Prep or Campaign, press <strong>Start Operation Glass Wake…</strong>. Confirm Threat Level 1 and Caliber II, and leave <strong>Show the Briefing to players</strong> ticked—the Briefing page is completely spoiler-free. This starts the mission and opens Play on the Intel Phase.</li><li><strong>Step 4b — Begin the session:</strong> Once players are seated, press <strong>Begin session…</strong> in Play. Confirm 4 players to set the <strong>8 GC action dice</strong> (4 players + 2 × Caliber II, p.397) and confirm 3 starting action dice per agent. Share the two Intel Phase handouts (<em>Agent Briefing Notes</em> and <em>Harbor District Dossier &amp; Contact Protocol</em>) from Play when ready.</li></ul></li><li><strong>Activate Map 1 when moving out:</strong> Press <strong>Next story scene</strong> in Play (or activate @UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Contact &amp; Cover}). All 5 maps import inactive and link directly to their per-scene GC notes page.</li></ol><h2>Express vs. Full Pacing</h2><p><strong>Express Run (~3 hours, 4 story scenes):</strong> Run <strong>S1 → S2 → S4 → S5</strong> (or <strong>S1 → S3 → S4 → S5</strong>) by picking the next branch with <strong>Choose…</strong> beside <strong>Next story scene</strong> in Play. If you skip S2, Niko slips free on his own to Ada Quinn or waits restrained in Warehouse Nine's bay.</p><p><strong>Full Run (5–6 hours, all 5 story scenes):</strong> Play S1, branch to S2 or S3 in either order (using <strong>Choose…</strong>), then converge on S4 and the dramatic finale at S5. See @UUID[JournalEntry.4pYiEyC1TijPl8d3.JournalEntryPage.GwPageGcNotes003]{GC notes} for branch reactivity and wrap-up guidance.</p><h2>Staged Maps</h2><ul><li>@UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Contact &amp; Cover} — 4 agents on the terrace, Leila Sayegh (Neutral), 2 Meridian Covert Liaisons (weapons stowed), open reception doors.</li><li>@UUID[Scene.54fd38fb246121f4]{02 — Service Annex: Trace the Courier} — Niko Serrin behind the utility unit, 4 Meridian Watch patrols, 1 Meridian Clean-Up Intruder by the server room.</li><li>@UUID[Scene.c7d4e2f8a1b5c9d3]{03 — Customs House Quay: Tessa's Shift} — Tessa Serrin (Neutral) exiting the west arcade, 2 Meridian Debt Collectors (weapons stowed), Anton Rusk hidden at the northeast curb gate.</li><li>@UUID[Scene.b996f7931629d99a]{04 — Warehouse Nine: Milo's Betrayal} — Milo Vale in the manager's office (weapon stowed), 4 Meridian Watch guards, locked east side personnel door.</li><li>@UUID[Scene.e8f1a4b9c2d6e3f7]{05 — Pier Seven Berth: The 02:15 Ferry} — Vera Kestrel in the VIP Lounge, 2 Meridian Wheelmen in the van bays, 2 hidden reserve Watch guards on the concourse, Ada Quinn (Friendly) waiting past the south causeway gate.</li></ul>"
         }
       ]
     }
@@ -326,7 +528,7 @@
     },
     {
       "_id": "f84b3e1c5179bb43",
-      "name": "Glass Wake — Encounters",
+      "name": "Glass Wake — Maps",
       "type": "Scene",
       "folder": null,
       "sorting": "a",
@@ -336,7 +538,7 @@
     },
     {
       "_id": "cd21c39592eabebe",
-      "name": "Glass Wake — Briefing and GM Notes",
+      "name": "Glass Wake — Briefing and GC Notes",
       "type": "JournalEntry",
       "folder": null,
       "sorting": "a",
@@ -361,7 +563,7 @@
   },
   "mission": {
     "version": 1,
-    "name": "Operation Glass Wake — Session 1",
+    "name": "Operation Glass Wake",
     "code": "GW",
     "active": false,
     "ended": false,
@@ -377,18 +579,83 @@
     ],
     "objectives": [
       {
-        "id": "RD5PcxPI9Z2u4BYQ",
-        "name": "Recover the original ledger or a verified readable copy and deliver it to the agency",
+        "id": "GwObjLead0000001",
+        "name": "Confirm Leila Sayegh's harbor lead and annex credentials",
         "grade": 2,
-        "critical": true,
+        "critical": false,
+        "secondary": false,
+        "complete": false,
+        "scenes": 1
+      },
+      {
+        "id": "GwObjDocket00002",
+        "name": "Acquire the stamped Staff Delivery Docket from the reception office",
+        "grade": 1,
+        "critical": false,
+        "secondary": true,
         "complete": false,
         "scenes": 1
       },
       {
         "id": "D3VvFG5mGG9BVgwS",
-        "name": "Escort courier Niko Serrin alive to the extraction vehicle",
-        "grade": 1,
+        "name": "Rescue missing courier Niko Serrin from the Service Annex",
+        "grade": 2,
         "critical": false,
+        "secondary": false,
+        "complete": false,
+        "scenes": 1
+      },
+      {
+        "id": "GwObjServer00004",
+        "name": "Acquire the annex access logs and Warehouse Nine shift schedule",
+        "grade": 2,
+        "critical": false,
+        "secondary": false,
+        "complete": false,
+        "scenes": 1
+      },
+      {
+        "id": "GwObjTessa000005",
+        "name": "Defend customs clerk Tessa Serrin when her 02:00 shift ends",
+        "grade": 2,
+        "critical": false,
+        "secondary": false,
+        "complete": false,
+        "scenes": 1
+      },
+      {
+        "id": "GwObjFlipAnton06",
+        "name": "Neutralize Anton Rusk by presenting verified proof of the ledger",
+        "grade": 2,
+        "critical": false,
+        "secondary": true,
+        "complete": false,
+        "scenes": 1
+      },
+      {
+        "id": "RD5PcxPI9Z2u4BYQ",
+        "name": "Acquire Glass Meridian's ledger and transport it to Ada Quinn past Pier Seven",
+        "grade": 3,
+        "critical": true,
+        "secondary": false,
+        "complete": false,
+        "scenes": 2
+      },
+      {
+        "id": "GwObjDenyVesp008",
+        "name": "Contain Milo Vale's upload of Leila's annex access codes to Vespera Maritime",
+        "grade": 2,
+        "critical": true,
+        "secondary": false,
+        "complete": false,
+        "scenes": 1
+      },
+      {
+        "id": "GwObjEscape00009",
+        "name": "Evade the Pier Seven cordon before the 02:15 ferry sails",
+        "grade": 3,
+        "critical": false,
+        "secondary": false,
         "complete": false,
         "scenes": 1
       }
@@ -410,32 +677,263 @@
         "uuid": "Actor.8711358535699de6",
         "typeKey": "Actor.8711358535699de6",
         "name": "Milo Vale — Retrieval Leader",
-        "xp": 101,
+        "xp": 100,
         "type": "special",
+        "full": false,
+        "scenes": 1,
+        "encountered": false
+      },
+      {
+        "id": "GwAntAnton000003",
+        "uuid": "Actor.GwActAntonRusk01",
+        "typeKey": "Actor.GwActAntonRusk01",
+        "name": "Anton Rusk — Security Chief",
+        "xp": 84,
+        "type": "special",
+        "full": false,
+        "scenes": 1,
+        "encountered": false
+      },
+      {
+        "id": "GwAntVera0000004",
+        "uuid": "Actor.GwActVeraKestl01",
+        "typeKey": "Actor.GwActVeraKestl01",
+        "name": "Vera Kestrel — The Glass Broker",
+        "xp": 94,
+        "type": "special",
+        "full": false,
+        "scenes": 1,
+        "encountered": false
+      },
+      {
+        "id": "GwAntLiaison0005",
+        "uuid": "Actor.GwActLiaison0001",
+        "typeKey": "Actor.GwActLiaison0001",
+        "name": "Meridian Covert Liaison",
+        "xp": 87,
+        "type": "standard",
+        "full": false,
+        "scenes": 1,
+        "encountered": false
+      },
+      {
+        "id": "GwAntIntruder006",
+        "uuid": "Actor.GwActIntruder001",
+        "typeKey": "Actor.GwActIntruder001",
+        "name": "Meridian Clean-Up Intruder",
+        "xp": 69,
+        "type": "standard",
+        "full": false,
+        "scenes": 1,
+        "encountered": false
+      },
+      {
+        "id": "GwAntEnforcer007",
+        "uuid": "Actor.GwActEnforcer001",
+        "typeKey": "Actor.GwActEnforcer001",
+        "name": "Meridian Debt Collector",
+        "xp": 79,
+        "type": "standard",
+        "full": false,
+        "scenes": 1,
+        "encountered": false
+      },
+      {
+        "id": "GwAntWheelman008",
+        "uuid": "Actor.GwActWheelman001",
+        "typeKey": "Actor.GwActWheelman001",
+        "name": "Meridian Extraction Wheelman",
+        "xp": 68,
+        "type": "standard",
         "full": false,
         "scenes": 1,
         "encountered": false
       }
     ],
     "dramaticScenes": 1,
-    "security": [],
+    "security": [
+      {
+        "key": "GwSecS1Lock00001",
+        "id": "tumbler-lock",
+        "name": "Office Tumbler Lock (PR 2)",
+        "pr": 2,
+        "count": 1
+      },
+      {
+        "key": "GwSecS2Keypad002",
+        "id": "electronic-keypad-lock",
+        "name": "Server Room Keypad Lock (PR 2)",
+        "pr": 2,
+        "count": 1
+      },
+      {
+        "key": "GwSecS2Camera003",
+        "id": "video-camera",
+        "name": "Annex Yard Video Camera (PR 2)",
+        "pr": 2,
+        "count": 1
+      },
+      {
+        "key": "GwSecS3Lock00004",
+        "id": "tumbler-lock",
+        "name": "Bonded Storage Tumbler Lock (PR 1)",
+        "pr": 1,
+        "count": 1
+      },
+      {
+        "key": "GwSecS3Plate0005",
+        "id": "contact-plate",
+        "name": "Bonded Storage Contact Plate (PR 2)",
+        "pr": 2,
+        "count": 1
+      },
+      {
+        "key": "GwSecS4Reader006",
+        "id": "badge-card-strip-reader",
+        "name": "East Personnel Door Badge Reader (PR 2)",
+        "pr": 2,
+        "count": 1
+      },
+      {
+        "key": "GwSecS4Klaxon007",
+        "id": "klaxon",
+        "name": "Loading Bay Klaxon (PR 2)",
+        "pr": 2,
+        "count": 1
+      },
+      {
+        "key": "GwSecS5Sensor008",
+        "id": "motion-sensor",
+        "name": "Pier Concourse Motion Sensor (PR 1)",
+        "pr": 1,
+        "count": 1
+      }
+    ],
     "gearRestrictions": [],
-    "exposure": [],
-    "bundle": [],
-    "bundleCommonItems": 0,
-    "timeLimit": false,
-    "qualities": [],
+    "exposure": [
+      { "id": "adhere-to-honor-code" },
+      { "id": "cooperation-with-others" },
+      { "id": "avoid-incidents" },
+      { "id": "avoid-noise" },
+      { "id": "maintain-anonymity" }
+    ],
+    "bundle": [
+      {
+        "key": "GwBdlCoverId0001",
+        "name": "Cover identity",
+        "caliber": 1,
+        "count": 3
+      }
+    ],
+    "bundleCommonItems": 5,
+    "timeLimit": true,
+    "qualities": [
+      {
+        "id": "diplomatic",
+        "scripted": true
+      }
+    ],
     "otherComplications": [],
     "infractions": [],
-    "scriptedEvents": [],
-    "standingPaid": false,
+    "scriptedEvents": [
+      {
+        "key": "GwEvtS1Mistak001",
+        "id": "mistaken-identity",
+        "name": "Mistaken Identity",
+        "dice": 1
+      },
+      {
+        "key": "GwEvtS2Respon002",
+        "id": "responsibility",
+        "name": "Responsibility",
+        "dice": 2
+      },
+      {
+        "key": "GwEvtS3Bystnd003",
+        "id": "endangered-bystanders",
+        "name": "Endangered Bystanders",
+        "dice": 1
+      },
+      {
+        "key": "GwEvtS4Chase0004",
+        "id": "surprise-chase",
+        "name": "Surprise Chase",
+        "dice": 1
+      },
+      {
+        "key": "GwEvtS5Fog000005",
+        "id": "natures-fury",
+        "name": "Nature's Fury",
+        "dice": 1
+      }
+    ],
+    "standingPaid": {},
     "scenesPlayed": 0,
-    "notes": "Operation Glass Wake. Four level-1 pregens, TL 1, Caliber II. Review the GC journal before starting. One scripted dramatic finale; no hard time limit."
+    "notes": "Operation Glass Wake. Four level-1 agents, Threat Level 1, Caliber II. Five story scenes (Express 4-scene path skips S2 or S3 via Choose…). Diplomatic quality, 5 non-critical Exposure objectives, soft 02:15 ferry Time Limit, and Caliber I Mission Bundle."
   },
   "missionJournal": {
     "_id": "4pYiEyC1TijPl8d3",
-    "briefingPageId": "OInlIO8ArOg2IGl2",
-    "briefing": "<p>The players read @UUID[JournalEntry.1d527c3ae6f340da]{Glass Wake — Player Briefing}. It already has Observer access for players. The GC's run of play is in @UUID[JournalEntry.e1db80d320c386fb]{Glass Wake — GC Run Sheet (Private)}.</p>",
+    "pages": [
+      {
+        "_id": "OInlIO8ArOg2IGl2",
+        "name": "Briefing",
+        "sort": 100000,
+        "content": "<h2>OPERATION: GLASS WAKE</h2><p><strong>LANTERN OFFICE FIELD BRIEF // EYES ONLY // CALIBER II</strong></p><hr><p><strong>Situation:</strong> <em>Glass Meridian</em> presents itself as a boutique maritime-compliance consultancy on the harbor front. Forty-eight hours ago, Lantern Office courier <strong>Niko Serrin</strong> reported that Glass Meridian's private transfer ledger links missing witnesses to off-manifest cargo. He was last seen near the harbor district in a weathered mustard-yellow raincoat and has missed two check-ins.</p><p><strong>Primary Goals:</strong> Recover the original ledger—or a verified readable copy—and bring it cleanly to extraction. Locate Niko Serrin, keep civilian harbor staff out of danger, and clear the port before the <strong>02:15 coastal ferry</strong> departs.</p><p><strong>Entry &amp; Contact:</strong> You hold guest credentials for tonight's <strong>Nordic-Baltic Maritime Trade Reception</strong>. Glass Meridian's signal administrator, <strong>Leila Sayegh</strong>, has quietly signaled she wants to talk. Approach her with: <em>“Does the morning tide still run east?”</em> She will reply: <em>“Only for those who know the harbor.”</em></p><p><strong>Extraction Support:</strong> Agency wheelman <strong>Ada Quinn</strong> (call sign <em>Switchback</em>) is staged on the harbor perimeter in a dark sedan. Radio her your exit door, headcount, and clear approach once the ledger is secured.</p><h3>Mission Bundle (Intel Phase)</h3><p>The Lantern Office offers a ready pack for this operation: <strong>3 Caliber I Cover identities</strong> (for Jun, Mara, and Luka—Luc already carries his own Caliber II cover) plus <strong>5 Common Items</strong> (4 embossed reception invitations and 1 laminated harbor-pier chart). Jun brings the team's tactical radio. Your team may accept or decline the bundle during the Intel Phase; any issued bundle gear returns to the agency when the mission ends.</p><details><summary>New to Spycraft 2.0 or Foundry? (Quick Table Tips)</summary><ol><li>Open <strong>Actors</strong> and choose your agent (or ask the GC to assign one). Double-click a sheet header to collapse it and view the map.</li><li>Describe what you try; when asked for a check, open <strong>Play</strong>, pick a skill or <strong>All skills</strong>, and read the result in <strong>Chat</strong>.</li><li>Returning after a disconnect? Check <strong>Play</strong> for any waiting <strong>Check Defense</strong> prompt.</li></ol></details>"
+      },
+      {
+        "_id": "GwPageAgentNot01",
+        "name": "Agent Briefing Notes",
+        "sort": 200000,
+        "content": "<h2>Agent Briefing Notes</h2><p>Each agent brings personal history and tradecraft to the harbor tonight. Share what you like with the team—or hold a detail back until the moment fits.</p><ul><li><strong>Luc Moreau (Velvet):</strong> Your friendly Geneva contact <strong>Mireille Baptiste</strong> (night manager at the Grand Hôtel du Rhône) quietly checked the reception's guest registry—and the northern port code stamped on the blank brass luggage tag from <strong>Suite 412</strong> matches this harbor district. Tonight's formal crowd and service corridors are your home turf.</li><li><strong>Jun Park (Patch):</strong> Preliminary signal sweeps near Glass Meridian's harbor annex show router handshake timings that mirror the custom dispatch-relay firmware you audited in Vancouver. Your telecom contact <strong>Morgan Seo</strong> flagged the same grey-market hardware moving through northern European ports.</li><li><strong>Mara Voss (Latch):</strong> Your retired architectural-locksmith contact <strong>Rika Brandt</strong> knows these heritage harbor-front brass keyways inside out—and the broker funding tonight's shell manifests overlaps with the Hamburg fixer holding the promissory note on your sister's Altona workshop.</li><li><strong>Luka Petrov (Breakwater):</strong> Your Trieste maritime-safety contact <strong>Milos Jovan</strong> warned that Glass Meridian hires night watchmen through a local port-security broker whose cordon spacing looks painfully familiar. Because the reception is formal dress, plan to stow your bulky <strong>Modular tactical armor vest</strong> at coat-check or in the support sedan until the team heads to the docks.</li></ul>"
+      },
+      {
+        "_id": "GwPageDossier002",
+        "name": "Harbor District Dossier & Contact Protocol",
+        "sort": 300000,
+        "content": "<h2>Harbor District Dossier &amp; Contact Protocol</h2><ul><li><strong>Recognition Phrase (Leila Sayegh):</strong> Challenge: <em>“Does the morning tide still run east?”</em> — Reply: <em>“Only for those who know the harbor.”</em></li><li><strong>Missing Courier (Niko Serrin):</strong> Twenty-six, weathered mustard-yellow raincoat, unarmed. Last seen moving between the waterfront service annex and the bonded customs quay.</li><li><strong>Harbor Timetable:</strong> Night-shift clerks at the Customs House Quay clock out at <strong>02:00</strong>. The coastal passenger-and-cargo ferry clears Pier Seven Berth at <strong>02:15</strong>.</li><li><strong>Team Communications:</strong> Jun Park carries a Caliber I tactical radio for quiet team check-ins and calling Ada Quinn (<em>Switchback</em>) on extraction.</li><li><strong>Operational Warning — Avoid Noise:</strong> Harbor police and port security respond fast to gunfire in public districts; loud firefights trigger heavy Exposure penalties, so favor stealth, social tradecraft, and non-lethal melee to keep the operation clean.</li></ul>"
+      },
+      {
+        "_id": "GwPageGcNotes003",
+        "name": "GC notes",
+        "sort": 400000,
+        "flags": {
+          "spycraft2": {
+            "gcNotes": true
+          }
+        },
+        "content": "<h2>The GC Truth</h2><p><strong>Glass Meridian</strong> launders witness identities and off-manifest cargo under maritime-compliance paperwork. <strong>Vera Kestrel</strong> runs the firm and waits at Pier Seven's VIP Lounge for the 02:15 coastal ferry. Her retrieval leader, <strong>Milo Vale</strong>, intends to double-cross her by selling the brushed-aluminum ledger case—and uploading Leila's annex access codes—to rival buyer <strong>Vespera Maritime</strong> from Warehouse Nine. Security chief <strong>Anton Rusk</strong> genuinely believes Glass Meridian protects threatened witnesses; shown verified proof of the ledger, he stands down and turns on Vera. Courier <strong>Niko Serrin</strong> hid at the Service Annex because Milo's Debt Collectors threatened his innocent sister, customs clerk <strong>Tessa Serrin</strong>.</p><h2>Cast, Voices &amp; Motives</h2><h3>Antagonists (8 Types)</h3><ul><li><strong>Meridian Covert Liaison (S1, Standard, 87 XP):</strong> Polished corporate fixers with concealed weapons. Deflect questions, signal venue security, and slip into the crowd rather than fight in public.</li><li><strong>Meridian Watch — Dock Security (S2/S4/S5, Standard, 49 XP):</strong> Contract port watchmen who think they guard bonded electronics. Prefer clubs and detention; fold quickly if abandoned by Milo.</li><li><strong>Meridian Clean-Up Intruder (S2, Standard, 69 XP):</strong> Night-shift sanitizer trying to scrub the annex server before anyone pulls the logs. Bolts if cornered or alarms sound.</li><li><strong>Meridian Debt Collector (S3, Standard, 79 XP):</strong> Quiet intimidators waiting in the west arcade for Tessa's 02:00 shift end. Weapons stowed; retreat fast if filmed or outmatched.</li><li><strong>Anton Rusk — Security Chief (S3, Special, 84 → 336 XP):</strong> Principled former diplomatic-protection officer. Arrives hidden at the NE curb gate in Beat 2; flips if shown verified proof of witness trafficking.</li><li><strong>Milo Vale — Retrieval Leader (S4, Special, 100 → 400 XP):</strong> Rolls a dull brass dock-token coin across his knuckles. Weapon stowed on the office desk; fights only to clear an exit and abandons his guards once cornered.</li><li><strong>Meridian Extraction Wheelman (S5, Standard, 68 XP):</strong> Two harbor drivers sharing one mid-size sedan in the van bays (parked vans are cover/scenery). Ready to block the causeway or pull out if sirens near.</li><li><strong>Vera Kestrel — The Glass Broker (S5, Special, 94 → 376 XP):</strong> Non-combatant mastermind in the VIP Lounge. Clicks her silver fountain pen when talks stall; bargains with partial truths and retreats to the east pier if her cover breaks.</li></ul><h3>Non-Antagonist Cast (4)</h3><ul><li><strong>Leila Sayegh (S1, Neutral):</strong> Taps four silent beats on her lanyard when weighing a deal. Trades her RFID annex badge and Warehouse Nine location for protection.</li><li><strong>Niko Serrin (S2, Neutral):</strong> Soaked mustard raincoat, torn customs stub. Cooperates fully once Tessa's safety is promised.</li><li><strong>Tessa Serrin (S3, Neutral):</strong> Innocent night-shift customs clerk clocking out at 02:00. Sharp-eyed and protective of Niko.</li><li><strong>Ada Quinn (S5, Friendly):</strong> Call sign <em>Switchback</em>. Idles past Pier Seven's south causeway gate; waits for headcount and clear road.</li></ul><h2>Pacing &amp; Branch Reactivity</h2><p><strong>Express (3 hours):</strong> Play <strong>S1 → S2 → S4 → S5</strong> or <strong>S1 → S3 → S4 → S5</strong> using <strong>Choose…</strong> in Play. If skipping S2, Niko either slips out to Ada Quinn on his own or waits restrained in Warehouse Nine's bay so the ledger trail never stalls.</p><p><strong>Full (5–6 hours):</strong> Play S1, then let the team choose S2 or S3 in either order (<strong>Choose…</strong>). If they visit <strong>S3 before S2</strong>, Tessa moves to safety with Ada or Anton, and when the team reaches Niko in S2 he cooperates immediately with no check required.</p><h2>Mission-Wide Complication Guide</h2><ul><li><strong>Diplomatic Quality (−25 XP):</strong> Grants +1 on favorable NPC disposition bonuses (p.406)—reward polite tradecraft at the reception and parleys with Anton or Vera.</li><li><strong>Exposure Objectives (+100 XP, 5 non-critical):</strong> <em>Adhere to Honor Code</em>, <em>Cooperation With Others</em>, <em>Avoid Incidents</em>, <em>Avoid Noise</em>, and <em>Maintain Anonymity</em>. Recording infractions in Play is optional at a first table—use them as clear dramatic stakes rather than harsh bookkeeping. Note that Luka's <strong>Tonfa</strong> and <strong>Stun gun, melee</strong> inflict zero Noise loss!</li><li><strong>Time Limit (+50 XP):</strong> The 02:00 customs shift and 02:15 ferry create steady forward momentum with soft checkpoints—never auto-fail the mission on a single missed roll.</li><li><strong>Mission Bundle (−35 XP):</strong> 3× Caliber I Cover identities (−30 XP) + 5 Common Items (−5 XP). Players may accept or decline in Intel Phase; issued bundle items return at mission end.</li><li><strong>Held Scripted Events (5):</strong> Spend GC action dice in Play only when a trigger fits the table's pace (S1 Mistaken Identity, S2 Responsibility, S3 Endangered Bystanders, S4 Surprise Chase, S5 Nature's Fury).</li></ul><h2>Wrap-Up &amp; Level-2 Advancement</h2><p>Mark objectives complete only when achieved, and mark security devices <strong>Bypassed</strong> for half XP when cleared without disarming (for example, using Leila's RFID badge on Warehouse Nine's east badge reader). At full Base XP (2,186 at TL 1, or ~1,500–2,000 in an Express run), level-1 agents earn enough XP to advance to <strong>Career Level 2</strong> right after debrief.</p><h2>Session 2 Campaign Hooks</h2><ol><li><strong>Vespera Maritime's Buyer:</strong> Trace the encrypted recipient address Milo tried to upload from Warehouse Nine.</li><li><strong>Suite 412 &amp; Altona:</strong> Follow the northern port code on Luc's brass tag and the Hamburg fixer's promissory note linked in the ledger's back pages.</li><li><strong>Anton's Reckoning:</strong> If Anton Rusk flipped, he arrives at the Lantern Office with a list of three more bonded harbor lockups.</li></ol>"
+      },
+      {
+        "_id": "GwPageScene01004",
+        "name": "01 — Embassy Reception: Contact & Cover",
+        "sort": 500000,
+        "content": "<h3>Read-Aloud</h3><blockquote><p>Rain beads down the tall ballroom windows as a string quartet plays beneath crystal chandeliers. Maritime brokers and consular attaches drift across pale marble in damp wool and evening dress. Near the quiet east wall beyond the bar, a woman in thin rectangular glasses studies the room's reflection in the dark glass, tapping a slow four-beat rhythm against her badge lanyard.</p></blockquote><h3>At a Glance</h3><ul><li><strong>Objectives:</strong> Confirm Leila Sayegh's lead (Gr II, 50 XP); acquire the west office Staff Delivery Docket (Gr I, 25 XP, secondary).</li><li><strong>Antagonists:</strong> 2× Meridian Covert Liaison (coat-check &amp; bar flank, weapons stowed; 87 XP).</li><li><strong>Security:</strong> Office <strong>Tumbler lock (PR 2)</strong> — Open DC 14 (<em>Security/Disable</em>), Damage Save +6 (6 XP, Table 7.9).</li><li><strong>Held Event (1 GC die):</strong> <strong>Mistaken Identity</strong> — triggers on an error on <em>Cultures</em>, <em>Impress</em>, <em>Intimidate</em>, <em>Manipulate</em>, or <em>Networking</em>; 2 Challenges at DC 11 and DC 13 (Table 7.6).</li></ul><h3>Pregen Spotlights</h3><ul><li><strong>Luc:</strong> Spots the Geneva hospitality catering captain; Mireille Baptiste's guest-list tip opens the service corridor.</li><li><strong>Mara:</strong> Recognizes the west office's heritage brass tumbler lock from Rika Brandt's profiles and spots the service-kitchen flank.</li><li><strong>Jun:</strong> Notices guest Wi-Fi shares gateway prefixes with Glass Meridian's harbor annex.</li><li><strong>Luka:</strong> Uses <em>Tactics +5</em> / <em>Profession (Security Supervisor)</em> to clock both covert liaisons watching Leila from the coat-check and bar flank.</li></ul><h3>Beats &amp; Fail-Forward (Three Clues)</h3><p>Social tradecraft first; no firefight is planned. Three routes lead to the docks: (1) Leila trades her RFID annex badge and names the <strong>Service Annex</strong> and <strong>Warehouse Nine</strong> if promised protection (<em>Bluff</em>/<em>Impress</em> DC 13); (2) the west office holds the stamped <strong>Staff Delivery Docket</strong> routing manifest freight to Warehouse Nine (<em>Investigation</em> DC 12); (3) a catering driver by the terrace confirms a white van left for the Service Annex twenty minutes ago. A missed check draws a liaison's scrutiny or costs cover credibility—never stalls the trail.</p><h3>Play Console Cue</h3><p>When the team departs for the harbor, use <strong>Choose…</strong> in Play to move to <strong>S2 (Service Annex)</strong> or <strong>S3 (Customs House Quay)</strong>.</p>"
+      },
+      {
+        "_id": "GwPageScene02005",
+        "name": "02 — Service Annex: Trace the Courier",
+        "sort": 600000,
+        "content": "<h3>Read-Aloud</h3><blockquote><p>Sodium-vapor sconces cut warm pools across rain-slick tarmac while blue moonlight washes the rest of the fenced yard. Refrigerated units hum in the dark, a distant foghorn rolls across the basin, and behind the steel bulk of the western utility housing you catch the unmistakable flash of a wet mustard raincoat.</p></blockquote><h3>At a Glance</h3><ul><li><strong>Objectives:</strong> Rescue Niko Serrin (Gr II, 50 XP); acquire annex access logs &amp; Warehouse Nine schedule (Gr II, 50 XP; optional Hacking Dramatic Conflict).</li><li><strong>Antagonists:</strong> 4× Meridian Watch (49 XP) + 1× Meridian Clean-Up Intruder by the server room (69 XP).</li><li><strong>Security:</strong> Server Room <strong>Electronic keypad lock (PR 2)</strong> — Open DC 14 (<em>Security/Disable</em>), Damage Save +2 (4 XP); Yard <strong>Video camera (PR 2)</strong> — Detect DC 14, Disable DC 16, Awareness +4 vs. <em>Blend</em>/<em>Sneak</em> (12 XP).</li><li><strong>Held Event (2 GC dice):</strong> <strong>Responsibility</strong> — 1 scene + 1 Tier III pursuer (or tightened yard sweep) if Niko or an injured witness slows extraction.</li></ul><h3>Pregen Spotlights</h3><ul><li><strong>Jun:</strong> Recognizes their Vancouver dispatch-relay firmware inside the server room—grants a clean camera loop and confirms Warehouse Nine's shift rotation.</li><li><strong>Mara:</strong> Slips the server-room keypad or shadows the Clean-Up Intruder before logs are wiped.</li><li><strong>Luc:</strong> Bluffs Watch 1 at the yard gate under a harbor-inspector cover.</li><li><strong>Luka:</strong> Uses <em>Tactics +5</em> to read patrol gaps and escort Niko from cover to cover; Tonfa and Stun gun keep Noise at zero.</li></ul><h3>Beats &amp; Fail-Forward (Three Clues)</h3><p>If the team already saved Tessa in S3, Niko cooperates immediately with no check required. Otherwise a calm reassurance (<em>Impress</em>/<em>Manipulate</em> DC 12) earns his full account: Milo carried the ledger case into Warehouse Nine and sent Debt Collectors to meet Tessa at 02:00. Even on a noisy run, Niko escapes with the team, though Watch 4 radios Milo a two-minute heads-up.</p><h3>Play Console Cue</h3><p>Use <strong>Choose…</strong> in Play to head to <strong>S3 (Customs House Quay)</strong> for Tessa's 02:00 shift, or straight to <strong>S4 (Warehouse Nine)</strong> on an Express run.</p>"
+      },
+      {
+        "_id": "GwPageScene03006",
+        "name": "03 — Customs House Quay: Tessa's Shift",
+        "sort": 700000,
+        "content": "<h3>Read-Aloud</h3><blockquote><p>Cold rain hammers the stone colonnade outside the customs house as the 02:00 bell chimes across the quay. Through the tall glass doors, five night-shift clerks gather coats and satchels under amber lobby lamps. Ahead of them, a woman clutching a damp folder steps into the west arcade—just as two heavy-shouldered men detach from the pillars.</p></blockquote><h3>At a Glance</h3><ul><li><strong>Objectives:</strong> Defend Tessa Serrin (Gr II, 50 XP); neutralize Anton Rusk by flipping him with verified proof (Gr II, 50 XP, secondary).</li><li><strong>Antagonists:</strong> 2× Meridian Debt Collector (west arcade, weapons stowed; 79 XP) + <strong>Anton Rusk</strong> (hidden at NE curb gate for Beat 2; 84 → 336 XP).</li><li><strong>Security:</strong> Bonded Storage <strong>Tumbler lock (PR 1)</strong> — Open DC 12, Damage Save +3 (3 XP), paired with <strong>Contact plate (PR 2)</strong> — Detect DC 14, Disable DC 14 (8 XP).</li><li><strong>Held Event (1 GC die):</strong> <strong>Endangered Bystanders</strong> — 5 night-shift customs clerks exiting behind Tessa (distinct from Tessa) step into harm's way if a brawl spills into the lobby.</li></ul><h3>Pregen Spotlights</h3><ul><li><strong>Luka:</strong> Uses <em>Tactics +5</em> / <em>Profession (Security Supervisor)</em> to box out the Debt Collectors and neutralize them quietly with Tonfa or Stun gun (0 Noise).</li><li><strong>Luc:</strong> Reads Anton's principled bearing and turns a tense parley into a truce using Diplomatic's +1 favorable disposition bonus.</li><li><strong>Mara:</strong> Spots the PR 2 Contact plate wired to the PR 1 bonded-storage lock to pull shipping proof without tripping the alarm.</li><li><strong>Jun:</strong> Displays mirrored annex logs from S2 (or Leila's USB receipt) to prove Vera traffics witnesses.</li></ul><h3>Beats &amp; Fail-Forward</h3><p><strong>Beat 1 (Arcade):</strong> Intercept the two Debt Collectors before they corner Tessa. <strong>Beat 2 (Curb Gate):</strong> Reveal Anton Rusk's hidden token as his sedan pulls up. Anton calls for weapons down; shown verified proof (Leila's logs, S2 server dump, or bonded-storage manifests), he stands down, escorts Tessa to safety, and pulls his reserve Watch cordon off Pier Seven for S5! If talks fail, Anton covers his retreat without firing on civilians.</p><h3>Play Console Cue</h3><p>Use <strong>Choose…</strong> in Play to visit <strong>S2 (Service Annex)</strong> if not yet played, or press <strong>Next story scene</strong> to converge on <strong>S4 (Warehouse Nine)</strong>.</p>"
+      },
+      {
+        "_id": "GwPageScene04007",
+        "name": "04 — Warehouse Nine: Milo's Betrayal",
+        "sort": 800000,
+        "content": "<h3>Read-Aloud</h3><blockquote><p>Salt air and warm diesel hang beneath the humming cool-white fluorescents of Warehouse Nine. Four Meridian Watch guards fan out among stacked timber crates and low pallets. Through the glass partition of the northeast manager's office, Milo Vale rests a brushed-aluminum ledger case beside a glowing laptop—a progress bar crawling upward as he rolls a dull brass coin across his knuckles.</p></blockquote><h3>At a Glance</h3><ul><li><strong>Objectives:</strong> Acquire Glass Meridian's ledger (Gr III, 75 XP here + 75 XP in S5, critical); contain Milo's digital upload of Leila's annex access codes to Vespera Maritime (Gr II, 50 XP, critical).</li><li><strong>Antagonists:</strong> <strong>Milo Vale</strong> (manager's office, weapon stowed, Duty vest Class IIA; 100 → 400 XP) + 4× Meridian Watch (already priced in S2).</li><li><strong>Security:</strong> East Side Personnel Door <strong>Badge/card/strip reader (PR 2)</strong> — Open DC 14 (<em>Security/Disable</em> or <em>Falsify/Forgery</em>), Damage Save +2 (4 XP; mark <strong>Bypassed</strong> for half XP if opened with Leila's badge); Loading Bay <strong>Klaxon (PR 2)</strong> — manual pull-box activation, Detect DC 16, Disable DC 14 (12 XP).</li><li><strong>Held Event (1 GC die):</strong> <strong>Surprise Chase</strong> — triggers as the team exits Warehouse Nine toward Pier Seven with the ledger.</li></ul><h3>Pregen Spotlights</h3><ul><li><strong>Jun:</strong> Kills the Vespera Maritime upload on Milo's office terminal (<em>Computers</em> DC 13) or pulls the fiber uplink before transfer hits 100%.</li><li><strong>Mara:</strong> Opens the east personnel door cleanly or disables the manual Klaxon pull-box before a watchman reaches it.</li><li><strong>Luc:</strong> Exploits Milo's rivalry with Vera to stall the upload or broker a split.</li><li><strong>Luka:</strong> Reads the guard cordon with <em>Tactics +5</em> / <em>Profession (Security Supervisor)</em>—pointing out Milo is using the watchmen as disposable bait convinces them to step aside.</li></ul><h3>Beats &amp; Fail-Forward</h3><p><strong>Beat 1:</strong> Upload hits 60%; Watch patrol shifts near the bay. <strong>Beat 2:</strong> Radio crackles with Pier Seven departure call (02:15 ferry). <strong>Beat 3:</strong> Milo grabs the case and bolts toward Pier Seven, abandoning his guards. Standard Watch use <strong>Damage saves</strong>; Milo tracks <strong>vitality</strong> and <strong>wounds</strong>. Even if Milo slips the net, the team can cut the upload and intercept the ledger at Pier Seven.</p><h3>Play Console Cue</h3><p>Press <strong>Next story scene</strong> in Play to launch the dramatic finale at <strong>S5 (Pier Seven Berth)</strong>.</p>"
+      },
+      {
+        "_id": "GwPageScene05008",
+        "name": "05 — Pier Seven Berth: The 02:15 Ferry",
+        "sort": 900000,
+        "content": "<h3>Read-Aloud</h3><blockquote><p>Harbor fog curls over the slick tarmac of Pier Seven as the 02:15 coastal ferry's diesel engines rumble at the east berth. Past the south causeway gate, Ada Quinn's dark sedan idles nose-out toward the arterial road. Up in the glass-walled VIP Lounge, Vera Kestrel caps her silver fountain pen with a single quiet click while two wheelmen rev a sedan in the causeway bays.</p></blockquote><h3>At a Glance</h3><ul><li><strong>Dramatic Finale:</strong> This is the mission's 1 scripted dramatic story scene—confirm the dramatic toggle in Play.</li><li><strong>Objectives:</strong> Transport Glass Meridian's ledger to Ada Quinn past Pier Seven (Gr III, 75 XP second scene, critical); evade the Pier Seven cordon before the 02:15 ferry sails (Gr III, 75 XP).</li><li><strong>Antagonists:</strong> <strong>Vera Kestrel</strong> (VIP Lounge, non-combatant; 94 → 376 XP) + 2× Meridian Extraction Wheelman (van bays; sharing 1 <em>Car, mid-size sedan</em> per p.445—parked vans are cover/scenery; 68 XP) + 2× hidden reserve Meridian Watch on the concourse (reveal only if Anton was <em>not</em> flipped in S3).</li><li><strong>Security:</strong> Terminal Concourse <strong>Motion sensor (PR 1)</strong> — Detect DC 14, Disable DC 13, Awareness +2 vs. <em>Acrobatics</em> (8 XP).</li><li><strong>Held Event (1 GC die):</strong> <strong>Nature's Fury</strong> — coastal <strong>Light Fog</strong> rolls across the pier for 1d4 hours, cutting sightlines and rewarding stealth or careful driving.</li></ul><h3>Pregen Spotlights</h3><ul><li><strong>Luc:</strong> Goes toe-to-toe with Vera in a tense VIP Lounge parley (Diplomatic +1 on favorable disposition) to buy the team a clean exit.</li><li><strong>Mara:</strong> Slips past the PR 1 Motion sensor and unlocks the south terminal doors straight toward the causeway.</li><li><strong>Jun:</strong> Spoofs the pier gate transponder or jams the wheelmen's dispatch radio.</li><li><strong>Luka:</strong> Uses <em>Tactics +5</em> and <em>Drive</em> to clear the causeway choke and get everyone—and any rescued civilians—into Ada's sedan.</li></ul><h3>Beats &amp; Wrap-Up</h3><p><strong>Beat 1 (Parley or Slip):</strong> Vera offers a tempting partial truth from the VIP Lounge; she never fights—if cornered, she slips out the east pier door toward the ferry. <strong>Beat 2 (Causeway Run):</strong> The wheelmen pull their sedan across the exit lane; if Anton was not flipped, reveal the 2 hidden reserve Watch guards on the concourse. <strong>Beat 3 (02:15 Horn):</strong> Reaching Ada Quinn past the south causeway gate with the ledger completes both final objectives and clears the pier as the ferry horn blows.</p><h3>Play Console Cue</h3><p>When the sedan clears the harbor arterial, press <strong>End mission…</strong> in Play, review counted rows and bypassed devices in <strong>Wrap-up</strong>, and settle XP.</p>"
+      }
+    ],
     "storyScenes": [
       {
         "id": "gwIntel0",
@@ -443,55 +941,94 @@
         "title": "Intel Phase",
         "maps": [],
         "objectives": [],
-        "antagonists": []
+        "antagonists": [],
+        "complications": [],
+        "events": [],
+        "leadsTo": ["gwRecept"],
+        "handouts": [
+          "JournalEntry.4pYiEyC1TijPl8d3.JournalEntryPage.GwPageAgentNot01",
+          "JournalEntry.4pYiEyC1TijPl8d3.JournalEntryPage.GwPageDossier002"
+        ],
+        "notesPageId": "OInlIO8ArOg2IGl2"
       },
       {
         "id": "gwRecept",
         "kind": "standard",
-        "title": "Embassy Reception: Find the Contact",
-        "maps": [
-          "a7cf8b3630930c39"
-        ],
-        "objectives": [],
-        "antagonists": []
+        "title": "Embassy Reception: Contact & Cover",
+        "maps": ["a7cf8b3630930c39"],
+        "objectives": ["GwObjLead0000001", "GwObjDocket00002"],
+        "antagonists": [{ "key": "GwAntLiaison0005", "place": 2 }],
+        "complications": ["GwSecS1Lock00001"],
+        "events": ["GwEvtS1Mistak001"],
+        "leadsTo": ["gwAnnex0", "gwCustom"],
+        "handouts": [],
+        "notesPageId": "GwPageScene01004"
       },
       {
         "id": "gwAnnex0",
         "kind": "standard",
         "title": "Service Annex: Trace the Courier",
-        "maps": [
-          "54fd38fb246121f4"
-        ],
-        "objectives": [
-          "D3VvFG5mGG9BVgwS"
-        ],
+        "maps": ["54fd38fb246121f4"],
+        "objectives": ["D3VvFG5mGG9BVgwS", "GwObjServer00004"],
         "antagonists": [
-          {
-            "key": "BC45lnAmcy2bcaNA",
-            "place": 4
-          }
-        ]
+          { "key": "BC45lnAmcy2bcaNA", "place": 4 },
+          { "key": "GwAntIntruder006", "place": 1 }
+        ],
+        "complications": ["GwSecS2Keypad002", "GwSecS2Camera003"],
+        "events": ["GwEvtS2Respon002"],
+        "leadsTo": ["gwCustom", "gwWareh9"],
+        "handouts": [],
+        "notesPageId": "GwPageScene02005"
+      },
+      {
+        "id": "gwCustom",
+        "kind": "standard",
+        "style": "parallel",
+        "title": "Customs House Quay: Tessa's Shift",
+        "maps": ["c7d4e2f8a1b5c9d3"],
+        "objectives": ["GwObjTessa000005", "GwObjFlipAnton06"],
+        "antagonists": [
+          { "key": "GwAntEnforcer007", "place": 2 },
+          { "key": "GwAntAnton000003", "place": 1 }
+        ],
+        "complications": ["GwSecS3Lock00004", "GwSecS3Plate0005"],
+        "events": ["GwEvtS3Bystnd003"],
+        "leadsTo": ["gwAnnex0", "gwWareh9"],
+        "handouts": [],
+        "notesPageId": "GwPageScene03006"
       },
       {
         "id": "gwWareh9",
-        "kind": "dramatic",
-        "title": "Warehouse Nine: Glass Wake",
-        "maps": [
-          "b996f7931629d99a"
-        ],
-        "objectives": [
-          "RD5PcxPI9Z2u4BYQ"
-        ],
+        "kind": "standard",
+        "title": "Warehouse Nine: Milo's Betrayal",
+        "maps": ["b996f7931629d99a"],
+        "objectives": ["RD5PcxPI9Z2u4BYQ", "GwObjDenyVesp008"],
         "antagonists": [
-          {
-            "key": "BC45lnAmcy2bcaNA",
-            "place": 4
-          },
-          {
-            "key": "pXSEERyZvFZPMXi2",
-            "place": 1
-          }
-        ]
+          { "key": "BC45lnAmcy2bcaNA", "place": 4 },
+          { "key": "pXSEERyZvFZPMXi2", "place": 1 }
+        ],
+        "complications": ["GwSecS4Reader006", "GwSecS4Klaxon007"],
+        "events": ["GwEvtS4Chase0004"],
+        "leadsTo": ["gwFerry0"],
+        "handouts": [],
+        "notesPageId": "GwPageScene04007"
+      },
+      {
+        "id": "gwFerry0",
+        "kind": "dramatic",
+        "title": "Pier Seven Berth: The 02:15 Ferry",
+        "maps": ["e8f1a4b9c2d6e3f7"],
+        "objectives": ["RD5PcxPI9Z2u4BYQ", "GwObjEscape00009"],
+        "antagonists": [
+          { "key": "GwAntVera0000004", "place": 1 },
+          { "key": "GwAntWheelman008", "place": 2 },
+          { "key": "BC45lnAmcy2bcaNA", "place": 2 }
+        ],
+        "complications": ["GwSecS5Sensor008"],
+        "events": ["GwEvtS5Fog000005"],
+        "leadsTo": [],
+        "handouts": [],
+        "notesPageId": "GwPageScene05008"
       }
     ]
   }
