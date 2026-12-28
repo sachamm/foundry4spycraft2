@@ -30,12 +30,20 @@ export function autofireMasteryUsed(messages, actorUuid, targetUuid, rollCombat)
  */
 function resolvedGrantTurn(benefit, combat) {
   if (Array.isArray(combat?.turns) && combat.turns.length) {
-    const idx = combat.turns.findIndex(
-      t =>
-        (benefit.sourceCombatantId && t?.id === benefit.sourceCombatantId) ||
-        (benefit.sourceActorUuid && t?.actor?.uuid === benefit.sourceActorUuid)
-    );
-    if (idx >= 0) return idx;
+    // Anchor 1-full-round expiration to the combatant whose turn was active when the benefit was granted
+    // (supporting out-of-turn readied attacks as well as own-turn attacks).
+    if (benefit.anchorCombatantId) {
+      const byAnchor = combat.turns.findIndex(t => t?.id === benefit.anchorCombatantId);
+      if (byAnchor >= 0) return byAnchor;
+    }
+    if (benefit.sourceCombatantId) {
+      const byId = combat.turns.findIndex(t => t?.id === benefit.sourceCombatantId);
+      if (byId >= 0) return byId;
+    }
+    if (benefit.sourceActorUuid) {
+      const byActor = combat.turns.findIndex(t => t?.actor?.uuid === benefit.sourceActorUuid);
+      if (byActor >= 0) return byActor;
+    }
   }
   if (Number.isInteger(benefit.expiresTurn)) return benefit.expiresTurn;
   if (Number.isInteger(benefit.turn)) return benefit.turn;
@@ -52,16 +60,18 @@ export function autofireMasteryActive(benefit, combat) {
   const currentRound = Number(combat.round);
   if (!Number.isSafeInteger(grantRound) || !Number.isSafeInteger(currentRound)) return false;
   if (currentRound < grantRound) return false;
-  const shooterTurn = resolvedGrantTurn(benefit, combat);
   if (currentRound === grantRound) {
-    if (Number.isInteger(shooterTurn) && Number.isInteger(combat.turn)) {
-      return combat.turn >= shooterTurn;
+    // Compare against the recorded grant turn (never a dynamically reordered turn index) so same-round
+    // initiative reordering or off-turn attacks do not drop an active benefit mid-round.
+    if (Number.isInteger(benefit.turn) && Number.isInteger(combat.turn)) {
+      return combat.turn >= benefit.turn;
     }
     return true;
   }
   const expiresRound = Number.isSafeInteger(benefit.expiresRound) ? benefit.expiresRound : grantRound + 1;
   if (currentRound > expiresRound) return false;
   if (currentRound === expiresRound) {
+    const shooterTurn = resolvedGrantTurn(benefit, combat);
     if (Number.isInteger(shooterTurn) && Number.isInteger(combat.turn)) {
       return combat.turn < shooterTurn;
     }
@@ -104,13 +114,14 @@ export function activeAutofireMasteryBenefits(
   } = {}
 ) {
   if (!ranged || !combat?.started) return [];
+  const resolvedAttackerUuid = attackerUuid || attacker?.uuid || "";
   const resolver = resolveActor ?? (uuid => globalThis.fromUuidSync?.(uuid));
   let resolvedAttackerDisp = Number.isInteger(attackerDisposition)
     ? attackerDisposition
-    : dispositionOf(attacker, combat, attackerUuid);
-  if (resolvedAttackerDisp === null && attackerUuid) {
+    : dispositionOf(attacker, combat, resolvedAttackerUuid);
+  if (resolvedAttackerDisp === null && resolvedAttackerUuid) {
     try {
-      resolvedAttackerDisp = dispositionOf(resolver(attackerUuid), combat, attackerUuid);
+      resolvedAttackerDisp = dispositionOf(resolver(resolvedAttackerUuid), combat, resolvedAttackerUuid);
     } catch {
       resolvedAttackerDisp = null;
     }
@@ -122,7 +133,7 @@ export function activeAutofireMasteryBenefits(
     const a = m.flags?.spycraft2?.autofireMastery;
     if (!a?.targetUuid || !autofireMasteryActive(a, combat)) continue;
     const sourceActorUuid = a.sourceActorUuid || m.flags?.spycraft2?.actorUuid || "";
-    if (!sourceActorUuid || (attackerUuid && sourceActorUuid === attackerUuid)) continue;
+    if (!sourceActorUuid || (resolvedAttackerUuid && sourceActorUuid === resolvedAttackerUuid)) continue;
     if (targetUuid && a.targetUuid !== targetUuid) continue;
     let sourceDisp = Number.isInteger(a.sourceDisposition) ? a.sourceDisposition : null;
     if (sourceDisp === null) {
@@ -207,10 +218,13 @@ rollPipeline.register({
     });
     if (!suggestion) return null;
     const autoChecked = Boolean(targetUuid && targetUuid === suggestion.targetUuid);
+    const hintText = autoChecked
+      ? suggestion.hint
+      : loc`Select ${suggestion.targetName} as your target to apply +2 (1 full round, p.180).`;
     return [
       {
         at: 176,
-        html: `<label class="sc2-autofire-mastery-suggestion"><input type="checkbox" name="autofireMasteryTeamBonus"${autoChecked ? " checked" : ""} data-sc2-autofire-target="${esc(suggestion.targetUuid)}" /> ${esc(suggestion.label)} <span class="hint">${esc(suggestion.hint)}</span></label>`
+        html: `<label class="sc2-autofire-mastery-suggestion"><input type="checkbox" name="autofireMasteryTeamBonus"${autoChecked ? " checked" : ""} data-sc2-autofire-target="${esc(suggestion.targetUuid)}" /> ${esc(suggestion.label)} <span class="hint">${esc(hintText)}</span></label>`
       }
     ];
   },
@@ -285,6 +299,7 @@ rollPipeline.register({
               ? combat.turn
               : null;
           const sourceDisposition = dispositionOf(actor, combat, actor.uuid);
+          const anchorCombatantId = combat?.combatant?.id ?? "";
           const sourceCombatantId =
             combat?.combatant?.actor?.uuid === actor.uuid
               ? (combat.combatant.id ?? "")
@@ -299,6 +314,7 @@ rollPipeline.register({
                 actorUuid: actor.uuid,
                 autofireMastery: {
                   sourceActorUuid: actor.uuid,
+                  ...(anchorCombatantId ? { anchorCombatantId } : {}),
                   ...(sourceCombatantId ? { sourceCombatantId } : {}),
                   sourceName: characterName(actor),
                   ...(sourceDisposition !== null ? { sourceDisposition } : {}),

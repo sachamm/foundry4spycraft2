@@ -636,6 +636,238 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
     null,
     "unknown attacker affiliation fails closed"
   );
+
+  // 8) Same-round initiative reordering, out-of-turn anchorCombatantId, duplicate actorUuid, and { attacker } self-exclusion.
+  assert.equal(
+    autofireMasteryActive(reorderedBenefit, {
+      id: "c-order",
+      started: true,
+      round: 2,
+      turn: 2,
+      turns: [
+        { id: "comb-other", actor: { uuid: "Actor.other" } },
+        { id: "comb-a", actor: { uuid: "Actor.a" } },
+        { id: "comb-b", actor: { uuid: "Actor.b" } },
+        { id: "comb-shooter", actor: { uuid: "Actor.shooter" } }
+      ]
+    }),
+    true,
+    "same-round initiative shift does not drop an active benefit mid-round"
+  );
+  const outOfTurnBenefit = {
+    sourceActorUuid: "Actor.shooter",
+    anchorCombatantId: "comb-turn-holder",
+    sourceCombatantId: "comb-shooter",
+    sourceDisposition: 1,
+    targetUuid: "Actor.enemy",
+    combatId: "c-order",
+    round: 2,
+    turn: 1,
+    expiresRound: 3,
+    expiresTurn: 1
+  };
+  assert.equal(
+    autofireMasteryActive(outOfTurnBenefit, {
+      id: "c-order",
+      started: true,
+      round: 3,
+      turn: 1,
+      turns: [
+        { id: "comb-other", actor: { uuid: "Actor.other" } },
+        { id: "comb-turn-holder", actor: { uuid: "Actor.holder" } },
+        { id: "comb-shooter", actor: { uuid: "Actor.shooter" } }
+      ]
+    }),
+    false,
+    "out-of-turn benefit expires when the granting anchor turn returns in round+1"
+  );
+  assert.equal(
+    autofireMasteryActive(reorderedBenefit, {
+      id: "c-order",
+      started: true,
+      round: 3,
+      turn: 1,
+      turns: [
+        { id: "comb-clone", actor: { uuid: "Actor.shooter" } },
+        { id: "comb-other", actor: { uuid: "Actor.other" } },
+        { id: "comb-shooter", actor: { uuid: "Actor.shooter" } }
+      ]
+    }),
+    true,
+    "sourceCombatantId matches exact combatant at index 2 rather than earlier duplicate actorUuid"
+  );
+  assert.equal(
+    activeAutofireMasteryBenefits(
+      [{ flags: { spycraft2: { actorUuid: "Actor.shooter", autofireMastery: reorderedBenefit } } }],
+      {
+        attacker: { uuid: "Actor.shooter", type: "agent" },
+        targetUuid: "Actor.enemy",
+        combat: { id: "c-order", started: true, round: 2, turn: 2 },
+        ranged: true
+      }
+    ).length,
+    0,
+    "activeAutofireMasteryBenefits excludes shooter even when passed { attacker } without attackerUuid"
+  );
+
+  // 9) coverAwaiting batching without attackResolution, rollDamageBatch settled-hit preservation,
+  //    Burst hit-1 dialog preservation, and resuming remaining hits after partial cancellation on the SAME journal.
+  const coverBasisCheck = makeAttackCheck({
+    total: 23,
+    defense: 12,
+    cover: { grade: 2, label: "Half", bonus: 4 },
+    fireAction: { action: "burst", shots: 3, error: 1 },
+    fireMode: "burst",
+    attackAction: "standard"
+  });
+  const frozenBasis = burstAutofireBatchPlan(coverBasisCheck, {
+    attackUuid: "ChatMessage.cover-only",
+    targetUuid: "Actor.target"
+  }).basis;
+  const coverOnlyMsg = {
+    id: "cover-only",
+    uuid: "ChatMessage.cover-only",
+    flags: {
+      spycraft2: {
+        ...coverBasisCheck,
+        attackResolution: null,
+        coverAwaiting: { version: 1, id: "cov-1", basis: frozenBasis }
+      }
+    }
+  };
+  let covSeq = 0;
+  const coverAttacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: {} } },
+    async rollDamage() {
+      covSeq++;
+      return { id: `cov-dmg-${covSeq}`, uuid: `ChatMessage.cov-dmg-${covSeq}` };
+    }
+  };
+  const coverBatch = await rollDamageBatch(coverOnlyMsg, coverAttacker, weapon, {
+    journal: new OperationJournal({ store: createMemoryJournalStore() }),
+    quick: true
+  });
+  assert.equal(coverBatch.status, "complete");
+  assert.equal(coverBatch.plan.potentialHits, 3);
+  assert.equal(coverBatch.plan.directHits, 2);
+  assert.equal(coverBatch.plan.interceptedHits, 1);
+  assert.equal(coverBatch.rolledCards.length, 3);
+
+  // Burst normal click (!quick) preserves undefined includeSneakAttack on hit 1 so damage dialog opens,
+  // while setting includeSneakAttack: false on hits 2..N.
+  const burstSeenOpts = [];
+  const burstAttacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: {} } },
+    async rollDamage(_w, opts) {
+      burstSeenOpts.push(opts);
+      return { id: `b-${burstSeenOpts.length}`, uuid: `ChatMessage.b-${burstSeenOpts.length}` };
+    }
+  };
+  const burstMsg = {
+    id: "burst-dlg",
+    uuid: "ChatMessage.burst-dlg",
+    flags: {
+      spycraft2: makeAttackCheck({
+        total: 24,
+        defense: 14,
+        fireAction: { action: "burst", shots: 3, error: 1 },
+        fireMode: "burst",
+        attackAction: "standard",
+        operationId: "op-burst-dlg"
+      })
+    }
+  };
+  const burstRes = await rollDamageBatch(burstMsg, burstAttacker, weapon, {
+    journal: new OperationJournal({ store: createMemoryJournalStore() }),
+    quick: false
+  });
+  assert.equal(burstRes.status, "complete");
+  assert.equal(burstSeenOpts[0].includeSneakAttack, undefined, "Burst hit 1 preserves damage dialog");
+  assert.equal(burstSeenOpts[1].includeSneakAttack, false, "Burst hit 2 does not re-include Sneak Attack");
+
+  // rollDamageBatch preserves settled Autofire Supremacy hit count (5) even when live feats list is empty.
+  const supMsg = {
+    id: "sup-settled",
+    uuid: "ChatMessage.sup-settled",
+    flags: {
+      spycraft2: makeAttackCheck({
+        total: 27,
+        defense: 15,
+        hits: 5,
+        fireAction: { action: "autofire", volleys: 10, shots: 30, error: 2 },
+        operationId: "op-sup-settled"
+      })
+    }
+  };
+  let supSeq = 0;
+  const supAttacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: {} } },
+    async rollDamage() {
+      supSeq++;
+      return { id: `sup-dmg-${supSeq}`, uuid: `ChatMessage.sup-dmg-${supSeq}` };
+    }
+  };
+  const supBatch = await rollDamageBatch(supMsg, supAttacker, weapon, {
+    journal: new OperationJournal({ store: createMemoryJournalStore() }),
+    quick: true
+  });
+  assert.equal(supBatch.status, "complete");
+  assert.equal(supBatch.rolledCards.length, 5, "rollDamageBatch preserves all 5 settled hits");
+
+  // Resume rollDamageBatch on the SAME journal after hit 1 rolled and hit 2 was cancelled:
+  // continuation parent completes and rolls only remaining hits 2 and 3.
+  const resumeJournal = new OperationJournal({ store: createMemoryJournalStore() });
+  const slots = [];
+  let cancelOnce = true;
+  const resumeAttacker = {
+    uuid: "Actor.attacker",
+    system: { activeFeatNames: [] },
+    flags: { spycraft2: { attackDamageHits: { "atk-resume": { legacyUsed: 0, slots } } } },
+    async rollDamage(_w, opts) {
+      if (opts.sourceAttack.hitIndex === 2 && cancelOnce) {
+        cancelOnce = false;
+        return null;
+      }
+      const id = `res-${opts.sourceAttack.hitIndex}`;
+      slots.push({ claimId: `c-${opts.sourceAttack.hitIndex}`, index: opts.sourceAttack.hitIndex, state: "posted" });
+      return { id, uuid: `ChatMessage.${id}` };
+    }
+  };
+  const resumeMsg = {
+    id: "atk-resume",
+    uuid: "ChatMessage.atk-resume",
+    flags: {
+      spycraft2: makeAttackCheck({
+        total: 24,
+        defense: 14,
+        fireAction: { action: "autofire", volleys: 3, shots: 9, error: 2 },
+        operationId: "op-resume"
+      })
+    }
+  };
+  const interrupted = await rollDamageBatch(resumeMsg, resumeAttacker, weapon, {
+    journal: resumeJournal,
+    quick: false
+  });
+  assert.equal(interrupted.status, "interrupted");
+  assert.equal(interrupted.rolledCards.length, 1);
+
+  const resumed = await rollDamageBatch(resumeMsg, resumeAttacker, weapon, {
+    journal: resumeJournal,
+    quick: false
+  });
+  assert.equal(resumed.status, "complete");
+  assert.deepEqual(
+    resumed.perHitOperations.map(op => op.hitIndex),
+    [2, 3],
+    "resuming on the same journal after partial cancellation rolls hits 2 and 3 cleanly"
+  );
 });
 
 test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {

@@ -77,10 +77,8 @@ export async function spendWeaponShots(item, shots, { mobOperationId = null, dec
   const state = weaponAmmunition(item);
   if (!state || !shots) return null;
   const rawKey = declarationId || mobOperationId;
-  // Injective key encoding: escapes dots and punctuation so Foundry update paths stay flat without key collisions.
-  const receiptKey = rawKey
-    ? String(rawKey).replace(/[^A-Za-z0-9-]/g, c => `_${c.codePointAt(0).toString(16)}_`)
-    : null;
+  // Injective dot-free encoding: keeps mob operation IDs literal while preventing dots in UUIDs from splitting Foundry paths.
+  const receiptKey = rawKey ? String(rawKey).replace(/~/g, "~t").replace(/\./g, "~d") : null;
   if (receiptKey && item.flags?.spycraft2?.mobAmmoReceipts?.[receiptKey]) return null;
   let plan;
   try {

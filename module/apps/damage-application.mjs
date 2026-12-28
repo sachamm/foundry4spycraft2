@@ -4320,19 +4320,10 @@ export async function rollDamageBatch(
   const feats =
     resolution?.gcDefenseBoost?.feats ?? check.npcDefenseReroll?.feats ?? attacker.system?.activeFeatNames ?? [];
   const targetUuid = pending?.basis?.targetUuid ?? resolution?.targetUuid ?? check.attackContext?.targetActorUuid ?? "";
-  const baseDefense = pending?.basis
-    ? pending.basis.baseDefense
-    : Number.isSafeInteger(resolution?.defense)
-      ? Math.max(0, resolution.defense - (resolution?.cover?.bonus ?? 0))
-      : null;
-  const coverGrade = pending?.basis ? pending.basis.grade : (resolution?.cover?.grade ?? 0);
-  const coverBonus = pending?.basis
-    ? (pending.basis.coverBonus ?? pending.basis.grade * 2)
-    : (resolution?.cover?.bonus ?? null);
+  // Omit explicit defense/cover overrides so burstAutofireBatchPlan preserves frozen cover basis and settled hits.
   const plan = burstAutofireBatchPlan(check, {
     attackUuid: message.uuid ?? message.id ?? "ChatMessage.attack",
     targetUuid,
-    ...(pending?.basis ? {} : { baseDefense, coverGrade, coverBonus }),
     feats,
     weapon,
     shotsRemaining: null,
@@ -4344,7 +4335,15 @@ export async function rollDamageBatch(
 
   const target = targetUuid ? (globalThis.fromUuidSync?.(targetUuid) ?? null) : null;
   const activeJournal = journal ?? getOperationJournal();
-  const batchId = batchOperationId ?? plan.batchOperationId;
+  const baseBatchId = batchOperationId ?? plan.batchOperationId;
+  // When resuming after a partial cancellation/interruption, use a fresh continuation parent ID so
+  // OperationJournal does not reject the interrupted parent with needsReview while each hit keeps its
+  // own deterministic per-hit operationId/eventId.
+  const existingParent = await activeJournal.get(baseBatchId);
+  const batchId =
+    existingParent && ["interrupted", "needsReview"].includes(existingParent.state)
+      ? `${baseBatchId}:resume:${rolled + 1}`
+      : baseBatchId;
   const rolledCards = [];
   const perHitOperations = [];
   const slice = plan.hits.slice(rolled, rolled + toRoll);
@@ -4389,40 +4388,68 @@ export async function rollDamageBatch(
                 batchOperationId: batchId,
                 hitEventId: hit.eventId
               },
-              quick: Boolean(quick),
-              includeSneakAttack: false
+              quick: Boolean(quick)
             };
-            // Autofire never includes Sneak Attack; Burst may evaluate Sneak Attack on hit 1 only.
-            let rollOptions = baseOptions;
-            if (plan.sneakAttackEligible && hit.hitIndex === 1 && quick && !pending) {
-              const attackBonusHits = eligibleAttackDamageHits(attacker, weapon);
-              const sideHits = eligibleSideStanceHits(attacker, weapon);
-              const evalSneak = evaluateQuickSneakAttack({
-                attacker,
-                weapon,
-                target,
-                sourceCheck: check,
-                attackBonusHits,
-                sideHits,
-                viewerIsGM
-              });
-              if (evalSneak.include) {
-                rollOptions = {
-                  ...baseOptions,
-                  includeSneakAttack: true,
-                  ...(evalSneak.cardLabel ? { sneakAttackSummary: evalSneak.cardLabel } : {}),
-                  successfulStandardAttack: true,
-                  targetCharacter: true,
-                  targetFlanked: evalSneak.targetFlanked,
-                  targetHelpless: evalSneak.targetHelpless,
-                  targetVulnerable: evalSneak.targetVulnerable,
-                  targetVitalsConfirmed: true,
-                  ...(evalSneak.braced === true ? { braced: true } : {}),
-                  damageConversion: evalSneak.damageConversion,
-                  damageType: evalSneak.damageType,
-                  ...(evalSneak.distanceFeet !== null ? { distanceFeet: evalSneak.distanceFeet } : {}),
-                  ...(evalSneak.noQuarterDice ? { noQuarterDice: evalSneak.noQuarterDice } : {})
-                };
+            // Autofire never includes Sneak Attack; Burst preserves the damage dialog / quick-sneak fallback on hit 1 only.
+            let rollOptions = { ...baseOptions, includeSneakAttack: false };
+            if (plan.sneakAttackEligible && hit.hitIndex === 1 && !pending) {
+              if (!quick) {
+                rollOptions = baseOptions;
+              } else {
+                const attackBonusHits = eligibleAttackDamageHits(attacker, weapon);
+                const sideHits = eligibleSideStanceHits(attacker, weapon);
+                const evalSneak = evaluateQuickSneakAttack({
+                  attacker,
+                  weapon,
+                  target,
+                  sourceCheck: check,
+                  attackBonusHits,
+                  sideHits,
+                  viewerIsGM
+                });
+                if (evalSneak.openDialog || evalSneak.gcReview) {
+                  rollOptions = {
+                    ...baseOptions,
+                    quick: false,
+                    ...(evalSneak.focusField ? { focusField: evalSneak.focusField } : {})
+                  };
+                } else {
+                  if (evalSneak.hiddenImmunity && viewerIsGM) {
+                    try {
+                      await sealGCAdjudicationSecret(
+                        check.attackContext?.operationId || message.uuid || message.id,
+                        {
+                          kind: "sneak-attack-immunity",
+                          targetUuid: target?.uuid ?? "",
+                          reason: evalSneak.privateReason
+                        },
+                        { revision: check.attackContext?.revision ?? 1 }
+                      );
+                    } catch {
+                      /* client secret storage is best-effort when headless */
+                    }
+                  }
+                  rollOptions = {
+                    ...baseOptions,
+                    includeSneakAttack: evalSneak.include,
+                    ...(evalSneak.cardLabel ? { sneakAttackSummary: evalSneak.cardLabel } : {}),
+                    ...(evalSneak.include
+                      ? {
+                          successfulStandardAttack: true,
+                          targetCharacter: true,
+                          targetFlanked: evalSneak.targetFlanked,
+                          targetHelpless: evalSneak.targetHelpless,
+                          targetVulnerable: evalSneak.targetVulnerable,
+                          targetVitalsConfirmed: true,
+                          ...(evalSneak.braced === true ? { braced: true } : {}),
+                          damageConversion: evalSneak.damageConversion,
+                          damageType: evalSneak.damageType,
+                          ...(evalSneak.distanceFeet !== null ? { distanceFeet: evalSneak.distanceFeet } : {}),
+                          ...(evalSneak.noQuarterDice ? { noQuarterDice: evalSneak.noQuarterDice } : {})
+                        }
+                      : {})
+                  };
+                }
               }
             }
             const card = await attacker.rollDamage(weapon, rollOptions);
@@ -4456,14 +4483,16 @@ export async function rollDamageBatch(
             cardUuid: hitRes.result?.cardUuid ?? null
           });
         } else {
+          if (rolledCards.length === 0 && hitRes.status !== "declined" && hitRes.error) {
+            throw hitRes.error;
+          }
           if (rolledCards.length > 0) {
             await recordReceipt({
               stepId: "batch-partial",
-              status: "partial",
+              status: "complete",
               summary: loc`Rolled ${rolledCards.length} of ${slice.length} hits before interruption`,
               data: { count: rolledCards.length }
             });
-            throw new Error(hitRes.reason || loc`Damage batch stopped on hit ${hit.hitIndex}.`);
           }
           throw new Refusal(hitRes.reason || loc`Damage batch cancelled on hit ${hit.hitIndex}.`);
         }
@@ -4564,14 +4593,16 @@ export async function applyJournaledHitBatch(
         });
         perHitOperations.push({ hitIndex, operationId: opId, eventId: evtId, status: child.status });
         if (child.status !== "complete" && child.status !== "deduplicated") {
+          if (results.length === 0 && child.status !== "declined" && child.error) {
+            throw child.error;
+          }
           if (results.length > 0) {
             await recordReceipt({
               stepId: "batch-apply-partial",
-              status: "partial",
+              status: "complete",
               summary: loc`Applied ${results.length} of ${hitEntries.length} hits before failure`,
               data: { applied: results.length }
             });
-            throw new Error(child.reason || loc`Damage batch application failed on hit ${hitIndex}.`);
           }
           throw new Refusal(child.reason || loc`Damage batch application stopped on hit ${hitIndex}.`);
         }

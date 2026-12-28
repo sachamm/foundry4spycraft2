@@ -114,21 +114,31 @@ export function burstAutofireBatchPlan(
   const recordedError = Number.isSafeInteger(check.error) ? check.error : expectedMinError;
   const errorValid = recordedError >= expectedMinError || feats.includes("Autofire Mastery");
 
-  // Resolve Defense without re-prompting: prefer explicit baseDefense, else settled attackResolution.
+  // Resolve Defense without re-prompting: prefer explicit overrides, else frozen cover basis, else settled attackResolution.
   const resolution = check.attackResolution ?? null;
-  const grade = Number.isSafeInteger(coverGrade) ? coverGrade : (resolution?.cover?.grade ?? 0);
+  const frozenCoverBasis =
+    baseDefense === null && coverGrade === null && coverBonus === null ? (check.coverAwaiting?.basis ?? null) : null;
+  const grade = Number.isSafeInteger(coverGrade)
+    ? coverGrade
+    : Number.isSafeInteger(frozenCoverBasis?.grade)
+      ? frozenCoverBasis.grade
+      : (resolution?.cover?.grade ?? 0);
   const bonus =
     coverBonus !== null && coverBonus !== undefined
       ? coverBonus
-      : grade > 0
-        ? (resolution?.cover?.bonus ?? grade * 2)
-        : 0;
+      : Number.isSafeInteger(frozenCoverBasis?.coverBonus)
+        ? frozenCoverBasis.coverBonus
+        : grade > 0
+          ? (resolution?.cover?.bonus ?? grade * 2)
+          : 0;
   const resolvedBaseDefense =
     baseDefense !== null && baseDefense !== undefined
       ? baseDefense
-      : Number.isSafeInteger(resolution?.defense)
-        ? Math.max(0, resolution.defense - (resolution?.cover?.bonus ?? 0))
-        : null;
+      : Number.isSafeInteger(frozenCoverBasis?.baseDefense)
+        ? frozenCoverBasis.baseDefense
+        : Number.isSafeInteger(resolution?.defense)
+          ? Math.max(0, resolution.defense - (resolution?.cover?.bonus ?? 0))
+          : null;
   if (!Number.isSafeInteger(resolvedBaseDefense) || resolvedBaseDefense < 0) {
     throw new Refusal(loc`Resolve this attack against Defense before batching hit damage.`);
   }
@@ -140,8 +150,6 @@ export function burstAutofireBatchPlan(
   let directHits;
   let interceptedHits;
   const coveredDefense = resolvedBaseDefense + bonus;
-  const frozenCoverBasis =
-    baseDefense === null && coverGrade === null && coverBonus === null ? (check.coverAwaiting?.basis ?? null) : null;
 
   if (frozenCoverBasis && Number.isSafeInteger(frozenCoverBasis.potentialHits)) {
     basis = frozenCoverBasis;
