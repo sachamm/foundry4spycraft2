@@ -27,6 +27,7 @@ const makeAttackCheck = ({
   fireMode = "auto",
   attackAction = "autofire",
   defense = 14,
+  hits = null,
   cover = null,
   criticalSuccess = false,
   error = 3,
@@ -54,7 +55,7 @@ const makeAttackCheck = ({
   },
   attackResolution: {
     hit: true,
-    hits: 3,
+    ...(hits !== null ? { hits } : {}),
     total,
     defense: defense + (cover?.bonus ?? 0),
     targetUuid: "Actor.target",
@@ -560,6 +561,81 @@ test("W3.3: Cancelled damage rolls, failed child apply, and shared-journal roll-
   );
   assert.equal(partialApply.status, "interrupted");
   assert.equal(partialApply.results.length, 1, "only the 1 committed hit is counted in results");
+
+  // 5) Two independent attacks applied through the SAME journal without explicit attackKey get distinct child IDs.
+  const multiJournal = new OperationJournal({ store: createMemoryJournalStore() });
+  const calls = [];
+  const firstBatch = await applyJournaledHitBatch([{ hitIndex: 1, damage: 5 }], {
+    journal: multiJournal,
+    batchOperationId: "batch-attack-A",
+    applyHit: async e => {
+      calls.push(`A:${e.hitIndex}`);
+      return true;
+    }
+  });
+  const secondBatch = await applyJournaledHitBatch([{ hitIndex: 1, damage: 7 }], {
+    journal: multiJournal,
+    batchOperationId: "batch-attack-B",
+    applyHit: async e => {
+      calls.push(`B:${e.hitIndex}`);
+      return true;
+    }
+  });
+  assert.equal(firstBatch.status, "complete");
+  assert.equal(secondBatch.status, "complete");
+  assert.deepEqual(calls, ["A:1", "B:1"], "independent attacks never collide on apply child IDs");
+
+  // 6) Settled Autofire Supremacy hit count is preserved even if feat is lost before batch planning.
+  const settledSupremacy = makeAttackCheck({
+    total: 27,
+    defense: 15,
+    fireAction: { action: "autofire", volleys: 10, shots: 30, error: 2 }
+  });
+  settledSupremacy.attackResolution.hits = 5;
+  const preserved = burstAutofireBatchPlan(settledSupremacy, { feats: [] });
+  assert.equal(preserved.potentialHits, 5, "already settled hit count is preserved even after feat changes");
+
+  // 7) Initiative reordering & unknown affiliation fail-closed for Autofire Mastery.
+  const reorderedBenefit = {
+    sourceActorUuid: "Actor.shooter",
+    sourceCombatantId: "comb-shooter",
+    sourceDisposition: 1,
+    targetUuid: "Actor.enemy",
+    combatId: "c-order",
+    round: 2,
+    turn: 2,
+    expiresRound: 3,
+    expiresTurn: 2
+  };
+  const removedEarlier = {
+    id: "c-order",
+    started: true,
+    round: 3,
+    turn: 1,
+    turns: [
+      { id: "comb-other", actor: { uuid: "Actor.other" }, token: { disposition: 1 } },
+      { id: "comb-shooter", actor: { uuid: "Actor.shooter" }, token: { disposition: 1 } }
+    ]
+  };
+  assert.equal(
+    autofireMasteryActive(reorderedBenefit, removedEarlier),
+    false,
+    "expires when shooter's turn arrives at shifted index 1 after earlier combatant removal"
+  );
+  const unknownNpc = { uuid: "Actor.unknownNpc", type: "npc" };
+  assert.equal(
+    autofireMasterySuggestion(
+      [{ flags: { spycraft2: { actorUuid: "Actor.shooter", autofireMastery: reorderedBenefit } } }],
+      {
+        attacker: unknownNpc,
+        targetUuid: "Actor.enemy",
+        combat: { ...removedEarlier, round: 2, turn: 2 },
+        ranged: true
+      }
+    ),
+    null,
+    "unknown attacker affiliation fails closed"
+  );
 });
 
 test("W3.3: Per-hit Undo and reverse-order batch Undo via OperationJournal", async () => {

@@ -4332,9 +4332,7 @@ export async function rollDamageBatch(
   const plan = burstAutofireBatchPlan(check, {
     attackUuid: message.uuid ?? message.id ?? "ChatMessage.attack",
     targetUuid,
-    baseDefense,
-    coverGrade,
-    coverBonus,
+    ...(pending?.basis ? {} : { baseDefense, coverGrade, coverBonus }),
     feats,
     weapon,
     shotsRemaining: null,
@@ -4495,7 +4493,7 @@ export async function applyJournaledHitBatch(
   hitEntries = [],
   {
     journal = null,
-    attackKey = "attack",
+    attackKey = "",
     batchOperationId = null,
     parentId = null,
     applyHit,
@@ -4505,7 +4503,14 @@ export async function applyJournaledHitBatch(
 ) {
   if (typeof applyHit !== "function") throw new Refusal(loc`A per-hit apply handler is required.`);
   const activeJournal = journal ?? getOperationJournal();
-  const batchId = batchOperationId ?? makeBurstAutofireBatchIds(attackKey, null, { phase: "apply" }).batchOperationId;
+  const inferredKey =
+    attackKey ||
+    (typeof hitEntries[0]?.operationId === "string" && hitEntries[0].operationId.includes(":fireBatch:")
+      ? hitEntries[0].operationId.split(":fireBatch:")[0]
+      : "") ||
+    (globalThis.foundry?.utils?.randomID?.() ??
+      `atk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const batchId = batchOperationId ?? makeBurstAutofireBatchIds(inferredKey, null, { phase: "apply" }).batchOperationId;
   const results = [];
   const perHitOperations = [];
 
@@ -4520,9 +4525,8 @@ export async function applyJournaledHitBatch(
       for (let i = 0; i < hitEntries.length; i++) {
         const entry = hitEntries[i];
         const hitIndex = Number.isSafeInteger(entry?.hitIndex) ? entry.hitIndex : i + 1;
-        const ids = makeBurstAutofireBatchIds(attackKey, hitIndex, { phase: "apply" });
-        const opId = entry?.applyOperationId ?? ids.operationId;
-        const evtId = entry?.applyEventId ?? ids.eventId;
+        const opId = entry?.applyOperationId ?? `${batchId}:hit:${hitIndex}`;
+        const evtId = entry?.applyEventId ?? opId;
         // p.355: Critical effects apply to hit 1 only.
         const hitCritical = hitIndex === 1 && entry?.critical === true;
         const child = await executeChild({

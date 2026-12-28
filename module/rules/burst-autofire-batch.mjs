@@ -134,13 +134,21 @@ export function burstAutofireBatchPlan(
   }
 
   // Pre-compute potential, direct, and intercepted hits BEFORE damage batching.
+  // Preserve already-frozen cover basis or settled hit count as authoritative so later feat changes cannot drop earned hits.
   let basis = null;
   let potentialHits;
   let directHits;
   let interceptedHits;
   const coveredDefense = resolvedBaseDefense + bonus;
+  const frozenCoverBasis =
+    baseDefense === null && coverGrade === null && coverBonus === null ? (check.coverAwaiting?.basis ?? null) : null;
 
-  if (grade > 0) {
+  if (frozenCoverBasis && Number.isSafeInteger(frozenCoverBasis.potentialHits)) {
+    basis = frozenCoverBasis;
+    potentialHits = frozenCoverBasis.potentialHits;
+    directHits = frozenCoverBasis.directHits;
+    interceptedHits = frozenCoverBasis.interceptedHits;
+  } else if (grade > 0) {
     basis = coverInterceptionBasis(check, {
       attackUuid: attackUuid || check.coverAwaiting?.basis?.attackUuid || "ChatMessage.attack",
       targetUuid: targetUuid || resolution?.targetUuid || ctx.targetActorUuid || "Actor.target",
@@ -159,8 +167,16 @@ export function burstAutofireBatchPlan(
       fireAction: validatedFire,
       feats
     });
-    potentialHits = ordinary.hits;
-    directHits = ordinary.hits;
+    const settledHits =
+      baseDefense === null &&
+      coverGrade === null &&
+      resolution?.hit === true &&
+      Number.isSafeInteger(resolution.hits) &&
+      resolution.hits >= 1
+        ? resolution.hits
+        : ordinary.hits;
+    potentialHits = Math.max(ordinary.hits, settledHits);
+    directHits = potentialHits;
     interceptedHits = 0;
   }
 

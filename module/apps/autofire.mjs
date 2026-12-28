@@ -25,6 +25,24 @@ export function autofireMasteryUsed(messages, actorUuid, targetUuid, rollCombat)
 }
 
 /**
+ * Resolve the granting shooter's current turn index in `combat.turns` when available so combatant
+ * insertion, removal, or initiative reordering never skews 1-full-round expiration.
+ */
+function resolvedGrantTurn(benefit, combat) {
+  if (Array.isArray(combat?.turns) && combat.turns.length) {
+    const idx = combat.turns.findIndex(
+      t =>
+        (benefit.sourceCombatantId && t?.id === benefit.sourceCombatantId) ||
+        (benefit.sourceActorUuid && t?.actor?.uuid === benefit.sourceActorUuid)
+    );
+    if (idx >= 0) return idx;
+  }
+  if (Number.isInteger(benefit.expiresTurn)) return benefit.expiresTurn;
+  if (Number.isInteger(benefit.turn)) return benefit.turn;
+  return null;
+}
+
+/**
  * Whether an Autofire Mastery team benefit is still active in the current combat (1 full round, p.180).
  * Lasts from the shooter's turn in `round` until the start of the shooter's turn in `round + 1`.
  */
@@ -34,18 +52,18 @@ export function autofireMasteryActive(benefit, combat) {
   const currentRound = Number(combat.round);
   if (!Number.isSafeInteger(grantRound) || !Number.isSafeInteger(currentRound)) return false;
   if (currentRound < grantRound) return false;
+  const shooterTurn = resolvedGrantTurn(benefit, combat);
   if (currentRound === grantRound) {
-    if (Number.isInteger(benefit.turn) && Number.isInteger(combat.turn)) {
-      return combat.turn >= benefit.turn;
+    if (Number.isInteger(shooterTurn) && Number.isInteger(combat.turn)) {
+      return combat.turn >= shooterTurn;
     }
     return true;
   }
   const expiresRound = Number.isSafeInteger(benefit.expiresRound) ? benefit.expiresRound : grantRound + 1;
   if (currentRound > expiresRound) return false;
   if (currentRound === expiresRound) {
-    const expiresTurn = Number.isInteger(benefit.expiresTurn) ? benefit.expiresTurn : benefit.turn;
-    if (Number.isInteger(expiresTurn) && Number.isInteger(combat.turn)) {
-      return combat.turn < expiresTurn;
+    if (Number.isInteger(shooterTurn) && Number.isInteger(combat.turn)) {
+      return combat.turn < shooterTurn;
     }
     // Without turn tracking, do not let the benefit linger indefinitely into the next round.
     return false;
@@ -53,21 +71,30 @@ export function autofireMasteryActive(benefit, combat) {
   return true;
 }
 
-const dispositionOf = actor => {
-  if (!actor) return null;
-  const tokenDisp = actor.token?.disposition ?? actor.getActiveTokens?.()?.[0]?.document?.disposition;
-  if (Number.isInteger(tokenDisp)) return tokenDisp;
-  if (actor.type === "agent") return 1;
+const dispositionOf = (actor, combat = null, actorUuid = "") => {
+  if (actor) {
+    const tokenDisp = actor.token?.disposition ?? actor.getActiveTokens?.()?.[0]?.document?.disposition;
+    if (Number.isInteger(tokenDisp)) return tokenDisp;
+  }
+  const uuid = actor?.uuid || actorUuid;
+  if (uuid && Array.isArray(combat?.turns)) {
+    const turn = combat.turns.find(t => t?.actor?.uuid === uuid);
+    const combatDisp = turn?.token?.disposition ?? turn?.actor?.token?.disposition;
+    if (Number.isInteger(combatDisp)) return combatDisp;
+  }
+  if (actor?.type === "agent") return 1;
   return null;
 };
 
 /**
  * List active (non-expired) Autofire Mastery team benefits usable by `attackerUuid` on a ranged attack.
- * Excludes the shooter themselves (teammates only, p.180) and deduplicates by target (non-stacking +2).
+ * Excludes the shooter themselves (teammates only, p.180), requires affirmative same-side affiliation,
+ * and deduplicates by target (non-stacking +2).
  */
 export function activeAutofireMasteryBenefits(
   messages,
   {
+    attacker = null,
     attackerUuid = "",
     targetUuid = "",
     combat = null,
@@ -77,6 +104,19 @@ export function activeAutofireMasteryBenefits(
   } = {}
 ) {
   if (!ranged || !combat?.started) return [];
+  const resolver = resolveActor ?? (uuid => globalThis.fromUuidSync?.(uuid));
+  let resolvedAttackerDisp = Number.isInteger(attackerDisposition)
+    ? attackerDisposition
+    : dispositionOf(attacker, combat, attackerUuid);
+  if (resolvedAttackerDisp === null && attackerUuid) {
+    try {
+      resolvedAttackerDisp = dispositionOf(resolver(attackerUuid), combat, attackerUuid);
+    } catch {
+      resolvedAttackerDisp = null;
+    }
+  }
+  // Fail closed: require affirmative teammate affiliation before suggesting or awarding the bonus.
+  if (!Number.isInteger(resolvedAttackerDisp)) return [];
   const byTarget = new Map();
   for (const m of [...(messages ?? [])]) {
     const a = m.flags?.spycraft2?.autofireMastery;
@@ -84,18 +124,15 @@ export function activeAutofireMasteryBenefits(
     const sourceActorUuid = a.sourceActorUuid || m.flags?.spycraft2?.actorUuid || "";
     if (!sourceActorUuid || (attackerUuid && sourceActorUuid === attackerUuid)) continue;
     if (targetUuid && a.targetUuid !== targetUuid) continue;
-    if (attackerDisposition !== null && attackerDisposition !== undefined) {
-      let sourceDisp = Number.isInteger(a.sourceDisposition) ? a.sourceDisposition : null;
-      if (sourceDisp === null) {
-        const resolver = resolveActor ?? (uuid => globalThis.fromUuidSync?.(uuid));
-        try {
-          sourceDisp = dispositionOf(resolver(sourceActorUuid));
-        } catch {
-          sourceDisp = null;
-        }
+    let sourceDisp = Number.isInteger(a.sourceDisposition) ? a.sourceDisposition : null;
+    if (sourceDisp === null) {
+      try {
+        sourceDisp = dispositionOf(resolver(sourceActorUuid), combat, sourceActorUuid);
+      } catch {
+        sourceDisp = null;
       }
-      if (sourceDisp !== null && sourceDisp !== attackerDisposition) continue;
     }
+    if (!Number.isInteger(sourceDisp) || sourceDisp !== resolvedAttackerDisp) continue;
     byTarget.set(a.targetUuid, {
       ...a,
       sourceActorUuid,
@@ -125,8 +162,9 @@ export function autofireMasterySuggestion(
   if (requireTarget && !targetUuid) return null;
   const actorUuid = attackerUuid || attacker?.uuid || "";
   const activeCombat = combat ?? attacker?.participatingCombat ?? globalThis.game?.combat ?? null;
-  const attackerDisp = dispositionOf(attacker);
+  const attackerDisp = dispositionOf(attacker, activeCombat, actorUuid);
   const benefits = activeAutofireMasteryBenefits(messages, {
+    attacker,
     attackerUuid: actorUuid,
     targetUuid,
     combat: activeCombat,
@@ -246,7 +284,11 @@ rollPipeline.register({
             : Number.isInteger(combat?.turn)
               ? combat.turn
               : null;
-          const sourceDisposition = dispositionOf(actor);
+          const sourceDisposition = dispositionOf(actor, combat, actor.uuid);
+          const sourceCombatantId =
+            combat?.combatant?.actor?.uuid === actor.uuid
+              ? (combat.combatant.id ?? "")
+              : (combat?.turns?.find(t => t?.actor?.uuid === actor.uuid)?.id ?? "");
           return ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor }),
             content: foundry.utils.escapeHTML(
@@ -257,6 +299,7 @@ rollPipeline.register({
                 actorUuid: actor.uuid,
                 autofireMastery: {
                   sourceActorUuid: actor.uuid,
+                  ...(sourceCombatantId ? { sourceCombatantId } : {}),
                   sourceName: characterName(actor),
                   ...(sourceDisposition !== null ? { sourceDisposition } : {}),
                   targetUuid: target,
