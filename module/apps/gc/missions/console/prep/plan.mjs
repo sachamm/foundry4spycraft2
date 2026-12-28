@@ -232,7 +232,22 @@ const rowsOf = (record, list) => LISTS[list].rows.flatMap(name => record[name] ?
 
 function listInStoryScene(
   current,
-  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null, state, after, undo = false } = {}
+  {
+    id,
+    list,
+    key,
+    listed = true,
+    place,
+    mayTurnUp,
+    disposition,
+    hidden,
+    map,
+    keepCounting = false,
+    at = null,
+    state,
+    after,
+    undo = false
+  } = {}
 ) {
   const record = recordOf(current),
     scene = sceneOf(record, id),
@@ -252,11 +267,18 @@ function listInStoryScene(
       if (!row) throw new Refusal(loc`That NPC is no longer among the mission's antagonists.`);
       const perScene = !!(row.full || row.promoted),
         count = place === undefined ? (known?.place ?? 1) : Math.max(0, Math.min(99, Math.trunc(Number(place)) || 0)),
+        rawDisposition = disposition === undefined ? known?.disposition : disposition,
+        nextDisposition = ["hostile", "neutral", "friendly", "keep"].includes(rawDisposition) ? rawDisposition : null,
+        nextHidden = hidden === undefined ? known?.hidden : !!hidden,
+        nextMap = map === undefined ? known?.map : map,
         listing = {
           key: entry,
           place: count,
           // "May turn up" is for full and promoted NPCs only (4.3).
-          mayTurnUp: perScene && (mayTurnUp === undefined ? !!known?.mayTurnUp : !!mayTurnUp)
+          mayTurnUp: perScene && (mayTurnUp === undefined ? !!known?.mayTurnUp : !!mayTurnUp),
+          ...(nextDisposition ? { disposition: nextDisposition } : {}),
+          ...(nextHidden !== undefined ? { hidden: !!nextHidden } : {}),
+          ...(nextMap ? { map: nextMap } : {})
         };
       // An Undo of a row listed again meanwhile keeps that listing as the other client left it.
       if (known && undo) next.antagonists = before;
@@ -318,7 +340,17 @@ function listInStoryScene(
   return {
     record: { storyScenes: { ...record.storyScenes, [id]: next } },
     result: {
-      ...(taken ? { place: taken.place, mayTurnUp: !!taken.mayTurnUp } : spot >= 0 ? { at: spot } : {}),
+      ...(taken
+        ? {
+            place: taken.place,
+            mayTurnUp: !!taken.mayTurnUp,
+            ...(taken.disposition ? { disposition: taken.disposition } : {}),
+            ...(taken.hidden !== undefined ? { hidden: !!taken.hidden } : {}),
+            ...(taken.map ? { map: taken.map } : {})
+          }
+        : spot >= 0
+          ? { at: spot }
+          : {}),
       ...(scene.played ? { state: scene.played?.rows?.[entry] ?? null, after: next.played?.rows?.[entry] ?? null } : {})
     }
   };

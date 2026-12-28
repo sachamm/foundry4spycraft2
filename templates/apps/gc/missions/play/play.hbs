@@ -27,7 +27,22 @@
   <p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{intel.gearTooltip}}">{{intel.gear}}</span></p>
   <p class="gc-play-line"><span class="gc-play-text">{{intel.qualities}}</span></p>
   {{else}}
-  {{#if notPlaced}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{notPlaced}}">{{notPlaced}}</span>
+  {{#if notPlacedRows}}{{#each notPlacedRows}}<p class="gc-play-line gc-play-prepared-npc">
+    <span class="gc-play-text" data-tooltip="{{tooltip}}">{{label}}</span>
+    <button type="button" class="sc2-action" data-action="placePreparedNpc" data-key="{{key}}"
+      data-uuid="{{uuid}}" data-count="{{count}}" data-map-id="{{mapId}}"
+      data-disposition="{{disposition}}" data-hidden="{{hidden}}"
+      data-tooltip="{{placeTooltip}}"{{#unless canPlace}} disabled{{/unless}}>{{placeLabel}}</button>
+    <button type="button" class="sc2-action" data-action="placePreparedNpcCenter" data-key="{{key}}"
+      data-uuid="{{uuid}}" data-count="{{count}}" data-map-id="{{mapId}}"
+      data-disposition="{{disposition}}" data-hidden="{{hidden}}" aria-label="{{centerAria}}"
+      data-tooltip="{{centerTooltip}}"{{#unless canPlace}} disabled{{/unless}}>{{centerLabel}}</button>
+    <button type="button" class="sc2-action" data-action="placePreparedNpcOptions" data-key="{{key}}"
+      data-uuid="{{uuid}}" data-count="{{count}}" data-map-id="{{mapId}}"
+      data-disposition="{{disposition}}" data-hidden="{{hidden}}" aria-label="{{optionsAria}}"
+      data-tooltip="{{optionsTooltip}}"{{#unless canPlace}} disabled{{/unless}}>{{optionsLabel}}</button>
+  </p>{{/each}}{{else if notPlaced}}<p class="gc-play-line"><span class="gc-play-text"
+    data-tooltip="{{notPlaced}}">{{notPlaced}}</span>
     <button type="button" class="sc2-action" data-action="addNpcToScene">{{t.place}}</button></p>{{/if}}
   <p class="gc-play-line gc-stake-head"><span class="gc-play-text"><span class="sc2-caption">{{stake.heading}}</span>
     <span class="gc-help" tabindex="0" role="note" aria-label="{{stake.help}}" data-tooltip="{{stake.help}}">?</span></span>{{#if stake.total}}

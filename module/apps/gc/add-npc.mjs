@@ -8,13 +8,13 @@ import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
-import { cancellable, cancelButton, freeCancel, holdUntilValid } from "../dialog-kit.mjs";
+import { cancellable, cancelButton, formValues, freeCancel, holdUntilValid } from "../dialog-kit.mjs";
 import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
 import { getMission, missionEpoch, teamActors } from "./state.mjs";
 import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
-import { PICK_CANCELLED, pickScenePoint } from "./pick-square.mjs";
+import { PICK_CANCELLED, PICK_ESCAPED, cancelPick, pickScenePoint } from "./pick-square.mjs";
 
 const kindLabel = type =>
   ({ standard: loc`standard`, special: loc`special`, villain: loc`special`, animal: loc`animal` })[type] ?? "";
@@ -130,7 +130,7 @@ export function spreadCorners({
         // On a hex grid a square layout is moved onto the hexes as it is laid out, so two copies never share a hex
         // and the group still comes out at full size.
         const square = { x: origin.x + dx * stepX, y: origin.y + dy * stepY },
-          point = snap ? snap(square) : square,
+          point = ring && snap ? snap(square) : square,
           key = `${Math.round(point.x)},${Math.round(point.y)}`;
         if (snap && seen.has(key)) continue;
         seen.add(key);
@@ -218,7 +218,7 @@ const DISPOSITIONS = { hostile: -1, neutral: 0, friendly: 1 };
  */
 export function placementData(
   prototype,
-  { corners, names, disposition = "hostile", hidden = false, commanderIndex = null }
+  { corners, names, disposition = "hostile", hidden = false, commanderIndex = null, preparedKey = null }
 ) {
   return corners.map((corner, index) => {
     const name =
@@ -232,12 +232,19 @@ export function placementData(
       delta = {
         ...(unlinked && name !== prototype.name ? { name } : {}),
         ...(index === commanderIndex ? { system: { commander: true } } : {})
-      };
+      },
+      flags = preparedKey
+        ? {
+            ...(prototype.flags ?? {}),
+            spycraft2: { ...(prototype.flags?.spycraft2 ?? {}), preparedAntagonistKey: preparedKey }
+          }
+        : undefined;
     return {
       ...prototype,
       ...corner,
       name,
       ...(Object.keys(delta).length ? { delta: { ...(prototype.delta ?? {}), ...delta } } : {}),
+      ...(flags ? { flags } : {}),
       hidden,
       ...(disposition in DISPOSITIONS ? { disposition: DISPOSITIONS[disposition] } : {}),
       ...(corners.length > 1 ? { actorLink: false } : {}),
@@ -278,127 +285,298 @@ export async function recordForXPAfterPlacing(actor, placedNames, confirm = syst
 }
 
 /**
- * Add NPC to scene: choose an NPC, how many and how it stands, then click the map. `uuid`, `copies` and `hidden`
- * fill the dialog in (the story scene editor's Place on map… passes its row's count and Hidden); the GC can change
- * them before placing.
+ * Compute a ghost formation preview of legal free squares around a hovered or picked scene point.
+ * Pure helper usable both for live PIXI previews and commit-time revalidation.
  */
-export async function addNpcToScene({ uuid = null, copies = null, hidden = false } = {}) {
-  if (!game.user.isGM) return null;
-  if (!canvas?.ready || !canvas.scene) return refuse(loc`View a scene first, then add the NPC to it.`);
-  const sceneId = canvas.scene.id;
-  const choices = await npcChoices();
-  if (!choices.length) return refuse(loc`There are no NPCs in the world or in the NPC compendiums.`);
-  const groups = new Map();
-  for (const choice of choices) groups.set(choice.source, [...(groups.get(choice.source) ?? []), choice]);
-  const fight = game.combat ?? null,
-    mission = getMission();
-  const input = await cancellable(systemDialog.input, {
-    window: { title: loc`Add NPC to scene` },
-    position: { width: 560 },
-    rejectClose: false,
-    ok: { label: loc`Place on the scene` },
-    buttons: [cancelButton()],
-    render: (_event, dialog) => {
-      freeCancel(dialog?.element);
-      // An entry with no NPC picked stays open with the reason, so the search and the other choices are kept.
-      holdUntilValid(dialog?.element, values =>
-        values.uuid ? "" : loc`No NPC is chosen. Clear the search or pick one from the list.`
-      );
-      return filterList(dialog);
-    },
-    content: `<div class="spycraft2-roll-options"><label>${loc`Search`} <input name="search" type="search" autocomplete="off" autofocus /></label><label>${loc`NPC`} <select name="uuid" size="10" class="sc2-pick-list">${[
-      ...groups
-    ]
-      .map(
-        ([source, rows]) =>
-          `<optgroup label="${esc(source)}">${rows.map(row => `<option value="${esc(row.uuid)}"${uuid && row.uuid === uuid ? " selected" : ""}>${esc(row.name)}${row.kind ? ` (${esc(row.kind)})` : ""}</option>`).join("")}</optgroup>`
-      )
-      .join("")}</select></label>
-      <label>${loc`How many`} <input name="copies" type="number" min="1" max="20"${Number.isSafeInteger(copies) && copies >= 1 ? ` value="${Math.min(copies, 20)}"` : ""} placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
-      <label>${loc`Stands toward the team as`} <select name="disposition"><option value="hostile" selected>${loc`Hostile`}</option><option value="neutral">${loc`Neutral`}</option><option value="friendly">${loc`Friendly`}</option><option value="keep" data-detail="${esc(loc`Use the disposition already set on this NPC's token.`)}">${loc`Keep token default`}</option></select></label>
-      <label><input type="checkbox" name="hidden"${hidden ? " checked" : ""} /> ${loc`Hidden from the players`}</label>
-      <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
-      ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
-      <p class="hint">${loc`A compendium NPC is imported once and reused after that.`}
-      ${loc`Then click a spot on the map (Esc: the centre of your view); tokens fill the free squares around it, numbered when several.`}
-      ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
+export function computeFormationPreview({
+  point,
+  count,
+  gridSize,
+  width = 1,
+  height = 1,
+  occupied = [],
+  bounds = null,
+  blocked = () => false,
+  grid = null,
+  snapped = false
+}) {
+  const snap = pos => grid?.getTopLeftPoint?.(pos) ?? pos;
+  const origin = snapped ? point : snap(point);
+  const corners = spreadCorners({
+    origin,
+    count,
+    gridSize,
+    width,
+    height,
+    occupied: occupied.map(token => ({ x: token.x, y: token.y, width: token.width, height: token.height })),
+    bounds,
+    blocked,
+    snap: grid?.isSquare === false ? snap : null
   });
-  if (!input) return null;
-  if (!input.uuid) return refuse(loc`No NPC is chosen. Clear the search or pick one from the list.`);
-  // The GC clicks where they go; Escape puts them around the centre of the view (XG1-05).
-  const picked = await pickScenePoint(
-    loc`Click the spot on the map for the NPC. Right-drag moves the view; Esc places it at the centre of the view.`
-  );
-  // A newer placement or a scene change replaced this one while it waited: nothing is placed.
-  if (picked === PICK_CANCELLED) {
-    ui.notifications.info(loc`Nothing was placed: the map changed or another NPC placement started.`);
-    return null;
+  return {
+    origin,
+    corners,
+    width,
+    height,
+    gridSize,
+    requested: count,
+    available: corners.length,
+    complete: corners.length >= count && corners.length > 0
+  };
+}
+
+/**
+ * Revalidate that enough legal free squares are available at commit time before any import or write occurs.
+ */
+export function validateFormationCommit({ corners = [], requested = 1, atCenter = false } = {}) {
+  const available = corners.length;
+  if (!available)
+    return {
+      ok: false,
+      reason: atCenter
+        ? loc`There is no free square near the centre of the view.`
+        : loc`There is no free square near that spot.`
+    };
+  if (available < requested)
+    return {
+      ok: false,
+      reason: atCenter
+        ? loc`Only ${available} of ${requested} legal free squares are available near the centre of the view. Pick a more open spot or place fewer copies.`
+        : loc`Only ${available} of ${requested} legal free squares are available near that spot. Pick a more open spot or place fewer copies.`
+    };
+  return { ok: true, reason: "" };
+}
+
+/** True when Foundry's core `noCanvas` setting is enabled. */
+function isNoCanvas(currentGame = globalThis.game) {
+  try {
+    return !!currentGame?.settings?.get?.("core", "noCanvas");
+  } catch {
+    return false;
   }
-  // The dialog does not block the map: the scene it was opened for must still be the one in view.
-  const scene = canvas?.scene;
-  if (!scene || scene.id !== sceneId)
-    return refuse(loc`The scene changed while the dialog was open. Nothing was added.`);
-  let actor = await fromUuid(input.uuid);
+}
+
+/** True when Foundry is running without a usable canvas (including core `noCanvas` mode). */
+function canvasDisabled() {
+  return isNoCanvas() || !globalThis.canvas?.ready || !globalThis.canvas?.scene;
+}
+
+/** Monotonic counter so a slower async placement request never supersedes a newer one. */
+let placementGeneration = 0;
+const pendingImports = new Map();
+
+function importForPlacement(game, source) {
+  // Overlapping requests for this source share the import until it settles.
+  const key = source.uuid;
+  if (!pendingImports.has(key)) {
+    const pending = importKeepingSidebarTab(() =>
+      game.actors.importFromCompendium(game.packs.get(source.pack), source.id, {}, { spycraft2Placing: true })
+    ).finally(() => pendingImports.delete(key));
+    pendingImports.set(key, pending);
+  }
+  return pendingImports.get(key);
+}
+
+/**
+ * Place an NPC (prepared or chosen in dialog) onto the scene.
+ * Reads prototype/squad metadata without importing from compendium; previews legal squares while picking;
+ * Escape cancels with zero imports, actor creation, token creation, or initiative writes; revalidates legal
+ * square count on commit before importing or writing anything.
+ */
+export async function placeNpcOnScene({
+  uuid,
+  copies = null,
+  disposition = "hostile",
+  hidden = false,
+  fresh = false,
+  join = null,
+  combatId = null,
+  preparedKey = null,
+  mapId = null,
+  atCenter = false,
+  deps = {}
+} = {}) {
+  const currentGame = deps.game ?? globalThis.game;
+  const currentCanvas = deps.canvas ?? globalThis.canvas;
+  const currentUi = deps.ui ?? globalThis.ui;
+  const resolveUuid = deps.fromUuid ?? globalThis.fromUuid;
+  const pickPointFn = deps.pickScenePoint ?? pickScenePoint;
+  const cancelPickFn = deps.cancelPick ?? cancelPick;
+  const refuseFn = deps.refuse ?? refuse;
+  const postUndoFn = deps.postUndo ?? postUndo;
+  const confirmXp = deps.recordForXPAfterPlacing ?? recordForXPAfterPlacing;
+  const getMissionFn = deps.getMission ?? getMission;
+  const teamActorsFn = deps.teamActors ?? teamActors;
+  const joinFightFn = deps.joinFight ?? joinFight;
+
+  if (!currentGame?.user?.isGM) return null;
+  if (!uuid) return refuseFn(loc`No NPC is chosen. Clear the search or pick one from the list.`);
+
+  let noCanvas = false;
+  try {
+    noCanvas = !!currentGame.settings?.get?.("core", "noCanvas");
+  } catch {
+    // Setting may not be registered in headless tests.
+  }
+  if (noCanvas) return refuseFn(loc`The map canvas is disabled. Enable the canvas to place tokens.`);
+
+  // Claim placement ownership before any async operation so slower requests cannot supersede newer ones.
+  const myGen = ++placementGeneration;
+  cancelPickFn();
+
+  if (mapId && currentCanvas?.scene?.id !== mapId) {
+    const targetScene = currentGame.scenes?.get?.(mapId);
+    if (!targetScene) return refuseFn(loc`That prepared map is no longer in the world.`);
+    await targetScene.view?.();
+    if (myGen !== placementGeneration) return null;
+  }
+  if (!currentCanvas?.ready || !currentCanvas?.scene) return refuseFn(loc`View a scene first, then add the NPC to it.`);
+  if (mapId && currentCanvas.scene.id !== mapId)
+    return refuseFn(loc`Could not open the prepared map. View it first, then place the NPC.`);
+
+  const sceneId = currentCanvas.scene.id;
+  const fight = combatId ? (currentGame.combats?.get?.(combatId) ?? null) : (currentGame.combat ?? null);
+  const expectedCombatId = combatId ?? fight?.id ?? null;
+  const shouldJoin = join === null ? !!fight : !!join;
+  const mission = getMissionFn();
+
+  // Read-only lookup for preview dimensions and Minion squad count: never imports from compendium before commit.
+  const sourceDoc = await resolveUuid(uuid);
+  if (myGen !== placementGeneration) return null;
+  if (sourceDoc?.type !== "npc") return refuseFn(loc`That NPC could not be found.`);
+  const existingCopy = sourceDoc.pack && !fresh ? importedCopy(uuid, currentGame.actors, sourceDoc) : null;
+  const previewSource = existingCopy ?? sourceDoc;
+  const squad = previewSource.system?.npcProfile?.enabled
+    ? minionSquad(previewSource.system.npcProfile.qualities, teamActorsFn(mission).length)
+    : null;
+  const typed = Math.trunc(Number(copies)) || 0;
+  const count = Math.min(20, Math.max(1, typed || squad?.size || 1));
+  const previewWidth = previewSource.prototypeToken?.width ?? 1;
+  const previewHeight = previewSource.prototypeToken?.height ?? 1;
+
+  const snap = point => currentCanvas.grid?.getTopLeftPoint?.(point) ?? point;
+  let picked = null;
+  if (!atCenter) {
+    const prompt = loc`Click the spot on the map for ${previewSource.name} (×${count}). Right-drag moves the view; Esc cancels without placing.`;
+    picked = await pickPointFn(prompt, {
+      snap,
+      preview: (point, origin = snap(point)) => {
+        const liveScene = currentCanvas?.scene;
+        if (!currentCanvas?.ready || !liveScene || liveScene.id !== sceneId) return null;
+        return computeFormationPreview({
+          point: origin,
+          count,
+          gridSize: currentCanvas.grid.size,
+          width: previewWidth,
+          height: previewHeight,
+          occupied: [...liveScene.tokens],
+          bounds: currentCanvas.dimensions?.sceneRect ?? null,
+          blocked: wallBetween(origin, currentCanvas.grid.size, previewWidth, previewHeight),
+          grid: currentCanvas.grid,
+          snapped: true
+        });
+      }
+    });
+    if (picked === PICK_ESCAPED) {
+      currentUi?.notifications?.info?.(loc`Placement cancelled. Nothing was added.`);
+      return null;
+    }
+    if (!picked || picked === PICK_CANCELLED) {
+      currentUi?.notifications?.info?.(loc`Nothing was placed: the map changed or another NPC placement started.`);
+      return null;
+    }
+  }
+
+  if (myGen !== placementGeneration) return null;
+  // Revalidate scene identity and legal free squares against live tokens BEFORE any compendium import or write.
+  const scene = currentCanvas?.scene;
+  if (!currentCanvas?.ready || !scene || scene.id !== sceneId)
+    return refuseFn(loc`The scene changed while placing. Nothing was added.`);
+
+  const origin = atCenter
+    ? viewCentreCorner({
+        centre: currentCanvas.stage.pivot,
+        gridSize: currentCanvas.grid.size,
+        width: previewWidth,
+        height: previewHeight,
+        snap
+      })
+    : snap(picked);
+  const others = [...scene.tokens];
+  const formation = computeFormationPreview({
+    point: origin,
+    count,
+    gridSize: currentCanvas.grid.size,
+    width: previewWidth,
+    height: previewHeight,
+    occupied: others,
+    bounds: currentCanvas.dimensions?.sceneRect ?? null,
+    blocked: wallBetween(origin, currentCanvas.grid.size, previewWidth, previewHeight),
+    grid: currentCanvas.grid,
+    snapped: true
+  });
+  const check = validateFormationCommit({ corners: formation.corners, requested: count, atCenter });
+  if (!check.ok) return refuseFn(check.reason);
+
+  // Commit phase: reuse existing world copy of a compendium NPC unless a fresh copy was requested.
+  let actor = sourceDoc;
   if (actor?.pack)
     actor =
-      (input.fresh ? null : importedCopy(input.uuid, game.actors, actor)) ??
-      (await importKeepingSidebarTab(() =>
-        game.actors.importFromCompendium(game.packs.get(actor.pack), actor.id, {}, { spycraft2Placing: true })
-      ));
-  if (actor?.type !== "npc") return refuse(loc`That NPC could not be found.`);
+      (fresh ? null : importedCopy(uuid, currentGame.actors, actor)) ?? (await importForPlacement(currentGame, actor));
+  if (myGen !== placementGeneration) return null;
+  if (actor?.type !== "npc") return refuseFn(loc`That NPC could not be found.`);
+
   const prototype = await actor.getTokenDocument();
-  // A Minion squad has as many members as the team, twice as many under Horde (pp.447–448).
-  const squad = actor.system?.npcProfile?.enabled
-      ? minionSquad(actor.system.npcProfile.qualities, teamActors(mission).length)
-      : null,
-    typed = Math.trunc(Number(input.copies)) || 0;
-  const count = Math.min(20, Math.max(1, typed || squad?.size || 1));
-  const snap = point => canvas.grid.getTopLeftPoint?.(point) ?? point;
-  // A clicked spot names its square: the token's top-left square is the one clicked. The view centre is centred on.
-  const origin = picked
-    ? snap(picked)
-    : viewCentreCorner({
-        centre: canvas.stage.pivot,
-        gridSize: canvas.grid.size,
-        width: prototype.width,
-        height: prototype.height,
+  if (myGen !== placementGeneration) return null;
+  // Revalidate scene, live occupancy, and actual token dimensions after async import/getTokenDocument().
+  const liveScene = currentCanvas?.scene;
+  if (!currentCanvas?.ready || !liveScene || liveScene.id !== sceneId)
+    return refuseFn(loc`The scene changed while placing. Nothing was added.`);
+  const actualWidth = prototype.width ?? previewWidth;
+  const actualHeight = prototype.height ?? previewHeight;
+  const liveOrigin = atCenter
+    ? viewCentreCorner({
+        centre: currentCanvas.stage.pivot,
+        gridSize: currentCanvas.grid.size,
+        width: actualWidth,
+        height: actualHeight,
         snap
-      });
-  const others = [...scene.tokens];
-  const corners = onGrid(
-    spreadCorners({
-      origin,
-      count,
-      gridSize: canvas.grid.size,
-      width: prototype.width,
-      height: prototype.height,
-      occupied: others.map(token => ({ x: token.x, y: token.y, width: token.width, height: token.height })),
-      bounds: canvas.dimensions?.sceneRect ?? null,
-      blocked: wallBetween(origin, canvas.grid.size, prototype.width, prototype.height),
-      snap: canvas.grid.isSquare === false ? point => canvas.grid.getTopLeftPoint?.(point) ?? point : null
-    }),
-    canvas.grid
-  );
-  if (!corners.length)
-    return refuse(
-      picked ? loc`There is no free square near that spot.` : loc`There is no free square near the centre of the view.`
-    );
+      })
+    : snap(picked);
+  const liveOthers = [...liveScene.tokens];
+  const liveFormation = computeFormationPreview({
+    point: liveOrigin,
+    count,
+    gridSize: currentCanvas.grid.size,
+    width: actualWidth,
+    height: actualHeight,
+    occupied: liveOthers,
+    bounds: currentCanvas.dimensions?.sceneRect ?? null,
+    blocked: wallBetween(liveOrigin, currentCanvas.grid.size, actualWidth, actualHeight),
+    grid: currentCanvas.grid,
+    snapped: true
+  });
+  const liveCheck = validateFormationCommit({ corners: liveFormation.corners, requested: count, atCenter });
+  if (!liveCheck.ok) return refuseFn(liveCheck.reason);
+
+  const corners = liveFormation.corners;
   const names = numberedNames(
     prototype.name || actor.name,
     corners.length,
-    others.filter(token => token.actorId === actor.id).map(token => token.name)
+    liveOthers.filter(token => token.actorId === actor.id).map(token => token.name)
   );
   // A linked NPC already on the scene would share one health record with the new copy: the copy is its own person.
   const source = prototype.toObject();
-  if (source.actorLink && others.some(token => token.actorId === actor.id)) source.actorLink = false;
-  const tokens = await scene.createEmbeddedDocuments(
+  if (source.actorLink && liveOthers.some(token => token.actorId === actor.id)) source.actorLink = false;
+  const tokens = await liveScene.createEmbeddedDocuments(
     "Token",
     placementData(source, {
       corners,
       names,
-      disposition: input.disposition,
-      hidden: !!input.hidden,
-      commanderIndex: squad?.commander && corners.length > 1 ? 0 : null
+      disposition,
+      hidden: !!hidden,
+      commanderIndex: squad?.commander && corners.length > 1 ? 0 : null,
+      preparedKey
     })
   );
   // Named as the map shows them: the tokens' own names, which can differ from the actor's.
@@ -426,11 +604,13 @@ export async function addNpcToScene({ uuid = null, copies = null, hidden = false
     placedPlay = foughtIn ? fightHandoff.play?.(foughtIn) : undefined,
     sameRun = () => missionEpoch() === placedInRun && (!placedRun || fightHandoff.run?.() === placedRun);
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
-  const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
-  let notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
-  if (input.join && fight) {
-    // A fight deleted meanwhile leaves the tokens placed; the notice says they did not join.
-    combatants = game.combats?.get?.(fight.id) ? await joinFight(fight, tokens).catch(() => null) : null;
+  const rowAtFirst = shouldJoin && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
+  let notFacedBefore = shouldJoin && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
+  if (shouldJoin && expectedCombatId) {
+    // A fight ended or replaced meanwhile leaves the tokens placed without joining a different fight.
+    const liveFight = currentGame.combats?.get?.(expectedCombatId) ?? null;
+    const sameActive = currentGame.combat?.id === expectedCombatId;
+    combatants = liveFight && sameActive ? await joinFightFn(liveFight, tokens).catch(() => null) : null;
     joined = !!combatants;
     done.push(joined ? loc`They joined the fight.` : loc`The fight has ended, so they did not join it.`);
   }
@@ -438,7 +618,7 @@ export async function addNpcToScene({ uuid = null, copies = null, hidden = false
   if (
     (mission.name || mission.active) &&
     !antagonistRecorded(actor) &&
-    (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)])) &&
+    (await confirmXp(actor, placedNames.length ? placedNames : [characterName(actor)])) &&
     sameRun()
   ) {
     // An NPC that walks straight into a fight has been faced.
@@ -469,10 +649,8 @@ export async function addNpcToScene({ uuid = null, copies = null, hidden = false
       const met = await Promise.resolve(markAntagonistsFaced([actor])).catch(() => null);
       const row = antagonistRowFor(actor);
       const failed = met === null || (row && !row.encountered);
-      // Told, as the combat hooks do: Faced could not be set in the story scene, so it was marked met (or not at
-      // all). An NPC the GC chose not to record has no XP row, and nothing to tell.
       if (row && (foughtIn || failed))
-        ui.notifications.warn(
+        currentUi?.notifications?.warn?.(
           !failed
             ? loc`${characterName(actor)} could not be marked Faced in the story scene; it counts as met. Set Faced in All at stake if needed.`
             : foughtIn
@@ -484,11 +662,11 @@ export async function addNpcToScene({ uuid = null, copies = null, hidden = false
       newlyFaced = notFacedBefore.filter(key => !stillOpen.includes(key));
     }
   }
-  ui.notifications.info(done.join(" "));
+  currentUi?.notifications?.info?.(done.join(" "));
   // The play of the story scene it was placed in: its Undo leaves the row alone once that story scene was replayed.
   const inPlay = foughtIn ? { sceneId: foughtIn, play: placedPlay } : {};
   // A slip (the wrong NPC, too many) is taken back from the note: the tokens go, and their combatants with them.
-  await postUndo(
+  await postUndoFn(
     tokens.length === 1
       ? loc`Placed ${characterName(actor)}`
       : loc`Placed ${tokens.length} copies of ${characterName(actor)}`,
@@ -514,6 +692,91 @@ export async function addNpcToScene({ uuid = null, copies = null, hidden = false
     }
   ).catch(() => null);
   return tokens.length === 1 ? tokens[0] : tokens;
+}
+
+/**
+ * Add NPC to scene: choose an NPC, how many and how it stands, then click the map (or choose Place at center).
+ * `uuid`, `copies`, `disposition`, `hidden` and `mapId` fill the dialog in; the GC can change them before placing.
+ */
+export async function addNpcToScene({
+  uuid = null,
+  copies = null,
+  disposition = "hostile",
+  hidden = false,
+  mapId = null,
+  preparedKey = null
+} = {}) {
+  if (!game.user.isGM) return null;
+  if (isNoCanvas()) return refuse(loc`The map canvas is disabled. Enable the canvas to place tokens.`);
+  if (canvasDisabled() && !mapId) return refuse(loc`View a scene first, then add the NPC to it.`);
+  const openedSceneId = canvas?.scene?.id ?? null;
+  const choices = await npcChoices();
+  if (!choices.length) return refuse(loc`There are no NPCs in the world or in the NPC compendiums.`);
+  const groups = new Map();
+  for (const choice of choices) groups.set(choice.source, [...(groups.get(choice.source) ?? []), choice]);
+  const fight = game.combat ?? null;
+  const offeredCombatId = fight?.id ?? null;
+  const chosenDisposition = ["hostile", "neutral", "friendly", "keep"].includes(disposition) ? disposition : "hostile";
+  const input = await cancellable(systemDialog.input, {
+    window: { title: loc`Add NPC to scene` },
+    position: { width: 560 },
+    rejectClose: false,
+    ok: { label: loc`Place on the scene` },
+    buttons: [
+      {
+        action: "center",
+        label: loc`Place at center`,
+        callback: (_event, button) => ({ ...formValues(button.form), atCenter: true })
+      },
+      cancelButton()
+    ],
+    render: (_event, dialog) => {
+      freeCancel(dialog?.element);
+      // An entry with no NPC picked stays open with the reason, so the search and the other choices are kept.
+      holdUntilValid(dialog?.element, values =>
+        values.uuid ? "" : loc`No NPC is chosen. Clear the search or pick one from the list.`
+      );
+      return filterList(dialog);
+    },
+    content: `<div class="spycraft2-roll-options"><label>${loc`Search`} <input name="search" type="search" autocomplete="off" autofocus /></label><label>${loc`NPC`} <select name="uuid" size="10" class="sc2-pick-list">${[
+      ...groups
+    ]
+      .map(
+        ([source, rows]) =>
+          `<optgroup label="${esc(source)}">${rows.map(row => `<option value="${esc(row.uuid)}"${uuid && row.uuid === uuid ? " selected" : ""}>${esc(row.name)}${row.kind ? ` (${esc(row.kind)})` : ""}</option>`).join("")}</optgroup>`
+      )
+      .join("")}</select></label>
+      <label>${loc`How many`} <input name="copies" type="number" min="1" max="20"${Number.isSafeInteger(copies) && copies >= 1 ? ` value="${Math.min(copies, 20)}"` : ""} placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
+      <label>${loc`Stands toward the team as`} <select name="disposition">
+        <option value="hostile"${chosenDisposition === "hostile" ? " selected" : ""}>${loc`Hostile`}</option>
+        <option value="neutral"${chosenDisposition === "neutral" ? " selected" : ""}>${loc`Neutral`}</option>
+        <option value="friendly"${chosenDisposition === "friendly" ? " selected" : ""}>${loc`Friendly`}</option>
+        <option value="keep"${chosenDisposition === "keep" ? " selected" : ""} data-detail="${esc(loc`Use the disposition already set on this NPC's token.`)}">${loc`Keep token default`}</option>
+      </select></label>
+      <label><input type="checkbox" name="hidden"${hidden ? " checked" : ""} /> ${loc`Hidden from the players`}</label>
+      <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
+      ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
+      <p class="hint">${loc`A compendium NPC is imported once and reused after that.`}
+      ${loc`Then click a spot on the map (Esc cancels without placing), or use Place at center; tokens fill legal free squares around it, numbered when several.`}
+      ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
+  });
+  if (!input) return null;
+  if (!input.uuid) return refuse(loc`No NPC is chosen. Clear the search or pick one from the list.`);
+  // The dialog does not block the map: when placing on the viewed scene, it must still be the scene it opened for.
+  if (!mapId && (!canvas?.ready || !canvas?.scene || canvas.scene.id !== openedSceneId))
+    return refuse(loc`The scene changed while the dialog was open. Nothing was added.`);
+  return placeNpcOnScene({
+    uuid: input.uuid,
+    copies: input.copies,
+    disposition: input.disposition,
+    hidden: !!input.hidden,
+    fresh: !!input.fresh,
+    join: offeredCombatId ? !!input.join : false,
+    combatId: offeredCombatId,
+    preparedKey: uuid && input.uuid === uuid ? preparedKey : null,
+    mapId,
+    atCenter: !!input.atCenter
+  });
 }
 
 /**

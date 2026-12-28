@@ -93,6 +93,163 @@ function onMapLine(onMap) {
   return parts.length ? parts.join("; ") : loc`nobody yet`;
 }
 
+const VALID_DISPOSITIONS = new Set(["hostile", "neutral", "friendly", "keep"]);
+
+/** Base NPC UUID to place for a mission antagonist row (unlinked token rows resolve to their base typeKey). */
+export const preparedAntagonistUuid = entry =>
+  (entry?.uuid?.includes(".Token.") && entry.typeKey ? entry.typeKey : entry?.uuid) || "";
+
+/**
+ * Whether a token on a Foundry scene matches a prepared antagonist row.
+ * Stamped tokens match exclusively by their `preparedAntagonistKey` so two prepared rows sharing one actor never
+ * double-count each other; unstamped tokens fall back to UUID / compendiumSource / world actor ID.
+ */
+export function tokenMatchesPrepared(token, { presenceUuid, preparedKey, isWorldActorRow }) {
+  const stampedKey = token.flags?.spycraft2?.preparedAntagonistKey;
+  if (stampedKey) return !!preparedKey && stampedKey === preparedKey;
+  if (
+    token.actor?.uuid === presenceUuid ||
+    token.actor?._stats?.compendiumSource === presenceUuid ||
+    token.baseActor?._stats?.compendiumSource === presenceUuid
+  )
+    return true;
+  if (isWorldActorRow) {
+    const bareId = String(presenceUuid).split(".").pop();
+    if (token.actorId === bareId || (token.actorId && `Actor.${token.actorId}` === presenceUuid)) return true;
+  }
+  return false;
+}
+
+/**
+ * Prepared antagonist rows for a story scene that still have remaining copies to place on their destination map,
+ * preserving source UUID, planned count, remaining batch count, prepared map, disposition, and hidden state (W5.3).
+ */
+export function preparedAntagonistRows(
+  record,
+  scene,
+  { placed = new Set(), placedForMap = null, placedCountForMap = null, scenes = null } = {}
+) {
+  const existingDefaultMap = (scene?.maps ?? []).find(id => !scenes || scenes.get?.(id)) ?? null;
+  const defaultMapId = existingDefaultMap ?? scene?.maps?.[0] ?? null;
+  const defaultMapMissing = !!(defaultMapId && scenes && !scenes.get?.(defaultMapId));
+  const rows = [];
+  for (const listing of scene?.antagonists ?? []) {
+    const entry = (record?.antagonists ?? []).find(item => (item.key ?? item.id) === listing?.key);
+    if (!entry) continue;
+    const uuid = preparedAntagonistUuid(entry);
+    if (!uuid) continue;
+    const key = listing?.key ?? entry.key ?? entry.id ?? "";
+    const explicitMap = listing?.map || null;
+    const mapId = explicitMap ?? defaultMapId;
+    const mapMissing = explicitMap ? !!(scenes && !scenes.get?.(explicitMap)) : defaultMapMissing;
+    const presenceUuid = entry.uuid || uuid;
+    const isWorldActorRow = String(presenceUuid).startsWith("Actor.");
+    const planned = Number.isSafeInteger(listing?.place) ? listing.place : null;
+    if (planned !== null && planned <= 0) continue;
+
+    let placedCount = 0;
+    if (!mapMissing) {
+      if (typeof placedCountForMap === "function") {
+        placedCount = placedCountForMap(mapId, { presenceUuid, preparedKey: key, isWorldActorRow });
+      } else {
+        const targetPlaced = typeof placedForMap === "function" ? placedForMap(mapId) : placed;
+        if (
+          targetPlaced &&
+          ((key && targetPlaced.has(`prepared:${key}`)) ||
+            targetPlaced.has(presenceUuid) ||
+            (isWorldActorRow && targetPlaced.has(String(presenceUuid).split(".").pop())))
+        )
+          placedCount = planned ?? 1;
+      }
+    }
+    const remaining = planned === null ? (placedCount > 0 ? 0 : null) : Math.max(0, planned - placedCount);
+    if (remaining === 0) continue;
+    const count = remaining === null ? null : Math.min(20, remaining);
+    const rawDisposition = listing?.disposition ?? entry?.disposition ?? "hostile";
+    const disposition = VALID_DISPOSITIONS.has(rawDisposition) ? rawDisposition : "hostile";
+    const hidden =
+      typeof listing?.hidden === "boolean" ? listing.hidden : typeof entry?.hidden === "boolean" ? entry.hidden : false;
+    rows.push({
+      key,
+      name: entry.name || loc`Antagonist`,
+      uuid,
+      count,
+      planned,
+      remaining,
+      mapId: mapId ?? "",
+      mapMissing,
+      disposition,
+      hidden
+    });
+  }
+  return rows;
+}
+
+const dispositionLabel = value =>
+  ({
+    hostile: loc`Hostile`,
+    neutral: loc`Neutral`,
+    friendly: loc`Friendly`,
+    keep: loc`Token default`
+  })[value] ?? loc`Hostile`;
+
+/** Build the Play-panel view model for one prepared antagonist row. */
+function preparedNpcRowModel(row, { canvasReady = true, canvasDisabledReason = null } = {}) {
+  const canPlace = !!row.uuid && !row.mapMissing && (canvasReady || !!row.mapId) && !canvasDisabledReason;
+  const disabledReason = canvasDisabledReason
+    ? canvasDisabledReason
+    : row.mapMissing
+      ? loc`That prepared map is no longer in the world.`
+      : !row.uuid
+        ? loc`Link an NPC first: Edit in Prep's Antagonists`
+        : !canPlace
+          ? loc`View a scene first, then add the NPC to it.`
+          : null;
+  const dispText = dispositionLabel(row.disposition);
+  const label = row.hidden
+    ? row.remaining && row.remaining > 20
+      ? loc`${row.name} (${row.remaining} left, hidden)`
+      : loc`${row.name} (hidden)`
+    : row.remaining && row.remaining > 20
+      ? loc`${row.name} (${row.remaining} left)`
+      : row.name;
+  const tooltip = row.hidden
+    ? row.remaining && row.remaining > 20
+      ? loc`${row.name} ×${row.count} (${row.remaining} left) · ${dispText} · hidden`
+      : row.count
+        ? loc`${row.name} ×${row.count} · ${dispText} · hidden`
+        : loc`${row.name} · ${dispText} · hidden`
+    : row.remaining && row.remaining > 20
+      ? loc`${row.name} ×${row.count} (${row.remaining} left) · ${dispText}`
+      : row.count
+        ? loc`${row.name} ×${row.count} · ${dispText}`
+        : loc`${row.name} · ${dispText}`;
+  return {
+    key: row.key ?? "",
+    name: row.name,
+    uuid: row.uuid ?? "",
+    count: row.count ?? "",
+    mapId: row.mapId ?? "",
+    disposition: row.disposition ?? "hostile",
+    hidden: !!row.hidden,
+    label,
+    tooltip,
+    canPlace,
+    placeLabel: row.count ? loc`Place ×${row.count}` : loc`Place`,
+    placeTooltip:
+      disabledReason ??
+      (row.count
+        ? loc`Click a square on the map to place ${row.name} (×${row.count}). Esc cancels.`
+        : loc`Click a square on the map to place ${row.name}. Esc cancels.`),
+    centerLabel: loc`At center`,
+    centerAria: loc`Place ${row.name} at center`,
+    centerTooltip: disabledReason ?? loc`Place ${row.name} at the center of the current view without picking squares`,
+    optionsLabel: loc`Options…`,
+    optionsAria: loc`Placement options for ${row.name}`,
+    optionsTooltip: disabledReason ?? loc`Adjust count, disposition, or hidden for ${row.name} before placing`
+  };
+}
+
 /**
  * The Play view between fights.
  * @param {object|null} record  the `mission` setting's record
@@ -135,6 +292,7 @@ export function playPanel(record, world = {}) {
     onMap: onMapLine(world.onMap),
     intel: null,
     notPlaced: null,
+    notPlacedRows: null,
     events: null,
     last: null,
     stake: null,
@@ -198,8 +356,18 @@ export function playPanel(record, world = {}) {
     flexible -= 1;
   }
   if (world.notPlaced?.length) {
-    panel.notPlaced = loc`Not placed: ${world.notPlaced.join(", ")}`;
-    flexible -= 1;
+    const rich = typeof world.notPlaced[0] === "object" && world.notPlaced[0] !== null;
+    if (rich) {
+      const canvasReady = world.canvasReady !== false;
+      const canvasDisabledReason = world.canvasDisabledReason ?? null;
+      const prepared = world.notPlaced.map(row => preparedNpcRowModel(row, { canvasReady, canvasDisabledReason }));
+      panel.notPlaced = loc`Not placed: ${prepared.map(row => row.name).join(", ")}`;
+      panel.notPlacedRows = prepared;
+      flexible -= prepared.length;
+    } else {
+      panel.notPlaced = loc`Not placed: ${world.notPlaced.join(", ")}`;
+      flexible -= 1;
+    }
   }
   const events = (scene?.events ?? [])
     .map(key => (record.scriptedEvents ?? []).find(entry => (entry.key ?? entry.id) === key)?.name)
