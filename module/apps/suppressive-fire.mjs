@@ -56,10 +56,20 @@ export function crossings(token, movement, f) {
       hi = 1;
     if (
       b.teleport ||
-      !atHeight({ ...token, level: b.level ?? token.level, elevation: b.elevation ?? token.elevation }, f)
+      (f.levels.length && (!f.levels.includes(a.level ?? token.level) || !f.levels.includes(b.level ?? token.level)))
     ) {
       inside = false;
       continue;
+    }
+    const z = a.elevation ?? token.elevation,
+      dz = (b.elevation ?? token.elevation) - z;
+    if (!dz) {
+      if (z < f.elevationBottom || z >= f.elevationTop) hi = -1;
+    } else {
+      const lower = (f.elevationBottom - z) / dz,
+        upper = (f.elevationTop - z) / dz;
+      lo = Math.max(lo, Math.min(lower, upper));
+      hi = Math.min(hi, Math.max(lower, upper));
     }
     for (const [axis, length] of [
       ["x", token.width],
@@ -77,9 +87,9 @@ export function crossings(token, movement, f) {
       lo = Math.max(lo, Math.min(u, v));
       hi = Math.min(hi, Math.max(u, v));
     }
-    if (lo < hi && !inside && !overlaps(aWithSize(a), f, f.size))
+    if (lo < hi && !inside && !(z >= f.elevationBottom && z < f.elevationTop && overlaps(aWithSize(a), f, f.size)))
       result.push({ movementId: movement.id, crossingIndex: result.length });
-    inside = overlaps(aWithSize(b), f, f.size);
+    inside = z + dz >= f.elevationBottom && z + dz < f.elevationTop && overlaps(aWithSize(b), f, f.size);
   }
   function aWithSize(p) {
     return { ...p, width: token.width, height: token.height };
@@ -222,22 +232,28 @@ async function enter(card, target, entries) {
   const fresh = entries.filter(
     e => !existing?.entries.some(r => r.movementId === e.movementId && r.crossingIndex === e.crossingIndex)
   );
-  if (!fresh.length) return;
-  if (![...target.actor.effects].some(e => e.flags?.spycraft2?.suppressionSource === card.uuid))
-    await target.actor.createEmbeddedDocuments("ActiveEffect", [
+  if (!fresh.length && !existing?.effectPending) return;
+  const row = {
+    actorUuid: target.actor.uuid,
+    tokenUuid: target.uuid,
+    ...existing,
+    entries: [...(existing?.entries ?? []), ...fresh],
+    effectPending: true
+  };
+  await card.update({ "flags.spycraft2.suppression.crossers": [...f.crossers.filter(x => x !== existing), row] });
+  await ensurePenalty(card, row, target.actor);
+}
+async function ensurePenalty(card, row, actor) {
+  if (!actor || expired(fireOf(card), game.combats.get(fireOf(card).combatId))) return;
+  if (![...actor.effects].some(e => e.flags?.spycraft2?.suppressionSource === card.uuid))
+    await actor.createEmbeddedDocuments("ActiveEffect", [
       {
         name: loc`Suppressive Fire (−4)`,
         img: "icons/svg/downgrade.svg",
         flags: { spycraft2: { coverFire: card.uuid, suppressionSource: card.uuid } }
       }
     ]);
-  const row = {
-    actorUuid: target.actor.uuid,
-    tokenUuid: target.uuid,
-    ...existing,
-    entries: [...(existing?.entries ?? []), ...fresh]
-  };
-  await card.update({ "flags.spycraft2.suppression.crossers": [...f.crossers.filter(x => x !== existing), row] });
+  await markAttack(card, row.tokenUuid, { effectPending: false });
 }
 export async function onCommittedMove(token, movement) {
   if (!isLeadGM()) return;
@@ -257,7 +273,16 @@ export async function onCommittedMove(token, movement) {
 export async function suppressiveAttack(card, id) {
   const f = fireOf(card),
     row = f.crossers.find(x => x.tokenUuid === id);
-  if (!isLeadGM() || !card.author?.isGM || !row || row.used || row.pending || f.undone || !fromUuidSync(f.regionUuid))
+  if (
+    !isLeadGM() ||
+    !card.author?.isGM ||
+    !row ||
+    row.used ||
+    row.pending ||
+    row.effectPending ||
+    f.undone ||
+    !fromUuidSync(f.regionUuid)
+  )
     throw invalid();
   const target = fromUuidSync(id);
   const { actor, weapon, distance } = eligible(f, target);
@@ -335,10 +360,23 @@ export async function recoverFire() {
   for (const actor of actors)
     for (const effect of [...(actor.effects ?? [])]) {
       const id = effect.flags?.spycraft2?.suppressionSource;
-      if (id && !fromUuidSync(id)) await effect.delete();
+      if (id) {
+        const f = fireOf(fromUuidSync(id));
+        if (
+          !f ||
+          f.undone ||
+          f.ended ||
+          !f.crossers.some(r => r.actorUuid === actor.uuid) ||
+          expired(f, game.combats.get(f.combatId))
+        )
+          await effect.delete();
+      }
     }
   for (const card of records())
-    for (const row of fireOf(card).crossers) if (row.pending) await reconcileAttack(card, row);
+    for (const row of fireOf(card).crossers) {
+      if (row.effectPending) await ensurePenalty(card, row, fromUuidSync(row.actorUuid));
+      if (row.pending) await reconcileAttack(card, row);
+    }
   await cleanupFire();
 }
 export async function cleanupFire() {
@@ -385,7 +423,7 @@ export function renderFire(card, html) {
   };
   if (!f.ended && f.regionUuid && fromUuidSync(f.regionUuid)) {
     for (const row of f.crossers) {
-      if (row.used || row.pending) continue;
+      if (row.used || row.pending || row.effectPending) continue;
       try {
         const target = fromUuidSync(row.tokenUuid);
         eligible(f, target);

@@ -13,7 +13,13 @@ import {
   onCommittedMove,
   cleanupFire
 } from "../module/apps/suppressive-fire.mjs";
-import { rushDestinationClear, rushMoves, rushOutcome } from "../module/apps/maneuver.mjs";
+import {
+  validateComparison,
+  settleRush,
+  rushDestinationClear,
+  rushMoves,
+  rushOutcome
+} from "../module/apps/maneuver.mjs";
 import { criticalDamageDefaults } from "../module/rules/damage-application.mjs";
 import { coverFireOutcome, fireActionPlan } from "../module/rules/combat-actions.mjs";
 import { coverFireTargetIssue } from "../module/apps/combat-actions.mjs";
@@ -240,7 +246,23 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   docs.set("bad", bad);
   docs.set("invalid", invalidRegion);
   scene.regions.unshift(invalidRegion);
-  await onCommittedMove(target, path);
+  const card = game.messages[0],
+    save = card.update;
+  card.update = async function (p) {
+    if (enemy.effects.length) throw new Error("lost response");
+    await save.call(this, p);
+  };
+  const warn = console.warn;
+  try {
+    console.warn = () => {};
+    await onCommittedMove(target, path);
+  } finally {
+    console.warn = warn;
+    card.update = save;
+  }
+  assert.equal(card.flags.spycraft2.suppression.crossers[0].effectPending, true);
+  await recoverFire();
+  assert.equal(card.flags.spycraft2.suppression.crossers[0].effectPending, false);
   await onCommittedMove(target, path);
   const f = game.messages[0].flags.spycraft2.suppression;
   assert.equal(f.crossers.length, 1);
@@ -283,6 +305,12 @@ test("GC rechecks occupancy and ownership, spends five, deduplicates committed m
   await recoverFire();
   assert.equal(scene.regions.length, 0);
   assert.equal(enemy.effects.length, 0);
+  globalThis.ui = { notifications: { info: () => {} } };
+  w.system.shotsLoaded = 5;
+  await placeFire(data, owner);
+  assert.equal(w.system.shotsLoaded, 0);
+  await cleanupFire();
+  assert.equal(scene.regions.length, 0);
 });
 test("Bull Rush follows without overlap in either direction and Undo needs free destinations", () => {
   for (const [aw, bw] of [
@@ -341,13 +369,96 @@ test("Strafe rechecks Defense and total after confirmation, and persists a compl
     };
     await assert.rejects(resolveStrafe(message), /changed/);
     assert.equal(check.strafeResult, undefined);
-    delete check.successConfirmed;
+    assert.equal(check.successConfirmed, true);
     defense.total = 30;
     await resolveStrafe(message);
     assert.equal(check.successConfirmed, false);
     defense.total = 1;
     await resolveStrafe(message);
     assert.deepEqual(check.strafeResult.hits, []);
+  } finally {
+    systemDialog.input = previous;
+  }
+});
+test("an interrupted Undo resumes from the saved loser after a correction and avoids moving twice", async () => {
+  const gm = { id: "gm", isGM: true };
+  globalThis.game = { user: gm, users: { activeGM: gm } };
+  let writes = 0;
+  const scene = {
+    tokens: [],
+    async updateEmbeddedDocuments(type, moves) {
+      writes++;
+      for (const move of moves) {
+        const t = this.tokens.find(token => token.id === move._id);
+        t.x = move.x;
+        t.y = move.y;
+        t.flags.spycraft2.rushRestored = "op";
+      }
+    }
+  };
+  globalThis.canvas = { scene, grid: { size: 100 } };
+  const docs = {};
+  globalThis.fromUuidSync = id => docs[id];
+  const moves = ["A", "B"].map((id, i) => {
+    const from = { x: i * 200, y: 0 },
+      to = { x: 300 + i * 100, y: 0 };
+    const actor = { uuid: id + "-actor", effects: [] };
+    const token = {
+      id,
+      uuid: id,
+      ...to,
+      actor,
+      parent: scene,
+      flags: { spycraft2: { rushOrigin: from, rushOperation: "op" } }
+    };
+    docs[id] = token;
+    scene.tokens.push(token);
+    return { uuid: id, from, to };
+  });
+  const saved = { state: "applied", moves, operationId: "op", attack: "a", defense: "d", result: { push: 2 } };
+  let fail = true;
+  docs.B.actor.effects.push({
+    flags: { spycraft2: { conditionOperation: "op" } },
+    async delete() {
+      if (fail) throw new Error("interrupted");
+      docs.B.actor.effects = [];
+    }
+  });
+  function card(id, own, other, total) {
+    return (docs[id] = {
+      uuid: id,
+      flags: {
+        spycraft2: {
+          actorUuid: own + "-actor",
+          effectiveTotal: total,
+          maneuver: { own: { uuid: own }, other: { uuid: other } },
+          rushGroup: saved
+        }
+      },
+      async update(p) {
+        this.flags.spycraft2.rushGroup = p["flags.spycraft2.rushGroup"];
+      }
+    });
+  }
+  const a = card("a", "A", "B", 10),
+    d = card("d", "B", "A", 15);
+  Object.assign(a.flags.spycraft2, { opposed: { messageUuid: "d" }, bullRushAttack: { sizeDifference: 0 } });
+  d.flags.spycraft2.bullRushDefense = {};
+  const pair = {
+    rolls: [a, d].map(c => ({ uuid: c.uuid, total: c.flags.spycraft2.effectiveTotal, dice: 0, criticalCost: 0 }))
+  };
+  validateComparison(pair, a, d);
+  d.flags.spycraft2.effectiveTotal = 10;
+  assert.throws(() => validateComparison(pair, a, d));
+  const previous = systemDialog.input;
+  try {
+    systemDialog.input = async () => ({});
+    await assert.rejects(settleRush(a, true), /interrupted/);
+    fail = false;
+    await settleRush(a, true);
+    assert.equal(writes, 1);
+    assert.equal(docs.B.actor.effects.length, 0);
+    assert.equal(a.flags.spycraft2.rushGroup.state, "undone");
   } finally {
     systemDialog.input = previous;
   }

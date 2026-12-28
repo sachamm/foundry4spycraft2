@@ -54,7 +54,9 @@ export function squareFacts(token, offset, maximum) {
 
 // Capture the gesture before Foundry can start moving a token. Keyboard users can
 // place each square with Space and commit with Enter.
+let cancelPicker;
 export async function pickSquares(token, count) {
+  cancelPicker?.();
   if (!token || !Number.isSafeInteger(count) || count < 1 || canvas.grid.type !== 1 || canvas.grid.distance !== 5)
     throw new Refusal(loc`Choose a shooter on a map with 5 ft. squares and enter the square count.`);
   const { grid, stage } = canvas,
@@ -70,12 +72,14 @@ export async function pickSquares(token, count) {
   return new Promise(resolve => {
     const abort = new AbortController();
     const finish = result => {
+      cancelPicker = null;
       abort.abort();
       Hooks.off("canvasTearDown", hook);
       ink.destroy();
       resolve(result);
     };
-    const hook = Hooks.on("canvasTearDown", () => finish(null));
+    cancelPicker = () => finish(null);
+    const hook = Hooks.on("canvasTearDown", cancelPicker);
     function paint() {
       ink.clear();
       for (const c of [...cells, cursor]) {
@@ -252,7 +256,7 @@ export async function resolveStrafe(message) {
         message.uuid,
         id => target(id).actor.system.defense.total
       ).filter(row => row.hitIndex);
-      if (check.successConfirmed == null && typeof actor.confirmCheckOutcome === "function")
+      if (check.successConfirmed !== hits.length > 0 && typeof actor.confirmCheckOutcome === "function")
         await actor.confirmCheckOutcome(message, { succeeded: hits.length > 0 });
       validate();
       if (!hits.length) {

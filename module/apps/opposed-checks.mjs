@@ -207,7 +207,11 @@ rollPipeline.register({
     if (!Number.isFinite(check.rawTotal) || check.resolved || check.superseded || check.declaredSkillDC) return null;
     // Neither side of an opposed check may take 10 or 20.
     if ((check.checkMethod ?? "roll") !== "roll") return null;
-    if (!(message.isAuthor || user.isGM) || check.opposed?.outcome === "won" || check.opposed?.outcome === "lost")
+    if (
+      !(message.isAuthor || user.isGM) ||
+      (!(check.bullRushAttack && check.maneuver && !check.rushGroup) &&
+        (check.opposed?.outcome === "won" || check.opposed?.outcome === "lost"))
+    )
       return null;
     return [{ label: "Compare with an opposing check", placement: "card", run: () => compareOpposed(message) }];
   }

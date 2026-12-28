@@ -241,7 +241,24 @@ function plan(a, b, outcome) {
   });
 }
 const flags = m => m?.flags?.spycraft2;
-async function settle(message, undo) {
+export function validateComparison(pair, ...cards) {
+  if (
+    !pair ||
+    pair.rolls?.length !== 2 ||
+    cards.some(card => {
+      const row = pair.rolls.find(r => r.uuid === card.uuid),
+        live = flags(card);
+      return (
+        !row ||
+        row.total !== live.effectiveTotal ||
+        row.dice !== (live.boostSpent ?? 0) ||
+        row.criticalCost !== (live.criticalActivation?.cost ?? 0)
+      );
+    })
+  )
+    throw new Refusal(loc`The rolls changed. Compare the two checks again before moving.`);
+}
+export async function settleRush(message, undo) {
   const check = flags(message),
     defense = fromUuidSync(check.opposed.messageUuid),
     d = flags(defense);
@@ -264,7 +281,7 @@ async function settle(message, undo) {
     defense.visible === false
   )
     throw changed();
-  const result = rushOutcome(check, d, check.bullRushAttack.sizeDifference);
+  const result = undo ? check.rushGroup.result : rushOutcome(check, d, check.bullRushAttack.sizeDifference);
   if (
     !(await systemDialog.input({
       window: { title: undo ? loc`Undo Bull Rush` : loc`Apply Bull Rush` },
@@ -278,49 +295,67 @@ async function settle(message, undo) {
     async () => {
       const saved = flags(message).rushGroup;
       const stamp = async record => {
-        for (const card of [message, defense]) await card.update({ "flags.spycraft2.rushGroup": record });
+        for (const card of record.state === "undone" ? [defense, message] : [message, defense])
+          await card.update({ "flags.spycraft2.rushGroup": record });
       };
       if (
         !isLeadGM() ||
         flags(message).opposed.messageUuid !== defense.uuid ||
-        !same(result, rushOutcome(flags(message), flags(defense), check.bullRushAttack.sizeDifference))
+        (!undo && !same(result, rushOutcome(flags(message), flags(defense), check.bullRushAttack.sizeDifference)))
       )
         throw changed();
       if (flags(defense).rushGroup && flags(defense).rushGroup.operationId !== saved?.operationId) throw changed();
       const loser = result.push ? b.actor : a.actor;
       if (undo) {
-        if (!saved || saved.state !== "applied" || saved.moves.length !== 2) throw changed();
-        const moves = saved.moves.map(m => {
-          const t = fromUuidSync(m.uuid);
-          if (
-            ![a, b].includes(t) ||
-            t.x !== m.to.x ||
-            t.y !== m.to.y ||
-            t.parent !== canvas.scene ||
-            t.level !== m.from.level ||
-            t.elevation !== m.from.elevation ||
-            !rushDestinationClear(a, b, t, m.from, canvas.grid.size) ||
-            !same(m.from, t.flags?.spycraft2?.rushOrigin) ||
-            t.flags.spycraft2.rushOperation !== saved.operationId
-          )
-            throw changed();
-          return {
-            _id: t.id,
-            x: m.from.x,
-            y: m.from.y,
-            "flags.spycraft2.rushOperation": null,
-            "flags.spycraft2.rushOrigin": null
-          };
-        });
-        if (moves[0]._id !== a.id || moves[1]._id !== b.id || intersects(a, moves[0], b, moves[1], canvas.grid.size))
+        if (
+          !saved ||
+          !["applied", "undoing"].includes(saved.state) ||
+          saved.moves.length !== 2 ||
+          saved.attack !== message.uuid ||
+          saved.defense !== defense.uuid ||
+          !same(saved.result, result)
+        )
           throw changed();
-        await a.parent.updateEmbeddedDocuments("Token", moves);
+        if (saved.state === "applied") await stamp({ ...saved, state: "undoing" });
+        const restored = saved.moves.every((m, i) => {
+          const t = [a, b][i];
+          return m.uuid === t.uuid && t.flags?.spycraft2?.rushRestored === saved.operationId;
+        });
+        if (!restored) {
+          const moves = saved.moves.map(m => {
+            const t = fromUuidSync(m.uuid);
+            if (
+              ![a, b].includes(t) ||
+              t.x !== m.to.x ||
+              t.y !== m.to.y ||
+              t.parent !== canvas.scene ||
+              t.level !== m.from.level ||
+              t.elevation !== m.from.elevation ||
+              !rushDestinationClear(a, b, t, m.from, canvas.grid.size) ||
+              !same(m.from, t.flags?.spycraft2?.rushOrigin) ||
+              t.flags.spycraft2.rushOperation !== saved.operationId
+            )
+              throw changed();
+            return {
+              _id: t.id,
+              x: m.from.x,
+              y: m.from.y,
+              "flags.spycraft2.rushRestored": saved.operationId,
+              "flags.spycraft2.rushOperation": null,
+              "flags.spycraft2.rushOrigin": null
+            };
+          });
+          if (moves[0]._id !== a.id || moves[1]._id !== b.id || intersects(a, moves[0], b, moves[1], canvas.grid.size))
+            throw changed();
+          await a.parent.updateEmbeddedDocuments("Token", moves);
+        }
         for (const e of [...loser.effects])
           if (e.flags?.spycraft2?.conditionOperation === saved.operationId) await e.delete();
         await stamp({ ...saved, state: "undone" });
         return;
       }
       if (saved && saved.state !== "prepared") throw changed();
+      validateComparison(flags(message).opposed?.pair, message, defense);
       const group = saved ?? {
         operationId: foundry.utils.randomID(),
         state: "prepared",
@@ -342,6 +377,7 @@ async function settle(message, undo) {
       if (!moved) {
         verifyManeuver(proof);
         verifyManeuver(d.maneuver);
+        validateComparison(flags(message).opposed?.pair, message, defense);
         const moves = plan(a, b, result);
         if (!same(group.moves, moves)) throw changed();
         await a.parent.updateEmbeddedDocuments(
@@ -349,6 +385,7 @@ async function settle(message, undo) {
           moves.map(m => ({
             _id: fromUuidSync(m.uuid).id,
             ...m.to,
+            "flags.spycraft2.rushRestored": null,
             "flags.spycraft2.rushOperation": group.operationId,
             "flags.spycraft2.rushOrigin": m.from
           }))
@@ -376,7 +413,7 @@ rollPipeline.register({
       check.rushGroup?.state === "undone"
     )
       return null;
-    const undo = check.rushGroup?.state === "applied";
-    return [{ label: undo ? loc`Undo Bull Rush` : loc`Apply Bull Rush`, run: () => settle(message, undo) }];
+    const undo = ["applied", "undoing"].includes(check.rushGroup?.state);
+    return [{ label: undo ? loc`Undo Bull Rush` : loc`Apply Bull Rush`, run: () => settleRush(message, undo) }];
   }
 });
