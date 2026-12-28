@@ -8,8 +8,11 @@ import { loc } from "../i18n.mjs";
 import { resolutionGuide } from "./resolution-text.mjs";
 import { spendProfile } from "../rules/gc/npc-state.mjs";
 import { resultHiddenFrom } from "./card-visibility.mjs";
+import { visibleModifierPills } from "./chat-breakdown.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
+const MAX_MODIFIER_PILLS = 3;
+const SPEND_CLOSE_IDS = new Set(["quickBoostControl", "boostControl", "finishControl"]);
 
 /**
  * The name to show on a card: the actor's code name when it has one, otherwise the name without the role or
@@ -265,12 +268,26 @@ export function compactChatCard(message, html) {
   if (!content || content.querySelector(":scope > .sc2-card-details")) return;
   const doc = content.ownerDocument;
   const primary = [...html.querySelectorAll("button.sc2-primary-action")];
-  if (primary.length) {
+  const inlineCover = html.querySelector(".sc2-inline-cover");
+  if (primary.length || inlineCover) {
     const leading = doc.createElement("div");
-    leading.className = "spycraft2 roll-controls sc2-leading-controls";
+    leading.className = `spycraft2 roll-controls sc2-leading-controls${inlineCover ? " sc2-has-inline-cover" : ""}`;
+    if (inlineCover) leading.append(inlineCover);
     leading.append(...primary);
     content.append(leading);
     for (const row of html.querySelectorAll(".roll-controls")) if (!row.children.length) row.remove();
+  }
+  // Keep Spend and Closing controls on a single compact row when both are present on the card.
+  for (const row of html.querySelectorAll(".roll-controls:not(.sc2-leading-controls)")) {
+    const buttons = [...row.children].filter(el => el.tagName === "BUTTON");
+    if (
+      buttons.length >= 2 &&
+      buttons.length === row.children.length &&
+      buttons.every(btn => SPEND_CLOSE_IDS.has(btn.dataset?.rollControl)) &&
+      buttons.some(btn => btn.dataset?.rollControl === "finishControl")
+    ) {
+      row.classList.add("sc2-spend-close-row");
+    }
   }
   const details = doc.createElement("details");
   details.className = "spycraft2 sc2-card-details";
@@ -280,6 +297,82 @@ export function compactChatCard(message, html) {
   body.className = "sc2-card-notes";
   const flavor = html.querySelector(".message-header .flavor-text");
   const notes = flavor ? takeFlavorNotes(flavor, body) : 0;
+  // Render W1.4 modifiers[] as one 1-row capped strip of 13px provenance pills (+ "+N more" expanding Details),
+  // strictly mayExplain()-gated so hidden NPC bonuses stay private.
+  const pills = visibleModifierPills(message, check, globalThis.game?.user);
+  let hasFullModifiers = false;
+  if (pills.length && !content.querySelector(".sc2-modifier-strip")) {
+    const strip = doc.createElement("div");
+    strip.className = "spycraft2 sc2-modifier-strip";
+    strip.setAttribute("role", "list");
+    strip.setAttribute("aria-label", loc`Modifiers`);
+    const pillEls = [];
+    const initialCap = pills.length > MAX_MODIFIER_PILLS ? MAX_MODIFIER_PILLS : pills.length;
+    for (let i = 0; i < initialCap; i++) {
+      const pill = pills[i];
+      const chip = doc.createElement("span");
+      chip.className = "sc2-modifier-pill";
+      chip.setAttribute("role", "listitem");
+      chip.textContent = pill.text;
+      if (pill.tooltip) {
+        chip.dataset.tooltip = pill.tooltip;
+        chip.setAttribute("aria-label", pill.tooltip);
+      }
+      pillEls.push(chip);
+      strip.append(chip);
+    }
+    const more = doc.createElement("button");
+    more.type = "button";
+    more.className = "sc2-modifier-more";
+    more.setAttribute("aria-expanded", "false");
+    more.dataset.tooltip = loc`Show all modifiers in Details`;
+    const updateMore = shownCount => {
+      const hidden = pills.length - shownCount;
+      if (hidden > 0) {
+        more.textContent = loc`+${hidden} more`;
+        more.setAttribute("aria-label", loc`Show ${hidden} more modifiers in Details`);
+        if (!more.parentNode) strip.append(more);
+      } else if (more.parentNode) {
+        more.remove();
+      }
+    };
+    const guideBox = content.querySelector(".sc2-result-guide");
+    if (guideBox) guideBox.after(strip);
+    else content.prepend(strip);
+    updateMore(pillEls.length);
+    // In a real browser layout, trim trailing pills until neither the strip nor any individual pill overflows,
+    // keeping at least one visible pill so a lone long modifier never collapses to 0 pills + "+1 more".
+    const trimOverflow = () => {
+      if (!(strip.clientWidth > 0)) return false;
+      const overflows = () =>
+        strip.scrollWidth > strip.clientWidth + 1 || pillEls.some(el => el.scrollWidth > el.clientWidth + 1);
+      while (pillEls.length > 1 && overflows()) {
+        pillEls.pop().remove();
+        updateMore(pillEls.length);
+      }
+      return true;
+    };
+    if (!trimOverflow()) {
+      doc.defaultView?.requestAnimationFrame?.(() => trimOverflow());
+    }
+    more.addEventListener?.("click", () => {
+      details.open = true;
+      more.setAttribute("aria-expanded", "true");
+      details.querySelector("summary")?.focus?.();
+    });
+    details.addEventListener?.("toggle", () => {
+      more.setAttribute("aria-expanded", details.open ? "true" : "false");
+    });
+    const fullList = doc.createElement("ul");
+    fullList.className = "sc2-card-modifiers-full";
+    for (const pill of pills) {
+      const li = doc.createElement("li");
+      li.textContent = pill.tooltip || pill.text;
+      fullList.append(li);
+    }
+    body.prepend(fullList);
+    hasFullModifiers = true;
+  }
   const actor = speakerActor(message);
   let threatAllowed = check.actionDiceAllowed !== false;
   if (actor?.type === "npc" && actor.isOwner) {
@@ -342,6 +435,6 @@ export function compactChatCard(message, html) {
   const kind = ["attack", "damage"].includes(check.checkKind) ? check.checkKind : "check";
   guide.append(...guideLines(kind, doc));
   details.append(guide);
-  if (!notes) body.remove();
+  if (!notes && !hasFullModifiers) body.remove();
   content.append(details);
 }

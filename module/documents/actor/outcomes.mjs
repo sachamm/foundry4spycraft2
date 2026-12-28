@@ -12,7 +12,13 @@ import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
-import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
+import {
+  boostPaymentQuote,
+  paidBoostSurcharge,
+  generousSurchargeQuote,
+  resolveRollBinding,
+  rollBindingId
+} from "../../rules/boost-payments.mjs";
 import {
   missingRollBenefit,
   rollFunding,
@@ -179,8 +185,15 @@ export const ActorOutcomes = Base =>
       // made for someone on the GC's client never opens that review: a waiting request was answered by its roller
       // when it was sent (`poolAgreedBy` names them, `poolFloor` is the lowest pool they agreed to), and is noted
       // here, when the dice are really spent. A request that would go lower than was agreed is not made.
-      const { reviewPool = false, poolAgreedBy = null, poolFloor = null, ...chosen } = options;
+      const {
+        reviewPool = false,
+        requireAffordable = false,
+        poolAgreedBy = null,
+        poolFloor = null,
+        ...chosen
+      } = options;
       let input = chosen;
+      const targetRollId = rollBindingId(message, { rollId: input.rollId });
       const reviewed = (run, { request = false } = {}) =>
         (reviewPool || poolAgreedBy) && Number.isSafeInteger(Number(input.count ?? 1))
           ? actorWorkflow(
@@ -192,7 +205,7 @@ export const ActorOutcomes = Base =>
                 input: { ...input, ...surchargeFundingInput(input) },
                 ledger: true,
                 // The Shaken surcharge is paid once per roll: what this roll has paid is not counted again.
-                surchargePaid: paidBoostSurcharge(this, message),
+                surchargePaid: paidBoostSurcharge(this, message, { rollId: targetRollId }),
                 floor: poolFloor,
                 // Asking is not spending: a request is logged by the client that makes it, if it is made.
                 log: !request,
@@ -250,6 +263,7 @@ export const ActorOutcomes = Base =>
         });
         if (!input) return null;
         delete input.askOptions;
+        if (!input.rollId) input.rollId = targetRollId;
       }
       if (
         game.user?.isGM &&
@@ -275,6 +289,19 @@ export const ActorOutcomes = Base =>
         const reason = blocked();
         if (reason) return refuseStep(reason);
         const check = message.flags.spycraft2;
+        const binding = resolveRollBinding(message, { rollId: input.rollId ?? targetRollId, check });
+        if (!binding.eligible) {
+          return refuseStep(loc`The selected roll on this card is no longer eligible for an action die.`);
+        }
+        const resolvedRollId = binding.rollId;
+        if (
+          !Array.isArray(check.rolls) &&
+          typeof input.rollId === "string" &&
+          input.rollId &&
+          rollBindingId(message, { check }) !== resolvedRollId
+        ) {
+          return refuseStep(loc`This roll identity no longer matches the card.`);
+        }
         const expected = rollEvidence(check);
         if (prepared !== null && expected !== prepared)
           throw new Refusal(loc`This result changed while the boost was being prepared. Review the current result.`);
@@ -295,14 +322,26 @@ export const ActorOutcomes = Base =>
             })
           : actionDieBoostPlan(this.system, check, { ...input, count: Number(input.count ?? 1) });
         if (plan.blocked) return refuseStep(plan.reason);
-        input = { ...input, ...surchargeFundingInput(input) };
+        input = { ...input, ...surchargeFundingInput(input), rollId: resolvedRollId };
         const boostQuote =
           currentShaken.extraDice || input.surchargeAllocations !== undefined
-            ? boostPaymentQuote(this, message, { ...input, count: plan.count })
+            ? boostPaymentQuote(this, message, { ...input, count: plan.count, rollId: resolvedRollId })
             : null;
+        const requiredOrdinary = boostQuote
+          ? boostQuote.payments.filter(p => !p.bonusPoolId).reduce((sum, p) => sum + p.count, 0)
+          : plan.bonusPoolId
+            ? 0
+            : plan.count;
+        if (requireAffordable && requiredOrdinary > 0 && requiredOrdinary > (this.system.actionDice?.value ?? 0)) {
+          return refuseStep(
+            loc`Not enough action dice remain (${this.system.actionDice?.value ?? 0} left, need ${requiredOrdinary}). Use a logged GC correction if dice were missed.`
+          );
+        }
         const roll = await new Roll(plan.formula).evaluate();
         if (shakenRules(this.actionDiceFundingSystem).grade !== currentShaken.grade)
           throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
+        if (!resolveRollBinding(message, { rollId: resolvedRollId, check: message.flags?.spycraft2 }).eligible)
+          throw new Refusal(loc`The selected roll on this card is no longer eligible for an action die.`);
         if (rollEvidence(message.flags?.spycraft2) !== expected)
           throw new Refusal(loc`The result changed during the action-die roll. Review it before retrying.`);
         const fresh = plan.bonusPoolId
@@ -322,6 +361,21 @@ export const ActorOutcomes = Base =>
               actionDicePoolFingerprint(fresh.pool) !== actionDicePoolFingerprint(plan.pool)))
         )
           throw new Error(fresh.reason || loc`The action-die source changed before payment. Review the current grant.`);
+        if (requireAffordable) {
+          const postQuote = boostQuote
+            ? boostPaymentQuote(this, message, { ...input, count: fresh.count, rollId: resolvedRollId })
+            : null;
+          const postOrdinary = postQuote
+            ? postQuote.payments.filter(p => !p.bonusPoolId).reduce((sum, p) => sum + p.count, 0)
+            : fresh.bonusPoolId
+              ? 0
+              : fresh.count;
+          if (postOrdinary > 0 && postOrdinary > (this.system.actionDice?.value ?? 0)) {
+            throw new Refusal(
+              loc`Not enough action dice remain (${this.system.actionDice?.value ?? 0} left, need ${postOrdinary}). Use a logged GC correction if dice were missed.`
+            );
+          }
+        }
         if (boostQuote)
           return actorWorkflow("applyPaidCheckBoost", this, message, {
             check,
@@ -358,7 +412,7 @@ export const ActorOutcomes = Base =>
               payments: [payment],
               allocations: [{ bonusPoolId: payment.bonusPoolId, count: payment.count, scope: "boost" }]
             },
-            { purpose: "Check boost", plan, faces: roll.dice.map(d => d.total) }
+            { purpose: "Check boost", plan, faces: roll.dice.map(d => d.total), details: { rollId: resolvedRollId } }
           ),
           paymentReceiptId = row.id;
         const next = {

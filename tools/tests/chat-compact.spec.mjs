@@ -319,3 +319,142 @@ test("a conditional error explanation stays behind Details instead of becoming a
   await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
   await expect(page.locator(".sc2-card-notes")).toContainText("if it misses");
 });
+
+test("W3.2(c): compact card stays <= 230px on a 300px sidebar with long name, two dice sources, inline cover, and 1-row capped modifier pills", async ({
+  page
+}) => {
+  const denseCard = `
+    <ol id="chat-log" class="chat-log themed theme-light" style="width:300px;list-style:none;padding:0;margin:0">
+      <li class="chat-message message flexcol sc2-card" data-message-id="m-dense">
+        <header class="message-header flexrow">
+          <h4 class="message-sender">Dr. Konstantin Alexandrovich Volkov — Senior Field Operations Director (Close protection)</h4>
+          <span class="message-metadata"><time class="message-timestamp">now</time></span>
+          <span class="flavor-text">Attack: Tactical 9mm pistol<br><small>Point blank: +1</small></span>
+        </header>
+        <div class="message-content">
+          <div class="dice-roll"><div class="dice-result"><div class="dice-formula">1d20 + 7</div><div class="dice-tooltip" style="display:none">14 + 7</div><h4 class="dice-total">21</h4></div></div>
+        </div>
+        <div class="spycraft2 roll-controls">
+          <select class="sc2-inline-cover" aria-label="Cover"><option>Half (+4)</option></select>
+          <button type="button" class="sc2-primary-action" data-roll-control="attackResolutionControl">Resolve vs Defense 16: hit</button>
+        </div>
+        <div class="spycraft2 roll-controls">
+          <button type="button" data-roll-control="quickBoostControl">Spend 2 action dice (+1d4), Shaken II +1</button>
+          <button type="button" class="sc2-split-more" data-roll-control="boostControl">▾</button>
+          <button type="button" class="sc2-quiet-action" data-roll-control="finishControl">I'm done</button>
+        </div>
+      </li>
+    </ol>`;
+  await page.setContent(
+    `<style>*{box-sizing:border-box}body{margin:0}${systemCss()}</style><body class="theme-dark"><div id="interface" class="themed theme-dark">${denseCard}</div></body>`
+  );
+  await page.evaluate(
+    async ({ guidance, compact }) => {
+      window.game = {
+        user: { id: "p1", isGM: false },
+        scenes: { get: () => null },
+        actors: { get: () => null }
+      };
+      const message = {
+        id: "m-dense",
+        isAuthor: true,
+        blind: false,
+        isContentVisible: true,
+        speaker: { actor: "a1" },
+        flags: {
+          spycraft2: {
+            checkKind: "attack",
+            rawTotal: 21,
+            naturalDie: 14,
+            actorUuid: "Actor.a1",
+            attackResolution: { hit: true, defense: 16 },
+            modifiers: [
+              { id: "pb", label: "Point blank", value: 1, source: "map" },
+              { id: "flank", label: "Flanking", value: 2, source: "map" },
+              { id: "cover", label: "Cover", value: 4, source: "region" },
+              { id: "range", label: "Range", value: -2, source: "map" },
+              { id: "prone", label: "Prone", value: -2, source: "condition" }
+            ]
+          }
+        }
+      };
+      const html = document.querySelector(".chat-message");
+      (await import(guidance)).renderCheckGuidance(message, message.flags.spycraft2, html, window.game.user);
+      (await import(compact)).compactChatCard(message, html);
+    },
+    {
+      guidance: uiModuleUrl("module/rolls/chat-guidance.mjs"),
+      compact: uiModuleUrl("module/rolls/chat-compact.mjs")
+    }
+  );
+
+  // Height <= 230px on a 300px sidebar
+  const cardBox = await page.locator(".chat-message").boundingBox();
+  expect(cardBox.width).toBeLessThanOrEqual(300.5);
+  expect(cardBox.height).toBeLessThanOrEqual(230);
+
+  // 1-row capped 13px provenance pills + "+N more" expands Details
+  const strip = page.locator(".sc2-modifier-strip");
+  await expect(strip).toBeVisible();
+  const stripBox = await strip.boundingBox();
+  expect(stripBox.height).toBeLessThanOrEqual(32);
+  const pillFont = await page
+    .locator(".sc2-modifier-pill")
+    .first()
+    .evaluate(el => getComputedStyle(el).fontSize);
+  expect(pillFont).toBe("13px");
+  const moreBtn = page.locator(".sc2-modifier-more");
+  await expect(moreBtn).toBeVisible();
+  await expect(moreBtn).toContainText(/\+\d+ more/);
+
+  // Spend + Closing sit on one row, and inline Cover stays compact beside the primary Resolve button
+  const coverBox = await page.locator(".sc2-inline-cover").boundingBox();
+  const primaryBox = await page.locator('button[data-roll-control="attackResolutionControl"]').boundingBox();
+  expect(Math.abs(coverBox.y - primaryBox.y)).toBeLessThanOrEqual(2);
+  expect(primaryBox.width).toBeGreaterThan(coverBox.width);
+  const spendBox = await page.locator('button[data-roll-control="quickBoostControl"]').boundingBox();
+  const closeBox = await page.locator('button[data-roll-control="finishControl"]').boundingBox();
+  expect(Math.abs(spendBox.y - closeBox.y)).toBeLessThanOrEqual(2);
+
+  // Dark-mode parity inside Foundry v14 <ol class="chat-log themed theme-light">
+  const darkSurface = await page
+    .locator(".chat-message")
+    .evaluate(el => getComputedStyle(el).getPropertyValue("--sc2-surface").trim().toLowerCase());
+  expect(darkSurface).toBe("#171c1c");
+
+  // Details starts closed and expands when "+N more" is clicked
+  const details = page.locator(".sc2-card-details");
+  await expect(details).not.toHaveAttribute("open", "");
+  await moreBtn.click();
+  await expect(details).toHaveAttribute("open", "");
+  await expect(details.locator(".sc2-card-modifiers-full li")).toHaveCount(5);
+});
+
+test("W3.2(c): hidden NPC modifiers never render modifier pills for non-GM players", async ({ page }) => {
+  await page.setContent(`<style>${systemCss()}</style><div class="theme-light">${card}</div>`);
+  await page.evaluate(
+    async ({ compact }) => {
+      const npc = { type: "npc", uuid: "Actor.npc1", isOwner: false, system: {} };
+      window.game = { user: { id: "p2", isGM: false }, scenes: { get: () => null }, actors: { get: () => null } };
+      window.fromUuidSync = uuid => (uuid === "Actor.npc1" ? npc : null);
+      const message = {
+        isAuthor: false,
+        blind: false,
+        isContentVisible: true,
+        speaker: { actor: "npc1" },
+        flags: {
+          spycraft2: {
+            checkKind: "attack",
+            rawTotal: 21,
+            actorUuid: "Actor.npc1",
+            modifiers: [{ id: "secret", label: "Hidden Ambush", value: 4, source: "npc" }]
+          }
+        }
+      };
+      (await import(compact)).compactChatCard(message, document.querySelector(".chat-message"));
+    },
+    { compact: uiModuleUrl("module/rolls/chat-compact.mjs") }
+  );
+  await expect(page.locator(".sc2-modifier-strip")).toHaveCount(0);
+  await expect(page.locator(".chat-message")).not.toContainText("Hidden Ambush");
+});

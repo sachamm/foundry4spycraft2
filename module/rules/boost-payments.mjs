@@ -2,15 +2,60 @@ import { shakenActionDieCost } from "./shaken.mjs";
 import { rollFunding, multipartActionDicePlan, paymentIdValid } from "./action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
+/**
+ * Resolve the specific eligible roll binding on a card so multi-roll cards bind spends per roll, not card-wide.
+ * When an explicit roll ID is supplied (via options or `check.rollId`), requires an exact match rather than
+ * silently substituting another roll.
+ */
+export function resolveRollBinding(message, { rollId, check } = {}) {
+  const c = check ?? message?.flags?.spycraft2 ?? {};
+  const messageUuid = message?.uuid ?? message?.id ?? "";
+  const explicitId =
+    typeof rollId === "string" && rollId.trim()
+      ? rollId.trim()
+      : typeof c.rollId === "string" && c.rollId.trim()
+        ? c.rollId.trim()
+        : "";
+  if (Array.isArray(c.rolls)) {
+    if (!c.rolls.length) {
+      return { messageUuid, rollId: explicitId || "roll-0", eligible: false };
+    }
+    if (explicitId) {
+      const chosen = c.rolls.find(r => r && String(r.id) === explicitId) ?? null;
+      return {
+        messageUuid,
+        rollId: explicitId,
+        eligible: !!chosen && chosen.eligible !== false && chosen.resolved !== true
+      };
+    }
+    const chosen = c.rolls.find(r => r && r.eligible !== false && r.resolved !== true) ?? c.rolls[0];
+    return {
+      messageUuid,
+      rollId: String(chosen?.id ?? "roll-0"),
+      eligible: !!chosen && chosen.eligible !== false && chosen.resolved !== true
+    };
+  }
+  const resolvedId =
+    explicitId || (Number.isSafeInteger(c.rollIndex) && c.rollIndex >= 0 ? `roll-${c.rollIndex}` : "roll-0");
+  return { messageUuid, rollId: resolvedId, eligible: true };
+}
+
+/** Resolve the specific eligible roll identifier on a card so multi-roll cards bind spends per roll, not card-wide. */
+export function rollBindingId(message, { rollId, check } = {}) {
+  return resolveRollBinding(message, { rollId, check }).rollId;
+}
+
 /** Actor receipts, rather than editable counters on the roll, prove this check's previously paid surcharge. */
-export function paidBoostSurcharge(actor, message) {
+export function paidBoostSurcharge(actor, message, { rollId } = {}) {
   let paid = 0;
   const messageUuid = message?.uuid ?? message?.id;
+  const targetRollId = rollBindingId(message, { rollId });
   for (const row of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
     if (
       row?.actorUuid !== actor.uuid ||
       row.messageUuid !== messageUuid ||
       row.details?.benefit !== "checkBoost" ||
+      (row.details?.rollId ?? "roll-0") !== targetRollId ||
       !["spent", "reviewed"].includes(row.state) ||
       (row.state === "reviewed" && row.benefitRemains !== true)
     )
@@ -48,10 +93,14 @@ export function paidBoostSurcharge(actor, message) {
 export function boostPaymentQuote(
   actor,
   message,
-  { count = 1, bonusPoolId = "", surchargeBonusPoolId, surchargeAllocations } = {}
+  { count = 1, bonusPoolId = "", surchargeBonusPoolId, surchargeAllocations, rollId } = {}
 ) {
+  const targetRollId = rollBindingId(message, { rollId });
   const system = rollFunding(actor.actionDiceFundingSystem),
-    cost = shakenActionDieCost(system, { baseCost: count, surchargePaid: paidBoostSurcharge(actor, message) });
+    cost = shakenActionDieCost(system, {
+      baseCost: count,
+      surchargePaid: paidBoostSurcharge(actor, message, { rollId: targetRollId })
+    });
   if (cost.blocked) throw new Refusal(cost.reason);
   const pool = system.bonusActionDice?.[bonusPoolId],
     feeSource =
@@ -71,10 +120,17 @@ export function boostPaymentQuote(
     periods: actor.usagePeriods,
     purpose: "Check boost"
   });
-  return { ...cost, allocations, payments: payment.payments };
+  return { ...cost, rollId: targetRollId, allocations, payments: payment.payments };
 }
 export const boostPaymentSignature = quote =>
-  JSON.stringify([quote.grade, quote.totalGrade, quote.surchargePaid, quote.surcharge, quote.payments]);
+  JSON.stringify([
+    quote.rollId ?? "roll-0",
+    quote.grade,
+    quote.totalGrade,
+    quote.surchargePaid,
+    quote.surcharge,
+    quote.payments
+  ]);
 
 /** Generous: the receiver pays only their remaining check surcharge; the Pointman supplies the one benefit die. */
 export function generousSurchargeQuote(actor, message, { surchargeBonusPoolId = "", surchargeAllocations } = {}) {
