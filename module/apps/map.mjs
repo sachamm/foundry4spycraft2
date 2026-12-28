@@ -211,7 +211,7 @@ function wallBetween(from, to, type) {
 }
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
-const tokenLevelId = token =>
+export const tokenLevelId = token =>
   token?.document?.level ?? token?.document?.flags?.spycraft2?.level ?? token?.level ?? null;
 const sceneRegions = () => (globalThis.canvas?.scene?.regions ? [...globalThis.canvas.scene.regions] : []);
 
@@ -223,7 +223,12 @@ const sceneRegions = () => (globalThis.canvas?.scene?.regions ? [...globalThis.c
 export function coverCheckTokens(
   attacker,
   target,
-  { allowPartialBarrierHugging, viewerIsGM = globalThis.game?.user?.isGM === true } = {}
+  {
+    allowPartialBarrierHugging,
+    viewerIsGM = globalThis.game?.user?.isGM === true,
+    attackerBoxOverride = null,
+    attackerLevelIdOverride = undefined
+  } = {}
 ) {
   const base = {
     attackerTokenUuid: attacker?.document?.uuid ?? attacker?.uuid ?? "",
@@ -234,7 +239,7 @@ export function coverCheckTokens(
     return { status: "unknown", grade: null, id: "unknown", reason: "map-unavailable", ...base };
   }
   const grid = gridFacts(),
-    a = boxOf(attacker),
+    a = attackerBoxOverride ?? boxOf(attacker),
     t = boxOf(target),
     centre = boxCentre(a);
   const points = coverPoints(t);
@@ -261,7 +266,7 @@ export function coverCheckTokens(
         grid,
         attackerElevation: a.elevation,
         targetElevation: t.elevation,
-        attackerLevelId: tokenLevelId(attacker),
+        attackerLevelId: attackerLevelIdOverride !== undefined ? attackerLevelIdOverride : tokenLevelId(attacker),
         targetLevelId: tokenLevelId(target),
         viewerIsGM,
         ...(allowPartialBarrierHugging !== undefined ? { allowPartialBarrierHugging } : {})
@@ -562,7 +567,10 @@ export function recheckAttackContext(snapshot) {
 }
 
 /** Build an engagement/flanking participant descriptor for a canvas token. */
-function tokenParticipant(token, { explicitReachFeet = null, viewerIsGM = globalThis.game?.user?.isGM === true } = {}) {
+export function tokenParticipant(
+  token,
+  { explicitReachFeet = null, viewerIsGM = globalThis.game?.user?.isGM === true, boxOverride = null } = {}
+) {
   const actor = token?.actor;
   const items = [...(actor?.items ?? [])];
   let ranged = [];
@@ -608,7 +616,7 @@ function tokenParticipant(token, { explicitReachFeet = null, viewerIsGM = global
     name: numberedName(token.name, token.document),
     token,
     actor,
-    box: boxOf(token),
+    box: boxOverride ?? boxOf(token),
     disposition: token.document?.disposition ?? 0,
     hidden: token.document?.hidden === true,
     defeated: tokenUnable(token),

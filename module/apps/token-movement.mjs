@@ -1208,6 +1208,17 @@ export function movementRulerClass(Base) {
     static WAYPOINT_LABEL_TEMPLATE = "systems/spycraft2/templates/hud/movement-label.hbs";
     _preparePath(path) {
       super._preparePath(path);
+      const dest = Array.isArray(path) && path.length >= 2 ? path.at(-1) : null;
+      if (dest && Number.isFinite(dest.x) && Number.isFinite(dest.y)) {
+        globalThis.Hooks?.callAll?.("spycraft2.movementPreview", this.token, {
+          x: dest.x,
+          y: dest.y,
+          elevation: dest.elevation,
+          level: dest.level
+        });
+      } else {
+        globalThis.Hooks?.callAll?.("spycraft2.movementPreviewEnd", this.token);
+      }
       this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
       if (!positive(state.speed)) return;
@@ -1354,6 +1365,10 @@ export function movementRulerClass(Base) {
       const style = super._getGridHighlightStyle(point, offset),
         tint = this._movementColor(point);
       return tint == null ? style : { ...style, color: tint };
+    }
+    clear() {
+      globalThis.Hooks?.callAll?.("spycraft2.movementPreviewEnd", this.token);
+      return super.clear?.();
     }
     _getWaypointLabelContext(point, state) {
       const context = super._getWaypointLabelContext(point, state);

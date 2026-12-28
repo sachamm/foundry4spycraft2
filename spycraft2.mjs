@@ -167,6 +167,7 @@ import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/char
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
 import { installTokenHud } from "./module/apps/token-hud.mjs";
+import { installCanvasTelemetry } from "./module/apps/canvas-telemetry.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -474,6 +475,7 @@ Hooks.once("init", () => {
   installIdentitySpeaker();
   installTokenNumbers();
   installTokenMovement();
+  installCanvasTelemetry();
   installNpcImport();
   installCheckRequests();
   installOpenRollCue();

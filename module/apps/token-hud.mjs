@@ -38,6 +38,7 @@ import { withUndo } from "./undo.mjs";
 import { askNpcDamageSaveInput, damageSaveState } from "./gc/npc-damage-save.mjs";
 import { npcDamageSaveWithUndo, rollNpcSkill } from "./gc/npc-play.mjs";
 import { spendGCDice } from "./gc/spend.mjs";
+import { bindWeaponHover } from "./canvas-telemetry.mjs";
 
 const primary = "button.sc2-primary-action[data-roll-control]";
 const signed = n => (n >= 0 ? "+" + n : String(n));
@@ -370,6 +371,7 @@ function renderHud(app, root, handlers, current, redraw, palette) {
     }
   }
   mountPalette(box, actor, palette.valid, palette);
+  bindWeaponHover(box, actor, { token: token.object ?? token });
   box.showPopover();
   return box;
 }
