@@ -1254,6 +1254,75 @@
   font-size: var(--sc2-text-s);
 }
 
+/* Native Combat Tracker row controls: clickable half-action pips, Delay, Ready and Trigger readied. */
+#combat .combatant.spycraft2-has-tracker-controls,
+#combat-popout .combatant.spycraft2-has-tracker-controls,
+.combatant.spycraft2-has-tracker-controls {
+  flex-wrap: wrap;
+  height: auto;
+  align-items: center;
+}
+.spycraft2-tracker-controls {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  margin-top: var(--sc2-space-1);
+  padding: var(--sc2-space-1) 0;
+  border-top: 1px solid var(--sc2-rule);
+  color: var(--sc2-ink);
+  font-size: var(--sc2-text-s);
+}
+.spycraft2-tracker-controls .sc2-tracker-pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1);
+  max-width: 100%;
+}
+.spycraft2-tracker-controls .sc2-tracker-pip {
+  min-height: var(--sc2-control-compact);
+  min-width: 44px;
+  margin: 0;
+  padding: 2px var(--sc2-space-2);
+  font: 600 var(--sc2-text-s)/1.2 var(--font-primary, sans-serif);
+  color: var(--sc2-on-bar);
+  background: var(--sc2-bar);
+  border: 1px solid var(--sc2-bar-edge);
+  border-radius: var(--sc2-radius);
+  cursor: pointer;
+}
+.spycraft2-tracker-controls .sc2-tracker-pip.spent {
+  color: var(--sc2-ink-muted);
+  background: var(--sc2-surface-sunk);
+  border-style: dashed;
+  border-color: var(--sc2-rule-strong);
+  text-decoration: line-through;
+}
+.spycraft2-tracker-controls .sc2-tracker-btn {
+  min-height: var(--sc2-control-compact);
+  width: auto;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 2px var(--sc2-space-2);
+  font-size: var(--sc2-text-s);
+  line-height: 1.2;
+  color: var(--sc2-action);
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+  cursor: pointer;
+}
+.spycraft2-tracker-controls .sc2-tracker-btn:hover:not(:disabled) {
+  background: var(--sc2-action-tint);
+  color: var(--sc2-action-strong);
+}
+.spycraft2-tracker-controls button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* Advisory rule-exception review modal & log (docs/design/player-experience.md §9). */
 .sc2-exception-review {
   max-height: 320px;

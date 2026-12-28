@@ -48,6 +48,7 @@ import {
   ACTION_COST,
   HALF_ACTIONS_PER_TURN,
   actionBudget,
+  pipSources,
   resetActions,
   setActionsUsed,
   giveBackAction,
@@ -1678,62 +1679,491 @@ export function installFluidInitiativeHooks() {
       }).catch(() => {});
     if (moved) rollTiebreaks(combatant.parent).catch(() => {});
   });
-  // Beside each name: what is left of the acting combatant's turn, and the states that change how it is attacked.
+  // Beside each name: what is left of the acting combatant's turn, clickable half-action pips, Delay/Ready/Trigger
+  // controls, and the states that change how it is attacked.
   Hooks.on("renderCombatTracker", (_app, html) => {
     const root = html instanceof HTMLElement ? html : html?.[0];
-    const start = root?.querySelector?.('[data-action="startCombat"]');
-    if (start) {
-      (start.querySelector?.("span") ?? start).textContent = loc`Begin combat`;
-      start.setAttribute("aria-label", loc`Begin combat`);
-    }
-    const combat = game.combat;
-    // A new GC meets the tracker first: it points to the console, where NPC turns, attacks and damage are run.
-    if (game.user?.isGM && combat && root && !root.querySelector(".spycraft2-console-pointer")) {
-      const pointer = document.createElement("button");
-      pointer.type = "button";
-      pointer.className = "spycraft2-console-pointer";
-      pointer.textContent = loc`Run turns in the GC Console`;
-      pointer.dataset.tooltip = loc`NPC turns, attacks, damage and the next step of each card are run from the GC Console.`;
-      pointer.addEventListener("click", () => game.spycraft2?.gc?.open?.());
-      const footer = root.querySelector(".combat-controls, footer, .directory-footer");
-      if (footer) footer.before(pointer);
-      else root.append(pointer);
-    }
-    for (const combatant of combat?.combatants ?? []) {
-      const row = root?.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
-      // The acting row says so to a screen reader too, not by its highlight alone.
-      if (row) {
-        if (combat.started && combatant.id === combat.combatant?.id) row.setAttribute("aria-current", "true");
-        else row.removeAttribute("aria-current");
+    decorateCombatTracker(root, game.combat);
+  });
+  // Foundry 14 builds the tracker's right-click menu under the tracker's own class name.
+  Hooks.on("getCombatTrackerContextOptions", (_app, entries) => {
+    entries.push(...trackerMenuEntries());
+  });
+}
+
+const trackerFocusState = new Map();
+const trackerFocusBound = new WeakSet();
+const trackerDocBound = new WeakSet();
+
+function trackerFocusKey(root) {
+  return root?.id || "combat";
+}
+
+function captureTrackerControl(element) {
+  const button = element?.closest?.(".spycraft2-tracker-controls button[data-action]");
+  if (!button) return null;
+  return {
+    element: button,
+    combatantId: button.dataset.combatant ?? "",
+    action: button.dataset.action ?? "",
+    index: button.dataset.index ?? ""
+  };
+}
+
+function bindTrackerFocus(root) {
+  if (!root || trackerFocusBound.has(root)) return;
+  trackerFocusBound.add(root);
+  const key = trackerFocusKey(root);
+  const doc = root.ownerDocument;
+  if (doc && !trackerDocBound.has(doc)) {
+    trackerDocBound.add(doc);
+    doc.addEventListener(
+      "pointerdown",
+      event => {
+        for (const [savedKey] of trackerFocusState) {
+          const container = doc.getElementById?.(savedKey);
+          if (!container || !container.contains(event.target)) trackerFocusState.delete(savedKey);
+        }
+      },
+      true
+    );
+  }
+  root.addEventListener(
+    "focusin",
+    event => {
+      const captured = captureTrackerControl(event.target);
+      if (captured) trackerFocusState.set(key, captured);
+      else if (event.target && event.target !== root) trackerFocusState.delete(key);
+    },
+    true
+  );
+  root.addEventListener(
+    "focusout",
+    event => {
+      const next = event.relatedTarget;
+      if (next && next !== doc?.body && !root.contains(next)) {
+        trackerFocusState.delete(key);
+        return;
       }
-      const name = row?.querySelector?.(".token-name .name, .token-name");
-      if (!name || name.querySelector(".spycraft2-row-state")) continue;
+      if (!next || next === doc?.body) {
+        const left = event.target;
+        queueMicrotask(() => {
+          const saved = trackerFocusState.get(key);
+          if (saved && saved.element === left && left?.isConnected && doc?.activeElement !== left) {
+            trackerFocusState.delete(key);
+          }
+        });
+      }
+    },
+    true
+  );
+}
+
+function restoreTrackerFocus(root) {
+  const doc = root?.ownerDocument;
+  if (!doc) return;
+  const key = trackerFocusKey(root);
+  const saved = trackerFocusState.get(key);
+  if (!saved) return;
+  // Only restore when this redraw actually destroyed the focused control.
+  if (saved.element?.isConnected) return;
+  if (root.hidden || root.checkVisibility?.() === false) {
+    trackerFocusState.delete(key);
+    return;
+  }
+  const active = doc.activeElement;
+  const openDialog = doc.querySelector?.(".application.dialog, dialog[open]");
+  if (openDialog && !openDialog.contains?.(root)) {
+    trackerFocusState.delete(key);
+    return;
+  }
+  if (active && active !== doc.body && active !== root && active.isConnected !== false && !root.contains(active)) {
+    trackerFocusState.delete(key);
+    return;
+  }
+  if (active && root.contains(active) && active.matches?.(".spycraft2-tracker-controls button:not([disabled])")) return;
+  const rowSel = saved.combatantId ? `[data-combatant-id="${CSS.escape(saved.combatantId)}"]` : "";
+  const exactSel =
+    saved.action && rowSel
+      ? `${rowSel} .spycraft2-tracker-controls button[data-action="${CSS.escape(saved.action)}"]${
+          saved.index !== "" ? `[data-index="${CSS.escape(saved.index)}"]` : ""
+        }:not([disabled])`
+      : "";
+  const target =
+    (exactSel && root.querySelector(exactSel)) ||
+    (rowSel && root.querySelector(`${rowSel} .spycraft2-tracker-controls button:not([disabled])`)) ||
+    (rowSel && root.querySelector(rowSel));
+  if (!target) {
+    trackerFocusState.delete(key);
+    return;
+  }
+  if (!target.matches?.("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
+  target.focus?.({ preventScroll: true });
+}
+
+/** Compute the native Combat Tracker row controls for a combatant (pips, Delay, Ready, Trigger readied). */
+export function trackerRowModel(combatant, combat = combatant?.parent) {
+  const started = combat?.started === true;
+  const isOwner = combatant?.isOwner === true && combatant?.actor?.isOwner === true;
+  const isActing = started && combat.combatant?.id === combatant?.id;
+  const activeReady = started ? actingCombatantFor(combat) : null;
+  const readyInProgress = !!activeReady && triggeredReadied(activeReady, combat);
+  const isTriggeredReady = started && triggeredReadied(combatant, combat);
+  const readied = combatant?.flags?.spycraft2?.readied ?? null;
+  if (!started || !isOwner) {
+    return {
+      isActing,
+      isTriggeredReady,
+      pips: [],
+      delay: null,
+      ready: null,
+      triggerReadied: null
+    };
+  }
+  const unavailable = actionUnavailable(combatant);
+  let pips = [];
+  let delayControl = null;
+  let readyControl = null;
+  if (isActing) {
+    const limit = HALF_ACTIONS_PER_TURN + extraHalfActions(combatant);
+    const record = actionsOf(combatant);
+    const sources = pipSources(record, record.used);
+    const pipReason = readyInProgress
+      ? loc`Finish the readied half action before correcting the ordinary turn.`
+      : unavailable;
+    pips = Array.from({ length: limit }, (_, index) => {
+      const spent = index < record.used;
+      const source = sources[index] || "";
+      const toSpend = index + 1 - record.used;
+      const tip = pipReason
+        ? pipReason
+        : spent
+          ? source
+            ? loc`Half action ${index + 1} spent by ${source}: click to give back`
+            : loc`Half action ${index + 1} spent: click to give back`
+          : toSpend > 1
+            ? loc`Half action ${index + 1} available: click to mark ${toSpend} half actions spent`
+            : loc`Half action ${index + 1} available: click to mark spent`;
+      return {
+        index,
+        spent,
+        disabled: !!pipReason,
+        reason: pipReason,
+        label: tip,
+        tip
+      };
+    });
+    const delayReason = readyInProgress ? loc`Finish the triggered readied action first.` : delayUnavailable(combatant);
+    delayControl = {
+      disabled: !!delayReason,
+      reason: delayReason,
+      tip: delayReason || loc`Delay to a lower Initiative Count this round.`
+    };
+    const readyReason = readyInProgress
+      ? loc`Finish the triggered readied action first.`
+      : unavailable
+        ? unavailable
+        : readied
+          ? loc`${combatantName(combatant)} already has a readied action.`
+          : halfActionsLeft(combatant) < 2
+            ? loc`Readying an action takes a full action; less than that is left this turn.`
+            : "";
+    readyControl = {
+      disabled: !!readyReason,
+      reason: readyReason,
+      tip: readyReason || loc`Ready one half action for a trigger (full action).`
+    };
+  }
+  let triggerControl = null;
+  if (readied) {
+    const triggerReason = unavailable
+      ? unavailable
+      : readiedLapsed(readied, combat, combatant)
+        ? loc`${combatantName(combatant)}'s readied action was from round ${readied.round} and has lapsed.`
+        : readyInProgress && activeReady.id !== combatant.id
+          ? loc`Finish ${combatantName(activeReady)}'s triggered readied action before triggering another.`
+          : "";
+    triggerControl = {
+      disabled: !!triggerReason,
+      reason: triggerReason,
+      tip:
+        triggerReason ||
+        (readied.trigger
+          ? loc`Trigger readied action: ${readied.trigger}`
+          : loc`Trigger this combatant's readied action.`)
+    };
+  }
+  return {
+    isActing,
+    isTriggeredReady,
+    pips,
+    delay: delayControl,
+    ready: readyControl,
+    triggerReadied: triggerControl
+  };
+}
+
+/** Toggle one half-action pip from a native tracker row with queueResources, combat-stamp guard and GC Undo. */
+export async function toggleTrackerPip(combatant, index, stamp = null) {
+  if (!combatant) return null;
+  const actor = combatant.actor;
+  if (!actor || !combatant.isOwner || !actor.isOwner)
+    return refuse(loc`You no longer have permission for this action.`);
+  const effectiveStamp = stamp ?? combatStamp(actor, combatant);
+  const initialStale = staleStampReason(effectiveStamp);
+  if (initialStale) return refuse(initialStale);
+  return queueResources(
+    [actor],
+    async () => {
+      const liveCombat = game.combats?.get?.(effectiveStamp?.combatId) ?? combatant.parent;
+      const live = liveCombat?.combatants?.get?.(combatant.id) ?? combatant;
+      const liveActor = live?.actor ?? actor;
+      if (!live?.isOwner || !liveActor?.isOwner) return refuse(loc`You no longer have permission for this action.`);
+      const stale = staleStampReason(effectiveStamp);
+      if (stale) return refuse(stale);
+      const active = actingCombatantFor(liveCombat);
+      if (active && triggeredReadied(active, liveCombat))
+        return refuse(loc`Finish the readied half action before correcting the ordinary turn.`);
+      if (liveCombat?.combatant?.id !== live.id)
+        return refuse(loc`The turn moved on while this was open. Close it and start again on the current turn.`);
+      const unavailable = actionUnavailable(live);
+      if (unavailable) return refuse(unavailable);
+      const round = liveCombat.round;
+      const record = actionBudget(live.flags?.spycraft2?.actions, { round });
+      const limit = HALF_ACTIONS_PER_TURN + extraHalfActions(live);
+      const pipIndex = Number(index);
+      if (!Number.isInteger(pipIndex) || pipIndex < 0 || pipIndex >= limit) return null;
+      const refunding = pipIndex < record.used;
+      const targetUsed = Math.min(limit, pipIndex + 1);
+      const delta = refunding ? 1 : targetUsed - record.used;
+      const next = refunding
+        ? giveBackAction(record, pipIndex)
+        : setActionsUsed(record, targetUsed, loc`a click on the pip`);
+      const label = refunding
+        ? loc`Give back half action: ${combatantName(live)}`
+        : delta === 2
+          ? loc`Spend full action: ${combatantName(live)}`
+          : delta > 1
+            ? loc`Spend ${delta} half actions: ${combatantName(live)}`
+            : loc`Spend half action: ${combatantName(live)}`;
+      return withUndo([liveActor], label, async () => {
+        await live.update({ "flags.spycraft2.actions": next });
+        if (refunding) await reconcileActionRefund(live, pipIndex, round);
+        return next;
+      });
+    },
+    { messages: [combatant.parent].filter(Boolean) }
+  );
+}
+
+/** Delay from a native tracker row or menu, reusing delayCombatant with stale-turn guard and GC Undo. */
+export async function trackerDelay(combatant, stamp = null, counts = null) {
+  if (!combatant) return null;
+  const liveCombat = (stamp?.combatId ? game.combats?.get?.(stamp.combatId) : null) ?? combatant.parent;
+  const live = liveCombat?.combatants?.get?.(combatant.id) ?? combatant;
+  if (!live?.isOwner || !live.actor?.isOwner) return refuse(loc`You no longer have permission for this action.`);
+  if (stamp) {
+    const stale = staleStampReason(stamp);
+    if (stale) return refuse(stale);
+  }
+  const active = actingCombatantFor(liveCombat);
+  if (active && triggeredReadied(active, liveCombat)) return refuse(loc`Finish the triggered readied action first.`);
+  return withUndo([live.actor], loc`Delay: ${combatantName(live)}`, () => delayCombatant(live, counts), {
+    combatTurn: { combat: live.parent?.id, combatant: live.id, round: live.parent?.round }
+  });
+}
+
+/** Ready an action from a native tracker row or menu, reusing readyCombatant with stale-turn guard and GC Undo. */
+export async function trackerReady(combatant, stamp = null) {
+  if (!combatant) return null;
+  const liveCombat = (stamp?.combatId ? game.combats?.get?.(stamp.combatId) : null) ?? combatant.parent;
+  const live = liveCombat?.combatants?.get?.(combatant.id) ?? combatant;
+  if (!live?.isOwner || !live.actor?.isOwner) return refuse(loc`You no longer have permission for this action.`);
+  if (stamp) {
+    const stale = staleStampReason(stamp);
+    if (stale) return refuse(stale);
+  }
+  const active = actingCombatantFor(liveCombat);
+  if (active && triggeredReadied(active, liveCombat)) return refuse(loc`Finish the triggered readied action first.`);
+  return withUndo([live.actor], loc`Ready an action: ${combatantName(live)}`, () => readyCombatant(live));
+}
+
+/** Trigger a readied action from a native tracker row or menu, reusing triggerReadied with stale-turn guard and GC Undo. */
+export async function trackerTriggerReadied(combatant, stamp = null) {
+  if (!combatant) return null;
+  const liveCombat = (stamp?.combatId ? game.combats?.get?.(stamp.combatId) : null) ?? combatant.parent;
+  const live = liveCombat?.combatants?.get?.(combatant.id) ?? combatant;
+  if (!live?.isOwner || !live.actor?.isOwner) return refuse(loc`You no longer have permission for this action.`);
+  if (stamp) {
+    const stale = staleStampReason(stamp);
+    if (stale) return refuse(stale);
+  }
+  return withUndo([live.actor], loc`Readied action triggered: ${combatantName(live)}`, () => triggerReadied(live));
+}
+
+/** Decorate Foundry's native Combat Tracker DOM with state badges, clickable pips, Delay/Ready/Trigger, and focus restoration. */
+export function decorateCombatTracker(root, combat = game.combat) {
+  if (!root) return;
+  bindTrackerFocus(root);
+  const start = root.querySelector?.('[data-action="startCombat"]');
+  if (start) {
+    (start.querySelector?.("span") ?? start).textContent = loc`Begin combat`;
+    start.setAttribute("aria-label", loc`Begin combat`);
+  }
+  // A new GC meets the tracker first: it points to the console, where NPC turns, attacks and damage are run.
+  if (game.user?.isGM && combat && !root.querySelector(".spycraft2-console-pointer")) {
+    const pointer = document.createElement("button");
+    pointer.type = "button";
+    pointer.className = "spycraft2-console-pointer";
+    pointer.textContent = loc`Run turns in the GC Console`;
+    pointer.dataset.tooltip = loc`NPC turns, attacks, damage and the next step of each card are run from the GC Console.`;
+    pointer.addEventListener("click", () => game.spycraft2?.gc?.open?.());
+    const footer = root.querySelector(".combat-controls, footer, .directory-footer");
+    if (footer) footer.before(pointer);
+    else root.append(pointer);
+  }
+  for (const combatant of combat?.combatants ?? []) {
+    const row = root.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
+    if (!row) continue;
+    // The acting row says so to a screen reader too, not by its highlight alone.
+    if (combat.started && combatant.id === combat.combatant?.id) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+    const name = row.querySelector?.(".token-name .name, .token-name");
+    if (name && !name.querySelector(".spycraft2-row-state")) {
       // Same-named tokens carry the number every card and list uses for them.
       const own = tokenNumber(combatant.token ?? combatant);
       const title = name.matches?.(".name") ? name : name.querySelector?.(".name, h4, strong");
       if (own && title && !title.textContent.includes(own)) title.textContent = `${title.textContent.trim()} ${own}`;
       const notes = [];
-      if (combatant.id === combat.combatant?.id) {
+      if (combat.started && triggeredReadied(combatant, combat)) {
+        notes.push(loc`readied half action: act now`);
+      } else if (combatant.id === combat.combatant?.id) {
         const left = HALF_ACTIONS_PER_TURN + extraHalfActions(combatant) - actionsOf(combatant).used;
         notes.push(left === 1 ? loc`1 half action left` : loc`${left} half actions left`);
       }
       // Health is shown only to someone who may open the sheet; a flat-footed character is plain to all.
       if (combatant.flags?.spycraft2?.readied) notes.push(loc`readied action`);
       notes.push(...trackerRowStates(combatant.actor, { health: combatant.actor?.isOwner === true }));
-      if (!notes.length) continue;
-      const badge = document.createElement("span");
-      badge.className = "spycraft2-actions-left spycraft2-row-state";
-      // One line beside the name; a narrow tracker cuts it short and the tooltip keeps the whole of it.
-      badge.textContent = notes.join(" · ");
-      badge.dataset.tooltip = notes.join(", ");
-      name.classList.add("spycraft2-row-name");
-      name.append(badge);
+      if (notes.length) {
+        const badge = document.createElement("span");
+        badge.className = "spycraft2-actions-left spycraft2-row-state";
+        // One line beside the name; a narrow tracker cuts it short and the tooltip keeps the whole of it.
+        badge.textContent = notes.join(" · ");
+        badge.dataset.tooltip = notes.join(", ");
+        name.classList.add("spycraft2-row-name");
+        name.append(badge);
+      }
     }
-  });
-  // Foundry 14 builds the tracker's right-click menu under the tracker's own class name.
-  Hooks.on("getCombatTrackerContextOptions", (_app, entries) => {
-    entries.push(...trackerMenuEntries());
-  });
+    row.querySelector(".spycraft2-tracker-controls")?.remove();
+    row.classList.remove("spycraft2-has-tracker-controls");
+    const model = trackerRowModel(combatant, combat);
+    if (!model.pips.length && !model.delay && !model.ready && !model.triggerReadied) continue;
+    row.classList.add("spycraft2-has-tracker-controls");
+    const stamp = combatStamp(combatant.actor, combatant);
+    const bar = document.createElement("div");
+    bar.className = "spycraft2 spycraft2-tracker-controls";
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", loc`${combatantName(combatant)}: turn controls`);
+    const makeButton = ({
+      className,
+      action,
+      text,
+      tip,
+      disabled,
+      reason,
+      index = null,
+      pressed = null,
+      ariaLabel = ""
+    }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = className;
+      btn.dataset.action = action;
+      btn.dataset.combatant = combatant.id;
+      if (index !== null) btn.dataset.index = String(index);
+      if (pressed !== null) btn.setAttribute("aria-pressed", String(pressed));
+      if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
+      btn.textContent = text;
+      btn.dataset.tooltip = tip;
+      if (disabled) {
+        btn.disabled = true;
+        if (reason) btn.setAttribute("aria-description", reason);
+      }
+      return btn;
+    };
+    if (model.pips.length) {
+      const pipsGroup = document.createElement("span");
+      pipsGroup.className = "sc2-tracker-pips";
+      pipsGroup.setAttribute("role", "group");
+      pipsGroup.setAttribute("aria-label", loc`Half actions`);
+      for (const pip of model.pips) {
+        const btn = makeButton({
+          className: `sc2-tracker-pip${pip.spent ? " spent" : ""}`,
+          action: "trackerTogglePip",
+          text: loc`Half action`,
+          tip: pip.tip,
+          disabled: pip.disabled,
+          reason: pip.reason,
+          index: pip.index,
+          pressed: pip.spent,
+          ariaLabel: pip.label
+        });
+        btn.addEventListener("click", event => {
+          event.stopPropagation();
+          toggleTrackerPip(combatant, pip.index, stamp);
+        });
+        pipsGroup.append(btn);
+      }
+      bar.append(pipsGroup);
+    }
+    if (model.delay) {
+      const btn = makeButton({
+        className: "sc2-action sc2-tracker-btn",
+        action: "trackerDelay",
+        text: loc`Delay`,
+        tip: model.delay.tip,
+        disabled: model.delay.disabled,
+        reason: model.delay.reason
+      });
+      btn.addEventListener("click", event => {
+        event.stopPropagation();
+        trackerDelay(combatant, stamp);
+      });
+      bar.append(btn);
+    }
+    if (model.ready) {
+      const btn = makeButton({
+        className: "sc2-action sc2-tracker-btn",
+        action: "trackerReady",
+        text: loc`Ready`,
+        tip: model.ready.tip,
+        disabled: model.ready.disabled,
+        reason: model.ready.reason
+      });
+      btn.addEventListener("click", event => {
+        event.stopPropagation();
+        trackerReady(combatant, stamp);
+      });
+      bar.append(btn);
+    }
+    if (model.triggerReadied) {
+      const btn = makeButton({
+        className: "sc2-action sc2-tracker-btn",
+        action: "trackerTriggerReadied",
+        text: loc`Trigger readied`,
+        tip: model.triggerReadied.tip,
+        disabled: model.triggerReadied.disabled,
+        reason: model.triggerReadied.reason
+      });
+      btn.addEventListener("click", event => {
+        event.stopPropagation();
+        trackerTriggerReadied(combatant, stamp);
+      });
+      bar.append(btn);
+    }
+    row.append(bar);
+  }
+  restoreTrackerFocus(root);
 }
 
 const rowCombatant = li => {
@@ -2111,23 +2541,29 @@ export function trackerMenuEntries() {
   });
   return [
     // Named as the GC Console names the same steps, so the two read as one tool.
-    entry(loc`Spend half action`, "fa-circle-half-stroke", canPay(1), c => spendTurnAction(c, "half")),
-    entry(loc`Spend full action`, "fa-circle", canPay(2), c => spendTurnAction(c, "full")),
-    entry(loc`Give back this turn's actions`, "fa-rotate-left", mine, c => spendTurnAction(c, "reset")),
-    entry(loc`Delay 1 Count`, "fa-arrow-down", canDelay, c => delayCombatant(c, 1)),
-    entry(loc`Delay…`, "fa-arrow-down-wide-short", canDelay, c => delayCombatant(c)),
+    entry(loc`Spend half action`, "fa-circle-half-stroke", canPay(1), c =>
+      withUndo([c?.actor], loc`Spend half action: ${combatantName(c)}`, () => spendTurnAction(c, "half"))
+    ),
+    entry(loc`Spend full action`, "fa-circle", canPay(2), c =>
+      withUndo([c?.actor], loc`Spend full action: ${combatantName(c)}`, () => spendTurnAction(c, "full"))
+    ),
+    entry(loc`Give back this turn's actions`, "fa-rotate-left", mine, c =>
+      withUndo([c?.actor], loc`Give back this turn's actions: ${combatantName(c)}`, () => spendTurnAction(c, "reset"))
+    ),
+    entry(loc`Delay 1 Count`, "fa-arrow-down", canDelay, c => trackerDelay(c, null, 1)),
+    entry(loc`Delay…`, "fa-arrow-down-wide-short", canDelay, c => trackerDelay(c)),
     entry(
       loc`Ready an action`,
       "fa-hourglass-half",
       // Ready is a full action on the row's own turn (p.359), as the Console offers it.
       li => started(li) && !readied(li) && acting(li) && halfActionsLeft(rowCombatant(li)) >= 2,
-      c => readyCombatant(c)
+      c => trackerReady(c)
     ),
     entry(
       loc`Readied action triggered`,
       "fa-bolt",
       li => started(li) && readied(li),
-      c => triggerReadied(c)
+      c => trackerTriggerReadied(c)
     ),
     entry(loc`Fluid initiative event…`, "fa-arrows-up-down", started, c => fluidEventDialog(c?.parent, c))
   ];

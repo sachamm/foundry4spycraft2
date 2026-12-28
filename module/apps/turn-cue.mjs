@@ -8,6 +8,7 @@ import { loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { actionBudget } from "../rules/action-budget.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
+import { playAudioCue, registerAudioCueSetting } from "./audio-cues.mjs";
 
 /** Whether this user should hear that the acting combatant is theirs. */
 export function isMyTurn(combat, user = game.user) {
@@ -58,8 +59,10 @@ export function announceInitiativeAction(combatant, changed) {
 
 export function announceTurn(combat, changed) {
   if (!("turn" in (changed ?? {})) && !("round" in (changed ?? {}))) return false;
-  const enabled = readSetting("turnNotice", true) !== false;
-  if (!enabled || !isMyTurn(combat)) return false;
+  if (!isMyTurn(combat)) return false;
+  const noticeEnabled = readSetting("turnNotice", true) !== false;
+  const audioPlayed = playAudioCue("turn");
+  if (!noticeEnabled) return audioPlayed;
   const text = loc`Your turn: ${combatantName(combat.combatant)}.`;
   ui.notifications.info(text);
   announce(text, { key: `turn:${combat.id}:${combat.round}:${combat.turn}:${combat.combatant.id}` });
@@ -76,6 +79,7 @@ export function installTurnCue() {
     type: Boolean,
     default: true
   });
+  registerAudioCueSetting();
   // A fight that begins (the GC chose Begin anyway) or was already running when this player joined may still wait for
   // their Initiative: say where to roll it.
   const remindInitiative = combat => {
