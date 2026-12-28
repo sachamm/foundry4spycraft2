@@ -204,6 +204,15 @@ test("HUD reserves before publication and refunds a cancelled attack without cha
       commitHudAttack(a, stamp, "half", () => assert.fail("stale attack posted"), validate),
       /turn moved/
     );
+    const create = a.createEmbeddedDocuments.bind(a);
+    a.createEmbeddedDocuments = async (...args) => {
+      assert.equal(c.flags.spycraft2.actions.used, 2);
+      combat.turn++;
+      return create(...args);
+    };
+    await changePosture(a, combatStamp(a), { id: "crouched", cost: "half", label: "Crouch" });
+    assert.ok(a.statuses.has("crouched"));
+    assert.equal(c.flags.spycraft2.actions.used, 2);
   } finally {
     game.combats = [];
   }

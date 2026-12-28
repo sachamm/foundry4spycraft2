@@ -41,7 +41,8 @@ export function button(parent, label, run, reason = "") {
   }
   b.addEventListener("click", async e => {
     e.stopPropagation();
-    if (reason) return void ui.notifications.info(reason);
+    if (b.getAttribute("aria-disabled") === "true")
+      return void ui.notifications.info(b.getAttribute("aria-description"));
     if (b.ariaBusy === "true") return;
     b.ariaBusy = "true";
     try {
@@ -121,7 +122,7 @@ export function mountPalette(parent, actor, valid = () => true) {
     if (tokens.length > 1) {
       const banner = node(root, "div", "", "sc2-scope");
       const reason = tokens.every(t => canUse(t.actor)) ? "" : loc`Choose only tokens you own.`;
-      button(
+      const toggle = button(
         banner,
         all ? loc`Applying to ${tokens.length} selected tokens` : loc`This token only`,
         () => {
@@ -129,7 +130,10 @@ export function mountPalette(parent, actor, valid = () => true) {
           render();
         },
         all ? "" : reason
-      ).setAttribute("aria-pressed", String(all));
+      );
+      toggle.setAttribute("aria-pressed", String(all));
+      if (!reason && !all && tokens.some(t => t.actor === actor && t.document?.actorLink))
+        toggle.dataset.tooltip = loc`Linked tokens share this actor’s conditions.`;
     }
     const scope = scopeFor(actor, tokens, all);
     const favorites = [...new Set([...game.settings.get("spycraft2", "conditionFavorites"), ...defaults])]
@@ -238,6 +242,8 @@ export function mountPalette(parent, actor, valid = () => true) {
     live.setAttribute("role", "status");
     step(1, loc`Increase Shaken`);
     for (const id of new Set([...current, ...favorites])) pair(root, id);
+    const hud = root.closest(".sc2-token-actions");
+    if (hud?.matches(":popover-open")) place(hud, hud.parentElement);
   }
   render();
 }

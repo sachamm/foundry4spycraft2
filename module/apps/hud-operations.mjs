@@ -53,7 +53,7 @@ export const conditionName = id => game.i18n.localize(status(id)?.name ?? id);
 
 export async function changePosture(actor, stamp, { id, label, cost }, override = false) {
   const { standUp } = await import("./combat-actions.mjs");
-  const { markActionSpent } = await import("./gc/combat.mjs");
+  const { clearActionFlatFooted, spendTurnAction } = await import("./gc/combat.mjs");
   return queueResources([actor], async () => {
     guardActor(actor, stamp, override);
     if (
@@ -63,11 +63,32 @@ export async function changePosture(actor, stamp, { id, label, cost }, override 
       throw new Refusal(loc`That posture change is no longer available.`);
     const old = standUpPlan(actor).fromPostures.filter(p => p !== id);
     for (const p of old) editable(actor, p);
-    if (!override && id === "standing") return standUp(actor, { locked: true });
-    return withUndo([actor], label, async () => {
+    const record = (actors, title, work) =>
+      withUndo(actors, title, async () => {
+        if (override || !stamp || cost === "free") return work();
+        const combat = actor.participatingCombat,
+          c = combat?.combatant;
+        if (!c?.isOwner || c.id !== stamp.combatantId || combat.id !== stamp.combatId)
+          throw new Refusal(loc`That posture change is no longer available.`);
+        const before = structuredClone(c.flags?.spycraft2?.actions ?? null);
+        const payment = await spendTurnAction(c, cost, { label });
+        if (!payment?.ok) throw new Refusal(loc`That posture change is no longer available.`);
+        const sameTurn = () =>
+          combat.started && combat.round === stamp.round && combat.turn === stamp.turn && combat.combatant === c;
+        try {
+          if (!sameTurn() || !canUse(actor)) throw new Refusal(loc`That posture change is no longer available.`);
+          await work();
+        } catch (error) {
+          if (sameTurn() && JSON.stringify(c.flags?.spycraft2?.actions) === JSON.stringify(payment.state))
+            await c.update({ "flags.spycraft2.actions": before });
+          throw error;
+        }
+        if (id !== "standing" && sameTurn()) await clearActionFlatFooted(actor, combat);
+      });
+    if (!override && id === "standing") return standUp(actor, { locked: true, record });
+    return record([actor], label, async () => {
       for (const p of old) await setConditionStatus(actor, p, false, { label: conditionName(p) });
       if (id !== "standing") await setConditionStatus(actor, id, true, { label: conditionName(id) });
-      if (!override && stamp) await markActionSpent(actor, cost, { label });
     });
   });
 }

@@ -223,12 +223,20 @@ function renderHud(app, root, handlers) {
     "full"
   );
   const speaker = acting ?? { actor, tokenId: token.id };
-  control(
-    box,
-    loc`Next step`,
-    e => pressActorCard(speaker, primary, { event: e }),
-    pressActorCard(speaker, primary, { dry: true, quiet: true }) ? "" : loc`No pending card for this token.`
-  );
+  const next = control(box, loc`Next step`, e => pressActorCard(speaker, primary, { event: e }));
+  const refreshNext = () => {
+    const ready = pressActorCard(speaker, primary, { dry: true, quiet: true });
+    if (ready) {
+      next.removeAttribute("aria-disabled");
+      next.removeAttribute("aria-description");
+      delete next.dataset.tooltip;
+    } else {
+      next.setAttribute("aria-disabled", "true");
+      next.setAttribute("aria-description", (next.dataset.tooltip = loc`No pending card for this token.`));
+    }
+  };
+  refreshNext();
+  box.addEventListener("sc2card", refreshNext);
   if (stamp)
     control(
       box,
@@ -308,6 +316,15 @@ export function installTokenHud(handlers) {
   });
   Hooks.on("renderCombatTracker", (app, root) => mountOrderPalettes(root, app.viewed ?? game.combat));
   Hooks.on("controlToken", refreshPalettes);
+  for (const event of ["renderChatMessageHTML", "deleteChatMessage"]) {
+    Hooks.on(event, () => {
+      const box = active?.root.querySelector(".sc2-token-actions");
+      const win = box?.ownerDocument.defaultView;
+      win?.requestAnimationFrame(() => {
+        if (box.isConnected) box.dispatchEvent(new win.Event("sc2card"));
+      });
+    });
+  }
   Hooks.on("canvasPan", () => {
     const box = active?.root.querySelector(".sc2-token-actions");
     if (box?.isConnected) place(box, active.root);
@@ -326,9 +343,6 @@ export function installTokenHud(handlers) {
     "createCombatant",
     "deleteCombatant",
     "deleteCombat",
-    "createChatMessage",
-    "updateChatMessage",
-    "deleteChatMessage",
     "updateActor",
     "createItem",
     "deleteItem",

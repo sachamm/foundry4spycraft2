@@ -131,6 +131,8 @@ for (const theme of ["light", "dark"])
     await expect(hud.getByText("Applying to 2 selected tokens")).toBeVisible();
     await expect(hud.getByText("Apply bleeding")).toBeVisible();
     await expect(hud.getByText("Remove bleeding")).toBeVisible();
+    const expanded = await hud.boundingBox();
+    expect(expanded.y + expanded.height).toBeLessThanOrEqual(600);
     await page.evaluate(() => {
       window.canvas.tokens.controlled = [];
       window.controlToken();
@@ -156,6 +158,12 @@ for (const theme of ["light", "dark"])
         )
     ).toBe(true);
     await search.fill("bound");
+    await page.evaluate(async () => {
+      window.renderChatMessageHTML({ id: "unrelated" });
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("bound");
     await expect(page.locator(".sc2-condition-row")).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(open).toBeFocused();
