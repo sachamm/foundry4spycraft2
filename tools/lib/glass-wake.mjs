@@ -93,6 +93,7 @@ export function buildGlassWake(data, packs, { stats, extraScenes = {} } = {}) {
       const armorSource = packs.armor?.docs.find(doc => doc.name === spec.replaceArmor);
       if (!armorSource) throw new Error(`Glass Wake: unknown replaceArmor ${spec.replaceArmor}`);
       const armorItem = materialize(armorSource);
+      delete armorItem.folder;
       armorItem._id = createHash("sha256")
         .update(`glass-wake:armor:${spec._id}:${spec.replaceArmor}`)
         .digest("hex")
@@ -101,6 +102,7 @@ export function buildGlassWake(data, packs, { stats, extraScenes = {} } = {}) {
       actor.items = [...(actor.items ?? []).filter(item => item.type !== "armor"), armorItem];
     }
     if (spec.npcGear) {
+      if (!actor.system?.npcProfile) throw new Error(`Glass Wake: npcGear requires an NPC profile on ${actor.name}`);
       actor.system.npcProfile.equipment = {
         ...actor.system.npcProfile.equipment,
         gear: structuredClone(spec.npcGear)

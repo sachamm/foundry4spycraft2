@@ -616,6 +616,73 @@ test("an Adventure import never replaces a mission record", () => {
   assert.deepEqual(none.moved, []);
 });
 
+test("adventureImportPlan remaps scene links, map pins and sibling journal links when a mission moves to a new id", () => {
+  const incoming = journal(filedRecord()),
+    briefingPage = id("briefingPage"),
+    otherJournal = id("otherJournal"),
+    guide = {
+      _id: id("startHere"),
+      name: "Start Here",
+      pages: [
+        {
+          _id: id("guidePage"),
+          text: {
+            content: `<p>@UUID[JournalEntry.${SOURCE}]{Mission} and @UUID[JournalEntry.${SOURCE}.JournalEntryPage.${briefingPage}]{Briefing} and @UUID[JournalEntry.${otherJournal}]{Other} and JournalEntry.${SOURCE}Extra</p>`
+          }
+        }
+      ]
+    },
+    lists = {
+      toCreate: {
+        Scene: [
+          {
+            _id: id("newScene"),
+            name: "New Map",
+            journal: SOURCE,
+            journalEntryPage: briefingPage,
+            notes: [
+              { _id: "n1", entryId: SOURCE, pageId: briefingPage },
+              { _id: "n2", entryId: otherJournal, pageId: "pOther" }
+            ]
+          }
+        ]
+      },
+      toUpdate: {
+        JournalEntry: [incoming, guide],
+        Scene: [
+          {
+            _id: id("oldScene"),
+            name: "Existing Map",
+            journal: SOURCE,
+            journalEntryPage: briefingPage,
+            notes: [{ _id: "n3", entryId: SOURCE, pageId: briefingPage }]
+          },
+          {
+            _id: id("unrelatedScene"),
+            name: "Unrelated Map",
+            journal: otherJournal,
+            notes: [{ _id: "n4", entryId: otherJournal, pageId: "pOther" }]
+          }
+        ]
+      }
+    };
+  const plan = adventureImportPlan(lists, { newId });
+  const movedId = plan.toCreate.JournalEntry[0]._id;
+  assert.notEqual(movedId, SOURCE);
+  assert.equal(plan.toCreate.Scene[0].journal, movedId);
+  assert.equal(plan.toCreate.Scene[0].notes[0].entryId, movedId);
+  assert.equal(plan.toCreate.Scene[0].notes[1].entryId, otherJournal);
+  assert.equal(plan.toUpdate.Scene[0].journal, movedId);
+  assert.equal(plan.toUpdate.Scene[0].notes[0].entryId, movedId);
+  assert.equal(plan.toUpdate.Scene[1].journal, otherJournal);
+  assert.equal(plan.toUpdate.Scene[1].notes[0].entryId, otherJournal);
+  const guideHtml = plan.toUpdate.JournalEntry[0].pages[0].text.content;
+  assert.ok(guideHtml.includes(`@UUID[JournalEntry.${movedId}]{Mission}`));
+  assert.ok(guideHtml.includes(`@UUID[JournalEntry.${movedId}.JournalEntryPage.${briefingPage}]{Briefing}`));
+  assert.ok(guideHtml.includes(`@UUID[JournalEntry.${otherJournal}]{Other}`));
+  assert.ok(guideHtml.includes(`JournalEntry.${SOURCE}Extra`));
+});
+
 /* ---- The hooks, over a stand-in world ---- */
 
 /** A stand-in journal document: `toObject`, `updateSource` as core merges (or replaces, `recursive: false`). */

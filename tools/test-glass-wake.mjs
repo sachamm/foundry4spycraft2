@@ -5,7 +5,7 @@ import { buildPacks, ROOT } from "./lib/pack-docs.mjs";
 import { buildGlassWake } from "./lib/glass-wake.mjs";
 import { openGlassWakeMission } from "./lib/glass-wake-setup.mjs";
 import { checkedMissionRecord, missionState } from "../module/apps/gc/missions/record.mjs";
-import { incomingMission, duplicatePlan } from "../module/apps/gc/missions/copies.mjs";
+import { adventureImportPlan, incomingMission, duplicatePlan } from "../module/apps/gc/missions/copies.mjs";
 import { buildMissionExport, prepareMissionImport } from "../module/apps/gc/missions/export-import.mjs";
 import { missionReadiness, storySceneXP } from "../module/apps/gc/missions/readiness.mjs";
 import { withMissionCounts } from "../module/apps/gc/missions/counts.mjs";
@@ -376,13 +376,17 @@ test("Glass Wake mission journal round-trips through buildMissionExport, prepare
   // Export & import round-trip.
   const exported = buildMissionExport(source, { includeState: false });
   const prepared = prepareMissionImport(exported, { existingCodes: ["GW"], newId });
+  assert.equal(prepared.pages.length, 9);
   const importedPageIds = new Set(prepared.pages.map(p => p._id));
-  for (const scene of Object.values(prepared.record.storyScenes)) {
-    if (scene.notesPageId) assert.ok(importedPageIds.has(scene.notesPageId), scene.notesPageId);
-    for (const uuid of scene.handouts ?? []) {
-      assert.ok(uuid.startsWith(`JournalEntry.${prepared.journalId}.JournalEntryPage.`), uuid);
-      assert.ok(importedPageIds.has(uuid.split(".")[3]), uuid);
-    }
+  const importedScenes = Object.values(prepared.record.storyScenes);
+  assert.equal(importedScenes.length, 6);
+  for (const scene of importedScenes) {
+    assert.ok(scene.notesPageId && importedPageIds.has(scene.notesPageId), scene.notesPageId);
+  }
+  assert.equal(prepared.record.storyScenes.gwIntel0.handouts.length, 2);
+  for (const uuid of prepared.record.storyScenes.gwIntel0.handouts) {
+    assert.ok(uuid.startsWith(`JournalEntry.${prepared.journalId}.JournalEntryPage.`), uuid);
+    assert.ok(importedPageIds.has(uuid.split(".")[3]), uuid);
   }
 
   // duplicatePlan round-trip.
@@ -390,14 +394,51 @@ test("Glass Wake mission journal round-trips through buildMissionExport, prepare
     { id: journal._id, entry: structuredClone(journal), record: structuredClone(journal.flags.spycraft2.mission) },
     { missions: [{ id: journal._id, record: journal.flags.spycraft2.mission }], newId }
   );
+  assert.equal(dup.data.pages.length, 9);
   const dupPageIds = new Set(dup.data.pages.map(p => p._id));
-  for (const scene of Object.values(dup.data.flags.spycraft2.mission.storyScenes)) {
-    if (scene.notesPageId) assert.ok(dupPageIds.has(scene.notesPageId), scene.notesPageId);
-    for (const uuid of scene.handouts ?? []) {
-      assert.ok(uuid.startsWith(`JournalEntry.${dup.data._id}.JournalEntryPage.`), uuid);
-      assert.ok(dupPageIds.has(uuid.split(".")[3]), uuid);
+  const dupScenes = Object.values(dup.data.flags.spycraft2.mission.storyScenes);
+  assert.equal(dupScenes.length, 6);
+  for (const scene of dupScenes) {
+    assert.ok(scene.notesPageId && dupPageIds.has(scene.notesPageId), scene.notesPageId);
+  }
+  assert.equal(dup.data.flags.spycraft2.mission.storyScenes.gwIntel0.handouts.length, 2);
+  for (const uuid of dup.data.flags.spycraft2.mission.storyScenes.gwIntel0.handouts) {
+    assert.ok(uuid.startsWith(`JournalEntry.${dup.data._id}.JournalEntryPage.`), uuid);
+    assert.ok(dupPageIds.has(uuid.split(".")[3]), uuid);
+  }
+});
+
+test("Glass Wake reimport via adventureImportPlan redirects all 5 scenes, map pins and Start Here links to the new mission copy", () => {
+  const missionJournal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
+  const startHere = adventure.journal.find(entry => entry._id === "e1db80d320c386fb");
+  const existingSceneIds = new Set(["a7cf8b3630930c39", "54fd38fb246121f4", "b996f7931629d99a"]);
+  const lists = {
+    toCreate: {
+      Scene: adventure.scenes.filter(s => !existingSceneIds.has(s._id))
+    },
+    toUpdate: {
+      JournalEntry: [missionJournal, startHere],
+      Scene: adventure.scenes.filter(s => existingSceneIds.has(s._id))
+    }
+  };
+  let seq = 0;
+  const plan = adventureImportPlan(lists, { newId: () => `ReimpMission${String(++seq).padStart(4, "0")}` });
+  const newMissionId = plan.toCreate.JournalEntry[0]._id;
+  assert.equal(newMissionId, "ReimpMission0001");
+  const allScenes = [...plan.toCreate.Scene, ...plan.toUpdate.Scene];
+  assert.equal(allScenes.length, 5);
+  for (const scene of allScenes) {
+    assert.equal(scene.journal, newMissionId, scene.name);
+    for (const note of scene.notes ?? []) {
+      assert.equal(note.entryId, newMissionId, `${scene.name}/${note._id}`);
     }
   }
+  const startHereContent = plan.toUpdate.JournalEntry[0].pages[0].text.content;
+  assert.ok(startHereContent.includes(`@UUID[JournalEntry.${newMissionId}]{Operation Glass Wake}`));
+  assert.ok(
+    startHereContent.includes(`@UUID[JournalEntry.${newMissionId}.JournalEntryPage.GwPageGcNotes003]{GC notes}`)
+  );
+  assert.ok(!startHereContent.includes(`JournalEntry.${missionJournal._id}`));
 });
 
 function context({ current = defaultMission(), confirm = true, gm = true, journals = [] } = {}) {
