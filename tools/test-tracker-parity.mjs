@@ -393,6 +393,39 @@ test("trackerDelay, trackerReady and trackerTriggerReadied refuse stale turns", 
   assert.ok(c2.flags.spycraft2.readied, "readied flag untouched on stale trigger");
 });
 
+test("triggerReadied emits only the triggered notice to the owner, never a prior ended notice", async () => {
+  installGlobals();
+  const a1 = makeActor("a1");
+  const a2 = makeActor("a2");
+  const c1 = makeCombatant("c1", a1, { initiative: 18 });
+  const c2 = makeCombatant("c2", a2, { initiative: 20, flags: { readied: { round: 2, trigger: "guard enters" } } });
+  const origUpdate = c2.update.bind(c2);
+  c2.update = async patch => {
+    const res = await origUpdate(patch);
+    // Simulate Foundry's updateCombatant broadcast to a non-GM owner client.
+    const prevUser = game.user;
+    const expanded = {};
+    applyDotPatch(expanded, patch);
+    game.user = { id: "player1", isGM: false };
+    try {
+      turnCueMod.announceInitiativeAction(c2, expanded);
+    } finally {
+      game.user = prevUser;
+    }
+    return res;
+  };
+  makeCombat([c1, c2]);
+
+  const result = await combatMod.triggerReadied(c2);
+  assert.ok(result);
+  assert.equal(c2.flags.spycraft2.readied, null);
+  assert.equal(c2.flags.spycraft2.readiedTriggering, false);
+  assert.equal(c2.flags.spycraft2.readiedTriggered.used, false);
+  assert.equal(notices.info.length, 1);
+  assert.match(notices.info[0], /readied action triggered/i);
+  assert.doesNotMatch(notices.info[0], /ended/i);
+});
+
 test("opt-in audio cues are off by default, capped at 120 ms, and respect prefers-reduced-motion", () => {
   installGlobals();
   const calls = [];

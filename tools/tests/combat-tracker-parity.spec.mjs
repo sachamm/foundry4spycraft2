@@ -4,7 +4,8 @@ import { systemCss } from "../lib/system-css.mjs";
 
 const bundle = buildSync({
   stdin: {
-    contents: 'export { decorateCombatTracker } from "./module/apps/gc/combat.mjs";',
+    contents:
+      'export { decorateCombatTracker } from "./module/apps/gc/combat.mjs"; export { mountOrderPalettes } from "./module/apps/condition-palette.mjs";',
     resolveDir: process.cwd()
   },
   bundle: true,
@@ -315,5 +316,227 @@ for (const theme of ["light", "dark"]) {
     await page.evaluate(() => window.redrawTracker());
     const afterBlurRedraw = await page.evaluate(() => document.activeElement?.tagName ?? "");
     expect(afterBlurRedraw).toBe("BODY");
+  });
+
+  test(`compact Conditions button, dark/light theme and focus return with 6 combatants in ${theme} theme`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.setContent(`
+      <body class="theme-${theme}">
+        <style>
+          ${systemCss()}
+          #combat { width: 300px; padding: 8px; box-sizing: border-box; }
+          .combat-tracker { list-style: none; margin: 0; padding: 0; }
+          .combatant {
+            display: flex;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            align-items: center;
+            min-height: 48px;
+            gap: 6px;
+            padding: 4px 0;
+            box-sizing: border-box;
+          }
+          .token-image { flex: 0 0 36px; width: 36px; height: 36px; }
+          .token-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+          .combatant-controls { display: flex; gap: 4px; }
+          .token-initiative { flex: 0 0 40px; text-align: center; }
+        </style>
+        <div id="interface" class="theme-${theme}">
+          <section id="combat" class="combat-sidebar sidebar-tab theme-${theme}">
+            <ol class="combat-tracker"></ol>
+          </section>
+        </div>
+      </body>
+    `);
+
+    await page.evaluate(() => {
+      window.CONFIG = {
+        statusEffects: [
+          "flat-footed",
+          "vulnerable",
+          "stunned",
+          "bleeding",
+          "dazed",
+          "bound",
+          "baffled",
+          "shaken-1",
+          "shaken-2"
+        ].map(id => ({ id, name: id }))
+      };
+      window.ui = { notifications: { info: () => {}, warn: () => {}, error: () => {} } };
+      window.foundry = { utils: { hasProperty: () => false, randomID: () => "id-1" } };
+      window.Hooks = { on: () => {}, once: () => {} };
+      window.ChatMessage = {
+        getWhisperRecipients: () => [{ id: "gm1" }],
+        create: async data => ({ id: "undo-1", flags: data.flags ?? {}, update: async () => {} })
+      };
+      const mkActor = (id, name, isOwner) => ({
+        id,
+        uuid: `Actor.${id}`,
+        name,
+        type: "agent",
+        isOwner,
+        hasPlayerOwner: true,
+        statuses: new Set(),
+        effects: [],
+        system: { initiative: { total: 4 }, abilities: { int: { mod: 1 } } },
+        flags: { spycraft2: {} },
+        getFlag(scope, key) {
+          return this.flags?.[scope]?.[key];
+        },
+        toObject() {
+          return { system: structuredClone(this.system), flags: structuredClone(this.flags) };
+        }
+      });
+      const specs = [
+        ["c1", "Vector", 22, true],
+        ["c2", "Latch", 19, true],
+        ["c3", "Kestrel", 17, true],
+        ["c4", "Rook", 14, true],
+        ["c5", "Cipher", 11, true],
+        ["c6", "Guard", 8, false]
+      ];
+      const list = specs.map(([id, name, init, isOwner]) => {
+        const actor = mkActor(id, name, isOwner);
+        return {
+          id,
+          uuid: `Combatant.${id}`,
+          name,
+          actor,
+          actorId: actor.id,
+          initiative: init,
+          isOwner,
+          isDefeated: false,
+          defeated: false,
+          flags: { spycraft2: {} }
+        };
+      });
+      list.get = id => list.find(x => x.id === id) ?? null;
+      const combat = {
+        id: "fight-6",
+        started: true,
+        round: 1,
+        turn: 0,
+        combatants: list,
+        turns: list,
+        get combatant() {
+          return this.turns[this.turn] ?? null;
+        }
+      };
+      for (const c of list) {
+        c.parent = combat;
+        c.actor.participatingCombat = combat;
+      }
+      const combats = [combat];
+      combats.get = id => (id === combat.id ? combat : null);
+      window.game = {
+        ready: true,
+        user: { id: "gm1", isGM: true },
+        settings: { get: (_, key) => (key === "conditionFavorites" ? [] : false) },
+        i18n: { localize: id => id },
+        combat,
+        combats,
+        messages: new Map()
+      };
+      window.redrawSix = () => {
+        const listEl = document.querySelector("#combat .combat-tracker");
+        listEl.innerHTML = specs
+          .map(
+            ([id, name, init]) => `
+            <li class="combatant" data-combatant-id="${id}">
+              <div class="token-image" aria-hidden="true"></div>
+              <div class="token-name">
+                <strong class="name">${name}</strong>
+                <div class="combatant-controls">
+                  <button type="button" class="combatant-control" aria-label="Toggle Hidden">H</button>
+                  <button type="button" class="combatant-control" aria-label="Toggle Defeated">D</button>
+                </div>
+              </div>
+              <div class="token-initiative"><span class="initiative">${init}</span></div>
+            </li>`
+          )
+          .join("");
+        const root = document.querySelector("#combat");
+        window.TrackerParity.decorateCombatTracker(root, window.game.combat);
+        window.TrackerParity.mountOrderPalettes(root, window.game.combat);
+      };
+    });
+
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => window.redrawSix());
+
+    // Every owned row shows exactly ONE compact Conditions button; unowned row shows none.
+    for (const id of ["c1", "c2", "c3", "c4", "c5"]) {
+      await expect(page.locator(`[data-combatant-id="${id}"] .sc2-conditions-compact button`)).toHaveCount(1);
+      await expect(page.locator(`[data-combatant-id="${id}"] .sc2-conditions-compact button`)).toHaveText("Conditions");
+    }
+    await expect(page.locator('[data-combatant-id="c6"] .sc2-conditions')).toHaveCount(0);
+
+    // Compact row heights: all 6 combatants fit comfortably within 900px, and non-acting owned row is close to unowned row.
+    const layout = await page.evaluate(() => {
+      const tracker = document.querySelector("#combat");
+      const listEl = tracker.querySelector(".combat-tracker");
+      const ownedIdle = document.querySelector('[data-combatant-id="c2"]');
+      const unowned = document.querySelector('[data-combatant-id="c6"]');
+      const compactWrap = ownedIdle.querySelector(".sc2-conditions-compact");
+      return {
+        overflow: tracker.scrollWidth > tracker.clientWidth + 1,
+        totalHeight: listEl.getBoundingClientRect().height,
+        ownedIdleHeight: ownedIdle.getBoundingClientRect().height,
+        unownedHeight: unowned.getBoundingClientRect().height,
+        wrapBg: getComputedStyle(compactWrap).backgroundColor
+      };
+    });
+    expect(layout.overflow).toBe(false);
+    expect(layout.totalHeight).toBeLessThanOrEqual(700);
+    expect(layout.ownedIdleHeight - layout.unownedHeight).toBeLessThanOrEqual(40);
+    expect(layout.wrapBg).toBe("rgba(0, 0, 0, 0)");
+
+    // Open Conditions drawer on c2: shows Shaken controls, favorites, search and full list in the matching theme.
+    const condBtn = page.locator('[data-combatant-id="c2"] button[data-action="openConditions"]');
+    await condBtn.focus();
+    await page.evaluate(() => window.redrawSix());
+    const focusedAfterRedraw = await page.evaluate(() => ({
+      action: document.activeElement?.dataset?.action ?? "",
+      combatant: document.activeElement?.dataset?.combatant ?? ""
+    }));
+    expect(focusedAfterRedraw).toEqual({ action: "openConditions", combatant: "c2" });
+
+    await page.keyboard.press("Enter");
+    const drawer = page.locator(".sc2-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Increase Shaken" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Apply flat-footed" }).first()).toBeVisible();
+    await expect(drawer.getByRole("searchbox")).toBeVisible();
+
+    const drawerTheme = await page.evaluate(() => {
+      const panel = document.querySelector(".sc2-drawer");
+      const btn = panel.querySelector("button.sc2-action");
+      return {
+        bg: getComputedStyle(panel).backgroundColor,
+        color: getComputedStyle(panel).color,
+        btnBg: getComputedStyle(btn).backgroundColor
+      };
+    });
+    if (theme === "dark") {
+      expect(drawerTheme.bg).toBe("rgb(23, 28, 28)");
+      expect(drawerTheme.color).toBe("rgb(232, 228, 216)");
+      expect(drawerTheme.btnBg).toBe("rgb(33, 40, 40)");
+    } else {
+      expect(drawerTheme.bg).toBe("rgb(242, 238, 227)");
+      expect(drawerTheme.color).toBe("rgb(27, 35, 35)");
+      expect(drawerTheme.btnBg).toBe("rgb(251, 249, 243)");
+    }
+
+    // Pressing Escape closes the drawer and returns focus to the Conditions button on c2.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    const focusedAfterEsc = await page.evaluate(() => ({
+      action: document.activeElement?.dataset?.action ?? "",
+      combatant: document.activeElement?.dataset?.combatant ?? ""
+    }));
+    expect(focusedAfterEsc).toEqual({ action: "openConditions", combatant: "c2" });
   });
 }

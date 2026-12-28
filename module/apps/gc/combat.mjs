@@ -1700,7 +1700,9 @@ function trackerFocusKey(root) {
 }
 
 function captureTrackerControl(element) {
-  const button = element?.closest?.(".spycraft2-tracker-controls button[data-action]");
+  const button = element?.closest?.(
+    ".spycraft2-tracker-controls button[data-action], .sc2-conditions-compact button[data-action]"
+  );
   if (!button) return null;
   return {
     element: button,
@@ -1728,6 +1730,7 @@ function bindTrackerFocus(root) {
       true
     );
   }
+  root.addEventListener("sc2trackerpalettes", () => restoreTrackerFocus(root));
   root.addEventListener(
     "focusin",
     event => {
@@ -1781,17 +1784,27 @@ function restoreTrackerFocus(root) {
     trackerFocusState.delete(key);
     return;
   }
-  if (active && root.contains(active) && active.matches?.(".spycraft2-tracker-controls button:not([disabled])")) return;
+  if (
+    active &&
+    root.contains(active) &&
+    active.matches?.(":is(.spycraft2-tracker-controls, .sc2-conditions-compact) button:not([disabled])")
+  )
+    return;
   const rowSel = saved.combatantId ? `[data-combatant-id="${CSS.escape(saved.combatantId)}"]` : "";
   const exactSel =
     saved.action && rowSel
-      ? `${rowSel} .spycraft2-tracker-controls button[data-action="${CSS.escape(saved.action)}"]${
+      ? `${rowSel} :is(.spycraft2-tracker-controls, .sc2-conditions-compact) button[data-action="${CSS.escape(saved.action)}"]${
           saved.index !== "" ? `[data-index="${CSS.escape(saved.index)}"]` : ""
         }:not([disabled])`
       : "";
+  const exact = exactSel ? root.querySelector(exactSel) : null;
+  if (!exact && saved.action === "openConditions" && !root.querySelector(".sc2-conditions-compact")) return;
   const target =
-    (exactSel && root.querySelector(exactSel)) ||
-    (rowSel && root.querySelector(`${rowSel} .spycraft2-tracker-controls button:not([disabled])`)) ||
+    exact ||
+    (rowSel &&
+      root.querySelector(
+        `${rowSel} :is(.spycraft2-tracker-controls, .sc2-conditions-compact) button:not([disabled])`
+      )) ||
     (rowSel && root.querySelector(rowSel));
   if (!target) {
     trackerFocusState.delete(key);
@@ -2471,7 +2484,8 @@ export async function triggerReadied(combatant) {
     return refuse(loc`${combatantName(combatant)}'s readied action was from round ${readied.round} and has lapsed.`);
   }
   // The marker comes off before the Count moves and the card posts, so nobody sees a readied action that went off.
-  await combatant.update({ "flags.spycraft2.readied": null });
+  // readiedTriggering marks this durable transition so remote owner clients do not announce "ended" before "triggered".
+  await combatant.update({ "flags.spycraft2.readied": null, "flags.spycraft2.readiedTriggering": true });
   // Whose turn the trigger interrupts: the new Count can sort the readied character into that place in the order,
   // and the interrupted turn must not be lost to it.
   const interrupted = combat?.combatant?.id !== combatant.id ? (combat?.combatant?.id ?? null) : null;
@@ -2480,11 +2494,11 @@ export async function triggerReadied(combatant) {
   try {
     result = await quickFluidEvent(combatant, "ready", { triggerCount: at }, loc`Readied action triggered`);
   } catch (error) {
-    await combatant.update({ "flags.spycraft2.readied": readied });
+    await combatant.update({ "flags.spycraft2.readied": readied, "flags.spycraft2.readiedTriggering": false });
     throw error;
   }
   if (!result) {
-    await combatant.update({ "flags.spycraft2.readied": readied });
+    await combatant.update({ "flags.spycraft2.readied": readied, "flags.spycraft2.readiedTriggering": false });
     return result;
   }
   // Only the new Count's re-sort is put right: a turn the GC moved on while the card was posting stays moved on.
@@ -2496,6 +2510,7 @@ export async function triggerReadied(combatant) {
   // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
   // (a readied Reload, say) without the sheet refusing it as off-turn.
   await combatant.update({
+    "flags.spycraft2.readiedTriggering": false,
     "flags.spycraft2.readiedTriggered": {
       round: combat.round,
       turn: combat.turn,
