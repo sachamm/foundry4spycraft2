@@ -200,12 +200,15 @@ const OUCH_PRESETS = new Set(["hit.ouch", "hit.ouchAtZero"]);
 export function criticalDamageDefaults(attack, damageMessageId = "", { hitIndex = null, targetUuid = null } = {}) {
   const none = { critical: false, criticalDice: 0, ouch: false, laterShot: false };
   if (attack?.criticalSuccess !== true) return none;
+  if (attack.attackContext?.strafeChain && (!hitIndex || attack.strafeResult?.criticalHit !== hitIndex))
+    return { ...none, laterShot: true };
   const scope = attack.coverCriticalScope ?? attack.criticalActivation?.scope;
   if (scope?.kind === "cover" && (!targetUuid || targetUuid !== scope.actorUuid)) return none;
   const activation = attack.criticalActivation ?? {},
     dice = Math.max(1, Math.trunc(Number(activation.baseCost ?? activation.cost) || 1)),
     taken = attack.criticalShotApplied?.damageMessageId;
   if (
+    !attack.attackContext?.strafeChain &&
     (Number(attack.attackResolution?.hits) || 1) > 1 &&
     (Number.isSafeInteger(hitIndex) ? hitIndex > 1 : taken && taken !== damageMessageId)
   )

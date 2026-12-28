@@ -48,6 +48,53 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
       coverPending: { version: 1, id: pending.id, basis: structuredClone(basis) }
     };
   }
+  // A Strafe has a different target per square, so it never has a single Defense resolution.
+  const chain = check?.attackContext?.strafeChain;
+  if (chain) {
+    const result = check.strafeResult;
+    if (
+      check.checkKind !== "attack" ||
+      check.attackContext.fireAction?.action !== "strafe" ||
+      !identity(actorUuid) ||
+      !identity(weaponUuid) ||
+      check.actorUuid !== actorUuid ||
+      check.weaponUuid !== weaponUuid ||
+      check.superseded ||
+      check.npcDefensePending ||
+      check.criticalFailure ||
+      check.successConfirmed !== true ||
+      !Number.isFinite(check.effectiveTotal) ||
+      result?.total !== check.effectiveTotal ||
+      !Array.isArray(result.hits) ||
+      !result.hits.length ||
+      result.hits.some((hit, index) => {
+        const square = chain[hit.squareIndex];
+        return (
+          hit.hitIndex !== index + 1 ||
+          !identity(hit.targetUuid) ||
+          !square?.targets?.includes(hit.targetTokenUuid) ||
+          !sameValues(square.offset, hit.offset)
+        );
+      }) ||
+      new Set(result.hits.map(hit => JSON.stringify([hit.squareIndex, hit.targetTokenUuid]))).size !==
+        result.hits.length ||
+      (check.criticalSuccess === true
+        ? !result.hits.some(hit => hit.hitIndex === result.criticalHit)
+        : result.criticalHit !== null)
+    )
+      throw new Refusal(loc`Review the Strafe squares and critical hit before rolling damage.`);
+    return {
+      version: 1,
+      actorUuid,
+      weaponUuid,
+      targetUuid: "",
+      total: result.total,
+      hits: result.hits.length,
+      ranged: true,
+      strafe: structuredClone(result),
+      fireAction: structuredClone(check.attackContext.fireAction)
+    };
+  }
   const r = check?.attackResolution;
   if (
     check?.checkKind !== "attack" ||

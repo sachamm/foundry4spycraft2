@@ -337,6 +337,7 @@ test("the File dialog shows open steps with their buttons, the maps row and the 
     maps: { offered: true, ticked: true, lines: ["Control's office moves to Shared maps: Paper Moon uses it."] },
     shown: [{ id: "p1", name: "Briefing" }]
   });
+  assert.match(fileDialogContent(plan, 2), /Waiting requests: 2.*unanswered/);
   const html = fileDialogContent(plan);
   for (const text of [
     "Filing keeps the record",

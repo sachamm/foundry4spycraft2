@@ -58,12 +58,28 @@ export function acquireDamageHit(ctx) {
           );
         ledger = reserveDamageHit(ledger ?? newDamageHitLedger(basis), basis, foundry.utils.randomID());
         const row = ledger.slots.at(-1);
+        if (basis.strafe) {
+          const hit = basis.strafe.hits[row.index - 1];
+          const declared = ctx.options.sourceAttack;
+          if (
+            hit.operationId !== source.uuid ||
+            declared.operationId !== source.uuid ||
+            hit.targetUuid !== declared.targetUuid ||
+            hit.targetTokenUuid !== declared.targetTokenUuid ||
+            hit.squareIndex !== declared.squareIndex ||
+            hit.hitIndex !== declared.hitIndex ||
+            hit.offset.i !== declared.offset?.i ||
+            hit.offset.j !== declared.offset?.j
+          )
+            throw new Refusal(loc`Use the next unrolled Strafe hit on the attack card.`);
+        }
         proof = {
           ...ctx.options.sourceAttack,
           hitIndex: row.index,
           claimId: row.claimId,
           criticalSource: {
-            criticalSuccess: check.criticalSuccess === true,
+            criticalSuccess:
+              check.criticalSuccess === true && (!basis.strafe || basis.strafe.criticalHit === row.index),
             criticalActivation: structuredClone(check.criticalActivation ?? null),
             ...(check.coverAwaiting && check.coverAwaiting.basis.directHits === 0
               ? {
@@ -75,7 +91,7 @@ export function acquireDamageHit(ctx) {
                   }
                 }
               : {}),
-            attackResolution: { hits: basis.hits }
+            attackResolution: { hits: basis.strafe ? 1 : basis.hits }
           }
         };
         await write(actor, source.id, ledger);

@@ -124,6 +124,9 @@ export function wrapupModel({
   scope = "",
   afterAction = false,
   next = null,
+  interrupted = false,
+  requests = 0,
+  possessions = 0,
   primary = null
 } = {}) {
   if (!record || setting === "none")
@@ -204,6 +207,22 @@ export function wrapupModel({
       buttons: [button("undoWontSettle", loc`Undo`, { label2: loc`Undo: ${agent.name} won't settle` })]
     }))
   ];
+
+  const recovery = [
+    ...(interrupted ? [button("repairWrapup", loc`Review interrupted write`)] : []),
+    ...(requests ? [button("answerWrapup", loc`Answer requests (${requests})`)] : []),
+    ...(possessions ? [button("possessionsWrapup", loc`Review possession requests (${possessions})`)] : [])
+  ];
+  const outstanding = recovery.map(({ action }) => ({ action }));
+  if (active) outstanding.push({ action: "endMission" });
+  else {
+    if (!record.reportPosted) outstanding.push({ action: "postXPReport" });
+    for (const agent of agents.filter(agent => agent.owed)) {
+      outstanding.push({ action: agent.buttons[0].action, key: agent.id });
+      agent.buttons[0].cls = primary?.key === agent.id ? filled(agent.buttons[0].action) : "";
+    }
+    if (paid < team.length) outstanding.push({ action: "awardStanding" });
+  }
 
   // None ticked is nobody (state.mjs `missionTeam`), so the step says what fills its list and offers it.
   const noTeam = (record.team ?? []).length
@@ -287,6 +306,8 @@ export function wrapupModel({
 
   return {
     empty: false,
+    recovery,
+    outstanding,
     header: filed ? loc`${name}, filed` : loc`Wrap up ${name}`,
     next: next ? { text: loc`then ${next.name}`, forget: loc`Forget` } : null,
     facts,

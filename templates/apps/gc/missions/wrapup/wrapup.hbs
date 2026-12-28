@@ -9,6 +9,7 @@
   type="button" data-action="openPlayed" data-story-scene-id="{{id}}" aria-label="{{label}}">{{name}}</button></li>{{/each}}</ul></details>{{else}}<p
   class="gc-note gc-wrapup-fact">{{firstFact}}</p>{{/if}}
 {{#each restFacts}}<p class="gc-note gc-wrapup-fact">{{this}}</p>{{/each}}
+{{#each recovery}}<button type="button" class="{{cls}}" data-action="{{action}}">{{label}}</button>{{/each}}
 <ol class="gc-wrapup-steps">
   {{#each steps}}
   <li class="gc-wrapup-step" data-step="{{id}}">
@@ -22,7 +23,7 @@
     <ul class="gc-wrapup-agents">
       {{#each agents}}
       <li class="gc-wrapup-row gc-wrapup-agent"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-wrapup-state{{#if owed}} gc-tag-warn{{/if}}">{{state}}</span>{{#each buttons}}<button
-        type="button" data-action="{{action}}" data-key="{{../id}}"{{#if expect}} data-expect="{{expect}}"{{/if}}
+        type="button" class="{{cls}}" data-action="{{action}}" data-key="{{../id}}"{{#if expect}} data-expect="{{expect}}"{{/if}}
         aria-label="{{label2}}">{{label}}</button>{{/each}}</li>
       {{/each}}
     </ul>

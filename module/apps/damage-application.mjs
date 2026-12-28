@@ -3117,7 +3117,7 @@ function settledHit(message, input, target) {
       hitIndex: check.sourceAttack?.hitIndex,
       targetUuid: target.uuid
     }),
-    claimed = !!check.sourceAttack?.claimId,
+    claimed = !!check.sourceAttack?.claimId || !!attack?.attackContext?.strafeChain,
     damage = Number(input.damage),
     type = TYPED.includes(input.type ?? profile.type) ? (input.type ?? profile.type) : "",
     critical = check.grappleDamage ? false : claimed ? crit.critical : input.critical === true;
@@ -3478,6 +3478,17 @@ export async function applyDamage(message, options = {}) {
       );
   } catch (error) {
     return refuseOrThrow(error);
+  }
+  if (attack?.attackContext?.strafeChain) {
+    const source = check.sourceAttack;
+    const hit = attack.strafeResult?.hits?.find(h => h.hitIndex === source.hitIndex);
+    if (
+      !hit ||
+      hit.targetUuid !== target.uuid ||
+      hit.targetTokenUuid !== source.targetTokenUuid ||
+      hit.squareIndex !== source.squareIndex
+    )
+      return refuse(loc`Apply Strafe damage to the original target for this square.`);
   }
   try {
     const delivery = coverDamageDelivery(attack, message.uuid, rolled, target.uuid);
