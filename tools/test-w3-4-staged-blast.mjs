@@ -861,6 +861,16 @@ test("critical dice add automatic failures only to the explosive Damage save", a
   assert.equal(plan.conditions.dead, 0);
 });
 
+test("AP(all) bypasses character DR but only numeric AP modifies vehicle Damage saves", async () => {
+  const actor = setup().tokens[0].actor;
+  actor.type = "vehicle";
+  actor.system.damageSaveNow = 7;
+  for (const armorPiercing of [0, 4]) {
+    const plan = await blastEffects(actor, target, { ...g, armorPiercingAll: true, armorPiercing }, () => 12);
+    assert.equal(plan.saves[0].total, 19 - armorPiercing);
+  }
+});
+
 async function stagedCard({ vehicle = false, hidden = false, combat = null } = {}) {
   const { applyBlast } = await import("../module/apps/damage-application.mjs");
   const { message, tokens } = setup(vehicle ? 1 : 2);
