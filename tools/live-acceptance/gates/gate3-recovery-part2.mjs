@@ -1601,6 +1601,8 @@ export async function runGate3Part2Checks({
         });
         await dismissWelcomeTourAndModals(lead.page);
         await expandSidebar(lead.page, "chat");
+        // Re-detect active lead GM after reload (the standby GC promotes while the reloaded client is offline).
+        ({ lead, standby } = await detectLeadPair(gc1, gc2));
 
         // Re-open mobAttackDialog: if pairs remained outstanding, the Resume dialog MUST appear!
         await lead.page.evaluate(async cid => {
@@ -1953,7 +1955,7 @@ export async function runGate3Part2Checks({
               const combat = g.combats.get(cid);
               if (combat && Number.isInteger(r) && Number.isInteger(t)) {
                 await combat.update({ round: r, turn: t });
-                await new Promise(res => setTimeout(res, 300));
+                await new Promise(res => setTimeout(res, 400));
               }
             },
             {
