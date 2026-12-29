@@ -49,6 +49,7 @@ function parseGateSpec(raw) {
 export function parseAcceptArgs(argv = process.argv.slice(2), { cwd = process.cwd() } = {}) {
   const opts = {
     gates: [...VALID_GATES],
+    explicitGates: false,
     only: [],
     outDir: null,
     dataDir: DEFAULT_ACCEPT_DATA_DIR,
@@ -64,6 +65,7 @@ export function parseAcceptArgs(argv = process.argv.slice(2), { cwd = process.cw
       opts.headed = true;
     } else if (arg.startsWith("--gate=")) {
       opts.gates = parseGateSpec(arg.slice("--gate=".length));
+      opts.explicitGates = true;
     } else if (arg.startsWith("--only=")) {
       const vals = arg
         .slice("--only=".length)

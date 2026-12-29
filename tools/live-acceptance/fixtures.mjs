@@ -72,7 +72,13 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
 
       const importedAgents = [];
       for (const entry of agentEntries) {
-        const doc = await g.actors.importFromCompendium(samplePack, entry._id);
+        const sampleKey = entry.flags?.spycraft2?.sampleAgent;
+        let doc = sampleKey
+          ? g.actors.find(a => a.type === "agent" && a.getFlag?.("spycraft2", "sampleAgent") === sampleKey)
+          : null;
+        if (!doc) {
+          doc = await g.actors.importFromCompendium(samplePack, entry._id);
+        }
         if (!doc) throw new Error(`Failed to import sample agent ${entry.name} (${entry._id}).`);
         importedAgents.push(doc);
       }
@@ -120,23 +126,25 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
       extraWeaponObj.system.equipped = true;
       extraWeaponObj.system.carried = true;
 
-      const layoutStressAgent = await p1Sample.clone(
-        {
-          name: names.layoutStressAgent,
-          ownership: {
-            default: C.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER,
-            [player1.id]: C.DOCUMENT_OWNERSHIP_LEVELS.OWNER
-          }
-        },
-        { save: true }
-      );
+      const layoutStressData = p1Sample.toObject();
+      delete layoutStressData._id;
+      if (layoutStressData.flags?.spycraft2) {
+        delete layoutStressData.flags.spycraft2.sampleAgent;
+        delete layoutStressData.flags.spycraft2.sampleCompanionImports;
+      }
+      layoutStressData.name = names.layoutStressAgent;
+      layoutStressData.ownership = {
+        default: C.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER,
+        [player1.id]: C.DOCUMENT_OWNERSHIP_LEVELS.OWNER
+      };
+      const layoutStressAgent = await globalThis.Actor.create(layoutStressData);
       await layoutStressAgent.createEmbeddedDocuments("Item", [extraWeaponObj]);
       if (layoutStressAgent.items.filter(i => i.type === "weapon").length < 3) {
         throw new Error("Layout Stress Agent failed to reach 3 weapons.");
       }
 
       // 4. Create the required NPC kinds: Graded Standard, Ungraded Standard, True Special, Promoted.
-      const makeWeapon = (name, damage, range = 20) => ({
+      const makeWeapon = (name, damage, range = 20, meleeProficiency = "blunt") => ({
         name,
         type: "weapon",
         system: {
@@ -148,7 +156,7 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
           error: 1,
           equipped: true,
           carried: true,
-          proficiency: range > 0 ? "handgun" : "melee",
+          proficiency: range > 0 ? "handgun" : meleeProficiency,
           fireModes: ["single"],
           fireMode: "single",
           shots: 12,
@@ -186,24 +194,49 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         equipment: { weapons: [], gear: [], vehicles: [] }
       };
 
-      // Create active mission journal first so Promoted NPC can reference the mission ID.
+      // Create active mission journal with `flags.spycraft2.mission` so `ensureMissionPage` recognizes it.
+      const missionRecord = {
+        name: names.missionName,
+        state: "active",
+        active: true,
+        ended: false,
+        caliber: 2,
+        threatLevel: 4,
+        team: [p1Sample.id, p2Sample.id, layoutStressAgent.id],
+        storyScenes: {
+          intel: { id: "intel", kind: "intel", title: "Intel Phase", notesPageId: null },
+          scene1: { id: "scene1", kind: "scene", number: 1, title: "Courtyard Approach", played: true }
+        },
+        currentSceneId: "scene1",
+        objectives: [
+          { id: "obj1", name: "Secure courtyard perimeter", grade: 2, critical: false, complete: false, scenes: 1 },
+          { id: "obj2", name: "Extract courier intact", grade: 2, critical: true, complete: false, scenes: 1 }
+        ]
+      };
       const missionJournal = await globalThis.JournalEntry.create({
         name: names.missionName,
-        ownership: { default: C.DOCUMENT_OWNERSHIP_LEVELS.NONE },
+        ownership: { default: C.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER },
+        flags: { spycraft2: { mission: missionRecord } },
         pages: [
           {
             name: "Intel Briefing",
             type: "text",
             text: { content: "<p>Field briefing for Operation Live Acceptance (Caliber II).</p>" },
             ownership: { default: C.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER }
-          },
-          {
-            name: "GC Mission Summary",
-            type: "mission",
-            ownership: { default: C.DOCUMENT_OWNERSHIP_LEVELS.NONE }
           }
         ]
       });
+      const summaryMod = await import("/systems/spycraft2/module/apps/gc/missions/summary-page/index.mjs");
+      const ownershipMod = await import("/systems/spycraft2/module/apps/gc/missions/ownership.mjs");
+      await summaryMod.ensureMissionPage(missionJournal);
+      const createdBriefing = missionJournal.pages.find(p => p.type === "text");
+      if (createdBriefing) {
+        await createdBriefing.update(
+          { "ownership.default": C.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER },
+          ownershipMod.ensureOptions()
+        );
+        await ownershipMod.ensureOwnership(missionJournal);
+      }
 
       const gradedStandard = await globalThis.Actor.create({
         name: names.npcGradedStandard,
@@ -215,7 +248,7 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
           abilities: structuredClone(baseAbilities),
           npcProfile: structuredClone(gradedProfile)
         },
-        items: [makeWeapon("Service Pistol", "1d10+1", 25), makeWeapon("Baton", "1d6+1", 0)]
+        items: [makeWeapon("Service Pistol", "1d10+1", 25), makeWeapon("Baton", "1d6+1", 0, "blunt")]
       });
 
       const ungradedStandard = await globalThis.Actor.create({
@@ -228,7 +261,7 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
           abilities: structuredClone(baseAbilities),
           npcProfile: { enabled: false }
         },
-        items: [makeWeapon("Compact 9mm", "1d8", 20), makeWeapon("Switchblade", "1d4+1", 0)]
+        items: [makeWeapon("Compact 9mm", "1d8", 20), makeWeapon("Switchblade", "1d4+1", 0, "edged")]
       });
 
       const specialNpc = await globalThis.Actor.create({
@@ -244,7 +277,7 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         },
         items: [
           makeWeapon("Suppressed SMG", "1d10+2", 30),
-          makeWeapon("Tactical Knife", "1d6+2", 0),
+          makeWeapon("Tactical Knife", "1d6+2", 0, "edged"),
           makeWeapon("Backup Derringer", "1d6", 10)
         ]
       });
@@ -273,26 +306,12 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         "system.wounds.value": promotedNpc.system.wounds?.max ?? 0
       });
 
-      // 5. Active mission setting with Caliber II & roster + GC Action Dice.
+      // 5. Active mission setting with Caliber II & team + GC Action Dice.
       const briefingPage = missionJournal.pages.find(p => p.type === "text");
+      missionRecord.storyScenes.intel.notesPageId = briefingPage?.id ?? null;
       await g.settings.set("spycraft2", "mission", {
-        missionId: missionJournal.id,
-        name: names.missionName,
-        state: "active",
-        active: true,
-        ended: false,
-        caliber: 2,
-        threatLevel: 4,
-        roster: [p1Sample.id, p2Sample.id, layoutStressAgent.id],
-        storyScenes: {
-          intel: { id: "intel", kind: "intel", title: "Intel Phase", notesPageId: briefingPage?.id ?? null },
-          scene1: { id: "scene1", kind: "scene", number: 1, title: "Courtyard Approach", played: true }
-        },
-        currentSceneId: "scene1",
-        objectives: [
-          { id: "obj1", name: "Secure courtyard perimeter", grade: 2, critical: false, complete: false, scenes: 1 },
-          { id: "obj2", name: "Extract courier intact", grade: 2, critical: true, complete: false, scenes: 1 }
-        ]
+        ...missionRecord,
+        missionId: missionJournal.id
       });
       if (initDice && g.spycraft2?.gcDice?.initialize) {
         await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
@@ -331,13 +350,43 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
             name: "High Cover Zone",
             color: "#2b6cb0",
             elevation: { bottom: 0, top: 20 },
-            shapes: [{ type: "rectangle", x: 500, y: 400, width: 400, height: 400 }]
+            shapes: [{ type: "rectangle", x: 500, y: 400, width: 400, height: 400 }],
+            behaviors: [
+              {
+                name: "Half Cover & Dim Light",
+                type: "spycraft2.tacticalZone",
+                system: {
+                  cover: "half",
+                  coverMode: "both",
+                  ambientLight: "dim",
+                  priority: 1,
+                  terrainMultiplier: 1,
+                  tags: ["courtyard-cover"]
+                }
+              }
+            ]
           },
           {
             name: "Conflicting Hazard Zone",
             color: "#c53030",
             elevation: { bottom: 0, top: 20 },
-            shapes: [{ type: "rectangle", x: 650, y: 500, width: 400, height: 400 }]
+            shapes: [{ type: "rectangle", x: 650, y: 500, width: 400, height: 400 }],
+            behaviors: [
+              {
+                name: "Smoke & Difficult Terrain",
+                type: "spycraft2.tacticalZone",
+                system: {
+                  cover: "threeQuarters",
+                  coverMode: "occupant",
+                  ambientLight: "bright",
+                  obscurant: "smoke",
+                  obscurantDensity: "moderate",
+                  priority: 1,
+                  terrainMultiplier: 2,
+                  tags: ["hazard-smoke"]
+                }
+              }
+            ]
           }
         ],
         tokens: [
@@ -505,11 +554,13 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
  * Throws immediately on any missing or invalid fixture.
  */
 export async function verifyAcceptanceFixtures(gcPage, manifest) {
-  const check = await gcPage.evaluate(m => {
+  const check = await gcPage.evaluate(async m => {
     const g = globalThis.game;
     const errors = [];
+    const regionMod = await import("/systems/spycraft2/module/data/region-tactical.mjs");
+    const gcState = await import("/systems/spycraft2/module/apps/gc/state.mjs");
 
-    // Users
+    // Users & player character assignments
     for (const [role, id] of Object.entries(m.users ?? {})) {
       if (!g.users.get(id)) errors.push(`Missing user ${role} (${id})`);
     }
@@ -517,6 +568,10 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
     const players = g.users.filter(u => !u.isGM);
     if (gms.length < 2) errors.push(`Expected >= 2 GCs, found ${gms.length}`);
     if (players.length < 2) errors.push(`Expected >= 2 Players, found ${players.length}`);
+    const p1User = g.users.get(m.users?.player1);
+    const p2User = g.users.get(m.users?.player2);
+    if (p1User?.character?.id !== m.p1SampleId) errors.push("Player1 character assignment does not match p1SampleId");
+    if (p2User?.character?.id !== m.p2SampleId) errors.push("Player2 character assignment does not match p2SampleId");
 
     // 16 sample agents
     const sampleActors = (m.sampleAgentIds ?? []).map(id => g.actors.get(id)).filter(Boolean);
@@ -524,13 +579,21 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
       errors.push(`Expected 16 live sample agents, found ${sampleActors.length}`);
     }
 
-    // Layout stress agent
+    // Layout stress agent (must not keep sampleAgent flag or create a duplicate partner)
     const stress = g.actors.get(m.layoutStressAgentId);
     if (!stress || stress.items.filter(i => i.type === "weapon").length < 3) {
       errors.push("Missing or invalid Layout Stress Agent (requires >= 3 weapons)");
+    } else if (stress.getFlag?.("spycraft2", "sampleAgent")) {
+      errors.push("Layout Stress Agent retained flags.spycraft2.sampleAgent");
+    }
+    const allPartners = g.actors.filter(a => a.type === "npc" && a.system?.npcType === "animal");
+    if (allPartners.length !== 1) {
+      errors.push(
+        `Expected exactly 1 Animal Partner companion, found ${allPartners.length}: ${allPartners.map(a => `${a.name} (${a.id}, owner=${a.system?.companionOf?.ownerUuid ?? "none"})`).join("; ")}`
+      );
     }
 
-    // NPC kinds
+    // NPC kinds & melee weapon classification via system derived `isMelee`
     const graded = g.actors.get(m.npcs?.gradedStandard);
     const ungraded = g.actors.get(m.npcs?.ungradedStandard);
     const special = g.actors.get(m.npcs?.special);
@@ -545,11 +608,23 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
     if (!special || special.system?.npcType !== "special") {
       errors.push("Invalid True Special NPC fixture");
     }
-    if (!promoted || !promoted.system?.promotion?.mission) {
-      errors.push("Invalid Promoted NPC fixture");
+    const currentMissionKey = String(g.settings.get("spycraft2", "usagePeriods")?.mission ?? "initial");
+    if (!promoted || promoted.system?.promotion?.mission !== currentMissionKey) {
+      errors.push("Invalid Promoted NPC fixture (promotion.mission does not match active usage period)");
     }
-    if (!partner || partner.system?.npcType !== "animal") {
-      errors.push("Invalid Animal Partner fixture");
+    if (!partner || partner.system?.npcType !== "animal" || !partner.system?.companionOf?.ownerUuid) {
+      errors.push("Invalid Animal Partner fixture (missing animal npcType or companionOf.ownerUuid)");
+    }
+
+    for (const npc of [graded, ungraded, special, promoted].filter(Boolean)) {
+      const zeroRangeWeapons = npc.items.filter(i => i.type === "weapon" && Number(i.system?.range ?? 0) === 0);
+      for (const w of zeroRangeWeapons) {
+        if (w.system?.isMelee !== true) {
+          errors.push(
+            `NPC weapon "${w.name}" on "${npc.name}" has range 0 but system.isMelee=${w.system?.isMelee} (proficiency=${w.system?.proficiency})`
+          );
+        }
+      }
     }
 
     // Validate vitality/wounds values are within derived maximums for all special/promoted/partner/agent actors
@@ -570,35 +645,118 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
       }
     }
 
-    // Scenes, linked/unlinked duplicates, regions, unsupported grid
+    // Scenes, linked/unlinked duplicates, elevation, walls, conflicting tactical Regions, unsupported grid
     const tactical = g.scenes.get(m.scenes?.tactical);
     const gridless = g.scenes.get(m.scenes?.gridless);
     if (!tactical) errors.push("Missing tactical scene");
     else {
-      const linkedForSpecial = [...tactical.tokens].filter(t => t.actorId === m.npcs.special && t.actorLink === true);
-      const unlinkedForGraded = [...tactical.tokens].filter(
-        t => t.actorId === m.npcs.gradedStandard && t.actorLink === false
-      );
+      if (!tactical.tokenVision) errors.push("Tactical scene does not have tokenVision enabled");
+      if (tactical.grid?.type !== 1) errors.push(`Expected square grid (type 1), found ${tactical.grid?.type}`);
+      const tokens = [...tactical.tokens];
+      const linkedForSpecial = tokens.filter(t => t.actorId === m.npcs.special && t.actorLink === true);
+      const unlinkedForGraded = tokens.filter(t => t.actorId === m.npcs.gradedStandard && t.actorLink === false);
       if (linkedForSpecial.length < 2)
         errors.push(`Expected >= 2 linked duplicate tokens, found ${linkedForSpecial.length}`);
       if (unlinkedForGraded.length < 2)
         errors.push(`Expected >= 2 unlinked duplicate tokens, found ${unlinkedForGraded.length}`);
-      if (tactical.regions.size < 2) errors.push(`Expected >= 2 conflicting Regions, found ${tactical.regions.size}`);
-      if (tactical.walls.size < 1) errors.push("Expected sight+move wall separating Player1 and Player2");
+      const elevated = tokens.filter(t => Number(t.elevation ?? 0) > 0);
+      if (elevated.length < 2) errors.push(`Expected >= 2 elevated tokens, found ${elevated.length}`);
+
+      // Verify overlapping Regions through the system's own tactical-region accessors
+      const regions = [...tactical.regions];
+      if (regions.length < 2) {
+        errors.push(`Expected >= 2 conflicting Regions, found ${regions.length}`);
+      } else {
+        for (const r of regions) {
+          const active = regionMod.tacticalBehaviorsOf(r, { viewerIsGM: true });
+          if (active.length < 1) {
+            errors.push(`Region "${r.name}" has no active spycraft2.tacticalZone behavior`);
+          }
+        }
+        const overlapEnv = regionMod.evaluatePointEnvironment({
+          scene: tactical,
+          pointPx: { x: 750, y: 650 },
+          elevation: 0,
+          viewerIsGM: true
+        });
+        if ((overlapEnv.regions?.length ?? 0) < 2) {
+          errors.push(`Overlap point (750,650) matched only ${overlapEnv.regions?.length ?? 0} tactical regions`);
+        }
+        if (overlapEnv.lighting?.status !== "conflict") {
+          errors.push(
+            `Expected conflicting lighting at overlap point, got status=${overlapEnv.lighting?.status} (${overlapEnv.lighting?.ambientLight})`
+          );
+        }
+        if (Number(overlapEnv.terrainMultiplier ?? 1) < 2) {
+          errors.push(`Expected terrainMultiplier >= 2 at overlap point, got ${overlapEnv.terrainMultiplier}`);
+        }
+        if ((overlapEnv.obscurants?.fogSmokes?.length ?? 0) < 1) {
+          errors.push("Expected smoke obscurant at overlap point via evaluatePointEnvironment");
+        }
+      }
+
+      // Verify sight + move blocking wall between Player1 and Player2
+      const walls = [...tactical.walls];
+      const blockingWall = walls.find(w => Number(w.move ?? 0) > 0 && Number(w.sight ?? 0) > 0);
+      if (!blockingWall) {
+        errors.push("Expected sight+move wall separating Player1 and Player2");
+      } else {
+        const p1Tok = tokens.find(t => t.actorId === m.p1SampleId);
+        const p2Tok = tokens.find(t => t.actorId === m.p2SampleId);
+        if (!p1Tok || !p2Tok) {
+          errors.push("Missing Player1 or Player2 token on tactical scene");
+        } else if (globalThis.canvas?.ready && globalThis.canvas.scene?.id === tactical.id) {
+          const p1Pt = { x: p1Tok.x + 50, y: p1Tok.y + 50 };
+          const p2Pt = { x: p2Tok.x + 50, y: p2Tok.y + 50 };
+          const backends = globalThis.CONFIG?.Canvas?.polygonBackends;
+          if (
+            backends?.move?.testCollision &&
+            !backends.move.testCollision(p1Pt, p2Pt, { type: "move", mode: "any" })
+          ) {
+            errors.push("Central wall does not block movement between Player1 and Player2 tokens");
+          }
+          if (
+            backends?.sight?.testCollision &&
+            !backends.sight.testCollision(p1Pt, p2Pt, { type: "sight", mode: "any" })
+          ) {
+            errors.push("Central wall does not block sight between Player1 and Player2 tokens");
+          }
+        }
+      }
     }
     if (!gridless || gridless.grid?.type !== 0) {
       errors.push("Invalid unsupported-grid (gridless) scene fixture");
     }
 
-    // Active mission
-    const mission = g.settings.get("spycraft2", "mission");
-    if (!mission || mission.state !== "active" || mission.caliber !== 2 || !(mission.roster?.length >= 2)) {
-      errors.push("Invalid active mission fixture (expected state=active, caliber=2, roster>=2)");
+    // Active mission verified through system accessors (`getMission`, `missionTeam`, `missionThreatLevel`)
+    const mission = gcState.getMission();
+    const team = gcState.missionTeam(mission);
+    const tl = gcState.missionThreatLevel();
+    if (!mission?.active || mission.caliber !== 2) {
+      errors.push(`Invalid active mission via getMission() (active=${mission?.active}, caliber=${mission?.caliber})`);
+    }
+    if (team.length < 3 || !team.some(a => a.id === m.p1SampleId) || !team.some(a => a.id === m.p2SampleId)) {
+      errors.push(`Invalid missionTeam() result: found ${team.length} agents`);
+    }
+    if (tl !== 4) {
+      errors.push(`Expected missionThreatLevel() === 4, got ${tl}`);
+    }
+    const missionJournal = g.journal.get(m.missionJournalId);
+    const hasBriefing = Boolean(missionJournal?.pages?.find(p => p.type === "text"));
+    const hasSummary = Boolean(missionJournal?.pages?.find(p => p.type === "mission"));
+    if (!missionJournal || !hasBriefing || !hasSummary) {
+      errors.push(
+        `Missing mission journal or required briefing/summary pages (journal=${Boolean(missionJournal)}, briefing=${hasBriefing}, summary=${hasSummary})`
+      );
+    }
+    const missionCtx = await import("/systems/spycraft2/module/apps/mission-context.mjs");
+    if (p1User && !missionCtx.briefingPage(p1User)) {
+      errors.push("mission-context.briefingPage(Player1) returned null despite observer-readable Intel Briefing");
     }
 
     // Combat
     const combat = g.combats.get(m.combatId);
-    if (!combat || !combat.started || combat.combatants.size < 12) {
+    if (!combat || !combat.started || combat.combatants.size < 12 || combat.scene?.id !== tactical?.id) {
       errors.push(`Invalid started combat fixture (combatants=${combat?.combatants?.size ?? 0})`);
     }
 

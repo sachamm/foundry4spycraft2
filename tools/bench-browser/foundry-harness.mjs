@@ -375,7 +375,8 @@ export async function startFoundryServer({
   dataDir,
   worldId = DEFAULT_WORLD_ID,
   port = 0,
-  startupTimeoutMs = 90000
+  startupTimeoutMs = 90000,
+  onSpawn = null
 }) {
   if (!foundryAppPath || !existsSync(join(foundryAppPath, "main.mjs"))) {
     throw new Error("Foundry app path not found. Install Foundry VTT v14 or set FOUNDRY_APP_PATH.");
@@ -451,6 +452,8 @@ export async function startFoundryServer({
     // Windows TerminateProcess skips proper-lockfile's exit cleanup handler; clear lock after confirmed exit.
     await removeDirWithRetry(join(dataDir, "Config", "options.json.lock"));
   }
+
+  onSpawn?.({ stop, proc });
 
   const waitReady = new Promise((resolveReady, rejectReady) => {
     let settled = false;

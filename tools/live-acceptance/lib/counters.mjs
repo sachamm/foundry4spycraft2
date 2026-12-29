@@ -53,7 +53,7 @@ export function createInteractionCounter(participant = "unknown") {
  */
 export function evaluateInteractionBudget(
   measured,
-  { maxActivations, minActivations = 1, maxDrags = null, requireNoMandatoryScroll = true }
+  { maxActivations, minActivations = 1, maxDrags = null, requireNoMandatoryScroll = true } = {}
 ) {
   const violations = [];
   const activations = Number(measured?.activations ?? 0);

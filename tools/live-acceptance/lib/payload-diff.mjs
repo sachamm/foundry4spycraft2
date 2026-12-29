@@ -234,6 +234,16 @@ export function validateHiddenTokenBlastFrames(
     const isLockCreate =
       type === "Item" && action === "create" && parentUuid.includes(`Token.${hiddenTokId}.ActorDelta.${hiddenTokId}`);
     if (isLockCreate) {
+      for (const term of terms) {
+        if (raw.includes(term)) {
+          violations.push({
+            kind: "forbidden-blast-term-in-lock-create",
+            seq: frame.seq ?? null,
+            term,
+            detail: raw.slice(0, 200)
+          });
+        }
+      }
       if (results.length !== 1) {
         violations.push({
           kind: "unexpected-item-create-count",
@@ -262,6 +272,16 @@ export function validateHiddenTokenBlastFrames(
     const isLockDelete =
       type === "Item" && action === "delete" && parentUuid.includes(`Token.${hiddenTokId}.ActorDelta.${hiddenTokId}`);
     if (isLockDelete) {
+      for (const term of terms) {
+        if (raw.includes(term)) {
+          violations.push({
+            kind: "forbidden-blast-term-in-lock-delete",
+            seq: frame.seq ?? null,
+            term,
+            detail: raw.slice(0, 200)
+          });
+        }
+      }
       const validIds = results.length === 1 && results[0] === "sc2ResourceLock1";
       if (!validIds) {
         violations.push({

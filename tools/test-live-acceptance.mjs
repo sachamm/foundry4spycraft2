@@ -7,9 +7,11 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { startFoundryServer } from "./bench-browser/foundry-harness.mjs";
 
 import { DEFAULT_ACCEPT_DATA_DIR, matchesOnlyFilter, parseAcceptArgs } from "./live-acceptance/lib/cli.mjs";
 import { createInteractionCounter, evaluateInteractionBudget } from "./live-acceptance/lib/counters.mjs";
@@ -296,6 +298,41 @@ test("Hidden Blast frame validator allows clean lock+state-update pairs and catc
   assert.equal(orphan.lockPairCount, 0);
   assert.ok(orphan.violations.some(v => v.kind === "lock-without-state-update"));
 
+  // Negative control 3: forbidden term in outer lock-create operation metadata MUST fail!
+  const taintedLockCreateOp = makeFrame(1, {
+    type: "Item",
+    action: "create",
+    operation: { parentUuid: parentDelta, privateBlastMessage: "msgBlast99" },
+    result: [
+      {
+        _id: "sc2ResourceLock1",
+        name: "Spycraft resource transaction",
+        type: "gear",
+        flags: { spycraft2: { resourceLock: { token: "abc", userId: "gc1", started: 123 } } }
+      }
+    ]
+  });
+  const taintedOpCreate = validateHiddenTokenBlastFrames([taintedLockCreateOp, stateUpdate, cleanLockDelete], {
+    hiddenTokId: tokId,
+    forbiddenBlastTerms: ["Fragmentation Grenade", "msgBlast99"]
+  });
+  assert.equal(taintedOpCreate.pass, false);
+  assert.ok(taintedOpCreate.violations.some(v => v.kind === "forbidden-blast-term-in-lock-create"));
+
+  // Negative control 4: forbidden term in lock-delete frame MUST fail!
+  const taintedLockDeleteOp = makeFrame(3, {
+    type: "Item",
+    action: "delete",
+    operation: { parentUuid: parentDelta, privateBlastMessage: "msgBlast99" },
+    result: ["sc2ResourceLock1"]
+  });
+  const taintedOpDelete = validateHiddenTokenBlastFrames([cleanLockCreate, stateUpdate, taintedLockDeleteOp], {
+    hiddenTokId: tokId,
+    forbiddenBlastTerms: ["Fragmentation Grenade", "msgBlast99"]
+  });
+  assert.equal(taintedOpDelete.pass, false);
+  assert.ok(taintedOpDelete.violations.some(v => v.kind === "forbidden-blast-term-in-lock-delete"));
+
   // Stopped by cover: requireZeroFrames fails if ANY frame mentions hidden token
   const stoppedFail = validateHiddenTokenBlastFrames([stateUpdate], {
     hiddenTokId: tokId,
@@ -318,4 +355,86 @@ test("Hardened guards: zero-check report fails, zero-activation budget fails, an
   ]);
   assert.equal(keyLeak.length, 1);
   assert.equal(keyLeak[0].kind, "key-path");
+
+  // Calling evaluateInteractionBudget with no options object returns a violation instead of throwing
+  const noOptsEval = evaluateInteractionBudget(zeroCounter.snapshot());
+  assert.equal(noOptsEval.pass, false);
+});
+
+test("Harness smoke and partial --only reports never masquerade as full gate 1-4 passes", () => {
+  const smokeReport = createReport({
+    meta: { mode: "harness-smoke", only: ["harness-smoke"], gitSha: "abc1234", gitDirty: false },
+    gatesRequested: []
+  });
+  addCheck(smokeReport, {
+    gate: "harness",
+    id: "harness-smoke",
+    title: "Harness startup, core-only control world, fixture seeding, and verification",
+    status: "pass"
+  });
+  const smokeSummary = summarizeReport(smokeReport);
+  assert.equal(smokeSummary.ok, true);
+  assert.deepEqual(Object.keys(smokeSummary.byGate), ["harness"]);
+  for (const g of ["1", "2", "3", "4"]) {
+    assert.equal(smokeSummary.byGate[g], undefined);
+  }
+  const smokeMd = formatMarkdownReport(smokeReport);
+  assert.match(smokeMd, /Harness Smoke Run/i);
+  assert.match(smokeMd, /Gates requested:\*\* none \(harness smoke only\)/);
+  assert.doesNotMatch(smokeMd, /\| Gate [1-4] \|/);
+
+  const partialReport = createReport({
+    meta: { mode: "gates", partial: true, only: ["g1-chat-card-300px"], gitSha: "abc1234", gitDirty: false },
+    gatesRequested: [1]
+  });
+  addCheck(partialReport, {
+    gate: 1,
+    id: "g1-chat-card-300px",
+    title: "Chat card height",
+    status: "pass"
+  });
+  const partialMd = formatMarkdownReport(partialReport);
+  assert.match(partialMd, /Partial Filtered Run/i);
+  assert.match(partialMd, /PARTIAL — filtered by --only/);
+
+  const explicit = parseAcceptArgs(["--gate=2", "--only=harness-smoke"]);
+  assert.equal(explicit.explicitGates, true);
+  const implicit = parseAcceptArgs(["--only=harness-smoke"]);
+  assert.equal(implicit.explicitGates, false);
+});
+
+test("startFoundryServer registers stop handle via onSpawn before startup completes", async () => {
+  const tmpApp = mkdtempSync(join(tmpdir(), "sc2-fake-foundry-app-"));
+  const tmpData = mkdtempSync(join(tmpdir(), "sc2-fake-foundry-data-"));
+  try {
+    // Minimal dummy server script that stays alive until signalled without emitting Foundry ready output.
+    writeFileSync(join(tmpApp, "main.mjs"), "setInterval(() => {}, 1000);\n", "utf8");
+    let spawned = null;
+    const startupPromise = startFoundryServer({
+      foundryAppPath: tmpApp,
+      dataDir: tmpData,
+      worldId: "test-world",
+      startupTimeoutMs: 15000,
+      onSpawn: handle => {
+        spawned = handle;
+      }
+    });
+
+    // Wait briefly for onSpawn to fire while startFoundryServer is still pending.
+    for (let i = 0; i < 40 && !spawned; i++) {
+      await new Promise(r => setTimeout(r, 25));
+    }
+    assert.ok(spawned && typeof spawned.stop === "function", "Expected onSpawn to provide stop handle immediately");
+    assert.equal(spawned.proc.exitCode, null, "Expected child process to still be running before stop()");
+
+    await spawned.stop();
+    await assert.rejects(startupPromise, /exited early|did not start/i);
+    assert.ok(
+      spawned.proc.exitCode !== null || spawned.proc.signalCode !== null,
+      "Expected child process to exit after stop()"
+    );
+  } finally {
+    rmSync(tmpApp, { recursive: true, force: true });
+    rmSync(tmpData, { recursive: true, force: true });
+  }
 });

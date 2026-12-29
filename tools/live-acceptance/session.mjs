@@ -405,6 +405,7 @@ export async function runCoreOnlyControlWorld({
   assertSafeBenchDataDir(dataDir);
 
   let server = null;
+  let spawnedStop = null;
   let gcCtx = null;
   let plCtx = null;
   let cleaned = false;
@@ -422,6 +423,10 @@ export async function runCoreOnlyControlWorld({
     if (server) {
       await server.stop().catch(() => {});
       server = null;
+      spawnedStop = null;
+    } else if (spawnedStop) {
+      await spawnedStop().catch(() => {});
+      spawnedStop = null;
     }
     if (existsSync(dataDir)) {
       try {
@@ -483,7 +488,10 @@ export async function runCoreOnlyControlWorld({
       dataDir,
       worldId: controlWorldId,
       port,
-      startupTimeoutMs: 90000
+      startupTimeoutMs: 90000,
+      onSpawn: ({ stop }) => {
+        spawnedStop = stop;
+      }
     });
 
     const joinCoreUser = async (page, username) => {
@@ -647,6 +655,8 @@ export async function startDisposableFoundry({
   if (!headCommit || headCommit === "unknown") {
     throw new Error("Could not resolve git HEAD commit SHA for served-build verification.");
   }
+  const gitDirty =
+    execFileSync("git", ["status", "--porcelain"], { cwd: repoRoot, encoding: "utf8" }).trim().length > 0;
   const hashFile = filePath => createHash("sha256").update(readFileSync(filePath)).digest("hex");
   const expectedCssHash = hashFile(join(repoRoot, "styles", "spycraft2.css"));
   const expectedEntryHash = hashFile(join(repoRoot, "spycraft2.mjs"));
@@ -659,6 +669,7 @@ export async function startDisposableFoundry({
   assertSafeBenchDataDir(dataDir);
 
   let server = null;
+  let spawnedStop = null;
   let cleaned = false;
   async function cleanup() {
     if (cleaned) return;
@@ -667,6 +678,13 @@ export async function startDisposableFoundry({
       try {
         await server.stop();
       } catch {}
+      server = null;
+      spawnedStop = null;
+    } else if (spawnedStop) {
+      try {
+        await spawnedStop();
+      } catch {}
+      spawnedStop = null;
     }
     try {
       if (existsSync(dataDir)) {
@@ -709,7 +727,10 @@ export async function startDisposableFoundry({
       dataDir,
       worldId,
       port,
-      startupTimeoutMs: 90000
+      startupTimeoutMs: 90000,
+      onSpawn: ({ stop }) => {
+        spawnedStop = stop;
+      }
     });
 
     // Verify the files Foundry actually serves over HTTP match the checkout's HEAD and exact bytes.
@@ -748,6 +769,7 @@ export async function startDisposableFoundry({
       foundryAppPath: resolvedApp,
       foundryVersion: foundryMeta.version,
       builtCommit: servedMeta.builtCommit,
+      gitDirty,
       worldId,
       cleanup
     };

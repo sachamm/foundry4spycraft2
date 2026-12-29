@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { formatUsage, parseAcceptArgs } from "./lib/cli.mjs";
+import { formatUsage, matchesOnlyFilter, parseAcceptArgs } from "./lib/cli.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
 import { launchAcceptBrowser, openClient, runCoreOnlyControlWorld, startDisposableFoundry } from "./session.mjs";
@@ -61,6 +61,8 @@ async function main() {
 
   const outDir = opts.outDir ?? defaultOutDir();
   const gitMeta = readGitMetadata();
+  const harnessSmoke = opts.only.length > 0 && opts.only.every(v => matchesOnlyFilter("harness-smoke", [v]));
+  const isFullUnfilteredRun = !harnessSmoke && opts.only.length === 0;
   const report = createReport({
     meta: {
       gitSha: gitMeta.gitSha,
@@ -69,9 +71,11 @@ async function main() {
       nodeVersion: process.version,
       os: process.platform,
       dataDir: opts.dataDir,
-      only: opts.only
+      only: opts.only,
+      mode: harnessSmoke ? "harness-smoke" : "gates",
+      partial: !harnessSmoke && opts.only.length > 0
     },
-    gatesRequested: opts.gates
+    gatesRequested: harnessSmoke ? [] : opts.gates
   });
 
   let foundry = null;
@@ -111,14 +115,23 @@ async function main() {
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
 
-  const harnessSmoke = opts.only.includes("harness-smoke");
   const missingGates = harnessSmoke ? [] : opts.gates.filter(g => !AVAILABLE_GATES.includes(g));
 
   try {
+    if (harnessSmoke && opts.explicitGates) {
+      throw new Error(
+        `Cannot combine --only=harness-smoke with explicit --gate=${opts.gates.join(",")}; harness-smoke does not execute gates 1–4.`
+      );
+    }
     if (missingGates.length > 0) {
       const avail = AVAILABLE_GATES.length ? AVAILABLE_GATES.join(", ") : "none";
       throw new Error(
         `Requested gate(s) [${missingGates.join(", ")}] are not wired in this branch yet (available gates: ${avail}). Use --only=harness-smoke to verify harness startup, core-only control, and fixtures.`
+      );
+    }
+    if (isFullUnfilteredRun && gitMeta.gitDirty === true) {
+      throw new Error(
+        "Refusing full unfiltered acceptance run on a dirty working tree. Commit or stash changes before recording full acceptance evidence."
       );
     }
 
@@ -150,8 +163,9 @@ async function main() {
       });
       report.meta.foundryVersion = foundry.foundryVersion;
       report.meta.builtCommit = foundry.builtCommit;
+      const dirtyTag = foundry.gitDirty ? " [DIRTY]" : "";
       console.log(
-        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)})`
+        `Foundry v${foundry.foundryVersion} ready at ${foundry.server.url} (served build ${foundry.builtCommit.slice(0, 8)}${dirtyTag})`
       );
 
       // Step 3: Open GC1, seed all deterministic fixtures, and strictly verify them.
@@ -178,9 +192,9 @@ async function main() {
         fixtures.combatantCount >= 12
       );
       addCheck(report, {
-        gate: 1,
+        gate: "harness",
         id: "harness-smoke",
-        title: "Harness startup, core-only control world, fixture seeding, and clean shutdown",
+        title: "Harness startup, core-only control world, fixture seeding, and verification",
         status: smokeOk ? "pass" : "fail",
         reason: smokeOk ? "" : "Harness smoke preconditions were not met.",
         evidence: {
@@ -200,11 +214,11 @@ async function main() {
       const sc2ConsoleErrs = (report.consoleErrors ?? []).filter(e => e.spycraftOriginated);
       if (sc2PageErrs.length > 0 || sc2ConsoleErrs.length > 0) {
         addCheck(report, {
-          gate: 1,
+          gate: "harness",
           id: "zero-spycraft-errors-all-gates",
-          title: "Zero Spycraft-originated page or console errors across all executed gates",
+          title: "Zero Spycraft-originated page or console errors across all executed checks",
           status: "fail",
-          reason: `Observed ${sc2PageErrs.length} Spycraft page error(s) and ${sc2ConsoleErrs.length} Spycraft console error(s) across executed gates.`,
+          reason: `Observed ${sc2PageErrs.length} Spycraft page error(s) and ${sc2ConsoleErrs.length} Spycraft console error(s) across executed checks.`,
           evidence: { spycraftPageErrors: sc2PageErrs, spycraftConsoleErrors: sc2ConsoleErrs }
         });
       }
@@ -212,7 +226,7 @@ async function main() {
   } catch (err) {
     console.error(`Live acceptance fatal error: ${err.message}`);
     addCheck(report, {
-      gate: opts.gates[0] ?? 1,
+      gate: harnessSmoke ? "harness" : (opts.gates[0] ?? "harness"),
       id: "runner-fatal",
       title: "Live acceptance runner / fixture setup",
       status: "fail",

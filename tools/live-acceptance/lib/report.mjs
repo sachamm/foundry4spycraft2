@@ -98,8 +98,9 @@ export function addCheck(
   const dur = Number.isFinite(durationMs) ? Math.round(durationMs) : 0;
   const endMs = finishedAt ? new Date(finishedAt).getTime() : Date.now();
   const startMs = startedAt ? new Date(startedAt).getTime() : Math.max(0, endMs - dur);
+  const normalizedGate = gate === "harness" ? "harness" : Number(gate);
   const entry = {
-    gate: Number(gate),
+    gate: normalizedGate,
     id,
     title,
     status,
@@ -153,19 +154,45 @@ function formatEvidenceSnippet(evidence) {
 /** Render a human-readable Markdown report from the structured acceptance report. */
 export function formatMarkdownReport(report) {
   const summary = summarizeReport(report);
+  const isHarnessSmoke = report.meta?.mode === "harness-smoke";
+  const isPartial = !isHarnessSmoke && (report.meta?.partial === true || (report.meta?.only ?? []).length > 0);
   const lines = [];
-  lines.push("# Live Foundry v14 Acceptance Report");
+  if (isHarnessSmoke) {
+    lines.push("# Live Foundry v14 Acceptance Report (Harness Smoke Run — Not Gate Evidence)");
+  } else if (isPartial) {
+    lines.push("# Live Foundry v14 Acceptance Report (Partial Filtered Run)");
+  } else {
+    lines.push("# Live Foundry v14 Acceptance Report");
+  }
   lines.push("");
-  lines.push(`- **Overall:** ${summary.ok ? "PASS" : "FAIL"}`);
+  const baseVerdict = summary.ok ? "PASS" : "FAIL";
+  const overallLabel = isHarnessSmoke
+    ? `${baseVerdict} (harness smoke only — no gates 1–4 executed)`
+    : isPartial
+      ? `${baseVerdict} (PARTIAL — filtered by --only)`
+      : baseVerdict;
+  lines.push(`- **Overall:** ${overallLabel}`);
   lines.push(`- **Started:** ${report.startedAt}`);
   if (report.finishedAt) lines.push(`- **Finished:** ${report.finishedAt}`);
   if (report.meta?.gitSha) {
     const dirtyLabel = report.meta.gitDirty === true ? " (DIRTY working tree)" : " (clean working tree)";
     lines.push(`- **Git SHA:** \`${report.meta.gitSha}\`${dirtyLabel}`);
   }
+  if (report.meta?.builtCommit) {
+    const servedDirty = report.meta.gitDirty === true ? " [DIRTY]" : "";
+    lines.push(`- **Served build:** \`${report.meta.builtCommit}\`${servedDirty}`);
+  }
   if (report.meta?.foundryVersion) lines.push(`- **Foundry:** ${report.meta.foundryVersion}`);
   if (report.meta?.systemVersion) lines.push(`- **System:** ${report.meta.systemVersion}`);
-  lines.push(`- **Gates requested:** ${(report.gatesRequested ?? []).join(", ") || "all"}`);
+  const gatesRequestedLabel = isHarnessSmoke
+    ? "none (harness smoke only)"
+    : (report.gatesRequested ?? []).length > 0
+      ? report.gatesRequested.join(", ")
+      : "none";
+  lines.push(`- **Gates requested:** ${gatesRequestedLabel}`);
+  if ((report.meta?.only ?? []).length > 0) {
+    lines.push(`- **Filter (--only):** ${report.meta.only.join(", ")}`);
+  }
   lines.push(
     `- **Checks:** ${summary.counts.pass} pass, ${summary.counts.fail} fail, ${summary.counts["not-tested"]} not-tested (${summary.counts.total} total)`
   );
@@ -186,19 +213,26 @@ export function formatMarkdownReport(report) {
     lines.push("");
   }
 
+  const sortGateKey = (a, b) => {
+    if (String(a) === "harness") return -1;
+    if (String(b) === "harness") return 1;
+    return Number(a) - Number(b);
+  };
+  const labelGateKey = key => (String(key) === "harness" ? "Harness" : `Gate ${key}`);
+
   lines.push("## Gate Summary");
   lines.push("");
   lines.push("| Gate | Pass | Fail | Not tested | Total |");
   lines.push("| --- | ---: | ---: | ---: | ---: |");
-  for (const gKey of Object.keys(summary.byGate).sort((a, b) => Number(a) - Number(b))) {
+  for (const gKey of Object.keys(summary.byGate).sort(sortGateKey)) {
     const g = summary.byGate[gKey];
-    lines.push(`| Gate ${gKey} | ${g.pass} | ${g.fail} | ${g["not-tested"]} | ${g.total} |`);
+    lines.push(`| ${labelGateKey(gKey)} | ${g.pass} | ${g.fail} | ${g["not-tested"]} | ${g.total} |`);
   }
   lines.push("");
 
-  const gatesPresent = [...new Set((report.checks ?? []).map(c => c.gate))].sort((a, b) => a - b);
+  const gatesPresent = [...new Set((report.checks ?? []).map(c => c.gate))].sort(sortGateKey);
   for (const gate of gatesPresent) {
-    lines.push(`## Gate ${gate}`);
+    lines.push(`## ${labelGateKey(gate)}`);
     lines.push("");
     lines.push("| Check | Status | Duration | Evidence / Reason | Screenshot |");
     lines.push("| --- | --- | ---: | --- | --- |");
