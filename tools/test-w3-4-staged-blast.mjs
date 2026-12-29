@@ -11,6 +11,11 @@ import {
 import { blastEffects } from "../module/apps/blast-effects.mjs";
 import { openBlast, settleTarget, undoBlast, exits } from "../module/apps/blast-settlement.mjs";
 import { boxOf } from "../module/apps/map.mjs";
+import { CORE_SPECIAL_STATUS_DEFAULTS, buildSystemStatusEffects } from "../module/rules/system-statuses.mjs";
+import { isInactiveForEngagement } from "../module/rules/map.mjs";
+import { DAMAGE_TYPES, survivalFailure } from "../module/rules/damage-types.mjs";
+import { hazardSaveResolvers } from "../module/apps/hazards.mjs";
+import "../module/apps/damage-types.mjs";
 
 const placement = {
   x: 5,
@@ -130,7 +135,10 @@ function setup(length = 2) {
   };
   globalThis.CONFIG = {
     Canvas: { polygonBackends: { move: { testCollision: () => false } } },
-    statusEffects: [{ id: "stun", name: "Stun" }]
+    statusEffects: buildSystemStatusEffects(
+      CORE_SPECIAL_STATUS_DEFAULTS,
+      new Set(CORE_SPECIAL_STATUS_DEFAULTS.map(status => status.id))
+    )
   };
   globalThis.Roll = class {
     constructor(formula) {
@@ -170,15 +178,26 @@ function setup(length = 2) {
       },
       async createEmbeddedDocuments(_, docs) {
         return docs.map(d => {
-          this.statuses.add(d.statuses[0]);
-          const effect = { flags: d.flags, id: "stun", toObject: () => ({ ...d, _id: "stun" }) };
+          const statusId = d.statuses[0];
+          this.statuses.add(statusId);
+          const effect = {
+            flags: d.flags,
+            id: statusId,
+            statuses: new Set(d.statuses),
+            toObject: () => ({ ...d, _id: statusId })
+          };
           this.effects.push(effect);
           return effect;
         });
       },
-      async deleteEmbeddedDocuments() {
-        this.statuses.clear();
-        this.effects = [];
+      async deleteEmbeddedDocuments(_, ids) {
+        if (!ids) {
+          this.statuses.clear();
+          this.effects = [];
+          return;
+        }
+        this.effects = this.effects.filter(e => !ids.includes(e.id));
+        this.statuses = new Set(this.effects.flatMap(e => [...(e.statuses ?? e.toObject?.().statuses ?? [])]));
       }
     };
     const document = {
@@ -272,7 +291,7 @@ test("new occupancy pauses movement, retry keeps dice and Undo reverses commits"
   assert.deepEqual(updates, [0, 1]);
   assert.doesNotMatch(JSON.stringify(message.flags), /private|secret|targets|saves|damage/);
   assert.equal(tokens[0].actor.system.vitality.value, 22);
-  assert.ok(tokens[0].actor.statuses.has("stun"));
+  assert.ok(tokens[0].actor.statuses.has("stunned"));
   assert.equal((await resumed.journal.get("target-0")).receipts.length, 1);
   await undoBlast(await openBlast(message));
   assert.deepEqual(updates, [0, 1, 1, 0]);
@@ -608,7 +627,7 @@ test("Flash blindness and Bang stun keep their own durations in either order", a
       (_, purpose) => ({ flash, bang })[purpose] ?? 1
     );
     assert.equal(plan.conditions.blind, blind);
-    assert.equal(plan.conditions.stun, stun);
+    assert.equal(plan.conditions.stunned, stun);
   }
 });
 test("a fractional edge cell can block escape", () => {
@@ -726,37 +745,39 @@ test("only earned Still Standing improves private Bang and Explosive takedown sa
       }
     }
 });
-for (const original of [1, 8])
-  test(`blast stun coexists with an existing ${original}-round stun and Undo removes only its own effect`, async () => {
-    const { targets, tokens, message } = setup();
-    const actor = tokens[0].actor;
-    const existing = (id, status, rounds) => ({
-      id,
-      statuses: new Set([status]),
-      toObject: () => ({ _id: id, statuses: [status], duration: { value: rounds, units: "rounds" } })
+for (const priorStatus of ["stunned", "stun"])
+  for (const original of [1, 8])
+    test(`blast stun coexists with an existing ${original}-round ${priorStatus} and Undo removes only its own effect`, async () => {
+      const { targets, tokens, message } = setup();
+      const actor = tokens[0].actor;
+      const existing = (id, status, rounds) => ({
+        id,
+        statuses: new Set([status]),
+        toObject: () => ({ _id: id, statuses: [status], duration: { value: rounds, units: "rounds" } })
+      });
+      actor.effects = [existing("old", priorStatus, original), existing("other", "blind", 4)];
+      actor.statuses = new Set([priorStatus, "blind"]);
+      actor.system.saves.fort.total = -28;
+      targets[0].cannotMove = true;
+      actor.deleteEmbeddedDocuments = async (_, ids) => {
+        assert.deepEqual(ids, ["stunned"]);
+        actor.effects = actor.effects.filter(e => !ids.includes(e.id));
+        actor.statuses = new Set(actor.effects.flatMap(e => [...e.statuses]));
+      };
+      const session = await start(message, targets);
+      await settleTarget(session, 0, null);
+      const durations = actor.effects
+        .map(e => e.toObject())
+        .filter(e => e.statuses.includes("stunned") || e.statuses.includes("stun"))
+        .map(e => e.duration.value);
+      assert.deepEqual(durations, [original, 6]);
+      await undoBlast(await openBlast(message), 0);
+      assert.deepEqual(
+        actor.effects.map(e => e.id),
+        ["old", "other"]
+      );
+      assert.ok(actor.statuses.has(priorStatus));
     });
-    actor.effects = [existing("old", "stun", original), existing("other", "blind", 4)];
-    actor.statuses = new Set(["stun", "blind"]);
-    actor.system.saves.fort.total = -28;
-    targets[0].cannotMove = true;
-    actor.deleteEmbeddedDocuments = async (_, ids) => {
-      assert.deepEqual(ids, ["stun"]);
-      actor.effects = actor.effects.filter(e => !ids.includes(e.id));
-    };
-    const session = await start(message, targets);
-    await settleTarget(session, 0, null);
-    const durations = actor.effects
-      .map(e => e.toObject())
-      .filter(e => e.statuses.includes("stun"))
-      .map(e => e.duration.value);
-    assert.deepEqual(durations, [original, 6]);
-    await undoBlast(await openBlast(message), 0);
-    assert.deepEqual(
-      actor.effects.map(e => e.id),
-      ["old", "other"]
-    );
-    assert.ok(actor.statuses.has("stun"));
-  });
 for (const phase of ["condition", "receipt"])
   test(`health edits during ${phase} survive rollback and Undo`, async () => {
     const { tokens, targets, message } = setup(),
@@ -882,7 +903,6 @@ test("AP(all) bypasses character DR but only numeric AP modifies vehicle Damage 
 async function stagedCard({ vehicle = false, hidden = false, combat = null } = {}) {
   const { applyBlast } = await import("../module/apps/damage-application.mjs");
   const { message, tokens } = setup(vehicle ? 1 : 2);
-  CONFIG.statusEffects.push({ id: "fatigued", name: "Fatigued" });
   const actor = tokens[0].actor;
   if (vehicle) {
     actor.type = "vehicle";
@@ -984,7 +1004,6 @@ function trackLockAndWrites(tokens) {
 
 test("unchanged blast targets skip actor locks and document writes on settle and Undo", async () => {
   const { tokens, targets, message } = setup(3);
-  CONFIG.statusEffects.push({ id: "deaf", name: "Deaf" }, { id: "sprawled", name: "Sprawled" });
   const { locked, writes } = trackLockAndWrites(tokens);
   // Target 0: Bang save succeeds with no effects.
   tokens[0].actor.system.saves.fort.total = 20;
@@ -1114,7 +1133,6 @@ test("retry after lock interruption reuses recorded dice without rerolling", asy
 test("concurrent settleTarget calls on the same target roll once and settle once", async () => {
   for (const unchanged of [true, false]) {
     const { tokens, targets, message } = setup(1);
-    CONFIG.statusEffects.push({ id: "deaf", name: "Deaf" }, { id: "sprawled", name: "Sprawled" });
     const { locked, writes } = trackLockAndWrites(tokens);
     tokens[0].actor.system.saves.fort.total = unchanged ? 20 : -10;
     let rolls = 0;
@@ -1245,7 +1263,7 @@ test("escape move completes once, rolls back on later failure, restores on Undo 
     };
     const session = await start(message, targets);
     const dest = exits(g, targets[0])[0];
-    await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+    await assert.rejects(settleTarget(session, 0, dest), /damage write failed/);
     assert.equal(moveCalls, 2);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
     assert.equal(tokens[0].actor.system.vitality.value, 30);
@@ -1265,7 +1283,7 @@ test("escape move completes once, rolls back on later failure, restores on Undo 
     };
     const session = await start(message, targets);
     const dest = exits(g, targets[0])[0];
-    await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+    await assert.rejects(settleTarget(session, 0, dest), /did not reach the chosen square/);
     assert.deepEqual(updates, []);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
     assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "declined");
@@ -1284,10 +1302,224 @@ test("escape move completes once, rolls back on later failure, restores on Undo 
       tokens[0].document.x = redirected.x;
       tokens[0].document.y = redirected.y;
     };
-    await assert.rejects(settleTarget(session, 0, dest), /escape path/);
+    await assert.rejects(settleTarget(session, 0, dest), /did not reach the chosen square/);
     assert.deepEqual(updates, []);
     assert.notDeepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
     assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, redirected);
     assert.equal((await (await openBlast(message)).journal.get("target-0")).state, "declined");
   }
+});
+
+test("every condition ID that blast effects and typed damage can apply is registered in the system status list", () => {
+  const registered = new Set(
+    buildSystemStatusEffects(
+      CORE_SPECIAL_STATUS_DEFAULTS,
+      new Set(CORE_SPECIAL_STATUS_DEFAULTS.map(status => status.id))
+    ).map(effect => effect.id)
+  );
+  assert.equal(registered.has("stun"), false, "legacy stun alias is not a registered status");
+  assert.equal(registered.has("paralysis"), false, "legacy paralysis alias is not a registered status");
+
+  const blastConditionIds = ["stunned", "deaf", "blind", "sprawled", "fatigued", "unconscious", "dying", "dead"];
+  const typedDamageConditionIds = new Set(["stunned", "deaf", "blind", "nauseated", "unconscious", "fatigued"]);
+  for (const rule of Object.values(DAMAGE_TYPES)) {
+    for (const injury of rule.injuries ?? []) {
+      if (injury.condition) typedDamageConditionIds.add(injury.condition);
+    }
+  }
+  for (const survival of ["suffocation", "smoke", "sleep", "starvation", "thirst", "pressure"]) {
+    for (const standard of [false, true]) {
+      for (const entry of survivalFailure(survival, { standard, days: 5, depth: 150 }).conditions) {
+        typedDamageConditionIds.add(entry.id);
+      }
+    }
+  }
+
+  for (const id of [...blastConditionIds, ...typedDamageConditionIds]) {
+    assert.equal(registered.has(id), true, `expected condition ID "${id}" to be registered`);
+  }
+});
+
+test("explosive, flash, and bang settle, reload, retry, and Undo with real system statuses (with and without escape move)", async () => {
+  for (const scenario of [
+    { type: "explosive", withEscape: true, expectedStatuses: ["stunned"] },
+    { type: "explosive", withEscape: false, expectedStatuses: ["stunned"] },
+    { type: "bang", withEscape: false, expectedStatuses: ["stunned", "deaf"] },
+    { type: "flash", withEscape: false, expectedStatuses: ["blind"] }
+  ]) {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.system.saves.fort.total = -12;
+    actor.system.saves.ref.total = scenario.withEscape ? 10 : -10;
+    targets[0].cannotMove = !scenario.withEscape;
+    const geometry = { ...g, type: scenario.type };
+    const session = await openBlast(message, { ...geometry, targets });
+    const dest = scenario.withEscape ? exits(geometry, targets[0])[0] : null;
+    const startPos = { x: tokens[0].document.x, y: tokens[0].document.y };
+
+    // First attempt fails on write, rolls back cleanly, then retries after reload without rerolling.
+    const originalUpdate = actor.update;
+    let failOnce = true;
+    actor.update = async function (patch) {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("transient storage error");
+      }
+      return originalUpdate.call(this, patch);
+    };
+    await assert.rejects(settleTarget(session, 0, dest), /transient storage error/);
+    assert.equal(actor.statuses.size, 0);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+
+    // Reload the blast card and retry with NoRoll to prove saved dice are reused.
+    globalThis.Roll = NoRoll;
+    const reloaded = await openBlast(message);
+    const settled = await settleTarget(reloaded, 0, dest);
+    assert.equal(settled.state, "complete");
+    for (const statusId of scenario.expectedStatuses) {
+      assert.equal(actor.statuses.has(statusId), true, `${scenario.type} should apply ${statusId}`);
+    }
+    if (scenario.withEscape) {
+      assert.notDeepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    }
+
+    // Reload again and Undo cleanly.
+    await undoBlast(await openBlast(message), 0);
+    assert.equal(actor.statuses.size, 0);
+    assert.deepEqual({ x: tokens[0].document.x, y: tokens[0].document.y }, startPos);
+    assert.equal(actor.system.vitality.value, 30);
+    assert.equal(actor.system.accumulatedDamage.stress, 0);
+  }
+});
+
+test("legacy saved Blast plans with conditions.stun settle, reload, and Undo", async () => {
+  const { tokens, targets } = setup(1);
+  const actor = tokens[0].actor;
+  targets[0].cannotMove = true;
+
+  // Capture a valid plan via normal settle, then undo it and rewrite its saved plan with legacy `conditions.stun`.
+  const msgSeed = {
+    flags: { spycraft2: { effectiveTotal: 16 } },
+    async setFlag(_, key, v) {
+      this.flags.spycraft2[key] = v;
+    }
+  };
+  const sSeed = await start(msgSeed, targets);
+  await settleTarget(sSeed, 0, null);
+  const savedPlan = structuredClone(sSeed.data.plans["target-0"]);
+  await undoBlast(await openBlast(msgSeed), 0);
+
+  // Place the legacy plan (with `conditions: { stun: 3 }`) into a fresh session and persist before reload.
+  savedPlan.plan.conditions = { stun: 3 };
+  const msgLegacy = {
+    flags: { spycraft2: { effectiveTotal: 16 } },
+    async setFlag(_, key, v) {
+      this.flags.spycraft2[key] = v;
+    }
+  };
+  const sLegacy = await start(msgLegacy, targets);
+  sLegacy.data.plans["target-0"] = savedPlan;
+  await sLegacy.persist();
+
+  globalThis.Roll = NoRoll;
+  const reloaded = await openBlast(msgLegacy);
+  const entry = await settleTarget(reloaded, 0, null);
+  assert.equal(entry.state, "complete");
+  assert.equal(actor.statuses.has("stunned"), true);
+  assert.equal(actor.effects.find(e => e.id === "stunned")?.toObject().duration?.value, 3);
+
+  await undoBlast(await openBlast(msgLegacy), 0);
+  assert.equal(actor.statuses.has("stunned"), false);
+  assert.equal(actor.system.vitality.value, 30);
+});
+
+test("typed damage resolvers apply registered stunned, blind, deaf, and paralyzed statuses", async () => {
+  const { tokens } = setup(1);
+  const actor = tokens[0].actor;
+  actor.name = "Agent";
+  actor.isOwner = true;
+  actor.system.dr = { total: 0 };
+  const posted = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      posted.push(data.content);
+      return data;
+    },
+    getSpeaker: () => ({})
+  };
+  globalThis.Roll = class {
+    constructor() {
+      this.total = 2;
+    }
+    async evaluate() {
+      return this;
+    }
+  };
+
+  await hazardSaveResolvers.get("explosiveFort")(actor, {}, { dc: 20 }, false, { effectiveTotal: 12 });
+  assert.equal(actor.statuses.has("stunned"), true);
+  assert.doesNotMatch(posted.at(-1), /could not be applied/);
+
+  actor.effects = [];
+  actor.statuses = new Set(["stun"]);
+  // Existing legacy `stun` is recognized as alias without failing.
+  await hazardSaveResolvers.get("bang")(actor, {}, { dc: 20 }, false, { effectiveTotal: 12 });
+  assert.equal(actor.statuses.has("deaf"), true);
+  assert.doesNotMatch(posted.at(-1), /could not be applied/);
+
+  await hazardSaveResolvers.get("flash")(actor, {}, { dc: 20 }, false, { effectiveTotal: 12 });
+  assert.equal(actor.statuses.has("blind"), true);
+  assert.doesNotMatch(posted.at(-1), /could not be applied/);
+
+  await hazardSaveResolvers.get("typedInjury")(
+    actor,
+    {},
+    { label: "Electrical injury", condition: "paralysis", duration: "2d6", where: "exposure", at: 50 },
+    false
+  );
+  assert.equal(actor.statuses.has("paralyzed"), true);
+  assert.doesNotMatch(posted.at(-1), /could not be applied/);
+});
+
+test("stun and paralysis readers accept both canonical and legacy status IDs", () => {
+  const { tokens, targets } = setup(1);
+  const actor = tokens[0].actor;
+  for (const statusId of ["stunned", "stun", "paralyzed", "paralysis"]) {
+    actor.statuses = new Set([statusId]);
+    assert.deepEqual(exits(g, targets[0]), [], `exits() should block escape for ${statusId}`);
+    assert.equal(
+      isInactiveForEngagement({ actor }),
+      true,
+      `isInactiveForEngagement() should treat ${statusId} as inactive`
+    );
+  }
+  for (const statusId of ["sleep", "sleeping", "asleep", "flat-footed", "flatFooted"]) {
+    actor.statuses = new Set([statusId]);
+    assert.equal(
+      isInactiveForEngagement({ actor }),
+      true,
+      `isInactiveForEngagement() should treat ${statusId} as inactive`
+    );
+  }
+});
+
+test("unconfigured condition surfaces its real failure reason without blaming target or escape path or leaking hidden names", async () => {
+  const { tokens, targets, message } = setup(1);
+  tokens[0].document.hidden = true;
+  tokens[0].name = "Secret Mole";
+  tokens[0].actor.name = "Secret Mole";
+  CONFIG.statusEffects = CONFIG.statusEffects.filter(e => e.id !== "stunned");
+  const session = await start(message, targets);
+  const dest = exits(g, targets[0])[0];
+  let caught;
+  try {
+    await settleTarget(session, 0, dest);
+  } catch (error) {
+    caught = error;
+  }
+  assert.ok(caught instanceof Error);
+  assert.match(caught.message, /not configured/);
+  assert.doesNotMatch(caught.message, /escape path/);
+  assert.doesNotMatch(caught.message, /Secret Mole/);
+  assert.equal((await session.journal.get("target-0")).state, "declined");
 });

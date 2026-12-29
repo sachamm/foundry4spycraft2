@@ -120,10 +120,17 @@ const ARMORS = () => [
 ];
 const options = rows => rows.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
 
+const CONDITION_ALIASES = Object.freeze({
+  stunned: ["stun"],
+  paralyzed: ["paralysis"]
+});
+const normalizeConditionId = id => (id === "stun" ? "stunned" : id === "paralysis" ? "paralyzed" : id);
+
 /** Turn on a condition for a number of rounds; the GC ends it when the time is up. */
 async function condition(actor, id, rounds, label) {
   try {
-    await setConditionStatus(actor, id, true, { label });
+    const statusId = normalizeConditionId(id);
+    await setConditionStatus(actor, statusId, true, { label, aliases: CONDITION_ALIASES[statusId] ?? [] });
     return rounds
       ? loc`${label} for ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}; end it when the time is up.`
       : loc`${label}.`;
@@ -1128,7 +1135,7 @@ const resolvers = {
     const lines = [];
     if (succeeded || !outcome.stunned) lines.push(loc`Bang: the save succeeds.`);
     else {
-      lines.push(await condition(actor, "stun", outcome.stunned, loc`Stunned`));
+      lines.push(await condition(actor, "stunned", outcome.stunned, loc`Stunned`));
       lines.push(await condition(actor, "deaf", outcome.deafened, loc`Deafened`));
       const stress = await rollTotal(outcome.stress);
       lines.push(await sufferStress(actor, stress.total, DAMAGE_TYPE_LABELS.bang, undefined, { cause: "bang" }));
@@ -1206,7 +1213,7 @@ const resolvers = {
   async explosiveFort(actor, message, save, succeeded, check) {
     if (succeeded) return post(actor, [loc`Explosive: the Fortitude save succeeds.`]);
     const rounds = explosiveStunRounds(save.dc, total(check));
-    return post(actor, [rounds ? await condition(actor, "stun", rounds, loc`Stunned`) : loc`Explosive: no stun.`]);
+    return post(actor, [rounds ? await condition(actor, "stunned", rounds, loc`Stunned`) : loc`Explosive: no stun.`]);
   },
   async vacuum(actor, message, save, succeeded) {
     if (ignoresHazard(actor, save, succeeded)) return ignoredHazard(actor);

@@ -104,7 +104,9 @@ export function exits(geometry, row) {
     actorUnableToAct(token.actor) ||
     derivedMovementReasons(token.actor.system).immobileReasons.length ||
     token.document.combatant?.isDefeated ||
-    ["bound", "held", "pinned", "immobilized", "stun", "paralyzed"].some(s => token.actor.statuses?.has(s))
+    ["bound", "held", "pinned", "immobilized", "stunned", "stun", "paralyzed", "paralysis"].some(s =>
+      token.actor.statuses?.has(s)
+    )
   )
     return [];
   const rect = canvas.dimensions.sceneRect,
@@ -260,6 +262,20 @@ function fluidChange(before) {
   return added.added ? { ...state, modifiers: added.list } : null;
 }
 
+const CONDITION_ALIASES = Object.freeze({
+  stunned: ["stun"]
+});
+const normalizeBlastCondition = status => (status === "stun" ? "stunned" : status);
+function plannedConditions(conditions = {}) {
+  const normalized = new Map();
+  for (const [rawStatus, rounds] of Object.entries(conditions)) {
+    const status = normalizeBlastCondition(rawStatus);
+    const prev = normalized.get(status);
+    normalized.set(status, prev === undefined ? rounds : Math.max(prev, rounds));
+  }
+  return [...normalized.entries()];
+}
+
 function planWrites(plan, before) {
   return Boolean(
     plan.move || Object.keys(plan.patch).length || Object.keys(plan.conditions).length || fluidChange(before)
@@ -398,8 +414,9 @@ export async function settleTarget(session, index, destination, confirmTrapped =
                 await actor.update(structuredClone(plan.patch));
                 written = plan.patch;
               }
-              for (const [status, rounds] of Object.entries(plan.conditions)) {
+              for (const [status, rounds] of plannedConditions(plan.conditions)) {
                 await setConditionStatus(actor, status, true, {
+                  aliases: CONDITION_ALIASES[status] ?? [],
                   duration: rounds ? { value: rounds, units: "rounds" } : null,
                   quiet: true,
                   independentTimed: rounds > 0,
@@ -418,10 +435,14 @@ export async function settleTarget(session, index, destination, confirmTrapped =
               const restored = sameValues(snapshot(token, plan), before);
               delete data.plans[id];
               await persist();
-              if (restored)
+              if (restored) {
+                const detail = String(error?.message ?? "").trim();
                 throw new Refusal(
-                  loc`The blast changes were rolled back. Reopen the card to retry with the original rolls.`
+                  detail
+                    ? loc`The blast changes were rolled back (${detail}). Reopen the card to retry with the original rolls.`
+                    : loc`The blast changes were rolled back. Reopen the card to retry with the original rolls.`
                 );
+              }
               throw error;
             }
           }
@@ -429,7 +450,11 @@ export async function settleTarget(session, index, destination, confirmTrapped =
           return { index };
         }
       });
-      if (commit.status !== "complete") throw pause();
+      if (commit.status !== "complete") {
+        if (commit.error instanceof Error) throw commit.error;
+        if (commit.reason) throw new Refusal(String(commit.reason));
+        throw new Refusal(loc`The blast did not complete. Reopen the card to review it before continuing.`);
+      }
       return commit.entry;
     };
     return writes ? queueResources([actor], commitTarget, { throwBusy: true }) : commitTarget();
@@ -456,6 +481,10 @@ export async function undoBlast(session, only = null) {
         }
       });
     const result = writes ? await queueResources([token.actor], undo) : await undo();
-    if (result?.status !== "undone") throw pause();
+    if (result?.status !== "undone") {
+      if (result?.error instanceof Error) throw result.error;
+      if (result?.reason) throw new Refusal(String(result.reason));
+      throw pause();
+    }
   }
 }

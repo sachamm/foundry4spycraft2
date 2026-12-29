@@ -341,15 +341,20 @@ export function blastFootprintCells(
 export const NON_ENGAGING_CONDITIONS = Object.freeze([
   "bound",
   "flat-footed",
+  "flatFooted",
   "helpless",
   "hidden",
   "invisible",
   "stunned",
+  "stun",
   "unconscious",
   "dead",
   "dying",
   "paralyzed",
+  "paralysis",
   "sleeping",
+  "sleep",
+  "asleep",
   "buried"
 ]);
 

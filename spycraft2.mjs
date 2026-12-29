@@ -168,47 +168,8 @@ import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
 import { installTokenHud } from "./module/apps/token-hud.mjs";
 import { installCanvasTelemetry } from "./module/apps/canvas-telemetry.mjs";
+import { SYSTEM_STATUSES, buildSystemStatusEffects } from "./module/rules/system-statuses.mjs";
 
-/** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
-const SYSTEM_STATUSES = [
-  ["shaken-1", () => loc`Shaken I`],
-  ["shaken-2", () => loc`Shaken II`],
-  ["shaken-3", () => loc`Shaken III`],
-  ["shaken-4", () => loc`Shaken IV`],
-  ["sleep", () => loc`Sleeping`],
-  ["drunk", () => loc`Drunk`],
-  ["crouched", () => loc`Crouched`],
-  ["mute", () => loc`Mute`],
-  ["held", () => loc`Held`],
-  ["pinned", () => loc`Pinned`],
-  ["baffled", () => loc`Baffled`],
-  ["incompetent", () => loc`Incompetent`],
-  ["prone", () => loc`Prone`],
-  ["sprawled", () => loc`Sprawled`],
-  ["blind", () => loc`Blinded`],
-  ["deaf", () => loc`Deafened`],
-  ["entangled", () => loc`Entangled`],
-  ["nauseated", () => loc`Nauseated`],
-  ["sickened", () => loc`Sickened`],
-  ["fatigued", () => loc`Fatigued`],
-  ["exhausted", () => loc`Exhausted`],
-  ["enraged", () => loc`Enraged`],
-  ["unconscious", () => loc`Unconscious`],
-  ["flat-footed", () => loc`Flat-footed`],
-  ["stunned", () => loc`Stunned`],
-  ["dazed", () => loc`Dazed`],
-  ["helpless", () => loc`Helpless`],
-  ["vulnerable", () => loc`Vulnerable`],
-  ["paralyzed", () => loc`Paralyzed`],
-  ["dying", () => loc`Dying`],
-  ["bleeding", () => loc`Bleeding`],
-  ["fixated", () => loc`Fixated`],
-  ["frightened", () => loc`Frightened`],
-  ["terrified", () => loc`Terrified`],
-  ["frenzied", () => loc`Frenzied`],
-  ["hidden", () => loc`Hidden`],
-  ["reeling", () => loc`Reeling`, "icons/svg/daze.svg"]
-];
 /** Name the system's conditions in the active language. */
 function nameSystemStatuses() {
   for (const [id, label] of SYSTEM_STATUSES) {
@@ -266,19 +227,7 @@ Hooks.once("init", () => {
   // (defeated, invisible and the like) or when they share an id with one of ours, whose icon is then reused.
   const coreStatuses = CONFIG.statusEffects ?? [];
   const coreSpecial = new Set(Object.values(CONFIG.specialStatusEffects ?? {}));
-  const ours = [
-    ...SYSTEM_STATUSES.map(([id, , img]) => ({ id, name: id, img })),
-    { id: "bound", img: "icons/svg/net.svg" }
-  ];
-  CONFIG.statusEffects = [
-    ...ours.map(({ id, name, img }) => ({
-      ...coreStatuses.find(effect => effect.id === id),
-      id,
-      name: name ?? "SPYCRAFT.Condition.Bound",
-      img: img ?? coreStatuses.find(effect => effect.id === id)?.img ?? "icons/svg/downgrade.svg"
-    })),
-    ...coreStatuses.filter(effect => coreSpecial.has(effect.id) && !ours.some(entry => entry.id === effect.id))
-  ];
+  CONFIG.statusEffects = buildSystemStatusEffects(coreStatuses, coreSpecial);
   game.settings.register("spycraft2", "linguistics", {
     name: locKey`Optional Linguistics checks`,
     hint: locKey`Enable the optional separate-language rule on p.124; the core game uses Cultures focuses.`,
