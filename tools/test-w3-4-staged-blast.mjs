@@ -1607,6 +1607,31 @@ test("special NPC blast dropping below 0 wounds (massive damage and lethal wound
     assert.equal(actor.system.wounds.value, 10);
     assert.equal(actor.statuses.size, 0);
   }
+
+  // 3. Massive damage (>= 50) when deathThreshold >= -9 resolves as dead without stale dying/unconscious conditions.
+  {
+    const { tokens, targets, message } = setup(1);
+    const actor = tokens[0].actor;
+    actor.type = "npc";
+    actor.system.npcType = "special";
+    actor.system.vitality = { value: 200, max: 200 };
+    actor.system.wounds = { value: 12, max: 12 };
+    actor.system.deathThreshold = -5;
+    actor.system.saves = { ref: { total: -20 }, fort: { total: -20 }, will: { total: 0 } };
+    actor.system.stressThreshold = 100;
+    targets[0].damage = 64;
+    targets[0].cannotMove = true;
+    const geometry = { ...g, rolled: 64 };
+    message.flags.spycraft2.effectiveTotal = 64;
+
+    const session = await openBlast(message, { ...geometry, targets });
+    const settled = await settleTarget(session, 0, null);
+    assert.equal(settled.state, "complete");
+    assert.equal(actor.system.wounds.value, 0);
+    assert.equal(actor.statuses.has("dead"), true);
+    assert.equal(actor.statuses.has("dying"), false);
+    assert.equal(actor.statuses.has("unconscious"), false);
+  }
 });
 
 test("rollback restores a clamped NPC wound write without overwriting a later concurrent edit", async () => {

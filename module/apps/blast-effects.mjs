@@ -200,7 +200,11 @@ export async function blastEffects(actor, row, geometry, roll) {
           const massiveState = woundState(massiveWounds, system.deathThreshold);
           if (["unconscious", "dying"].includes(massiveState)) conditions.unconscious = 0;
           if (massiveState === "dying") conditions.dying = 0;
-          if (["dead", "destroyed"].includes(massiveState)) conditions.dead = 0;
+          if (["dead", "destroyed"].includes(massiveState)) {
+            delete conditions.dying;
+            delete conditions.unconscious;
+            conditions.dead = 0;
+          }
         }
       }
     }
