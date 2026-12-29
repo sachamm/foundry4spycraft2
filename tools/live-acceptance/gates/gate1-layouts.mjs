@@ -1266,6 +1266,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
           overflowingRowCount,
           scrollWidth: combatTab ? Math.round(combatTab.scrollWidth) : 0,
           clientWidth: combatTab ? Math.round(combatTab.clientWidth) : 0,
+          listFound: Boolean(trackerList),
           listScrollWidth: trackerList ? Math.round(trackerList.scrollWidth) : 0,
           listClientWidth: trackerList ? Math.round(trackerList.clientWidth) : 0,
           combatantsRendered: rows.length
@@ -1276,6 +1277,7 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
         m.width >= 280 &&
         m.width <= 320 &&
         m.combatantsRendered >= 12 &&
+        m.listFound &&
         m.scrollWidth <= m.clientWidth + 4 &&
         m.listScrollWidth <= m.listClientWidth + 4 &&
         m.overflowingRowCount === 0;
