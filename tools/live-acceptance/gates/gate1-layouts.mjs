@@ -473,58 +473,69 @@ export async function runGate1PopulatedChecks({ gcPage, player1Page, fixtures, r
     },
     async () => {
       await closeOpenWindows(gcPage);
-      const beforeMsgs = await gcPage.evaluate(() => globalThis.game.messages.size);
+      const beforeIds = await gcPage.evaluate(() => [...globalThis.game.messages.keys()]);
+      const beforeMsgs = beforeIds.length;
+      try {
+        await gcPage.evaluate(async () => {
+          const mod = await import("/systems/spycraft2/module/apps/gc/request-check.mjs");
+          void mod.requestSkillCheck();
+        });
+        await gcPage.waitForTimeout(700);
 
-      await gcPage.evaluate(async () => {
-        const mod = await import("/systems/spycraft2/module/apps/gc/request-check.mjs");
-        void mod.requestSkillCheck();
-      });
-      await gcPage.waitForTimeout(700);
+        const dialogInfo = await gcPage.evaluate(() => {
+          const dlg = document.querySelector("dialog[open], .application.dialog");
+          if (!dlg) return { opened: false };
+          const rect = dlg.getBoundingClientRect();
+          const title = dlg.querySelector(".window-title")?.textContent?.trim() ?? "";
+          const submitBtn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+          return {
+            opened: true,
+            title,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+            hasSubmit: Boolean(submitBtn)
+          };
+        });
 
-      const dialogInfo = await gcPage.evaluate(() => {
-        const dlg = document.querySelector("dialog[open], .application.dialog");
-        if (!dlg) return { opened: false };
-        const rect = dlg.getBoundingClientRect();
-        const title = dlg.querySelector(".window-title")?.textContent?.trim() ?? "";
-        const submitBtn = dlg.querySelector('footer button[type="submit"], footer button.sc2-primary-action');
+        const shot = await captureScreenshot(gcPage, outDir, "g1-request-skill-check.png");
+        if (!dialogInfo.opened) {
+          return {
+            status: "fail",
+            reason: "requestSkillCheck() did not open a visible dialog.",
+            evidence: dialogInfo,
+            screenshot: shot
+          };
+        }
+
+        const submitBtn = gcPage
+          .locator(
+            'dialog[open] footer button[type="submit"], .application.dialog footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
+          )
+          .first();
+        await submitBtn.click({ timeout: 5000 });
+        await gcPage.waitForTimeout(1000);
+
+        const afterMsgs = await gcPage.evaluate(() => globalThis.game.messages.size);
+        const posted = afterMsgs > beforeMsgs;
         return {
-          opened: true,
-          title,
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-          hasSubmit: Boolean(submitBtn)
-        };
-      });
-
-      const shot = await captureScreenshot(gcPage, outDir, "g1-request-skill-check.png");
-      if (!dialogInfo.opened) {
-        return {
-          status: "fail",
-          reason: "requestSkillCheck() did not open a visible dialog.",
-          evidence: dialogInfo,
+          status: posted ? "pass" : "fail",
+          reason: posted
+            ? ""
+            : `Submitting requestSkillCheck() did not create a chat message (${beforeMsgs} -> ${afterMsgs}).`,
+          evidence: { dialogInfo, beforeMsgs, afterMsgs },
           screenshot: shot
         };
+      } finally {
+        await closeOpenWindows(gcPage).catch(() => {});
+        await gcPage
+          .evaluate(async prev => {
+            const s = new Set(prev);
+            for (const m of [...globalThis.game.messages.values()]) {
+              if (!s.has(m.id)) await m.delete().catch(() => {});
+            }
+          }, beforeIds)
+          .catch(() => {});
       }
-
-      const submitBtn = gcPage
-        .locator(
-          'dialog[open] footer button[type="submit"], .application.dialog footer button[type="submit"], dialog[open] footer button.sc2-primary-action'
-        )
-        .first();
-      await submitBtn.click({ timeout: 5000 });
-      await gcPage.waitForTimeout(1000);
-      await closeOpenWindows(gcPage);
-
-      const afterMsgs = await gcPage.evaluate(() => globalThis.game.messages.size);
-      const posted = afterMsgs > beforeMsgs;
-      return {
-        status: posted ? "pass" : "fail",
-        reason: posted
-          ? ""
-          : `Submitting requestSkillCheck() did not create a chat message (${beforeMsgs} -> ${afterMsgs}).`,
-        evidence: { dialogInfo, beforeMsgs, afterMsgs },
-        screenshot: shot
-      };
     }
   );
 
