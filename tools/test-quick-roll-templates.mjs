@@ -295,3 +295,121 @@ test("#882: quick damage and quick save work with zero roll dialog templates pre
     restoreAllRollDialogTemplates();
   }
 });
+
+test("#882: lock releases before dialog opens, allows repeat clicks while dialog is open, allows subsequent attacks with another weapon, and releases after post-load refusal", async () => {
+  clearAllRollDialogTemplates();
+  let releaseDialog;
+  const dialogHold = new Promise(resolve => {
+    releaseDialog = resolve;
+  });
+  let dialogOpenCount = 0;
+  const world = installFoundry({
+    user: { id: "gm-1", isGM: true },
+    dialog: async () => {
+      dialogOpenCount += 1;
+      if (dialogOpenCount === 1) await dialogHold;
+      return null;
+    }
+  });
+  globalThis.foundry.applications.handlebars = {
+    getTemplate: async path => COMPILED_BY_PATH[path]
+  };
+  try {
+    const { actor, item: pistol } = makeQuickActor({ ranged: true });
+    const knife = fakeItem({
+      id: "knife-2",
+      name: "Combat Knife",
+      type: "weapon",
+      system: {
+        equipped: true,
+        damage: "1d6",
+        damageType: "lethal",
+        proficiency: "edged",
+        range: 0,
+        isMelee: true,
+        qualities: "",
+        traits: []
+      }
+    });
+    actor.items = Object.assign([pistol, knife], {
+      get: id => (id === pistol.id ? pistol : id === knife.id ? knife : null)
+    });
+
+    // 1. Quick attack falls back to dialog (target changed during load); while dialog is open,
+    //    a second click is NOT ignored by the template lock and reaches the dialog.
+    let releaseLoad;
+    const loadGate = new Promise(resolve => {
+      releaseLoad = resolve;
+    });
+    globalThis.foundry.applications.handlebars = {
+      getTemplate: async path => {
+        await loadGate;
+        return COMPILED_BY_PATH[path];
+      }
+    };
+    const tokenA = { id: "tok-A", actor: { uuid: "Actor.tA" } };
+    const tokenB = { id: "tok-B", actor: { uuid: "Actor.tB" } };
+    globalThis.game.user.targets = new Set([tokenA]);
+    const pFirst = actor.rollAttack(pistol, {
+      quickEntered: { situationalModifier: 0, distanceFeet: 20, targetActorUuid: "Actor.tA" }
+    });
+    globalThis.game.user.targets = new Set([tokenB]);
+    releaseLoad();
+    // Let the first click finish loading templates and enter the open dialog.
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(dialogOpenCount, 1, "first click should be holding the attack dialog open");
+
+    // While the dialog is open, the template lock is already released:
+    // a quick attack with another weapon rolls immediately (not ignored by the lock),
+    // and a repeat click on the same attack reaches the dialog's single-instance guard cleanly.
+    const rKnifeWhileDialogOpen = await actor.rollAttack(knife, {
+      quickEntered: { situationalModifier: 0 },
+      quickTargetSettled: true
+    });
+    assert.ok(rKnifeWhileDialogOpen, "quick attack with another weapon must not be blocked while a dialog is open");
+    const repeatWhileOpen = await actor.rollAttack(pistol, { askContext: true });
+    assert.equal(repeatWhileOpen, null, "repeat click reaches single-dialog guard without opening a duplicate dialog");
+    assert.equal(dialogOpenCount, 1);
+    releaseDialog();
+    await pFirst;
+
+    // 2. Subsequent quick attacks once templates are loaded work normally, including with a different weapon.
+    const rPistol = await actor.rollAttack(pistol, {
+      quickEntered: { situationalModifier: 0, distanceFeet: 20 },
+      quickTargetSettled: true
+    });
+    assert.ok(rPistol, "subsequent pistol quick attack should roll");
+
+    // 3. Lock is released after a post-load refusal (actor becomes unable to act during template load).
+    clearAllRollDialogTemplates();
+    let releaseRefuseLoad;
+    const refuseGate = new Promise(resolve => {
+      releaseRefuseLoad = resolve;
+    });
+    globalThis.foundry.applications.handlebars = {
+      getTemplate: async path => {
+        await refuseGate;
+        return COMPILED_BY_PATH[path];
+      }
+    };
+    const pRefused = actor.rollAttack(pistol, {
+      quickEntered: { situationalModifier: 0, distanceFeet: 20 },
+      quickTargetSettled: true
+    });
+    actor.statuses.add("unconscious");
+    releaseRefuseLoad();
+    const refused = await pRefused;
+    assert.equal(refused, false, "actor becoming unable to act during template load must refuse");
+
+    // Recover and verify the lock was released so a later quick attack succeeds.
+    actor.statuses.delete("unconscious");
+    const afterRecovery = await actor.rollAttack(pistol, {
+      quickEntered: { situationalModifier: 0, distanceFeet: 20 },
+      quickTargetSettled: true
+    });
+    assert.ok(afterRecovery, "quick attack must succeed after post-load refusal releases the lock");
+  } finally {
+    world.restore();
+    restoreAllRollDialogTemplates();
+  }
+});

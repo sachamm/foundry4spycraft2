@@ -51,6 +51,9 @@ function loadTemplatePath(path) {
   return task;
 }
 
+/** Whether a roll dialog template is already compiled and ready for synchronous rendering. */
+export const hasRollDialogTemplate = id => compiled.has(id);
+
 /** Compile one roll dialog template through Foundry, caching by file so unrelated failures cannot block it. */
 export function loadRollDialogTemplate(id) {
   if (compiled.has(id)) return Promise.resolve();
