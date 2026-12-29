@@ -1,5 +1,5 @@
 import { drForAttack, nonLethalHitPlan, reportText } from "../rules/damage-application.mjs";
-import { isTargetGCHidden, maskTargetNameWithSlot } from "../rules/target-visibility.mjs";
+import { hiddenTargetRecipients, isTargetGCHidden, maskTargetNameWithSlot } from "../rules/target-visibility.mjs";
 import { applyAccumulatedDamage } from "./damage-ledger.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
@@ -18,6 +18,7 @@ export async function postNonLethalDamage(actor, kind, amount, source, options =
   }
   await ChatMessage.create({
     speaker: targetHidden ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
+    ...(targetHidden ? { whisper: hiddenTargetRecipients(actor) } : {}),
     content: `<div class="spycraft2 chat-note">${lines.map(line => `<p>${line}</p>`).join("")}</div>`,
     ...(result.pendingSave || targetHidden
       ? {

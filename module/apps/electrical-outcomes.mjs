@@ -1,6 +1,6 @@
 import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
-import { TARGET_NAME_SLOT, isTargetGCHidden } from "../rules/target-visibility.mjs";
+import { TARGET_NAME_SLOT, hiddenTargetRecipients, isTargetGCHidden } from "../rules/target-visibility.mjs";
 import { electricalFailure } from "../rules/damage-types.mjs";
 import { same } from "../rules/equal.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
@@ -191,7 +191,7 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
     const storedLine = buildNote(targetHidden ? loc`the target` : characterName(actor));
     await ChatMessage.create({
       speaker: targetHidden ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
-      ...visibility(message),
+      ...(targetHidden ? { whisper: hiddenTargetRecipients(actor) } : visibility(message)),
       content: markup`<div class="spycraft2 chat-note"><p>${storedLine}</p></div>`,
       ...(targetHidden
         ? {
