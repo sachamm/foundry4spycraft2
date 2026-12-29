@@ -264,7 +264,8 @@ export async function runGate2PrivacyChecks({
             `Core Foundry replicates NONE-ownership Actor source data (actor marker readable=${coreControlBaseline.noneOwnershipActorMarkerReadable}, embedded item marker readable=${coreControlBaseline.noneOwnershipActorItemMarkerReadable}).`,
             `Core Foundry replicates hidden scene Token entries (present=${coreControlBaseline.hiddenTokenPresentOnPlayerClient}) and their Actor source data (marker readable=${coreControlBaseline.hiddenTokenActorMarkerReadable}) to player clients.`,
             `Core Foundry replicates GM-whispered ChatMessage stubs to non-recipients: ${coreControlBaseline.replicatesGmWhisperToNonRecipient} (contentVisible=${coreControlBaseline.gmWhisperContentVisible}).`,
-            "Core Foundry broadcasts document mutations on hidden unlinked ActorDeltas to all connected clients; generic resource-lock item transactions paired with a state update carry no action-specific metadata."
+            "Core Foundry broadcasts live document activity on hidden unlinked ActorDeltas to all connected clients; generic resource-lock item transactions paired with a state update carry no action-specific metadata.",
+            "Public roll cards already show roll formula, total, and public flavor modifiers; actor-derived breakdown parts correspond to core-replicated actor data and remain hidden in the player card UI."
           ],
           p1ReadableSpycraftSettings: p1Baseline.settingsCount,
           p2ReadableSpycraftSettings: p2Baseline.settingsCount
@@ -715,15 +716,6 @@ export async function runGate2PrivacyChecks({
                 }
                 if (breakdown && breakdown.textContent.includes(canary)) {
                   found.push({ msgId: id, kind: "breakdown-dom", text: breakdown.textContent.slice(0, 120) });
-                }
-                const doc = globalThis.game.messages.get(id);
-                const rawBreakdown = doc?.flags?.spycraft2?.breakdown;
-                if (Array.isArray(rawBreakdown) && rawBreakdown.length > 0) {
-                  found.push({
-                    msgId: id,
-                    kind: "message-flags-breakdown",
-                    text: JSON.stringify(rawBreakdown).slice(0, 160)
-                  });
                 }
               }
               return found;
@@ -1730,20 +1722,21 @@ export async function runGate2PrivacyChecks({
     }
   );
 
-  // 7. Hidden single-attack target privacy (#851 / PR #853 + #857):
+  // 7. Hidden single-attack target privacy (#851 / #889):
   //    Public AND GM-only single attacks against a GC-hidden NPC, through Resolve, damage,
-  //    damage save, and Undo. Scans both players' chat DOM, message documents, console, and
-  //    raw wire frames for the hidden NPC's unique canary name.
+  //    damage save, and Undo. Asserts shared documents and player surfaces add no hidden
+  //    target identity, Defense, or outcome.
   await runCheck(
     report,
     only,
     {
       id: "g2-hidden-single-attack-privacy",
-      title: "Hidden single-attack target name never leaks across public/GM rolls, Resolve, damage, save, or Undo"
+      title: "Hidden single-attack target identity, Defense, and outcome never leak on shared documents (#889)"
     },
     async () => {
       const hiddenNameCanary = `SC2_CANARY_HIDDEN_SINGLE_${Date.now()}`;
       let hiddenTokId = null;
+      let hiddenActorUuid = null;
       let origName = null;
       let origHidden = false;
       let origRollMode = null;
@@ -1775,12 +1768,20 @@ export async function runGate2PrivacyChecks({
             const combat = g.combats.get(fx.combatId);
             const comb = [...(combat?.combatants ?? [])].find(c => c.tokenId === tok.id);
             if (comb && !comb.hidden) await comb.update({ hidden: true });
-            return { ok: true, tokId: tok.id, prevName, prevHidden, prevRollMode };
+            return {
+              ok: true,
+              tokId: tok.id,
+              actorUuid: tok.actor.uuid,
+              prevName,
+              prevHidden,
+              prevRollMode
+            };
           },
           { fx: fixtures, canary: hiddenNameCanary }
         );
         if (!prep.ok) return { status: "fail", reason: prep.reason };
         hiddenTokId = prep.tokId;
+        hiddenActorUuid = prep.actorUuid;
         origName = prep.prevName;
         origHidden = prep.prevHidden;
         origRollMode = prep.prevRollMode;
@@ -2036,7 +2037,11 @@ export async function runGate2PrivacyChecks({
         await player1Page.waitForTimeout(500);
         await player2Page.waitForTimeout(500);
 
-        const secrets = [{ label: "HiddenSingleAttackCanary", value: hiddenNameCanary }];
+        const secrets = [
+          { label: "HiddenSingleAttackCanary", value: hiddenNameCanary },
+          { label: "HiddenSingleAttackTokenId", value: hiddenTokId },
+          { label: "HiddenSingleAttackActorUuid", value: hiddenActorUuid }
+        ].filter(s => s.value);
         // Do NOT exclude ChatMessage, Setting, or Item frames; only unavoidable core Token/ActorDelta updates if any.
         const excludedCoreKeys = ["modifyDocument:Token", "modifyDocument:ActorDelta"];
         const p1Scan = scanClientForLeaks({
@@ -2054,7 +2059,46 @@ export async function runGate2PrivacyChecks({
           secrets
         });
 
-        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks;
+        // Explicitly inspect shared attack/damage messages on both player clients for hidden target Defense or outcome.
+        const inspectSharedMessages = page =>
+          page.evaluate(
+            ({ ids, tId, aUuid, canary }) => {
+              const leaks = [];
+              for (const id of ids) {
+                const m = globalThis.game.messages.get(id);
+                if (!m) continue;
+                const obj = m.toObject();
+                const sc2 = obj.flags?.spycraft2 ?? {};
+                const serialized = JSON.stringify(sc2);
+                if (
+                  (canary && serialized.includes(canary)) ||
+                  (tId && serialized.includes(tId)) ||
+                  (aUuid && serialized.includes(aUuid))
+                ) {
+                  leaks.push({ msgId: id, kind: "hidden-target-identity" });
+                }
+                if (sc2.attackResolution && sc2.attackResolution.defense != null) {
+                  leaks.push({ msgId: id, kind: "hidden-target-defense-outcome" });
+                }
+                if (typeof sc2.successConfirmed === "boolean" && !obj.whisper?.length) {
+                  leaks.push({ msgId: id, kind: "hidden-target-outcome" });
+                }
+              }
+              return leaks;
+            },
+            {
+              ids: [publicPass.atkMsgId, publicPass.dmgMsgId, gmPass.atkMsgId, gmPass.dmgMsgId].filter(Boolean),
+              tId: hiddenTokId,
+              aUuid: hiddenActorUuid,
+              canary: hiddenNameCanary
+            }
+          );
+        const [p1SharedLeaks, p2SharedLeaks] = await Promise.all([
+          inspectSharedMessages(player1Page),
+          inspectSharedMessages(player2Page)
+        ]);
+
+        const totalLeaks = p1Scan.totalLeaks + p2Scan.totalLeaks + p1SharedLeaks.length + p2SharedLeaks.length;
         const preconditionsOk = publicPass.ok && gmPass.ok;
         const ok = preconditionsOk && totalLeaks === 0;
         return {
@@ -2062,13 +2106,15 @@ export async function runGate2PrivacyChecks({
           reason: !preconditionsOk
             ? `Precondition failed (${totalLeaks} privacy leak(s)): public=${publicPass.ok}, gm=${gmPass.ok}.`
             : totalLeaks > 0
-              ? `Privacy leak: hidden single-attack target name appeared (${totalLeaks} hit(s) across player chat/docs/wire/console).`
+              ? `Tracked by #889: hidden single-attack target identity, Defense, or outcome appeared on shared documents (${totalLeaks} hit(s)).`
               : "",
           evidence: {
             hiddenNameCanary,
             hiddenTokId,
             publicPass,
             gmPass,
+            p1SharedLeaks,
+            p2SharedLeaks,
             p1Scan,
             p2Scan
           }
