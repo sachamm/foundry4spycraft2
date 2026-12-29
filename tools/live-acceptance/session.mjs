@@ -180,34 +180,98 @@ export async function resetFixtureHealth(page, fixtures) {
       "shaken",
       "hidden"
     ]);
-    const restoreActor = async actor => {
+    const baselineActors = fx.seededBaseline?.actors ?? {};
+    const baselineTokens = fx.seededBaseline?.tokens ?? {};
+
+    const restoreActor = async (actor, baseline = null) => {
       if (!actor) return;
       const patch = {};
-      if (actor.system?.vitality?.max != null) patch["system.vitality.value"] = actor.system.vitality.max;
-      if (actor.system?.wounds?.max != null) patch["system.wounds.value"] = actor.system.wounds.max;
+      const vitMax = baseline?.vitalityMax ?? actor.system?.vitality?.max;
+      const wndMax = baseline?.woundsMax ?? actor.system?.wounds?.max;
+      if (vitMax != null && actor.system?.vitality) patch["system.vitality.value"] = vitMax;
+      if (wndMax != null && actor.system?.wounds) patch["system.wounds.value"] = wndMax;
       if (actor.type === "npc") {
-        patch["system.defense.misc"] = 0;
-        if (actor.system?.damageTrack) {
+        patch["system.defense.misc"] = baseline?.defenseMisc ?? 0;
+        const currentTrack = actor.system?.damageTrack;
+        const seedTrack = baseline?.damageTrack ?? null;
+        if (seedTrack) {
+          // Reset every seeded damageTrack key and remove any extra keys added during play (e.g. `ignored`, `scene`, `last`).
+          for (const [k, v] of Object.entries(seedTrack)) {
+            patch[`system.damageTrack.${k}`] = structuredClone(v);
+          }
+          for (const k of Object.keys(currentTrack ?? {})) {
+            if (!Object.hasOwn(seedTrack, k)) patch[`system.damageTrack.-=${k}`] = null;
+          }
+        } else if (currentTrack) {
           patch["system.damageTrack.accumulated"] = 0;
           patch["system.damageTrack.failures"] = 0;
           patch["system.damageTrack.state"] = "active";
+          for (const k of Object.keys(currentTrack)) {
+            if (!["accumulated", "failures", "state"].includes(k)) {
+              patch[`system.damageTrack.-=${k}`] = null;
+            }
+          }
         }
+      } else if (actor.type === "agent" && baseline?.actionDiceCurrent != null) {
+        patch["system.actionDice.current"] = baseline.actionDiceCurrent;
       }
-      if (Object.keys(patch).length) await actor.update(patch).catch(() => {});
-      const toDelete = [...(actor.effects ?? [])]
-        .filter(e => [...(e.statuses ?? [])].some(s => clearStatuses.has(s)))
+
+      if (Object.keys(patch).length) await actor.update(patch);
+
+      // Remove effects added after seeding (or clear known combat statuses if no baseline was recorded).
+      const seededEffectSet = baseline?.effectIds ? new Set(baseline.effectIds) : null;
+      const toDeleteEffects = [...(actor.effects ?? [])]
+        .filter(e =>
+          seededEffectSet ? !seededEffectSet.has(e.id) : [...(e.statuses ?? [])].some(s => clearStatuses.has(s))
+        )
         .map(e => e.id);
-      if (toDelete.length) await actor.deleteEmbeddedDocuments("ActiveEffect", toDelete).catch(() => {});
+      if (toDeleteEffects.length) await actor.deleteEmbeddedDocuments("ActiveEffect", toDeleteEffects);
+
+      // Remove Injury-type items added after seeding.
+      const seededInjurySet = new Set(baseline?.injuryItemIds ?? []);
+      const toDeleteInjuries = [...(actor.items ?? [])]
+        .filter(i => (i.type === "injury" || i.flags?.spycraft2?.criticalInjury) && !seededInjurySet.has(i.id))
+        .map(i => i.id);
+      if (toDeleteInjuries.length) await actor.deleteEmbeddedDocuments("Item", toDeleteInjuries);
+
+      // Restore weapon ammunition to seeded baseline.
+      if (baseline?.weaponAmmo) {
+        const ammoUpdates = [];
+        for (const [itemId, ammo] of Object.entries(baseline.weaponAmmo)) {
+          const item = actor.items?.get?.(itemId);
+          if (!item || ammo?.shotsLoaded == null) continue;
+          if (item.system?.shotsLoaded !== ammo.shotsLoaded) {
+            ammoUpdates.push({ _id: itemId, "system.shotsLoaded": ammo.shotsLoaded });
+          }
+        }
+        if (ammoUpdates.length) await actor.updateEmbeddedDocuments("Item", ammoUpdates);
+      }
     };
 
     const actorIds = [fx.p1SampleId, fx.p2SampleId, fx.layoutStressAgentId, ...Object.values(fx.npcs ?? {})].filter(
       Boolean
     );
-    for (const id of actorIds) await restoreActor(g.actors.get(id));
+    for (const id of actorIds) await restoreActor(g.actors.get(id), baselineActors[id] ?? null);
 
     const scene = g.scenes.get(fx.scenes?.tactical);
     for (const tok of scene?.tokens ?? []) {
-      if (!tok.actorLink && tok.actor) await restoreActor(tok.actor);
+      if (!tok.actorLink && tok.actor) await restoreActor(tok.actor, baselineTokens[tok.id] ?? null);
+    }
+
+    // Clear per-turn combat action usage flags on combatants of the active combat.
+    const combat = g.combats.get(fx.combatId);
+    if (combat) {
+      const combatantUpdates = [];
+      for (const c of combat.combatants ?? []) {
+        const sc2 = c.flags?.spycraft2;
+        if (!sc2) continue;
+        const clear = {};
+        for (const key of ["turnActions", "aim", "brace", "actionsSpent", "movementUsed"]) {
+          if (Object.hasOwn(sc2, key)) clear[`flags.spycraft2.-=${key}`] = null;
+        }
+        if (Object.keys(clear).length) combatantUpdates.push({ _id: c.id, ...clear });
+      }
+      if (combatantUpdates.length) await combat.updateEmbeddedDocuments("Combatant", combatantUpdates);
     }
   }, fixtures);
 }

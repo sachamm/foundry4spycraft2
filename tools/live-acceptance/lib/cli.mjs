@@ -94,6 +94,15 @@ export function parseAcceptArgs(argv = process.argv.slice(2), { cwd = process.cw
   return opts;
 }
 
+/** Whether `--only` selects the harness smoke mode (requires exact token `harness-smoke`). */
+export function isHarnessSmokeMode(only = []) {
+  return (
+    Array.isArray(only) &&
+    only.length > 0 &&
+    only.every(token => String(token).trim().toLowerCase() === "harness-smoke")
+  );
+}
+
 /** Return true if a check id matches the `--only` filter list (or if no filter is set). */
 export function matchesOnlyFilter(checkId, onlyList = []) {
   if (!onlyList?.length) return true;

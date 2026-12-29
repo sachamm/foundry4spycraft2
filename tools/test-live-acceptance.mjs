@@ -13,7 +13,12 @@ import { join } from "node:path";
 
 import { startFoundryServer } from "./bench-browser/foundry-harness.mjs";
 
-import { DEFAULT_ACCEPT_DATA_DIR, matchesOnlyFilter, parseAcceptArgs } from "./live-acceptance/lib/cli.mjs";
+import {
+  DEFAULT_ACCEPT_DATA_DIR,
+  isHarnessSmokeMode,
+  matchesOnlyFilter,
+  parseAcceptArgs
+} from "./live-acceptance/lib/cli.mjs";
 import { createInteractionCounter, evaluateInteractionBudget } from "./live-acceptance/lib/counters.mjs";
 import {
   diffCapturedPayloads,
@@ -401,6 +406,13 @@ test("Harness smoke and partial --only reports never masquerade as full gate 1-4
   assert.equal(explicit.explicitGates, true);
   const implicit = parseAcceptArgs(["--only=harness-smoke"]);
   assert.equal(implicit.explicitGates, false);
+
+  // Smoke mode requires exact token `harness-smoke`; substrings like `s` or `smoke` must NOT trigger it.
+  assert.equal(isHarnessSmokeMode(["harness-smoke"]), true);
+  assert.equal(isHarnessSmokeMode(["s"]), false);
+  assert.equal(isHarnessSmokeMode(["smoke"]), false);
+  assert.equal(isHarnessSmokeMode(["harness-smoke", "g1-chat"]), false);
+  assert.equal(isHarnessSmokeMode([]), false);
 });
 
 test("startFoundryServer registers stop handle via onSpawn before startup completes", async () => {

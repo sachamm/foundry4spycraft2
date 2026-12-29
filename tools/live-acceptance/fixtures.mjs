@@ -308,11 +308,16 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
 
       // 5. Active mission setting with Caliber II & team + GC Action Dice.
       const briefingPage = missionJournal.pages.find(p => p.type === "text");
-      missionRecord.storyScenes.intel.notesPageId = briefingPage?.id ?? null;
-      await g.settings.set("spycraft2", "mission", {
+      const fullMissionRecord = {
         ...missionRecord,
-        missionId: missionJournal.id
-      });
+        missionId: missionJournal.id,
+        storyScenes: {
+          ...missionRecord.storyScenes,
+          intel: { ...missionRecord.storyScenes.intel, notesPageId: briefingPage?.id ?? null }
+        }
+      };
+      await g.settings.set("spycraft2", "mission", fullMissionRecord);
+      await missionJournal.setFlag("spycraft2", "mission", fullMissionRecord);
       if (initDice && g.spycraft2?.gcDice?.initialize) {
         await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 2, replaceExisting: true });
       }
@@ -512,6 +517,56 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
       await combat.startCombat();
       await combat.activate?.();
 
+      // Wait for canvas to finish rendering tacticalScene so collision checks are live.
+      for (let i = 0; i < 40; i++) {
+        if (globalThis.canvas?.ready && globalThis.canvas.scene?.id === tacticalScene.id) break;
+        await new Promise(r => setTimeout(r, 150));
+      }
+
+      // Snapshot seeded baseline state for every fixture actor (world + unlinked tokens) so resets are exact.
+      const snapshotActor = actor => {
+        if (!actor) return null;
+        const weaponAmmo = {};
+        for (const item of actor.items ?? []) {
+          if (item.type === "weapon") {
+            weaponAmmo[item.id] = {
+              shotsLoaded: item.system?.shotsLoaded ?? null,
+              shots: item.system?.shots ?? null
+            };
+          }
+        }
+        return {
+          vitalityMax: actor.system?.vitality?.max ?? null,
+          woundsMax: actor.system?.wounds?.max ?? null,
+          defenseMisc: Number(actor.system?.defense?.misc ?? 0),
+          damageTrack:
+            actor.type === "npc" && actor.system?.damageTrack ? structuredClone(actor.system.damageTrack) : null,
+          actionDiceCurrent: actor.type === "agent" ? (actor.system?.actionDice?.current ?? null) : null,
+          weaponAmmo,
+          effectIds: [...(actor.effects ?? [])].map(e => e.id),
+          injuryItemIds: [...(actor.items ?? [])]
+            .filter(i => i.type === "injury" || i.flags?.spycraft2?.criticalInjury)
+            .map(i => i.id)
+        };
+      };
+
+      const seededBaseline = { actors: {}, tokens: {} };
+      for (const a of [
+        p1Sample,
+        p2Sample,
+        layoutStressAgent,
+        gradedStandard,
+        ungradedStandard,
+        specialNpc,
+        promotedNpc,
+        partnerActor
+      ]) {
+        if (a) seededBaseline.actors[a.id] = snapshotActor(a);
+      }
+      for (const tok of sceneTokens) {
+        if (!tok.actorLink && tok.actor) seededBaseline.tokens[tok.id] = snapshotActor(tok.actor);
+      }
+
       return {
         users: {
           gc1: g.user.id,
@@ -538,7 +593,8 @@ export async function seedAcceptanceFixtures(gcPage, { initializeGcDice = true }
         missionJournalId: missionJournal.id,
         combatId: combat.id,
         tokenCount: sceneTokens.length,
-        combatantCount: combat.combatants.size
+        combatantCount: combat.combatants.size,
+        seededBaseline
       };
     },
     { names: FIXTURE_NAMES, initDice: initializeGcDice }
@@ -705,21 +761,30 @@ export async function verifyAcceptanceFixtures(gcPage, manifest) {
         const p2Tok = tokens.find(t => t.actorId === m.p2SampleId);
         if (!p1Tok || !p2Tok) {
           errors.push("Missing Player1 or Player2 token on tactical scene");
-        } else if (globalThis.canvas?.ready && globalThis.canvas.scene?.id === tactical.id) {
-          const p1Pt = { x: p1Tok.x + 50, y: p1Tok.y + 50 };
-          const p2Pt = { x: p2Tok.x + 50, y: p2Tok.y + 50 };
+        } else if (!globalThis.canvas?.ready || globalThis.canvas.scene?.id !== tactical.id) {
+          errors.push(
+            `Cannot verify wall collision: canvas not ready on tactical scene (ready=${Boolean(globalThis.canvas?.ready)}, canvasScene=${globalThis.canvas?.scene?.id ?? "none"})`
+          );
+        } else {
+          const gridSize = Number(tactical.grid?.size) || 100;
+          const p1Pt = {
+            x: p1Tok.x + (gridSize * (Number(p1Tok.width) || 1)) / 2,
+            y: p1Tok.y + (gridSize * (Number(p1Tok.height) || 1)) / 2
+          };
+          const p2Pt = {
+            x: p2Tok.x + (gridSize * (Number(p2Tok.width) || 1)) / 2,
+            y: p2Tok.y + (gridSize * (Number(p2Tok.height) || 1)) / 2
+          };
           const backends = globalThis.CONFIG?.Canvas?.polygonBackends;
-          if (
-            backends?.move?.testCollision &&
-            !backends.move.testCollision(p1Pt, p2Pt, { type: "move", mode: "any" })
-          ) {
-            errors.push("Central wall does not block movement between Player1 and Player2 tokens");
-          }
-          if (
-            backends?.sight?.testCollision &&
-            !backends.sight.testCollision(p1Pt, p2Pt, { type: "sight", mode: "any" })
-          ) {
-            errors.push("Central wall does not block sight between Player1 and Player2 tokens");
+          if (!backends?.move?.testCollision || !backends?.sight?.testCollision) {
+            errors.push("Canvas polygonBackends.move/sight.testCollision unavailable for wall collision check");
+          } else {
+            if (!backends.move.testCollision(p1Pt, p2Pt, { type: "move", mode: "any" })) {
+              errors.push("Central wall does not block movement between Player1 and Player2 tokens");
+            }
+            if (!backends.sight.testCollision(p1Pt, p2Pt, { type: "sight", mode: "any" })) {
+              errors.push("Central wall does not block sight between Player1 and Player2 tokens");
+            }
           }
         }
       }

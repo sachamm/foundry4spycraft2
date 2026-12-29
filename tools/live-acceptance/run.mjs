@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { formatUsage, matchesOnlyFilter, parseAcceptArgs } from "./lib/cli.mjs";
+import { formatUsage, isHarnessSmokeMode, parseAcceptArgs } from "./lib/cli.mjs";
 import { addCheck, createReport, writeReportFiles } from "./lib/report.mjs";
 import { FIXTURE_NAMES, seedAcceptanceFixtures } from "./fixtures.mjs";
 import { launchAcceptBrowser, openClient, runCoreOnlyControlWorld, startDisposableFoundry } from "./session.mjs";
@@ -61,7 +61,7 @@ async function main() {
 
   const outDir = opts.outDir ?? defaultOutDir();
   const gitMeta = readGitMetadata();
-  const harnessSmoke = opts.only.length > 0 && opts.only.every(v => matchesOnlyFilter("harness-smoke", [v]));
+  const harnessSmoke = isHarnessSmokeMode(opts.only);
   const isFullUnfilteredRun = !harnessSmoke && opts.only.length === 0;
   const report = createReport({
     meta: {

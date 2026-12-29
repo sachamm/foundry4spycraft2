@@ -391,25 +391,6 @@ export async function startFoundryServer({
     env: { ...process.env }
   });
 
-  const logs = [];
-  const pushLine = line => {
-    if (!line.trim()) return;
-    logs.push(line);
-    if (logs.length > 200) logs.shift();
-  };
-  const createLineAppender = () => {
-    let partial = "";
-    return chunk => {
-      const combined = partial + String(chunk);
-      const parts = combined.split(/\r?\n/);
-      partial = parts.pop() ?? "";
-      for (const line of parts) pushLine(line);
-    };
-  };
-  const appendStdoutLog = createLineAppender();
-  const appendStderrLog = createLineAppender();
-
-  let listenPort = chosenPort;
   let stopped = false;
 
   async function stop() {
@@ -453,7 +434,28 @@ export async function startFoundryServer({
     await removeDirWithRetry(join(dataDir, "Config", "options.json.lock"));
   }
 
+  // Register stop handle synchronously right after spawn, before any async work.
   onSpawn?.({ stop, proc });
+
+  const logs = [];
+  const pushLine = line => {
+    if (!line.trim()) return;
+    logs.push(line);
+    if (logs.length > 200) logs.shift();
+  };
+  const createLineAppender = () => {
+    let partial = "";
+    return chunk => {
+      const combined = partial + String(chunk);
+      const parts = combined.split(/\r?\n/);
+      partial = parts.pop() ?? "";
+      for (const line of parts) pushLine(line);
+    };
+  };
+  const appendStdoutLog = createLineAppender();
+  const appendStderrLog = createLineAppender();
+
+  let listenPort = chosenPort;
 
   const waitReady = new Promise((resolveReady, rejectReady) => {
     let settled = false;
