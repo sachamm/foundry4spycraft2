@@ -108,6 +108,15 @@ export function healthLine(actor) {
   return extra.length ? `${base}, ${extra.join(", ")}` : base;
 }
 
+/** Compact health summary for narrow columns so a standard NPC's save bonus and DC are never cut off. */
+export function healthLineShort(actor) {
+  const system = actor?.system;
+  if (!system || actor.type !== "npc" || npcIsSpecial(actor)) return "";
+  const save = damageSaveState(actor);
+  if (save.track.state && save.track.state !== "active") return "";
+  return loc`Save ${signed(save.bonus)}, DC ${save.nextDC}`;
+}
+
 const OUTCOME_KEY = "SPYCRAFT.Template.ActorAgentMain.";
 // Loaded when pressed; each import names its file, so the release bundle keeps it.
 const tripOutcomes = () => import("../trip-outcomes.mjs"),
@@ -214,18 +223,39 @@ export function actingBlock(combat) {
         !user.isGM &&
         (user.character?.id === actor.id || user.character === actor.id || actor.testUserPermission?.(user, "OWNER"))
     );
+  const actingName = combatantLabels(combat).get(combatant.id) ?? combatant.name;
+  const next = nextUp(combat);
+  const health = healthLine(actor);
+  const tags = conditionTags(actor);
+  const extraConditions = tags
+    .slice(1)
+    .map(tag => (tag.left ? `${tag.name} · ${tag.left}` : tag.name))
+    .join(", ");
+  const extraCount = tags.length > 1 ? tags.length - 1 : 0;
+  const conditionsMoreLabel = extraCount
+    ? extraCount === 1
+      ? loc`1 more condition: ${extraConditions}. Open conditions picker`
+      : loc`${extraCount} more conditions: ${extraConditions}. Open conditions picker`
+    : "";
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
     id: combatant.id,
-    name: combatantLabels(combat).get(combatant.id) ?? combatant.name,
+    name: actingName,
+    actingTip: loc`${esc(actingName)}. Opens the sheet`,
+    nextTip: next ? loc`Next: ${esc(next)}` : "",
     npc: actor.type === "npc",
     connectedPlayer,
     standard: actor.type === "npc" && !npcIsSpecial(actor),
     defense: actor.system?.defense?.total ?? null,
-    health: healthLine(actor),
+    health,
+    healthShort: healthLineShort(actor),
+    healthTip: health ? esc(health) : "",
     conditions: conditionNames(actor).join(", "),
-    conditionTags: conditionTags(actor),
+    conditionTags: tags,
+    conditionsMoreCount: extraCount,
+    conditionsMoreLabel,
+    conditionsMoreTip: conditionsMoreLabel ? esc(conditionsMoreLabel) : "",
     pendingCoverFire: pendingCoverFire(actor),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
@@ -247,6 +277,7 @@ export function actingBlock(combat) {
         : left === 1
           ? loc`1 half action left`
           : loc`${left} half actions left`,
+    halfActionsShort: ready ? loc`Readied` : defeated ? loc`Pass` : loc`${left} half`,
     weapons,
     weaponsPrimary: connectedPlayer ? [] : weapons.slice(0, 2),
     weaponsMore: connectedPlayer ? weapons : weapons.slice(2),
@@ -264,7 +295,7 @@ export function actingBlock(combat) {
             ? loc`Attack waiting for Resolve on its card.`
             : "",
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
-    next: nextUp(combat),
+    next,
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
       step,
       label: `${OUTCOME_KEY}${label}`,
@@ -731,9 +762,12 @@ export function combatRows(combat) {
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });
     if (combatant.flags?.spycraft2?.mustPress) tags.push({ text: loc`must Press`, tone: "warn" });
     const notes = tags.map(tag => tag.text);
+    const name = labels.get(combatant.id) ?? combatant.name;
     return {
       id: combatant.id,
-      name: labels.get(combatant.id) ?? combatant.name,
+      name,
+      // Escape the player-editable name before embedding it in Foundry's HTML-rendered data-tooltip.
+      rowTip: loc`${esc(name)}. Selects the token and centers the map on it. Double-click or Shift-click also opens the sheet`,
       // A video token image cannot sit in an <img>: the actor's portrait stands in.
       img:
         [combatant.img, combatant.token?.texture?.src, combatant.actor?.img].find(
@@ -756,6 +790,16 @@ export function combatRows(combat) {
       countValue: Number.isFinite(acting) ? String(acting) : "—",
       notes: notes.join(", "),
       tags,
+      tagsOverflowCount: tags.length > 1 ? tags.length - 1 : 0,
+      tagsOverflowTip:
+        tags.length > 1
+          ? esc(
+              tags
+                .slice(1)
+                .map(tag => tag.text)
+                .join(", ")
+            )
+          : "",
       // Kept for callers that read the older fields.
       pending: pending ? signed(pending) : "",
       mustPress: !!combatant.flags?.spycraft2?.mustPress

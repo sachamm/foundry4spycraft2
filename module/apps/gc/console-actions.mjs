@@ -41,6 +41,7 @@ import {
 } from "../../rules/narration.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { openActingConditionsDrawer } from "../condition-palette.mjs";
 import { reconcileRoll } from "../../documents/actor/roll-spends.mjs";
 
 /** What an Undo note calls a turn-action step. */
@@ -340,6 +341,10 @@ export const CONSOLE_ACTIONS = {
     return withUndo([actor], loc`Remove ${name}: ${combatantName(acting)}`, () =>
       setConditionStatus(actor, id, false, { label: name })
     );
+  },
+  actingConditions: (event, target) => {
+    const acting = actingCombatant(target);
+    return acting ? openActingConditionsDrawer(target, acting.id, game.combat) : null;
   },
   // A weapon's jam or drop is cleared from the console: the recovery's action is spent from the turn first.
   actingClearError: async (event, target) => {
