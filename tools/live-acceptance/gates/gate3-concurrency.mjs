@@ -712,6 +712,7 @@ export async function runGate3ConcurrencyChecks({
           evidence: { setup, rolled, hasDmgBtn, dmgDiag, after }
         };
       } finally {
+        await clearForcedD20(lead.page).catch(() => {});
         await closeOpenWindows(lead.page).catch(() => {});
         await lead.page
           .evaluate(
@@ -724,6 +725,7 @@ export async function runGate3ConcurrencyChecks({
             { fx: fixtures, wId: tempWeaponId, eId: tempEffectId, mIds: createdMsgIds }
           )
           .catch(() => {});
+        await resetFixtureHealth(lead.page, fixtures).catch(() => {});
       }
     }
   );

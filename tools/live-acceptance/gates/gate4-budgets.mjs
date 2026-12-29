@@ -1104,6 +1104,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
       }
     }
   );
@@ -1612,6 +1613,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
         await resetFixtureHealth(gcPage, fixtures).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
       }
     }
   );
@@ -1835,6 +1837,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
         await gcPage
           .evaluate(
             async ({ fx, def, vit, ids }) => {
@@ -2311,6 +2314,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
         await gcPage
           .evaluate(
             async ({ fx, wId, tids, mId }) => {
@@ -2723,6 +2727,7 @@ export async function runGate4BudgetChecks({ gcPage, player1Page, fixtures, repo
         await clearForcedD20(gcPage).catch(() => {});
         await readDomAccounting(gcPage).catch(() => {});
         await closeOpenWindows(gcPage).catch(() => {});
+        await resetFixtureHealth(gcPage, fixtures).catch(() => {});
         await gcPage
           .evaluate(
             async ({ fx, wId, vit, ids }) => {
